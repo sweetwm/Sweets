@@ -299,34 +299,17 @@ impl ShellState {
                     candidate.target_content,
                 )
                 .map(|primitive| {
-                    // The renderer caches an image of a window only while the
-                    // whole window is on its output, so a source rectangle that
-                    // hangs over an edge has no image to resize out of. A
-                    // pointer release leaves exactly that: the dropped window
-                    // travels from wherever the pointer let go - its last frame
-                    // came from the direct-move overlay rather than a slot the
-                    // renderer cached - and until it lands its neighbours can
-                    // be captured mid-travel by the next round.
-                    //
-                    // That is a question about the image, so it is asked only
-                    // where an image is submitted. A resize whose destination
-                    // frame covers its whole path never samples the source, so
-                    // such a member resizes normally however little the
-                    // renderer holds of where it came from. Asking it of every
-                    // member instead is what made a drop onto an empty
-                    // workspace jump to the full output size at the release
-                    // point, hang off the bottom-right of the screen, and then
-                    // slide into place.
-                    let source_is_contained = self
-                        .desktop
-                        .output_contains(&candidate.source_output, candidate.source_outer);
-                    let holds_no_source_image = !member_has_source_image(
-                        &layout_reposition,
-                        candidate.id,
-                        source_is_contained,
-                    );
+                    // Only the window a pointer release dropped carries a
+                    // complete final-size object, and only where it would
+                    // otherwise have submitted a source frame: a resize whose
+                    // destination frame covers its whole path never samples the
+                    // source. Asking it of every member instead is what made a
+                    // drop onto an empty workspace jump to the full output size
+                    // at the release point, hang off the bottom-right of the
+                    // screen, and then slide into place.
                     let translates_final_size =
-                        holds_no_source_image && member_samples_source_frame(&candidate);
+                        member_carries_final_size_object(&layout_reposition, candidate.id)
+                            && member_samples_source_frame(&candidate);
                     RelayoutMember {
                         primitive: if translates_final_size {
                             RelayoutPrimitive::Move
@@ -530,6 +513,23 @@ impl ShellState {
             if Some(view.id()) != dragged {
                 view.motion = None;
             }
+        }
+        // A member that carries its complete final size instead of resizing
+        // out of an image of its source has lost its resize animation, which
+        // is invisible in a frame: it arrives at the right size, just
+        // instantly, while its siblings travel. Name it for the same reason
+        // every other dropped animation is named.
+        let degraded = changed
+            .iter()
+            .filter(|member| member.translates_final_size)
+            .map(|member| member.candidate.id)
+            .collect::<Vec<_>>();
+        if !degraded.is_empty() {
+            debug!(
+                ?degraded,
+                ?layout_reposition,
+                "relayout members translate their final size; no source image"
+            );
         }
         let mut members = Vec::with_capacity(changed.len());
         for RelayoutMember {
@@ -864,28 +864,28 @@ fn member_samples_source_frame(candidate: &ReadyRelayoutCandidate) -> bool {
     )
 }
 
-/// True when a source image can be rendered for this member.
+/// True when this member travels as a complete final-size object rather than
+/// resizing out of an image of where it came from.
 ///
-/// Containment is the whole answer. A snapshot is built by cropping every node
-/// of the surface tree to the source rectangle in one output's space, so a
-/// rectangle that hangs over that output's edge crops to nothing and the
-/// snapshot fails outright - which is a window missing from the scene, not a
-/// degraded animation. Such a member translates its final size instead,
-/// exactly as a pointer drop does and for exactly the same reason.
+/// Only the window a pointer release dropped does. Its last frame came from
+/// the direct-move overlay rather than from a slot anything captured, so there
+/// is no image of its release rectangle anywhere and never will be.
 ///
-/// A materialized transition on the same view is not evidence against this,
-/// though it was once treated as such: the image it materialized belongs to a
-/// rectangle that straddles the seam, so it is precisely the image that cannot
-/// be re-rendered. A window transiting a middle monitor is the case that
-/// proved it - every failure in a reported session departed the middle output,
-/// because that is the only hop where the previous crossing was still in
-/// flight when the next one started.
-fn member_has_source_image(
-    policy: &LayoutRepositionPolicy,
-    view_id: ViewId,
-    source_is_contained: bool,
-) -> bool {
-    !policy.owns_position_only_object(view_id) && source_is_contained
+/// Whether the renderer happens to hold an image of some other member's source
+/// is deliberately not asked here. It was, by containment - a source rectangle
+/// hanging over an output edge was treated as unrenderable - and that removed
+/// the resize animation from exactly the window the user was moving: a window
+/// interrupted half way across the seam straddles both monitors, so the next
+/// round on the destination found its source uncontained and gave it its final
+/// size in one frame while every sibling travelled. Containment was never the
+/// question either. An entry's clip belongs to the monitor that drew the
+/// frame, not to the view's image, and `render_content` no longer applies it,
+/// so a straddling window's own entry covers it whole. A member whose image
+/// genuinely does not exist - one that transited an output without ever
+/// settling on it - is answered by the renderer, which animates it from its
+/// destination frame instead of failing.
+fn member_carries_final_size_object(policy: &LayoutRepositionPolicy, view_id: ViewId) -> bool {
+    policy.owns_position_only_object(view_id)
 }
 
 fn classify_geometry(
@@ -958,10 +958,9 @@ fn ineligible_member(
 /// in exactly that state. Refusing it there placed the one window the user was
 /// moving directly while its neighbours animated around it.
 ///
-/// Admitting it is only half of what it needs; see `member_has_source_image`
-/// for the other half. Admitting it without that half is worse than refusing
-/// it, because the resize below then samples a source frame the renderer never
-/// held and the window disappears instead of snapping.
+/// Its source rectangle straddles the seam, so the image it resizes out of is
+/// its own entry on the output it is drawn on rather than a fresh crop of a
+/// rectangle that fits; see `member_carries_final_size_object`.
 fn candidate_output_ownership_is_valid(
     policy: &LayoutRepositionPolicy,
     view_id: ViewId,
@@ -1074,7 +1073,7 @@ mod tests {
         LayoutRepositionPolicy, MemberIneligibility, RelayoutPrimitive,
         candidate_output_ownership_is_valid, classify_geometry, compose_relayout_order,
         forced_source_geometry, ineligible_member, keyboard_output_reposition,
-        live_or_retained_output_exclusive, member_has_source_image, reposition_geometry,
+        live_or_retained_output_exclusive, member_carries_final_size_object, reposition_geometry,
         resize_samples_source_frame, select_relayout_admission,
     };
     use crate::shell::resize::{ResizeContentPath, ResizeGeometry, resize_content_path};
@@ -1328,17 +1327,16 @@ mod tests {
         assert_eq!(policy.keyboard_source_output(moved), Some("DP-1"));
     }
 
-    /// An interrupted crossing needs admission and a drawable primitive, and
-    /// one without the other is worse than neither.
+    /// An interrupted crossing is admitted and resizes like any other member.
     ///
     /// The round that interrupts it changes no output, so it carries no policy
-    /// at all. Refusing it there places the one window the user is moving while
-    /// its neighbours animate. Admitting it while still calling it a resize
-    /// asks for a snapshot of a rectangle that hangs over the seam, which crops
-    /// to nothing and fails outright, and the window vanishes rather than
-    /// snapping - which is what shipping only the first half did.
+    /// at all: authority to be presented off its target's output comes from the
+    /// crossing still in flight. Its source rectangle straddles the seam, which
+    /// is not a reason to hand it its final size in one frame - that is what a
+    /// pointer drop needs, because nothing ever imaged its release rectangle,
+    /// and it was the only visible effect of a rule that fired here instead.
     #[test]
-    fn an_interrupted_crossing_is_admitted_and_translates_its_final_size() {
+    fn an_interrupted_crossing_is_admitted_and_resizes_out_of_its_own_image() {
         let crossing = crate::desktop::ViewId::for_test(1);
         let policy = LayoutRepositionPolicy::Disabled;
 
@@ -1356,12 +1354,15 @@ mod tests {
             Some("DP-1"),
             false
         ));
-        // A rectangle hanging over the seam crops to nothing, so no snapshot
-        // can be built from it however much an interrupted transition had
-        // already materialized. Treating that as a usable source is what made
-        // a window transiting a middle monitor disappear for a frame.
-        assert!(!member_has_source_image(&policy, crossing, false));
-        assert!(member_has_source_image(&policy, crossing, true));
+        assert!(!member_carries_final_size_object(&policy, crossing));
+        assert!(member_carries_final_size_object(
+            &LayoutRepositionPolicy::ForceMouseDrop {
+                view_id: crossing,
+                source_location: (600, 160),
+                cross_output: false,
+            },
+            crossing
+        ));
     }
 
     #[test]
