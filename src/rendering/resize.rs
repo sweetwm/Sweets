@@ -314,7 +314,9 @@ impl ResizeRenderCache {
         };
         let crop = Rectangle::new(resize.crop_content.location.into(), crop_size.into());
         let physical_crop = physical_rect_from_rounded_edges(crop, output.geometry, output.scale);
-        let (texture, sync) = render_frozen_content(renderer, frozen, physical_crop.size)?;
+        let extension = (f64::from(resize.edge_extension()) * output.scale).ceil() as i32;
+        let (texture, sync) =
+            render_frozen_content(renderer, frozen, physical_crop.size, extension)?;
         self.entries[index].pending = Some(PendingResizeTexture {
             texture: texture.clone(),
             sync,
@@ -660,10 +662,25 @@ fn snapshot_descriptor(
     }
 }
 
+/// Copies `frozen` into a `physical_size` texture, repeating its outermost row
+/// and column into whatever `frozen` does not cover.
+///
+/// `extension` is how far the caller's crop may legitimately leave the frame:
+/// zero where one endpoint contains the other, and the forced shortfall of a
+/// mixed-axis path, which travels straight and pays for it here rather than by
+/// detouring its extent and opening desktop between itself and its neighbours.
+/// Beyond that bound the frame is a partial image and is still rejected rather
+/// than padded - the strip would then be repeated content standing in for
+/// pixels the client really does have.
+///
+/// Repeating is not resampling. The image itself is copied 1:1 and only the
+/// strip the client has not painted yet is filled, which is what a window given
+/// more room looks like before it redraws.
 fn render_frozen_content(
     renderer: &mut GlesRenderer,
     frozen: &GlesTexture,
     physical_size: Size<i32, smithay::utils::Physical>,
+    extension: i32,
 ) -> Result<(GlesTexture, SyncPoint), ResizeRenderError> {
     use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
 
@@ -671,9 +688,14 @@ fn render_frozen_content(
         return Err(ResizeRenderError::InvalidGeometry);
     }
     let frozen_size = frozen.size();
-    if physical_size.w.saturating_sub(frozen_size.w) > 1
-        || physical_size.h.saturating_sub(frozen_size.h) > 1
-    {
+    // One pixel of slack on top of the bound, for the rounding that turns a
+    // logical rectangle into a physical one.
+    let allowed = extension.max(0).saturating_add(1);
+    let (extend_w, extend_h) = (
+        physical_size.w.saturating_sub(frozen_size.w).max(0),
+        physical_size.h.saturating_sub(frozen_size.h).max(0),
+    );
+    if extend_w > allowed || extend_h > allowed {
         return Err(ResizeRenderError::FrozenContentCoverage);
     }
     let buffer = TextureBuffer::from_texture(renderer, frozen.clone(), 1, Transform::Normal, None);
@@ -681,36 +703,41 @@ fn render_frozen_content(
         physical_size.w.min(frozen_size.w),
         physical_size.h.min(frozen_size.h),
     );
-    let texture_element = |location: (i32, i32), source: Rectangle<i32, Logical>| {
-        TextureRenderElement::from_texture_buffer(
-            (f64::from(location.0), f64::from(location.1)),
-            &buffer,
-            None,
-            Some(source.to_f64()),
-            Some(source.size),
-            Kind::Unspecified,
-        )
-    };
+    let texture_element =
+        |location: (i32, i32), source: Rectangle<i32, Logical>, size: (i32, i32)| {
+            TextureRenderElement::from_texture_buffer(
+                (f64::from(location.0), f64::from(location.1)),
+                &buffer,
+                None,
+                Some(source.to_f64()),
+                Some(size.into()),
+                Kind::Unspecified,
+            )
+        };
     let mut elements = vec![texture_element(
         (0, 0),
         Rectangle::from_size(copy_size.into()),
+        copy_size,
     )];
-    if physical_size.w > frozen_size.w {
+    if extend_w > 0 {
         elements.push(texture_element(
             (frozen_size.w, 0),
             Rectangle::new((frozen_size.w - 1, 0).into(), (1, copy_size.1).into()),
+            (extend_w, copy_size.1),
         ));
     }
-    if physical_size.h > frozen_size.h {
+    if extend_h > 0 {
         elements.push(texture_element(
             (0, frozen_size.h),
             Rectangle::new((0, frozen_size.h - 1).into(), (copy_size.0, 1).into()),
+            (copy_size.0, extend_h),
         ));
     }
-    if physical_size.w > frozen_size.w && physical_size.h > frozen_size.h {
+    if extend_w > 0 && extend_h > 0 {
         elements.push(texture_element(
             (frozen_size.w, frozen_size.h),
             Rectangle::new((frozen_size.w - 1, frozen_size.h - 1).into(), (1, 1).into()),
+            (extend_w, extend_h),
         ));
     }
     let buffer_size: Size<i32, Buffer> = (physical_size.w, physical_size.h).into();
@@ -918,7 +945,7 @@ mod tests {
                 .expect("source pattern renders");
         source_sync.wait().expect("source pattern completes");
 
-        let (full, full_sync) = render_frozen_content(&mut renderer, &source, (4, 2).into())
+        let (full, full_sync) = render_frozen_content(&mut renderer, &source, (4, 2).into(), 0)
             .expect("full frozen texture renders");
         full_sync.wait().expect("full frozen texture completes");
         let full = read_texture(&mut renderer, &full);
@@ -935,8 +962,9 @@ mod tests {
             4
         );
 
-        let (cropped, cropped_sync) = render_frozen_content(&mut renderer, &source, (2, 2).into())
-            .expect("frozen texture crops");
+        let (cropped, cropped_sync) =
+            render_frozen_content(&mut renderer, &source, (2, 2).into(), 0)
+                .expect("frozen texture crops");
         cropped_sync.wait().expect("frozen crop completes");
         let cropped = read_texture(&mut renderer, &cropped);
         assert!(
@@ -946,7 +974,7 @@ mod tests {
         );
 
         let (extended, extended_sync) =
-            render_frozen_content(&mut renderer, &source, (5, 2).into())
+            render_frozen_content(&mut renderer, &source, (5, 2).into(), 0)
                 .expect("one fractional-rounding edge pixel extends");
         extended_sync
             .wait()
