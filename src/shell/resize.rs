@@ -3,9 +3,7 @@ use std::time::Duration;
 use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::{
-    animation::{
-        AnimationFrameSample, TransitionGeneration, interpolate_i32, interpolate_nonnegative_i32,
-    },
+    animation::{AnimationFrameSample, TransitionGeneration, interpolate_i32},
     desktop::ViewId,
     layout::LayoutRect,
 };
@@ -152,19 +150,105 @@ pub(crate) enum FrozenResizeContent {
 /// area narrower than half the output used to animate not at all. Such a resize
 /// travels through the componentwise minimum instead: the source frame covers
 /// everything up to it and the destination frame everything after, so the two
-/// candidates change over exactly once, at the midpoint.
+/// candidates change over exactly once, at [`MixedChangeover`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ResizeContentPath {
     Covering(FrozenResizeContent),
-    Mixed,
+    Mixed(MixedChangeover),
+}
+
+/// Where a mixed-axis path swaps candidates, held as the two axis deltas that
+/// choose it so the enclosing path stays comparable.
+///
+/// The shrinking axis must reach its target extent before the swap, because the
+/// destination frame caps it from that moment on, and the growing axis cannot
+/// leave its source extent until after, because the source frame caps it until
+/// then. Both are therefore behind a straight line in between, and moving the
+/// swap trades one deviation for the other: an early swap rushes the shrinking
+/// axis and leaves the growing one nearly free, a late swap the reverse.
+///
+/// Balancing them is the least either can give up. The midpoint gives up half
+/// of whichever axis moves *more*, which is the wrong axis to pay with: the
+/// ordinary shape is a large change on one axis beside a small one on the
+/// other - a `reset_layout` restores the master ratio and the stack weights
+/// together, so one tile per workspace has its width returning while its
+/// height barely moves - and the midpoint spent half that width to buy a few
+/// pixels of height. Balanced, those few pixels cost a few pixels.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct MixedChangeover {
+    shrink: u32,
+    grow: u32,
+}
+
+impl MixedChangeover {
+    fn of(source: (i32, i32), target: (i32, i32)) -> Self {
+        let delta =
+            |from: i32, to: i32| u32::try_from(i64::from(from) - i64::from(to)).unwrap_or(0);
+        if source.0 > target.0 {
+            Self {
+                shrink: delta(source.0, target.0),
+                grow: delta(target.1, source.1),
+            }
+        } else {
+            Self {
+                shrink: delta(source.1, target.1),
+                grow: delta(target.0, source.0),
+            }
+        }
+    }
+
+    /// How far behind a straight path each axis is at the changeover.
+    ///
+    /// The rectangle travels straight and the frame is edge-extended by this
+    /// much instead, so the member stays exactly in step with the covering
+    /// members reflowing around it. Extending is not scaling: the image is
+    /// never resampled, only its outermost row or column is repeated into the
+    /// strip the client has not painted yet - which is what a window that has
+    /// just been given more room looks like before it redraws. Detouring the
+    /// extent instead keeps every pixel a client pixel, and costs a band of
+    /// desktop between this member and its neighbours for the same width.
+    fn shortfall(self) -> i32 {
+        let (shrink, grow) = (f64::from(self.shrink), f64::from(self.grow));
+        let total = shrink + grow;
+        if total <= 0.0 {
+            return 0;
+        }
+        (shrink * grow / total).ceil() as i32
+    }
+
+    /// The progress at which both axes are equally far behind a straight path.
+    fn progress(self) -> f64 {
+        let total = f64::from(self.shrink) + f64::from(self.grow);
+        if total <= 0.0 {
+            return 0.5;
+        }
+        // Never quite 0 or 1, which would divide one of the halves by nothing.
+        // A very lopsided pair stays lopsided: an axis moving four pixels gets
+        // four pixels' worth of the timeline, not a fixed share of it.
+        (f64::from(self.shrink) / total).clamp(0.001, 0.999)
+    }
 }
 
 impl ResizeContentPath {
     fn frame_at(self, progress: f64) -> FrozenResizeContent {
         match self {
             Self::Covering(frame) => frame,
-            Self::Mixed if progress < 0.5 => FrozenResizeContent::Source,
-            Self::Mixed => FrozenResizeContent::Destination,
+            Self::Mixed(changeover) if progress < changeover.progress() => {
+                FrozenResizeContent::Source
+            }
+            Self::Mixed(_) => FrozenResizeContent::Destination,
+        }
+    }
+
+    /// The largest edge extension this path legitimately needs.
+    ///
+    /// Zero for a covering path, whose crop is inside its frame the whole way.
+    /// A bound rather than a licence: a source frame that falls short by more
+    /// than this is a partial image, and is still rejected rather than padded.
+    pub(super) fn edge_extension(self) -> i32 {
+        match self {
+            Self::Covering(_) => 0,
+            Self::Mixed(changeover) => changeover.shortfall(),
         }
     }
 
@@ -419,8 +503,7 @@ impl WindowResize {
         let geometry = if self.core.is_source_phase() {
             self.source
         } else {
-            interpolate_geometry(self.source, self.target, progress, self.content_path)
-                .unwrap_or(self.target)
+            interpolate_geometry(self.source, self.target, progress).unwrap_or(self.target)
         };
         self.pending = Some(PendingResizeSample {
             frame: self.core.frame(sampled_at),
@@ -799,16 +882,17 @@ impl ShellState {
     }
 }
 
+/// Every member of a round travels straight, mixed-axis or not.
+///
+/// A mixed member's crop then leaves the frame being submitted, by at most
+/// [`ResizeContentPath::edge_extension`], which the renderer fills by repeating
+/// that frame's outermost row or column.
 fn interpolate_geometry(
     source: ResizeGeometry,
     target: ResizeGeometry,
     progress: f64,
-    path: ResizeContentPath,
 ) -> Result<ResizeGeometry, crate::animation::GeometryError> {
-    let travel = |from: LayoutRect, to: LayoutRect| match path {
-        ResizeContentPath::Covering(_) => interpolate_rect(from, to, progress),
-        ResizeContentPath::Mixed => interpolate_rect_through_minimum(from, to, progress),
-    };
+    let travel = |from: LayoutRect, to: LayoutRect| interpolate_rect(from, to, progress);
     let outer = travel(source.outer, target.outer)?;
     // The content follows its outer rectangle by interpolated insets. Both
     // ends normally carry the same border width, so this is that width the
@@ -843,7 +927,20 @@ impl super::hit_test::SceneResize {
     /// from. Admission asks the same question of the same geometry through
     /// [`resize_samples_source_frame`].
     pub(crate) fn samples_source_frame(&self) -> bool {
-        resize_samples_source_frame(
+        self.content_path().samples_source_frame()
+    }
+
+    /// How far this resize's crop may legitimately leave the frame it submits.
+    ///
+    /// Asked of the same geometry the shell classified, through the same
+    /// function, so the renderer's bound and the path's detour can never
+    /// disagree about which member is mixed.
+    pub(crate) fn edge_extension(&self) -> i32 {
+        self.content_path().edge_extension()
+    }
+
+    fn content_path(&self) -> ResizeContentPath {
+        resize_content_path(
             ResizeGeometry {
                 outer: self.source_outer,
                 content: self.source_content,
@@ -865,7 +962,10 @@ pub(super) fn resize_content_path(
     } else if contains_size(target.content.size, source.content.size) {
         ResizeContentPath::Covering(FrozenResizeContent::Destination)
     } else {
-        ResizeContentPath::Mixed
+        ResizeContentPath::Mixed(MixedChangeover::of(
+            source.content.size,
+            target.content.size,
+        ))
     }
 }
 
@@ -919,37 +1019,6 @@ fn interpolate_rect_axis(
     let target_far = target_location.saturating_add(target_size);
     let far = interpolate_i32(source_far, target_far, progress)?;
     Ok((location, far.saturating_sub(location).max(0)))
-}
-
-/// Interpolates position straight while the size detours through the
-/// componentwise minimum of the two endpoints, reaching it at the midpoint.
-///
-/// Both halves stay inside the endpoint whose frame is submitted for them, so
-/// every pixel still comes from one complete client frame.
-fn interpolate_rect_through_minimum(
-    source: LayoutRect,
-    target: LayoutRect,
-    progress: f64,
-) -> Result<LayoutRect, crate::animation::GeometryError> {
-    let minimum = (
-        source.size.0.min(target.size.0),
-        source.size.1.min(target.size.1),
-    );
-    let (from, to, phase) = if progress < 0.5 {
-        (source.size, minimum, progress * 2.0)
-    } else {
-        (minimum, target.size, progress.mul_add(2.0, -1.0))
-    };
-    Ok(LayoutRect::new(
-        (
-            interpolate_i32(source.location.0, target.location.0, progress)?,
-            interpolate_i32(source.location.1, target.location.1, progress)?,
-        ),
-        (
-            interpolate_nonnegative_i32(from.0, to.0, phase)?,
-            interpolate_nonnegative_i32(from.1, to.1, phase)?,
-        ),
-    ))
 }
 
 fn interpolate_f32(source: f32, target: f32, progress: f64) -> f32 {
@@ -1037,9 +1106,9 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        ContentInsets, FrozenResizeContent, ResizeContentPath, ResizeEnd, ResizeGeometry,
-        ResizeResidual, ResizeVisual, WindowResize, interpolate_geometry, interpolate_radius,
-        interpolate_rect, resize_content_path,
+        ContentInsets, FrozenResizeContent, MixedChangeover, ResizeContentPath, ResizeEnd,
+        ResizeGeometry, ResizeResidual, ResizeVisual, WindowResize, interpolate_geometry,
+        interpolate_radius, interpolate_rect, resize_content_path,
     };
     use crate::{
         animation::TransitionGeneration, layout::LayoutRect, shell::appearance::PresentedAppearance,
@@ -1051,6 +1120,10 @@ mod tests {
             .expect("valid animation config")
             .animations()
             .window_resize()
+    }
+
+    fn mixed(source: (i32, i32), target: (i32, i32)) -> ResizeContentPath {
+        ResizeContentPath::Mixed(MixedChangeover::of(source, target))
     }
 
     fn geometry(location: (i32, i32), outer: (i32, i32), content: (i32, i32)) -> ResizeGeometry {
@@ -1088,14 +1161,9 @@ mod tests {
         // rounds to zero drops a whole side.
         for step in 0..=20 {
             let progress = f64::from(step) / 20.0;
-            for path in [
-                ResizeContentPath::Covering(FrozenResizeContent::Source),
-                ResizeContentPath::Mixed,
-            ] {
-                let sample = interpolate_geometry(source, target, progress, path)
-                    .expect("interpolation stays in range");
-                assert_eq!(insets(sample), expected, "interpolated at {progress}");
-            }
+            let sample = interpolate_geometry(source, target, progress)
+                .expect("interpolation stays in range");
+            assert_eq!(insets(sample), expected, "interpolated at {progress}");
             let scale = 0.2 + 0.8 * progress;
             let residual = ResizeResidual::new(scale, (0, 0)).applied(source);
             let scaled = insets(residual);
@@ -1380,11 +1448,14 @@ mod tests {
         let source = geometry((100, 80), (408, 208), (400, 200));
         let target = geometry((20, 120), (208, 408), (200, 400));
         let path = resize_content_path(source, target);
-        let middle = interpolate_geometry(source, target, 0.5, path).expect("valid interpolation");
-        // The midpoint is the componentwise minimum, not the average: the
-        // averaged rectangle is wider and taller than both client frames.
-        assert_eq!(middle.outer, LayoutRect::new((60, 100), (208, 208)));
-        assert_eq!(middle.content, LayoutRect::new((64, 104), (200, 200)));
+        let middle = interpolate_geometry(source, target, 0.5).expect("valid interpolation");
+        // Straight, exactly as every covering member of the same round is.
+        // Detouring the extent to the componentwise minimum instead is what
+        // took this member off the path its neighbours are on and opened
+        // desktop between them.
+        assert_eq!(middle.outer, LayoutRect::new((60, 100), (308, 308)));
+        assert_eq!(middle.content, LayoutRect::new((64, 104), (300, 300)));
+        assert!(path.edge_extension() > 0, "a mixed path is extended");
         assert_eq!(
             interpolate_radius(
                 sweets_config::CornerRadius::from_corners([0, 10, 20, 30]),
@@ -1397,7 +1468,7 @@ mod tests {
     }
 
     #[test]
-    fn covering_endpoint_is_selected_and_a_mixed_axis_detours_through_the_minimum() {
+    fn covering_endpoint_is_selected_and_a_mixed_axis_changes_over_once() {
         let source = geometry((10, 20), (208, 158), (200, 150));
         let translated = geometry((40, 70), (208, 158), (200, 150));
         assert_eq!(
@@ -1418,42 +1489,77 @@ mod tests {
         // One axis grows while the other shrinks: a stack window entering a
         // master area narrower than half the output. Neither endpoint contains
         // the straight path, so it detours and the frames change over once.
-        let mixed = geometry((40, 70), (408, 108), (400, 100));
-        let path = resize_content_path(source, mixed);
-        assert_eq!(path, ResizeContentPath::Mixed);
+        let opposed = geometry((40, 70), (408, 108), (400, 100));
+        let path = resize_content_path(source, opposed);
+        // Height gives up 50 while width gains 200, so the candidates change
+        // over at a fifth rather than the midpoint: that is where the two
+        // axes leave their frames by the same amount, and it is four times
+        // cheaper than making the large axis meet the small one halfway.
+        assert_eq!(path, mixed((200, 150), (400, 100)));
         assert_eq!(path.frame_at(0.0), FrozenResizeContent::Source);
-        assert_eq!(path.frame_at(0.49), FrozenResizeContent::Source);
-        assert_eq!(path.frame_at(0.5), FrozenResizeContent::Destination);
+        assert_eq!(path.frame_at(0.19), FrozenResizeContent::Source);
+        assert_eq!(path.frame_at(0.2), FrozenResizeContent::Destination);
         assert_eq!(path.frame_at(1.0), FrozenResizeContent::Destination);
     }
 
     #[test]
-    fn a_mixed_axis_path_stays_inside_the_frame_it_submits() {
+    fn a_mixed_axis_crop_leaves_its_frame_by_no_more_than_the_bound() {
+        // Neither endpoint contains the straight path, so the crop leaves
+        // whichever frame is submitted. The renderer repeats that frame's
+        // outermost row or column into the difference, and refuses anything
+        // wider - beyond the bound a frame is a partial image rather than a
+        // strip the client has not painted yet.
         let source = geometry((10, 20), (208, 158), (200, 150));
         let target = geometry((40, 70), (408, 108), (400, 100));
         let path = resize_content_path(source, target);
+        let bound = path.edge_extension();
 
-        for step in 0..=20 {
-            let progress = f64::from(step) / 20.0;
-            let sample = interpolate_geometry(source, target, progress, path)
+        let (shrink, grow) = (150.0_f64 - 100.0, 400.0_f64 - 200.0);
+        assert_eq!(bound, (shrink * grow / (shrink + grow)).ceil() as i32);
+
+        let mut worst = 0;
+        for step in 0..=200 {
+            let progress = f64::from(step) / 200.0;
+            let sample = interpolate_geometry(source, target, progress)
                 .expect("mixed-axis interpolation stays in range");
             let frame = match path.frame_at(progress) {
                 FrozenResizeContent::Source => source,
                 FrozenResizeContent::Destination => target,
             };
-            assert!(
-                sample.content.size.0 <= frame.content.size.0
-                    && sample.content.size.1 <= frame.content.size.1,
-                "progress {progress} left {:?} outside {:?}",
-                sample.content.size,
-                frame.content.size
+            worst = worst
+                .max(sample.content.size.0 - frame.content.size.0)
+                .max(sample.content.size.1 - frame.content.size.1);
+        }
+        assert!(worst <= bound, "{worst} exceeds the bound {bound}");
+        // And the bound is reached, so it is the real cost rather than slack.
+        assert!(worst > bound - 2, "{worst} is far under the bound {bound}");
+    }
+
+    #[test]
+    fn a_lopsided_mixed_axis_path_is_extended_by_only_its_small_axis() {
+        // The ordinary `reset_layout` shape, measured from a headless run: the
+        // tile's width returns with the master ratio while its height barely
+        // moves. Changing candidates at the midpoint would repeat 127px of one
+        // edge; changing them where the two axes fall short equally repeats 4.
+        let source = geometry((1_030, 8), (1_518, 366), (1_510, 358));
+        let target = geometry((1_284, 8), (1_264, 370), (1_256, 362));
+        let path = resize_content_path(source, target);
+        assert_eq!(path, mixed((1_510, 358), (1_256, 362)));
+        assert!(path.edge_extension() <= 4, "{}", path.edge_extension());
+
+        for step in 0..=200 {
+            let progress = f64::from(step) / 200.0;
+            let sample = interpolate_geometry(source, target, progress)
+                .expect("mixed-axis interpolation stays in range")
+                .outer;
+            // Straight the whole way, so the work area's edge - identical at
+            // both ends - never moves at all.
+            assert_eq!(
+                sample.location.0 + sample.size.0,
+                source.outer.location.0 + source.outer.size.0,
+                "the shared edge moved at {progress}"
             );
         }
-
-        // The detour reaches the componentwise minimum exactly at the midpoint.
-        let middle = interpolate_geometry(source, target, 0.5, path)
-            .expect("mixed-axis interpolation stays in range");
-        assert_eq!(middle.content.size, (200, 100));
     }
 
     #[test]

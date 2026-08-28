@@ -1422,7 +1422,7 @@ mod tests {
         let old_content = LayoutRect::new((104, 204), (292, 692));
         let new_outer = LayoutRect::new((500, 40), (700, 300));
         let new_content = LayoutRect::new((504, 44), (692, 292));
-        assert_eq!(
+        assert!(matches!(
             resize_content_path(
                 ResizeGeometry {
                     outer: old_outer,
@@ -1433,8 +1433,8 @@ mod tests {
                     content: new_content,
                 },
             ),
-            ResizeContentPath::Mixed
-        );
+            ResizeContentPath::Mixed(_)
+        ));
         let (source, target) = reposition_geometry(
             &LayoutRepositionPolicy::Fallback,
             old_outer,
@@ -1509,7 +1509,7 @@ mod tests {
         let new_stack = LayoutRect::new((316, 300), (476, 292));
         let new_content = LayoutRect::new((320, 304), (468, 284));
 
-        assert_eq!(
+        assert!(matches!(
             resize_content_path(
                 ResizeGeometry {
                     outer: released_overlay,
@@ -1520,8 +1520,8 @@ mod tests {
                     content: new_content,
                 },
             ),
-            ResizeContentPath::Mixed
-        );
+            ResizeContentPath::Mixed(_)
+        ));
 
         let (source, target) = reposition_geometry(
             &LayoutRepositionPolicy::ForceMouseDrop {
