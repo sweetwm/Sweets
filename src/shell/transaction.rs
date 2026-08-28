@@ -1387,9 +1387,19 @@ impl ShellState {
                 .filter(|candidate| candidate.changes_geometry())
                 .cloned()
                 .collect::<Vec<_>>();
+            // `maximize_cover` stays ahead of the occlusion exemption below. A
+            // workspace cover also removes siblings from the presentation while
+            // they remain mapped, so that exemption would answer for maximize
+            // and fullscreen as well; ordering the branches is the whole of the
+            // separation, and `maximize-reversal` and `fullscreen-reversal` in
+            // the matrix are what prove it held.
             let topology = if let Some(transition) = maximize_cover {
                 ReadyRelayoutTopology::MaximizeCover(transition)
-            } else if active.topology_changed && !opening_topology && !removal_topology_covered {
+            } else if active.topology_changed
+                && !opening_topology
+                && !removal_topology_covered
+                && !occluded_membership_change(&self.desktop, &source_order, &target_order)
+            {
                 ReadyRelayoutTopology::Unsafe
             } else {
                 ReadyRelayoutTopology::Stable
@@ -1522,6 +1532,46 @@ fn same_presentation_membership(source: &[ViewId], target: &[ViewId]) -> bool {
 
 fn presentation_membership_changed(presented: Option<&[ViewId]>, ready: &[ViewId]) -> bool {
     presented.is_some_and(|presented| !same_presentation_membership(presented, ready))
+}
+
+/// True when a membership change is occlusion rather than topology.
+///
+/// The hazard the topology bit exists to prevent is a member with no coherent
+/// source or target, and both halves of that are already answered per member
+/// before admission reads the bit: `participates_in_relayout` drops a
+/// candidate absent from the source order, and `ineligible_member` drops one
+/// the desktop reports as not visible. What survives is the intersection -
+/// present in the source, visible in the target - and every member of it has a
+/// real source and a real target. The round-level bit was then refusing that
+/// safe set because of members it had already removed.
+///
+/// So ask what the difference between the two memberships actually is. When
+/// every view entering or leaving the presentation is still mapped on a
+/// workspace an output shows, nothing opened, closed, minimized or changed
+/// workspace: a layout has merely changed how many of the views it holds it
+/// presents, which is what monocle and deck do on every entry, exit and
+/// promotion of their top. Anything else keeps the conservative fallback.
+///
+/// Written about that property rather than about monocle and deck, because the
+/// next layout to present a subset of what it holds lands here too and a rule
+/// naming layout kinds would not carry it.
+///
+/// An empty difference answers false. Membership is compared as a set, so the
+/// bit is never set without one, and claiming an exemption for a change that
+/// did not happen would be a second way to reach `Stable`.
+fn occluded_membership_change(
+    desktop: &crate::desktop::DesktopState,
+    source: &[ViewId],
+    target: &[ViewId],
+) -> bool {
+    let mut entering_or_leaving = source
+        .iter()
+        .filter(|id| !target.contains(id))
+        .chain(target.iter().filter(|id| !source.contains(id)))
+        .copied()
+        .peekable();
+    entering_or_leaving.peek().is_some()
+        && entering_or_leaving.all(|id| desktop.is_mapped_on_visible_workspace(id))
 }
 
 /// A detached close snapshot makes a removal-only membership change safe for

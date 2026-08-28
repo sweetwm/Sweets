@@ -595,6 +595,23 @@ impl DesktopState {
             .map(|view| view.id)
     }
 
+    /// True while this view is still mapped on a workspace an output shows.
+    ///
+    /// The complement of [`Self::is_visible`] over the same population: a view
+    /// this answers for but that one does not is absent from the presentation
+    /// because something covers it, not because it left the desktop. A layout
+    /// presenting fewer views than it holds - monocle, deck - is what puts a
+    /// view in that state, and the relayout topology classification is what
+    /// asks. Deliberately says nothing about which layout or what covers it.
+    pub(crate) fn is_mapped_on_visible_workspace(&self, id: ViewId) -> bool {
+        self.view(id).is_some_and(|view| {
+            view.lifecycle == ViewLifecycle::Mapped
+                && !view.closing
+                && !view.minimized
+                && self.output_id_for_workspace(view.workspace).is_some()
+        })
+    }
+
     pub(crate) fn is_visible(&self, id: ViewId) -> bool {
         self.view(id).is_some_and(|view| {
             view.lifecycle == ViewLifecycle::Mapped
