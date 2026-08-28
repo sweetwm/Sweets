@@ -509,6 +509,23 @@ impl ShellState {
                 }
             })
             .count();
+        // Which members are still crossing a seam, read before the loop below
+        // clears the motions that know it. `continuing_crossing` answers from
+        // the live motion, so asking it after the clear can only ever say
+        // `None`: a window half way across the seam was then confined to the
+        // output it was leaving, so the monitor it was arriving at drew
+        // nothing until the motion ended - an empty reserved slot, and the
+        // window appearing in it all at once. The next round then found that
+        // motion declaring no crossing, judged the view to be changing output
+        // on its own, and placed it directly.
+        //
+        // Admission above reads the same fact at line-of-sight range, before
+        // anything is cleared; this is the one caller that has to remember it.
+        let crossing = changed
+            .iter()
+            .map(|member| member.candidate.id)
+            .filter(|id| self.continuing_crossing(*id).is_some())
+            .collect::<Vec<_>>();
         for view in &mut self.views {
             if Some(view.id()) != dragged {
                 view.motion = None;
@@ -559,7 +576,7 @@ impl ShellState {
             // its crossing whatever this round's policy says, and confining it
             // would delete the half still drawn on the output it is leaving.
             let outputs = if layout_reposition.motion_is_output_exclusive(candidate.id)
-                && self.continuing_crossing(candidate.id).is_none()
+                && !crossing.contains(&candidate.id)
             {
                 MotionOutputs::Confined
             } else {
