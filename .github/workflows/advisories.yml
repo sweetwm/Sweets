@@ -8,16 +8,71 @@ permissions:
   contents: read
 
 env:
-  CARGO_TERM_COLOR: always
+  CARGO_TERM_COLOR: never
 
 jobs:
   advisories:
     name: Advisories
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE_TITLE: Dependency advisories are failing
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@v2.85.5
         with:
           tool: cargo-deny
-      - run: ./scripts/check-deps advisories
+      - name: Audit
+        id: audit
+        shell: bash
+        continue-on-error: true
+        run: ./scripts/check-deps advisories 2>&1 | tee audit.log
+
+      - name: Report the failure
+        if: steps.audit.outcome == 'failure'
+        shell: bash
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo "\`./scripts/check-deps advisories\` failed on \`$GITHUB_REF_NAME\`."
+            echo
+            echo "Run: $run_url"
+            echo
+            echo '```text'
+            # Bounded twice: an issue body is capped at 65536 characters, and a
+            # report long enough to reach that is read from the run log instead.
+            tail -n 200 audit.log | head -c 50000
+            echo '```'
+            echo
+            echo "A yank names no dependency this project declares. The tree in"
+            echo "the report gives the path from the yanked crate up to"
+            echo "\`sweets\`; update the leaf with \`cargo update -p <crate>\`."
+          } > issue-body.md
+          existing="$(gh issue list --state open --limit 100 --json number,title \
+            --jq 'map(select(.title == env.ISSUE_TITLE)) | first | .number // empty')"
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" --body-file issue-body.md
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file issue-body.md
+          fi
+
+      - name: Resolve a previous failure
+        if: steps.audit.outcome == 'success'
+        shell: bash
+        run: |
+          existing="$(gh issue list --state open --limit 100 --json number,title \
+            --jq 'map(select(.title == env.ISSUE_TITLE)) | first | .number // empty')"
+          if [[ -n "$existing" ]]; then
+            run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            gh issue close "$existing" --reason completed \
+              --comment "Advisories pass again as of $run_url."
+          fi
+
+      - name: Fail if the audit failed
+        if: steps.audit.outcome == 'failure'
+        run: exit 1
