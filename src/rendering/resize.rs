@@ -294,27 +294,45 @@ impl ResizeRenderCache {
         // to a slot it does not fit.
         //
         // A transition with no source image holds only the destination frame,
-        // and that frame is the target size. Cropping it to an interpolated
-        // rectangle that starts at the *source* size asks a small texture to
-        // fill a larger one, which the coverage guard refuses and which
-        // cancelled the animation outright - twenty-six of twenty-six measured
+        // and that frame is the target size. A shrinking slot is larger than it
+        // for the whole run, so cropping to the slot asks a small texture to
+        // fill a larger one - which the coverage guard used to refuse, and which
+        // cancelled the animation outright: twenty-six of twenty-six measured
         // cancellations in a reported session were this pair.
         //
-        // So this path takes the whole destination frame and scales it into the
-        // slot instead. That is an explicit degradation, and it is deliberately
-        // whole-object: changing the drawn size rather than the crop was tried
-        // first and left the content at the target size inside a border still
-        // at the interpolated one, with the background showing through between
-        // them. Content and chrome have to agree, and only the crop can move
-        // without breaking that.
-        let crop_size = if self.entries[index].source_unavailable {
-            resize.target_content.size
-        } else {
-            resize.crop_content.size
-        };
-        let crop = Rectangle::new(resize.crop_content.location.into(), crop_size.into());
+        // The frame is repeated along its outermost row and column into the
+        // difference instead. Scaling it to fit was tried and is much worse: a
+        // non-uniform stretch is the one artifact the eye reads immediately,
+        // because it is the client's own text that changes shape - a 630x272
+        // frame drawn into a 492x672 slot squashes every glyph to 78% of its
+        // width and 2.4 times its height, which is what "spaghetti" meant in
+        // the report. A repeated edge keeps every glyph exactly as the client
+        // drew it and puts the difference in a band of that frame's own
+        // background, which is what a window given more room looks like before
+        // it redraws. Drawing the frame at its natural size instead was tried
+        // first and left the content inside a border still at the interpolated
+        // size, with the background showing through between them; the texture
+        // has to cover the slot, and repeating an edge is how it does that
+        // without changing anything the client drew.
+        let crop = Rectangle::new(
+            resize.crop_content.location.into(),
+            resize.crop_content.size.into(),
+        );
         let physical_crop = physical_rect_from_rounded_edges(crop, output.geometry, output.scale);
-        let extension = (f64::from(resize.edge_extension()) * output.scale).ceil() as i32;
+        // How far the slot may exceed the frame being submitted. A mixed-axis
+        // path is bounded by its changeover; a slot with no source image of its
+        // own can reach the whole difference between the two ends, because it
+        // starts at the source size and the only frame it has is the target.
+        let logical_extension = if self.entries[index].source_unavailable {
+            let over = |source: i32, target: i32| source.saturating_sub(target).max(0);
+            over(resize.source_content.size.0, resize.target_content.size.0).max(over(
+                resize.source_content.size.1,
+                resize.target_content.size.1,
+            ))
+        } else {
+            resize.edge_extension()
+        };
+        let extension = (f64::from(logical_extension) * output.scale).ceil() as i32;
         let (texture, sync) =
             render_frozen_content(renderer, frozen, physical_crop.size, extension)?;
         self.entries[index].pending = Some(PendingResizeTexture {
@@ -704,39 +722,52 @@ fn render_frozen_content(
         physical_size.h.min(frozen_size.h),
     );
     let texture_element =
-        |location: (i32, i32), source: Rectangle<i32, Logical>, size: (i32, i32)| {
+        |location: (i32, i32), source: Rectangle<f64, Logical>, size: (i32, i32)| {
             TextureRenderElement::from_texture_buffer(
                 (f64::from(location.0), f64::from(location.1)),
                 &buffer,
                 None,
-                Some(source.to_f64()),
+                Some(source),
                 Some(size.into()),
                 Kind::Unspecified,
             )
         };
+    // Magnifying a strip samples bilinearly, and these textures wrap, so a
+    // source one texel wide runs past that texel's centre and blends toward
+    // whatever is on the *opposite* edge of the image. Take a sliver ending
+    // exactly at the outermost texel's centre instead: every sample then sits
+    // between that texel and its inward neighbour, weighted almost entirely on
+    // the edge, and none reaches the wrap.
+    const SLIVER: f64 = 1.0 / 64.0;
+    let last = |extent: i32| f64::from(extent - 1) + 0.5 - SLIVER;
+    let column = |height: i32| Size::<f64, Logical>::from((SLIVER, f64::from(height)));
+    let row = |width: i32| Size::<f64, Logical>::from((f64::from(width), SLIVER));
     let mut elements = vec![texture_element(
         (0, 0),
-        Rectangle::from_size(copy_size.into()),
+        Rectangle::from_size(Size::from((f64::from(copy_size.0), f64::from(copy_size.1)))),
         copy_size,
     )];
     if extend_w > 0 {
         elements.push(texture_element(
             (frozen_size.w, 0),
-            Rectangle::new((frozen_size.w - 1, 0).into(), (1, copy_size.1).into()),
+            Rectangle::new((last(frozen_size.w), 0.0).into(), column(copy_size.1)),
             (extend_w, copy_size.1),
         ));
     }
     if extend_h > 0 {
         elements.push(texture_element(
             (0, frozen_size.h),
-            Rectangle::new((0, frozen_size.h - 1).into(), (copy_size.0, 1).into()),
+            Rectangle::new((0.0, last(frozen_size.h)).into(), row(copy_size.0)),
             (copy_size.0, extend_h),
         ));
     }
     if extend_w > 0 && extend_h > 0 {
         elements.push(texture_element(
             (frozen_size.w, frozen_size.h),
-            Rectangle::new((frozen_size.w - 1, frozen_size.h - 1).into(), (1, 1).into()),
+            Rectangle::new(
+                (last(frozen_size.w), last(frozen_size.h)).into(),
+                (SLIVER, SLIVER).into(),
+            ),
             (extend_w, extend_h),
         ));
     }
@@ -971,6 +1002,32 @@ mod tests {
             cropped
                 .chunks_exact(4)
                 .all(|pixel| pixel == [255, 0, 0, 255])
+        );
+
+        // A slot with no source image of its own can exceed the only frame it
+        // has by the whole difference between the two ends, so the bound is
+        // what says how far the edge may repeat - not a constant.
+        let (wide, wide_sync) = render_frozen_content(&mut renderer, &source, (8, 2).into(), 4)
+            .expect("a bounded edge repeat fills the slot");
+        wide_sync.wait().expect("wide edge repeat completes");
+        let wide = read_texture(&mut renderer, &wide);
+        assert_eq!(
+            wide.chunks_exact(4)
+                .filter(|pixel| *pixel == [255, 0, 0, 255])
+                .count(),
+            4,
+            "the image itself is copied 1:1, never resampled"
+        );
+        assert_eq!(
+            wide.chunks_exact(4)
+                .filter(|pixel| *pixel == [0, 255, 0, 255])
+                .count(),
+            12,
+            "the outermost column fills the remaining four, without bleeding"
+        );
+        assert!(
+            render_frozen_content(&mut renderer, &source, (8, 2).into(), 2).is_err(),
+            "beyond the bound a frame is a partial image, not an unpainted strip"
         );
 
         let (extended, extended_sync) =
