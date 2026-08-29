@@ -17,7 +17,7 @@ use crate::{
     layout::LayoutRect,
     shell::{
         PointerTarget, PopupConstraint, SceneBlur, SceneBlurAlphaMask, SceneElement,
-        SceneProtocolBlur, SceneSurface,
+        SceneProtocolBlur, SceneSurface, SceneViewImage,
         effect::{popup_blur_alpha, popup_blur_element},
     },
 };
@@ -82,7 +82,7 @@ impl LayerScene {
                         clip: Some(output_bounds),
                         visibility: None,
                         output_name: output.name(),
-                        snapshot_owner: None,
+                        image: SceneViewImage::Unrelated,
                         damage_policy: Default::default(),
                         rounding: None,
                         opacity: record.appearance.opacity().value(),
@@ -225,7 +225,7 @@ fn layer_popup_surfaces(
                 clip: Some(clip),
                 visibility: Some(geometry),
                 output_name: output_name.to_owned(),
-                snapshot_owner: None,
+                image: SceneViewImage::Unrelated,
                 damage_policy: Default::default(),
                 rounding: None,
                 opacity,

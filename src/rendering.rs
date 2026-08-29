@@ -29,7 +29,7 @@ use smithay::{
 use crate::{
     cursor::CursorThemeSnapshot,
     protocol::surface_client_scale,
-    shell::{SceneBorder, SceneElement},
+    shell::{SceneBorder, SceneElement, SceneViewImage},
 };
 
 mod animation_snapshot;
@@ -448,7 +448,7 @@ impl CursorRenderer {
                             .collect::<Vec<_>>()
                     } else {
                         let mut destination = open.destination.clone();
-                        destination.snapshot_owner = Some(open.view_id);
+                        destination.image = SceneViewImage::Refresh(open.view_id);
                         let mut fallback = vec![SceneElement::Surface(destination)];
                         if let Some(blur) = open.fallback_blur.clone() {
                             fallback.push(SceneElement::Blur(blur));
@@ -503,7 +503,7 @@ impl CursorRenderer {
                             .collect::<Vec<_>>()
                     } else {
                         let mut destination = resize.destination.clone();
-                        destination.snapshot_owner = Some(resize.view_id);
+                        destination.image = SceneViewImage::Refresh(resize.view_id);
                         let mut fallback = vec![SceneElement::Surface(destination)];
                         if let Some(mut blur) = resize.blur.clone() {
                             blur.geometry = Rectangle::new(
@@ -589,8 +589,13 @@ impl CursorRenderer {
                         output.scale,
                         optimized.as_ref(),
                     );
+                    // A view this frame is not a usable image of still keeps
+                    // the one it has; see [`SceneViewImage::Retain`].
+                    if let Some(retained) = surface.image.retained() {
+                        snapshot_refresh.retain(retained);
+                    }
                     snapshot_refresh.cache_surface(
-                        surface.snapshot_owner,
+                        surface.image.refreshed(),
                         renderer,
                         surface_nodes.iter().map(|node| &node.surface),
                         &snapshot_space,

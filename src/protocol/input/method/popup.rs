@@ -10,7 +10,7 @@ use smithay::{
 };
 use tracing::{debug, trace};
 
-use crate::shell::{PointerTarget, SceneElement, SceneSurface};
+use crate::shell::{PointerTarget, SceneElement, SceneSurface, SceneViewImage};
 
 use super::super::State;
 
@@ -74,7 +74,7 @@ impl State {
             clip: Some(placement.output_bounds),
             visibility: None,
             output_name: placement.output_name,
-            snapshot_owner: None,
+            image: SceneViewImage::Unrelated,
             damage_policy: Default::default(),
             rounding: None,
             opacity: 1.0,

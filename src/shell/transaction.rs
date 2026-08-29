@@ -10,7 +10,7 @@ use tracing::{debug, info, trace};
 use crate::{desktop::ViewId, layout::LayoutRect};
 
 use super::{
-    SceneSurface, ShellState, SurfaceDamagePolicy,
+    SceneSurface, SceneViewImage, ShellState, SurfaceDamagePolicy,
     relayout::{
         ReadyRelayoutCandidate, ReadyRelayoutTopology, RetainedBackground, WorkspaceCoverTransition,
     },
@@ -68,6 +68,30 @@ impl ShellState {
             .as_ref()
             .and_then(Transition::as_protocol)
             .is_some_and(ProtocolTransition::swap_is_incomplete)
+    }
+
+    /// The window a pointer release dropped, while the round carrying that
+    /// drop has not started animating it yet.
+    ///
+    /// The grab retains that window's renderer image, and the motion the round
+    /// installs retains it again, but between the two there is a fence in
+    /// which nothing draws the view live at a rectangle worth caching: a
+    /// released window commonly hangs over an output edge, because a wide
+    /// window carried toward a narrow slot cannot be centred on the pointer
+    /// and stay wholly on the output. The image was retired on exactly the
+    /// frame the drop needed it, which is why a window dropped into a smaller
+    /// slot used to reach that slot in one frame.
+    ///
+    /// A drop landing inside an older round's fence waits in the pending
+    /// policy instead, so both are asked.
+    pub(super) fn dropped_view_awaiting_relayout(&self) -> Option<ViewId> {
+        self.pending_layout_reposition.dropped_view().or_else(|| {
+            self.presentation
+                .active
+                .as_ref()
+                .and_then(Transition::as_protocol)
+                .and_then(|round| round.layout_reposition.dropped_view())
+        })
     }
 
     /// The animating members of the transition, if it has handed off.
@@ -188,6 +212,35 @@ impl ShellState {
                                 (outer, content, output.to_owned(), output_exclusive)
                             },
                         )
+                    })
+                    .or_else(|| {
+                        // A view a live cover transition is retaining has no
+                        // motion of its own - being retained is precisely the
+                        // statement that it is not moving - and the scene draws
+                        // it at the rectangle that transition captured. This is
+                        // that same rectangle, so a capture during the cover
+                        // freezes what is on screen.
+                        //
+                        // Without it the chain reaches `logical`, which is
+                        // where the desktop has decided the view is going. A
+                        // monocle workspace gives every tiled view the full
+                        // area, so the capture recorded a rectangle the view
+                        // was never drawn at and holds no buffer for, and the
+                        // next round animated it out of that rectangle: four
+                        // views drawn at 2012x974 out of 1256x338 buffers.
+                        //
+                        // Deck reaches the same `logical` and is not answered
+                        // here - it presents two slots, so no single view
+                        // covers its workspace and nothing is retained. Its own
+                        // warning has never been reproduced; see DEV.md.
+                        let (outer, content) = self.retained_cover_geometry(id)?;
+                        let output_name = self
+                            .presentation
+                            .presented
+                            .view(id)
+                            .map(|presented| presented.output_name().to_owned())
+                            .or_else(|| self.desktop.output_name_for_view(id).map(str::to_owned))?;
+                        Some((outer, content, output_name, false))
                     })
                     .or_else(|| {
                         self.views.iter().find(|view| view.id() == id)?;
@@ -529,7 +582,7 @@ impl ShellState {
             )),
             visibility: None,
             output_name: output_name.to_owned(),
-            snapshot_owner: Some(view_id),
+            image: SceneViewImage::Refresh(view_id),
             damage_policy: if self.views[index].is_x11() {
                 SurfaceDamagePolicy::FullOnFractionalScale
             } else {

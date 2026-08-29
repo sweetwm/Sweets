@@ -56,7 +56,7 @@ pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
     PointerTarget, SceneBlur, SceneBlurAlphaMask, SceneBorder, SceneCloseFade, SceneElement,
     SceneMemory, SceneOpenFade, SceneProtocolBlur, SceneResize, SceneRounding, SceneSolid,
-    SceneSurface, SurfaceDamagePolicy, SurfaceOutputAssignment,
+    SceneSurface, SceneViewImage, SurfaceDamagePolicy, SurfaceOutputAssignment,
 };
 pub(crate) use resize::FrozenResizeContent;
 
