@@ -31,7 +31,10 @@ use crate::{
     shell::{SceneSurface, SurfaceDamagePolicy, WindowVisualFrame},
 };
 
-use super::{SceneRenderElement, geometry::physical_rect_from_rounded_edges, surface_tree};
+use super::{
+    SceneRenderElement, geometry::physical_rect_from_rounded_edges, snapshot::CachedContentImage,
+    surface_tree,
+};
 
 const MAX_SNAPSHOT_ENTRIES: usize = 64;
 const MAX_SNAPSHOT_DIMENSION: i32 = 16_384;
@@ -494,8 +497,12 @@ impl AnimationSnapshotCache {
         &mut self,
         renderer: &mut GlesRenderer,
         request: CachedAnimationSnapshotRequest,
-        elements: Vec<SceneRenderElement>,
+        image: CachedContentImage,
     ) -> Result<&mut PreparedAnimationSnapshot, AnimationSnapshotError> {
+        let CachedContentImage {
+            elements,
+            content: cached_content,
+        } = image;
         self.maintain();
         if !request.output_scale.is_finite() || request.output_scale <= 0.0 {
             return Err(AnimationSnapshotError::Rejected(
@@ -554,6 +561,7 @@ impl AnimationSnapshotCache {
                     elements
                         .iter()
                         .map(|element| element.geometry(Scale::from(request.output_scale))),
+                    cached_content,
                     physical_clip,
                 ) else {
                     return Err(SnapshotRenderError::IncompleteContent);
@@ -910,25 +918,50 @@ fn merged_extent(
 
 /// Where to crop a cached frame so the requested source is filled with pixels.
 ///
-/// The requested clip is where the window *is going*; the cached elements are
-/// where the window's last drawn frame actually sits, and the two diverge as
-/// soon as a transition has moved it. Cropping at the requested origin then
-/// samples a shifted region of the frame and leaves the rest transparent - on
-/// screen, content offset inside its own border with the background showing
-/// through the remainder, in the direction of travel, while the border and
-/// backdrop stay correct because they are separate elements.
+/// The requested clip is where the window *is going*; the cached frame is where
+/// the window's last drawn frame actually sits, and the two diverge as soon as
+/// a transition has moved it. Cropping at the requested origin then samples a
+/// shifted region of the frame and leaves the rest transparent - on screen,
+/// content offset inside its own border with the background showing through the
+/// remainder, in the direction of travel, while the border and backdrop stay
+/// correct because they are separate elements.
 ///
-/// Rebasing to the cached frame's own origin, keeping the requested size, fills
-/// the whole rectangle from real pixels. A frame that is smaller than the
-/// request cannot fill it however it is placed, so that is rejected rather than
-/// padded: a partial source is the same artifact one step later.
+/// The crop is therefore anchored at the window rectangle that frame was drawn
+/// for, keeping the requested size, which fills the whole rectangle from real
+/// pixels. That anchor is not the elements' extent: a client drawing its own
+/// shadow commits a surface tree that hangs outside its window on every side,
+/// so the extent's corner is up and to the left of the window by that margin,
+/// and cropping there offsets the content down and to the right of its own
+/// border by exactly the same amount - the artifact above, with only its sign
+/// changed. It reaches every CSD toolkit and no server-side-decorated client,
+/// which is why a terminal never showed it.
+///
+/// The anchored rectangle is kept inside the frame, because pixels are what the
+/// caller needs and an anchor recorded on one output can have been narrowed by
+/// that output's boundary. A frame smaller than the request cannot fill it
+/// however it is placed, so that is rejected rather than padded: a partial
+/// source is the same artifact one step later.
 fn cached_source_clip(
     geometries: impl IntoIterator<Item = Rectangle<i32, Physical>>,
+    content: Option<Rectangle<i32, Physical>>,
     requested: Rectangle<i32, Physical>,
 ) -> Option<Rectangle<i32, Physical>> {
     let extent = merged_extent(geometries)?;
-    (extent.size.w >= requested.size.w && extent.size.h >= requested.size.h)
-        .then(|| Rectangle::new(extent.loc, requested.size))
+    if extent.size.w < requested.size.w || extent.size.h < requested.size.h {
+        return None;
+    }
+    let anchor = content.map_or(extent.loc, |content| content.loc);
+    let clamp = |origin: i32, size: i32, low: i32, span: i32| {
+        origin.clamp(low, low.saturating_add(span.saturating_sub(size)))
+    };
+    Some(Rectangle::new(
+        (
+            clamp(anchor.x, requested.size.w, extent.loc.x, extent.size.w),
+            clamp(anchor.y, requested.size.h, extent.loc.y, extent.size.h),
+        )
+            .into(),
+        requested.size,
+    ))
 }
 
 #[derive(Debug)]
@@ -1074,11 +1107,47 @@ mod tests {
     /// moved it. Cropping at the requested origin samples a shifted region and
     /// leaves the rest transparent.
     #[test]
-    fn a_shifted_cached_frame_is_rebased_to_its_own_extent() {
+    fn a_shifted_cached_frame_is_rebased_to_the_window_it_was_drawn_for() {
         let clip = Rectangle::new((100, 40).into(), (800, 600).into());
         let shifted = Rectangle::new((116, 40).into(), (800, 600).into());
 
-        assert_eq!(cached_source_clip([shifted], clip), Some(shifted));
+        assert_eq!(
+            cached_source_clip([shifted], Some(shifted), clip),
+            Some(shifted)
+        );
+        // With nothing recorded, the frame's own extent is the only anchor
+        // available and is what the crop falls back to.
+        assert_eq!(cached_source_clip([shifted], None, clip), Some(shifted));
+    }
+
+    /// A client that draws its own shadow commits a surface tree larger than
+    /// its window on every side, so the extent's corner is outside the window.
+    /// Anchoring there offsets the content down and to the right of its own
+    /// border by that margin, with the background showing through the rest -
+    /// the artifact reported against Nautilus, Chromium and Zen while a
+    /// server-side-decorated terminal beside them was correct.
+    #[test]
+    fn a_client_drawn_shadow_does_not_move_the_crop_off_its_window() {
+        // Measured from Nautilus on a headless 2560x1440 output: a 1256x1412
+        // window inside a surface tree hanging twenty pixels outside it.
+        let window = Rectangle::new((14, 14).into(), (1256, 1412).into());
+        let tree = Rectangle::new((-6, -6).into(), (1296, 1452).into());
+
+        assert_eq!(
+            cached_source_clip([tree], Some(window), window),
+            Some(window)
+        );
+        // An anchor the frame cannot cover is kept inside it, because pixels
+        // are what the caller needs: an anchor recorded on one output can have
+        // been narrowed by that output's boundary.
+        assert_eq!(
+            cached_source_clip(
+                [tree],
+                Some(Rectangle::new((1200, 14).into(), (1256, 1412).into())),
+                window
+            ),
+            Some(Rectangle::new((34, 14).into(), (1256, 1412).into()))
+        );
     }
 
     /// A frame smaller than the request cannot fill it however it is placed, so
@@ -1089,8 +1158,8 @@ mod tests {
         let clip = Rectangle::new((100, 40).into(), (800, 600).into());
         let short = Rectangle::new((116, 40).into(), (799, 600).into());
 
-        assert_eq!(cached_source_clip([short], clip), None);
-        assert_eq!(cached_source_clip(std::iter::empty(), clip), None);
+        assert_eq!(cached_source_clip([short], Some(short), clip), None);
+        assert_eq!(cached_source_clip(std::iter::empty(), None, clip), None);
     }
 
     fn qualification(generation: u64) -> SnapshotQualification {
@@ -1444,8 +1513,8 @@ mod tests {
             Color32F::new(1.0, 0.0, 0.0, 1.0),
             Kind::Unspecified,
         );
-        let cached_clip =
-            cached_source_clip([shifted], requested).expect("the cached source is large enough");
+        let cached_clip = cached_source_clip([shifted], Some(shifted), requested)
+            .expect("the cached source is large enough");
 
         let (texture, sync) = render_snapshot_elements(&mut renderer, cached_clip, 1.0, &[source])
             .expect("shifted source snapshot renders");
