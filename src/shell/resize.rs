@@ -913,19 +913,15 @@ fn interpolate_geometry(
         ))
 }
 
-/// True when a resize from `source` to `target` submits its source frame.
-///
-/// This is the whole question behind "the renderer can hold no image of this
-/// window": an image is needed only where one is submitted, and a growing
-/// resize submits the destination frame for every pixel of its path.
-pub(super) fn resize_samples_source_frame(source: ResizeGeometry, target: ResizeGeometry) -> bool {
-    resize_content_path(source, target).samples_source_frame()
-}
-
 impl super::hit_test::SceneResize {
     /// True when the renderer must hold an image of where this window came
-    /// from. Admission asks the same question of the same geometry through
-    /// [`resize_samples_source_frame`].
+    /// from.
+    ///
+    /// A growing resize submits the destination frame for every pixel of its
+    /// path, so it never asks for one. Where a source frame is wanted and no
+    /// image exists, the renderer falls back to the destination frame rather
+    /// than failing, so this is a question about which frame to submit and
+    /// never a precondition anything upstream has to predict.
     pub(crate) fn samples_source_frame(&self) -> bool {
         self.content_path().samples_source_frame()
     }

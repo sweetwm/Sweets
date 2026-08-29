@@ -13,7 +13,7 @@ use tracing::warn;
 use crate::{
     animation::TransitionGeneration,
     desktop::ViewId,
-    shell::{SceneOpenFade, SurfaceDamagePolicy},
+    shell::{SceneOpenFade, SceneViewImage, SurfaceDamagePolicy},
 };
 
 use super::{
@@ -383,7 +383,7 @@ fn prepare_content_texture(
     scene.opacity = 1.0;
     scene.rounding = None;
     scene.protocol_blur = None;
-    scene.snapshot_owner = None;
+    scene.image = SceneViewImage::Unrelated;
     let descriptor = CachedAnimationSnapshotRequest {
         view_id: open.view_id,
         transition: open.generation,

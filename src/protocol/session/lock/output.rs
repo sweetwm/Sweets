@@ -9,7 +9,7 @@ use smithay::{
     wayland::session_lock::LockSurface,
 };
 
-use crate::shell::{PointerTarget, SceneElement, SceneSolid, SceneSurface};
+use crate::shell::{PointerTarget, SceneElement, SceneSolid, SceneSurface, SceneViewImage};
 
 pub(in crate::protocol) struct LockOutput {
     pub(in crate::protocol) output: Output,
@@ -74,7 +74,7 @@ impl LockOutput {
             clip: Some(self.geometry()),
             visibility: None,
             output_name: self.output.name(),
-            snapshot_owner: None,
+            image: SceneViewImage::Unrelated,
             damage_policy: Default::default(),
             rounding: None,
             opacity: 1.0,

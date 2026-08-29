@@ -30,6 +30,53 @@ pub(crate) enum SurfaceDamagePolicy {
     FullOnFractionalScale,
 }
 
+/// What this frame does for the renderer's cached image of a view.
+///
+/// The image is normally produced by drawing the view from its live surface,
+/// so an ordinary root both owns the image and replaces it every frame. Two
+/// other states are real: a surface that is nobody's view root has no bearing
+/// on any image, and a view drawn from a frame that is not a usable
+/// replacement still needs the image it already has.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum SceneViewImage {
+    /// Neither owns nor needs a view image.
+    #[default]
+    Unrelated,
+    /// Replace this view's image with the frame drawn here.
+    Refresh(crate::desktop::ViewId),
+    /// Keep this view's image; this frame must not replace it.
+    ///
+    /// The precedent is the transition elements, which retain the image they
+    /// are animating out of while nothing draws the view live. A window a
+    /// pointer is dragging is the same case seen earlier: it is still drawn
+    /// from its live surface, but its slot is covered and its rectangle
+    /// commonly hangs over an output edge, so this frame cannot own the image
+    /// while the drop that follows still needs one to resize out of.
+    Retain(crate::desktop::ViewId),
+}
+
+impl SceneViewImage {
+    /// The view whose image this frame replaces, if any.
+    ///
+    /// Cached borders follow their content: a ring cached beside a frame that
+    /// must not replace the image would install itself around pixels it never
+    /// enclosed.
+    pub(crate) const fn refreshed(self) -> Option<crate::desktop::ViewId> {
+        match self {
+            Self::Refresh(view_id) => Some(view_id),
+            Self::Unrelated | Self::Retain(_) => None,
+        }
+    }
+
+    /// The view whose image must survive this frame, however it was produced.
+    pub(crate) const fn retained(self) -> Option<crate::desktop::ViewId> {
+        match self {
+            Self::Refresh(view_id) | Self::Retain(view_id) => Some(view_id),
+            Self::Unrelated => None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct SceneSurface {
     pub(crate) surface: WlSurface,
@@ -37,7 +84,7 @@ pub(crate) struct SceneSurface {
     pub(crate) clip: Option<Rectangle<i32, Logical>>,
     pub(crate) visibility: Option<Rectangle<i32, Logical>>,
     pub(crate) output_name: String,
-    pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
+    pub(crate) image: SceneViewImage,
     pub(crate) damage_policy: SurfaceDamagePolicy,
     pub(crate) rounding: Option<SceneRounding>,
     pub(crate) opacity: f32,
@@ -472,7 +519,7 @@ impl ShellState {
                                 clip: frame.output_clip(),
                                 visibility: Some(projection.visibility),
                                 output_name: frame.output_name().to_owned(),
-                                snapshot_owner: None,
+                                image: SceneViewImage::Unrelated,
                                 damage_policy: SurfaceDamagePolicy::Tracked,
                                 rounding: None,
                                 opacity,
@@ -488,7 +535,7 @@ impl ShellState {
                     // The callback/output scene has historically identified
                     // every live managed root, independently of close-cache
                     // eligibility in the display scene.
-                    root.snapshot_owner = Some(id);
+                    root.image = SceneViewImage::Refresh(id);
                     surfaces.push(root);
                     Some(surfaces)
                 })
@@ -557,7 +604,7 @@ impl ShellState {
                     sample.target.content.location.into(),
                     sample.target.content.size.into(),
                 ));
-                destination.snapshot_owner = None;
+                destination.image = SceneViewImage::Unrelated;
                 let protocol_blurs = self.views[index]
                     .motion
                     .as_ref()
@@ -802,7 +849,7 @@ impl ShellState {
                     clip: frame.output_clip(),
                     visibility: Some(projection.visibility),
                     output_name: output_name.clone(),
-                    snapshot_owner: None,
+                    image: SceneViewImage::Unrelated,
                     damage_policy: SurfaceDamagePolicy::Tracked,
                     rounding: None,
                     opacity,

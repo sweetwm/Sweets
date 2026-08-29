@@ -2,7 +2,7 @@ use smithay::utils::{Logical, Point, Size};
 
 use crate::desktop::ViewId;
 
-use super::{SceneElement, ShellState};
+use super::{SceneElement, SceneViewImage, ShellState};
 
 pub(crate) struct ViewCaptureScene {
     pub(crate) view_id: ViewId,
@@ -31,7 +31,7 @@ impl ShellState {
         surface.clip = Some(smithay::utils::Rectangle::from_size(
             projection.logical_size,
         ));
-        surface.snapshot_owner = None;
+        surface.image = SceneViewImage::Unrelated;
         surface.protocol_blur = None;
         surface.special = false;
         if let Some(rounding) = &mut surface.rounding {

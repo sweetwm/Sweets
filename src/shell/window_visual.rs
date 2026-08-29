@@ -5,8 +5,8 @@ use smithay::{
 };
 
 use super::{
-    SceneProtocolBlur, SceneRounding, SceneSurface, ShellState, SurfaceDamagePolicy,
-    appearance::PresentedAppearance,
+    SceneProtocolBlur, SceneRounding, SceneSurface, SceneViewImage, ShellState,
+    SurfaceDamagePolicy, appearance::PresentedAppearance,
 };
 use crate::{desktop::ViewId, layout::LayoutRect};
 
@@ -109,7 +109,7 @@ pub(crate) struct WindowVisualFrame<'a> {
     snapshot_output_clip: Option<Rectangle<i32, Logical>>,
     appearance: PresentedAppearance,
     damage_policy: SurfaceDamagePolicy,
-    snapshot_owner: Option<ViewId>,
+    image: SceneViewImage,
     special: bool,
 }
 
@@ -142,8 +142,12 @@ impl WindowVisualFrame<'_> {
         self.special
     }
 
+    /// The view whose cached ring this frame's borders may replace.
+    ///
+    /// A border is cached beside the content it encloses, so it follows
+    /// [`SceneViewImage::refreshed`] rather than asking a second question.
     pub(crate) const fn snapshot_owner(&self) -> Option<ViewId> {
-        self.snapshot_owner
+        self.image.refreshed()
     }
 
     pub(crate) const fn damage_policy(&self) -> SurfaceDamagePolicy {
@@ -182,7 +186,7 @@ impl WindowVisualFrame<'_> {
             clip,
             visibility: None,
             output_name: self.output_name.to_owned(),
-            snapshot_owner: self.snapshot_owner,
+            image: self.image,
             damage_policy: self.damage_policy,
             rounding: (!self.appearance.corner_radius().is_zero()).then_some(SceneRounding {
                 geometry: content,
@@ -212,7 +216,7 @@ impl WindowVisualFrame<'_> {
             clip,
             visibility: None,
             output_name: self.output_name.to_owned(),
-            snapshot_owner: None,
+            image: SceneViewImage::Unrelated,
             damage_policy: self.damage_policy,
             rounding: None,
             opacity: 1.0,
@@ -284,14 +288,45 @@ impl ShellState {
         let minimize_snapshots_enabled = self.animations.enabled()
             && self.animations.window_minimize().enabled()
             && !self.animations.window_minimize().duration().is_zero();
-        let snapshot_owner = (!self.has_vacated_slot_presentation(id)
+        let refreshes_image = !self.has_vacated_slot_presentation(id)
             && (!self.desktop.is_floating(id)
                 || self.desktop.is_covering(id)
                 || resize_snapshots_enabled
                 || close_snapshots_enabled
                 || minimize_snapshots_enabled)
-            && self.desktop.output_contains(output_name, geometry.outer()))
-        .then_some(id);
+            && self.desktop.output_contains(output_name, geometry.outer());
+        // A window a pointer is dragging fails both of those tests for most of
+        // its grab, and the drop that ends the grab is precisely when its image
+        // is needed: a window let go of into a smaller slot resizes out of the
+        // rectangle it was released at. Its slot is covered while the vacated
+        // cover lives, and once that retires at the survivors' handoff the
+        // window is usually hanging over an output edge, because a wide window
+        // carried toward a narrow slot cannot be centred on the pointer and
+        // stay wholly on the output.
+        //
+        // Retain rather than refresh. The pre-drag image is already the right
+        // size - a tiled drag carries the window, it does not resize it - and
+        // the crop is rebased to the frame's own window rectangle, so the
+        // location it was drawn at does not matter. Refreshing instead would
+        // hand the vacated cover an image of the window at the pointer to
+        // rebuild its own slot from, and would let two outputs fight over one
+        // entry while the window straddles a seam.
+        //
+        // The grab is not the whole lifetime. Clearing the overlay is the
+        // first thing a release does, and the round it starts only installs
+        // the motion that retains the image again at its handoff, so the
+        // fence in between would retire the image on exactly the frame the
+        // drop needs it. See `ShellState::dropped_view_awaiting_relayout`.
+        let image = if refreshes_image {
+            SceneViewImage::Refresh(id)
+        } else if resize_snapshots_enabled
+            && (self.desktop.move_overlay() == Some(id)
+                || self.dropped_view_awaiting_relayout() == Some(id))
+        {
+            SceneViewImage::Retain(id)
+        } else {
+            SceneViewImage::Unrelated
+        };
         Some(WindowVisualFrame {
             view_id: id,
             root: view.root_surface(),
@@ -305,7 +340,7 @@ impl ShellState {
             } else {
                 SurfaceDamagePolicy::Tracked
             },
-            snapshot_owner,
+            image,
             special: self.presented_is_special(id),
         })
     }

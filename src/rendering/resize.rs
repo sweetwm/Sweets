@@ -18,7 +18,7 @@ use tracing::{debug, warn};
 use crate::{
     animation::TransitionGeneration,
     desktop::ViewId,
-    shell::{FrozenResizeContent, SceneResize, SurfaceDamagePolicy},
+    shell::{FrozenResizeContent, SceneResize, SceneViewImage, SurfaceDamagePolicy},
 };
 
 use super::animation_snapshot::AnimationSnapshotError;
@@ -636,7 +636,7 @@ fn prepare_destination(
     scene.opacity = 1.0;
     scene.rounding = None;
     scene.protocol_blur = None;
-    scene.snapshot_owner = None;
+    scene.image = SceneViewImage::Unrelated;
     let descriptor = snapshot_descriptor(
         resize,
         AnimationSnapshotRole::Destination,
