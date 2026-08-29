@@ -38,6 +38,12 @@ use crate::shell::appearance::PresentedAppearance;
 pub(in crate::shell) enum CoverKind {
     Maximized,
     Fullscreen,
+    /// One view its layout presents alone, its siblings mapped behind it.
+    ///
+    /// Distinct from `Maximized` because nothing about the view's own state
+    /// says it covers - its workspace's layout does - so it stops covering the
+    /// moment the layout changes or another view is promoted over it.
+    Layout,
 }
 
 /// One covering view and the kind of cover it held.

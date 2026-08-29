@@ -989,7 +989,7 @@ impl ShellState {
         include: impl Fn(ViewId) -> bool,
     ) -> Option<PointerTarget> {
         let order = self
-            .maximize_cover_input_order()
+            .workspace_cover_input_order()
             .unwrap_or_else(|| self.visual_presentation_order());
         for id in order {
             if !include(id) {
