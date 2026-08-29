@@ -386,7 +386,7 @@ impl ResizeRenderCache {
         if let Some(accepted) = accepted {
             return Ok(accepted);
         }
-        let elements = views.content_elements(resize.view_id, &output.into());
+        let image = views.content_image(resize.view_id, &output.into());
         // The renderer's image of a view belongs to the renderer, not to an
         // output. A crossing resize is drawn on both of the outputs it owns,
         // and only the one pacing it ever held the window's pixels: early in
@@ -407,7 +407,7 @@ impl ResizeRenderCache {
         // and it is taken before the snapshot store is asked. Letting the
         // store fail here instead would latch the whole transition, which
         // would then refuse the pacing output too.
-        if elements.is_empty()
+        if image.elements.is_empty()
             && let Some(borrowed) = self.sibling_source_frame(resize, output.name)
         {
             return Ok(borrowed);
@@ -421,7 +421,7 @@ impl ResizeRenderCache {
             output,
         );
         snapshots
-            .prepare_cached(renderer, descriptor, elements)
+            .prepare_cached(renderer, descriptor, image)
             .map(|snapshot| snapshot.ordered_texture().clone())
             .map_err(ResizeRenderError::SourceSnapshot)
     }

@@ -62,7 +62,26 @@ pub(super) struct SnapshotRefresh {
 
 pub(super) struct SnapshotSurfacePresentation {
     pub(super) clip: Rectangle<i32, Physical>,
+    /// Where this frame's window content rectangle sits, before the output
+    /// boundary is applied to it.
+    ///
+    /// It is not the extent of what was drawn: a client that draws its own
+    /// shadow commits a surface tree larger than its window on every side, and
+    /// the two origins then differ by that margin. See
+    /// [`CachedSnapshot::content`].
+    pub(super) content: Option<Rectangle<i32, Physical>>,
     pub(super) rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
+}
+
+/// One renderer image of one view, ready to be cropped into a transition
+/// source.
+#[derive(Default)]
+pub(super) struct CachedContentImage {
+    pub(super) elements: Vec<SceneRenderElement>,
+    /// Where the window's content rectangle sat in the frame `elements` came
+    /// from, in the asking output's space. Absent when nothing recorded it, and
+    /// the crop then falls back to the elements' own extent.
+    pub(super) content: Option<Rectangle<i32, Physical>>,
 }
 
 pub(super) struct SnapshotContentReplacement {
@@ -77,7 +96,21 @@ pub(super) struct SnapshotContentReplacement {
 #[derive(Default)]
 struct CachedSnapshot {
     elements: Vec<CachedRenderElement>,
+    /// Where the view's content rectangle sat in the frame `elements` were
+    /// drawn from.
+    ///
+    /// A transition source is cropped out of this image, and the crop belongs
+    /// at the window, not at the corner of whatever the client committed. A
+    /// client that draws its own shadow - GTK, Chromium, and every other CSD
+    /// toolkit - hangs that shadow outside its window geometry on all four
+    /// sides, so the elements' merged extent starts above and to the left of
+    /// the window and cannot stand in for it.
+    content: Option<Rectangle<i32, Physical>>,
     resize_source: Option<Vec<CachedRenderElement>>,
+    /// [`Self::content`] for `resize_source`, which is a different rectangle
+    /// whenever the two lists are: a whole-object opening publishes the pose it
+    /// was drawn at, while the copy a resize samples is the slot behind it.
+    resize_source_content: Option<Rectangle<i32, Physical>>,
     /// The output space `elements` are expressed in.
     ///
     /// One image belongs to one output, because that is the frame it was taken
@@ -98,6 +131,21 @@ impl CachedSnapshot {
         target: &SnapshotOutputSpace,
     ) -> Option<&'a SnapshotOutputSpace> {
         self.space.as_ref().filter(|held| *held != target)
+    }
+
+    /// The list a resize samples, with the rectangle it is anchored at.
+    ///
+    /// The dedicated copy exists because the close presentation carries its own
+    /// alpha, which a resize applying its interpolated opacity would fade
+    /// twice. Its anchor travels with it: the two lists can describe different
+    /// rectangles, so taking one list's pixels with the other's origin would
+    /// crop the image somewhere it never was.
+    fn resize_source_image(&self) -> (&[CachedRenderElement], Option<Rectangle<i32, Physical>>) {
+        self.resize_source
+            .as_deref()
+            .map_or((self.elements.as_slice(), self.content), |dedicated| {
+                (dedicated, self.resize_source_content)
+            })
     }
 
     /// Replaces the cached borders, keeping the content element first so the
@@ -287,22 +335,27 @@ impl ViewImageCache {
     /// outputs, and the frame it was cached from was drawn on only one of
     /// them, so the image is relocated into the asking output's space before
     /// it is rendered.
-    pub(super) fn content_elements(
+    pub(super) fn content_image(
         &self,
         view_id: ViewId,
         target: &SnapshotOutputSpace,
-    ) -> Vec<SceneRenderElement> {
+    ) -> CachedContentImage {
         let snapshots = self.snapshots.borrow();
         let Some(snapshot) = snapshots.get(&view_id) else {
-            return Vec::new();
+            return CachedContentImage::default();
         };
         let held = snapshot.relocation_from(target);
-        select_resize_source(&snapshot.elements, snapshot.resize_source.as_deref())
-            .iter()
-            .filter_map(|element| {
-                relocated(element, held, target).render_content(target.scale(), 1.0)
-            })
-            .collect()
+        let (cached, content) = snapshot.resize_source_image();
+        CachedContentImage {
+            elements: cached
+                .iter()
+                .filter_map(|element| {
+                    relocated(element, held, target).render_content(target.scale(), 1.0)
+                })
+                .collect(),
+            content: content
+                .map(|content| held.map_or(content, |held| held.relocate_rect(target, content))),
+        }
     }
 
     /// Replaces the cached content, keeping any cached borders.
@@ -417,6 +470,7 @@ impl ViewImageCache {
             rounding,
         }];
         elements.extend(borders);
+        let mut resize_source_content = None;
         let resize_source = resize_source.map(|replacement| {
             let texture_size = replacement.texture.size();
             let clip = super::geometry::physical_rect_from_rounded_edges(
@@ -424,6 +478,7 @@ impl ViewImageCache {
                 replacement.space.geometry(),
                 replacement.space.scale(),
             );
+            resize_source_content = Some(clip);
             vec![CachedRenderElement::Texture {
                 buffer: TextureBuffer::from_texture(
                     renderer,
@@ -447,7 +502,12 @@ impl ViewImageCache {
             view_id,
             CachedSnapshot {
                 elements,
+                // A replacement texture is exactly the rectangle it is drawn
+                // into, so this is also its own extent; recording it keeps the
+                // crop anchored the same way whatever produced the image.
+                content: Some(clip),
                 resize_source,
+                resize_source_content,
                 space: Some(space),
                 has_content: true,
                 borders_included: !preserve_borders,
@@ -472,10 +532,6 @@ impl ViewImageCache {
             CloseSnapshotStats::default()
         }
     }
-}
-
-fn select_resize_source<'a, T>(close_presentation: &'a [T], dedicated: Option<&'a [T]>) -> &'a [T] {
-    dedicated.unwrap_or(close_presentation)
 }
 
 impl SnapshotRefresh {
@@ -555,6 +611,9 @@ impl SnapshotRefresh {
             .collect::<Vec<_>>();
         let entry = self.entries.entry(owner).or_default();
         entry.space = Some(space.clone());
+        if !cached.is_empty() {
+            entry.content = entry.content.or(presentation.content);
+        }
         entry.has_content |= !cached.is_empty();
         entry.elements.extend(cached);
     }
@@ -914,7 +973,7 @@ fn buffer_scale(element: &WaylandSurfaceRenderElement<GlesRenderer>, texture: &G
 
 #[cfg(test)]
 mod tests {
-    use super::{CachedSnapshot, SnapshotOutputSpace, ViewImageCache, select_resize_source};
+    use super::{CachedSnapshot, SnapshotOutputSpace, ViewImageCache};
     use crate::desktop::ViewId;
     use smithay::utils::Rectangle;
 
@@ -953,14 +1012,26 @@ mod tests {
         assert!(!snapshots.contains_key(&goes));
     }
 
+    /// A resize samples the opaque copy when one exists, and that copy's own
+    /// anchor with it. The two lists can describe different rectangles - a
+    /// whole-object opening publishes the pose it was drawn at while the copy
+    /// is the slot behind it - so taking one list's pixels with the other's
+    /// origin would crop the image somewhere it never was.
     #[test]
     fn zoom_close_and_resize_keep_distinct_accepted_representations() {
-        let whole_object = ["content-plus-border"];
-        let raw_content = ["content-only"];
-        assert_eq!(
-            select_resize_source(&whole_object, Some(&raw_content)),
-            &raw_content
-        );
-        assert_eq!(select_resize_source(&whole_object, None), &whole_object);
+        let pose = Rectangle::new((40, 40).into(), (100, 100).into());
+        let slot = Rectangle::new((0, 0).into(), (200, 200).into());
+        let mut snapshot = CachedSnapshot {
+            elements: Vec::new(),
+            content: Some(pose),
+            resize_source: Some(Vec::new()),
+            resize_source_content: Some(slot),
+            ..CachedSnapshot::default()
+        };
+        assert_eq!(snapshot.resize_source_image().1, Some(slot));
+
+        snapshot.resize_source = None;
+        snapshot.resize_source_content = None;
+        assert_eq!(snapshot.resize_source_image().1, Some(pose));
     }
 }

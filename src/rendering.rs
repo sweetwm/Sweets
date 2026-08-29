@@ -596,6 +596,18 @@ impl CursorRenderer {
                         &snapshot_space,
                         SnapshotSurfacePresentation {
                             clip: local_clip,
+                            // The window rectangle itself, without the output
+                            // boundary `local_clip` carries: a transition
+                            // source is cropped at the window, and a client
+                            // that draws its own shadow commits a tree whose
+                            // corner is outside it.
+                            content: surface.clip.map(|content| {
+                                physical_rect_from_rounded_edges(
+                                    content,
+                                    output.geometry,
+                                    output.scale,
+                                )
+                            }),
                             rounding: surface.rounding.map(|rounding| {
                                 (
                                     Rectangle::new(
