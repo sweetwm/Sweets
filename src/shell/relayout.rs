@@ -187,11 +187,42 @@ pub(super) struct RelayoutBatch {
     workspace_cover: Option<WorkspaceCoverTransition>,
 }
 
+/// One view retained under a growing cover, and the rectangle it was drawn at.
+///
+/// The geometry travels with the transition rather than being read from the
+/// presented sample when the scene draws it. This view has no motion of its
+/// own - being retained is precisely the statement that it is not moving - so
+/// that sample is its only other source, and by the time the cover is
+/// animating the sample describes where the desktop has moved it to, not where
+/// it was. It was then drawn at the cover's own rectangle out of a buffer that
+/// could not fill it, which is the flicker behind a growing monocle window.
+///
+/// Three attempts to fix that by changing when samples are dropped each broke
+/// something further away, because that lifetime is shared with close,
+/// minimize, restore and every workspace switch. See
+/// `plan/LAYOUT-OCCLUSION-ANIMATION.md` section 7.1. The rectangle belongs to
+/// the transition that retained it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct RetainedBackground {
+    pub(super) view_id: ViewId,
+    pub(super) outer: LayoutRect,
+    pub(super) content: LayoutRect,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct WorkspaceCoverTransition {
     pub(super) view_id: ViewId,
     pub(super) entering: bool,
-    pub(super) retained_background: Vec<ViewId>,
+    pub(super) retained_background: Vec<RetainedBackground>,
+}
+
+impl WorkspaceCoverTransition {
+    fn retained_ids(&self) -> Vec<ViewId> {
+        self.retained_background
+            .iter()
+            .map(|retained| retained.view_id)
+            .collect()
+    }
 }
 
 pub(super) enum ReadyRelayoutTopology {
@@ -771,17 +802,38 @@ impl ShellState {
                     })
             })
             .collect::<Vec<_>>();
+        let retained = batch
+            .workspace_cover
+            .as_ref()
+            .filter(|transition| transition.entering)
+            .map(WorkspaceCoverTransition::retained_ids)
+            .unwrap_or_default();
         Some(compose_relayout_order(
             &batch.source_order,
             &batch.target_order,
             &overlay,
-            batch
-                .workspace_cover
-                .as_ref()
-                .filter(|transition| transition.entering)
-                .map_or(&[], |transition| transition.retained_background.as_slice()),
+            &retained,
             false,
         ))
+    }
+
+    /// Where a view retained under a growing cover should be drawn.
+    ///
+    /// Answered before the presented sample, which by now describes where the
+    /// desktop has moved this view to rather than where it was; see
+    /// [`RetainedBackground`].
+    pub(super) fn retained_cover_geometry(
+        &self,
+        view_id: ViewId,
+    ) -> Option<(LayoutRect, LayoutRect)> {
+        self.visual_batch()?
+            .workspace_cover
+            .as_ref()
+            .filter(|transition| transition.entering)?
+            .retained_background
+            .iter()
+            .find(|retained| retained.view_id == view_id)
+            .map(|retained| (retained.outer, retained.content))
     }
 
     /// Retained cover backgrounds are display-only. Input follows the logical

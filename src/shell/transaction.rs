@@ -11,7 +11,9 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 
 use super::{
     SceneSurface, ShellState, SurfaceDamagePolicy,
-    relayout::{ReadyRelayoutCandidate, ReadyRelayoutTopology, WorkspaceCoverTransition},
+    relayout::{
+        ReadyRelayoutCandidate, ReadyRelayoutTopology, RetainedBackground, WorkspaceCoverTransition,
+    },
 };
 
 mod readiness;
@@ -1323,6 +1325,7 @@ impl ShellState {
                     && !self.desktop.is_minimized(id)
                     && self.views.iter().any(|view| view.id() == id)
             },
+            |id| self.presented_target(id),
         );
         let detached_closing = self
             .outgoing_of(super::OutgoingKind::is_closing)
@@ -1664,20 +1667,21 @@ fn workspace_cover_views(covers: &[PresentedCover]) -> Vec<ViewId> {
 fn classify_workspace_cover_transition(
     source: &[ViewId],
     target: &[ViewId],
-    source_maximized: &[ViewId],
-    target_maximized: &[ViewId],
+    source_cover: &[ViewId],
+    target_cover: &[ViewId],
     same_workspace: impl Fn(ViewId, ViewId) -> bool,
     eligible: impl Fn(ViewId) -> bool,
+    presented: impl Fn(ViewId) -> Option<(LayoutRect, LayoutRect)>,
 ) -> Option<WorkspaceCoverTransition> {
-    let entered = target_maximized
+    let entered = target_cover
         .iter()
         .copied()
-        .filter(|id| !source_maximized.contains(id))
+        .filter(|id| !source_cover.contains(id))
         .collect::<Vec<_>>();
-    let exited = source_maximized
+    let exited = source_cover
         .iter()
         .copied()
-        .filter(|id| !target_maximized.contains(id))
+        .filter(|id| !target_cover.contains(id))
         .collect::<Vec<_>>();
     let (view_id, entering) = match (entered.as_slice(), exited.as_slice()) {
         ([view_id], []) => (*view_id, true),
@@ -1712,10 +1716,29 @@ fn classify_workspace_cover_transition(
         && changed
             .iter()
             .all(|id| eligible(*id) && same_workspace(view_id, *id)))
-    .then_some(WorkspaceCoverTransition {
+    .then(|| WorkspaceCoverTransition {
         view_id,
         entering,
-        retained_background: if entering { removed } else { Vec::new() },
+        // Captured here, where the presented sample still describes where each
+        // of these views was drawn: this runs before the handoff advances that
+        // sample to the target. A view whose rectangle cannot be answered is
+        // left out rather than guessed at, which retains nothing for it and is
+        // the behaviour from before backgrounds were retained at all.
+        retained_background: if entering {
+            removed
+                .iter()
+                .filter_map(|id| {
+                    let (outer, content) = presented(*id)?;
+                    Some(RetainedBackground {
+                        view_id: *id,
+                        outer,
+                        content,
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
     })
 }
 
@@ -1798,8 +1821,8 @@ mod tests {
 
     use super::scene;
     use super::{
-        CoverKind, PresentedCover, ProtocolTransition, SpecialPresentation, Transition,
-        classify_workspace_cover_transition, covered_detached_topology_removal,
+        CoverKind, PresentedCover, ProtocolTransition, RetainedBackground, SpecialPresentation,
+        Transition, classify_workspace_cover_transition, covered_detached_topology_removal,
         covered_topology_removal, direct_manipulation_completion, held_transaction_chain_is_idle,
         interactive_resize_completion, move_overlay_order, participates_in_relayout,
         presentation_membership_changed, rebind_barrier, same_presentation_membership,
@@ -2018,6 +2041,16 @@ mod tests {
         assert!(super::recomposing_views(&maximized, &maximized).is_empty());
     }
 
+    /// Every view has the same rectangle here; the classification under test
+    /// is about membership, and the geometry only has to be answerable.
+    fn test_rect() -> LayoutRect {
+        LayoutRect::new((0, 0), (100, 100))
+    }
+
+    fn test_presented(_: ViewId) -> Option<(LayoutRect, LayoutRect)> {
+        Some((test_rect(), test_rect()))
+    }
+
     #[test]
     fn workspace_cover_classification_is_exact_and_directional() {
         let cover = ViewId::for_test(1);
@@ -2035,11 +2068,19 @@ mod tests {
             &[cover],
             same_workspace,
             |_| true,
+            test_presented,
         )
         .expect("covered maximize entry");
         assert_eq!(entering.view_id, cover);
         assert!(entering.entering);
-        assert_eq!(entering.retained_background, [sibling]);
+        assert_eq!(
+            entering.retained_background,
+            [RetainedBackground {
+                view_id: sibling,
+                outer: test_rect(),
+                content: test_rect(),
+            }]
+        );
 
         let exiting = classify_workspace_cover_transition(
             &[cover, other_output],
@@ -2048,6 +2089,7 @@ mod tests {
             &[],
             same_workspace,
             |_| true,
+            test_presented,
         )
         .expect("prepared maximize exit");
         assert_eq!(exiting.view_id, cover);
@@ -2062,6 +2104,7 @@ mod tests {
                 &[cover],
                 same_workspace,
                 |_| true,
+                test_presented,
             )
             .is_none()
         );
@@ -2073,6 +2116,7 @@ mod tests {
                 &[],
                 same_workspace,
                 |_| true,
+                test_presented,
             )
             .is_none()
         );
@@ -2084,6 +2128,7 @@ mod tests {
                 &[cover],
                 same_workspace,
                 |id| id != sibling,
+                test_presented,
             )
             .is_none()
         );
@@ -2115,6 +2160,7 @@ mod tests {
             &[maximized],
             |left, right| desktop.workspace_for_view(left) == desktop.workspace_for_view(right),
             |id| desktop.is_mapped(id) && !desktop.is_closing(id),
+            test_presented,
         )
         .expect("maximize entry");
         assert!(entering.entering);
@@ -2130,6 +2176,7 @@ mod tests {
             &[],
             |left, right| desktop.workspace_for_view(left) == desktop.workspace_for_view(right),
             |id| desktop.is_mapped(id) && !desktop.is_closing(id),
+            test_presented,
         )
         .expect("maximize exit");
         assert!(!exiting.entering);

@@ -254,6 +254,11 @@ impl ShellState {
                         output_bounds.size.into(),
                     )),
                 )
+            } else if let Some((outer, content)) = self.retained_cover_geometry(id) {
+                // A view retained under a growing cover is drawn where it was,
+                // which the transition that retained it knows and the presented
+                // sample no longer does; see `RetainedBackground`.
+                (outer, content, self.presented_output_name(id)?, None)
             } else {
                 let (outer, content) = self.presented_target(id)?;
                 (outer, content, self.presented_output_name(id)?, None)
