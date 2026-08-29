@@ -184,11 +184,11 @@ pub(super) struct RelayoutBatch {
     source_order: Vec<ViewId>,
     target_order: Vec<ViewId>,
     members: Vec<ViewId>,
-    maximize_cover: Option<MaximizeCoverTransition>,
+    workspace_cover: Option<WorkspaceCoverTransition>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct MaximizeCoverTransition {
+pub(super) struct WorkspaceCoverTransition {
     pub(super) view_id: ViewId,
     pub(super) entering: bool,
     pub(super) retained_background: Vec<ViewId>,
@@ -197,7 +197,7 @@ pub(super) struct MaximizeCoverTransition {
 pub(super) enum ReadyRelayoutTopology {
     Stable,
     Unsafe,
-    MaximizeCover(MaximizeCoverTransition),
+    WorkspaceCover(WorkspaceCoverTransition),
 }
 
 impl ShellState {
@@ -278,10 +278,10 @@ impl ShellState {
         covering_ready: bool,
         layout_reposition: LayoutRepositionPolicy,
     ) -> bool {
-        let (topology_changed, maximize_cover) = match topology {
+        let (topology_changed, workspace_cover) = match topology {
             ReadyRelayoutTopology::Stable => (false, None),
             ReadyRelayoutTopology::Unsafe => (true, None),
-            ReadyRelayoutTopology::MaximizeCover(transition) => (false, Some(transition)),
+            ReadyRelayoutTopology::WorkspaceCover(transition) => (false, Some(transition)),
         };
         let changed = candidates
             .into_iter()
@@ -683,7 +683,7 @@ impl ShellState {
             source_order,
             target_order,
             members,
-            maximize_cover,
+            workspace_cover,
         };
         debug!(
             members = batch.members.len(),
@@ -776,7 +776,7 @@ impl ShellState {
             &batch.target_order,
             &overlay,
             batch
-                .maximize_cover
+                .workspace_cover
                 .as_ref()
                 .filter(|transition| transition.entering)
                 .map_or(&[], |transition| transition.retained_background.as_slice()),
@@ -784,13 +784,15 @@ impl ShellState {
         ))
     }
 
-    /// Maximize cover backgrounds are display-only. Input follows the logical
+    /// Retained cover backgrounds are display-only. Input follows the logical
     /// target membership, so a sibling retained under the growing cover cannot
-    /// receive pointer focus or clicks.
-    pub(super) fn maximize_cover_input_order(&self) -> Option<Vec<ViewId>> {
+    /// receive pointer focus or clicks. That holds for a layout cover exactly
+    /// as it does for a maximized one: the sibling is a picture of where it
+    /// was, and the desktop has already stopped presenting it.
+    pub(super) fn workspace_cover_input_order(&self) -> Option<Vec<ViewId>> {
         let batch = self.visual_batch()?;
         batch
-            .maximize_cover
+            .workspace_cover
             .as_ref()
             .map(|_| batch.target_order.clone())
     }

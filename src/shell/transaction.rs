@@ -11,7 +11,7 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 
 use super::{
     SceneSurface, ShellState, SurfaceDamagePolicy,
-    relayout::{MaximizeCoverTransition, ReadyRelayoutCandidate, ReadyRelayoutTopology},
+    relayout::{ReadyRelayoutCandidate, ReadyRelayoutTopology, WorkspaceCoverTransition},
 };
 
 mod readiness;
@@ -249,6 +249,8 @@ impl ShellState {
                     CoverKind::Fullscreen
                 } else if self.desktop.is_maximized(view) {
                     CoverKind::Maximized
+                } else if self.desktop.is_layout_cover(view) {
+                    CoverKind::Layout
                 } else {
                     return None;
                 };
@@ -1305,13 +1307,13 @@ impl ShellState {
                 view.open_fade = None;
             }
         }
-        let source_maximized = PresentedCover::views_of(&source_covers, CoverKind::Maximized);
-        let target_maximized = PresentedCover::views_of(&target_covers, CoverKind::Maximized);
-        let maximize_cover = classify_maximize_cover_transition(
+        let source_cover = workspace_cover_views(&source_covers);
+        let target_cover = workspace_cover_views(&target_covers);
+        let workspace_cover = classify_workspace_cover_transition(
             &source_order,
             &target_order,
-            &source_maximized,
-            &target_maximized,
+            &source_cover,
+            &target_cover,
             |first, second| {
                 self.desktop.workspace_for_view(first) == self.desktop.workspace_for_view(second)
             },
@@ -1387,14 +1389,19 @@ impl ShellState {
                 .filter(|candidate| candidate.changes_geometry())
                 .cloned()
                 .collect::<Vec<_>>();
-            // `maximize_cover` stays ahead of the occlusion exemption below. A
-            // workspace cover also removes siblings from the presentation while
-            // they remain mapped, so that exemption would answer for maximize
-            // and fullscreen as well; ordering the branches is the whole of the
-            // separation, and `maximize-reversal` and `fullscreen-reversal` in
-            // the matrix are what prove it held.
-            let topology = if let Some(transition) = maximize_cover {
-                ReadyRelayoutTopology::MaximizeCover(transition)
+            // The cover branch answers first, and monocle now reaches it: one
+            // view its layout presents alone is a workspace cover in every
+            // sense that matters here, so it retains its siblings underneath
+            // while it grows rather than leaving them at handoff. That is the
+            // whole of why entering monocle reads like maximizing.
+            //
+            // The occlusion exemption below is what remains - a membership
+            // change with no single view covering, which is every promotion of
+            // a monocle top and every deck change. `maximize-reversal` and
+            // `fullscreen-reversal` prove the older path through this branch is
+            // unchanged.
+            let topology = if let Some(transition) = workspace_cover {
+                ReadyRelayoutTopology::WorkspaceCover(transition)
             } else if active.topology_changed
                 && !opening_topology
                 && !removal_topology_covered
@@ -1636,14 +1643,32 @@ fn recomposing_views(source: &[PresentedCover], target: &[PresentedCover]) -> Ve
         .collect()
 }
 
-fn classify_maximize_cover_transition(
+/// The views covering their whole workspace, of either kind that grows.
+///
+/// Maximized and layout covers want the same transition: both put one window
+/// over siblings that stay mapped on the same workspace, and both look right
+/// only when those siblings are retained underneath while the cover grows.
+/// Asking one question of both is what let monocle reuse a path that was
+/// already proven rather than grow a second one beside it.
+///
+/// Fullscreen is deliberately absent. It is the protocol signal by which a
+/// client recomposes its content, so its geometry does not animate at all and
+/// there is nothing for a background to sit under.
+fn workspace_cover_views(covers: &[PresentedCover]) -> Vec<ViewId> {
+    PresentedCover::views_of(covers, CoverKind::Maximized)
+        .into_iter()
+        .chain(PresentedCover::views_of(covers, CoverKind::Layout))
+        .collect()
+}
+
+fn classify_workspace_cover_transition(
     source: &[ViewId],
     target: &[ViewId],
     source_maximized: &[ViewId],
     target_maximized: &[ViewId],
     same_workspace: impl Fn(ViewId, ViewId) -> bool,
     eligible: impl Fn(ViewId) -> bool,
-) -> Option<MaximizeCoverTransition> {
+) -> Option<WorkspaceCoverTransition> {
     let entered = target_maximized
         .iter()
         .copied()
@@ -1687,7 +1712,7 @@ fn classify_maximize_cover_transition(
         && changed
             .iter()
             .all(|id| eligible(*id) && same_workspace(view_id, *id)))
-    .then_some(MaximizeCoverTransition {
+    .then_some(WorkspaceCoverTransition {
         view_id,
         entering,
         retained_background: if entering { removed } else { Vec::new() },
@@ -1774,7 +1799,7 @@ mod tests {
     use super::scene;
     use super::{
         CoverKind, PresentedCover, ProtocolTransition, SpecialPresentation, Transition,
-        classify_maximize_cover_transition, covered_detached_topology_removal,
+        classify_workspace_cover_transition, covered_detached_topology_removal,
         covered_topology_removal, direct_manipulation_completion, held_transaction_chain_is_idle,
         interactive_resize_completion, move_overlay_order, participates_in_relayout,
         presentation_membership_changed, rebind_barrier, same_presentation_membership,
@@ -1994,7 +2019,7 @@ mod tests {
     }
 
     #[test]
-    fn maximize_cover_classification_is_exact_and_directional() {
+    fn workspace_cover_classification_is_exact_and_directional() {
         let cover = ViewId::for_test(1);
         let sibling = ViewId::for_test(2);
         let other_output = ViewId::for_test(3);
@@ -2003,7 +2028,7 @@ mod tests {
                 || (first == other_output && second == other_output)
         };
 
-        let entering = classify_maximize_cover_transition(
+        let entering = classify_workspace_cover_transition(
             &[cover, sibling, other_output],
             &[cover, other_output],
             &[],
@@ -2016,7 +2041,7 @@ mod tests {
         assert!(entering.entering);
         assert_eq!(entering.retained_background, [sibling]);
 
-        let exiting = classify_maximize_cover_transition(
+        let exiting = classify_workspace_cover_transition(
             &[cover, other_output],
             &[cover, sibling, other_output],
             &[cover],
@@ -2030,7 +2055,7 @@ mod tests {
         assert!(exiting.retained_background.is_empty());
 
         assert!(
-            classify_maximize_cover_transition(
+            classify_workspace_cover_transition(
                 &[cover, sibling],
                 &[cover, other_output],
                 &[],
@@ -2041,7 +2066,7 @@ mod tests {
             .is_none()
         );
         assert!(
-            classify_maximize_cover_transition(
+            classify_workspace_cover_transition(
                 &[cover, sibling],
                 &[cover],
                 &[],
@@ -2052,7 +2077,7 @@ mod tests {
             .is_none()
         );
         assert!(
-            classify_maximize_cover_transition(
+            classify_workspace_cover_transition(
                 &[cover, sibling],
                 &[cover],
                 &[],
@@ -2083,7 +2108,7 @@ mod tests {
         let tiled_order = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
         assert!(desktop.set_maximized(maximized, true));
         let cover_order = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
-        let entering = classify_maximize_cover_transition(
+        let entering = classify_workspace_cover_transition(
             &tiled_order,
             &cover_order,
             &[],
@@ -2098,7 +2123,7 @@ mod tests {
 
         assert!(desktop.set_maximized(maximized, false));
         let restored_order = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
-        let exiting = classify_maximize_cover_transition(
+        let exiting = classify_workspace_cover_transition(
             &cover_order,
             &restored_order,
             &[maximized],

@@ -595,6 +595,23 @@ impl DesktopState {
             .map(|view| view.id)
     }
 
+    /// True when this view is the only tiled view its layout presents.
+    ///
+    /// Its siblings stay mapped and configured behind it, which is the same
+    /// relationship a maximized window has to the rest of its workspace - and
+    /// the reason both take the same covering transition, retaining those
+    /// siblings underneath while the cover grows.
+    ///
+    /// Deck deliberately does not qualify. It presents two slots, so no single
+    /// view covers the workspace and there is nothing for one to grow over.
+    /// Named for the property rather than for monocle, so a later layout that
+    /// presents exactly one of what it holds answers here without being added
+    /// to a list.
+    pub(crate) fn is_layout_cover(&self, id: ViewId) -> bool {
+        self.view(id)
+            .is_some_and(|view| self.monocle_tiled_top(view.workspace) == Some(id))
+    }
+
     /// True while this view is still mapped on a workspace an output shows.
     ///
     /// The complement of [`Self::is_visible`] over the same population: a view
