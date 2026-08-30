@@ -7,6 +7,19 @@ pub(crate) enum CycleDirection {
     Previous,
 }
 
+/// Whether a directional candidate shares the travelled axis with the current
+/// window, or only sits off to one side of it.
+///
+/// A master spans the whole of the axis it does not split, so nothing is ever
+/// in-line with a full-width master left or right - only the stack below it,
+/// which is off-axis. An off-axis candidate must not outrank the adjacent
+/// monitor, or such a master can never leave its own output.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Alignment {
+    Inline,
+    OffAxis,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Direction {
     Left,
@@ -44,10 +57,15 @@ impl DesktopState {
         if self.is_covering(current) {
             return focus_cross_monitor && self.focus_across_output(direction, geometry);
         }
-        let Some(next) = self.directional_neighbor(current, direction, geometry) else {
-            return focus_cross_monitor && self.focus_across_output(direction, geometry);
-        };
-        self.focus(next)
+        let neighbor = self.directional_neighbor(current, direction, geometry);
+        if let Some((next, Alignment::Inline)) = neighbor {
+            return self.focus(next);
+        }
+        if focus_cross_monitor && self.focus_across_output(direction, geometry) {
+            return true;
+        }
+        // No monitor that way: an off-axis window is better than nothing.
+        neighbor.is_some_and(|(next, _)| self.focus(next))
     }
 
     pub(crate) fn move_focused(
@@ -65,8 +83,16 @@ impl DesktopState {
         {
             return false;
         }
-        let Some(neighbor) = self.directional_neighbor(current, direction, geometry) else {
-            return move_cross_monitor && self.move_tiled_focused_across_output(direction);
+        let neighbor = self.directional_neighbor(current, direction, geometry);
+        if !matches!(neighbor, Some((_, Alignment::Inline)))
+            && move_cross_monitor
+            && self.move_tiled_focused_across_output(direction)
+        {
+            return true;
+        }
+        // No monitor that way: fall back to the off-axis swap.
+        let Some((neighbor, _)) = neighbor else {
+            return false;
         };
         let Some(workspace_id) = self.workspace_for_view(current) else {
             return false;
@@ -207,12 +233,17 @@ impl DesktopState {
             .collect()
     }
 
+    /// The nearest candidate in `direction`, and whether it is in-line.
+    ///
+    /// In-line candidates always outrank off-axis ones, but the caller still
+    /// needs to know which it got: an off-axis candidate loses to the adjacent
+    /// monitor, and is used only when there is no monitor that way.
     fn directional_neighbor(
         &self,
         current: ViewId,
         direction: Direction,
         geometry: &[(ViewId, LayoutRect)],
-    ) -> Option<ViewId> {
+    ) -> Option<(ViewId, Alignment)> {
         let current_rect = geometry_for(geometry, current)?;
         let current_center = center(current_rect);
         self.tiled_order()
@@ -244,11 +275,20 @@ impl DesktopState {
                         .flat_map(|workspace| workspace.tiled_order.iter())
                         .position(|view| *view == candidate)
                         .unwrap_or(usize::MAX);
-                    ((usize::from(!inline), cost, recency, order), candidate)
+                    let alignment = if inline {
+                        Alignment::Inline
+                    } else {
+                        Alignment::OffAxis
+                    };
+                    (
+                        (usize::from(!inline), cost, recency, order),
+                        candidate,
+                        alignment,
+                    )
                 })
             })
-            .min_by_key(|(key, _)| *key)
-            .map(|(_, candidate)| candidate)
+            .min_by_key(|(key, _, _)| *key)
+            .map(|(_, candidate, alignment)| (candidate, alignment))
     }
 }
 
@@ -641,6 +681,74 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (650, 600)))
         );
+    }
+
+    #[test]
+    fn a_full_width_master_crosses_the_monitor_instead_of_swapping_off_axis() {
+        // With the master along the top nothing is in-line with it left or
+        // right: only the stack columns below, which are off-axis. Those must
+        // not outrank the adjacent monitor, or the master can never leave.
+        let (mut desktop, views) = two_output_desktop();
+        let [_, _, _, master] = views;
+        assert!(desktop.cycle_master_position(CycleDirection::Next)); // left -> top
+        assert_eq!(desktop.focused(), Some(master));
+        assert_eq!(desktop.output_name_for_view(master), Some("left"));
+
+        let geometry = target_geometry(&desktop, views);
+        assert!(desktop.move_focused(Direction::Right, &geometry, true));
+        assert_eq!(desktop.output_name_for_view(master), Some("right"));
+
+        // Directional focus takes the same gate.
+        let (mut desktop, views) = two_output_desktop();
+        let [_, _, _, master] = views;
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        assert_eq!(desktop.focused(), Some(master));
+        let geometry = target_geometry(&desktop, views);
+        assert!(desktop.focus_direction(Direction::Right, &geometry, true));
+        assert_eq!(desktop.selected_output_name(), Some("right"));
+    }
+
+    #[test]
+    fn an_in_line_neighbor_still_outranks_the_adjacent_monitor() {
+        // The default master occupies one side, so its stack overlaps it on
+        // the travelled axis and stays in-line: that swap must still win.
+        let (mut desktop, views) = two_output_desktop();
+        let [_, _, _, master] = views;
+        assert_eq!(desktop.focused(), Some(master));
+        let geometry = target_geometry(&desktop, views);
+        assert!(desktop.move_focused(Direction::Right, &geometry, true));
+        assert_eq!(desktop.output_name_for_view(master), Some("left"));
+    }
+
+    #[test]
+    fn an_off_axis_neighbor_is_used_when_there_is_no_monitor_that_way() {
+        // Same full-width master, but travelling away from the only seam.
+        let (mut desktop, views) = two_output_desktop();
+        let [_, _, _, master] = views;
+        assert!(desktop.cycle_master_position(CycleDirection::Next)); // left -> top
+        assert_eq!(desktop.focused(), Some(master));
+        let before = desktop.target(master);
+        let geometry = target_geometry(&desktop, views);
+        assert!(desktop.move_focused(Direction::Left, &geometry, true));
+        assert_eq!(desktop.output_name_for_view(master), Some("left"));
+        assert_ne!(desktop.target(master), before);
+    }
+
+    /// Four views on the left output of a side-by-side pair.
+    fn two_output_desktop() -> (DesktopState, [ViewId; 4]) {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            crate::desktop::OutputDescriptor::test("left", LayoutRect::new((0, 0), (1000, 600))),
+            crate::desktop::OutputDescriptor::test(
+                "right",
+                LayoutRect::new((1000, 0), (1000, 600)),
+            ),
+        ]);
+        let views = std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));
+        for view in views {
+            assert!(desktop.map_view(view));
+        }
+        (desktop, views)
     }
 
     fn four_view_desktop() -> (DesktopState, [ViewId; 4]) {
