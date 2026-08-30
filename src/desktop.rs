@@ -3,6 +3,7 @@ use crate::layout::{
     MasterRatio,
 };
 
+mod arrange;
 mod border;
 mod dialog;
 mod floating;

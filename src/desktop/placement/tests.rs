@@ -453,3 +453,48 @@ fn tiled_drag_rehomes_into_the_workspace_under_the_drop() {
     );
     assert_eq!(desktop.focused(), Some(dragged));
 }
+
+#[test]
+fn cross_output_drop_lands_where_the_prospective_layout_puts_it() {
+    // The destination holds one window covering its whole work area, so every
+    // drop point is inside that window's current slot. Only the prospective
+    // two-tile layout distinguishes a master-side drop from a stack-side one.
+    let drop_index = |drop_x: f64| {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 600))),
+            OutputDescriptor::test("right", LayoutRect::new((800, 0), (1000, 700))),
+        ]);
+        let dragged = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(dragged));
+
+        assert!(desktop.focus_output(Direction::Right));
+        let destination = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(destination));
+        assert!(desktop.focus_output(Direction::Left));
+        desktop.focus(dragged);
+
+        let grab = desktop.begin_tiled_move(dragged, TiledMoveAnchor::Preserve);
+        let grab = grab.expect("tiled grab");
+        assert!(desktop.update_tiled_move(&grab, (900, 0)));
+        assert!(
+            desktop
+                .finish_tiled_move(&grab, (drop_x, 350.0))
+                .is_some_and(|finish| finish.workspace_changed)
+        );
+        assert_eq!(desktop.output_name_for_view(dragged), Some("right"));
+        let dragged_target = desktop.target(dragged).expect("dragged target");
+        let destination_target = desktop.target(destination).expect("destination target");
+        (dragged_target, destination_target)
+    };
+
+    // Dropped on the master side: the incoming window takes the master slot.
+    let (dragged_target, destination_target) = drop_index(1_000.0);
+    assert_eq!(dragged_target, LayoutRect::new((800, 0), (500, 700)));
+    assert_eq!(destination_target, LayoutRect::new((1_300, 0), (500, 700)));
+
+    // Dropped on the stack side: the resident window keeps master.
+    let (dragged_target, destination_target) = drop_index(1_600.0);
+    assert_eq!(dragged_target, LayoutRect::new((1_300, 0), (500, 700)));
+    assert_eq!(destination_target, LayoutRect::new((800, 0), (500, 700)));
+}

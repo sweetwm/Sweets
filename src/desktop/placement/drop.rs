@@ -1,6 +1,9 @@
 use super::{TiledMove, TiledMoveFinish};
 use crate::{
-    desktop::{DesktopState, ViewId, WorkspaceId, WorkspaceRef, workspace::FloatingMigration},
+    desktop::{
+        DesktopState, ViewId, WorkspaceId, WorkspaceRef, arrange::TiledWeights,
+        workspace::FloatingMigration,
+    },
     layout::LayoutRect,
 };
 
@@ -91,6 +94,14 @@ impl DesktopState {
         true
     }
 
+    /// The tiled-order index a cross-workspace drop lands in.
+    ///
+    /// The destination's current slots describe the topology the drop is about
+    /// to replace, so a single window there covers the whole work area and any
+    /// drop point falls inside it. Ask the prospective layout instead: for each
+    /// candidate index, where would the dragged view sit once the order gains
+    /// it? The index whose own slot covers the point wins, and a point in a gap
+    /// or outside the work area takes the nearest slot.
     fn tiled_drop_index(
         &self,
         workspace: WorkspaceId,
@@ -100,16 +111,32 @@ impl DesktopState {
         let Some(workspace) = self.workspace(workspace.into()) else {
             return 0;
         };
-        let tiled = workspace
+        let Some(bounds) = workspace.last_bounds else {
+            return 0;
+        };
+        let others = workspace
             .tiled_order
             .iter()
             .copied()
             .filter(|id| *id != dragged && self.participates_in_tiled_layout(*id))
             .collect::<Vec<_>>();
-        tiled
-            .iter()
-            .position(|id| self.target(*id).is_some_and(|slot| contains(slot, point)))
-            .unwrap_or(tiled.len())
+        if others.is_empty() {
+            return 0;
+        }
+        let dragged_weights = self.tiled_weights(std::slice::from_ref(&dragged));
+        let others_weights = self.tiled_weights(&others);
+        (0..=others.len())
+            .filter_map(|index| {
+                let weights = insert_weights(&others_weights, &dragged_weights, index);
+                let slots = self
+                    .arrangement(workspace, bounds, others.len() + 1, &weights)
+                    .slots();
+                let slot = *slots.get(index)?;
+                Some((distance_squared(slot, point), index))
+            })
+            .min_by(|(first, _), (second, _)| first.total_cmp(second))
+            .map(|(_, index)| index)
+            .unwrap_or(others.len())
     }
 }
 
@@ -225,9 +252,32 @@ fn rect_center_twice(slot: LayoutRect) -> (i64, i64) {
     )
 }
 
-fn contains(slot: LayoutRect, point: (f64, f64)) -> bool {
-    point.0 >= f64::from(slot.location.0)
-        && point.0 < f64::from(slot.location.0.saturating_add(slot.size.0))
-        && point.1 >= f64::from(slot.location.1)
-        && point.1 < f64::from(slot.location.1.saturating_add(slot.size.1))
+/// Squared distance from a point to a slot; zero while the slot covers it.
+fn distance_squared(slot: LayoutRect, point: (f64, f64)) -> f64 {
+    let axis = |coordinate: f64, location: i32, size: i32| {
+        let low = f64::from(location);
+        let high = low + f64::from(size.max(0));
+        (low - coordinate).max(coordinate - high).max(0.0)
+    };
+    let horizontal = axis(point.0, slot.location.0, slot.size.0);
+    let vertical = axis(point.1, slot.location.1, slot.size.1);
+    horizontal.mul_add(horizontal, vertical * vertical)
+}
+
+fn insert_weights(others: &TiledWeights, dragged: &TiledWeights, index: usize) -> TiledWeights {
+    let insert = |others: &[u32], dragged: &[u32]| {
+        let mut weights = others.to_vec();
+        weights.insert(
+            index.min(weights.len()),
+            dragged
+                .first()
+                .copied()
+                .unwrap_or(crate::desktop::resize::DEFAULT_STACK_WEIGHT),
+        );
+        weights
+    };
+    TiledWeights {
+        stack: insert(&others.stack, &dragged.stack),
+        grid: insert(&others.grid, &dragged.grid),
+    }
 }

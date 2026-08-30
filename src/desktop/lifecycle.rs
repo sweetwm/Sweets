@@ -4,7 +4,7 @@ use super::{
     DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation, ViewRecord, WorkspaceRef,
     floating,
 };
-use crate::{layout, layout::LayoutRect};
+use crate::layout::LayoutRect;
 
 impl DesktopState {
     pub(crate) fn create_view(&mut self, floating: bool) -> Option<ViewId> {
@@ -267,77 +267,11 @@ impl DesktopState {
         let bounds = workspace.last_bounds;
         let fullscreen_target = self.fullscreen_target(workspace_id);
         let maximized_target = self.maximized_target(workspace_id);
-        let weights = tiled
-            .iter()
-            .filter_map(|id| self.view(*id).map(|view| view.stack_weight))
-            .collect::<Vec<_>>();
-        let grid_weights = tiled
-            .iter()
-            .filter_map(|id| self.view(*id).map(|view| view.grid_weight))
-            .collect::<Vec<_>>();
-        let grid_row_weights = workspace.grid_row_weights.clone();
-        let dwindle_ratios = workspace.dwindle_ratios.clone();
-        let gaps = self.layout_styles.gaps(workspace.layout, self.gaps);
+        let weights = self.tiled_weights(&tiled);
         let targets = bounds
             .map(|bounds| {
-                let stack_weights = weights.get(1..).unwrap_or_default();
-                match workspace.layout {
-                    sweets_config::LayoutKind::Tile => layout::master_stack_weighted(
-                        bounds,
-                        tiled.len(),
-                        workspace.master_ratio,
-                        workspace.master_position,
-                        gaps,
-                        stack_weights,
-                    ),
-                    sweets_config::LayoutKind::Monocle => layout::monocle(
-                        bounds,
-                        tiled.len(),
-                        workspace.master_ratio,
-                        workspace.master_position,
-                        gaps,
-                    ),
-                    sweets_config::LayoutKind::Centered => layout::centered_weighted(
-                        bounds,
-                        tiled.len(),
-                        workspace.master_ratio,
-                        workspace.master_position,
-                        gaps,
-                        stack_weights,
-                    ),
-                    sweets_config::LayoutKind::Grid => layout::grid_weighted(
-                        bounds,
-                        tiled.len(),
-                        workspace.master_ratio,
-                        workspace.master_position,
-                        gaps,
-                        &grid_weights,
-                        &grid_row_weights,
-                    ),
-                    sweets_config::LayoutKind::Columns => layout::columns_weighted(
-                        bounds,
-                        tiled.len(),
-                        workspace.master_ratio,
-                        workspace.master_position,
-                        gaps,
-                        &weights,
-                    ),
-                    sweets_config::LayoutKind::Deck => layout::deck(
-                        bounds,
-                        tiled.len(),
-                        workspace.master_ratio,
-                        workspace.master_position,
-                        gaps,
-                    ),
-                    sweets_config::LayoutKind::Dwindle => layout::dwindle_weighted(
-                        bounds,
-                        tiled.len(),
-                        workspace.master_ratio,
-                        workspace.master_position,
-                        gaps,
-                        &dwindle_ratios,
-                    ),
-                }
+                self.arrangement(workspace, bounds, tiled.len(), &weights)
+                    .slots()
             })
             .unwrap_or_default();
         let assignments = tiled.into_iter().zip(targets).collect::<Vec<_>>();
