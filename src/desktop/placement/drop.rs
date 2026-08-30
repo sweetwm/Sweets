@@ -101,7 +101,7 @@ impl DesktopState {
         dragged: ViewId,
         point: (f64, f64),
     ) -> usize {
-        self.prospective_index_at(workspace.into(), dragged, point)
+        self.prospective_index_at(workspace.into(), dragged, point, 0)
             .unwrap_or(0)
     }
 }

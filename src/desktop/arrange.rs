@@ -134,6 +134,10 @@ impl DesktopState {
     /// point wins. A point in a gap or outside the work area takes the nearest
     /// slot, which is why this always answers when the workspace has bounds.
     ///
+    /// `lowest` is the first index the caller will accept, which is how a
+    /// directional entry declines to displace a resident master; a drop names
+    /// its own position and passes zero.
+    ///
     /// `None` means the workspace has no geometry or no other tile, and the
     /// caller decides what an empty destination means.
     pub(super) fn prospective_index_at(
@@ -141,6 +145,7 @@ impl DesktopState {
         workspace: WorkspaceRef,
         entering: ViewId,
         point: (f64, f64),
+        lowest: usize,
     ) -> Option<usize> {
         let record = self.workspace(workspace)?;
         let bounds = record.last_bounds?;
@@ -155,7 +160,7 @@ impl DesktopState {
         }
         let entering_weights = self.tiled_weights(std::slice::from_ref(&entering));
         let others_weights = self.tiled_weights(&others);
-        (0..=others.len())
+        (lowest.min(others.len())..=others.len())
             .filter_map(|index| {
                 let weights = insert_weights(&others_weights, &entering_weights, index);
                 let slots = self

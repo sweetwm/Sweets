@@ -592,3 +592,56 @@ fn a_first_keyboard_entry_enters_from_the_edge_it_crossed() {
             .is_some_and(|rect| rect.location.0 < 1_300 && rect.size.1 < 800)
     );
 }
+
+#[test]
+fn an_arrival_across_a_full_width_master_joins_the_stack() {
+    // A master at the bottom spans the whole width, so it touches the left
+    // edge exactly as the stack above it does. The outputs are deliberately
+    // different heights: the arriving window is full height on the taller
+    // one, so its centre falls inside the master's band on the shorter one.
+    // Its own centre must not be what promotes it over the resident master.
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![
+        OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 900))),
+        OutputDescriptor::test("right", LayoutRect::new((800, 0), (1_000, 600))),
+    ]);
+    assert!(desktop.focus_output(Direction::Right));
+    let resident = mapped(&mut desktop, 3);
+    if resident.len() != 3 {
+        return;
+    }
+    // Left -> Top -> Right -> Bottom.
+    for _ in 0..3 {
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+    }
+    let Some(master) = resident
+        .iter()
+        .copied()
+        .find(|id| desktop.target(*id).is_some_and(|rect| rect.size.0 == 1_000))
+    else {
+        return;
+    };
+    let master_rect = desktop.target(master);
+
+    assert!(desktop.focus_output(Direction::Left));
+    let arriving = mapped(&mut desktop, 1);
+    let [arriving] = arriving.as_slice() else {
+        return;
+    };
+    // Full height on the taller output, so its centre sits in the master band.
+    assert_eq!(
+        desktop.target(*arriving),
+        Some(LayoutRect::new((0, 0), (800, 900)))
+    );
+    assert!(desktop.move_view_to_output(*arriving, Direction::Right));
+
+    assert_eq!(desktop.output_name_for_view(*arriving), Some("right"));
+    // The resident keeps the full-width master row along the bottom, and the
+    // arrival joins the stack row above it at the edge it crossed.
+    assert_eq!(desktop.target(master), master_rect);
+    assert!(
+        desktop
+            .target(*arriving)
+            .is_some_and(|rect| rect.size.0 < 1_000 && rect.location.0 == 800)
+    );
+}

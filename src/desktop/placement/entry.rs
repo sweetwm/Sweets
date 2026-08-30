@@ -1,6 +1,8 @@
+use tracing::debug;
+
 use crate::{
     desktop::{DesktopState, Direction, SlotMemory, ViewId, WorkspaceRef},
-    layout::LayoutRect,
+    layout::{LayoutKind, LayoutRect, MasterPosition},
 };
 
 impl DesktopState {
@@ -27,13 +29,29 @@ impl DesktopState {
             return None;
         }
         if let Some(restored) = self.take_remembered_slot(view, destination) {
+            debug!(
+                view = view.number(),
+                index = restored,
+                "entering a workspace at the remembered slot"
+            );
             return Some(restored);
         }
         self.remember_slot(view);
         let direction = direction?;
-        let bounds = self.workspace(destination).and_then(|it| it.last_bounds)?;
+        let record = self.workspace(destination)?;
+        let (bounds, layout, master) = (record.last_bounds?, record.layout, record.master_position);
         let point = entry_point(bounds, self.target(view)?, direction);
-        self.prospective_index_at(destination, view, point)
+        let lowest = usize::from(!crosses_master_side(layout, master, direction));
+        let index = self.prospective_index_at(destination, view, point, lowest);
+        debug!(
+            view = view.number(),
+            ?direction,
+            ?master,
+            lowest,
+            index,
+            "entering a workspace with no remembered slot"
+        );
+        index
     }
 
     /// The remembered index for a view returning to `destination`, consuming
@@ -82,6 +100,29 @@ impl DesktopState {
             record.slot_memory = Some(SlotMemory { workspace, after });
         }
     }
+}
+
+/// Whether crossing `direction` enters over the master's own side.
+///
+/// A master spans the whole of the axis it does not split, so a master at the
+/// bottom touches the left and right edges exactly as the stack above it does.
+/// Entering across such an edge is not entering on the master's side, and the
+/// arrival must not displace the resident master merely because its own centre
+/// happened to fall in the master's half; only a crossing of the edge the
+/// master itself occupies can promote a window. Grid and monocle ignore master
+/// position, so they reserve nothing.
+fn crosses_master_side(layout: LayoutKind, master: MasterPosition, direction: Direction) -> bool {
+    if matches!(layout, LayoutKind::Grid | LayoutKind::Monocle) {
+        return true;
+    }
+    // Moving right crosses the destination's left edge, and so on round.
+    let crossed = match direction {
+        Direction::Right => MasterPosition::Left,
+        Direction::Left => MasterPosition::Right,
+        Direction::Down => MasterPosition::Top,
+        Direction::Up => MasterPosition::Bottom,
+    };
+    master == crossed
 }
 
 /// A point just inside the edge the view crosses, at its own position along
