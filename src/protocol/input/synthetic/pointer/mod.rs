@@ -11,7 +11,6 @@ use smithay::{
 use super::{State, security, virtual_input::ResourceQuota};
 use crate::input::InputOrigin;
 
-#[path = "pointer_dispatch.rs"]
 mod dispatch;
 
 const VIRTUAL_POINTER_LIMIT: usize = 16;

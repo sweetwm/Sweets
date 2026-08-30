@@ -1,4 +1,3 @@
-#[path = "power_dispatch.rs"]
 mod dispatch;
 
 use std::collections::{HashMap, VecDeque};

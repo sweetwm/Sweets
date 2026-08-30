@@ -1,4 +1,3 @@
-#[path = "idle_dispatch.rs"]
 mod dispatch;
 
 use std::time::{Duration, Instant};

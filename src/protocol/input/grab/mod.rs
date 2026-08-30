@@ -16,7 +16,6 @@ use crate::{
 use super::State;
 use super::pointer_extensions::PointerSuspension;
 
-#[path = "grab_pointer.rs"]
 mod pointer;
 mod x11;
 
