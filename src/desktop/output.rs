@@ -15,16 +15,20 @@ pub(crate) use placement::{
 };
 
 impl DesktopState {
-    pub(crate) fn selected_workspace_context(&self) -> Option<(WorkspaceId, String, LayoutRect)> {
-        let selected = self.selected_output?;
+    /// Every output that is showing a numbered workspace, with its bounds.
+    ///
+    /// A numbered switch resolves to the workspace's own output, which need not
+    /// be the selected one, so an animation cannot be armed for the selected
+    /// output alone.
+    pub(crate) fn workspace_contexts(&self) -> Vec<(WorkspaceId, String, LayoutRect)> {
         self.outputs
             .iter()
-            .find(|output| output.id == selected)
-            .and_then(|output| {
+            .filter_map(|output| {
                 output
                     .workspace
                     .map(|workspace| (workspace, output.name.clone(), output.bounds))
             })
+            .collect()
     }
 
     pub(crate) fn output_names_intersecting(&self, geometry: LayoutRect) -> Vec<String> {
@@ -129,7 +133,11 @@ impl DesktopState {
         else {
             return false;
         };
-        self.move_focused_between_workspaces(workspace.into(), Some(output_id))
+        self.move_focused_between_workspaces_entering(
+            workspace.into(),
+            Some(output_id),
+            Some(direction),
+        )
     }
 
     pub(crate) fn move_view_to_output(&mut self, view: ViewId, direction: Direction) -> bool {
@@ -153,7 +161,7 @@ impl DesktopState {
         else {
             return false;
         };
-        self.move_view_preserving_destination_focus(view, workspace.into())
+        self.move_view_preserving_destination_focus(view, workspace.into(), Some(direction))
     }
 
     pub(crate) fn move_view_to_output_name(
@@ -169,7 +177,7 @@ impl DesktopState {
         if self.output_name_for_view(view) == Some(output_name) {
             return Some(false);
         }
-        Some(self.move_view_preserving_destination_focus(view, workspace.into()))
+        Some(self.move_view_preserving_destination_focus(view, workspace.into(), None))
     }
 
     pub(crate) fn output_name_available(&self, output_name: &str) -> bool {
@@ -193,10 +201,9 @@ impl DesktopState {
         else {
             return false;
         };
-        let target_index = match direction {
-            Direction::Right | Direction::Down => 0,
-            Direction::Left | Direction::Up => usize::MAX,
-        };
+        let target_index = self
+            .entry_index(view_id, workspace.into(), Some(direction))
+            .unwrap_or(0);
         self.move_view_between_workspaces_at(
             view_id,
             workspace.into(),

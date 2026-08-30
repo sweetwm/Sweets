@@ -2,6 +2,7 @@ use super::{DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation, Wor
 use crate::layout::LayoutRect;
 
 mod drop;
+mod entry;
 
 // A tiled drag needs a free-moving render target while the authoritative
 // layout temporarily assigns its slot to the remaining tiled views.

@@ -91,25 +91,18 @@ impl DesktopState {
         true
     }
 
+    /// The tiled-order index a cross-workspace drop lands in.
+    ///
+    /// The release point is the whole query: the prospective layout answers
+    /// which slot the dragged view would occupy if it were let go there.
     fn tiled_drop_index(
         &self,
         workspace: WorkspaceId,
         dragged: ViewId,
         point: (f64, f64),
     ) -> usize {
-        let Some(workspace) = self.workspace(workspace.into()) else {
-            return 0;
-        };
-        let tiled = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|id| *id != dragged && self.participates_in_tiled_layout(*id))
-            .collect::<Vec<_>>();
-        tiled
-            .iter()
-            .position(|id| self.target(*id).is_some_and(|slot| contains(slot, point)))
-            .unwrap_or(tiled.len())
+        self.prospective_index_at(workspace.into(), dragged, point, 0)
+            .unwrap_or(0)
     }
 }
 
@@ -223,11 +216,4 @@ fn rect_center_twice(slot: LayoutRect) -> (i64, i64) {
             .saturating_mul(2)
             .saturating_add(i64::from(slot.size.1)),
     )
-}
-
-fn contains(slot: LayoutRect, point: (f64, f64)) -> bool {
-    point.0 >= f64::from(slot.location.0)
-        && point.0 < f64::from(slot.location.0.saturating_add(slot.size.0))
-        && point.1 >= f64::from(slot.location.1)
-        && point.1 < f64::from(slot.location.1.saturating_add(slot.size.1))
 }
