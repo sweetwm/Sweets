@@ -1,50 +1,30 @@
 //! Bounded loading and owned configuration types for Sweets
 
 mod animation;
-mod animation_lua;
 mod appearance;
 mod binding;
-mod binding_emergency;
-mod binding_key;
-mod binding_lua;
 mod blur;
-mod blur_lua;
 mod border;
-mod border_lua;
 mod cursor;
-mod cursor_lua;
 mod error;
 mod gaps;
-mod gaps_lua;
 mod include;
 mod input;
-mod input_lua;
 mod layer_rule;
-mod layer_rule_lua;
 mod layout_style;
-mod layout_style_lua;
 mod limits;
 mod loader;
 mod lua;
 mod model;
 mod notify;
-mod notify_lua;
 mod output;
-mod output_lua;
 mod pointer;
-mod pointer_lua;
-mod popup_lua;
 mod rule;
-mod rule_lua;
 mod session;
-mod session_lua;
 mod source;
 mod special;
-mod special_lua;
 mod switch;
-mod switch_lua;
 mod window;
-mod window_lua;
 
 pub use animation::{
     ANIMATION_DURATION_MAX_MS, AnimationCurve, AnimationDuration, AnimationSpec, AnimationsConfig,

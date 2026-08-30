@@ -1,0 +1,288 @@
+pub(crate) mod lua;
+
+use std::sync::Arc;
+
+use crate::{AppearancePolicy, BlurMode, PopupAppearance, PopupAppearancePolicy, ViewOpacity};
+
+const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
+
+/// Maximum number of layer rules retained by one resolved configuration.
+pub const LAYER_RULE_LIMIT: usize = 128;
+/// Maximum total UTF-8 bytes retained by one layer-rule set.
+pub const LAYER_RULE_AGGREGATE_BYTES: usize = 32 * 1024;
+
+/// Client-alpha threshold below which forced layer blur is suppressed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlurIgnoreAlpha(f32);
+
+impl BlurIgnoreAlpha {
+    /// Validates a finite value in the inclusive `0.0..=1.0` range.
+    pub fn new(value: f64) -> Option<Self> {
+        (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(Self(value as f32))
+    }
+
+    /// Renderer threshold compared with the client-composited alpha mask.
+    pub fn value(self) -> f32 {
+        self.0
+    }
+}
+
+// BlurIgnoreAlpha can contain only finite values, so its equality is reflexive.
+impl Eq for BlurIgnoreAlpha {}
+
+/// Stable layer-shell layer used by matching and diagnostics.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LayerKind {
+    /// Desktop background layer.
+    Background,
+    /// Content below ordinary windows.
+    Bottom,
+    /// Content above ordinary windows.
+    Top,
+    /// Highest ordinary layer-shell layer.
+    Overlay,
+}
+
+impl LayerKind {
+    /// Stable Lua-facing spelling.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Background => "background",
+            Self::Bottom => "bottom",
+            Self::Top => "top",
+            Self::Overlay => "overlay",
+        }
+    }
+
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "background" => Some(Self::Background),
+            "bottom" => Some(Self::Bottom),
+            "top" => Some(Self::Top),
+            "overlay" => Some(Self::Overlay),
+            _ => None,
+        }
+    }
+}
+
+/// Bounded layer-shell identity used for live rule resolution.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LayerIdentity {
+    namespace: String,
+    layer: LayerKind,
+}
+
+impl LayerIdentity {
+    /// Builds a bounded identity from client-provided namespace and current layer.
+    pub fn new(mut namespace: String, layer: LayerKind) -> Self {
+        if namespace.len() > LAYER_IDENTITY_NAMESPACE_BYTES {
+            let mut end = LAYER_IDENTITY_NAMESPACE_BYTES;
+            while !namespace.is_char_boundary(end) {
+                end -= 1;
+            }
+            namespace.truncate(end);
+        }
+        Self { namespace, layer }
+    }
+
+    /// Retained layer-shell namespace.
+    pub fn namespace(&self) -> &str {
+        &self.namespace
+    }
+
+    /// Current committed layer.
+    pub fn layer(&self) -> LayerKind {
+        self.layer
+    }
+
+    /// Replaces only the current layer while retaining the immutable namespace.
+    pub fn set_layer(&mut self, layer: LayerKind) {
+        self.layer = layer;
+    }
+}
+
+/// Exact predicates for one layer-shell rule.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LayerRuleMatcher {
+    namespace: Option<String>,
+    layer: Option<LayerKind>,
+}
+
+impl LayerRuleMatcher {
+    pub(crate) fn new(namespace: Option<String>, layer: Option<LayerKind>) -> Result<Self, String> {
+        if namespace.is_none() && layer.is_none() {
+            return Err("layer rule requires at least one matcher".to_owned());
+        }
+        Ok(Self { namespace, layer })
+    }
+
+    /// Required exact namespace, or any namespace when omitted.
+    pub fn namespace(&self) -> Option<&str> {
+        self.namespace.as_deref()
+    }
+
+    /// Required current layer, or any layer when omitted.
+    pub fn layer(&self) -> Option<LayerKind> {
+        self.layer
+    }
+
+    /// Whether this exact matcher accepts the layer identity.
+    pub fn matches(&self, identity: &LayerIdentity) -> bool {
+        self.namespace
+            .as_deref()
+            .is_none_or(|namespace| namespace == identity.namespace())
+            && self.layer.is_none_or(|layer| layer == identity.layer())
+    }
+
+    fn owned_bytes(&self) -> usize {
+        self.namespace.as_ref().map_or(0, String::len)
+    }
+}
+
+/// Effective live compositor appearance for one layer-shell root.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LayerAppearance {
+    opacity: ViewOpacity,
+    blur: Option<bool>,
+    blur_mode: Option<BlurMode>,
+    blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+    popups: PopupAppearance,
+}
+
+impl LayerAppearance {
+    /// Whole-root opacity applied to the layer root and ordinary subsurfaces.
+    pub fn opacity(self) -> ViewOpacity {
+        self.opacity
+    }
+
+    /// Optional compositor force or veto selected by matching rules.
+    pub fn blur(self) -> Option<bool> {
+        self.blur
+    }
+
+    /// Optional per-layer-root blur-mode override.
+    pub fn blur_mode(self) -> Option<BlurMode> {
+        self.blur_mode
+    }
+
+    /// Optional client-alpha threshold for forced blur.
+    pub fn blur_ignore_alpha(self) -> Option<BlurIgnoreAlpha> {
+        self.blur_ignore_alpha
+    }
+
+    /// Effective appearance inherited by this layer root's XDG popups.
+    pub fn popups(self) -> PopupAppearance {
+        self.popups
+    }
+}
+
+impl Default for LayerAppearance {
+    fn default() -> Self {
+        Self {
+            opacity: ViewOpacity::OPAQUE,
+            blur: None,
+            blur_mode: None,
+            blur_ignore_alpha: None,
+            popups: PopupAppearance::default(),
+        }
+    }
+}
+
+/// One validated live layer-shell appearance rule.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LayerRule {
+    matcher: LayerRuleMatcher,
+    policy: AppearancePolicy,
+    blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+    popup_policy: PopupAppearancePolicy,
+}
+
+impl LayerRule {
+    pub(crate) fn new(
+        matcher: LayerRuleMatcher,
+        policy: AppearancePolicy,
+        blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+        popup_policy: PopupAppearancePolicy,
+    ) -> Self {
+        Self {
+            matcher,
+            policy,
+            blur_ignore_alpha,
+            popup_policy,
+        }
+    }
+
+    /// Exact predicates used by this rule.
+    pub fn matcher(&self) -> &LayerRuleMatcher {
+        &self.matcher
+    }
+
+    /// Live appearance properties contributed by this rule.
+    pub fn policy(&self) -> AppearancePolicy {
+        self.policy
+    }
+
+    /// Live popup appearance properties contributed when this rule matches.
+    pub fn popup_policy(&self) -> PopupAppearancePolicy {
+        self.popup_policy
+    }
+
+    fn owned_bytes(&self) -> usize {
+        self.matcher.owned_bytes()
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct LayerRuleBuilder {
+    rules: Vec<LayerRule>,
+    owned_bytes: usize,
+}
+
+impl LayerRuleBuilder {
+    pub(crate) fn push(&mut self, rule: LayerRule) -> Result<(), String> {
+        if self.rules.len() == LAYER_RULE_LIMIT {
+            return Err(format!("layer rule count exceeds {LAYER_RULE_LIMIT}"));
+        }
+        let owned_bytes = self
+            .owned_bytes
+            .checked_add(rule.owned_bytes())
+            .ok_or_else(|| "layer rule byte count overflowed".to_owned())?;
+        if owned_bytes > LAYER_RULE_AGGREGATE_BYTES {
+            return Err(format!(
+                "layer rules exceed the {LAYER_RULE_AGGREGATE_BYTES}-byte aggregate limit"
+            ));
+        }
+        self.owned_bytes = owned_bytes;
+        self.rules.push(rule);
+        Ok(())
+    }
+
+    pub(crate) fn finish(self) -> Arc<[LayerRule]> {
+        self.rules.into()
+    }
+}
+
+/// Resolves effective live appearance from ordered layer rules.
+pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -> LayerAppearance {
+    let mut resolved = LayerAppearance::default();
+    for rule in rules {
+        if !rule.matcher.matches(identity) {
+            continue;
+        }
+        let policy = rule.policy;
+        if let Some(opacity) = policy.opacity() {
+            resolved.opacity = opacity;
+        }
+        if let Some(blur) = policy.blur() {
+            resolved.blur = Some(blur);
+        }
+        if let Some(mode) = policy.blur_mode() {
+            resolved.blur_mode = Some(mode);
+        }
+        if let Some(threshold) = rule.blur_ignore_alpha {
+            resolved.blur_ignore_alpha = Some(threshold);
+        }
+        resolved.popups.overlay(rule.popup_policy);
+    }
+    resolved
+}

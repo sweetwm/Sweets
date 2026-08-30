@@ -1,0 +1,312 @@
+use std::time::Duration;
+
+use crate::{
+    desktop::{ViewId, WorkspaceId},
+    layout::LayoutRect,
+};
+
+use tracing::debug;
+
+use crate::shell::{ShellState, hit_test::SceneDamage};
+
+mod state;
+pub(in crate::shell) use state::WorkspaceTransition;
+
+#[derive(Clone)]
+pub(in crate::shell) struct WorkspaceSwitchIntent {
+    source: WorkspaceId,
+    target: WorkspaceId,
+    output_name: String,
+    output_bounds: LayoutRect,
+    spec: sweets_config::AnimationSpec,
+    direction: sweets_config::WorkspaceAnimationDirection,
+}
+
+impl ShellState {
+    pub(in crate::shell) fn prepare_workspace_switch_intent(&mut self) {
+        let spec = self.animations.workspace_switch();
+        if !self.animations.enabled()
+            || !spec.enabled()
+            || spec.duration().is_zero()
+            || self.desktop.special_workspace_active()
+        {
+            debug!("workspace switch will not animate: disabled or the special workspace is up");
+            self.settle_numbered_workspace_transitions();
+            return;
+        }
+        let contexts = self.desktop.workspace_contexts();
+        if contexts.is_empty() {
+            debug!("workspace switch will not animate: no output is showing a workspace");
+            self.settle_numbered_workspace_transitions();
+            return;
+        }
+        // Arm every output, not only the selected one: a numbered switch
+        // resolves to the workspace's own output, and the one that ends up
+        // changing is not known until the switch has run. `finish` keeps only
+        // the outputs that actually changed.
+        for (source, output_name, output_bounds) in contexts {
+            if self
+                .presentation
+                .pending_workspaces
+                .iter()
+                .any(|intent| intent.output_name == output_name)
+            {
+                continue;
+            }
+            self.presentation
+                .pending_workspaces
+                .push(WorkspaceSwitchIntent {
+                    source,
+                    target: source,
+                    output_name,
+                    output_bounds,
+                    spec: spec.animation(),
+                    direction: spec.direction(),
+                });
+        }
+    }
+
+    /// Keeps the armed outputs whose visible workspace the switch actually
+    /// changed, and drops the rest.
+    ///
+    /// More than one may survive: in shared mode a numbered switch can take a
+    /// workspace away from the output that was showing it, which changes both
+    /// monitors and slides both.
+    pub(in crate::shell) fn finish_workspace_switch_intent(&mut self) -> bool {
+        let contexts = self.desktop.workspace_contexts();
+        let mut changed = false;
+        for intent in &mut self.presentation.pending_workspaces {
+            if let Some(target) = switched_workspace(intent, &contexts) {
+                intent.target = target;
+                changed = true;
+            }
+        }
+        if !changed {
+            debug!("workspace switch did not animate: no output changed the workspace it shows");
+            self.settle_numbered_workspace_transitions();
+            return false;
+        }
+        self.presentation
+            .pending_workspaces
+            .retain(|intent| intent.target != intent.source);
+        true
+    }
+
+    pub(in crate::shell) fn handoff_workspace_switches(
+        &mut self,
+        source_order: &[ViewId],
+        target_order: &[ViewId],
+    ) -> bool {
+        let intents = std::mem::take(&mut self.presentation.pending_workspaces);
+        let mut changed = false;
+        for intent in intents {
+            let source = self.workspace_visuals(source_order, intent.source);
+            let target = self.workspace_visuals(target_order, intent.target);
+            let generation = self.next_generation();
+            let previous = self
+                .presentation
+                .workspaces
+                .iter()
+                .find(|transition| transition.output_name() == intent.output_name);
+            let transition =
+                WorkspaceTransition::new(generation, intent.clone(), source, target, previous);
+            self.presentation
+                .workspaces
+                .retain(|active| active.output_name() != intent.output_name);
+            if let Some(transition) = transition {
+                self.presentation.workspaces.push(transition);
+                changed = true;
+            } else {
+                debug!(
+                    output = intent.output_name,
+                    source = intent.source.number(),
+                    target = intent.target.number(),
+                    "workspace switch did not animate: neither workspace has anything to slide"
+                );
+            }
+        }
+        changed
+    }
+
+    fn workspace_visuals(
+        &self,
+        order: &[ViewId],
+        workspace: WorkspaceId,
+    ) -> Vec<(ViewId, LayoutRect, LayoutRect)> {
+        order
+            .iter()
+            .copied()
+            .filter(|id| self.desktop.workspace_for_view(*id) == Some(workspace.into()))
+            .filter_map(|id| {
+                let (outer, content) = self.presented_target(id)?;
+                Some((id, outer, content))
+            })
+            .collect()
+    }
+
+    pub(crate) fn prepare_workspace_transition_frame(
+        &mut self,
+        output_name: &str,
+        sampled_at: Duration,
+    ) -> bool {
+        let numbered = self
+            .presentation
+            .workspaces
+            .iter_mut()
+            .filter(|transition| transition.output_name() == output_name)
+            .any(|transition| transition.prepare(sampled_at));
+        self.prepare_special_workspace_transition_frame(output_name, sampled_at) || numbered
+    }
+
+    pub(crate) fn accept_workspace_transition_frame(&mut self, output_name: &str) -> bool {
+        let accepted = self.presentation.workspaces.iter().any(|transition| {
+            transition.output_name() == output_name && transition.has_pending_sample()
+        });
+        self.presentation.workspaces.retain_mut(|transition| {
+            transition.output_name() != output_name || !transition.accept()
+        });
+        self.accept_special_workspace_transition_frame(output_name) || accepted
+    }
+
+    pub(crate) fn workspace_transition_paces_output(&self, output_name: &str) -> bool {
+        self.special_workspace_transition_paces_output(output_name)
+            || self
+                .presentation
+                .workspaces
+                .iter()
+                .any(|transition| transition.output_name() == output_name)
+    }
+
+    pub(crate) fn settle_workspace_transitions(&mut self) -> bool {
+        self.settle_special_workspace_transition() | self.settle_numbered_workspace_transitions()
+    }
+
+    pub(in crate::shell) fn settle_numbered_workspace_transitions(&mut self) -> bool {
+        let changed = !self.presentation.workspaces.is_empty()
+            || !self.presentation.pending_workspaces.is_empty();
+        self.presentation.workspaces.clear();
+        self.presentation.pending_workspaces.clear();
+        changed
+    }
+
+    pub(in crate::shell) fn workspace_visual_geometry(
+        &self,
+        id: ViewId,
+        scene: bool,
+    ) -> Option<(LayoutRect, LayoutRect, &str, LayoutRect)> {
+        self.special_workspace_transition_geometry(id).or_else(|| {
+            self.presentation
+                .workspaces
+                .iter()
+                .find_map(|transition| transition.geometry(id, scene))
+        })
+    }
+
+    pub(in crate::shell) fn visual_presentation_order(&self) -> Vec<ViewId> {
+        let ready = self.presentation_order().collect::<Vec<_>>();
+        self.special_workspace_transition_order()
+            .chain(
+                self.presentation
+                    .workspaces
+                    .iter()
+                    .flat_map(WorkspaceTransition::order),
+            )
+            .chain(ready.into_iter().filter(|id| {
+                !self.special_workspace_transition_contains(*id)
+                    && !self
+                        .presentation
+                        .workspaces
+                        .iter()
+                        .any(|transition| transition.contains(*id))
+            }))
+            .collect()
+    }
+
+    pub(in crate::shell) fn workspace_transition_damages(&self) -> Vec<SceneDamage> {
+        self.presentation
+            .workspaces
+            .iter()
+            .filter_map(WorkspaceTransition::damage)
+            .chain(self.special_workspace_transition_damage())
+            .collect()
+    }
+}
+
+/// The workspace an armed output ended up showing, when the switch changed it.
+///
+/// `None` keeps the armed output out of the animation: its workspace is
+/// unchanged, its geometry moved under it (which is a reconfiguration rather
+/// than a slide), or the output is gone. The armed output need not be the
+/// selected one - a numbered switch resolves to the workspace's own output, so
+/// the monitor that changes is often not the monitor the action was issued
+/// from, and that is exactly the case this must keep.
+fn switched_workspace(
+    intent: &WorkspaceSwitchIntent,
+    contexts: &[(WorkspaceId, String, LayoutRect)],
+) -> Option<WorkspaceId> {
+    let (target, _, bounds) = contexts
+        .iter()
+        .find(|(_, name, _)| *name == intent.output_name)?;
+    (*target != intent.source && *bounds == intent.output_bounds).then_some(*target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WorkspaceSwitchIntent, switched_workspace};
+    use crate::{desktop::WorkspaceId, layout::LayoutRect};
+
+    fn workspace(number: u8) -> WorkspaceId {
+        WorkspaceId::from_number(number).expect("valid workspace number")
+    }
+
+    fn intent(output: &str, source: u8, bounds: LayoutRect) -> WorkspaceSwitchIntent {
+        let lua = b"sweets.animations({ enabled = true })";
+        let spec = sweets_config::load_source(std::path::Path::new("/test/ws.lua"), lua)
+            .expect("valid animation config")
+            .animations()
+            .workspace_switch();
+        WorkspaceSwitchIntent {
+            source: workspace(source),
+            target: workspace(source),
+            output_name: output.to_owned(),
+            output_bounds: bounds,
+            spec: spec.animation(),
+            direction: spec.direction(),
+        }
+    }
+
+    #[test]
+    fn an_armed_output_animates_only_when_its_own_workspace_changed() {
+        let bounds = LayoutRect::new((0, 0), (1_000, 600));
+        let other = LayoutRect::new((1_000, 0), (800, 600));
+        let contexts = vec![
+            (workspace(2), "DP-1".to_owned(), bounds),
+            (workspace(4), "DP-2".to_owned(), other),
+        ];
+
+        // The monitor the action was issued from did not change: a numbered
+        // switch resolves to the workspace's own output, so this one is out.
+        assert_eq!(
+            switched_workspace(&intent("DP-1", 2, bounds), &contexts),
+            None
+        );
+        // The monitor that actually changed is kept, though it need not be the
+        // selected one. This is the regression: it used to be unreachable,
+        // because only the selected output was ever armed.
+        assert_eq!(
+            switched_workspace(&intent("DP-2", 3, other), &contexts),
+            Some(workspace(4))
+        );
+        // Geometry moving under the workspace is a reconfiguration, not a
+        // slide, so the armed output is dropped even though the number differs.
+        assert_eq!(
+            switched_workspace(&intent("DP-2", 3, bounds), &contexts),
+            None
+        );
+        // An output that disappeared between arming and finishing.
+        assert_eq!(
+            switched_workspace(&intent("DP-9", 3, bounds), &contexts),
+            None
+        );
+    }
+}

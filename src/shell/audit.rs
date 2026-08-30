@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use tracing::{debug, info, warn};
 
-use super::ownership::PresentationOwner;
+use super::transition::ownership::PresentationOwner;
 use crate::desktop::ViewId;
 
 /// Upper bound on retained findings. Windows are already bounded, but the
