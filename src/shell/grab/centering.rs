@@ -26,8 +26,10 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 
 use super::super::{
     ShellState,
-    motion::GeometryMotion,
-    movement::{MoveGeometry, WindowMovement},
+    transition::{
+        motion::GeometryMotion,
+        movement::{MoveGeometry, WindowMovement},
+    },
 };
 
 impl ShellState {
@@ -152,7 +154,7 @@ impl ShellState {
                 target,
                 spec,
             )
-            .with_outputs(crate::shell::motion::MotionOutputs::Unconfined),
+            .with_outputs(crate::shell::transition::motion::MotionOutputs::Unconfined),
         )
     }
 }

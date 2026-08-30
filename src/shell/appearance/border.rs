@@ -1,18 +1,18 @@
 use crate::desktop::ViewId;
 
-use super::ShellState;
+use crate::shell::ShellState;
 
 impl ShellState {
-    pub(super) fn visually_focused_view(&self) -> Option<ViewId> {
+    pub(in crate::shell) fn visually_focused_view(&self) -> Option<ViewId> {
         resolved_visual_focus(
             self.desktop.focused(),
             self.presented_focus(),
-            self.outgoing_of(super::OutgoingKind::is_closing)
+            self.outgoing_of(crate::shell::OutgoingKind::is_closing)
                 .map(|closing| (closing.view_id(), closing.holds_visual_focus())),
         )
     }
 
-    pub(super) fn border_color(
+    pub(in crate::shell) fn border_color(
         &self,
         id: ViewId,
         visually_focused: Option<ViewId>,
@@ -36,7 +36,7 @@ fn resolved_visual_focus(
         .or_else(|| presented.unwrap_or(current))
 }
 
-pub(super) fn resolved_border_color(
+pub(in crate::shell) fn resolved_border_color(
     config: sweets_config::BorderConfig,
     focused: bool,
     urgent: bool,

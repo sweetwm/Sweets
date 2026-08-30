@@ -147,7 +147,7 @@ impl ShellState {
                 self.views[index].pending_open_fade = false;
                 self.views[index].pending_restore_fade = false;
                 self.views[index].pending_restore_barrier = None;
-                self.views[index].open_fade = None;
+                self.views[index].open = None;
                 self.close_minimize_presentation(id);
                 self.desktop.unmap_view(id);
                 self.sync_toplevel_configures();

@@ -1,7 +1,7 @@
 //! Who currently owns the presentation, and how each owner lets go.
 //!
 //! Between two settled desktops something holds what the user sees. Every
-//! member of that set now lives in one [`super::transaction::Presentation`],
+//! member of that set now lives in one [`crate::shell::transaction::Presentation`],
 //! but they are still distinguishable, and deliberately so: naming which one
 //! holds the desktop is what turns a frozen screen into a one-line diagnosis.
 //!
@@ -14,12 +14,12 @@
 //! fails to compile until both are answered.
 //!
 //! This asks a different question from
-//! [`super::ShellState::presentation_transaction_is_active`], which is the
+//! [`crate::shell::ShellState::presentation_transaction_is_active`], which is the
 //! protocol phase alone. A queued pointer-follow intent waits for that phase
 //! and deliberately not for the animation that follows it.
 
-use super::ShellState;
 use crate::desktop::ViewId;
+use crate::shell::ShellState;
 
 /// The family a capture belongs to.
 ///
@@ -29,7 +29,7 @@ use crate::desktop::ViewId;
 /// into the round about to open. Only the family opening the round keeps its
 /// own transition, because that transition is what the round is for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum CaptureSource {
+pub(in crate::shell) enum CaptureSource {
     /// An ordinary topology change: layout, resize, open, close or migration.
     Topology,
     NumberedWorkspace,
@@ -44,7 +44,7 @@ pub(super) enum CaptureSource {
 /// numbered slide also cancels opening fades, a special overlay does not, and
 /// a slide wins when a round somehow started both.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum WorkspaceHandoff {
+pub(in crate::shell) enum WorkspaceHandoff {
     None,
     /// A numbered workspace slid across an output.
     Numbered,
@@ -54,7 +54,7 @@ pub(super) enum WorkspaceHandoff {
 
 /// One subsystem holding the presentation between settled states.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum PresentationOwner {
+pub(in crate::shell) enum PresentationOwner {
     /// A held-presentation transaction is fencing its participants.
     Transaction,
     /// A round is coalesced behind the active one.
@@ -111,7 +111,7 @@ impl PresentationOwner {
     ///
     /// Direct manipulation has no bounded duration by design: the grab lasts
     /// as long as the user drags, so it is never evidence of a stuck desktop.
-    pub(super) const fn is_direct_manipulation(self) -> bool {
+    pub(in crate::shell) const fn is_direct_manipulation(self) -> bool {
         matches!(self, Self::MoveOverlay | Self::InteractiveResize)
     }
 }
@@ -121,7 +121,7 @@ impl ShellState {
     ///
     /// Order is diagnostic only: when several hold at once this names the one
     /// closest to the protocol, which is the most useful to see first.
-    pub(super) fn presentation_owner(&self) -> Option<PresentationOwner> {
+    pub(in crate::shell) fn presentation_owner(&self) -> Option<PresentationOwner> {
         if self.presentation_transaction_is_active() {
             return Some(PresentationOwner::Transaction);
         }
@@ -198,7 +198,7 @@ impl ShellState {
     ///
     /// `timed_out` settles both families instead, because a degraded round
     /// must reach its target rather than animate towards it.
-    pub(super) fn handoff_workspace_transitions(
+    pub(in crate::shell) fn handoff_workspace_transitions(
         &mut self,
         source_order: &[ViewId],
         target_order: &[ViewId],
@@ -229,7 +229,7 @@ impl ShellState {
     /// first knowing whose it was. The renderer's snapshot key already carried
     /// the view and the role, so this makes an existing key unambiguous rather
     /// than changing what it distinguishes.
-    pub(super) fn next_generation(&mut self) -> crate::animation::TransitionGeneration {
+    pub(in crate::shell) fn next_generation(&mut self) -> crate::animation::TransitionGeneration {
         let generation = self.presentation.next_transition_generation;
         self.presentation.next_transition_generation =
             self.presentation.next_transition_generation.next();
@@ -240,7 +240,10 @@ impl ShellState {
     ///
     /// This was written out once per capture path, each naming the families it
     /// happened to know about. It is one rule: supersede everything else.
-    pub(super) fn settle_superseded_transitions(&mut self, source: CaptureSource) -> bool {
+    pub(in crate::shell) fn settle_superseded_transitions(
+        &mut self,
+        source: CaptureSource,
+    ) -> bool {
         let mut changed = false;
         if source != CaptureSource::NumberedWorkspace {
             changed |= self.settle_numbered_workspace_transitions();
@@ -272,7 +275,7 @@ impl ShellState {
         let transformed = self
             .views
             .iter()
-            .map(super::view::View::id)
+            .map(crate::shell::view::View::id)
             .filter(|id| self.resize_is_transformed(*id))
             .collect::<Vec<_>>();
         for view in &mut self.views {
@@ -281,11 +284,11 @@ impl ShellState {
                 changed = true;
             }
             if view
-                .open_fade
+                .open
                 .as_ref()
-                .is_some_and(super::open_fade::OpeningPresentation::is_transformed)
+                .is_some_and(super::open::OpeningPresentation::is_transformed)
             {
-                view.open_fade = None;
+                view.open = None;
                 changed = true;
             }
         }
@@ -295,9 +298,12 @@ impl ShellState {
             // a member that no longer moves.
             self.prune_relayout_batch();
         }
-        if self.presentation.special.as_ref().is_some_and(
-            super::special_workspace_transition::SpecialWorkspaceTransition::is_transform,
-        ) {
+        if self
+            .presentation
+            .special
+            .as_ref()
+            .is_some_and(super::special::SpecialWorkspaceTransition::is_transform)
+        {
             changed |= self.settle_special_workspace_transition();
         }
         changed

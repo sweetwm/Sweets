@@ -16,7 +16,7 @@ use crate::{
 use super::{
     OpeningDecision,
     appearance::AppearanceDecision,
-    visual::{ViewBlurParameters, ViewVisual},
+    appearance::visual::{ViewBlurParameters, ViewVisual},
 };
 
 mod backend;
@@ -51,9 +51,9 @@ pub(super) struct View {
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
     /// The view's geometry motion, if one is running. See
-    /// [`super::motion::GeometryMotion`] for why this is one field.
-    pub(super) motion: Option<super::motion::GeometryMotion>,
-    pub(super) open_fade: Option<super::open_fade::OpeningPresentation>,
+    /// [`super::transition::motion::GeometryMotion`] for why this is one field.
+    pub(super) motion: Option<super::transition::motion::GeometryMotion>,
+    pub(super) open: Option<super::transition::open::OpeningPresentation>,
     content_revision: u64,
 }
 
@@ -75,7 +75,7 @@ impl View {
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
             motion: None,
-            open_fade: None,
+            open: None,
             content_revision: 0,
         }
     }
@@ -103,7 +103,7 @@ impl View {
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
             motion: None,
-            open_fade: None,
+            open: None,
             content_revision: 0,
         }
     }

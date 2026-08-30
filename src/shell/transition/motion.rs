@@ -24,7 +24,7 @@ use crate::desktop::ViewId;
 use crate::layout::LayoutRect;
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum MotionPhase {
+pub(in crate::shell) enum MotionPhase {
     Source,
     Running(Timeline),
     /// Frozen at its accepted sample while a newer round takes ownership.
@@ -37,7 +37,7 @@ pub(super) enum MotionPhase {
 
 /// What accepting one prepared frame did to the motion.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum MotionAccept {
+pub(in crate::shell) enum MotionAccept {
     /// The sample belonged to a superseded generation, or none was pending.
     Rejected,
     /// The timeline is now running, or continues to run.
@@ -47,7 +47,7 @@ pub(super) enum MotionAccept {
 }
 
 /// Timing, identity and damage bookkeeping shared by every geometry motion.
-pub(super) struct MotionCore {
+pub(in crate::shell) struct MotionCore {
     generation: TransitionGeneration,
     output_name: String,
     spec: sweets_config::AnimationSpec,
@@ -136,7 +136,7 @@ impl MotionOutputs {
 }
 
 impl MotionCore {
-    pub(super) fn new(
+    pub(in crate::shell) fn new(
         generation: TransitionGeneration,
         output_name: String,
         spec: sweets_config::AnimationSpec,
@@ -155,26 +155,30 @@ impl MotionCore {
         }
     }
 
-    pub(super) const fn coordinate_relayout(&mut self) {
+    pub(in crate::shell) const fn coordinate_relayout(&mut self) {
         self.coordinated_relayout = true;
     }
 
-    pub(super) const fn is_coordinated_relayout(&self) -> bool {
+    pub(in crate::shell) const fn is_coordinated_relayout(&self) -> bool {
         self.coordinated_relayout
     }
 
-    pub(super) fn set_outputs(&mut self, outputs: MotionOutputs) {
+    pub(in crate::shell) fn set_outputs(&mut self, outputs: MotionOutputs) {
         self.outputs = outputs;
     }
 
-    pub(super) fn outputs(&self) -> &MotionOutputs {
+    pub(in crate::shell) fn outputs(&self) -> &MotionOutputs {
         &self.outputs
     }
 
     /// Chooses the clock belonging to the output that currently contains more
     /// of a crossing window. Equal occupancy retains the existing choice so a
     /// seam-straddling window cannot switch back and forth within one frame.
-    pub(super) const fn update_pacing_output(&mut self, source_area: i64, destination_area: i64) {
+    pub(in crate::shell) const fn update_pacing_output(
+        &mut self,
+        source_area: i64,
+        destination_area: i64,
+    ) {
         if !matches!(self.outputs, MotionOutputs::Crossing(_)) {
             self.pacing_destination = false;
         } else if destination_area > source_area {
@@ -185,7 +189,7 @@ impl MotionCore {
     }
 
     /// True when `output_name` supplies this motion's presentation timestamp.
-    pub(super) fn paced_by(&self, output_name: &str) -> bool {
+    pub(in crate::shell) fn paced_by(&self, output_name: &str) -> bool {
         self.pacing_output() == output_name
     }
 
@@ -200,7 +204,7 @@ impl MotionCore {
     /// outputs - would judge it to be changing output and place it directly.
     /// That is a window snapping while its neighbours animate, on the third of
     /// three moves, once the crossing that would have excused it has ended.
-    pub(super) fn pacing_output(&self) -> &str {
+    pub(in crate::shell) fn pacing_output(&self) -> &str {
         if self.pacing_destination
             && let Some(destination) = self.outputs.crossing_to()
         {
@@ -211,27 +215,27 @@ impl MotionCore {
     }
 
     /// True while this motion may only be drawn on [`Self::output_name`].
-    pub(super) const fn exclusive_output(&self) -> bool {
+    pub(in crate::shell) const fn exclusive_output(&self) -> bool {
         self.outputs.is_confined()
     }
 
-    pub(super) const fn generation(&self) -> TransitionGeneration {
+    pub(in crate::shell) const fn generation(&self) -> TransitionGeneration {
         self.generation
     }
 
-    pub(super) fn output_name(&self) -> &str {
+    pub(in crate::shell) fn output_name(&self) -> &str {
         &self.output_name
     }
 
-    pub(super) const fn is_source_phase(&self) -> bool {
+    pub(in crate::shell) const fn is_source_phase(&self) -> bool {
         matches!(self.phase, MotionPhase::Source)
     }
 
-    pub(super) const fn is_held(&self) -> bool {
+    pub(in crate::shell) const fn is_held(&self) -> bool {
         matches!(self.phase, MotionPhase::Held(_))
     }
 
-    pub(super) fn hold(&mut self) {
+    pub(in crate::shell) fn hold(&mut self) {
         self.phase = MotionPhase::Held(match self.phase {
             MotionPhase::Running(timeline) => Some(timeline),
             MotionPhase::Source => None,
@@ -248,7 +252,7 @@ impl MotionCore {
     /// timeout and nothing to settle it. The desktop then stays at the sample
     /// it was frozen on. Resuming on the original timeline is what makes that
     /// capture invisible, because the hold lasted one action.
-    pub(super) fn resume(&mut self) -> bool {
+    pub(in crate::shell) fn resume(&mut self) -> bool {
         let MotionPhase::Held(timeline) = self.phase else {
             return false;
         };
@@ -259,11 +263,11 @@ impl MotionCore {
         true
     }
 
-    pub(super) fn damage_id(&self) -> &Id {
+    pub(in crate::shell) fn damage_id(&self) -> &Id {
         &self.damage_id
     }
 
-    pub(super) const fn damage_commit(&self) -> CommitCounter {
+    pub(in crate::shell) const fn damage_commit(&self) -> CommitCounter {
         self.damage_commit
     }
 
@@ -271,7 +275,7 @@ impl MotionCore {
     ///
     /// Returns the interpolation progress and whether this frame reaches the
     /// endpoint, or `None` when the motion is held and must not advance.
-    pub(super) fn begin_sample(&mut self, sampled_at: Duration) -> Option<(f64, bool)> {
+    pub(in crate::shell) fn begin_sample(&mut self, sampled_at: Duration) -> Option<(f64, bool)> {
         if self
             .sampled_through
             .is_some_and(|through| sampled_at <= through)
@@ -291,12 +295,12 @@ impl MotionCore {
         Some((progress, endpoint))
     }
 
-    pub(super) fn frame(&self, sampled_at: Duration) -> AnimationFrameSample {
+    pub(in crate::shell) fn frame(&self, sampled_at: Duration) -> AnimationFrameSample {
         AnimationFrameSample::new(self.generation, sampled_at)
     }
 
     /// Applies one prepared frame that the renderer accepted.
-    pub(super) fn accept_frame(
+    pub(in crate::shell) fn accept_frame(
         &mut self,
         frame: AnimationFrameSample,
         endpoint: bool,
@@ -328,13 +332,13 @@ impl MotionCore {
 /// A relayout gives each member either a translation or a resize, never both,
 /// so this is a kind rather than two fields. Later transition families become
 /// further variants rather than further fields.
-pub(super) enum GeometryMotion {
+pub(in crate::shell) enum GeometryMotion {
     Move(super::movement::WindowMovement),
     Resize(super::resize::WindowResize),
 }
 
 impl GeometryMotion {
-    pub(super) fn coordinated_relayout(mut self) -> Self {
+    pub(in crate::shell) fn coordinated_relayout(mut self) -> Self {
         match &mut self {
             Self::Move(movement) => movement.coordinate_relayout(),
             Self::Resize(resize) => resize.coordinate_relayout(),
@@ -342,56 +346,60 @@ impl GeometryMotion {
         self
     }
 
-    pub(super) const fn is_coordinated_relayout(&self) -> bool {
+    pub(in crate::shell) const fn is_coordinated_relayout(&self) -> bool {
         match self {
             Self::Move(movement) => movement.is_coordinated_relayout(),
             Self::Resize(resize) => resize.is_coordinated_relayout(),
         }
     }
 
-    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
+    pub(in crate::shell) fn prepare(&mut self, sampled_at: Duration) -> bool {
         match self {
             Self::Move(movement) => movement.prepare(sampled_at),
             Self::Resize(resize) => resize.prepare(sampled_at),
         }
     }
 
-    pub(super) fn has_pending_sample(&self) -> bool {
+    pub(in crate::shell) fn has_pending_sample(&self) -> bool {
         match self {
             Self::Move(movement) => movement.has_pending_sample(),
             Self::Resize(resize) => resize.has_pending_sample(),
         }
     }
 
-    pub(super) fn accept(&mut self) -> bool {
+    pub(in crate::shell) fn accept(&mut self) -> bool {
         match self {
             Self::Move(movement) => movement.accept(),
             Self::Resize(resize) => resize.accept(),
         }
     }
 
-    pub(super) const fn as_move(&self) -> Option<&super::movement::WindowMovement> {
+    pub(in crate::shell) const fn as_move(&self) -> Option<&super::movement::WindowMovement> {
         match self {
             Self::Move(movement) => Some(movement),
             Self::Resize(_) => None,
         }
     }
 
-    pub(super) const fn as_move_mut(&mut self) -> Option<&mut super::movement::WindowMovement> {
+    pub(in crate::shell) const fn as_move_mut(
+        &mut self,
+    ) -> Option<&mut super::movement::WindowMovement> {
         match self {
             Self::Move(movement) => Some(movement),
             Self::Resize(_) => None,
         }
     }
 
-    pub(super) const fn as_resize(&self) -> Option<&super::resize::WindowResize> {
+    pub(in crate::shell) const fn as_resize(&self) -> Option<&super::resize::WindowResize> {
         match self {
             Self::Resize(resize) => Some(resize),
             Self::Move(_) => None,
         }
     }
 
-    pub(super) const fn as_resize_mut(&mut self) -> Option<&mut super::resize::WindowResize> {
+    pub(in crate::shell) const fn as_resize_mut(
+        &mut self,
+    ) -> Option<&mut super::resize::WindowResize> {
         match self {
             Self::Resize(resize) => Some(resize),
             Self::Move(_) => None,
@@ -399,7 +407,7 @@ impl GeometryMotion {
     }
 
     /// Gives this motion back to its own clock; see [`MotionCore::resume`].
-    pub(super) fn resume(&mut self) -> bool {
+    pub(in crate::shell) fn resume(&mut self) -> bool {
         match self {
             Self::Move(movement) => movement.resume(),
             Self::Resize(resize) => resize.resume(),
@@ -407,7 +415,7 @@ impl GeometryMotion {
     }
 
     /// The output this motion is drawing on.
-    pub(super) fn output_name(&self) -> &str {
+    pub(in crate::shell) fn output_name(&self) -> &str {
         match self {
             Self::Move(movement) => movement.output_name(),
             Self::Resize(resize) => resize.output_name(),
@@ -415,7 +423,7 @@ impl GeometryMotion {
     }
 
     /// True while this motion may only be drawn on [`Self::output_name`].
-    pub(super) const fn exclusive_output(&self) -> bool {
+    pub(in crate::shell) const fn exclusive_output(&self) -> bool {
         match self {
             Self::Move(movement) => movement.exclusive_output(),
             Self::Resize(resize) => resize.exclusive_output(),
@@ -423,14 +431,18 @@ impl GeometryMotion {
     }
 
     /// Which outputs this motion owns while it runs.
-    pub(super) fn outputs(&self) -> &MotionOutputs {
+    pub(in crate::shell) fn outputs(&self) -> &MotionOutputs {
         match self {
             Self::Move(movement) => movement.outputs(),
             Self::Resize(resize) => resize.outputs(),
         }
     }
 
-    pub(super) fn update_pacing_output(&mut self, source_area: i64, destination_area: i64) {
+    pub(in crate::shell) fn update_pacing_output(
+        &mut self,
+        source_area: i64,
+        destination_area: i64,
+    ) {
         match self {
             Self::Move(movement) => movement.update_pacing_output(source_area, destination_area),
             Self::Resize(resize) => resize.update_pacing_output(source_area, destination_area),
@@ -444,7 +456,7 @@ impl GeometryMotion {
     /// the motion is still travelling to. The two differ by exactly the
     /// distance left to travel, so anything freezing the presentation - a
     /// close above all - has to freeze this one.
-    pub(super) fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
+    pub(in crate::shell) fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
         match self {
             Self::Move(movement) => movement.accepted_presentation(),
             Self::Resize(resize) => resize.accepted_presentation(),
@@ -452,7 +464,7 @@ impl GeometryMotion {
     }
 }
 
-impl super::ShellState {
+impl crate::shell::ShellState {
     /// Selects one frame clock for each live geometry motion.
     ///
     /// A seam-crossing motion is drawn on both outputs from the handoff, but it
@@ -487,7 +499,7 @@ impl super::ShellState {
     /// answers - a capture freezes the sample, not the migration it is half way
     /// through - and a crossing bound somewhere the desktop no longer agrees
     /// with is not one this round may continue.
-    pub(super) fn continuing_crossing(&self, view_id: ViewId) -> Option<&str> {
+    pub(in crate::shell) fn continuing_crossing(&self, view_id: ViewId) -> Option<&str> {
         let crossing = self
             .views
             .iter()
@@ -511,7 +523,7 @@ impl super::ShellState {
     ///
     /// Only an ownerless hold qualifies. An active round owns what it froze,
     /// and a queued one will replace it when it starts.
-    pub(super) fn resume_ownerless_motions(&mut self) -> bool {
+    pub(in crate::shell) fn resume_ownerless_motions(&mut self) -> bool {
         let mut resumed = false;
         for view in &mut self.views {
             if let Some(motion) = view.motion.as_mut() {

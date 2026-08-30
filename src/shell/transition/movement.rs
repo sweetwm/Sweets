@@ -8,20 +8,18 @@ use crate::{
     layout::LayoutRect,
 };
 
-use super::{
-    ShellState,
-    hit_test::SceneDamage,
-    motion::{GeometryMotion, MotionAccept, MotionCore},
-};
+use super::motion::{GeometryMotion, MotionAccept, MotionCore};
+
+use crate::shell::{ShellState, hit_test::SceneDamage};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct MoveGeometry {
-    pub(super) outer: LayoutRect,
-    pub(super) content: LayoutRect,
+pub(in crate::shell) struct MoveGeometry {
+    pub(in crate::shell) outer: LayoutRect,
+    pub(in crate::shell) content: LayoutRect,
 }
 
 impl MoveGeometry {
-    pub(super) fn translated(self, offset: Point<i32, Logical>) -> Self {
+    pub(in crate::shell) fn translated(self, offset: Point<i32, Logical>) -> Self {
         Self {
             outer: translated(self.outer, offset),
             content: translated(self.content, offset),
@@ -36,7 +34,7 @@ struct PendingMoveSample {
     endpoint: bool,
 }
 
-pub(super) struct WindowMovement {
+pub(in crate::shell) struct WindowMovement {
     core: MotionCore,
     source: MoveGeometry,
     target: MoveGeometry,
@@ -45,7 +43,7 @@ pub(super) struct WindowMovement {
 }
 
 impl WindowMovement {
-    pub(super) fn new(
+    pub(in crate::shell) fn new(
         generation: TransitionGeneration,
         output_name: String,
         source: MoveGeometry,
@@ -72,7 +70,7 @@ impl WindowMovement {
     /// absolute rectangle this movement reports truthful: the captured
     /// presentation, the frozen source of a close, and the rectangle a drop is
     /// released from all read them.
-    pub(super) fn translate(&mut self, offset: Point<i32, Logical>) {
+    pub(in crate::shell) fn translate(&mut self, offset: Point<i32, Logical>) {
         self.source = self.source.translated(offset);
         self.target = self.target.translated(offset);
         self.accepted = self.accepted.translated(offset);
@@ -81,37 +79,41 @@ impl WindowMovement {
         }
     }
 
-    pub(super) fn with_outputs(mut self, outputs: super::motion::MotionOutputs) -> Self {
+    pub(in crate::shell) fn with_outputs(mut self, outputs: super::motion::MotionOutputs) -> Self {
         self.core.set_outputs(outputs);
         self
     }
 
-    pub(super) const fn exclusive_output(&self) -> bool {
+    pub(in crate::shell) const fn exclusive_output(&self) -> bool {
         self.core.exclusive_output()
     }
 
-    pub(super) fn outputs(&self) -> &super::motion::MotionOutputs {
+    pub(in crate::shell) fn outputs(&self) -> &super::motion::MotionOutputs {
         self.core.outputs()
     }
 
-    pub(super) fn update_pacing_output(&mut self, source_area: i64, destination_area: i64) {
+    pub(in crate::shell) fn update_pacing_output(
+        &mut self,
+        source_area: i64,
+        destination_area: i64,
+    ) {
         self.core
             .update_pacing_output(source_area, destination_area);
     }
 
-    pub(super) fn paced_by(&self, output_name: &str) -> bool {
+    pub(in crate::shell) fn paced_by(&self, output_name: &str) -> bool {
         self.core.paced_by(output_name)
     }
 
-    pub(super) const fn coordinate_relayout(&mut self) {
+    pub(in crate::shell) const fn coordinate_relayout(&mut self) {
         self.core.coordinate_relayout();
     }
 
-    pub(super) const fn is_coordinated_relayout(&self) -> bool {
+    pub(in crate::shell) const fn is_coordinated_relayout(&self) -> bool {
         self.core.is_coordinated_relayout()
     }
 
-    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
+    pub(in crate::shell) fn prepare(&mut self, sampled_at: Duration) -> bool {
         if self.pending.is_some() {
             return false;
         }
@@ -132,7 +134,7 @@ impl WindowMovement {
     }
 
     /// Returns true once the exact destination frame has been accepted
-    pub(super) fn accept(&mut self) -> bool {
+    pub(in crate::shell) fn accept(&mut self) -> bool {
         let Some(pending) = self.pending.take() else {
             return false;
         };
@@ -150,7 +152,7 @@ impl WindowMovement {
         }
     }
 
-    pub(super) const fn has_pending_sample(&self) -> bool {
+    pub(in crate::shell) const fn has_pending_sample(&self) -> bool {
         self.pending.is_some()
     }
 
@@ -160,13 +162,13 @@ impl WindowMovement {
 
     /// Gives this movement back to its own clock; see
     /// [`super::motion::MotionCore::resume`].
-    pub(super) fn resume(&mut self) -> bool {
+    pub(in crate::shell) fn resume(&mut self) -> bool {
         self.core.resume()
     }
 
     /// Where the renderer last drew this view, which a slide moves away from
     /// its slot for the whole of its travel.
-    pub(super) const fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
+    pub(in crate::shell) const fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
         (self.accepted.outer, self.accepted.content)
     }
 
@@ -174,31 +176,31 @@ impl WindowMovement {
         self.pending.map_or(self.accepted, |sample| sample.geometry)
     }
 
-    pub(super) fn scene_is_endpoint(&self) -> bool {
+    pub(in crate::shell) fn scene_is_endpoint(&self) -> bool {
         self.pending.is_some_and(|sample| sample.endpoint)
     }
 
-    pub(super) const fn is_source_phase(&self) -> bool {
+    pub(in crate::shell) const fn is_source_phase(&self) -> bool {
         self.core.is_source_phase()
     }
 
-    pub(super) const fn generation(&self) -> TransitionGeneration {
+    pub(in crate::shell) const fn generation(&self) -> TransitionGeneration {
         self.core.generation()
     }
 
-    pub(super) fn output_name(&self) -> &str {
+    pub(in crate::shell) fn output_name(&self) -> &str {
         self.core.output_name()
     }
 
     /// The output this is currently presented on; see
     /// [`super::motion::MotionCore::pacing_output`].
-    pub(super) fn pacing_output(&self) -> &str {
+    pub(in crate::shell) fn pacing_output(&self) -> &str {
         self.core.pacing_output()
     }
 
     /// True while this movement is drawn on `output_name`; see
     /// [`super::motion::MotionOutputs::draw_on`].
-    pub(super) fn draws_on(&self, output_name: &str) -> bool {
+    pub(in crate::shell) fn draws_on(&self, output_name: &str) -> bool {
         self.core
             .outputs()
             .draw_on(self.core.output_name(), output_name)
@@ -388,7 +390,7 @@ impl ShellState {
         changed
     }
 
-    pub(super) fn movement_accepted_target(
+    pub(in crate::shell) fn movement_accepted_target(
         &self,
         id: ViewId,
     ) -> Option<(LayoutRect, LayoutRect, &str, bool)> {
@@ -419,7 +421,7 @@ impl ShellState {
     /// sample - and the round that replaces the motion. Measuring from the
     /// target there would apply the remaining travel a second time, which is
     /// why movements used to be settled by a capture where resizes were held.
-    pub(super) fn movement_offset(
+    pub(in crate::shell) fn movement_offset(
         &self,
         id: ViewId,
         presented: LayoutRect,
@@ -452,7 +454,7 @@ impl ShellState {
         ))
     }
 
-    pub(super) fn movement_damage(&self, id: ViewId) -> Option<SceneDamage> {
+    pub(in crate::shell) fn movement_damage(&self, id: ViewId) -> Option<SceneDamage> {
         let view = self.views.iter().find(|view| view.id() == id)?;
         view.motion
             .as_ref()?

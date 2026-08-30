@@ -82,7 +82,7 @@ pub(super) struct PresentedView {
     /// close above all, holding the slot and clipping the image it is drawn
     /// from. Stored absolute rather than as a transform because the slot it
     /// was relative to may be gone by then too.
-    drawn: Option<crate::shell::resize::ResizeGeometry>,
+    drawn: Option<crate::shell::transition::resize::ResizeGeometry>,
 }
 
 impl PresentedView {
@@ -94,7 +94,7 @@ impl PresentedView {
         &self.output_name
     }
 
-    pub(super) const fn drawn(&self) -> Option<crate::shell::resize::ResizeGeometry> {
+    pub(super) const fn drawn(&self) -> Option<crate::shell::transition::resize::ResizeGeometry> {
         self.drawn
     }
 
@@ -264,7 +264,7 @@ impl PresentedScene {
     pub(super) fn set_view_drawn(
         &mut self,
         view_id: ViewId,
-        drawn: Option<crate::shell::resize::ResizeGeometry>,
+        drawn: Option<crate::shell::transition::resize::ResizeGeometry>,
     ) {
         if let Some(view) = self.views.get_mut(&view_id) {
             view.drawn = drawn;

@@ -9,8 +9,8 @@
 //!
 //! This module owns the one list and the mechanics every kind shares. The
 //! admission and reversal rules that genuinely differ stay with their policy:
-//! closing in [`super::transaction`], minimize and restore in
-//! [`super::minimize_fade`].
+//! closing in [`crate::shell::transaction`], minimize and restore in
+//! [`super::minimize`].
 
 use std::time::Duration;
 
@@ -18,11 +18,9 @@ use smithay::wayland::compositor::Barrier;
 
 use crate::desktop::ViewId;
 
-use super::{
-    OutgoingKind, OutgoingPresentation, ShellState,
-    hit_test::SceneDamage,
-    visibility_fade::{VisibilityDirection, VisibilitySceneSample},
-};
+use super::visibility::{VisibilityDirection, VisibilitySceneSample};
+
+use crate::shell::{OutgoingKind, OutgoingPresentation, ShellState, hit_test::SceneDamage};
 
 const MAX_RUNNING_CLOSES_PER_OUTPUT: usize = 32;
 
@@ -31,15 +29,15 @@ impl OutgoingPresentation {
         clippy::too_many_arguments,
         reason = "one image needs its identity, its policy, its barrier and its captured visuals"
     )]
-    pub(super) const fn new(
+    pub(in crate::shell) const fn new(
         view_id: ViewId,
         output_name: String,
         kind: OutgoingKind,
         barrier: Option<Barrier>,
         source_rank: usize,
         special: bool,
-        effects: Vec<super::SceneBlur>,
-        fade: super::visibility_fade::WindowVisibilityFade,
+        effects: Vec<crate::shell::SceneBlur>,
+        fade: super::visibility::WindowVisibilityFade,
     ) -> Self {
         Self {
             view_id,
@@ -53,92 +51,92 @@ impl OutgoingPresentation {
         }
     }
 
-    pub(super) const fn view_id(&self) -> ViewId {
+    pub(in crate::shell) const fn view_id(&self) -> ViewId {
         self.view_id
     }
 
-    pub(super) fn output_name(&self) -> &str {
+    pub(in crate::shell) fn output_name(&self) -> &str {
         &self.output_name
     }
 
-    pub(super) const fn kind(&self) -> OutgoingKind {
+    pub(in crate::shell) const fn kind(&self) -> OutgoingKind {
         self.kind
     }
 
-    pub(super) const fn source_rank(&self) -> usize {
+    pub(in crate::shell) const fn source_rank(&self) -> usize {
         self.source_rank
     }
 
-    pub(super) const fn special(&self) -> bool {
+    pub(in crate::shell) const fn special(&self) -> bool {
         self.special
     }
 
-    pub(super) fn effects(&self) -> &[super::SceneBlur] {
+    pub(in crate::shell) fn effects(&self) -> &[crate::shell::SceneBlur] {
         &self.effects
     }
 
-    pub(super) fn barrier_is(&self, barrier: &Barrier) -> bool {
+    pub(in crate::shell) fn barrier_is(&self, barrier: &Barrier) -> bool {
         self.barrier.as_ref() == Some(barrier)
     }
 
-    pub(super) fn holds_visual_focus(&self) -> bool {
+    pub(in crate::shell) fn holds_visual_focus(&self) -> bool {
         matches!(self.kind, OutgoingKind::Closing { held_focus: true }) && self.fade.is_waiting()
     }
 
-    pub(super) fn scene_sample(&self) -> VisibilitySceneSample {
+    pub(in crate::shell) fn scene_sample(&self) -> VisibilitySceneSample {
         self.fade.scene_sample()
     }
 
-    pub(super) fn damage(&self) -> Option<SceneDamage> {
+    pub(in crate::shell) fn damage(&self) -> Option<SceneDamage> {
         self.fade.damage(&self.output_name, self.special)
     }
 
-    pub(super) const fn generation(&self) -> crate::animation::TransitionGeneration {
+    pub(in crate::shell) const fn generation(&self) -> crate::animation::TransitionGeneration {
         self.fade.generation()
     }
 
-    pub(super) const fn outer(&self) -> crate::layout::LayoutRect {
+    pub(in crate::shell) const fn outer(&self) -> crate::layout::LayoutRect {
         self.fade.outer()
     }
 
-    pub(super) const fn is_waiting(&self) -> bool {
+    pub(in crate::shell) const fn is_waiting(&self) -> bool {
         self.fade.is_waiting()
     }
 
-    pub(super) fn is_waiting_for(&self, direction: VisibilityDirection) -> bool {
+    pub(in crate::shell) fn is_waiting_for(&self, direction: VisibilityDirection) -> bool {
         self.fade.is_waiting_for(direction)
     }
 
-    pub(super) fn hold_for(&mut self, direction: VisibilityDirection) {
+    pub(in crate::shell) fn hold_for(&mut self, direction: VisibilityDirection) {
         self.fade.hold_for(direction);
     }
 
-    pub(super) fn begin(&mut self, direction: VisibilityDirection) -> bool {
+    pub(in crate::shell) fn begin(&mut self, direction: VisibilityDirection) -> bool {
         self.fade.begin(direction)
     }
 
     /// Binds this image to the barrier that will release it, or to none while
     /// its policy holds it directly.
-    pub(super) fn rebind(&mut self, barrier: Option<Barrier>) {
+    pub(in crate::shell) fn rebind(&mut self, barrier: Option<Barrier>) {
         self.barrier = barrier;
     }
 
     #[cfg(test)]
-    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
+    pub(in crate::shell) fn prepare(&mut self, sampled_at: Duration) -> bool {
         self.fade.prepare(sampled_at)
     }
 
-    pub(super) fn unbind(&mut self) {
+    pub(in crate::shell) fn unbind(&mut self) {
         self.barrier = None;
     }
 }
 
 impl ShellState {
-    pub(super) fn outgoing(&self) -> impl Iterator<Item = &OutgoingPresentation> {
+    pub(in crate::shell) fn outgoing(&self) -> impl Iterator<Item = &OutgoingPresentation> {
         self.presentation.outgoing.iter()
     }
 
-    pub(super) fn outgoing_of(
+    pub(in crate::shell) fn outgoing_of(
         &self,
         kind: fn(OutgoingKind) -> bool,
     ) -> impl Iterator<Item = &OutgoingPresentation> {
@@ -148,7 +146,7 @@ impl ShellState {
             .filter(move |presentation| kind(presentation.kind))
     }
 
-    pub(super) fn outgoing_of_mut(
+    pub(in crate::shell) fn outgoing_of_mut(
         &mut self,
         kind: fn(OutgoingKind) -> bool,
     ) -> impl Iterator<Item = &mut OutgoingPresentation> {
@@ -161,14 +159,22 @@ impl ShellState {
     /// Moves every outgoing image waiting on one barrier onto its replacement,
     /// so a superseded round cannot retire an image the newest round still
     /// needs.
-    pub(super) fn rebind_outgoing_presentations(&mut self, from: &Barrier, to: &Barrier) -> bool {
+    pub(in crate::shell) fn rebind_outgoing_presentations(
+        &mut self,
+        from: &Barrier,
+        to: &Barrier,
+    ) -> bool {
         let mut changed = false;
         for presentation in &mut self.presentation.outgoing {
-            changed |= super::transaction::rebind_barrier(&mut presentation.barrier, from, to);
+            changed |=
+                crate::shell::transaction::rebind_barrier(&mut presentation.barrier, from, to);
         }
         for view in &mut self.views {
-            changed |=
-                super::transaction::rebind_barrier(&mut view.pending_restore_barrier, from, to);
+            changed |= crate::shell::transaction::rebind_barrier(
+                &mut view.pending_restore_barrier,
+                from,
+                to,
+            );
         }
         changed
     }
@@ -178,7 +184,7 @@ impl ShellState {
     /// A vacated cover has nowhere to travel, so it retires outright; a closing
     /// image starts its outward travel, bounded per output so a burst of closes
     /// cannot accumulate renderer images without limit.
-    pub(super) fn handoff_close_presentations(&mut self, barrier: &Barrier) -> bool {
+    pub(in crate::shell) fn handoff_close_presentations(&mut self, barrier: &Barrier) -> bool {
         let mut changed = false;
         let mut running = self
             .presentation
@@ -254,7 +260,7 @@ impl ShellState {
         changed
     }
 
-    pub(super) fn has_vacated_slot_presentation(&self, view_id: ViewId) -> bool {
+    pub(in crate::shell) fn has_vacated_slot_presentation(&self, view_id: ViewId) -> bool {
         self.presentation.outgoing.iter().any(|presentation| {
             presentation.kind.is_vacated_slot() && presentation.view_id == view_id
         })
@@ -262,7 +268,7 @@ impl ShellState {
 
     /// Drops every closing image that has not been released yet, and lets the
     /// ones already travelling finish.
-    pub(super) fn disable_window_close_fades(&mut self) -> bool {
+    pub(in crate::shell) fn disable_window_close_fades(&mut self) -> bool {
         let before = self.presentation.outgoing.len();
         self.presentation.outgoing.retain_mut(|presentation| {
             if !presentation.kind.is_closing() {
@@ -285,11 +291,11 @@ impl ShellState {
     /// live content and has no live surface left to fall back on, so a renderer
     /// failure there is fatal; a vacated cover draws below live roots and its
     /// window is still on screen, so losing it is only cosmetic.
-    pub(super) fn outgoing_scene_elements(
+    pub(in crate::shell) fn outgoing_scene_elements(
         &self,
         presentation: &OutgoingPresentation,
         fatal: bool,
-    ) -> Vec<super::hit_test::SceneElement> {
+    ) -> Vec<crate::shell::hit_test::SceneElement> {
         let sample = presentation.scene_sample();
         let effects = presentation
             .effects()
@@ -297,7 +303,7 @@ impl ShellState {
             .cloned()
             .map(|mut effect| {
                 effect.alpha *= sample.alpha;
-                super::hit_test::project_window_blur(
+                crate::shell::hit_test::project_window_blur(
                     &mut effect,
                     sample.outer,
                     sample.scale,
@@ -306,8 +312,8 @@ impl ShellState {
                 effect
             })
             .collect();
-        let mut elements = vec![super::hit_test::SceneElement::CloseFade(Box::new(
-            super::hit_test::SceneCloseFade {
+        let mut elements = vec![crate::shell::hit_test::SceneElement::CloseFade(Box::new(
+            crate::shell::hit_test::SceneCloseFade {
                 view_id: presentation.view_id(),
                 generation: sample.generation,
                 output_name: presentation.output_name().to_owned(),
@@ -321,7 +327,7 @@ impl ShellState {
             },
         ))];
         if fatal && let Some(damage) = presentation.damage() {
-            elements.push(super::hit_test::SceneElement::Damage(damage));
+            elements.push(crate::shell::hit_test::SceneElement::Damage(damage));
         }
         elements
     }
@@ -332,7 +338,7 @@ mod tests {
     use crate::{
         animation::TransitionGeneration,
         layout::LayoutRect,
-        shell::{OutgoingKind, OutgoingPresentation, visibility_fade::WindowVisibilityFade},
+        shell::{OutgoingKind, OutgoingPresentation, transition::visibility::WindowVisibilityFade},
     };
     use smithay::wayland::compositor::Barrier;
 

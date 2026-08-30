@@ -248,14 +248,14 @@ pub(crate) struct Presentation {
     pub(in crate::shell) outgoing: Vec<crate::shell::OutgoingPresentation>,
     /// Numbered workspace slides, at most one per output, and the switches
     /// waiting for a handoff to start one.
-    pub(in crate::shell) workspaces: Vec<crate::shell::workspace_transition::WorkspaceTransition>,
+    pub(in crate::shell) workspaces: Vec<crate::shell::transition::workspace::WorkspaceTransition>,
     pub(in crate::shell) pending_workspaces:
-        Vec<crate::shell::workspace_transition::WorkspaceSwitchIntent>,
+        Vec<crate::shell::transition::workspace::WorkspaceSwitchIntent>,
     /// The special workspace overlay, and the toggle waiting to start one.
     pub(in crate::shell) special:
-        Option<crate::shell::special_workspace_transition::SpecialWorkspaceTransition>,
+        Option<crate::shell::transition::special::SpecialWorkspaceTransition>,
     pub(in crate::shell) pending_special:
-        Option<crate::shell::special_workspace_transition::SpecialWorkspaceIntent>,
+        Option<crate::shell::transition::special::SpecialWorkspaceIntent>,
     /// One sequence for every transition generation the desktop issues.
     pub(in crate::shell) next_transition_generation: crate::animation::TransitionGeneration,
     next_generation: u64,

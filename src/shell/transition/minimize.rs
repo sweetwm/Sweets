@@ -2,7 +2,7 @@
 //!
 //! Minimize holds the last presented pixels of a window that is leaving the
 //! desktop, and restore reverses the same held image back into it. Both use the
-//! shared transition in [`super::visibility_fade`]; this module owns admission,
+//! shared transition in [`super::visibility`]; this module owns admission,
 //! barrier binding, and the reversal rules that make a rapid toggle continue
 //! from the sample the user last saw.
 
@@ -10,10 +10,9 @@ use smithay::wayland::compositor::Barrier;
 
 use crate::desktop::ViewId;
 
-use super::{
-    OutgoingKind, OutgoingPresentation, ShellState,
-    visibility_fade::{VisibilityDirection, WindowVisibilityFade},
-};
+use super::visibility::{VisibilityDirection, WindowVisibilityFade};
+
+use crate::shell::{OutgoingKind, OutgoingPresentation, ShellState};
 
 const MAX_RUNNING_MINIMIZES_PER_OUTPUT: usize = 32;
 
@@ -28,21 +27,21 @@ impl OutgoingPresentation {
 }
 
 impl ShellState {
-    pub(super) fn detached_minimize_removals(&self, barrier: &Barrier) -> Vec<ViewId> {
+    pub(in crate::shell) fn detached_minimize_removals(&self, barrier: &Barrier) -> Vec<ViewId> {
         self.outgoing_of(OutgoingKind::is_minimizing)
             .filter(|presentation| presentation.covers_removal_at(barrier))
             .map(OutgoingPresentation::view_id)
             .collect()
     }
 
-    pub(super) fn minimize_animation_is_admitted(&self) -> bool {
+    pub(in crate::shell) fn minimize_animation_is_admitted(&self) -> bool {
         admit_minimize_animation(
             self.presentation.is_active(),
             self.resize_destination_is_materialized(),
         )
     }
 
-    pub(super) fn settle_minimize_transition(&mut self, id: ViewId) -> bool {
+    pub(in crate::shell) fn settle_minimize_transition(&mut self, id: ViewId) -> bool {
         let before = self.presentation.outgoing.len();
         self.presentation.outgoing.retain(|presentation| {
             !presentation.kind().is_minimizing() || presentation.view_id() != id
@@ -52,19 +51,15 @@ impl ShellState {
             changed |= view.pending_restore_fade || view.pending_restore_barrier.is_some();
             view.pending_restore_fade = false;
             view.pending_restore_barrier = None;
-            if view
-                .open_fade
-                .as_ref()
-                .is_some_and(|open| open.is_restore())
-            {
-                view.open_fade = None;
+            if view.open.as_ref().is_some_and(|open| open.is_restore()) {
+                view.open = None;
                 changed = true;
             }
         }
         changed
     }
 
-    pub(super) fn begin_minimize_presentation(&mut self, id: ViewId) -> bool {
+    pub(in crate::shell) fn begin_minimize_presentation(&mut self, id: ViewId) -> bool {
         let spec = self.animations.window_minimize();
         if !self.animations.enabled()
             || !spec.enabled()
@@ -129,7 +124,7 @@ impl ShellState {
         true
     }
 
-    pub(super) fn mark_restore_fade(&mut self, id: ViewId) -> bool {
+    pub(in crate::shell) fn mark_restore_fade(&mut self, id: ViewId) -> bool {
         let spec = self.animations.window_minimize();
         let eligible = self.animations.enabled()
             && spec.enabled()
@@ -148,7 +143,7 @@ impl ShellState {
 
     /// Destruction and unmap win over restore and let an owned outgoing image
     /// finish without retaining a waiting state.
-    pub(super) fn close_minimize_presentation(&mut self, id: ViewId) -> bool {
+    pub(in crate::shell) fn close_minimize_presentation(&mut self, id: ViewId) -> bool {
         let Some(presentation) = self
             .outgoing_of_mut(OutgoingKind::is_minimizing)
             .find(|presentation| presentation.view_id() == id)
@@ -160,7 +155,7 @@ impl ShellState {
         presentation.begin(VisibilityDirection::Out)
     }
 
-    pub(super) fn settle_window_minimize_fades(&mut self) -> bool {
+    pub(in crate::shell) fn settle_window_minimize_fades(&mut self) -> bool {
         let before = self.presentation.outgoing.len();
         self.presentation
             .outgoing
@@ -169,7 +164,7 @@ impl ShellState {
         self.settle_window_restore_fades() || changed
     }
 
-    pub(super) fn bind_minimize_transaction(
+    pub(in crate::shell) fn bind_minimize_transaction(
         &mut self,
         id: ViewId,
         restoring: bool,
@@ -192,7 +187,7 @@ impl ShellState {
     /// Releases only minimize/restore owners attached to the transaction that
     /// actually produced the now-ready topology. A newer rapid toggle replaces
     /// the owner's barrier, so an older coalesced completion cannot expose it.
-    pub(super) fn handoff_ready_minimize_transaction(
+    pub(in crate::shell) fn handoff_ready_minimize_transaction(
         &mut self,
         barrier: &Barrier,
         added: &[ViewId],
@@ -258,7 +253,7 @@ impl ShellState {
         handled_restores
     }
 
-    pub(super) fn hold_minimize_for_restore(&mut self, id: ViewId) -> bool {
+    pub(in crate::shell) fn hold_minimize_for_restore(&mut self, id: ViewId) -> bool {
         let Some(presentation) = self
             .outgoing_of_mut(OutgoingKind::is_minimizing)
             .find(|presentation| presentation.view_id() == id)

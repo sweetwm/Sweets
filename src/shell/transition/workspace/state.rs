@@ -10,7 +10,7 @@ use crate::{
 
 use super::WorkspaceSwitchIntent;
 use crate::shell::hit_test::SceneDamage;
-use crate::shell::motion::{MotionAccept, MotionCore};
+use crate::shell::transition::motion::{MotionAccept, MotionCore};
 
 #[derive(Clone, Copy)]
 struct WorkspaceVisual {

@@ -8,7 +8,7 @@ use crate::{
     shell::hit_test::{SceneBlur, SceneBorder, SceneDamage},
 };
 
-pub(super) struct ViewVisual {
+pub(in crate::shell) struct ViewVisual {
     strips: [BorderStrip; 4],
     rounding_radius: sweets_config::CornerRadius,
     rounding_id: Id,
@@ -23,11 +23,11 @@ struct BlurVisual {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ViewBlurParameters {
-    pub(super) radius: sweets_config::CornerRadius,
-    pub(super) mode: sweets_config::BlurMode,
-    pub(super) strength: sweets_config::BlurStrength,
-    pub(super) noise: sweets_config::BlurNoise,
+pub(in crate::shell) struct ViewBlurParameters {
+    pub(in crate::shell) radius: sweets_config::CornerRadius,
+    pub(in crate::shell) mode: sweets_config::BlurMode,
+    pub(in crate::shell) strength: sweets_config::BlurStrength,
+    pub(in crate::shell) noise: sweets_config::BlurNoise,
 }
 
 struct BorderStrip {
@@ -39,7 +39,7 @@ struct BorderStrip {
 }
 
 impl ViewVisual {
-    pub(super) fn new() -> Self {
+    pub(in crate::shell) fn new() -> Self {
         Self {
             strips: std::array::from_fn(|_| BorderStrip {
                 id: Id::new(),
@@ -59,7 +59,7 @@ impl ViewVisual {
         }
     }
 
-    pub(super) fn elements(
+    pub(in crate::shell) fn elements(
         &mut self,
         outer: LayoutRect,
         content: LayoutRect,
@@ -101,7 +101,7 @@ impl ViewVisual {
             .collect()
     }
 
-    pub(super) fn rounding_damage(
+    pub(in crate::shell) fn rounding_damage(
         &mut self,
         radius: sweets_config::CornerRadius,
         geometry: LayoutRect,
@@ -125,7 +125,7 @@ impl ViewVisual {
         })
     }
 
-    pub(super) fn blur_element(
+    pub(in crate::shell) fn blur_element(
         &mut self,
         geometry: LayoutRect,
         parameters: ViewBlurParameters,
@@ -154,7 +154,7 @@ impl ViewVisual {
         }
     }
 
-    pub(super) fn disable_blur(&mut self) {
+    pub(in crate::shell) fn disable_blur(&mut self) {
         if self.blur.parameters.take().is_some() {
             self.blur.commit.increment();
         }
@@ -171,7 +171,10 @@ impl ViewVisual {
 /// independently, and one logical pixel of disagreement between the
 /// horizontal and vertical insets left a transparent line above the content
 /// and below the bottom strip.
-pub(super) fn strip_geometries(outer: LayoutRect, content: LayoutRect) -> [LayoutRect; 4] {
+pub(in crate::shell) fn strip_geometries(
+    outer: LayoutRect,
+    content: LayoutRect,
+) -> [LayoutRect; 4] {
     let outer_right = outer.location.0.saturating_add(outer.size.0);
     let outer_bottom = outer.location.1.saturating_add(outer.size.1);
     let content_right = content.location.0.saturating_add(content.size.0);

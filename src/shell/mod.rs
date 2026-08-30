@@ -15,40 +15,24 @@ use crate::{
     layout::LayoutRect,
 };
 
-mod animation_profile;
 pub(crate) mod appearance;
 mod audit;
-mod border;
 mod capture;
 mod config;
 mod configure;
 mod dialog;
-mod effect;
 mod fullscreen;
 mod grab;
 mod hit_test;
 mod layer;
 mod lifecycle;
-mod minimize_fade;
-mod motion;
-mod movement;
-mod open_fade;
 mod opening;
-mod outgoing;
-mod ownership;
-#[cfg(test)]
-mod phase10_lab;
 mod pointer;
 mod popup;
 mod relayout;
-mod resize;
-mod special_workspace_transition;
 mod transaction;
+mod transition;
 mod view;
-mod visibility_fade;
-mod visual;
-mod window_visual;
-mod workspace_transition;
 mod x11;
 
 pub(crate) use capture::ViewCaptureScene;
@@ -58,7 +42,7 @@ pub(crate) use hit_test::{
     SceneMemory, SceneOpenFade, SceneProtocolBlur, SceneResize, SceneRounding, SceneSolid,
     SceneSurface, SceneViewImage, SurfaceDamagePolicy, SurfaceOutputAssignment,
 };
-pub(crate) use resize::FrozenResizeContent;
+pub(crate) use transition::resize::FrozenResizeContent;
 
 pub(crate) struct WindowGrabFinish {
     pub(crate) focus: Option<KeyboardFocusChange>,
@@ -71,6 +55,7 @@ pub(crate) struct WorkspaceActionOutcome {
 }
 
 use appearance::AppearanceRuleSet;
+pub(crate) use appearance::window::WindowVisualFrame;
 pub(crate) use layer::{LayerAppearanceUpdate, LayerScene, LayerShellSnapshot};
 pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
 pub(crate) use opening::OpeningRuleSnapshot;
@@ -81,7 +66,6 @@ use relayout::LayoutRepositionPolicy;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
 pub(crate) use view::ViewKind;
-pub(crate) use window_visual::WindowVisualFrame;
 pub(crate) use x11::X11WindowId;
 
 #[derive(Clone, Debug)]
@@ -159,7 +143,7 @@ pub(super) struct OutgoingPresentation {
     source_rank: usize,
     special: bool,
     effects: Vec<SceneBlur>,
-    fade: visibility_fade::WindowVisibilityFade,
+    fade: transition::visibility::WindowVisibilityFade,
 }
 
 /// Which policy owns an outgoing presentation, and the state only it needs.

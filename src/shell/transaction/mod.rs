@@ -142,7 +142,7 @@ impl ShellState {
     }
 
     pub(super) fn capture_resize_presentation(&mut self) {
-        self.settle_superseded_transitions(super::ownership::CaptureSource::Topology);
+        self.settle_superseded_transitions(super::transition::ownership::CaptureSource::Topology);
         self.capture_resize_presentation_inner();
     }
 
@@ -179,12 +179,16 @@ impl ShellState {
     }
 
     pub(super) fn capture_workspace_switch_presentation(&mut self) {
-        self.settle_superseded_transitions(super::ownership::CaptureSource::NumberedWorkspace);
+        self.settle_superseded_transitions(
+            super::transition::ownership::CaptureSource::NumberedWorkspace,
+        );
         self.capture_resize_presentation_inner();
     }
 
     pub(super) fn capture_special_workspace_presentation(&mut self) {
-        self.settle_superseded_transitions(super::ownership::CaptureSource::SpecialWorkspace);
+        self.settle_superseded_transitions(
+            super::transition::ownership::CaptureSource::SpecialWorkspace,
+        );
         self.capture_resize_presentation_inner();
     }
 
@@ -409,7 +413,7 @@ impl ShellState {
         else {
             return false;
         };
-        let handoff = super::open_fade::OpenCloseHandoff {
+        let handoff = super::transition::open::OpenCloseHandoff {
             interrupted_opening: false,
             alpha: 1.0,
             outer,
@@ -445,7 +449,7 @@ impl ShellState {
                 0,
                 special,
                 effects,
-                super::visibility_fade::WindowVisibilityFade::new(generation, outer, None),
+                super::transition::visibility::WindowVisibilityFade::new(generation, outer, None),
             ));
         true
     }
@@ -542,7 +546,9 @@ impl ShellState {
                 source_rank,
                 special,
                 effects,
-                super::visibility_fade::WindowVisibilityFade::new(generation, outer, fade_spec),
+                super::transition::visibility::WindowVisibilityFade::new(
+                    generation, outer, fade_spec,
+                ),
             ));
         // Install the detached owner before a transaction that has no configure
         // participants can complete synchronously. Relayout admission must be
@@ -569,7 +575,7 @@ impl ShellState {
         &mut self,
         view_id: ViewId,
         output_name: &str,
-        opening: &super::open_fade::OpenCloseHandoff,
+        opening: &super::transition::open::OpenCloseHandoff,
     ) -> Option<Vec<super::SceneBlur>> {
         let index = self.views.iter().position(|view| view.id() == view_id)?;
         let appearance = self.presented_appearance(&self.views[index]);
@@ -907,7 +913,7 @@ impl ShellState {
     pub(super) fn record_presented_drawn(
         &mut self,
         view_id: ViewId,
-        drawn: super::resize::ResizeGeometry,
+        drawn: super::transition::resize::ResizeGeometry,
     ) {
         self.presentation
             .presented
@@ -916,7 +922,10 @@ impl ShellState {
 
     /// Where a transformed transition last drew this view, recorded before it
     /// was retired so a later freeze holds the image rather than the slot.
-    pub(super) fn presented_drawn(&self, view_id: ViewId) -> Option<super::resize::ResizeGeometry> {
+    pub(super) fn presented_drawn(
+        &self,
+        view_id: ViewId,
+    ) -> Option<super::transition::resize::ResizeGeometry> {
         self.presentation
             .presented
             .view(view_id)
@@ -1131,14 +1140,14 @@ impl ShellState {
             self.presentation.release_clients(queued_blocked_clients);
             let workspace = self.handoff_workspace_transitions(&source_order, &target_order, false);
             match workspace {
-                super::ownership::WorkspaceHandoff::Numbered => {
+                super::transition::ownership::WorkspaceHandoff::Numbered => {
                     self.settle_window_relayout();
                     self.settle_window_open_fades();
                 }
-                super::ownership::WorkspaceHandoff::Special => {
+                super::transition::ownership::WorkspaceHandoff::Special => {
                     self.settle_window_relayout();
                 }
-                super::ownership::WorkspaceHandoff::None => {
+                super::transition::ownership::WorkspaceHandoff::None => {
                     self.begin_ready_open_fades(&source_order, &target_order, true, &barrier);
                 }
             }
@@ -1359,7 +1368,7 @@ impl ShellState {
             .collect::<Vec<_>>();
         for view in &mut self.views {
             if superseded_openings.contains(&view.id()) {
-                view.open_fade = None;
+                view.open = None;
             }
         }
         let source_cover = workspace_cover_views(&source_covers);
@@ -1414,18 +1423,18 @@ impl ShellState {
             }
         }
         let workspace = self.handoff_workspace_transitions(&source_order, &target_order, timed_out);
-        let workspace_animation = workspace != super::ownership::WorkspaceHandoff::None;
+        let workspace_animation = workspace != super::transition::ownership::WorkspaceHandoff::None;
         let opening_topology = match workspace {
-            super::ownership::WorkspaceHandoff::Numbered => {
+            super::transition::ownership::WorkspaceHandoff::Numbered => {
                 self.settle_window_relayout();
                 self.settle_window_open_fades();
                 false
             }
-            super::ownership::WorkspaceHandoff::Special => {
+            super::transition::ownership::WorkspaceHandoff::Special => {
                 self.settle_window_relayout();
                 false
             }
-            super::ownership::WorkspaceHandoff::None => self.begin_ready_open_fades(
+            super::transition::ownership::WorkspaceHandoff::None => self.begin_ready_open_fades(
                 &source_order,
                 &target_order,
                 !timed_out,

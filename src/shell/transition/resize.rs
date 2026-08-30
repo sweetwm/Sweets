@@ -8,18 +8,17 @@ use crate::{
     layout::LayoutRect,
 };
 
-use super::{
-    SceneBlur, ShellState,
-    appearance::PresentedAppearance,
-    effect::RetainedProtocolBlurs,
-    hit_test::SceneDamage,
-    motion::{GeometryMotion, MotionAccept, MotionCore, transform_layout_rect},
+use super::motion::{GeometryMotion, MotionAccept, MotionCore, transform_layout_rect};
+
+use crate::shell::{
+    SceneBlur, ShellState, appearance::PresentedAppearance,
+    appearance::effect::RetainedProtocolBlurs, hit_test::SceneDamage,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ResizeGeometry {
-    pub(super) outer: LayoutRect,
-    pub(super) content: LayoutRect,
+pub(in crate::shell) struct ResizeGeometry {
+    pub(in crate::shell) outer: LayoutRect,
+    pub(in crate::shell) content: LayoutRect,
 }
 
 impl ResizeGeometry {
@@ -122,13 +121,13 @@ impl ContentInsets {
 
 /// One end of a resize: where the window's slot is and how it looks there.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct ResizeEnd {
-    pub(super) geometry: ResizeGeometry,
-    pub(super) visual: ResizeVisual,
+pub(in crate::shell) struct ResizeEnd {
+    pub(in crate::shell) geometry: ResizeGeometry,
+    pub(in crate::shell) visual: ResizeVisual,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct ResizeVisual {
+pub(in crate::shell) struct ResizeVisual {
     opacity: f32,
     radius: sweets_config::CornerRadius,
 }
@@ -152,7 +151,7 @@ pub(crate) enum FrozenResizeContent {
 /// everything up to it and the destination frame everything after, so the two
 /// candidates change over exactly once, at [`MixedChangeover`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum ResizeContentPath {
+pub(in crate::shell) enum ResizeContentPath {
     Covering(FrozenResizeContent),
     Mixed(MixedChangeover),
 }
@@ -175,7 +174,7 @@ pub(super) enum ResizeContentPath {
 /// height barely moves - and the midpoint spent half that width to buy a few
 /// pixels of height. Balanced, those few pixels cost a few pixels.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct MixedChangeover {
+pub(in crate::shell) struct MixedChangeover {
     shrink: u32,
     grow: u32,
 }
@@ -245,7 +244,7 @@ impl ResizeContentPath {
     /// Zero for a covering path, whose crop is inside its frame the whole way.
     /// A bound rather than a licence: a source frame that falls short by more
     /// than this is a partial image, and is still rejected rather than padded.
-    pub(super) fn edge_extension(self) -> i32 {
+    pub(in crate::shell) fn edge_extension(self) -> i32 {
         match self {
             Self::Covering(_) => 0,
             Self::Mixed(changeover) => changeover.shortfall(),
@@ -272,7 +271,7 @@ impl From<PresentedAppearance> for ResizeVisual {
 }
 
 impl ResizeVisual {
-    pub(super) fn during_opening(self, fade: f32, scale: f64) -> Self {
+    pub(in crate::shell) fn during_opening(self, fade: f32, scale: f64) -> Self {
         let scale_radius = |radius: u16| {
             (f64::from(radius) * scale.clamp(0.0, 1.0))
                 .round()
@@ -297,19 +296,19 @@ impl ResizeVisual {
 /// reverses an edge, while dropping the transform makes the handoff jump from
 /// the pose to the full slot.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct ResizeResidual {
+pub(in crate::shell) struct ResizeResidual {
     scale: f64,
     offset: (i32, i32),
 }
 
 impl ResizeResidual {
-    pub(super) const fn new(scale: f64, offset: (i32, i32)) -> Self {
+    pub(in crate::shell) const fn new(scale: f64, offset: (i32, i32)) -> Self {
         Self { scale, offset }
     }
 
     /// True when this residual draws the window where its slot already is, so
     /// nothing downstream has to treat the resize as transformed.
-    pub(super) fn is_identity(self) -> bool {
+    pub(in crate::shell) fn is_identity(self) -> bool {
         (self.scale - 1.0).abs() < f64::EPSILON && self.offset == (0, 0)
     }
 
@@ -332,7 +331,7 @@ impl ResizeResidual {
     /// rounds eight edges independently and the four insets then disagree: the
     /// border ring loses a row where one inset rounds up, and loses a whole
     /// side where one rounds to zero.
-    pub(super) fn applied(self, geometry: ResizeGeometry) -> ResizeGeometry {
+    pub(in crate::shell) fn applied(self, geometry: ResizeGeometry) -> ResizeGeometry {
         if self.is_identity() {
             return geometry;
         }
@@ -354,7 +353,7 @@ struct PendingResizeSample {
     endpoint: bool,
 }
 
-pub(super) struct WindowResize {
+pub(in crate::shell) struct WindowResize {
     core: MotionCore,
     source: ResizeGeometry,
     target: ResizeGeometry,
@@ -409,61 +408,65 @@ impl ResizeSceneSample {
 }
 
 impl WindowResize {
-    pub(super) const fn generation(&self) -> TransitionGeneration {
+    pub(in crate::shell) const fn generation(&self) -> TransitionGeneration {
         self.core.generation()
     }
 
-    pub(super) fn output_name(&self) -> &str {
+    pub(in crate::shell) fn output_name(&self) -> &str {
         self.core.output_name()
     }
 
     /// The output this is currently presented on; see
     /// [`super::motion::MotionCore::pacing_output`].
-    pub(super) fn pacing_output(&self) -> &str {
+    pub(in crate::shell) fn pacing_output(&self) -> &str {
         self.core.pacing_output()
     }
 
     /// True while this resize is drawn on `output_name`; see
     /// [`super::motion::MotionOutputs::draw_on`].
-    pub(super) fn draws_on(&self, output_name: &str) -> bool {
+    pub(in crate::shell) fn draws_on(&self, output_name: &str) -> bool {
         self.core
             .outputs()
             .draw_on(self.core.output_name(), output_name)
     }
 
     /// True while this resize may only be drawn on its own output.
-    pub(super) const fn exclusive_output(&self) -> bool {
+    pub(in crate::shell) const fn exclusive_output(&self) -> bool {
         self.core.exclusive_output()
     }
 
     /// Which outputs this resize owns while it runs.
-    pub(super) fn outputs(&self) -> &super::motion::MotionOutputs {
+    pub(in crate::shell) fn outputs(&self) -> &super::motion::MotionOutputs {
         self.core.outputs()
     }
 
-    pub(super) fn with_outputs(mut self, outputs: super::motion::MotionOutputs) -> Self {
+    pub(in crate::shell) fn with_outputs(mut self, outputs: super::motion::MotionOutputs) -> Self {
         self.core.set_outputs(outputs);
         self
     }
 
-    pub(super) fn update_pacing_output(&mut self, source_area: i64, destination_area: i64) {
+    pub(in crate::shell) fn update_pacing_output(
+        &mut self,
+        source_area: i64,
+        destination_area: i64,
+    ) {
         self.core
             .update_pacing_output(source_area, destination_area);
     }
 
-    pub(super) fn paced_by(&self, output_name: &str) -> bool {
+    pub(in crate::shell) fn paced_by(&self, output_name: &str) -> bool {
         self.core.paced_by(output_name)
     }
 
-    pub(super) const fn coordinate_relayout(&mut self) {
+    pub(in crate::shell) const fn coordinate_relayout(&mut self) {
         self.core.coordinate_relayout();
     }
 
-    pub(super) const fn is_coordinated_relayout(&self) -> bool {
+    pub(in crate::shell) const fn is_coordinated_relayout(&self) -> bool {
         self.core.is_coordinated_relayout()
     }
 
-    pub(super) fn new(
+    pub(in crate::shell) fn new(
         generation: TransitionGeneration,
         output_name: String,
         source: ResizeEnd,
@@ -489,11 +492,14 @@ impl WindowResize {
         }
     }
 
-    pub(super) fn retained_protocol_blurs(&self, candidate: Vec<SceneBlur>) -> Vec<SceneBlur> {
+    pub(in crate::shell) fn retained_protocol_blurs(
+        &self,
+        candidate: Vec<SceneBlur>,
+    ) -> Vec<SceneBlur> {
         self.protocol_blurs.resolve(candidate)
     }
 
-    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
+    pub(in crate::shell) fn prepare(&mut self, sampled_at: Duration) -> bool {
         if self.pending.is_some() {
             return false;
         }
@@ -514,7 +520,7 @@ impl WindowResize {
         true
     }
 
-    pub(super) fn accept(&mut self) -> bool {
+    pub(in crate::shell) fn accept(&mut self) -> bool {
         let Some(pending) = self.pending.take() else {
             return false;
         };
@@ -534,7 +540,7 @@ impl WindowResize {
         }
     }
 
-    pub(super) const fn has_pending_sample(&self) -> bool {
+    pub(in crate::shell) const fn has_pending_sample(&self) -> bool {
         self.pending.is_some()
     }
 
@@ -554,7 +560,7 @@ impl WindowResize {
     /// Where the renderer last drew this view: the slot this resize had
     /// interpolated when its last frame was accepted, carrying whatever
     /// residual transform still stood between that slot and the pose.
-    pub(super) fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
+    pub(in crate::shell) fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
         let drawn = self.drawn_at(self.accepted, self.accepted_progress);
         (drawn.outer, drawn.content)
     }
@@ -612,16 +618,16 @@ impl WindowResize {
         })
     }
 
-    pub(super) const fn is_source_phase(&self) -> bool {
+    pub(in crate::shell) const fn is_source_phase(&self) -> bool {
         self.core.is_source_phase()
     }
 
-    pub(super) fn scene_is_endpoint(&self) -> bool {
+    pub(in crate::shell) fn scene_is_endpoint(&self) -> bool {
         self.pending.is_some_and(|sample| sample.endpoint)
     }
 
     /// Gives this resize back to its own clock; see [`super::motion::MotionCore::resume`].
-    pub(super) fn resume(&mut self) -> bool {
+    pub(in crate::shell) fn resume(&mut self) -> bool {
         self.core.resume()
     }
 
@@ -637,7 +643,7 @@ impl WindowResize {
 }
 
 impl ShellState {
-    pub(super) fn discrete_window_resize_animation_enabled(&self) -> bool {
+    pub(in crate::shell) fn discrete_window_resize_animation_enabled(&self) -> bool {
         let spec = self.animations.window_resize();
         self.animations.enabled() && spec.enabled() && !spec.duration().is_zero()
     }
@@ -713,7 +719,7 @@ impl ShellState {
         self.resume_queued_resize_transaction() || changed
     }
 
-    pub(super) fn resize_destination_is_materialized(&self) -> bool {
+    pub(in crate::shell) fn resize_destination_is_materialized(&self) -> bool {
         self.views
             .iter()
             .filter_map(|view| view.motion.as_ref().and_then(GeometryMotion::as_resize))
@@ -729,7 +735,7 @@ impl ShellState {
         })
     }
 
-    pub(super) fn hold_window_resizes(&mut self) -> bool {
+    pub(in crate::shell) fn hold_window_resizes(&mut self) -> bool {
         let mut changed = false;
         for view in &mut self.views {
             if let Some(resize) = view.motion.as_mut().and_then(GeometryMotion::as_resize_mut) {
@@ -751,7 +757,7 @@ impl ShellState {
         let drawn = self
             .views
             .iter()
-            .map(super::view::View::id)
+            .map(crate::shell::view::View::id)
             .filter_map(|id| Some((id, self.resize_accepted_drawn(id)?)))
             .collect::<Vec<_>>();
         let mut changed = false;
@@ -772,7 +778,7 @@ impl ShellState {
         changed
     }
 
-    pub(super) fn resize_accepted_target(
+    pub(in crate::shell) fn resize_accepted_target(
         &self,
         id: ViewId,
     ) -> Option<(LayoutRect, LayoutRect, &str, bool)> {
@@ -806,7 +812,7 @@ impl ShellState {
     /// write that slot through the ordinary target path. Freezing a source
     /// wants the drawn rectangle of every live motion instead; that is
     /// [`super::motion::GeometryMotion::accepted_presentation`].
-    pub(super) fn resize_accepted_drawn(&self, id: ViewId) -> Option<ResizeGeometry> {
+    pub(in crate::shell) fn resize_accepted_drawn(&self, id: ViewId) -> Option<ResizeGeometry> {
         let resize = self
             .views
             .iter()
@@ -820,7 +826,7 @@ impl ShellState {
 
     /// The residual an interrupted resize still owes, so a round superseding
     /// it continues the transform instead of settling it and popping.
-    pub(super) fn resize_accepted_residual(&self, id: ViewId) -> Option<ResizeResidual> {
+    pub(in crate::shell) fn resize_accepted_residual(&self, id: ViewId) -> Option<ResizeResidual> {
         self.views
             .iter()
             .find(|view| view.id() == id)?
@@ -832,11 +838,11 @@ impl ShellState {
 
     /// True while any resize is drawing its window away from its slot, which
     /// is the property [`ShellState::settle_transformed_presentations`] tests.
-    pub(super) fn resize_is_transformed(&self, id: ViewId) -> bool {
+    pub(in crate::shell) fn resize_is_transformed(&self, id: ViewId) -> bool {
         self.resize_accepted_residual(id).is_some()
     }
 
-    pub(super) fn resize_accepted_visual(&self, id: ViewId) -> Option<ResizeVisual> {
+    pub(in crate::shell) fn resize_accepted_visual(&self, id: ViewId) -> Option<ResizeVisual> {
         let resize = self
             .views
             .iter()
@@ -858,7 +864,7 @@ impl ShellState {
         })
     }
 
-    pub(super) fn resize_scene_sample(&self, id: ViewId) -> Option<ResizeSceneSample> {
+    pub(in crate::shell) fn resize_scene_sample(&self, id: ViewId) -> Option<ResizeSceneSample> {
         let sample = self
             .views
             .iter()
@@ -873,7 +879,7 @@ impl ShellState {
         Some(move_target.map_or(sample, |target| sample.translated_to(target)))
     }
 
-    pub(super) fn resize_damage(&self, id: ViewId) -> Option<SceneDamage> {
+    pub(in crate::shell) fn resize_damage(&self, id: ViewId) -> Option<SceneDamage> {
         let view = self.views.iter().find(|view| view.id() == id)?;
         view.motion
             .as_ref()?
@@ -913,7 +919,7 @@ fn interpolate_geometry(
         ))
 }
 
-impl super::hit_test::SceneResize {
+impl crate::shell::hit_test::SceneResize {
     /// True when the renderer must hold an image of where this window came
     /// from.
     ///
@@ -949,7 +955,7 @@ impl super::hit_test::SceneResize {
     }
 }
 
-pub(super) fn resize_content_path(
+pub(in crate::shell) fn resize_content_path(
     source: ResizeGeometry,
     target: ResizeGeometry,
 ) -> ResizeContentPath {

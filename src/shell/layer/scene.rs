@@ -18,7 +18,7 @@ use crate::{
     shell::{
         PointerTarget, PopupConstraint, SceneBlur, SceneBlurAlphaMask, SceneElement,
         SceneProtocolBlur, SceneSurface, SceneViewImage,
-        effect::{popup_blur_alpha, popup_blur_element},
+        appearance::effect::{popup_blur_alpha, popup_blur_element},
     },
 };
 

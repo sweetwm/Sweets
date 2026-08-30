@@ -15,13 +15,13 @@ use crate::{
     layout::LayoutRect,
 };
 
-use super::hit_test::SceneDamage;
+use crate::shell::hit_test::SceneDamage;
 
 /// Which endpoint the transition is travelling towards. Visibility is always
 /// expressed as 1.0 present and 0.0 hidden, so both directions share one
 /// timeline space and one set of whole-object transforms.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum VisibilityDirection {
+pub(in crate::shell) enum VisibilityDirection {
     /// Closing, vacating, or minimizing: present towards hidden.
     Out,
     /// Restoring a minimized window: hidden towards present.
@@ -58,7 +58,7 @@ enum VisibilityPhase {
     },
 }
 
-pub(super) struct WindowVisibilityFade {
+pub(in crate::shell) struct WindowVisibilityFade {
     generation: TransitionGeneration,
     outer: LayoutRect,
     accepted_visibility: f32,
@@ -75,20 +75,20 @@ pub(super) struct WindowVisibilityFade {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct VisibilitySceneSample {
-    pub(super) generation: TransitionGeneration,
-    pub(super) outer: LayoutRect,
-    pub(super) geometry_outer: LayoutRect,
-    pub(super) alpha: f32,
-    pub(super) scale: f64,
-    pub(super) offset: (i32, i32),
-    pub(super) effect: sweets_config::WindowAnimationType,
+pub(in crate::shell) struct VisibilitySceneSample {
+    pub(in crate::shell) generation: TransitionGeneration,
+    pub(in crate::shell) outer: LayoutRect,
+    pub(in crate::shell) geometry_outer: LayoutRect,
+    pub(in crate::shell) alpha: f32,
+    pub(in crate::shell) scale: f64,
+    pub(in crate::shell) offset: (i32, i32),
+    pub(in crate::shell) effect: sweets_config::WindowAnimationType,
 }
 
 impl WindowVisibilityFade {
     /// A presentation that is fully present and held until its owner releases
     /// it: a closing window, a vacated slot cover, or a minimizing window.
-    pub(super) fn new(
+    pub(in crate::shell) fn new(
         generation: TransitionGeneration,
         outer: LayoutRect,
         spec: Option<sweets_config::WindowAnimationSpec>,
@@ -107,7 +107,7 @@ impl WindowVisibilityFade {
     ///
     /// There is nothing to hold here - no earlier frame of this window was ever
     /// presented - so it begins released, in the hidden pose its spec defines.
-    pub(super) fn entering(
+    pub(in crate::shell) fn entering(
         generation: TransitionGeneration,
         outer: LayoutRect,
         spec: sweets_config::WindowAnimationSpec,
@@ -121,7 +121,7 @@ impl WindowVisibilityFade {
     /// replacement starts from the sample the user last saw rather than from a
     /// fresh endpoint, which is the same rule [`Self::hold_for`] gives the
     /// transitions that can outlive their reversal.
-    pub(super) fn travelling(
+    pub(in crate::shell) fn travelling(
         generation: TransitionGeneration,
         outer: LayoutRect,
         spec: sweets_config::WindowAnimationSpec,
@@ -159,36 +159,36 @@ impl WindowVisibilityFade {
         }
     }
 
-    pub(super) const fn generation(&self) -> TransitionGeneration {
+    pub(in crate::shell) const fn generation(&self) -> TransitionGeneration {
         self.generation
     }
 
-    pub(super) const fn outer(&self) -> LayoutRect {
+    pub(in crate::shell) const fn outer(&self) -> LayoutRect {
         self.outer
     }
 
-    pub(super) const fn has_pending(&self) -> bool {
+    pub(in crate::shell) const fn has_pending(&self) -> bool {
         self.pending.is_some()
     }
 
-    pub(super) const fn is_waiting(&self) -> bool {
+    pub(in crate::shell) const fn is_waiting(&self) -> bool {
         matches!(self.phase, VisibilityPhase::Waiting(_))
     }
 
-    pub(super) fn is_waiting_for(&self, direction: VisibilityDirection) -> bool {
+    pub(in crate::shell) fn is_waiting_for(&self, direction: VisibilityDirection) -> bool {
         matches!(self.phase, VisibilityPhase::Waiting(waiting) if waiting == direction)
     }
 
     /// Returns to the held state so a reversal can restart from the sample the
     /// user last saw instead of from a fresh endpoint.
-    pub(super) fn hold_for(&mut self, direction: VisibilityDirection) {
+    pub(in crate::shell) fn hold_for(&mut self, direction: VisibilityDirection) {
         self.pending = None;
         self.phase = VisibilityPhase::Waiting(direction);
     }
 
     /// Releases the held image. Returns false when this transition cannot
     /// animate, so its owner retires the presentation immediately.
-    pub(super) fn begin(&mut self, direction: VisibilityDirection) -> bool {
+    pub(in crate::shell) fn begin(&mut self, direction: VisibilityDirection) -> bool {
         if !self.is_waiting_for(direction)
             || !self
                 .spec
@@ -200,11 +200,11 @@ impl WindowVisibilityFade {
         true
     }
 
-    pub(super) fn disable(&mut self) {
+    pub(in crate::shell) fn disable(&mut self) {
         self.spec = None;
     }
 
-    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
+    pub(in crate::shell) fn prepare(&mut self, sampled_at: Duration) -> bool {
         if self.pending.is_some() {
             return false;
         }
@@ -238,7 +238,7 @@ impl WindowVisibilityFade {
 
     /// Returns true once the travelled endpoint is accepted, which is the
     /// owner's signal to retire the presentation.
-    pub(super) fn accept(&mut self) -> bool {
+    pub(in crate::shell) fn accept(&mut self) -> bool {
         let Some(pending) = self.pending.take() else {
             return false;
         };
@@ -298,7 +298,7 @@ impl WindowVisibilityFade {
     }
 
     /// The sample to draw: the one in flight, or the last accepted one.
-    pub(super) fn scene_sample(&self) -> VisibilitySceneSample {
+    pub(in crate::shell) fn scene_sample(&self) -> VisibilitySceneSample {
         let (alpha, scale, offset) = self.pending.map_or(
             (
                 self.accepted_visibility,
@@ -312,7 +312,7 @@ impl WindowVisibilityFade {
 
     /// The last sample the renderer accepted, which is the only valid source
     /// for an interruption: a sample still in flight was never presented.
-    pub(super) fn accepted_sample(&self) -> VisibilitySceneSample {
+    pub(in crate::shell) fn accepted_sample(&self) -> VisibilitySceneSample {
         self.sample(
             self.accepted_visibility,
             self.accepted_scale,
@@ -322,11 +322,11 @@ impl WindowVisibilityFade {
 
     /// True once the renderer has accepted at least one sample, so an
     /// immutable image of this transition exists.
-    pub(super) const fn is_materialized(&self) -> bool {
+    pub(in crate::shell) const fn is_materialized(&self) -> bool {
         self.accepted_at.is_some()
     }
 
-    pub(super) fn effect(&self) -> sweets_config::WindowAnimationType {
+    pub(in crate::shell) fn effect(&self) -> sweets_config::WindowAnimationType {
         self.spec
             .map_or(sweets_config::WindowAnimationType::Fade, |spec| {
                 spec.effect()
@@ -348,7 +348,7 @@ impl WindowVisibilityFade {
         }
     }
 
-    pub(super) fn damage(&self, output_name: &str, special: bool) -> Option<SceneDamage> {
+    pub(in crate::shell) fn damage(&self, output_name: &str, special: bool) -> Option<SceneDamage> {
         self.damage_over(
             super::motion::transition_damage_bounds(
                 self.outer,
@@ -363,7 +363,7 @@ impl WindowVisibilityFade {
     /// Damage over an explicit extent, for a transition whose swept area is
     /// not derived from one window rectangle - a whole-output overlay moves
     /// every window it covers.
-    pub(super) fn damage_over(
+    pub(in crate::shell) fn damage_over(
         &self,
         geometry: smithay::utils::Rectangle<i32, smithay::utils::Logical>,
         output_name: &str,

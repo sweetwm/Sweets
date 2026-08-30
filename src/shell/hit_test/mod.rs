@@ -14,9 +14,11 @@ use smithay::{
 
 use super::{
     ShellState,
-    appearance::PresentedAppearance,
-    effect::{popup_blur_alpha, popup_blur_element},
-    visual::ViewBlurParameters,
+    appearance::{
+        PresentedAppearance,
+        effect::{popup_blur_alpha, popup_blur_element},
+        visual::ViewBlurParameters,
+    },
 };
 use crate::{desktop::ViewId, layout::LayoutRect};
 
@@ -161,7 +163,7 @@ impl SceneSurface {
 pub(crate) struct ResizeOutputOwnership {
     /// The output pacing the transition.
     source: String,
-    outputs: super::motion::MotionOutputs,
+    outputs: super::transition::motion::MotionOutputs,
 }
 
 impl ResizeOutputOwnership {
@@ -169,11 +171,11 @@ impl ResizeOutputOwnership {
     pub(crate) fn confined(source: String) -> Self {
         Self {
             source,
-            outputs: super::motion::MotionOutputs::Confined,
+            outputs: super::transition::motion::MotionOutputs::Confined,
         }
     }
 
-    pub(super) fn of_motion(motion: &super::motion::GeometryMotion) -> Self {
+    pub(super) fn of_motion(motion: &super::transition::motion::GeometryMotion) -> Self {
         Self {
             source: motion.output_name().to_owned(),
             outputs: motion.outputs().clone(),
@@ -282,7 +284,7 @@ pub(crate) struct SceneResize {
     pub(crate) crop_content: LayoutRect,
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
-    pub(crate) frozen_content: super::resize::FrozenResizeContent,
+    pub(crate) frozen_content: super::transition::resize::FrozenResizeContent,
     /// The outputs this resize owns while it runs.
     ///
     /// A confined resize owns only the one pacing it. A seam-crossing one owns
@@ -608,7 +610,7 @@ impl ShellState {
                 let protocol_blurs = self.views[index]
                     .motion
                     .as_ref()
-                    .and_then(crate::shell::motion::GeometryMotion::as_resize)
+                    .and_then(crate::shell::transition::motion::GeometryMotion::as_resize)
                     .map(|resize| {
                         resize.retained_protocol_blurs(destination.retained_protocol_blurs())
                     })
@@ -755,7 +757,7 @@ impl ShellState {
                 let destination =
                     frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
                 let mut protocol_blurs = self.views[index]
-                    .open_fade
+                    .open
                     .as_ref()
                     .map(|open| open.retained_protocol_blurs(destination.retained_protocol_blurs()))
                     .unwrap_or_default();
@@ -1122,7 +1124,7 @@ pub(super) fn project_window_blur(
         return;
     }
     let project = |geometry: Rectangle<i32, Logical>| {
-        super::motion::transform_layout_rect(
+        super::transition::motion::transform_layout_rect(
             LayoutRect::new(
                 (geometry.loc.x, geometry.loc.y),
                 (geometry.size.w, geometry.size.h),
@@ -1152,7 +1154,7 @@ pub(super) fn project_window_blur(
     }
     effect.radius = scaled_corner_radius(effect.radius, scale);
     if let Some(mask) = effect.alpha_mask.as_mut()
-        && let Some(location) = super::motion::transform_layout_rect(
+        && let Some(location) = super::transition::motion::transform_layout_rect(
             LayoutRect::new((mask.location.x, mask.location.y), (1, 1)),
             anchor,
             scale,
@@ -1186,7 +1188,7 @@ fn resize_fallback_borders(
     if width <= 0 {
         return Vec::new();
     }
-    super::visual::strip_geometries(outer, content)
+    super::appearance::visual::strip_geometries(outer, content)
         .into_iter()
         .enumerate()
         .map(|(index, geometry)| SceneBorder {
@@ -1334,7 +1336,7 @@ mod tests {
         let drawn = Rectangle::new((10, 10).into(), (40, 40).into());
         let crossing = ResizeOutputOwnership {
             source: "left".to_owned(),
-            outputs: super::super::motion::MotionOutputs::Crossing("right".to_owned()),
+            outputs: super::super::transition::motion::MotionOutputs::Crossing("right".to_owned()),
         };
         assert!(crossing.visible_on(drawn, "left", left));
         assert!(crossing.visible_on(drawn, "right", right));

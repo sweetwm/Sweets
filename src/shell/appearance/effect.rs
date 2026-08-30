@@ -13,10 +13,12 @@ use smithay::{
     wayland::compositor::{SurfaceData, TraversalAction, with_states, with_surface_tree_downward},
 };
 
-use super::{SceneBlur, SceneProtocolBlur, SceneSurface};
 use crate::layout::LayoutRect;
+use crate::shell::{SceneBlur, SceneProtocolBlur, SceneSurface};
 
-pub(super) const fn popup_blur_alpha(_content_opacity: sweets_config::ViewOpacity) -> f32 {
+pub(in crate::shell) const fn popup_blur_alpha(
+    _content_opacity: sweets_config::ViewOpacity,
+) -> f32 {
     // Backdrop blur filters the scene below the popup. Attenuating it with the
     // popup content multiplier would mix the original sharp scene back in.
     1.0
@@ -51,7 +53,7 @@ impl Default for PopupBlurVisual {
     }
 }
 
-pub(super) fn popup_blur_element(
+pub(in crate::shell) fn popup_blur_element(
     surface: &WlSurface,
     config: Option<SceneProtocolBlur>,
     geometry: Rectangle<i32, Logical>,
@@ -181,7 +183,7 @@ impl SceneSurface {
             clip: self.rounding.or_else(|| {
                 self.visibility
                     .filter(|_| !config.radius.is_zero())
-                    .map(|geometry| super::SceneRounding {
+                    .map(|geometry| crate::shell::SceneRounding {
                         geometry,
                         radius: config.radius,
                     })
@@ -260,7 +262,7 @@ impl SceneBlur {
         }
         self.clip = self.clip.and_then(|clip| {
             project_resize_rect(clip.geometry, target, current).map(|geometry| {
-                super::SceneRounding {
+                crate::shell::SceneRounding {
                     geometry,
                     radius: current_radius,
                 }
@@ -276,10 +278,10 @@ impl SceneBlur {
 /// texture. Effects must follow that same retained destination rather than
 /// exposing the newly uncovered area behind translucent client pixels.
 #[derive(Default)]
-pub(super) struct RetainedProtocolBlurs(OnceCell<Vec<SceneBlur>>);
+pub(in crate::shell) struct RetainedProtocolBlurs(OnceCell<Vec<SceneBlur>>);
 
 impl RetainedProtocolBlurs {
-    pub(super) fn resolve(&self, candidate: Vec<SceneBlur>) -> Vec<SceneBlur> {
+    pub(in crate::shell) fn resolve(&self, candidate: Vec<SceneBlur>) -> Vec<SceneBlur> {
         self.0.get_or_init(|| candidate).clone()
     }
 }
@@ -407,7 +409,7 @@ mod tests {
                 Rectangle::new((110, 220).into(), (20, 10).into()),
                 Rectangle::new((190, 260).into(), (20, 10).into()),
             ])),
-            clip: Some(super::super::SceneRounding {
+            clip: Some(crate::shell::SceneRounding {
                 geometry: Rectangle::new((110, 220).into(), (100, 50).into()),
                 radius: sweets_config::CornerRadius::uniform(8),
             }),

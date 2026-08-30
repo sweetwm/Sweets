@@ -4,7 +4,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size},
 };
 
-use super::{
+use crate::shell::{
     SceneProtocolBlur, SceneRounding, SceneSurface, SceneViewImage, ShellState,
     SurfaceDamagePolicy, appearance::PresentedAppearance,
 };
@@ -134,7 +134,7 @@ impl WindowVisualFrame<'_> {
         self.output_clip
     }
 
-    pub(super) const fn appearance(&self) -> PresentedAppearance {
+    pub(in crate::shell) const fn appearance(&self) -> PresentedAppearance {
         self.appearance
     }
 
@@ -233,7 +233,7 @@ impl ShellState {
         self.window_visual_frame_with_projection(id, false)
     }
 
-    pub(super) fn window_visual_frame_for_scene(
+    pub(in crate::shell) fn window_visual_frame_for_scene(
         &self,
         id: ViewId,
     ) -> Option<WindowVisualFrame<'_>> {

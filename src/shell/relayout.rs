@@ -5,9 +5,11 @@ use tracing::debug;
 
 use super::{
     ShellState,
-    motion::{GeometryMotion, MotionOutputs},
-    movement::{MoveGeometry, WindowMovement},
-    resize::{ResizeEnd, ResizeGeometry, ResizeVisual, WindowResize},
+    transition::{
+        motion::{GeometryMotion, MotionOutputs},
+        movement::{MoveGeometry, WindowMovement},
+        resize::{ResizeEnd, ResizeGeometry, ResizeVisual, WindowResize},
+    },
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -149,7 +151,7 @@ pub(super) struct ReadyRelayoutCandidate {
     pub(super) target_content: LayoutRect,
     pub(super) target_visual: ResizeVisual,
     /// Set when this candidate took over a window that was still opening.
-    pub(super) residual: Option<super::resize::ResizeResidual>,
+    pub(super) residual: Option<super::transition::resize::ResizeResidual>,
     /// True when this member's client is recomposing its content because its
     /// fullscreen state changed in this round.
     ///
@@ -577,7 +579,7 @@ impl ShellState {
             // zoom. Its source geometry and renderer cache already describe
             // the last accepted zoom frame, so the opening owner must not
             // continue pacing or apply its transform a second time.
-            view.open_fade = None;
+            view.open = None;
             if let Some((source, target)) = position_geometry {
                 view.motion = Some(
                     GeometryMotion::Move(
@@ -1055,7 +1057,9 @@ mod tests {
         forced_source_geometry, ineligible_member, keyboard_output_reposition,
         live_or_retained_output_exclusive, reposition_geometry, select_relayout_admission,
     };
-    use crate::shell::resize::{ResizeContentPath, ResizeGeometry, resize_content_path};
+    use crate::shell::transition::resize::{
+        ResizeContentPath, ResizeGeometry, resize_content_path,
+    };
     use crate::{desktop::DesktopState, layout::LayoutRect};
 
     /// Only the dropped window of a pointer release owns a position-only

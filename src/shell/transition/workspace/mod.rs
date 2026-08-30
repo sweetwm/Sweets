@@ -7,13 +7,13 @@ use crate::{
 
 use tracing::debug;
 
-use super::{ShellState, hit_test::SceneDamage};
+use crate::shell::{ShellState, hit_test::SceneDamage};
 
 mod state;
-pub(super) use state::WorkspaceTransition;
+pub(in crate::shell) use state::WorkspaceTransition;
 
 #[derive(Clone)]
-pub(super) struct WorkspaceSwitchIntent {
+pub(in crate::shell) struct WorkspaceSwitchIntent {
     source: WorkspaceId,
     target: WorkspaceId,
     output_name: String,
@@ -23,7 +23,7 @@ pub(super) struct WorkspaceSwitchIntent {
 }
 
 impl ShellState {
-    pub(super) fn prepare_workspace_switch_intent(&mut self) {
+    pub(in crate::shell) fn prepare_workspace_switch_intent(&mut self) {
         let spec = self.animations.workspace_switch();
         if !self.animations.enabled()
             || !spec.enabled()
@@ -72,7 +72,7 @@ impl ShellState {
     /// More than one may survive: in shared mode a numbered switch can take a
     /// workspace away from the output that was showing it, which changes both
     /// monitors and slides both.
-    pub(super) fn finish_workspace_switch_intent(&mut self) -> bool {
+    pub(in crate::shell) fn finish_workspace_switch_intent(&mut self) -> bool {
         let contexts = self.desktop.workspace_contexts();
         let mut changed = false;
         for intent in &mut self.presentation.pending_workspaces {
@@ -92,7 +92,7 @@ impl ShellState {
         true
     }
 
-    pub(super) fn handoff_workspace_switches(
+    pub(in crate::shell) fn handoff_workspace_switches(
         &mut self,
         source_order: &[ViewId],
         target_order: &[ViewId],
@@ -181,7 +181,7 @@ impl ShellState {
         self.settle_special_workspace_transition() | self.settle_numbered_workspace_transitions()
     }
 
-    pub(super) fn settle_numbered_workspace_transitions(&mut self) -> bool {
+    pub(in crate::shell) fn settle_numbered_workspace_transitions(&mut self) -> bool {
         let changed = !self.presentation.workspaces.is_empty()
             || !self.presentation.pending_workspaces.is_empty();
         self.presentation.workspaces.clear();
@@ -189,7 +189,7 @@ impl ShellState {
         changed
     }
 
-    pub(super) fn workspace_visual_geometry(
+    pub(in crate::shell) fn workspace_visual_geometry(
         &self,
         id: ViewId,
         scene: bool,
@@ -202,7 +202,7 @@ impl ShellState {
         })
     }
 
-    pub(super) fn visual_presentation_order(&self) -> Vec<ViewId> {
+    pub(in crate::shell) fn visual_presentation_order(&self) -> Vec<ViewId> {
         let ready = self.presentation_order().collect::<Vec<_>>();
         self.special_workspace_transition_order()
             .chain(
@@ -222,7 +222,7 @@ impl ShellState {
             .collect()
     }
 
-    pub(super) fn workspace_transition_damages(&self) -> Vec<SceneDamage> {
+    pub(in crate::shell) fn workspace_transition_damages(&self) -> Vec<SceneDamage> {
         self.presentation
             .workspaces
             .iter()

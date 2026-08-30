@@ -1,6 +1,8 @@
 use crate::animation::{AnimationActivity, AnimationFamily, AnimationMember, AnimationOwner};
 
-use super::{ShellState, motion::GeometryMotion};
+use super::motion::GeometryMotion;
+
+use crate::shell::ShellState;
 
 impl ShellState {
     pub(crate) fn animation_profile_activity(&self) -> AnimationActivity {
@@ -22,7 +24,7 @@ impl ShellState {
                     output: resize.output_name().to_owned(),
                 });
             }
-            if let Some(open) = &view.open_fade {
+            if let Some(open) = &view.open {
                 members.push(AnimationMember {
                     family: AnimationFamily::Open,
                     owner: AnimationOwner::View(view.id().number()),

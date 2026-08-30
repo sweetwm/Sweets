@@ -5,22 +5,22 @@ use smithay::utils::Rectangle;
 use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect};
 
 use super::{
-    ShellState,
-    hit_test::SceneDamage,
     motion::transform_layout_rect,
-    visibility_fade::{VisibilityDirection, WindowVisibilityFade},
+    visibility::{VisibilityDirection, WindowVisibilityFade},
 };
 
+use crate::shell::{ShellState, hit_test::SceneDamage};
+
 #[derive(Clone)]
-pub(super) struct SpecialWorkspaceIntent {
-    pub(super) showing: bool,
-    pub(super) output_name: String,
-    pub(super) output_bounds: LayoutRect,
-    pub(super) spec: sweets_config::SpecialWorkspaceAnimationSpec,
+pub(in crate::shell) struct SpecialWorkspaceIntent {
+    pub(in crate::shell) showing: bool,
+    pub(in crate::shell) output_name: String,
+    pub(in crate::shell) output_bounds: LayoutRect,
+    pub(in crate::shell) spec: sweets_config::SpecialWorkspaceAnimationSpec,
 }
 
 impl ShellState {
-    pub(super) fn queue_special_workspace_transition(&mut self, showing: bool) {
+    pub(in crate::shell) fn queue_special_workspace_transition(&mut self, showing: bool) {
         let spec = self.animations.special_workspace();
         if !self.animations.enabled() || !spec.enabled() || spec.duration().is_zero() {
             self.settle_special_workspace_transition();
@@ -43,7 +43,7 @@ impl ShellState {
         });
     }
 
-    pub(super) fn handoff_special_workspace_transition(
+    pub(in crate::shell) fn handoff_special_workspace_transition(
         &mut self,
         source_order: &[ViewId],
         target_order: &[ViewId],
@@ -78,7 +78,7 @@ impl ShellState {
         active || pending
     }
 
-    pub(super) fn special_workspace_transition_geometry(
+    pub(in crate::shell) fn special_workspace_transition_geometry(
         &self,
         id: ViewId,
     ) -> Option<(LayoutRect, LayoutRect, &str, LayoutRect)> {
@@ -92,42 +92,49 @@ impl ShellState {
         ))
     }
 
-    pub(super) fn special_workspace_scene_sample(
+    pub(in crate::shell) fn special_workspace_scene_sample(
         &self,
         id: ViewId,
     ) -> Option<SpecialWorkspaceSceneSample> {
         self.presentation.special.as_ref()?.scene_sample(id)
     }
 
-    pub(super) fn special_workspace_transition_contains(&self, id: ViewId) -> bool {
+    pub(in crate::shell) fn special_workspace_transition_contains(&self, id: ViewId) -> bool {
         self.presentation
             .special
             .as_ref()
             .is_some_and(|transition| transition.contains(id))
     }
 
-    pub(super) fn special_workspace_transition_order(&self) -> impl Iterator<Item = ViewId> + '_ {
+    pub(in crate::shell) fn special_workspace_transition_order(
+        &self,
+    ) -> impl Iterator<Item = ViewId> + '_ {
         self.presentation
             .special
             .iter()
             .flat_map(SpecialWorkspaceTransition::order)
     }
 
-    pub(super) fn special_workspace_transition_output(&self) -> Option<(&str, LayoutRect)> {
+    pub(in crate::shell) fn special_workspace_transition_output(
+        &self,
+    ) -> Option<(&str, LayoutRect)> {
         self.presentation
             .special
             .as_ref()
             .map(|transition| (transition.output_name(), transition.output_bounds()))
     }
 
-    pub(super) fn special_workspace_transition_visibility(&self, scene: bool) -> Option<f32> {
+    pub(in crate::shell) fn special_workspace_transition_visibility(
+        &self,
+        scene: bool,
+    ) -> Option<f32> {
         self.presentation
             .special
             .as_ref()
             .map(|transition| transition.visibility(scene))
     }
 
-    pub(super) fn prepare_special_workspace_transition_frame(
+    pub(in crate::shell) fn prepare_special_workspace_transition_frame(
         &mut self,
         output_name: &str,
         sampled_at: Duration,
@@ -139,7 +146,10 @@ impl ShellState {
             .is_some_and(|transition| transition.prepare(sampled_at))
     }
 
-    pub(super) fn accept_special_workspace_transition_frame(&mut self, output_name: &str) -> bool {
+    pub(in crate::shell) fn accept_special_workspace_transition_frame(
+        &mut self,
+        output_name: &str,
+    ) -> bool {
         let accepted = self
             .presentation
             .special
@@ -159,18 +169,23 @@ impl ShellState {
         accepted
     }
 
-    pub(super) fn special_workspace_transition_paces_output(&self, output_name: &str) -> bool {
+    pub(in crate::shell) fn special_workspace_transition_paces_output(
+        &self,
+        output_name: &str,
+    ) -> bool {
         self.presentation
             .special
             .as_ref()
             .is_some_and(|transition| transition.output_name() == output_name)
     }
 
-    pub(super) fn special_workspace_transition_damage(&self) -> Option<SceneDamage> {
+    pub(in crate::shell) fn special_workspace_transition_damage(&self) -> Option<SceneDamage> {
         self.presentation.special.as_ref()?.damage()
     }
 
-    pub(super) fn special_workspace_transition_generation(&self) -> Option<TransitionGeneration> {
+    pub(in crate::shell) fn special_workspace_transition_generation(
+        &self,
+    ) -> Option<TransitionGeneration> {
         self.presentation
             .special
             .as_ref()
@@ -179,31 +194,31 @@ impl ShellState {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct SpecialWorkspaceVisual {
-    pub(super) id: ViewId,
-    pub(super) outer: LayoutRect,
-    pub(super) content: LayoutRect,
+pub(in crate::shell) struct SpecialWorkspaceVisual {
+    pub(in crate::shell) id: ViewId,
+    pub(in crate::shell) outer: LayoutRect,
+    pub(in crate::shell) content: LayoutRect,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct SpecialWorkspaceSceneSample {
-    pub(super) generation: TransitionGeneration,
-    pub(super) outer: LayoutRect,
-    pub(super) content: LayoutRect,
-    pub(super) geometry_outer: LayoutRect,
-    pub(super) visibility: f32,
-    pub(super) scale: f64,
-    pub(super) offset: (i32, i32),
-    pub(super) effect: sweets_config::WindowAnimationType,
+pub(in crate::shell) struct SpecialWorkspaceSceneSample {
+    pub(in crate::shell) generation: TransitionGeneration,
+    pub(in crate::shell) outer: LayoutRect,
+    pub(in crate::shell) content: LayoutRect,
+    pub(in crate::shell) geometry_outer: LayoutRect,
+    pub(in crate::shell) visibility: f32,
+    pub(in crate::shell) scale: f64,
+    pub(in crate::shell) offset: (i32, i32),
+    pub(in crate::shell) effect: sweets_config::WindowAnimationType,
 }
 
 /// Showing or hiding the special workspace moves every window it holds
 /// between present and hidden together, which is the visibility transition
 /// applied to a group rather than to one image. The shared machine in
-/// [`super::visibility_fade`] carries the timing and the whole-object sample;
+/// [`super::visibility`] carries the timing and the whole-object sample;
 /// this type owns the membership, the output it covers, and the per-window
 /// projection of that one sample.
-pub(super) struct SpecialWorkspaceTransition {
+pub(in crate::shell) struct SpecialWorkspaceTransition {
     output_name: String,
     output_bounds: LayoutRect,
     visuals: Vec<SpecialWorkspaceVisual>,
@@ -211,7 +226,7 @@ pub(super) struct SpecialWorkspaceTransition {
 }
 
 impl SpecialWorkspaceTransition {
-    pub(super) fn new(
+    pub(in crate::shell) fn new(
         generation: TransitionGeneration,
         intent: SpecialWorkspaceIntent,
         visuals: Vec<SpecialWorkspaceVisual>,
@@ -246,49 +261,49 @@ impl SpecialWorkspaceTransition {
         })
     }
 
-    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
+    pub(in crate::shell) fn prepare(&mut self, sampled_at: Duration) -> bool {
         self.fade.prepare(sampled_at)
     }
 
     /// Returns true once the visible or hidden endpoint has been accepted.
-    pub(super) fn accept(&mut self) -> bool {
+    pub(in crate::shell) fn accept(&mut self) -> bool {
         self.fade.accept()
     }
 
-    pub(super) fn output_name(&self) -> &str {
+    pub(in crate::shell) fn output_name(&self) -> &str {
         &self.output_name
     }
 
-    pub(super) const fn output_bounds(&self) -> LayoutRect {
+    pub(in crate::shell) const fn output_bounds(&self) -> LayoutRect {
         self.output_bounds
     }
 
-    pub(super) const fn generation(&self) -> TransitionGeneration {
+    pub(in crate::shell) const fn generation(&self) -> TransitionGeneration {
         self.fade.generation()
     }
 
-    pub(super) const fn has_pending_sample(&self) -> bool {
+    pub(in crate::shell) const fn has_pending_sample(&self) -> bool {
         self.fade.has_pending()
     }
 
-    pub(super) fn contains(&self, id: ViewId) -> bool {
+    pub(in crate::shell) fn contains(&self, id: ViewId) -> bool {
         self.visuals.iter().any(|visual| visual.id == id)
     }
 
-    pub(super) fn geometry(&self, id: ViewId) -> Option<(LayoutRect, LayoutRect)> {
+    pub(in crate::shell) fn geometry(&self, id: ViewId) -> Option<(LayoutRect, LayoutRect)> {
         self.visuals
             .iter()
             .find(|visual| visual.id == id)
             .map(|visual| (visual.outer, visual.content))
     }
 
-    pub(super) fn order(&self) -> impl Iterator<Item = ViewId> + '_ {
+    pub(in crate::shell) fn order(&self) -> impl Iterator<Item = ViewId> + '_ {
         self.visuals.iter().map(|visual| visual.id)
     }
 
     /// The scene sample includes the frame in flight; the accepted one is the
     /// last the renderer took, which is what an interruption must resume from.
-    pub(super) fn visibility(&self, scene: bool) -> f32 {
+    pub(in crate::shell) fn visibility(&self, scene: bool) -> f32 {
         if scene {
             self.fade.scene_sample().alpha
         } else {
@@ -299,7 +314,7 @@ impl SpecialWorkspaceTransition {
     /// Projects the one whole-object sample onto a member of the group. Each
     /// window scales and slides about its own rectangle, so the shared sample
     /// supplies the progress and every window supplies its own anchor.
-    pub(super) fn scene_sample(&self, id: ViewId) -> Option<SpecialWorkspaceSceneSample> {
+    pub(in crate::shell) fn scene_sample(&self, id: ViewId) -> Option<SpecialWorkspaceSceneSample> {
         let visual = self.visuals.iter().find(|visual| visual.id == id)?;
         let sample = self.fade.scene_sample();
         Some(SpecialWorkspaceSceneSample {
@@ -322,7 +337,7 @@ impl SpecialWorkspaceTransition {
 
     /// The overlay covers its whole output, so its damage is the output rather
     /// than any one window's swept extent.
-    pub(super) fn damage(&self) -> Option<SceneDamage> {
+    pub(in crate::shell) fn damage(&self) -> Option<SceneDamage> {
         self.fade.damage_over(
             Rectangle::new(
                 self.output_bounds.location.into(),
@@ -333,7 +348,7 @@ impl SpecialWorkspaceTransition {
         )
     }
 
-    pub(super) fn is_transform(&self) -> bool {
+    pub(in crate::shell) fn is_transform(&self) -> bool {
         self.fade.effect() != sweets_config::WindowAnimationType::Fade
     }
 

@@ -1,3 +1,8 @@
+pub(super) mod border;
+pub(super) mod effect;
+pub(super) mod visual;
+pub(super) mod window;
+
 use std::sync::Arc;
 
 use sweets_config::{ViewAppearance, ViewIdentity, WindowRule, resolve_view_appearance};

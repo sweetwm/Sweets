@@ -2,7 +2,7 @@
 //!
 //! An opening window and a window restoring from fully minimized both travel
 //! from hidden to present. The transition itself lives in
-//! [`super::visibility_fade`], alongside closing, vacating and minimizing;
+//! [`super::visibility`], alongside closing, vacating and minimizing;
 //! this module decides when one is created, what it carries that a held image
 //! does not - the live content rectangle and its retained blur regions - and
 //! when it retires.
@@ -14,11 +14,12 @@ use smithay::wayland::compositor::Barrier;
 use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect};
 
 use super::{
-    SceneBlur, ShellState,
-    effect::RetainedProtocolBlurs,
-    hit_test::SceneDamage,
     motion::positive,
-    visibility_fade::{VisibilitySceneSample, WindowVisibilityFade},
+    visibility::{VisibilitySceneSample, WindowVisibilityFade},
+};
+
+use crate::shell::{
+    SceneBlur, ShellState, appearance::effect::RetainedProtocolBlurs, hit_test::SceneDamage,
 };
 
 /// One window travelling from hidden to present.
@@ -26,7 +27,7 @@ use super::{
 /// Unlike the other members of the visibility family this one animates a live
 /// surface tree rather than a renderer-owned image, so it carries the content
 /// rectangle that tree is drawn into and the blur regions it committed.
-pub(super) struct OpeningPresentation {
+pub(in crate::shell) struct OpeningPresentation {
     output_name: String,
     content: LayoutRect,
     /// True when this is a window returning from fully minimized rather than
@@ -37,15 +38,15 @@ pub(super) struct OpeningPresentation {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct OpenFadeSceneSample {
-    pub(super) generation: TransitionGeneration,
-    pub(super) outer: LayoutRect,
-    pub(super) content: LayoutRect,
-    pub(super) geometry_outer: LayoutRect,
-    pub(super) fade: f32,
-    pub(super) scale: f64,
-    pub(super) offset: (i32, i32),
-    pub(super) effect: sweets_config::WindowAnimationType,
+pub(in crate::shell) struct OpenFadeSceneSample {
+    pub(in crate::shell) generation: TransitionGeneration,
+    pub(in crate::shell) outer: LayoutRect,
+    pub(in crate::shell) content: LayoutRect,
+    pub(in crate::shell) geometry_outer: LayoutRect,
+    pub(in crate::shell) fade: f32,
+    pub(in crate::shell) scale: f64,
+    pub(in crate::shell) offset: (i32, i32),
+    pub(in crate::shell) effect: sweets_config::WindowAnimationType,
 }
 
 /// What a round superseding an opening inherits from it.
@@ -58,21 +59,21 @@ pub(super) struct OpenFadeSceneSample {
 /// edge, because it travels through the componentwise minimum while the
 /// position travels straight.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct OpenAcceptedPresentation {
-    pub(super) fade: f32,
-    pub(super) scale: f64,
-    pub(super) residual: super::resize::ResizeResidual,
+pub(in crate::shell) struct OpenAcceptedPresentation {
+    pub(in crate::shell) fade: f32,
+    pub(in crate::shell) scale: f64,
+    pub(in crate::shell) residual: super::resize::ResizeResidual,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct OpenCloseHandoff {
-    pub(super) interrupted_opening: bool,
-    pub(super) alpha: f32,
-    pub(super) outer: LayoutRect,
-    pub(super) content: LayoutRect,
-    pub(super) anchor: LayoutRect,
-    pub(super) scale: f64,
-    pub(super) offset: (i32, i32),
+pub(in crate::shell) struct OpenCloseHandoff {
+    pub(in crate::shell) interrupted_opening: bool,
+    pub(in crate::shell) alpha: f32,
+    pub(in crate::shell) outer: LayoutRect,
+    pub(in crate::shell) content: LayoutRect,
+    pub(in crate::shell) anchor: LayoutRect,
+    pub(in crate::shell) scale: f64,
+    pub(in crate::shell) offset: (i32, i32),
 }
 
 impl OpeningPresentation {
@@ -93,15 +94,15 @@ impl OpeningPresentation {
         }
     }
 
-    pub(super) const fn is_restore(&self) -> bool {
+    pub(in crate::shell) const fn is_restore(&self) -> bool {
         self.restore
     }
 
-    pub(super) fn generation(&self) -> TransitionGeneration {
+    pub(in crate::shell) fn generation(&self) -> TransitionGeneration {
         self.fade.generation()
     }
 
-    pub(super) fn output_name(&self) -> &str {
+    pub(in crate::shell) fn output_name(&self) -> &str {
         &self.output_name
     }
 
@@ -119,11 +120,14 @@ impl OpeningPresentation {
 
     /// True when this opening draws its window away from its layout rectangle,
     /// which is what hit testing cannot invert.
-    pub(super) fn is_transformed(&self) -> bool {
+    pub(in crate::shell) fn is_transformed(&self) -> bool {
         self.effect() != sweets_config::WindowAnimationType::Fade
     }
 
-    pub(super) fn retained_protocol_blurs(&self, candidate: Vec<SceneBlur>) -> Vec<SceneBlur> {
+    pub(in crate::shell) fn retained_protocol_blurs(
+        &self,
+        candidate: Vec<SceneBlur>,
+    ) -> Vec<SceneBlur> {
         self.protocol_blurs.resolve(candidate)
     }
 
@@ -194,7 +198,7 @@ impl OpeningPresentation {
 }
 
 impl ShellState {
-    pub(super) fn mark_initial_open_fade(&mut self, id: ViewId) {
+    pub(in crate::shell) fn mark_initial_open_fade(&mut self, id: ViewId) {
         let spec = self.animations.window_open();
         let eligible = self.animations.enabled()
             && spec.enabled()
@@ -210,7 +214,7 @@ impl ShellState {
     /// Begins every newly-visible first map at the held-presentation handoff.
     /// The return value admits a topology relayout only when the membership
     /// change consists exclusively of these opening views
-    pub(super) fn begin_ready_open_fades(
+    pub(in crate::shell) fn begin_ready_open_fades(
         &mut self,
         source_order: &[ViewId],
         target_order: &[ViewId],
@@ -289,7 +293,7 @@ impl ShellState {
             }
             let generation = self.next_generation();
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == *id) {
-                view.open_fade = Some(OpeningPresentation::new(
+                view.open = Some(OpeningPresentation::new(
                     generation,
                     output_name,
                     outer,
@@ -312,7 +316,7 @@ impl ShellState {
             .views
             .iter()
             .filter_map(|view| {
-                let open = view.open_fade.as_ref()?;
+                let open = view.open.as_ref()?;
                 if open.output_name() != output_name {
                     return None;
                 }
@@ -332,7 +336,7 @@ impl ShellState {
                 .views
                 .iter()
                 .find(|view| view.id() == id)
-                .and_then(|view| view.open_fade.as_ref())
+                .and_then(|view| view.open.as_ref())
                 .map(|open| (open.outer(), open.content()));
             tracing::debug!(
                 ?id,
@@ -343,12 +347,12 @@ impl ShellState {
                 "retiring an opening presentation whose ownership geometry changed"
             );
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.open_fade = None;
+                view.open = None;
             }
         }
         let mut prepared = false;
         for view in &mut self.views {
-            if let Some(open) = &mut view.open_fade
+            if let Some(open) = &mut view.open
                 && open.output_name() == output_name
             {
                 prepared |= open.prepare(sampled_at);
@@ -359,7 +363,7 @@ impl ShellState {
 
     pub(crate) fn accept_window_open_frame(&mut self, output_name: &str) -> bool {
         let accepted = self.views.iter().any(|view| {
-            view.open_fade
+            view.open
                 .as_ref()
                 .is_some_and(|open| open.output_name() == output_name && open.has_pending())
         });
@@ -368,7 +372,7 @@ impl ShellState {
             .iter_mut()
             .filter_map(|view| {
                 let id = view.id();
-                let open = view.open_fade.as_mut()?;
+                let open = view.open.as_mut()?;
                 if open.output_name() != output_name || !open.accept() {
                     return None;
                 }
@@ -377,7 +381,7 @@ impl ShellState {
             .collect::<Vec<_>>();
         for id in completed {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.open_fade = None;
+                view.open = None;
             }
         }
         let resumed = self.resume_queued_resize_transaction();
@@ -387,39 +391,40 @@ impl ShellState {
     /// Returns true once every live opening owner has submitted at least one
     /// renderer-owned frame. That accepted image is the only valid source for
     /// an opening-to-resize interruption.
-    pub(super) fn opening_presentations_are_materialized(&self) -> bool {
+    pub(in crate::shell) fn opening_presentations_are_materialized(&self) -> bool {
         self.views
             .iter()
-            .filter_map(|view| view.open_fade.as_ref())
+            .filter_map(|view| view.open.as_ref())
             .all(OpeningPresentation::is_materialized)
     }
 
-    pub(super) fn opening_presentation_is_active(&self) -> bool {
-        self.views.iter().any(|view| view.open_fade.is_some())
+    pub(in crate::shell) fn opening_presentation_is_active(&self) -> bool {
+        self.views.iter().any(|view| view.open.is_some())
     }
 
     pub(crate) fn window_open_paces_output(&self, output_name: &str) -> bool {
         self.views.iter().any(|view| {
-            view.open_fade
+            view.open
                 .as_ref()
                 .is_some_and(|open| open.output_name() == output_name)
         })
     }
 
     pub(crate) fn settle_window_open_fades(&mut self) -> bool {
-        let changed = self.views.iter().any(|view| {
-            view.pending_open_fade || view.pending_restore_fade || view.open_fade.is_some()
-        });
+        let changed = self
+            .views
+            .iter()
+            .any(|view| view.pending_open_fade || view.pending_restore_fade || view.open.is_some());
         for view in &mut self.views {
             view.pending_open_fade = false;
             view.pending_restore_fade = false;
             view.pending_restore_barrier = None;
-            view.open_fade = None;
+            view.open = None;
         }
         changed
     }
 
-    pub(super) fn settle_window_restore_fades(&mut self) -> bool {
+    pub(in crate::shell) fn settle_window_restore_fades(&mut self) -> bool {
         let mut changed = false;
         for view in &mut self.views {
             if view.pending_restore_fade {
@@ -428,22 +433,25 @@ impl ShellState {
                 changed = true;
             }
             if view
-                .open_fade
+                .open
                 .as_ref()
                 .is_some_and(OpeningPresentation::is_restore)
             {
-                view.open_fade = None;
+                view.open = None;
                 changed = true;
             }
         }
         changed
     }
 
-    pub(super) fn open_fade_scene_sample(&self, id: ViewId) -> Option<OpenFadeSceneSample> {
+    pub(in crate::shell) fn open_fade_scene_sample(
+        &self,
+        id: ViewId,
+    ) -> Option<OpenFadeSceneSample> {
         self.views
             .iter()
             .find(|view| view.id() == id)?
-            .open_fade
+            .open
             .as_ref()
             .map(OpeningPresentation::scene_sample)
     }
@@ -454,26 +462,24 @@ impl ShellState {
     /// the active one's current interpolated sample, which for an opening is
     /// its accepted pose *and* its accepted alpha. A fade contributes only the
     /// alpha, because it never moves what it draws.
-    pub(super) fn open_accepted_presentation(
+    pub(in crate::shell) fn open_accepted_presentation(
         &self,
         id: ViewId,
     ) -> Option<OpenAcceptedPresentation> {
         self.views
             .iter()
             .find(|view| view.id() == id)?
-            .open_fade
+            .open
             .as_ref()
             .map(OpeningPresentation::accepted_presentation)
     }
 
-    pub(super) fn open_fade_damage(&self, id: ViewId) -> Option<SceneDamage> {
+    pub(in crate::shell) fn open_fade_damage(&self, id: ViewId) -> Option<SceneDamage> {
         let view = self.views.iter().find(|view| view.id() == id)?;
-        view.open_fade
-            .as_ref()?
-            .damage(self.presented_is_special(id))
+        view.open.as_ref()?.damage(self.presented_is_special(id))
     }
 
-    pub(super) fn take_open_fade_for_close(&mut self, id: ViewId) -> OpenCloseHandoff {
+    pub(in crate::shell) fn take_open_fade_for_close(&mut self, id: ViewId) -> OpenCloseHandoff {
         // A motion still owning this view draws it away from the slot the hold
         // describes: a resize is part way between two sizes, a slide part way
         // between two positions, and a resize carrying an opening's transform
@@ -528,7 +534,7 @@ impl ShellState {
         view.pending_open_fade = false;
         view.pending_restore_fade = false;
         view.pending_restore_barrier = None;
-        view.open_fade
+        view.open
             .take()
             .map_or(fallback, |open| open.accepted_handoff())
     }
@@ -552,7 +558,7 @@ fn coordinated_open_membership(
 #[cfg(test)]
 mod tests {
     use super::{OpeningPresentation, coordinated_open_membership};
-    use crate::shell::resize::{ResizeGeometry, ResizeResidual};
+    use crate::shell::transition::resize::{ResizeGeometry, ResizeResidual};
     use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect};
     use std::time::Duration;
 
