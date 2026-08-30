@@ -350,7 +350,7 @@ impl ViewImageCache {
             elements: cached
                 .iter()
                 .filter_map(|element| {
-                    relocated(element, held, target).render_content(target.scale(), 1.0)
+                    relocated(element, held, target).render_source_content(target.scale())
                 })
                 .collect(),
             content: content
@@ -710,16 +710,26 @@ impl CachedRenderElement {
     /// The caller crops to the rectangle it actually asked for. Cropping stays
     /// in [`Self::render`], where the image has to look like what was on
     /// screen.
-    fn render_content(
-        &self,
-        output_scale: f64,
-        compositor_alpha_scale: f32,
-    ) -> Option<SceneRenderElement> {
+    /// The element as a transition source, at full alpha.
+    ///
+    /// The stored alpha is the window's configured opacity, baked in when the
+    /// element was cached from the live scene surface. This image's one
+    /// consumer is the resize element, which applies the transition's own
+    /// interpolated opacity, so carrying the stored alpha here composites that
+    /// opacity twice: a window at 0.78 measured 0.78 squared for the length of
+    /// every resize animation and snapped back to 0.78 when it settled, which
+    /// is a window visibly changing opacity whenever it moves.
+    ///
+    /// The dedicated `resize_source` copy is already opaque, so this changes
+    /// nothing there and corrects only the fallback - an entry cached the
+    /// ordinary way by `cache_surface`, which never sets that copy. Close and
+    /// minimize images keep their own alpha through `render`, a different path
+    /// that is deliberately not this one.
+    fn render_source_content(&self, output_scale: f64) -> Option<SceneRenderElement> {
         match self {
             Self::Texture {
                 buffer,
                 location,
-                alpha,
                 src,
                 size,
                 ..
@@ -727,7 +737,7 @@ impl CachedRenderElement {
                 let element = TextureRenderElement::from_texture_buffer(
                     *location,
                     buffer,
-                    Some(*alpha * compositor_alpha_scale),
+                    Some(1.0),
                     Some(*src),
                     Some(*size),
                     Kind::Unspecified,
@@ -741,7 +751,6 @@ impl CachedRenderElement {
                 id,
                 commit,
                 color,
-                alpha,
                 geometry,
                 ..
             } => Some(
@@ -749,7 +758,7 @@ impl CachedRenderElement {
                     id.clone(),
                     *geometry,
                     *commit,
-                    *color * *alpha * compositor_alpha_scale,
+                    *color,
                     Kind::Unspecified,
                 )
                 .into(),
@@ -973,9 +982,48 @@ fn buffer_scale(element: &WaylandSurfaceRenderElement<GlesRenderer>, texture: &G
 
 #[cfg(test)]
 mod tests {
-    use super::{CachedSnapshot, SnapshotOutputSpace, ViewImageCache};
+    use super::{
+        CachedRenderElement, CachedSnapshot, Color32F, CommitCounter, Id, SceneRenderElement,
+        SnapshotOutputSpace, ViewImageCache,
+    };
     use crate::desktop::ViewId;
     use smithay::utils::Rectangle;
+
+    /// A cached element carries the window's configured opacity, because that
+    /// is what the live scene surface was drawn with. Its one consumer is the
+    /// resize element, which applies the transition's interpolated opacity
+    /// itself, so carrying it through composites that opacity twice.
+    ///
+    /// Measured before the fix: a window at 0.78 composited at 0.78 squared for
+    /// the length of every resize animation and snapped back to 0.78 when it
+    /// settled - a window that visibly changes opacity whenever it moves, which
+    /// took a long investigation to attribute because both endpoints are
+    /// correct and only a frame taken mid-animation shows it.
+    #[test]
+    fn a_cached_element_keeps_no_opacity_of_its_own_in_a_transition_source() {
+        let opaque_red = Color32F::new(1.0, 0.0, 0.0, 1.0);
+        let cached = CachedRenderElement::Solid {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            color: opaque_red,
+            alpha: 0.78,
+            geometry: Rectangle::new((0, 0).into(), (10, 10).into()),
+            logical_size: (10, 10).into(),
+            rounding: None,
+        };
+
+        let rendered = cached
+            .render_source_content(1.0)
+            .expect("a solid cached element renders as a transition source");
+        let SceneRenderElement::Solid(solid) = rendered else {
+            panic!("a solid cached element renders as a solid scene element");
+        };
+        assert_eq!(
+            solid.color(),
+            opaque_red,
+            "the stored 0.78 must not reach the transition source"
+        );
+    }
 
     /// Images are retired by the output that took them, on its own frame. An
     /// output that has been unplugged has no more frames, so without this its

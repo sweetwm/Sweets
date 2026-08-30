@@ -205,7 +205,30 @@ impl ResizeRenderCache {
         // and a fresh one once it has redrawn. Storing it as transition-entry
         // state instead froze whatever the client had on the transition's
         // earliest frame and kept it for the whole run.
-        let destination = prepare_destination(renderer, snapshots, resize, output)?;
+        // A path that never submits the destination frame does not need one,
+        // and a client that has not committed at its new geometry yet is the
+        // ordinary state of a window arriving on another output: XWayland
+        // round-trips a geometry change through the X server, so its window of
+        // non-coverage is the longest, but any slow client reaches it.
+        //
+        // Requiring it unconditionally failed the whole element there, and the
+        // outer fallback then draws the destination surface, its blur and its
+        // borders at the target geometry while the client has no buffer to
+        // fill them - an empty bordered box with a backdrop, which is exactly
+        // what a reported XTerm crossing the seam looked like.
+        let destination = match prepare_destination(renderer, snapshots, resize, output) {
+            Ok(texture) => Some(texture),
+            Err(error) => {
+                debug!(
+                    view = ?resize.view_id,
+                    generation = resize.generation.get(),
+                    output = output.name,
+                    %error,
+                    "resize destination frame is not committed yet"
+                );
+                None
+            }
+        };
         let index = if let Some(index) = entry_index {
             index
         } else {
@@ -281,7 +304,11 @@ impl ResizeRenderCache {
                 .source
                 .as_ref()
                 .ok_or(ResizeRenderError::MissingSourceFrame)?,
-            FrozenResizeContent::Source | FrozenResizeContent::Destination => &destination,
+            // Only here is the destination actually submitted, so only here may
+            // its absence fail the round.
+            FrozenResizeContent::Source | FrozenResizeContent::Destination => destination
+                .as_ref()
+                .ok_or(ResizeRenderError::MissingDestinationFrame)?,
         };
         let content = Rectangle::new(
             resize.geometry_content.location.into(),
@@ -706,9 +733,13 @@ fn render_frozen_content(
         return Err(ResizeRenderError::InvalidGeometry);
     }
     let frozen_size = frozen.size();
-    // One pixel of slack on top of the bound, for the rounding that turns a
-    // logical rectangle into a physical one.
-    let allowed = extension.max(0).saturating_add(1);
+    // Rounding slack on top of the path's own bound. The same constant gates
+    // the cached source, so the image this receives can already be that much
+    // short of its own request; asking for less here would reject frames the
+    // producer deliberately admitted.
+    let allowed = extension
+        .max(0)
+        .saturating_add(super::animation_snapshot::PHYSICAL_ROUNDING_SLACK);
     let (extend_w, extend_h) = (
         physical_size.w.saturating_sub(frozen_size.w).max(0),
         physical_size.h.saturating_sub(frozen_size.h).max(0),
@@ -854,6 +885,7 @@ enum ResizeRenderError {
     InvalidGeometry,
     FrozenContentCoverage,
     MissingSourceFrame,
+    MissingDestinationFrame,
     SourceSnapshot(AnimationSnapshotError),
     DestinationSnapshot(AnimationSnapshotError),
     Shader,
@@ -866,6 +898,9 @@ impl std::fmt::Display for ResizeRenderError {
             Self::InvalidGeometry => "invalid intermediate geometry",
             Self::FrozenContentCoverage => "frozen content does not cover intermediate geometry",
             Self::MissingSourceFrame => "source frame was not prepared for this path",
+            Self::MissingDestinationFrame => {
+                "destination frame is required by this path and is not committed yet"
+            }
             Self::SourceSnapshot(error) => {
                 return write!(formatter, "source snapshot is unavailable: {error}");
             }
@@ -1026,8 +1061,21 @@ mod tests {
             "the outermost column fills the remaining four, without bleeding"
         );
         assert!(
-            render_frozen_content(&mut renderer, &source, (8, 2).into(), 2).is_err(),
+            render_frozen_content(&mut renderer, &source, (8, 2).into(), 1).is_err(),
             "beyond the bound a frame is a partial image, not an unpainted strip"
+        );
+
+        // The bound is the path's own extension plus the rounding slack the
+        // cached source is admitted under, so those two never disagree about
+        // which frame is partial.
+        let (rounded, rounded_sync) =
+            render_frozen_content(&mut renderer, &source, (6, 2).into(), 0)
+                .expect("two rounding pixels extend without a bound of their own");
+        rounded_sync.wait().expect("rounding extension completes");
+        drop(read_texture(&mut renderer, &rounded));
+        assert!(
+            render_frozen_content(&mut renderer, &source, (7, 2).into(), 0).is_err(),
+            "past the rounding slack, with no path bound, the frame is partial"
         );
 
         let (extended, extended_sync) =
