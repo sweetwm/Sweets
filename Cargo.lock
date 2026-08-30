@@ -1757,7 +1757,7 @@ dependencies = [
 
 [[package]]
 name = "sweets"
-version = "0.2.0-alpha.2"
+version = "0.3.0-alpha.3"
 dependencies = [
  "calloop",
  "glam",
