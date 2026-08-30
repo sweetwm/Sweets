@@ -564,6 +564,27 @@ impl AnimationSnapshotCache {
                     cached_content,
                     physical_clip,
                 ) else {
+                    // Short by more than rounding, so the image genuinely does
+                    // not cover the source. The shortfall, not just the fact of
+                    // it: this sends the transition to the destination-frame
+                    // fallback, which repeats an edge over the whole distance
+                    // between the two ends, so how far the image falls short is
+                    // what separates a shortfall worth absorbing from a visible
+                    // smear. Without these numbers the only way to tell them
+                    // apart is another instrumented build.
+                    tracing::debug!(
+                        view = ?request.view_id,
+                        role = ?request.role,
+                        nodes = elements.len(),
+                        cached_extent = ?merged_extent(
+                            elements
+                                .iter()
+                                .map(|element| element.geometry(Scale::from(request.output_scale))),
+                        ),
+                        ?cached_content,
+                        requested = ?physical_clip,
+                        "cached view image does not cover the requested snapshot source"
+                    );
                     return Err(SnapshotRenderError::IncompleteContent);
                 };
                 let (texture, sync) = render_snapshot_elements(
@@ -941,26 +962,56 @@ fn merged_extent(
 /// that output's boundary. A frame smaller than the request cannot fill it
 /// however it is placed, so that is rejected rather than padded: a partial
 /// source is the same artifact one step later.
+/// How far two independently derived physical rectangles may disagree about one
+/// logical extent.
+///
+/// `physical_rect_from_rounded_edges` rounds both endpoints, so a size derived
+/// that way sits within a pixel of the exactly scaled extent, and two such
+/// derivations - the compositor's requested rectangle and the client frame's
+/// own geometry - can differ by two. At a fractional scale that happens
+/// constantly: an odd logical origin at scale 1.5 lands both endpoints on a
+/// half pixel, so one and the same window is 2118 or 2119 physical pixels tall
+/// depending on where it sits.
+///
+/// This is not a partial image, and the frozen-content path already repeats a
+/// frame's outermost row or column over exactly this much. Producer and
+/// consumer therefore read one constant: a gate stricter than the budget that
+/// exists to absorb it throws away images that would have been used, and the
+/// transition falls back to its destination frame - which repeats an edge over
+/// the whole distance between the two ends instead of over a pixel. See
+/// `render_frozen_content`.
+pub(super) const PHYSICAL_ROUNDING_SLACK: i32 = 2;
+
 fn cached_source_clip(
     geometries: impl IntoIterator<Item = Rectangle<i32, Physical>>,
     content: Option<Rectangle<i32, Physical>>,
     requested: Rectangle<i32, Physical>,
 ) -> Option<Rectangle<i32, Physical>> {
     let extent = merged_extent(geometries)?;
-    if extent.size.w < requested.size.w || extent.size.h < requested.size.h {
-        return None;
-    }
+    // Never past the image: the crop is rendered into a texture of its own
+    // size, so a clip reaching beyond the elements leaves a transparent strip
+    // rather than a repeated edge, which is the artifact this gate exists to
+    // prevent. Ask for what the frame can actually fill and let the consumer
+    // repeat the difference.
+    let covered = |extent: i32, requested: i32| {
+        (extent >= requested.saturating_sub(PHYSICAL_ROUNDING_SLACK))
+            .then_some(extent.min(requested))
+    };
+    let size = (
+        covered(extent.size.w, requested.size.w)?,
+        covered(extent.size.h, requested.size.h)?,
+    );
     let anchor = content.map_or(extent.loc, |content| content.loc);
     let clamp = |origin: i32, size: i32, low: i32, span: i32| {
         origin.clamp(low, low.saturating_add(span.saturating_sub(size)))
     };
     Some(Rectangle::new(
         (
-            clamp(anchor.x, requested.size.w, extent.loc.x, extent.size.w),
-            clamp(anchor.y, requested.size.h, extent.loc.y, extent.size.h),
+            clamp(anchor.x, size.0, extent.loc.x, extent.size.w),
+            clamp(anchor.y, size.1, extent.loc.y, extent.size.h),
         )
             .into(),
-        requested.size,
+        size.into(),
     ))
 }
 
@@ -1153,13 +1204,52 @@ mod tests {
     /// A frame smaller than the request cannot fill it however it is placed, so
     /// it is rejected rather than padded - a partial source is the same
     /// artifact one step later.
+    ///
+    /// Rounding is the exception, and it is not a small one: at a fractional
+    /// scale the compositor's requested rectangle and the client frame's own
+    /// geometry are two independent roundings of one logical extent, so they
+    /// disagree by a pixel or two constantly. Rejecting those sent the whole
+    /// transition to its destination frame - repeating an edge over the entire
+    /// distance between its two ends to save a pixel. A live session showed 26
+    /// of 62 rejections at two physical pixels or less, against a long tail of
+    /// genuinely partial images that must still be refused.
     #[test]
     fn an_undersized_cached_frame_cannot_fill_the_requested_source() {
         let clip = Rectangle::new((100, 40).into(), (800, 600).into());
-        let short = Rectangle::new((116, 40).into(), (799, 600).into());
+        let partial = Rectangle::new((116, 40).into(), (760, 600).into());
 
-        assert_eq!(cached_source_clip([short], Some(short), clip), None);
+        assert_eq!(cached_source_clip([partial], Some(partial), clip), None);
         assert_eq!(cached_source_clip(std::iter::empty(), None, clip), None);
+    }
+
+    /// A rounding pixel is absorbed rather than refused, and the clip stays
+    /// inside the frame.
+    ///
+    /// The crop is rendered into a texture of its own size, so a clip reaching
+    /// past the elements would leave a transparent strip - the very artifact
+    /// the gate above exists to prevent. It therefore asks for what the frame
+    /// can fill, and `render_frozen_content` repeats the outermost row or
+    /// column over the remainder, which it already does for a mixed-axis path.
+    #[test]
+    fn a_rounding_pixel_is_absorbed_by_shrinking_the_clip_into_the_frame() {
+        let clip = Rectangle::new((100, 40).into(), (800, 600).into());
+        // The shape a live session reports: one axis identical, the other a
+        // pixel short, because an odd logical origin at scale 1.5 rounds both
+        // endpoints outward.
+        let rounded = Rectangle::new((116, 40).into(), (800, 599).into());
+
+        assert_eq!(
+            cached_source_clip([rounded], Some(rounded), clip),
+            Some(Rectangle::new((116, 40).into(), (800, 599).into()))
+        );
+        // Two pixels is the bound, and the pixel past it is not absorbed.
+        let two = Rectangle::new((116, 40).into(), (798, 598).into());
+        assert_eq!(
+            cached_source_clip([two], Some(two), clip),
+            Some(Rectangle::new((116, 40).into(), (798, 598).into()))
+        );
+        let three = Rectangle::new((116, 40).into(), (797, 600).into());
+        assert_eq!(cached_source_clip([three], Some(three), clip), None);
     }
 
     fn qualification(generation: u64) -> SnapshotQualification {
