@@ -284,6 +284,20 @@ struct ViewRecord {
     size_hints: WindowSizeHints,
     stacking: StackingClass,
     auto_focus_on_map: bool,
+    /// The tiled slot this view left, so a move back can restore it.
+    slot_memory: Option<SlotMemory>,
+}
+
+/// The tiled slot a view occupied in the workspace it was moved out of.
+///
+/// The slot is held as the view that preceded it rather than as an index, so
+/// the order may change while it is away without the memory going stale. A
+/// `None` anchor means it was the first tile. View IDs are never reused, so an
+/// anchor that has since been destroyed simply stops matching.
+#[derive(Clone, Copy)]
+struct SlotMemory {
+    workspace: WorkspaceRef,
+    after: Option<ViewId>,
 }
 
 struct WorkspaceRecord {

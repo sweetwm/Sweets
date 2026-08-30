@@ -56,6 +56,7 @@ impl DesktopState {
             size_hints: super::WindowSizeHints::default(),
             stacking: super::StackingClass::Normal,
             auto_focus_on_map: true,
+            slot_memory: None,
         });
         Some(id)
     }

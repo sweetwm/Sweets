@@ -1,5 +1,5 @@
 use crate::{
-    desktop::{DesktopState, Direction, OutputDescriptor, TiledMoveAnchor, ViewId},
+    desktop::{CycleDirection, DesktopState, Direction, OutputDescriptor, TiledMoveAnchor, ViewId},
     layout::LayoutRect,
 };
 
@@ -497,4 +497,98 @@ fn cross_output_drop_lands_where_the_prospective_layout_puts_it() {
     let (dragged_target, destination_target) = drop_index(1_600.0);
     assert_eq!(dragged_target, LayoutRect::new((1_300, 0), (500, 700)));
     assert_eq!(destination_target, LayoutRect::new((800, 0), (500, 700)));
+}
+
+/// Every mapped view's presented rectangle, so a whole workspace can be
+/// compared before and after a move.
+fn layout_of(desktop: &DesktopState, views: &[ViewId]) -> Vec<Option<LayoutRect>> {
+    views.iter().map(|id| desktop.target(*id)).collect()
+}
+
+fn mapped(desktop: &mut DesktopState, count: usize) -> Vec<ViewId> {
+    (0..count)
+        .filter_map(|_| {
+            let id = desktop.create_view(false)?;
+            desktop.map_view(id).then_some(id)
+        })
+        .collect()
+}
+
+fn two_outputs() -> DesktopState {
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![
+        OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 600))),
+        OutputDescriptor::test("right", LayoutRect::new((800, 0), (1_000, 800))),
+    ]);
+    desktop
+}
+
+#[test]
+fn a_keyboard_output_move_returns_a_tile_to_the_slot_it_left() {
+    // The report: a stack window moved to another monitor and back was given
+    // the master slot instead of resuming its own place in the stack.
+    let mut desktop = two_outputs();
+    assert!(desktop.focus_output(Direction::Right));
+    let views = mapped(&mut desktop, 4);
+    if views.len() != 4 {
+        return;
+    }
+    let before = layout_of(&desktop, &views);
+
+    // A stack member: not the tile that owns the full height of the output.
+    let Some(travelling) = views
+        .iter()
+        .copied()
+        .find(|id| desktop.target(*id).is_some_and(|rect| rect.size.1 < 800))
+    else {
+        return;
+    };
+
+    assert!(desktop.move_view_to_output(travelling, Direction::Left));
+    assert_eq!(desktop.output_name_for_view(travelling), Some("left"));
+    assert!(desktop.move_view_to_output(travelling, Direction::Right));
+
+    assert_eq!(desktop.output_name_for_view(travelling), Some("right"));
+    assert_eq!(layout_of(&desktop, &views), before);
+}
+
+#[test]
+fn a_first_keyboard_entry_enters_from_the_edge_it_crossed() {
+    // With the master rotated to the right of its output, a window arriving
+    // from the left enters the left stack column. The fixed direction-to-index
+    // map used to hand it the master slot, drawn at the opposite edge.
+    let mut desktop = two_outputs();
+    assert!(desktop.focus_output(Direction::Right));
+    let resident = mapped(&mut desktop, 3);
+    if resident.len() != 3 {
+        return;
+    }
+    // Left -> Top -> Right.
+    assert!(desktop.cycle_master_position(CycleDirection::Next));
+    assert!(desktop.cycle_master_position(CycleDirection::Next));
+    let Some(master) = resident
+        .iter()
+        .copied()
+        .find(|id| desktop.target(*id).is_some_and(|rect| rect.size.1 == 800))
+    else {
+        return;
+    };
+    let master_rect = desktop.target(master);
+
+    assert!(desktop.focus_output(Direction::Left));
+    let arriving = mapped(&mut desktop, 1);
+    let [arriving] = arriving.as_slice() else {
+        return;
+    };
+    assert!(desktop.move_view_to_output(*arriving, Direction::Right));
+
+    assert_eq!(desktop.output_name_for_view(*arriving), Some("right"));
+    // The resident master keeps the right half; the arrival joins the column
+    // on the left, which is the edge it crossed.
+    assert_eq!(desktop.target(master), master_rect);
+    assert!(
+        desktop
+            .target(*arriving)
+            .is_some_and(|rect| rect.location.0 < 1_300 && rect.size.1 < 800)
+    );
 }

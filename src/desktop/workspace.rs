@@ -1,6 +1,8 @@
-use super::{DesktopState, OutputId, ViewId, ViewMode, WorkspaceId, WorkspaceRef, floating};
+use super::{
+    DesktopState, Direction, OutputId, ViewId, ViewMode, WorkspaceId, WorkspaceRef, floating,
+};
 #[cfg(test)]
-use super::{Direction, OutputDescriptor, WorkspaceSnapshotError};
+use super::{OutputDescriptor, WorkspaceSnapshotError};
 use crate::layout::LayoutRect;
 
 #[derive(Clone, Copy)]
@@ -118,13 +120,14 @@ impl DesktopState {
         let Some(target) = self.resolve_workspace_request(target, preferred_output) else {
             return false;
         };
-        self.move_view_preserving_destination_focus(view, target.into())
+        self.move_view_preserving_destination_focus(view, target.into(), None)
     }
 
     pub(super) fn move_view_preserving_destination_focus(
         &mut self,
         view: ViewId,
         target: WorkspaceRef,
+        entering: Option<Direction>,
     ) -> bool {
         if !self.is_mapped(view) {
             return false;
@@ -132,7 +135,14 @@ impl DesktopState {
         let previous_target_focus = self
             .workspace(target)
             .and_then(|workspace| workspace.focused);
-        if !self.move_view_between_workspaces(view, target, None) {
+        let index = self.entry_index(view, target, entering);
+        if !self.move_view_between_workspaces_at(
+            view,
+            target,
+            None,
+            index,
+            FloatingMigration::Translate,
+        ) {
             return false;
         }
         if let Some(previous) = previous_target_focus.filter(|focused| self.is_focusable(*focused))
@@ -198,10 +208,26 @@ impl DesktopState {
         target: WorkspaceRef,
         follow_output: Option<OutputId>,
     ) -> bool {
+        self.move_focused_between_workspaces_entering(target, follow_output, None)
+    }
+
+    pub(super) fn move_focused_between_workspaces_entering(
+        &mut self,
+        target: WorkspaceRef,
+        follow_output: Option<OutputId>,
+        entering: Option<Direction>,
+    ) -> bool {
         let Some(view_id) = self.focused() else {
             return false;
         };
-        self.move_view_between_workspaces(view_id, target, follow_output)
+        let index = self.entry_index(view_id, target, entering);
+        self.move_view_between_workspaces_at(
+            view_id,
+            target,
+            follow_output,
+            index,
+            FloatingMigration::Translate,
+        )
     }
 
     pub(super) fn move_view_between_workspaces(
