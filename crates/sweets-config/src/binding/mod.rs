@@ -1,9 +1,14 @@
+pub(crate) mod emergency;
+mod key;
+pub(crate) mod lua;
+
 use std::{collections::HashSet, sync::Arc};
 
-use crate::{
-    LayoutKind,
-    binding_emergency::emergency_bindings,
-    binding_key::{KeyTemplate, parse_sequence},
+use crate::LayoutKind;
+
+use self::{
+    emergency::emergency_bindings,
+    key::{KeyTemplate, parse_sequence},
 };
 
 pub(crate) const CTRL: u8 = 1;

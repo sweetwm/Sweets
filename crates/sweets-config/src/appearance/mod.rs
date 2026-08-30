@@ -1,3 +1,5 @@
+pub(crate) mod lua;
+
 use crate::{BlurMode, CornerRadius, ViewIdentity, WindowRule};
 
 /// Finite whole-content opacity selected by Sweets policy.

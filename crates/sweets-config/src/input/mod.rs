@@ -1,3 +1,5 @@
+pub(crate) mod lua;
+
 use std::sync::Arc;
 
 const INPUT_RULE_LIMIT: usize = 64;

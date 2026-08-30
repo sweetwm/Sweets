@@ -5,7 +5,7 @@ use crate::{
     GapsConfig, InputConfig, KeyBinding, LayerAppearance, LayerIdentity, LayerRule,
     LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy, PointerConfig,
     RuleResolutionError, SpecialConfig, SwitchBinding, ViewAppearance, ViewIdentity, WindowConfig,
-    WindowRule, WorkspaceRule, binding_emergency::emergency_bindings, resolve_layer_appearance,
+    WindowRule, WorkspaceRule, binding::emergency::emergency_bindings, resolve_layer_appearance,
     resolve_view_appearance, rule::resolve_opening_policy,
 };
 

@@ -4,7 +4,7 @@ use mlua::{Lua, MultiValue, Table};
 
 use crate::{
     SwitchBinding, SwitchTrigger,
-    binding_lua::parse_direct_command,
+    binding::lua::parse_direct_command,
     lua::{Candidate, schema_error, string_value},
 };
 

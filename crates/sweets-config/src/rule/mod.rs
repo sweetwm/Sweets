@@ -1,4 +1,5 @@
 mod identity;
+pub(crate) mod lua;
 mod policy;
 
 use std::sync::Arc;

@@ -1,3 +1,5 @@
+pub(crate) mod lua;
+
 use std::{collections::HashSet, sync::Arc};
 
 const MONITOR_RULE_LIMIT: usize = 32;

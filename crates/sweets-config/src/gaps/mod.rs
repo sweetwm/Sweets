@@ -1,3 +1,5 @@
+pub(crate) mod lua;
+
 /// Logical-pixel spacing around and between tiled windows
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GapsConfig {

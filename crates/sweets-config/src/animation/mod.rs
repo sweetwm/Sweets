@@ -1,3 +1,5 @@
+pub(crate) mod lua;
+
 /// Maximum configured animation duration in milliseconds
 pub const ANIMATION_DURATION_MAX_MS: u16 = 5_000;
 

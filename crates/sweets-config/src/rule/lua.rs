@@ -9,7 +9,7 @@ use crate::{
         Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
         string_value,
     },
-    window_lua::parse_corner_radius,
+    window::lua::parse_corner_radius,
 };
 
 #[derive(Clone, Copy)]
@@ -205,7 +205,8 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
             }
             "popups" if api.accepts_appearance() => {
                 appearance_property = true;
-                popup_policy = crate::popup_lua::parse_popup_policy(value, "window rule popups")?;
+                popup_policy =
+                    crate::appearance::lua::parse_popup_policy(value, "window rule popups")?;
                 Ok(())
             }
             _ => Err(schema_error(format!(

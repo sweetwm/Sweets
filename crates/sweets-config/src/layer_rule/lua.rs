@@ -6,7 +6,7 @@ use crate::{
     AppearancePolicy, BlurIgnoreAlpha, BlurMode, LayerKind, LayerRule, LayerRuleMatcher,
     PopupAppearancePolicy, ViewOpacity,
     lua::{Candidate, boolean_value, for_each_field, number_value, schema_error, string_value},
-    rule_lua::table_value,
+    rule::lua::table_value,
 };
 
 pub(crate) fn install(
@@ -90,7 +90,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
             Ok(())
         }
         "popups" => {
-            popup_policy = crate::popup_lua::parse_popup_policy(value, "layer rule popups")?;
+            popup_policy = crate::appearance::lua::parse_popup_policy(value, "layer rule popups")?;
             Ok(())
         }
         _ => Err(schema_error(format!("unknown layer rule field `{key}`"))),

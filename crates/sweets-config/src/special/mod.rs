@@ -1,3 +1,5 @@
+pub(crate) mod lua;
+
 use crate::Rgba;
 
 /// Visual policy for the private special workspace overlay.

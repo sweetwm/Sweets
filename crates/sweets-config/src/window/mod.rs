@@ -1,3 +1,5 @@
+pub(crate) mod lua;
+
 /// Per-window compositor appearance.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct WindowConfig {

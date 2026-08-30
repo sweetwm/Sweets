@@ -1,3 +1,5 @@
+pub(crate) mod lua;
+
 use crate::{CornerRadius, LayoutKind};
 
 /// Partial border appearance applied to tiled windows in one layout.

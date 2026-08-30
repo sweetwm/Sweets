@@ -1,3 +1,5 @@
+pub(crate) mod lua;
+
 use std::{collections::HashSet, sync::Arc};
 
 const ENVIRONMENT_LIMIT: usize = 128;

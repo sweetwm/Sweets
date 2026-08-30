@@ -1,3 +1,5 @@
+pub(crate) mod lua;
+
 /// Compositor-owned XCursor theme and logical size
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CursorConfig {

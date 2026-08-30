@@ -5,7 +5,7 @@ use mlua::{Lua, MultiValue, Table, Value};
 use crate::{
     BorderConfig, GapsConfig, LayoutKind,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
-    window_lua::parse_corner_radius,
+    window::lua::parse_corner_radius,
 };
 
 pub(crate) fn install(

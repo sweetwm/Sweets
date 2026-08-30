@@ -1,3 +1,5 @@
+pub(crate) mod lua;
+
 /// Placement used when pointer focus-following selects a managed window.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum FollowFocusBehavior {

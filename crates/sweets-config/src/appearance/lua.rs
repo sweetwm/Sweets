@@ -3,8 +3,8 @@ use mlua::Value;
 use crate::{
     BlurMode, PopupAppearancePolicy, ViewOpacity,
     lua::{boolean_value, for_each_field, number_value, schema_error, string_value},
-    rule_lua::table_value,
-    window_lua::parse_corner_radius,
+    rule::lua::table_value,
+    window::lua::parse_corner_radius,
 };
 
 pub(crate) fn parse_popup_policy(
