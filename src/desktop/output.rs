@@ -15,16 +15,20 @@ pub(crate) use placement::{
 };
 
 impl DesktopState {
-    pub(crate) fn selected_workspace_context(&self) -> Option<(WorkspaceId, String, LayoutRect)> {
-        let selected = self.selected_output?;
+    /// Every output that is showing a numbered workspace, with its bounds.
+    ///
+    /// A numbered switch resolves to the workspace's own output, which need not
+    /// be the selected one, so an animation cannot be armed for the selected
+    /// output alone.
+    pub(crate) fn workspace_contexts(&self) -> Vec<(WorkspaceId, String, LayoutRect)> {
         self.outputs
             .iter()
-            .find(|output| output.id == selected)
-            .and_then(|output| {
+            .filter_map(|output| {
                 output
                     .workspace
                     .map(|workspace| (workspace, output.name.clone(), output.bounds))
             })
+            .collect()
     }
 
     pub(crate) fn output_names_intersecting(&self, geometry: LayoutRect) -> Vec<String> {
