@@ -415,6 +415,13 @@ impl LayerAnimationSpec {
         &mut self.visual
     }
 
+    /// The same spec with a `layer_rule` override replacing where a slide
+    /// travels from
+    #[must_use]
+    pub fn with_origin(self, origin: LayerSlideOrigin) -> Self {
+        Self { origin, ..self }
+    }
+
     pub(crate) fn set_origin(&mut self, origin: LayerSlideOrigin) {
         self.origin = origin;
     }

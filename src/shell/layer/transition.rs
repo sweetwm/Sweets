@@ -18,7 +18,7 @@ use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     wayland::shell::wlr_layer::{Anchor, Layer},
 };
-use sweets_config::{LayerAnimationSpec, WindowAnimationDirection};
+use sweets_config::{LayerAnimationSpec, LayerSlideOrigin, WindowAnimationDirection};
 use tracing::debug;
 
 use super::LayerScene;
@@ -210,9 +210,15 @@ impl LayerScene {
         };
         let output_name = output.name();
         // The anchor is the layer scene's knowledge, so `auto` resolves here
-        // rather than at the admission boundary that chose the spec.
+        // rather than at the admission boundary that chose the spec. A
+        // `layer_rule` override replaces the configured origin before that
+        // resolution, so a rule naming an edge beats the anchor and a rule
+        // naming `auto` beats a globally fixed direction.
         let anchor = record.surface.cached_state().anchor;
-        let spec = spec.resolved(anchor_direction(anchor));
+        let origin = record.appearance.animation_direction();
+        let spec = origin
+            .map_or(spec, |origin| spec.with_origin(origin))
+            .resolved(anchor_direction(anchor));
         let geometry = LayoutRect::new(
             (geometry.loc.x, geometry.loc.y),
             (geometry.size.w, geometry.size.h),
@@ -236,6 +242,9 @@ impl LayerScene {
             // built-in default, so this is what says which edge the anchor
             // named - or that it named none and the slide became a fade.
             direction = spec.direction().name(),
+            // Whether a `layer_rule` chose that direction, so a surface sliding
+            // from an edge its anchor never named is answerable from the log.
+            rule_direction = origin.map(LayerSlideOrigin::name),
             anchor = ?anchor,
             "started a layer open animation"
         );

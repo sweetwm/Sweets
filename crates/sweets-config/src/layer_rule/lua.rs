@@ -4,7 +4,7 @@ use mlua::{Lua, MultiValue, Table};
 
 use crate::{
     AppearancePolicy, BlurIgnoreAlpha, BlurMode, LayerKind, LayerRule, LayerRuleMatcher,
-    PopupAppearancePolicy, ViewOpacity,
+    LayerSlideOrigin, PopupAppearancePolicy, ViewOpacity,
     lua::{Candidate, boolean_value, for_each_field, number_value, schema_error, string_value},
     rule::lua::table_value,
 };
@@ -46,6 +46,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     let mut blur_mode = None;
     let mut blur_ignore_alpha = None;
     let mut animation = None;
+    let mut animation_direction = None;
     let mut popup_policy = PopupAppearancePolicy::default();
 
     for_each_field(table, "layer rule", |key, value| match key.as_str() {
@@ -94,6 +95,15 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
             animation = Some(boolean_value(value, "layer rule animation")?);
             Ok(())
         }
+        "animation_direction" => {
+            let value = string_value(value, "layer rule animation_direction")?;
+            animation_direction = Some(LayerSlideOrigin::parse(&value).ok_or_else(|| {
+                schema_error(
+                    "layer rule animation_direction must be auto, left, right, up, or down",
+                )
+            })?);
+            Ok(())
+        }
         "popups" => {
             popup_policy = crate::appearance::lua::parse_popup_policy(value, "layer rule popups")?;
             Ok(())
@@ -106,6 +116,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     if policy.is_empty()
         && blur_ignore_alpha.is_none()
         && animation.is_none()
+        && animation_direction.is_none()
         && popup_policy.is_empty()
     {
         return Err(schema_error(
@@ -117,6 +128,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         policy,
         blur_ignore_alpha,
         animation,
+        animation_direction,
         popup_policy,
     ))
 }

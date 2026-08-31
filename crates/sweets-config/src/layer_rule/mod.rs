@@ -2,7 +2,10 @@ pub(crate) mod lua;
 
 use std::sync::Arc;
 
-use crate::{AppearancePolicy, BlurMode, PopupAppearance, PopupAppearancePolicy, ViewOpacity};
+use crate::{
+    AppearancePolicy, BlurMode, LayerSlideOrigin, PopupAppearance, PopupAppearancePolicy,
+    ViewOpacity,
+};
 
 const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
 
@@ -147,6 +150,7 @@ pub struct LayerAppearance {
     blur_mode: Option<BlurMode>,
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
     animation: Option<bool>,
+    animation_direction: Option<LayerSlideOrigin>,
     popups: PopupAppearance,
 }
 
@@ -180,7 +184,12 @@ impl LayerAppearance {
         self.animation
     }
 
-    /// Effective appearance inherited by this layer root's XDG popups.
+    /// Where matching rules say this surface's slide travels from
+    pub fn animation_direction(self) -> Option<LayerSlideOrigin> {
+        self.animation_direction
+    }
+
+    /// Effective appearance inherited by this layer root's XDG popups
     pub fn popups(self) -> PopupAppearance {
         self.popups
     }
@@ -194,6 +203,7 @@ impl Default for LayerAppearance {
             blur_mode: None,
             blur_ignore_alpha: None,
             animation: None,
+            animation_direction: None,
             popups: PopupAppearance::default(),
         }
     }
@@ -206,6 +216,7 @@ pub struct LayerRule {
     policy: AppearancePolicy,
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
     animation: Option<bool>,
+    animation_direction: Option<LayerSlideOrigin>,
     popup_policy: PopupAppearancePolicy,
 }
 
@@ -215,6 +226,7 @@ impl LayerRule {
         policy: AppearancePolicy,
         blur_ignore_alpha: Option<BlurIgnoreAlpha>,
         animation: Option<bool>,
+        animation_direction: Option<LayerSlideOrigin>,
         popup_policy: PopupAppearancePolicy,
     ) -> Self {
         Self {
@@ -222,6 +234,7 @@ impl LayerRule {
             policy,
             blur_ignore_alpha,
             animation,
+            animation_direction,
             popup_policy,
         }
     }
@@ -298,6 +311,9 @@ pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -
         }
         if let Some(animation) = rule.animation {
             resolved.animation = Some(animation);
+        }
+        if let Some(direction) = rule.animation_direction {
+            resolved.animation_direction = Some(direction);
         }
         resolved.popups.overlay(rule.popup_policy);
     }

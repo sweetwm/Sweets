@@ -2,7 +2,7 @@ use std::path::Path;
 
 use sweets_config::{
     BlurIgnoreAlpha, BlurMode, ConfigErrorKind, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity,
-    LayerKind, ViewOpacity, load_source,
+    LayerKind, LayerSlideOrigin, ViewOpacity, WindowAnimationDirection, load_source,
 };
 
 fn source() -> &'static Path {
@@ -106,6 +106,10 @@ fn layer_rule_rejects_invalid_shapes_and_values() {
         r#"sweets.layer_rule({ layer = "top", opacity = 0.5, app_id = "foot" })"#,
         r#"sweets.layer_rule({ layer = "top", animation = "off" })"#,
         r#"sweets.layer_rule({ layer = "top", animation = 0 })"#,
+        r#"sweets.layer_rule({ layer = "top", animation_direction = "sideways" })"#,
+        r#"sweets.layer_rule({ layer = "top", animation_direction = "AUTO" })"#,
+        r#"sweets.layer_rule({ layer = "top", animation_direction = true })"#,
+        r#"sweets.layer_rule({ layer = "top", animation_direction = 1 })"#,
         r#"sweets.layer_rule({ layer = "top", popups = true })"#,
         r#"sweets.layer_rule({ layer = "top", popups = {} })"#,
         r#"sweets.layer_rule({ layer = "top", popups = { opacity = -0.01 } })"#,
@@ -192,5 +196,54 @@ fn layer_rule_animation_opts_out_and_stands_alone() -> Result<(), sweets_config:
     assert_eq!(resolve("rofi", LayerKind::Overlay).animation(), Some(true));
     // And still applies to an overlay surface no later rule names.
     assert_eq!(resolve("mako", LayerKind::Overlay).animation(), Some(false));
+    Ok(())
+}
+
+/// `animation_direction` overrides where one namespace's slide travels from
+#[test]
+fn layer_rule_animation_direction_overrides_the_resolved_origin()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+        sweets.layer_rule({ namespace = "sweetwall", animation_direction = "left" })
+        sweets.layer_rule({ namespace = "rofi", opacity = 0.9 })
+        sweets.layer_rule({ layer = "overlay", animation_direction = "up" })
+        sweets.layer_rule({ namespace = "rofi", animation_direction = "auto" })
+        "#,
+    )?;
+    let rules = config.layer_rules();
+    let resolve = |namespace: &str, layer| {
+        sweets_config::resolve_layer_appearance(
+            rules,
+            &LayerIdentity::new(namespace.to_owned(), layer),
+        )
+    };
+
+    // A rule carrying nothing but `animation_direction` is valid on its own.
+    assert_eq!(
+        resolve("sweetwall", LayerKind::Top).animation_direction(),
+        Some(LayerSlideOrigin::Fixed(WindowAnimationDirection::Left))
+    );
+    // Absent is not the same as `auto`: it defers rather than forcing anchor
+    // derivation over a globally fixed direction.
+    assert_eq!(
+        LayerAppearance::default().animation_direction(),
+        None,
+        "the built-in default defers to animations.layer_open"
+    );
+    // A rule that says nothing about direction leaves it absent.
+    assert_eq!(resolve("mako", LayerKind::Top).animation_direction(), None);
+    // Later rules win, and `auto` is a value that overrides rather than a way
+    // of saying nothing.
+    assert_eq!(
+        resolve("rofi", LayerKind::Overlay).animation_direction(),
+        Some(LayerSlideOrigin::Anchor)
+    );
+    // The layer-wide rule still applies to an overlay no later rule names.
+    assert_eq!(
+        resolve("mako", LayerKind::Overlay).animation_direction(),
+        Some(LayerSlideOrigin::Fixed(WindowAnimationDirection::Up))
+    );
     Ok(())
 }

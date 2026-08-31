@@ -408,6 +408,15 @@ sweets.animations({
 --     -- Opt one surface out of animations.layer_open. Everything else keeps it.
 --     animation = false,
 -- })
+
+-- sweets.layer_rule({
+--     namespace = "sweetwall",
+--     -- Override where this surface's slide comes from. "auto" derives the
+--     -- edge from the anchor, so a surface anchored to all four edges, to a
+--     -- corner, or to nothing fades instead. Naming an edge here makes one
+--     -- such surface slide without fixing the direction for every other.
+--     animation_direction = "left",
+-- })
 -- sweets.layer_rule({
 --     namespace = "waybar",
 --     popups = {
