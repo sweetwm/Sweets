@@ -1,0 +1,332 @@
+use std::time::Duration;
+
+use smithay::{
+    output::Output,
+    utils::{Logical, Rectangle},
+    wayland::shell::wlr_layer::Layer,
+};
+use sweets_config::WindowAnimationSpec;
+use tracing::debug;
+
+use super::{LayerAnimationRefusal, anchor_direction};
+use crate::{
+    animation::TransitionGeneration,
+    layout::LayoutRect,
+    shell::{
+        ImageId,
+        hit_test::{SceneBlur, SceneCloseFade, SceneDamage, SceneElement, project_window_blur},
+        layer::{LayerId, LayerScene},
+        transition::visibility::{VisibilityDirection, WindowVisibilityFade},
+    },
+};
+
+pub(crate) struct PendingLayerClose {
+    id: LayerId,
+    layer: Layer,
+    output_name: String,
+    outer: LayoutRect,
+    effects: Vec<SceneBlur>,
+    spec: WindowAnimationSpec,
+}
+
+impl PendingLayerClose {
+    pub(crate) const fn id(&self) -> LayerId {
+        self.id
+    }
+}
+
+/// One layer-shell surface leaving the scene
+pub(in crate::shell::layer) struct LayerCloseTransition {
+    id: LayerId,
+    layer: Layer,
+    output_name: String,
+    /// The backdrop the surface had on its last presented frame
+    effects: Vec<SceneBlur>,
+    fade: WindowVisibilityFade,
+}
+
+impl LayerCloseTransition {
+    pub(in crate::shell::layer) fn output_name(&self) -> &str {
+        &self.output_name
+    }
+
+    pub(in crate::shell::layer) const fn id(&self) -> LayerId {
+        self.id
+    }
+
+    pub(in crate::shell::layer) const fn layer(&self) -> Layer {
+        self.layer
+    }
+
+    pub(in crate::shell::layer) const fn generation(&self) -> TransitionGeneration {
+        self.fade.generation()
+    }
+
+    pub(in crate::shell::layer) const fn has_pending(&self) -> bool {
+        self.fade.has_pending()
+    }
+
+    pub(in crate::shell::layer) fn prepare(&mut self, sampled_at: Duration) -> bool {
+        self.fade.prepare(sampled_at)
+    }
+
+    /// Accepts the sample the renderer just drew. Returns true once the hidden
+    /// endpoint is accepted, which retires this transition and releases its
+    /// image.
+    pub(in crate::shell::layer) fn accept(&mut self) -> bool {
+        self.fade.accept()
+    }
+
+    /// The element this close contributes, carrying its retained backdrop
+    pub(in crate::shell::layer) fn scene_element(&self) -> SceneElement {
+        let sample = self.fade.scene_sample();
+        let effects = self
+            .effects
+            .iter()
+            .cloned()
+            .map(|mut effect| {
+                // Travels with the image, but keeps its own alpha; see above.
+                project_window_blur(&mut effect, sample.outer, sample.scale, sample.offset);
+                effect
+            })
+            .collect();
+        SceneElement::CloseFade(Box::new(SceneCloseFade {
+            image: ImageId::Layer(self.id),
+            generation: sample.generation,
+            output_name: self.output_name.clone(),
+            outer: sample.outer,
+            geometry_outer: sample.geometry_outer,
+            alpha: sample.alpha,
+            effect: sample.effect,
+            effects,
+            special: false,
+            failure_is_fatal: true,
+        }))
+    }
+
+    pub(in crate::shell::layer) fn damage(&self) -> Option<SceneDamage> {
+        self.fade.damage(&self.output_name, false)
+    }
+}
+
+impl LayerScene {
+    /// Captures what a close would need, at the moment one record leaves the
+    /// scene
+    pub(in crate::shell::layer) fn stage_close(
+        &mut self,
+        index: usize,
+        geometry: Option<Rectangle<i32, Logical>>,
+    ) {
+        if !self.records[index].mapped {
+            return;
+        }
+        let refusal = if self.close_spec.is_none() {
+            Some(LayerAnimationRefusal::Disabled)
+        } else {
+            self.close_animation_refusal(index, geometry)
+        };
+        if let Some(refusal) = refusal {
+            debug!(
+                layer = ?self.records[index].id,
+                current_layer = ?self.records[index].layer,
+                rule_animation = ?self.records[index].appearance.animation(),
+                reason = refusal.reason(),
+                "declined a layer close animation"
+            );
+            return;
+        }
+        let (Some(configured), Some(outer)) = (self.close_spec, LayerScene::outer_of(geometry))
+        else {
+            return;
+        };
+        let record = &mut self.records[index];
+        let Some(output_name) = record.resolved_output.as_ref().map(Output::name) else {
+            return;
+        };
+        let spec = record
+            .appearance
+            .animation_direction()
+            .map_or(configured, |origin| configured.with_origin(origin))
+            .resolved(anchor_direction(record.anchor));
+        self.pending_closes.push(PendingLayerClose {
+            id: record.id,
+            layer: record.layer,
+            output_name,
+            outer,
+            // Whatever was last drawn, rather than what policy would resolve
+            // now: the retained effect has to match the retained image.
+            effects: record.presented_blur.take().into_iter().collect(),
+            spec,
+        });
+    }
+
+    /// Why this record will not animate its close, if it will not
+    fn close_animation_refusal(
+        &self,
+        index: usize,
+        geometry: Option<Rectangle<i32, Logical>>,
+    ) -> Option<LayerAnimationRefusal> {
+        let record = &self.records[index];
+        if geometry.is_none() || record.resolved_output.is_none() {
+            return Some(LayerAnimationRefusal::Unplaced);
+        }
+        if record.appearance.animation() == Some(false) {
+            return Some(LayerAnimationRefusal::Rule);
+        }
+        if !record.wants_close_image() {
+            return Some(LayerAnimationRefusal::Layer);
+        }
+        if record.open.is_some() {
+            return Some(LayerAnimationRefusal::Opening);
+        }
+        None
+    }
+
+    /// One staged close, for the caller to arm with a generation.
+    pub(crate) fn take_pending_close(&mut self) -> Option<PendingLayerClose> {
+        self.pending_closes.pop()
+    }
+
+    /// Starts one staged close travelling towards hidden
+    pub(crate) fn begin_close_transition(
+        &mut self,
+        pending: PendingLayerClose,
+        generation: TransitionGeneration,
+    ) -> bool {
+        let spec = pending.spec;
+        if !spec.enabled() || spec.duration().is_zero() {
+            debug!(
+                layer = ?pending.id,
+                "declined a layer close animation: the configured spec cannot carry one"
+            );
+            return false;
+        }
+        debug!(
+            layer = ?pending.id,
+            output = pending.output_name,
+            generation = generation.get(),
+            effect = spec.effect().name(),
+            direction = spec.direction().name(),
+            "started a layer close animation"
+        );
+        self.closing.push(LayerCloseTransition {
+            id: pending.id,
+            layer: pending.layer,
+            output_name: pending.output_name,
+            effects: pending.effects,
+            fade: WindowVisibilityFade::travelling(
+                generation,
+                pending.outer,
+                spec,
+                1.0,
+                VisibilityDirection::Out,
+            ),
+        });
+        true
+    }
+
+    /// Advances every live close on one output towards this frame's time.
+    pub(crate) fn prepare_close_frame(&mut self, output_name: &str, sampled_at: Duration) -> bool {
+        let mut prepared = false;
+        for close in &mut self.closing {
+            if close.output_name() == output_name {
+                prepared |= close.prepare(sampled_at);
+            }
+        }
+        prepared
+    }
+
+    /// Accepts the samples one output just drew, retiring whatever finished.
+    pub(crate) fn accept_close_frame(&mut self, output_name: &str) -> bool {
+        let mut accepted = false;
+        let mut completed = Vec::new();
+        for close in &mut self.closing {
+            if close.output_name() != output_name || !close.has_pending() {
+                continue;
+            }
+            accepted = true;
+            if close.accept() {
+                completed.push(close.id());
+            }
+        }
+        self.closing
+            .retain(|close| !completed.contains(&close.id()));
+        accepted
+    }
+
+    /// Drops every close paced by an output this compositor no longer drives
+    pub(in crate::shell::layer) fn retain_closes_on(&mut self, outputs: &[Output]) {
+        self.closing.retain(|close| {
+            let live = outputs
+                .iter()
+                .any(|output| output.name() == close.output_name());
+            if !live {
+                debug!(
+                    layer = ?close.id(),
+                    output = close.output_name(),
+                    "settled a layer close animation: its output is gone"
+                );
+            }
+            live
+        });
+        self.pending_closes.retain(|pending| {
+            outputs
+                .iter()
+                .any(|output| output.name() == pending.output_name)
+        });
+    }
+
+    /// Settles every live close at once, releasing the images they hold.
+    pub(crate) fn settle_close_transitions(&mut self) -> bool {
+        let settled = !self.closing.is_empty() || !self.pending_closes.is_empty();
+        self.closing.clear();
+        self.pending_closes.clear();
+        settled
+    }
+
+    /// Every live close, for the animation profiler.
+    pub(crate) fn close_animation_members(&self) -> Vec<(u64, u64, String)> {
+        self.closing
+            .iter()
+            .map(|close| {
+                (
+                    close.id().number(),
+                    close.generation().get(),
+                    close.output_name().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    /// The scene elements every live close on one layer set contributes, with
+    /// one damage element per transition after the content it sweeps
+    pub(in crate::shell::layer) fn close_scene_elements_for(
+        &self,
+        layers: &[Layer],
+    ) -> Vec<SceneElement> {
+        let closing = || {
+            self.closing
+                .iter()
+                .filter(|close| layers.contains(&close.layer()))
+        };
+        let mut elements = closing()
+            .map(LayerCloseTransition::scene_element)
+            .collect::<Vec<_>>();
+        elements.extend(
+            closing()
+                .filter_map(LayerCloseTransition::damage)
+                .map(SceneElement::Damage),
+        );
+        elements
+    }
+
+    /// The image identity one record's frame should be cached under, when a
+    /// close could ever read it
+    pub(in crate::shell::layer) fn close_image_id(
+        &self,
+        record: &crate::shell::layer::LayerRecord,
+    ) -> Option<ImageId> {
+        (self.close_spec.is_some() && record.wants_close_image())
+            .then(|| ImageId::Layer(record.id()))
+    }
+}

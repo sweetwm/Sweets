@@ -77,7 +77,8 @@ impl WlrLayerShellHandler for State {
         self.dismiss_popups_for_root(surface.wl_surface());
         if self.layers.remove_layer(&surface) {
             self.leave_surface_outputs(surface.wl_surface());
-            self.sync_layer_work_areas();
+            let work_area_changed = self.sync_layer_work_areas();
+            self.arm_layer_close_animations(work_area_changed);
             self.reconfigure_layer_popups();
             self.repair_keyboard_focus();
             self.repair_pointer();
@@ -127,6 +128,29 @@ impl State {
         }
         let generation = self.shell.next_generation();
         self.redraw_requested |= self.layers.begin_open_transition(surface, generation, spec);
+    }
+
+    /// Arms every close the layer scene staged this turn
+    pub(in crate::protocol) fn arm_layer_close_animations(&mut self, work_area_changed: bool) {
+        let declined = if work_area_changed {
+            Some("the unmap changed the work area, so windows reflowed with it")
+        } else if self.is_session_locked() {
+            Some("the session is locked")
+        } else {
+            None
+        };
+        while let Some(pending) = self.layers.take_pending_close() {
+            if let Some(reason) = declined {
+                debug!(
+                    layer = ?pending.id(),
+                    reason,
+                    "declined a layer close animation"
+                );
+                continue;
+            }
+            let generation = self.shell.next_generation();
+            self.redraw_requested |= self.layers.begin_close_transition(pending, generation);
+        }
     }
 
     pub(in crate::protocol) fn sync_layer_work_areas(&mut self) -> bool {

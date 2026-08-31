@@ -57,6 +57,14 @@ use super::{
     workspace, xdg_foreign::XdgForeignState,
 };
 
+/// The close animation a session can actually run, or `None` when none can
+fn layer_close_animation(
+    animations: sweets_config::AnimationsConfig,
+) -> Option<sweets_config::LayerAnimationSpec> {
+    let spec = animations.layer_close();
+    (animations.enabled() && spec.enabled() && !spec.duration().is_zero()).then_some(spec)
+}
+
 impl State {
     pub(crate) fn animation_profile_enabled(&self) -> bool {
         self.animation_profiler.enabled()
@@ -76,16 +84,20 @@ impl State {
         // layer scene owns the one that cannot, so its members join here where
         // both are reachable
         let mut activity = self.shell.animation_profile_activity();
-        activity
-            .members
-            .extend(self.layers.open_animation_members().into_iter().map(
-                |(layer, generation, output)| crate::animation::AnimationMember {
-                    family: crate::animation::AnimationFamily::Layer,
-                    owner: crate::animation::AnimationOwner::Layer(layer),
-                    generation,
-                    output,
-                },
-            ));
+        activity.members.extend(
+            self.layers
+                .open_animation_members()
+                .into_iter()
+                .chain(self.layers.close_animation_members())
+                .map(
+                    |(layer, generation, output)| crate::animation::AnimationMember {
+                        family: crate::animation::AnimationFamily::Layer,
+                        owner: crate::animation::AnimationOwner::Layer(layer),
+                        generation,
+                        output,
+                    },
+                ),
+        );
         self.animation_profiler.record_frame(
             output_name,
             submitted,
@@ -249,7 +261,10 @@ impl State {
             pending_security_contexts: Vec::new(),
             security_context_count: 0,
             shell: ShellState::new(config),
-            layers: LayerScene::new(config.layer_rules()),
+            layers: LayerScene::with_close_animation(
+                config.layer_rules(),
+                layer_close_animation(config.animations()),
+            ),
             disconnect_pending: Arc::new(AtomicBool::new(false)),
             display_handle: display.clone(),
             data_device: DataDeviceState::new::<Self>(display),
@@ -310,7 +325,8 @@ impl State {
             let shell_removed = self.shell.prune_dead();
             let layer_removed = self.layers.prune_dead();
             if layer_removed {
-                self.sync_layer_work_areas();
+                let work_area_changed = self.sync_layer_work_areas();
+                self.arm_layer_close_animations(work_area_changed);
                 self.reconfigure_layer_popups();
             }
             if shell_removed || layer_removed {
@@ -407,7 +423,14 @@ impl State {
         &mut self,
         animations: sweets_config::AnimationsConfig,
     ) -> bool {
-        self.shell.replace_animations_config(animations)
+        let shell = self.shell.replace_animations_config(animations);
+        // The layer scene keeps its own copy because it gates more than
+        // admission: an ineligible session must not cache a renderer image for
+        // every layer root either.
+        let layers = self
+            .layers
+            .replace_close_animation(layer_close_animation(animations));
+        shell || layers
     }
 
     pub(crate) fn prepare_window_move_frame(
@@ -478,21 +501,23 @@ impl State {
         self.shell.accept_window_relayout_frame()
     }
 
-    /// Advances every live layer open transition on one output.
+    /// Advances every live layer transition on one output, both halves.
     ///
-    /// A layer transition is drawn from its live surface tree through ordinary
-    /// scene surfaces, so it has no renderer cache of its own and therefore no
-    /// failure gate: a frame that fails at all reaches the settle path.
-    pub(crate) fn prepare_layer_open_frame(
+
+    pub(crate) fn prepare_layer_frame(
         &mut self,
         output_name: &str,
         sampled_at: std::time::Duration,
     ) -> bool {
-        self.layers.prepare_open_frame(output_name, sampled_at)
+        let open = self.layers.prepare_open_frame(output_name, sampled_at);
+        let close = self.layers.prepare_close_frame(output_name, sampled_at);
+        open || close
     }
 
-    pub(crate) fn accept_layer_open_frame(&mut self, output_name: &str) -> bool {
-        self.layers.accept_open_frame(output_name)
+    pub(crate) fn accept_layer_frame(&mut self, output_name: &str) -> bool {
+        let open = self.layers.accept_open_frame(output_name);
+        let close = self.layers.accept_close_frame(output_name);
+        open || close
     }
 
     pub(crate) fn accept_window_open_frame(&mut self, output_name: &str) -> bool {
@@ -527,8 +552,9 @@ impl State {
     /// session lock.
     pub(crate) fn settle_visual_presentation(&mut self) -> bool {
         let shell = self.shell.settle_visual_presentation();
-        let layers = self.layers.settle_open_transitions();
-        shell || layers
+        let open = self.layers.settle_open_transitions();
+        let close = self.layers.settle_close_transitions();
+        shell || open || close
     }
 
     pub(crate) fn settle_window_open_fades(&mut self) -> bool {
@@ -537,6 +563,13 @@ impl State {
 
     pub(crate) fn settle_window_close_fades(&mut self) -> bool {
         self.shell.settle_window_close_fades()
+    }
+
+    /// Retires every layer close, for the same degraded recovery a window
+    /// close takes: the renderer could not produce a closing image, so the
+    /// transition has nothing left to draw.
+    pub(crate) fn settle_layer_close_transitions(&mut self) -> bool {
+        self.layers.settle_close_transitions()
     }
 
     pub(crate) fn settle_special_workspace_transition(&mut self) -> bool {

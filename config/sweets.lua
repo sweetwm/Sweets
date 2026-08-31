@@ -291,6 +291,17 @@ sweets.animations({
         duration = 160,
         curve = { 0.33, 1.0, 0.68, 1.0 },
     },
+    -- The same surfaces leaving. "auto" resolves to the same edge, so a
+    -- surface slides back out the way it came in. A closing slide also fades,
+    -- because it stops at a bounded offset that is still on screen.
+    layer_close = {
+        enabled = true,
+        type = "fade", -- fade | slide
+        direction = "auto", -- auto | left | right | up | down
+        distance = 48,
+        duration = 160,
+        curve = { 0.33, 1.0, 0.68, 1.0 },
+    },
     workspace_switch = {
         enabled = true,
         duration = 220,
@@ -405,7 +416,7 @@ sweets.animations({
 -- })
 -- sweets.layer_rule({
 --     namespace = "swaync",
---     -- Opt one surface out of animations.layer_open. Everything else keeps it.
+--     -- Opt one surface out of layer_open and layer_close. Others keep both.
 --     animation = false,
 -- })
 

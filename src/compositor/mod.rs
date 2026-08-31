@@ -509,7 +509,7 @@ impl State {
         self.prepare_window_open_frame(&name, target);
         self.prepare_window_close_frame(&name, target);
         self.prepare_workspace_transition_frame(&name, target);
-        self.prepare_layer_open_frame(&name, target);
+        self.prepare_layer_frame(&name, target);
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
@@ -542,6 +542,12 @@ impl State {
         }
         if status.closing_failed {
             self.settle_window_close_fades();
+            if self.settle_layer_close_transitions() {
+                tracing::debug!(
+                    output = name,
+                    "settled a layer close animation: its image was unavailable"
+                );
+            }
             self.request_redraw();
         }
         if self.accept_window_move_frame(&name) {
@@ -559,7 +565,7 @@ impl State {
         if self.accept_workspace_transition_frame(&name) {
             self.request_redraw();
         }
-        if self.accept_layer_open_frame(&name) {
+        if self.accept_layer_frame(&name) {
             self.request_redraw();
         }
         if status.submitted {
@@ -608,7 +614,7 @@ impl State {
         self.prepare_window_open_frame(&output.name(), target);
         self.prepare_window_close_frame(&output.name(), target);
         self.prepare_workspace_transition_frame(&output.name(), target);
-        self.prepare_layer_open_frame(&output.name(), target);
+        self.prepare_layer_frame(&output.name(), target);
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
@@ -637,6 +643,9 @@ impl State {
         }
         if status.closing_failed {
             self.settle_window_close_fades();
+            if self.settle_layer_close_transitions() {
+                tracing::debug!("settled a layer close animation: its image was unavailable");
+            }
             self.request_redraw();
         }
         if self.accept_window_relayout_frame() {
@@ -661,7 +670,7 @@ impl State {
             if self.accept_workspace_transition_frame(&output.name()) {
                 self.request_redraw();
             }
-            if self.accept_layer_open_frame(&output.name()) {
+            if self.accept_layer_frame(&output.name()) {
                 self.request_redraw();
             }
             if let Some(states) = status.states.as_ref() {
@@ -690,7 +699,7 @@ impl State {
             if self.accept_workspace_transition_frame(&output.name()) {
                 self.request_redraw();
             }
-            if self.accept_layer_open_frame(&output.name()) {
+            if self.accept_layer_frame(&output.name()) {
                 self.request_redraw();
             }
             self.output_frame_no_damage(&output, now);
@@ -736,7 +745,7 @@ impl State {
             self.prepare_window_open_frame(&output.name(), *target);
             self.prepare_window_close_frame(&output.name(), *target);
             self.prepare_workspace_transition_frame(&output.name(), *target);
-            self.prepare_layer_open_frame(&output.name(), *target);
+            self.prepare_layer_frame(&output.name(), *target);
         }
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
@@ -770,6 +779,9 @@ impl State {
         }
         if status.closing_failed {
             self.settle_window_close_fades();
+            if self.settle_layer_close_transitions() {
+                tracing::debug!("settled a layer close animation: its image was unavailable");
+            }
             self.request_redraw();
         }
         let rendered_output =
@@ -816,7 +828,7 @@ impl State {
             if self.accept_workspace_transition_frame(&output.name()) {
                 self.request_redraw();
             }
-            if self.accept_layer_open_frame(&output.name()) {
+            if self.accept_layer_frame(&output.name()) {
                 self.request_redraw();
             }
             self.output_frame_submitted(output, now);
@@ -848,7 +860,7 @@ impl State {
             if self.accept_workspace_transition_frame(&output.name()) {
                 self.request_redraw();
             }
-            if self.accept_layer_open_frame(&output.name()) {
+            if self.accept_layer_frame(&output.name()) {
                 self.request_redraw();
             }
             self.output_frame_no_damage(output, now);

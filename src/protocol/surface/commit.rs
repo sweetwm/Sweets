@@ -81,6 +81,9 @@ impl CompositorHandler for State {
             if layer_commit.root_mapped {
                 self.consider_layer_open_animation(surface, work_area_changed);
             }
+            if layer_commit.root_unmapped {
+                self.arm_layer_close_animations(work_area_changed);
+            }
         }
         let transition = self.shell.handle_commit(surface);
         self.sync_view_capture_constraints();
@@ -168,7 +171,8 @@ impl CompositorHandler for State {
         }
         let removed_layer = self.layers.remove_surface(surface);
         if removed_layer {
-            self.sync_layer_work_areas();
+            let work_area_changed = self.sync_layer_work_areas();
+            self.arm_layer_close_animations(work_area_changed);
             self.reconfigure_layer_popups();
         }
         if self.shell.remove_surface(surface) || removed_layer {

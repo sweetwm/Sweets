@@ -11,7 +11,9 @@ use smithay::{
 use tracing::warn;
 
 use crate::{
-    animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect, shell::SceneCloseFade,
+    animation::TransitionGeneration,
+    layout::LayoutRect,
+    shell::{ImageId, SceneCloseFade},
 };
 
 use super::{
@@ -91,9 +93,9 @@ fn transformed_bounds(
 
 #[derive(Default)]
 pub(super) struct ClosingRenderCache {
-    active: HashMap<(ViewId, TransitionGeneration), String>,
-    live: HashSet<(ViewId, TransitionGeneration)>,
-    objects: HashMap<(ViewId, TransitionGeneration), CachedCloseObject>,
+    active: HashMap<(ImageId, TransitionGeneration), String>,
+    live: HashSet<(ImageId, TransitionGeneration)>,
+    objects: HashMap<(ImageId, TransitionGeneration), CachedCloseObject>,
 }
 
 impl ClosingRenderCache {
@@ -114,17 +116,17 @@ impl ClosingRenderCache {
         white: &MemoryRenderBuffer,
     ) -> Option<Vec<SceneRenderElement>> {
         if close.effect == sweets_config::WindowAnimationType::Fade {
-            return snapshots.render(renderer, close.view_id, close.alpha, &output.into(), white);
+            return snapshots.render(renderer, close.image, close.alpha, &output.into(), white);
         }
 
-        let key = (close.view_id, close.generation);
+        let key = (close.image, close.generation);
         self.live.insert(key);
         self.active.insert(key, close.output_name.clone());
         match self.render_transform(renderer, snapshots, close, output, white) {
             Ok(element) => Some(vec![element]),
             Err(error) => {
                 warn!(
-                    view = ?close.view_id,
+                    image = ?close.image,
                     generation = close.generation.get(),
                     %error,
                     "window closing transform fell back to immediate release"
@@ -149,7 +151,7 @@ impl ClosingRenderCache {
         {
             return Err(CloseRenderError::InvalidGeometry);
         }
-        let key = (close.view_id, close.generation);
+        let key = (close.image, close.generation);
         let qualification = CloseObjectQualification {
             renderer_context: renderer.context_id().erased(),
             output_name: close.output_name.clone(),
@@ -164,7 +166,7 @@ impl ClosingRenderCache {
             .is_none_or(|cached| cached.qualification != qualification);
         if rebuild {
             let elements = snapshots
-                .render(renderer, close.view_id, 1.0, &output.into(), white)
+                .render(renderer, close.image, 1.0, &output.into(), white)
                 .ok_or(CloseRenderError::MissingSnapshot)?;
             if elements.is_empty() {
                 return Err(CloseRenderError::MissingSnapshot);
@@ -224,10 +226,10 @@ impl ClosingRenderCache {
 }
 
 fn retired_close_objects(
-    active: &HashMap<(ViewId, TransitionGeneration), String>,
-    live: &HashSet<(ViewId, TransitionGeneration)>,
+    active: &HashMap<(ImageId, TransitionGeneration), String>,
+    live: &HashSet<(ImageId, TransitionGeneration)>,
     output_name: &str,
-) -> Vec<(ViewId, TransitionGeneration)> {
+) -> Vec<(ImageId, TransitionGeneration)> {
     active
         .iter()
         .filter_map(|(key, output)| (output == output_name && !live.contains(key)).then_some(*key))
@@ -262,16 +264,22 @@ impl std::fmt::Display for CloseRenderError {
 mod tests {
     use std::collections::{HashMap, HashSet};
 
-    use crate::{animation::TransitionGeneration, desktop::ViewId};
+    use crate::{animation::TransitionGeneration, desktop::ViewId, shell::ImageId};
 
     use super::retired_close_objects;
 
     #[test]
     fn detached_close_objects_retire_only_after_their_own_output_frame() {
-        let first = (ViewId::for_test(1), TransitionGeneration::FIRST);
-        let second = (ViewId::for_test(2), TransitionGeneration::FIRST.next());
+        let first = (
+            ImageId::View(ViewId::for_test(1)),
+            TransitionGeneration::FIRST,
+        );
+        let second = (
+            ImageId::View(ViewId::for_test(2)),
+            TransitionGeneration::FIRST.next(),
+        );
         let other_output = (
-            ViewId::for_test(3),
+            ImageId::View(ViewId::for_test(3)),
             TransitionGeneration::FIRST.next().next(),
         );
         let active = HashMap::from([

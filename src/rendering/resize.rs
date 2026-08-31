@@ -172,7 +172,7 @@ impl ResizeRenderCache {
                     output = output.name,
                     source = ?resize.source_outer,
                     outputs = ?resize.outputs,
-                    cached_image = ?views.held_space(resize.view_id),
+                    cached_image = ?views.held_space(resize.view_id.into()),
                     %error,
                     "window resize animation fell back to the ready presentation"
                 );
@@ -413,7 +413,7 @@ impl ResizeRenderCache {
         if let Some(accepted) = accepted {
             return Ok(accepted);
         }
-        let image = views.content_image(resize.view_id, &output.into());
+        let image = views.content_image(resize.view_id.into(), &output.into());
         // The renderer's image of a view belongs to the renderer, not to an
         // output. A crossing resize is drawn on both of the outputs it owns,
         // and only the one pacing it ever held the window's pixels: early in

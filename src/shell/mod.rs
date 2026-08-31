@@ -24,6 +24,7 @@ mod dialog;
 mod fullscreen;
 mod grab;
 mod hit_test;
+mod image;
 mod layer;
 mod lifecycle;
 mod opening;
@@ -42,6 +43,7 @@ pub(crate) use hit_test::{
     SceneMemory, SceneOpenFade, SceneProtocolBlur, SceneResize, SceneRounding, SceneSolid,
     SceneSurface, SceneViewImage, SurfaceDamagePolicy, SurfaceOutputAssignment,
 };
+pub(crate) use image::ImageId;
 pub(crate) use transition::resize::FrozenResizeContent;
 
 pub(crate) struct WindowGrabFinish {

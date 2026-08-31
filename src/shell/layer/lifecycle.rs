@@ -52,6 +52,7 @@ impl LayerScene {
             mapped: false,
             layer: state.layer,
             keyboard_interactivity: state.keyboard_interactivity,
+            anchor: state.anchor,
             geometry: None,
             identity,
             appearance,
@@ -60,6 +61,7 @@ impl LayerScene {
             blur_commit: Default::default(),
             blur_parameters: None,
             open: None,
+            presented_blur: None,
         });
     }
 
@@ -207,6 +209,7 @@ impl LayerScene {
         for output in outputs {
             self.arrange_output(output);
         }
+        self.retain_closes_on(outputs);
         changed || self.repair_focus_marker()
     }
 
@@ -238,13 +241,21 @@ impl LayerScene {
             );
         }
 
-        let state = self.records[index].surface.cached_state();
-        self.records[index].layer = state.layer;
-        self.records[index]
-            .identity
-            .set_layer(config_layer(state.layer));
-        self.resolve_record_appearance(index);
-        self.records[index].keyboard_interactivity = state.keyboard_interactivity;
+        if mapped {
+            let state = self.records[index].surface.cached_state();
+            self.records[index].layer = state.layer;
+            self.records[index]
+                .identity
+                .set_layer(config_layer(state.layer));
+            self.resolve_record_appearance(index);
+            self.records[index].keyboard_interactivity = state.keyboard_interactivity;
+            self.records[index].anchor = state.anchor;
+        }
+        // Before `mapped` moves and before `unmap_record` clears the geometry
+        // the close has to freeze at.
+        if !mapped && self.records[index].mapped {
+            self.stage_close(index, previous.geometry);
+        }
         self.records[index].mapped = mapped;
         if !mapped {
             self.unmap_record(index);
@@ -253,6 +264,7 @@ impl LayerScene {
     }
 
     fn remove_index(&mut self, index: usize, message: &'static str) {
+        self.stage_close(index, self.records[index].geometry);
         let record = self.records.remove(index);
         let output = record.resolved_output.clone();
         if record.in_map

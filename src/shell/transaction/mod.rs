@@ -588,7 +588,7 @@ impl ShellState {
             )),
             visibility: None,
             output_name: output_name.to_owned(),
-            image: SceneViewImage::Refresh(view_id),
+            image: SceneViewImage::Refresh(view_id.into()),
             damage_policy: if self.views[index].is_x11() {
                 SurfaceDamagePolicy::FullOnFractionalScale
             } else {

@@ -72,6 +72,7 @@ impl LayerScene {
                         &output.name(),
                         global_blur,
                     ));
+                    let close_image = self.close_image_id(record);
                     let protocol_blur = layer_protocol_blur(record, global_blur);
                     let consumes_blur = (protocol_blur.is_some()
                         && crate::protocol::surface_tree_has_blur(surface.wl_surface()))
@@ -82,7 +83,8 @@ impl LayerScene {
                         clip: Some(output_bounds),
                         visibility: None,
                         output_name: output.name(),
-                        image: SceneViewImage::Unrelated,
+                        image: close_image
+                            .map_or(SceneViewImage::Unrelated, SceneViewImage::Refresh),
                         damage_policy: Default::default(),
                         rounding: None,
                         opacity: record.appearance.opacity().value(),
@@ -144,6 +146,7 @@ impl LayerScene {
                             mask.location += Point::from(sample.offset);
                         }
                     }
+                    self.records[index].presented_blur = Some(blur.clone());
                     elements.push(SceneElement::Blur(blur));
                 }
             } else if let Some(index) = popup_index {
@@ -178,6 +181,7 @@ impl LayerScene {
                 .filter_map(|index| self.open_damage(index))
                 .map(SceneElement::Damage),
         );
+        elements.extend(self.close_scene_elements_for(layers));
         elements
     }
 
@@ -208,6 +212,21 @@ impl LayerScene {
                     focus_surface: root,
                 })
             })
+    }
+
+    /// The global logical rectangle one record's root is drawn at
+    pub(in crate::shell::layer) fn record_outer(&self, index: usize) -> Option<LayoutRect> {
+        Self::outer_of(self.records[index].geometry)
+    }
+
+    pub(in crate::shell::layer) fn outer_of(
+        geometry: Option<Rectangle<i32, Logical>>,
+    ) -> Option<LayoutRect> {
+        let geometry = geometry?;
+        Some(LayoutRect::new(
+            (geometry.loc.x, geometry.loc.y),
+            (geometry.size.w, geometry.size.h),
+        ))
     }
 
     pub(crate) fn surface_is_visible(&self, surface: &WlSurface) -> bool {

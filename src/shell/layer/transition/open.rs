@@ -1,27 +1,19 @@
 //! The open transition for a layer-shell surface.
 //!
-//! A layer surface entering the scene is the same whole-object visibility
-//! transition a window opening is, so this reuses [`WindowVisibilityFade`]
-//! rather than adding a second state machine. Only the ownership differs, and
-//! it differs in a way that keeps this cheap: a layer transition fences
-//! nothing, holds no presented sample, and no transaction round waits on it,
-//! so it is deliberately not a `PresentationOwner`. It settles with the
-//! desktop through the one settle path and is otherwise self-contained.
-//!
-//! It also draws from the live surface tree rather than from a renderer-owned
-//! image, which is what makes the opening half cheap and the closing half a
-//! separate, gated slice: an unmapped surface has no live tree left to draw.
+//! A layer surface entering the scene draws from its live surface tree, which
+//! is what makes this half cheap: there is no renderer-owned image to capture,
+//! qualify or retire. See [`super::close`] for the half that has one.
 
 use std::time::Duration;
 
 use smithay::{
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
-    wayland::shell::wlr_layer::{Anchor, Layer},
+    reexports::wayland_server::protocol::wl_surface::WlSurface, wayland::shell::wlr_layer::Layer,
 };
-use sweets_config::{LayerAnimationSpec, LayerSlideOrigin, WindowAnimationDirection};
+use sweets_config::{LayerAnimationSpec, LayerSlideOrigin};
 use tracing::debug;
 
-use super::LayerScene;
+use super::{LayerAnimationRefusal, anchor_direction};
+use crate::shell::layer::LayerScene;
 use crate::{
     animation::TransitionGeneration,
     layout::LayoutRect,
@@ -35,13 +27,13 @@ use crate::{
 /// already resolved. There is no scale, because `zoom` is rejected for layer
 /// surfaces at the config boundary.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct LayerOpenSample {
-    pub(super) alpha: f32,
-    pub(super) offset: (i32, i32),
+pub(in crate::shell::layer) struct LayerOpenSample {
+    pub(in crate::shell::layer) alpha: f32,
+    pub(in crate::shell::layer) offset: (i32, i32),
 }
 
 /// One layer-shell surface entering the scene
-pub(super) struct LayerOpenTransition {
+pub(in crate::shell::layer) struct LayerOpenTransition {
     fade: WindowVisibilityFade,
     output_name: String,
 }
@@ -51,7 +43,7 @@ impl LayerOpenTransition {
     ///
     /// Returns `None` when the spec cannot carry a transition, so the caller
     /// stores nothing rather than holding an owner that will never animate.
-    pub(super) fn entering(
+    pub(in crate::shell::layer) fn entering(
         generation: TransitionGeneration,
         geometry: LayoutRect,
         output_name: String,
@@ -66,30 +58,30 @@ impl LayerOpenTransition {
         })
     }
 
-    pub(super) fn output_name(&self) -> &str {
+    pub(in crate::shell::layer) fn output_name(&self) -> &str {
         &self.output_name
     }
 
-    pub(super) const fn generation(&self) -> TransitionGeneration {
+    pub(in crate::shell::layer) const fn generation(&self) -> TransitionGeneration {
         self.fade.generation()
     }
 
-    pub(super) const fn has_pending(&self) -> bool {
+    pub(in crate::shell::layer) const fn has_pending(&self) -> bool {
         self.fade.has_pending()
     }
 
-    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
+    pub(in crate::shell::layer) fn prepare(&mut self, sampled_at: Duration) -> bool {
         self.fade.prepare(sampled_at)
     }
 
     /// Accepts the sample the renderer just drew. Returns true once the
     /// travelled endpoint is accepted, which is this transition's signal to be
     /// retired
-    pub(super) fn accept(&mut self) -> bool {
+    pub(in crate::shell::layer) fn accept(&mut self) -> bool {
         self.fade.accept()
     }
 
-    pub(super) fn sample(&self) -> LayerOpenSample {
+    pub(in crate::shell::layer) fn sample(&self) -> LayerOpenSample {
         let sample = self.fade.scene_sample();
         let travelling = sample.effect == sweets_config::WindowAnimationType::Slide;
         LayerOpenSample {
@@ -98,66 +90,9 @@ impl LayerOpenTransition {
         }
     }
 
-    pub(super) fn damage(&self) -> Option<SceneDamage> {
+    pub(in crate::shell::layer) fn damage(&self) -> Option<SceneDamage> {
         self.fade.damage(&self.output_name, false)
     }
-}
-
-/// Why one layer surface will not animate
-///
-/// Each names itself in the admission log, because a dropped animation is
-/// invisible in a settled frame and "it stopped animating" has to be answerable
-/// without a capture
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum LayerAnimationRefusal {
-    /// Not mapped, or not yet placed on an output with a geometry
-    Unplaced,
-    /// `background` and `bottom` roots feed the optimized blur source, which an
-    /// animating root would invalidate every frame on every output sampling it.
-    /// That cost is unmeasured and the population that wants an animation is
-    /// not there
-    Layer,
-    /// A `layer_rule` turned this surface's animation off
-    Rule,
-}
-
-impl LayerAnimationRefusal {
-    pub(crate) const fn reason(self) -> &'static str {
-        match self {
-            Self::Unplaced => "the surface is not mapped with a placed geometry",
-            Self::Layer => "the surface is not on the top or overlay layer",
-            Self::Rule => "a layer_rule turned this surface's animation off",
-        }
-    }
-}
-
-fn anchor_direction(anchor: Anchor) -> Option<WindowAnimationDirection> {
-    const EDGES: [(Anchor, Anchor, WindowAnimationDirection); 4] = [
-        (
-            Anchor::TOP,
-            Anchor::LEFT.union(Anchor::RIGHT),
-            WindowAnimationDirection::Up,
-        ),
-        (
-            Anchor::BOTTOM,
-            Anchor::LEFT.union(Anchor::RIGHT),
-            WindowAnimationDirection::Down,
-        ),
-        (
-            Anchor::LEFT,
-            Anchor::TOP.union(Anchor::BOTTOM),
-            WindowAnimationDirection::Left,
-        ),
-        (
-            Anchor::RIGHT,
-            Anchor::TOP.union(Anchor::BOTTOM),
-            WindowAnimationDirection::Right,
-        ),
-    ];
-    EDGES
-        .iter()
-        .find(|(edge, perpendicular, _)| anchor == *edge || anchor == edge.union(*perpendicular))
-        .map(|(_, _, direction)| *direction)
 }
 
 impl LayerScene {
@@ -203,9 +138,11 @@ impl LayerScene {
         else {
             return false;
         };
+        let Some(geometry) = self.record_outer(index) else {
+            return false;
+        };
         let record = &self.records[index];
-        let (Some(geometry), Some(output)) = (record.geometry, record.resolved_output.as_ref())
-        else {
+        let Some(output) = record.resolved_output.as_ref() else {
             return false;
         };
         let output_name = output.name();
@@ -214,15 +151,11 @@ impl LayerScene {
         // `layer_rule` override replaces the configured origin before that
         // resolution, so a rule naming an edge beats the anchor and a rule
         // naming `auto` beats a globally fixed direction.
-        let anchor = record.surface.cached_state().anchor;
+        let anchor = record.anchor;
         let origin = record.appearance.animation_direction();
         let spec = origin
             .map_or(spec, |origin| spec.with_origin(origin))
             .resolved(anchor_direction(anchor));
-        let geometry = LayoutRect::new(
-            (geometry.loc.x, geometry.loc.y),
-            (geometry.size.w, geometry.size.h),
-        );
         let Some(open) =
             LayerOpenTransition::entering(generation, geometry, output_name.clone(), spec)
         else {
@@ -327,7 +260,7 @@ impl LayerScene {
     /// An entering transition is released the moment it is built and is
     /// retired the moment it settles, so its existence is exactly the
     /// condition for drawing it; there is no third state to filter for
-    pub(super) fn open_sample(&self, index: usize) -> Option<LayerOpenSample> {
+    pub(in crate::shell::layer) fn open_sample(&self, index: usize) -> Option<LayerOpenSample> {
         self.records[index]
             .open
             .as_ref()
@@ -335,7 +268,7 @@ impl LayerScene {
     }
 
     /// The damage one record's transition sweeps this frame
-    pub(super) fn open_damage(&self, index: usize) -> Option<SceneDamage> {
+    pub(in crate::shell::layer) fn open_damage(&self, index: usize) -> Option<SceneDamage> {
         self.records[index].open.as_ref()?.damage()
     }
 }
