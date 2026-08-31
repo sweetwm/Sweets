@@ -12,6 +12,7 @@ use smithay::{
 use tracing::{debug, warn};
 
 use super::State;
+use crate::shell::LayerAnimationRefusal;
 
 impl WlrLayerShellHandler for State {
     fn shell_state(&mut self) -> &mut WlrLayerShellState {
@@ -111,10 +112,10 @@ impl State {
             Some("the map changed the work area, so windows reflowed with it")
         } else if self.is_session_locked() {
             Some("the session is locked")
-        } else if !self.layers.open_animation_candidate(surface) {
-            Some("the surface is not on the top or overlay layer, or has no placed geometry")
         } else {
-            None
+            self.layers
+                .open_animation_refusal(surface)
+                .map(LayerAnimationRefusal::reason)
         };
         if let Some(reason) = declined {
             debug!(

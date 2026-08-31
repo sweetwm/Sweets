@@ -404,6 +404,11 @@ sweets.animations({
 --     blur_ignore_alpha = 0.35,
 -- })
 -- sweets.layer_rule({
+--     namespace = "swaync",
+--     -- Opt one surface out of animations.layer_open. Everything else keeps it.
+--     animation = false,
+-- })
+-- sweets.layer_rule({
 --     namespace = "waybar",
 --     popups = {
 --         opacity = 0.85,

@@ -45,6 +45,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     let mut blur = None;
     let mut blur_mode = None;
     let mut blur_ignore_alpha = None;
+    let mut animation = None;
     let mut popup_policy = PopupAppearancePolicy::default();
 
     for_each_field(table, "layer rule", |key, value| match key.as_str() {
@@ -89,6 +90,10 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
             })?);
             Ok(())
         }
+        "animation" => {
+            animation = Some(boolean_value(value, "layer rule animation")?);
+            Ok(())
+        }
         "popups" => {
             popup_policy = crate::appearance::lua::parse_popup_policy(value, "layer rule popups")?;
             Ok(())
@@ -98,7 +103,11 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
 
     let matcher = LayerRuleMatcher::new(namespace, layer).map_err(schema_error)?;
     let policy = AppearancePolicy::new(opacity, blur, blur_mode);
-    if policy.is_empty() && blur_ignore_alpha.is_none() && popup_policy.is_empty() {
+    if policy.is_empty()
+        && blur_ignore_alpha.is_none()
+        && animation.is_none()
+        && popup_policy.is_empty()
+    {
         return Err(schema_error(
             "sweets.layer_rule requires at least one appearance property",
         ));
@@ -107,6 +116,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         matcher,
         policy,
         blur_ignore_alpha,
+        animation,
         popup_policy,
     ))
 }

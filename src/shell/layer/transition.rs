@@ -103,6 +103,34 @@ impl LayerOpenTransition {
     }
 }
 
+/// Why one layer surface will not animate
+///
+/// Each names itself in the admission log, because a dropped animation is
+/// invisible in a settled frame and "it stopped animating" has to be answerable
+/// without a capture
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LayerAnimationRefusal {
+    /// Not mapped, or not yet placed on an output with a geometry
+    Unplaced,
+    /// `background` and `bottom` roots feed the optimized blur source, which an
+    /// animating root would invalidate every frame on every output sampling it.
+    /// That cost is unmeasured and the population that wants an animation is
+    /// not there
+    Layer,
+    /// A `layer_rule` turned this surface's animation off
+    Rule,
+}
+
+impl LayerAnimationRefusal {
+    pub(crate) const fn reason(self) -> &'static str {
+        match self {
+            Self::Unplaced => "the surface is not mapped with a placed geometry",
+            Self::Layer => "the surface is not on the top or overlay layer",
+            Self::Rule => "a layer_rule turned this surface's animation off",
+        }
+    }
+}
+
 fn anchor_direction(anchor: Anchor) -> Option<WindowAnimationDirection> {
     const EDGES: [(Anchor, Anchor, WindowAnimationDirection); 4] = [
         (
@@ -133,25 +161,29 @@ fn anchor_direction(anchor: Anchor) -> Option<WindowAnimationDirection> {
 }
 
 impl LayerScene {
-    /// Whether this surface is one the layer scene will animate
+    /// Why the layer scene will not animate this surface, if it will not
     ///
     /// This answers only the half the layer scene owns. The caller adds the
     /// two it does not: whether the map changed the work area, and whether the
     /// session is locked
-    pub(crate) fn open_animation_candidate(&self, surface: &WlSurface) -> bool {
-        self.records
+    pub(crate) fn open_animation_refusal(
+        &self,
+        surface: &WlSurface,
+    ) -> Option<LayerAnimationRefusal> {
+        let record = self
+            .records
             .iter()
-            .find(|record| record.surface.wl_surface() == surface)
-            .is_some_and(|record| {
-                record.mapped
-                    && record.geometry.is_some()
-                    && record.resolved_output.is_some()
-                    // `background` and `bottom` roots feed the optimized blur
-                    // source, which an animating root would invalidate every
-                    // frame on every output sampling it. That cost is unmeasured
-                    // and the population that wants an animation is not there.
-                    && matches!(record.layer, Layer::Top | Layer::Overlay)
-            })
+            .find(|record| record.surface.wl_surface() == surface)?;
+        if !record.mapped || record.geometry.is_none() || record.resolved_output.is_none() {
+            return Some(LayerAnimationRefusal::Unplaced);
+        }
+        if record.appearance.animation() == Some(false) {
+            return Some(LayerAnimationRefusal::Rule);
+        }
+        if !matches!(record.layer, Layer::Top | Layer::Overlay) {
+            return Some(LayerAnimationRefusal::Layer);
+        }
+        None
     }
 
     /// Starts the open transition for one mapped layer surface

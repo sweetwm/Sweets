@@ -56,7 +56,9 @@ pub(crate) struct WorkspaceActionOutcome {
 
 use appearance::AppearanceRuleSet;
 pub(crate) use appearance::window::WindowVisualFrame;
-pub(crate) use layer::{LayerAppearanceUpdate, LayerScene, LayerShellSnapshot};
+pub(crate) use layer::{
+    LayerAnimationRefusal, LayerAppearanceUpdate, LayerScene, LayerShellSnapshot,
+};
 pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
 pub(crate) use opening::OpeningRuleSnapshot;
 use opening::{OpeningDecision, OpeningRuleSet};

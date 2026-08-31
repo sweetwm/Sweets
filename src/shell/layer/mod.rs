@@ -19,6 +19,8 @@ mod lifecycle;
 mod scene;
 mod transition;
 
+pub(crate) use transition::LayerAnimationRefusal;
+
 use crate::shell::PopupConstraint;
 use sweets_config::{
     LayerAppearance, LayerIdentity, LayerKind, LayerRule, resolve_layer_appearance,

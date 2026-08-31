@@ -146,6 +146,7 @@ pub struct LayerAppearance {
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+    animation: Option<bool>,
     popups: PopupAppearance,
 }
 
@@ -170,6 +171,15 @@ impl LayerAppearance {
         self.blur_ignore_alpha
     }
 
+    /// Whether matching rules turned this surface's own animation off.
+    ///
+    /// `None` leaves `animations.layer_open` to decide. `Some(false)` is an
+    /// opt-out for one namespace or layer, which is what a panel that manages
+    /// its own entrance needs.
+    pub fn animation(self) -> Option<bool> {
+        self.animation
+    }
+
     /// Effective appearance inherited by this layer root's XDG popups.
     pub fn popups(self) -> PopupAppearance {
         self.popups
@@ -183,6 +193,7 @@ impl Default for LayerAppearance {
             blur: None,
             blur_mode: None,
             blur_ignore_alpha: None,
+            animation: None,
             popups: PopupAppearance::default(),
         }
     }
@@ -194,6 +205,7 @@ pub struct LayerRule {
     matcher: LayerRuleMatcher,
     policy: AppearancePolicy,
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+    animation: Option<bool>,
     popup_policy: PopupAppearancePolicy,
 }
 
@@ -202,12 +214,14 @@ impl LayerRule {
         matcher: LayerRuleMatcher,
         policy: AppearancePolicy,
         blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+        animation: Option<bool>,
         popup_policy: PopupAppearancePolicy,
     ) -> Self {
         Self {
             matcher,
             policy,
             blur_ignore_alpha,
+            animation,
             popup_policy,
         }
     }
@@ -281,6 +295,9 @@ pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -
         }
         if let Some(threshold) = rule.blur_ignore_alpha {
             resolved.blur_ignore_alpha = Some(threshold);
+        }
+        if let Some(animation) = rule.animation {
+            resolved.animation = Some(animation);
         }
         resolved.popups.overlay(rule.popup_policy);
     }
