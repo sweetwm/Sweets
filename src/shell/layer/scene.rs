@@ -140,7 +140,9 @@ impl LayerScene {
                 if let Some(mut blur) = layer_blur_element(&mut self.records[index], global_blur) {
                     if let Some(sample) = sample {
                         blur.geometry.loc += Point::from(sample.offset);
-                        blur.alpha *= sample.alpha;
+                        if let Some(mask) = blur.alpha_mask.as_mut() {
+                            mask.location += Point::from(sample.offset);
+                        }
                     }
                     elements.push(SceneElement::Blur(blur));
                 }
@@ -158,17 +160,16 @@ impl LayerScene {
                         false,
                     )
                 });
-                if let Some(mut blur) = blur {
-                    if let Some(sample) = sample {
-                        blur.alpha *= sample.alpha;
-                    }
+                if let Some(blur) = blur {
+                    // Not faded, for the reason above; its geometry already
+                    // rode the sample through `popup_geometry`
                     elements.push(SceneElement::Blur(blur));
                 }
             }
         }
         // One damage element per animating root, after the content it sweeps.
         // Sorted first: `dedup` only removes adjacent duplicates, and a root
-        // drawn for more than one output would otherwise damage twice.
+        // drawn for more than one output would otherwise damage twice
         animating.sort_unstable();
         animating.dedup();
         elements.extend(
