@@ -91,8 +91,9 @@ impl LayerOpenTransition {
 
     pub(super) fn sample(&self) -> LayerOpenSample {
         let sample = self.fade.scene_sample();
+        let travelling = sample.effect == sweets_config::WindowAnimationType::Slide;
         LayerOpenSample {
-            alpha: sample.alpha,
+            alpha: if travelling { 1.0 } else { sample.alpha },
             offset: sample.offset,
         }
     }
