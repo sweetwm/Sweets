@@ -283,9 +283,10 @@ sweets.animations({
     layer_open = {
         enabled = true,
         type = "fade", -- fade | slide
-        -- "auto" slides from the edge the surface is anchored to. A surface
-        -- anchored to a corner, to all four edges, or to none has no edge to
-        -- come from, and fades instead.
+        -- "auto" slides from the edge the surface is anchored to. A corner
+        -- names two, and the horizontal one wins: a notification in the top
+        -- right enters from the right. A surface anchored to all four edges or
+        -- to none has no edge to come from, and fades instead.
         direction = "auto", -- auto | left | right | up | down
         distance = 48,
         duration = 160,
@@ -423,9 +424,10 @@ sweets.animations({
 -- sweets.layer_rule({
 --     namespace = "sweetwall",
 --     -- Override where this surface's slide comes from. "auto" derives the
---     -- edge from the anchor, so a surface anchored to all four edges, to a
---     -- corner, or to nothing fades instead. Naming an edge here makes one
---     -- such surface slide without fixing the direction for every other.
+--     -- edge from the anchor, so a surface anchored to all four edges or to
+--     -- nothing fades instead, and a corner-anchored one enters from the side.
+--     -- Naming an edge here changes one surface without fixing the direction
+--     -- for every other.
 --     animation_direction = "left",
 -- })
 -- sweets.layer_rule({

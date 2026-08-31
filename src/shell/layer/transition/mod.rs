@@ -1,7 +1,10 @@
 //! Layer-shell surface transitions
 
 use smithay::wayland::shell::wlr_layer::Anchor;
-use sweets_config::WindowAnimationDirection;
+use sweets_config::{
+    LayerAnimationSpec, LayerSlideOrigin, WindowAnimationDirection, WindowAnimationSpec,
+    WindowAnimationType,
+};
 
 mod close;
 mod open;
@@ -19,27 +22,9 @@ pub(super) use open::LayerOpenTransition;
 pub(crate) enum LayerAnimationRefusal {
     /// Not mapped, or not yet placed on an output with a geometry
     Unplaced,
-    /// `background` and `bottom` roots feed the optimized blur source, which an
-    /// animating root would invalidate every frame on every output sampling it.
-    /// That cost is unmeasured and the population that wants an animation is
-    /// not there
     Layer,
-    /// A `layer_rule` turned this surface's animation off
     Rule,
-    /// Close only: nothing is configured that could animate one.
-    ///
-    /// Named rather than returned silently, because this is the state a user
-    /// who turned the feature off is in, and it has to be distinguishable from
-    /// a surface that was refused on its own merits
     Disabled,
-    /// Close only: the surface left before its open animation had drawn one
-    /// frame.
-    ///
-    /// A close travels out of a renderer-owned image, and an opening that has
-    /// never been accepted has produced none. An opening that *has* been drawn
-    /// is not refused: its accepted pose is what the image, the retained
-    /// backdrop and the last frame all describe, so the close freezes that
-    /// rectangle and travels from it
     Undrawn,
 }
 
@@ -55,12 +40,7 @@ impl LayerAnimationRefusal {
     }
 }
 
-/// The edge an anchor puts a surface against, if it puts it against one.
-///
-/// An exclusive zone is only meaningful for a surface anchored to one edge, or
-/// to that edge plus both perpendicular ones, and this asks the same question:
-/// whether the surface lies along a single edge. Any other anchor - unanchored,
-/// a corner, all four - is against none, and a slide has no edge to derive.
+/// The edge an anchor puts a surface against, if it puts it against one
 pub(super) fn anchor_direction(anchor: Anchor) -> Option<WindowAnimationDirection> {
     const EDGES: [(Anchor, Anchor, WindowAnimationDirection); 4] = [
         (
@@ -88,4 +68,141 @@ pub(super) fn anchor_direction(anchor: Anchor) -> Option<WindowAnimationDirectio
         .iter()
         .find(|(edge, perpendicular, _)| anchor == *edge || anchor == edge.union(*perpendicular))
         .map(|(_, _, direction)| *direction)
+        .or_else(|| corner_direction(anchor))
+}
+
+/// The edge a corner-anchored surface travels from: the horizontal one
+fn corner_direction(anchor: Anchor) -> Option<WindowAnimationDirection> {
+    const CORNERS: [(Anchor, WindowAnimationDirection); 4] = [
+        (
+            Anchor::TOP.union(Anchor::LEFT),
+            WindowAnimationDirection::Left,
+        ),
+        (
+            Anchor::BOTTOM.union(Anchor::LEFT),
+            WindowAnimationDirection::Left,
+        ),
+        (
+            Anchor::TOP.union(Anchor::RIGHT),
+            WindowAnimationDirection::Right,
+        ),
+        (
+            Anchor::BOTTOM.union(Anchor::RIGHT),
+            WindowAnimationDirection::Right,
+        ),
+    ];
+    CORNERS
+        .iter()
+        .find(|(corner, _)| anchor == *corner)
+        .map(|(_, direction)| *direction)
+}
+
+/// How a layer slide's origin resolved, which is what the admission log has to
+/// name
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum LayerSlideResolution {
+    /// The origin named a direction outright, so the anchor was not consulted
+    Fixed,
+    /// `auto`, and the anchor named an edge
+    Anchor,
+    /// `auto`, and the anchor named none, so a slide became a fade
+    NoEdge,
+}
+
+impl LayerSlideResolution {
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::Anchor => "anchor",
+            Self::NoEdge => "none",
+        }
+    }
+}
+
+/// One layer surface's configured animation, resolved against its `layer_rule`
+/// override and its anchor.
+///
+/// Both halves resolve identically, so a surface slides back out the way it
+/// came in.
+pub(super) fn resolve_layer_slide(
+    spec: LayerAnimationSpec,
+    rule: Option<LayerSlideOrigin>,
+    anchor: Anchor,
+) -> (WindowAnimationSpec, LayerSlideResolution) {
+    // A rule replaces the configured origin before resolution, so a rule naming
+    // an edge beats the anchor and a rule naming `auto` beats a globally fixed
+    // direction.
+    let spec = rule.map_or(spec, |origin| spec.with_origin(origin));
+    let edge = anchor_direction(anchor);
+    let resolution = match spec.origin() {
+        LayerSlideOrigin::Fixed(_) => LayerSlideResolution::Fixed,
+        LayerSlideOrigin::Anchor if edge.is_some() => LayerSlideResolution::Anchor,
+        LayerSlideOrigin::Anchor => LayerSlideResolution::NoEdge,
+    };
+    (spec.resolved(edge), resolution)
+}
+
+/// The direction a slide travels from, for the admission log.
+///
+/// `None` for anything that is not a slide. A fade does not travel, and its
+/// spec still carries whatever direction the configuration defaulted to, so
+/// printing that value is worse than printing nothing
+pub(super) fn slide_direction(spec: WindowAnimationSpec) -> Option<&'static str> {
+    (spec.effect() == WindowAnimationType::Slide).then(|| spec.direction().name())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Anchor, WindowAnimationDirection, anchor_direction};
+
+    /// The whole derivation table, because every entry is a visible product
+    /// decision and a wrong one is invisible in a settled frame: the surface
+    /// still arrives, just from the wrong side or not travelling at all
+    #[test]
+    fn anchor_names_the_edge_a_slide_travels_from() {
+        use WindowAnimationDirection::{Down, Left, Right, Up};
+
+        // One edge, and that edge spanning the output between its two
+        // perpendicular ones. Both are a surface lying along one edge.
+        for (anchor, direction) in [
+            (Anchor::TOP, Up),
+            (Anchor::BOTTOM, Down),
+            (Anchor::LEFT, Left),
+            (Anchor::RIGHT, Right),
+            (Anchor::TOP.union(Anchor::LEFT).union(Anchor::RIGHT), Up),
+            (
+                Anchor::BOTTOM.union(Anchor::LEFT).union(Anchor::RIGHT),
+                Down,
+            ),
+            (Anchor::LEFT.union(Anchor::TOP).union(Anchor::BOTTOM), Left),
+            (
+                Anchor::RIGHT.union(Anchor::TOP).union(Anchor::BOTTOM),
+                Right,
+            ),
+        ] {
+            assert_eq!(anchor_direction(anchor), Some(direction), "{anchor:?}");
+        }
+
+        // A corner resolves to its horizontal edge.
+        for (anchor, direction) in [
+            (Anchor::TOP.union(Anchor::LEFT), Left),
+            (Anchor::TOP.union(Anchor::RIGHT), Right),
+            (Anchor::BOTTOM.union(Anchor::LEFT), Left),
+            (Anchor::BOTTOM.union(Anchor::RIGHT), Right),
+        ] {
+            assert_eq!(anchor_direction(anchor), Some(direction), "{anchor:?}");
+        }
+
+        // Against no edge. Two opposite edges are the one that a corner rule
+        // written as "exactly two anchors" would get wrong: the surface spans
+        // the output between them and lies along neither.
+        for anchor in [
+            Anchor::empty(),
+            Anchor::all(),
+            Anchor::TOP.union(Anchor::BOTTOM),
+            Anchor::LEFT.union(Anchor::RIGHT),
+        ] {
+            assert_eq!(anchor_direction(anchor), None, "{anchor:?}");
+        }
+    }
 }

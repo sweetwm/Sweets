@@ -12,7 +12,7 @@ use smithay::{
 use sweets_config::{LayerAnimationSpec, LayerSlideOrigin};
 use tracing::debug;
 
-use super::{LayerAnimationRefusal, anchor_direction};
+use super::{LayerAnimationRefusal, resolve_layer_slide, slide_direction};
 use crate::shell::layer::LayerScene;
 use crate::{
     animation::TransitionGeneration,
@@ -160,15 +160,10 @@ impl LayerScene {
         };
         let output_name = output.name();
         // The anchor is the layer scene's knowledge, so `auto` resolves here
-        // rather than at the admission boundary that chose the spec. A
-        // `layer_rule` override replaces the configured origin before that
-        // resolution, so a rule naming an edge beats the anchor and a rule
-        // naming `auto` beats a globally fixed direction.
+        // rather than at the admission boundary that chose the spec.
         let anchor = record.anchor;
         let origin = record.appearance.animation_direction();
-        let spec = origin
-            .map_or(spec, |origin| spec.with_origin(origin))
-            .resolved(anchor_direction(anchor));
+        let (spec, resolution) = resolve_layer_slide(spec, origin, anchor);
         let Some(open) =
             LayerOpenTransition::entering(generation, geometry, output_name.clone(), spec)
         else {
@@ -184,12 +179,16 @@ impl LayerScene {
             output = output_name,
             generation = generation.get(),
             effect = spec.effect().name(),
-            // The resolved direction, not the configured one: `auto` is the
-            // built-in default, so this is what says which edge the anchor
-            // named - or that it named none and the slide became a fade.
-            direction = spec.direction().name(),
-            // Whether a `layer_rule` chose that direction, so a surface sliding
-            // from an edge its anchor never named is answerable from the log.
+            // The resolved direction, and only when it means something: a fade
+            // has none, and printing the configuration's unused default beside
+            // one made a degraded `auto` read exactly like a configured fade.
+            direction = slide_direction(spec),
+            // Which of the three ways it resolved: named outright, derived from
+            // the anchor, or `auto` with no edge to derive - the last being the
+            // only one that explains a slide arriving as a fade.
+            origin = resolution.name(),
+            // Whether a `layer_rule` chose it, so a surface entering from an
+            // edge its anchor never named is answerable from the log.
             rule_direction = origin.map(LayerSlideOrigin::name),
             anchor = ?anchor,
             "started a layer open animation"

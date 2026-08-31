@@ -5,10 +5,13 @@ use smithay::{
     utils::{Logical, Rectangle},
     wayland::shell::wlr_layer::Layer,
 };
-use sweets_config::WindowAnimationSpec;
+use sweets_config::{LayerSlideOrigin, WindowAnimationSpec};
 use tracing::debug;
 
-use super::{LayerAnimationRefusal, LayerOpenTransition, anchor_direction};
+use super::{
+    LayerAnimationRefusal, LayerOpenTransition, LayerSlideResolution, resolve_layer_slide,
+    slide_direction,
+};
 use crate::{
     animation::TransitionGeneration,
     layout::LayoutRect,
@@ -30,6 +33,11 @@ pub(crate) struct PendingLayerClose {
     outer: LayoutRect,
     effects: Vec<SceneBlur>,
     spec: WindowAnimationSpec,
+    /// How the origin resolved, carried because the resolution happens while
+    /// the record is still alive and the admission log is written a step later
+    resolution: LayerSlideResolution,
+    /// Whether a `layer_rule` chose the direction
+    rule_direction: Option<&'static str>,
     /// Whether `outer` is an interrupted opening's pose rather than the
     /// surface's own slot. A surface leaving from somewhere its layout never
     /// put it is otherwise unexplainable from the log
@@ -161,11 +169,8 @@ impl LayerScene {
         let Some(output_name) = record.resolved_output.as_ref().map(Output::name) else {
             return;
         };
-        let spec = record
-            .appearance
-            .animation_direction()
-            .map_or(configured, |origin| configured.with_origin(origin))
-            .resolved(anchor_direction(record.anchor));
+        let origin = record.appearance.animation_direction();
+        let (spec, resolution) = resolve_layer_slide(configured, origin, record.anchor);
         self.pending_closes.push(PendingLayerClose {
             id: record.id,
             layer: record.layer,
@@ -175,6 +180,8 @@ impl LayerScene {
             // now: the retained effect has to match the retained image.
             effects: record.presented_blur.take().into_iter().collect(),
             spec,
+            resolution,
+            rule_direction: origin.map(LayerSlideOrigin::name),
             interrupted_open: offset.is_some(),
         });
     }
@@ -226,7 +233,12 @@ impl LayerScene {
             output = pending.output_name,
             generation = generation.get(),
             effect = spec.effect().name(),
-            direction = spec.direction().name(),
+            // Both only mean something for a slide, and the origin is what
+            // distinguishes a configured fade from an `auto` that found no edge
+            // to travel from. See `LayerSlideResolution`.
+            direction = slide_direction(spec),
+            origin = pending.resolution.name(),
+            rule_direction = pending.rule_direction,
             // Whether this close froze an opening's pose instead of the
             // surface's slot, which is what says why it left from where it did
             interrupted_open = pending.interrupted_open,
