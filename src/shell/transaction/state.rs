@@ -176,11 +176,22 @@ impl ProtocolTransition {
         )
     }
 
-    /// Every participant still pacing its held output, waiting or applying.
+    /// Every participant still pacing its output, waiting or applying.
     pub(super) fn pacing_participants(
         &self,
     ) -> impl Iterator<Item = &super::readiness::ConfigureParticipant> {
         self.waiting.iter().chain(self.applying.iter())
+    }
+
+    /// The output this round is moving a participant to.
+    ///
+    /// An entering participant has no held presentation, so this is the only
+    /// output that can pace it.
+    pub(super) fn target_output(&self, view_id: ViewId) -> Option<&str> {
+        self.targets
+            .iter()
+            .find(|(id, _)| *id == view_id)
+            .map(|(_, target)| target.output_name.as_str())
     }
 
     /// Drops a destroyed view from every part of the round together.

@@ -71,19 +71,27 @@ pub(super) fn staged_swap_is_incomplete(staged: bool, applying: usize) -> bool {
     staged && applying > 0
 }
 
-pub(super) fn paces_presented_output(
+pub(super) fn pacing_output<'a>(
+    presented_output: Option<&'a str>,
+    target_output: Option<&'a str>,
+) -> Option<&'a str> {
+    presented_output.or(target_output)
+}
+
+pub(super) fn paces_output(
     waiting: bool,
     presented_output: Option<&str>,
+    target_output: Option<&str>,
     output_name: &str,
 ) -> bool {
-    waiting && presented_output == Some(output_name)
+    waiting && pacing_output(presented_output, target_output) == Some(output_name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        configure_is_stale, paces_presented_output, requires_configure_resend,
-        staged_handoff_is_ready, staged_swap_is_incomplete,
+        configure_is_stale, paces_output, requires_configure_resend, staged_handoff_is_ready,
+        staged_swap_is_incomplete,
     };
 
     #[test]
@@ -162,9 +170,21 @@ mod tests {
 
     #[test]
     fn only_waiting_participants_are_paced_on_their_held_output() {
-        assert!(paces_presented_output(true, Some("DP-2"), "DP-2"));
-        assert!(!paces_presented_output(true, Some("DP-2"), "DP-1"));
-        assert!(!paces_presented_output(false, Some("DP-2"), "DP-2"));
-        assert!(!paces_presented_output(true, None, "DP-2"));
+        // The held presentation wins over the destination: logical ownership
+        // may already have moved while the user still looks at the source.
+        assert!(paces_output(true, Some("DP-2"), Some("DP-1"), "DP-2"));
+        assert!(!paces_output(true, Some("DP-2"), Some("DP-1"), "DP-1"));
+        assert!(!paces_output(false, Some("DP-2"), Some("DP-2"), "DP-2"));
+    }
+
+    #[test]
+    fn an_entering_participant_is_paced_on_the_output_it_enters() {
+        // It has no held presentation, and pacing it nowhere left a client
+        // that draws only from a frame callback unable to answer its fence.
+        assert!(paces_output(true, None, Some("DP-1"), "DP-1"));
+        assert!(!paces_output(true, None, Some("DP-1"), "DP-2"));
+        // A participant whose round has already forgotten its target paces
+        // nothing rather than every output.
+        assert!(!paces_output(true, None, None, "DP-1"));
     }
 }

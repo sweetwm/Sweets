@@ -21,7 +21,7 @@ mod scene;
 mod state;
 
 use readiness::{
-    ConfigureParticipant, configure_is_stale, paces_presented_output, requires_configure_resend,
+    ConfigureParticipant, configure_is_stale, paces_output, requires_configure_resend,
 };
 pub(super) use scene::{CoverKind, PresentedCover};
 pub(super) use state::Presentation;
@@ -807,7 +807,7 @@ impl ShellState {
         else {
             return false;
         };
-        paces_presented_output(
+        paces_output(
             active
                 .pacing_participants()
                 .any(|participant| participant.view_id == view.id()),
@@ -815,6 +815,7 @@ impl ShellState {
                 .presented
                 .view(view.id())
                 .map(super::transaction::scene::PresentedView::output_name),
+            active.target_output(view.id()),
             output_name,
         )
     }
@@ -835,12 +836,13 @@ impl ShellState {
                     .views
                     .iter()
                     .find(|view| view.id() == participant.view_id)?;
-                paces_presented_output(
+                paces_output(
                     true,
                     self.presentation
                         .presented
                         .view(participant.view_id)
                         .map(scene::PresentedView::output_name),
+                    active.target_output(participant.view_id),
                     output_name,
                 )
                 .then(|| view.root_surface().clone())
@@ -862,12 +864,13 @@ impl ShellState {
                 .iter()
                 .find(|view| view.id() == participant.view_id)
                 .is_some_and(|_| {
-                    paces_presented_output(
+                    paces_output(
                         true,
                         self.presentation
                             .presented
                             .view(participant.view_id)
                             .map(scene::PresentedView::output_name),
+                        active.target_output(participant.view_id),
                         output_name,
                     )
                 })
