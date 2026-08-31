@@ -509,6 +509,7 @@ impl State {
         self.prepare_window_open_frame(&name, target);
         self.prepare_window_close_frame(&name, target);
         self.prepare_workspace_transition_frame(&name, target);
+        self.prepare_layer_open_frame(&name, target);
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
@@ -558,6 +559,9 @@ impl State {
         if self.accept_workspace_transition_frame(&name) {
             self.request_redraw();
         }
+        if self.accept_layer_open_frame(&name) {
+            self.request_redraw();
+        }
         if status.submitted {
             if let Some(states) = status.states.as_ref() {
                 self.record_output_render_submission(output, states);
@@ -604,6 +608,7 @@ impl State {
         self.prepare_window_open_frame(&output.name(), target);
         self.prepare_window_close_frame(&output.name(), target);
         self.prepare_workspace_transition_frame(&output.name(), target);
+        self.prepare_layer_open_frame(&output.name(), target);
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
@@ -656,6 +661,9 @@ impl State {
             if self.accept_workspace_transition_frame(&output.name()) {
                 self.request_redraw();
             }
+            if self.accept_layer_open_frame(&output.name()) {
+                self.request_redraw();
+            }
             if let Some(states) = status.states.as_ref() {
                 self.record_output_render_submission(&output, states);
             }
@@ -680,6 +688,9 @@ impl State {
                 self.request_redraw();
             }
             if self.accept_workspace_transition_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if self.accept_layer_open_frame(&output.name()) {
                 self.request_redraw();
             }
             self.output_frame_no_damage(&output, now);
@@ -725,6 +736,7 @@ impl State {
             self.prepare_window_open_frame(&output.name(), *target);
             self.prepare_window_close_frame(&output.name(), *target);
             self.prepare_workspace_transition_frame(&output.name(), *target);
+            self.prepare_layer_open_frame(&output.name(), *target);
         }
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
@@ -804,6 +816,9 @@ impl State {
             if self.accept_workspace_transition_frame(&output.name()) {
                 self.request_redraw();
             }
+            if self.accept_layer_open_frame(&output.name()) {
+                self.request_redraw();
+            }
             self.output_frame_submitted(output, now);
             self.send_frame_callbacks(output, callback_time);
             let resources = status
@@ -831,6 +846,9 @@ impl State {
                 self.request_redraw();
             }
             if self.accept_workspace_transition_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if self.accept_layer_open_frame(&output.name()) {
                 self.request_redraw();
             }
             self.output_frame_no_damage(output, now);

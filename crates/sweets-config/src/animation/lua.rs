@@ -62,6 +62,18 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             "animations.window_minimize",
             next.window_minimize_mut(),
         ),
+        "layer_open" => parse_effect(
+            table_value(value, "animations.layer_open")?,
+            "animations.layer_open",
+            EffectSet::Translatable,
+            next.layer_open_mut(),
+        ),
+        "layer_close" => parse_effect(
+            table_value(value, "animations.layer_close")?,
+            "animations.layer_close",
+            EffectSet::Translatable,
+            next.layer_close_mut(),
+        ),
         "special_workspace" => parse_window_effect(
             table_value(value, "animations.special_workspace")?,
             "animations.special_workspace",
@@ -77,9 +89,55 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
     Ok(())
 }
 
+/// Which whole-object visuals one section accepts.
+///
+/// A window is composited from a renderer-owned image, so it can be scaled. A
+/// layer surface is drawn from its live surface tree, which the scene can
+/// translate and blend but not scale, so `zoom` is rejected at the boundary
+/// rather than silently ignored at render time.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EffectSet {
+    Whole,
+    Translatable,
+}
+
+impl EffectSet {
+    fn parse(self, value: &str) -> Option<WindowAnimationType> {
+        let effect = WindowAnimationType::parse(value)?;
+        match (self, effect) {
+            (Self::Translatable, WindowAnimationType::Zoom) => None,
+            _ => Some(effect),
+        }
+    }
+
+    const fn accepted(self) -> &'static str {
+        match self {
+            Self::Whole => "fade, zoom, or slide",
+            Self::Translatable => "fade or slide",
+        }
+    }
+
+    /// Whether this section has a `scale` to tune.
+    ///
+    /// `scale` exists only for `zoom`, so a section that cannot zoom rejects
+    /// it rather than validating a value nothing will ever read.
+    const fn scales(self) -> bool {
+        matches!(self, Self::Whole)
+    }
+}
+
 fn parse_window_effect(
     table: Table,
     section: &str,
+    spec: &mut crate::WindowAnimationSpec,
+) -> mlua::Result<()> {
+    parse_effect(table, section, EffectSet::Whole, spec)
+}
+
+fn parse_effect(
+    table: Table,
+    section: &str,
+    effects: EffectSet,
     spec: &mut crate::WindowAnimationSpec,
 ) -> mlua::Result<()> {
     for_each_field(table, section, |key, value| match key.as_str() {
@@ -88,12 +146,16 @@ fn parse_window_effect(
         }
         "type" => {
             let value = string_value(value, &format!("{section}.type"))?;
-            let effect = WindowAnimationType::parse(&value).ok_or_else(|| {
-                schema_error(format!("{section}.type must be fade, zoom, or slide"))
+            let effect = effects.parse(&value).ok_or_else(|| {
+                schema_error(format!("{section}.type must be {}", effects.accepted()))
             })?;
             spec.set_effect(effect);
             Ok(())
         }
+        "scale" if !effects.scales() => Err(schema_error(format!(
+            "{section} has no scale: it accepts {}",
+            effects.accepted()
+        ))),
         "scale" => {
             let value = number_value(value, &format!("{section}.scale"))?;
             let scale = WindowAnimationScale::new(value).ok_or_else(|| {

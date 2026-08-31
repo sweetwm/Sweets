@@ -459,6 +459,8 @@ pub struct AnimationsConfig {
     window_open: WindowOpenAnimationSpec,
     window_close: WindowAnimationSpec,
     window_minimize: WindowAnimationSpec,
+    layer_open: WindowAnimationSpec,
+    layer_close: WindowAnimationSpec,
     special_workspace: SpecialWorkspaceAnimationSpec,
     workspace_switch: WorkspaceAnimationSpec,
 }
@@ -486,6 +488,14 @@ impl AnimationsConfig {
 
     pub const fn window_minimize(self) -> WindowAnimationSpec {
         self.window_minimize
+    }
+
+    pub const fn layer_open(self) -> WindowAnimationSpec {
+        self.layer_open
+    }
+
+    pub const fn layer_close(self) -> WindowAnimationSpec {
+        self.layer_close
     }
 
     pub const fn special_workspace(self) -> SpecialWorkspaceAnimationSpec {
@@ -520,6 +530,14 @@ impl AnimationsConfig {
         &mut self.window_minimize
     }
 
+    pub(crate) fn layer_open_mut(&mut self) -> &mut WindowAnimationSpec {
+        &mut self.layer_open
+    }
+
+    pub(crate) fn layer_close_mut(&mut self) -> &mut WindowAnimationSpec {
+        &mut self.layer_close
+    }
+
     pub(crate) fn special_workspace_mut(&mut self) -> &mut SpecialWorkspaceAnimationSpec {
         &mut self.special_workspace
     }
@@ -538,6 +556,8 @@ impl Default for AnimationsConfig {
             window_open: WindowOpenAnimationSpec::default(),
             window_close: WindowAnimationSpec::default(),
             window_minimize: WindowAnimationSpec::default(),
+            layer_open: WindowAnimationSpec::default(),
+            layer_close: WindowAnimationSpec::default(),
             special_workspace: SpecialWorkspaceAnimationSpec::default(),
             workspace_switch: WorkspaceAnimationSpec::default(),
         }

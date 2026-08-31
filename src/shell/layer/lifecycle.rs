@@ -59,6 +59,7 @@ impl LayerScene {
             blur_id: smithay::backend::renderer::element::Id::new(),
             blur_commit: Default::default(),
             blur_parameters: None,
+            open: None,
         });
     }
 
@@ -74,6 +75,11 @@ impl LayerScene {
         }
 
         let previous = self.update_root_commit(index, surface);
+        // An open transition draws from the live surface tree, so an unmap
+        // leaves it nothing to draw
+        if previous.mapped && !self.records[index].mapped {
+            self.records[index].open = None;
+        }
         self.repair_on_demand_focus(index, previous.mapped);
         let record = &self.records[index];
         let state = record.surface.cached_state();
@@ -111,6 +117,7 @@ impl LayerScene {
             arranged: true,
             membership_changed,
             redraw: record.mapped || previous.mapped || state_changed,
+            root_mapped: !previous.mapped && record.mapped,
             root_unmapped: previous.mapped && !record.mapped,
         }
     }
@@ -173,6 +180,13 @@ impl LayerScene {
             }
             record.resolved_output.clone_from(&desired);
             record.geometry = None;
+            // An output change invalidates both the geometry this transition is
+            // travelling through and the output pacing it. Dropping it settles
+            // the surface at its target; leaving it would strand a transition
+            // waiting for frames from an output it no longer belongs to, which
+            // is silent - the surface simply stays half faded in for the rest
+            // of the session
+            record.open = None;
             info!(
                 layer = ?record.id,
                 requested_output = record.requested_output,

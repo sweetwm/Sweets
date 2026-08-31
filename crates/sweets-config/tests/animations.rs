@@ -405,6 +405,16 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ window_move = { curve = { 0, 0, 1.1, 1 } } })"#,
         r#"sweets.animations({ window_move = { curve = { 0, 0, 1, 4.1 } } })"#,
         r#"sweets.animations({ window_move = { curve = { 0/0, 0, 1, 1 } } })"#,
+        // A layer surface is drawn from its live surface tree, so it cannot
+        // zoom, and `scale` would be a value nothing ever reads.
+        r#"sweets.animations({ layer_open = { type = "zoom" } })"#,
+        r#"sweets.animations({ layer_close = { type = "zoom" } })"#,
+        r#"sweets.animations({ layer_open = { scale = 0.8 } })"#,
+        r#"sweets.animations({ layer_close = { scale = 0.8 } })"#,
+        r#"sweets.animations({ layer_open = { type = "spin" } })"#,
+        r#"sweets.animations({ layer_open = { direction = "diagonal" } })"#,
+        r#"sweets.animations({ layer_open = { distance = 4097 } })"#,
+        r#"sweets.animations({ layer_open = { duration = 5001 } })"#,
         r#"sweets.animations({ window_close = { opacity = 0 } })"#,
         r#"sweets.animations({ delay = 10 })"#,
         r#"sweets.animations({}); sweets.animations({})"#,
@@ -413,4 +423,48 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
             .expect_err("invalid animation configuration must reject the complete candidate");
         assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
     }
+}
+
+/// The layer families accept exactly what a layer surface can be drawn with.
+///
+/// `zoom` and `scale` are rejected rather than ignored: the compositor draws a
+/// layer surface from its live surface tree, which it can translate and blend
+/// but not scale, so a configuration that asked for a zoom would otherwise be
+/// accepted and then silently do something else. The rejection cases are in
+/// `malformed_animation_configuration_rejects_the_complete_candidate`; this is
+/// the other half, and it also pins the two defaults the docs promise.
+#[test]
+fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_config::ConfigError> {
+    let defaults = Config::default().animations();
+    for spec in [defaults.layer_open(), defaults.layer_close()] {
+        assert!(spec.enabled());
+        assert_eq!(spec.duration().milliseconds(), 160);
+        assert_eq!(spec.effect(), WindowAnimationType::Fade);
+    }
+
+    let config = load_source(
+        source(),
+        br#"
+        sweets.animations({
+            layer_open = { type = "slide", direction = "up", distance = 96, duration = 90 },
+            layer_close = { type = "fade", duration = 240 },
+        })
+        "#,
+    )?;
+    let animations = config.animations();
+    assert_eq!(animations.layer_open().effect(), WindowAnimationType::Slide);
+    assert_eq!(
+        animations.layer_open().direction(),
+        WindowAnimationDirection::Up
+    );
+    assert_eq!(
+        animations.layer_open().distance(),
+        WindowAnimationDistance::new(96).expect("96 is within bounds")
+    );
+    assert_eq!(animations.layer_open().duration().milliseconds(), 90);
+    // Independent of the opening, and of every window family.
+    assert_eq!(animations.layer_close().effect(), WindowAnimationType::Fade);
+    assert_eq!(animations.layer_close().duration().milliseconds(), 240);
+    assert_eq!(animations.window_open().duration().milliseconds(), 160);
+    Ok(())
 }

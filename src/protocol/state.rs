@@ -72,7 +72,20 @@ impl State {
         if !self.animation_profiler.enabled() {
             return;
         }
-        let activity = self.shell.animation_profile_activity();
+        // The shell owns every family that can hold the presentation; the
+        // layer scene owns the one that cannot, so its members join here where
+        // both are reachable
+        let mut activity = self.shell.animation_profile_activity();
+        activity
+            .members
+            .extend(self.layers.open_animation_members().into_iter().map(
+                |(layer, generation, output)| crate::animation::AnimationMember {
+                    family: crate::animation::AnimationFamily::Layer,
+                    owner: crate::animation::AnimationOwner::Layer(layer),
+                    generation,
+                    output,
+                },
+            ));
         self.animation_profiler.record_frame(
             output_name,
             submitted,
@@ -465,6 +478,23 @@ impl State {
         self.shell.accept_window_relayout_frame()
     }
 
+    /// Advances every live layer open transition on one output.
+    ///
+    /// A layer transition is drawn from its live surface tree through ordinary
+    /// scene surfaces, so it has no renderer cache of its own and therefore no
+    /// failure gate: a frame that fails at all reaches the settle path.
+    pub(crate) fn prepare_layer_open_frame(
+        &mut self,
+        output_name: &str,
+        sampled_at: std::time::Duration,
+    ) -> bool {
+        self.layers.prepare_open_frame(output_name, sampled_at)
+    }
+
+    pub(crate) fn accept_layer_open_frame(&mut self, output_name: &str) -> bool {
+        self.layers.accept_open_frame(output_name)
+    }
+
     pub(crate) fn accept_window_open_frame(&mut self, output_name: &str) -> bool {
         self.shell.accept_window_open_frame(output_name)
     }
@@ -485,10 +515,20 @@ impl State {
         self.shell.resume_queued_resize_transaction()
     }
 
-    /// Settles every cosmetic transition at once. The families it covers, and
-    /// the ones it deliberately leaves alone, are named where it is defined.
+    /// Settles every cosmetic transition on the desktop, layer surfaces
+    /// included. The families the shell's half covers, and the ones it
+    /// deliberately leaves alone, are named where that half is defined.
+    ///
+    /// The shell owns the transitions that can hold the presentation and the
+    /// layer scene owns one that never can, so the single settle entry point
+    /// has to be here, where both are reachable. Every caller must route
+    /// through this rather than through `ShellState` directly, or a layer
+    /// animation survives a renderer failure, an output topology change, or
+    /// session lock.
     pub(crate) fn settle_visual_presentation(&mut self) -> bool {
-        self.shell.settle_visual_presentation()
+        let shell = self.shell.settle_visual_presentation();
+        let layers = self.layers.settle_open_transitions();
+        shell || layers
     }
 
     pub(crate) fn settle_window_open_fades(&mut self) -> bool {

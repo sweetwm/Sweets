@@ -1,6 +1,9 @@
 use smithay::{
     output::Output,
-    reexports::wayland_server::{Resource, protocol::wl_output::WlOutput},
+    reexports::wayland_server::{
+        Resource,
+        protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+    },
     wayland::shell::{
         wlr_layer::{Layer, LayerSurface, WlrLayerShellHandler, WlrLayerShellState},
         xdg::PopupSurface,
@@ -90,6 +93,39 @@ impl State {
             .map(|entry| entry.output.clone())
             .collect::<Vec<_>>();
         self.layers.work_areas(&outputs)
+    }
+
+    /// Admits one freshly mapped layer surface to an open animation
+    pub(in crate::protocol) fn consider_layer_open_animation(
+        &mut self,
+        surface: &WlSurface,
+        work_area_changed: bool,
+    ) {
+        let animations = self.shell.animations();
+        let spec = animations.layer_open();
+        let declined = if !animations.enabled() {
+            Some("animations are disabled")
+        } else if !spec.enabled() || spec.duration().is_zero() {
+            Some("layer_open is disabled or has a zero duration")
+        } else if work_area_changed {
+            Some("the map changed the work area, so windows reflowed with it")
+        } else if self.is_session_locked() {
+            Some("the session is locked")
+        } else if !self.layers.open_animation_candidate(surface) {
+            Some("the surface is not on the top or overlay layer, or has no placed geometry")
+        } else {
+            None
+        };
+        if let Some(reason) = declined {
+            debug!(
+                surface = ?surface.id(),
+                reason,
+                "declined a layer open animation"
+            );
+            return;
+        }
+        let generation = self.shell.next_generation();
+        self.redraw_requested |= self.layers.begin_open_transition(surface, generation, spec);
     }
 
     pub(in crate::protocol) fn sync_layer_work_areas(&mut self) -> bool {

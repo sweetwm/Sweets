@@ -280,6 +280,14 @@ impl ShellState {
         self.desktop.sync_outputs(outputs);
     }
 
+    /// The accepted animation policy.
+    ///
+    /// The layer scene is owned by the protocol layer rather than the shell, so
+    /// its admission has to read this from outside.
+    pub(crate) const fn animations(&self) -> sweets_config::AnimationsConfig {
+        self.animations
+    }
+
     pub(crate) fn finish_output_sync(&mut self, work_areas: &[(String, LayoutRect)]) {
         self.desktop.set_output_work_areas(work_areas);
         self.sync_toplevel_configures();

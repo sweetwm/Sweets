@@ -17,6 +17,7 @@ mod arrange;
 mod focus;
 mod lifecycle;
 mod scene;
+mod transition;
 
 use crate::shell::PopupConstraint;
 use sweets_config::{
@@ -50,6 +51,8 @@ struct LayerRecord {
     blur_id: Id,
     blur_commit: CommitCounter,
     blur_parameters: Option<LayerBlurParameters>,
+    /// The open transition this record is travelling through, if any.
+    open: Option<transition::LayerOpenTransition>,
 }
 
 pub(crate) struct LayerScene {
@@ -94,6 +97,7 @@ pub(crate) struct LayerCommit {
     pub(crate) arranged: bool,
     pub(crate) membership_changed: bool,
     pub(crate) redraw: bool,
+    pub(crate) root_mapped: bool,
     pub(crate) root_unmapped: bool,
 }
 
