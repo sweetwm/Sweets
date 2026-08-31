@@ -503,7 +503,11 @@ impl State {
 
     /// Advances every live layer transition on one output, both halves.
     ///
-
+    /// An opening is drawn from its live surface tree through ordinary scene
+    /// surfaces, so it has no renderer cache of its own and therefore no
+    /// failure gate: a frame that fails at all reaches the settle path. A close
+    /// does hold a renderer image, and losing it retires that close through the
+    /// shared `closing_failed` recovery rather than retrying per frame.
     pub(crate) fn prepare_layer_frame(
         &mut self,
         output_name: &str,

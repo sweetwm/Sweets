@@ -292,8 +292,8 @@ sweets.animations({
         curve = { 0.33, 1.0, 0.68, 1.0 },
     },
     -- The same surfaces leaving. "auto" resolves to the same edge, so a
-    -- surface slides back out the way it came in. A closing slide also fades,
-    -- because it stops at a bounded offset that is still on screen.
+    -- surface slides back out the way it came in. A slide does not fade, so
+    -- set a distance large enough to carry the surface off the screen.
     layer_close = {
         enabled = true,
         type = "fade", -- fade | slide

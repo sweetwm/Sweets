@@ -77,15 +77,19 @@ impl LayerCloseTransition {
         self.fade.accept()
     }
 
-    /// The element this close contributes, carrying its retained backdrop
     pub(in crate::shell::layer) fn scene_element(&self) -> SceneElement {
         let sample = self.fade.scene_sample();
+        let alpha = if sample.effect == sweets_config::WindowAnimationType::Slide {
+            1.0
+        } else {
+            sample.alpha
+        };
         let effects = self
             .effects
             .iter()
             .cloned()
             .map(|mut effect| {
-                // Travels with the image, but keeps its own alpha; see above.
+                // Travels with the sample, but never takes its alpha.
                 project_window_blur(&mut effect, sample.outer, sample.scale, sample.offset);
                 effect
             })
@@ -96,7 +100,7 @@ impl LayerCloseTransition {
             output_name: self.output_name.clone(),
             outer: sample.outer,
             geometry_outer: sample.geometry_outer,
-            alpha: sample.alpha,
+            alpha,
             effect: sample.effect,
             effects,
             special: false,
