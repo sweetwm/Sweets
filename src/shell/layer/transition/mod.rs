@@ -32,14 +32,15 @@ pub(crate) enum LayerAnimationRefusal {
     /// who turned the feature off is in, and it has to be distinguishable from
     /// a surface that was refused on its own merits
     Disabled,
-    /// Close only: the surface left while its own open animation was still
-    /// running.
+    /// Close only: the surface left before its open animation had drawn one
+    /// frame.
     ///
-    /// The renderer's image of it is whatever the last frame drew, which during
-    /// an opening is an offset, part-faded pose rather than the settled surface
-    /// the close would have to travel out of. Declining is exact and costs one
-    /// animation on a surface that lived for less than its own open duration
-    Opening,
+    /// A close travels out of a renderer-owned image, and an opening that has
+    /// never been accepted has produced none. An opening that *has* been drawn
+    /// is not refused: its accepted pose is what the image, the retained
+    /// backdrop and the last frame all describe, so the close freezes that
+    /// rectangle and travels from it
+    Undrawn,
 }
 
 impl LayerAnimationRefusal {
@@ -49,7 +50,7 @@ impl LayerAnimationRefusal {
             Self::Layer => "the surface is not on the top or overlay layer",
             Self::Rule => "a layer_rule turned this surface's animation off",
             Self::Disabled => "layer_close is disabled or has a zero duration",
-            Self::Opening => "the surface left while its open animation was still running",
+            Self::Undrawn => "the surface left before its open animation drew a frame",
         }
     }
 }

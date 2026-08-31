@@ -81,6 +81,19 @@ impl LayerOpenTransition {
         self.fade.accept()
     }
 
+    /// The pose the renderer last accepted, which is where this surface was
+    /// actually drawn.
+    ///
+    /// `None` until one sample has been accepted: the image a close travels
+    /// out of is a frame the renderer produced, so until there is one there is
+    /// nothing to freeze. A sample still in flight was never presented, so the
+    /// accepted one is the only valid source for an interruption.
+    pub(in crate::shell::layer) fn accepted_offset(&self) -> Option<(i32, i32)> {
+        self.fade
+            .is_materialized()
+            .then(|| self.fade.accepted_sample().offset)
+    }
+
     pub(in crate::shell::layer) fn sample(&self) -> LayerOpenSample {
         let sample = self.fade.scene_sample();
         let travelling = sample.effect == sweets_config::WindowAnimationType::Slide;

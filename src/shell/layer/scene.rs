@@ -72,7 +72,7 @@ impl LayerScene {
                         &output.name(),
                         global_blur,
                     ));
-                    let close_image = self.close_image_id(record);
+                    let close_image = self.close_image(record);
                     let protocol_blur = layer_protocol_blur(record, global_blur);
                     let consumes_blur = (protocol_blur.is_some()
                         && crate::protocol::surface_tree_has_blur(surface.wl_surface()))
@@ -83,8 +83,7 @@ impl LayerScene {
                         clip: Some(output_bounds),
                         visibility: None,
                         output_name: output.name(),
-                        image: close_image
-                            .map_or(SceneViewImage::Unrelated, SceneViewImage::Refresh),
+                        image: close_image,
                         damage_policy: Default::default(),
                         rounding: None,
                         opacity: record.appearance.opacity().value(),

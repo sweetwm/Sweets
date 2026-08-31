@@ -8,13 +8,16 @@ use smithay::{
 use sweets_config::WindowAnimationSpec;
 use tracing::debug;
 
-use super::{LayerAnimationRefusal, anchor_direction};
+use super::{LayerAnimationRefusal, LayerOpenTransition, anchor_direction};
 use crate::{
     animation::TransitionGeneration,
     layout::LayoutRect,
     shell::{
         ImageId,
-        hit_test::{SceneBlur, SceneCloseFade, SceneDamage, SceneElement, project_window_blur},
+        hit_test::{
+            SceneBlur, SceneCloseFade, SceneDamage, SceneElement, SceneViewImage,
+            project_window_blur,
+        },
         layer::{LayerId, LayerScene},
         transition::visibility::{VisibilityDirection, WindowVisibilityFade},
     },
@@ -27,6 +30,10 @@ pub(crate) struct PendingLayerClose {
     outer: LayoutRect,
     effects: Vec<SceneBlur>,
     spec: WindowAnimationSpec,
+    /// Whether `outer` is an interrupted opening's pose rather than the
+    /// surface's own slot. A surface leaving from somewhere its layout never
+    /// put it is otherwise unexplainable from the log
+    interrupted_open: bool,
 }
 
 impl PendingLayerClose {
@@ -124,10 +131,11 @@ impl LayerScene {
         if !self.records[index].mapped {
             return;
         }
+        let interrupted = self.records[index].open.take();
         let refusal = if self.close_spec.is_none() {
             Some(LayerAnimationRefusal::Disabled)
         } else {
-            self.close_animation_refusal(index, geometry)
+            self.close_animation_refusal(index, geometry, interrupted.as_ref())
         };
         if let Some(refusal) = refusal {
             debug!(
@@ -139,10 +147,16 @@ impl LayerScene {
             );
             return;
         }
-        let (Some(configured), Some(outer)) = (self.close_spec, LayerScene::outer_of(geometry))
+        let (Some(configured), Some(slot)) = (self.close_spec, LayerScene::outer_of(geometry))
         else {
             return;
         };
+        let offset = interrupted
+            .as_ref()
+            .and_then(LayerOpenTransition::accepted_offset);
+        let outer = offset.map_or(slot, |(x, y)| {
+            LayoutRect::new((slot.location.0 + x, slot.location.1 + y), slot.size)
+        });
         let record = &mut self.records[index];
         let Some(output_name) = record.resolved_output.as_ref().map(Output::name) else {
             return;
@@ -161,6 +175,7 @@ impl LayerScene {
             // now: the retained effect has to match the retained image.
             effects: record.presented_blur.take().into_iter().collect(),
             spec,
+            interrupted_open: offset.is_some(),
         });
     }
 
@@ -169,6 +184,7 @@ impl LayerScene {
         &self,
         index: usize,
         geometry: Option<Rectangle<i32, Logical>>,
+        interrupted: Option<&LayerOpenTransition>,
     ) -> Option<LayerAnimationRefusal> {
         let record = &self.records[index];
         if geometry.is_none() || record.resolved_output.is_none() {
@@ -180,8 +196,8 @@ impl LayerScene {
         if !record.wants_close_image() {
             return Some(LayerAnimationRefusal::Layer);
         }
-        if record.open.is_some() {
-            return Some(LayerAnimationRefusal::Opening);
+        if interrupted.is_some_and(|open| open.accepted_offset().is_none()) {
+            return Some(LayerAnimationRefusal::Undrawn);
         }
         None
     }
@@ -211,6 +227,10 @@ impl LayerScene {
             generation = generation.get(),
             effect = spec.effect().name(),
             direction = spec.direction().name(),
+            // Whether this close froze an opening's pose instead of the
+            // surface's slot, which is what says why it left from where it did
+            interrupted_open = pending.interrupted_open,
+            frozen = ?pending.outer,
             "started a layer close animation"
         );
         self.closing.push(LayerCloseTransition {
@@ -324,13 +344,30 @@ impl LayerScene {
         elements
     }
 
-    /// The image identity one record's frame should be cached under, when a
-    /// close could ever read it
-    pub(in crate::shell::layer) fn close_image_id(
+    /// What one record's frame does for the renderer's image of it
+    ///
+    /// A `LayerId` outlives an unmap, so a surface that unmaps and remaps while
+    /// its own close is still travelling would replace, every frame, the image
+    /// that close is drawn from: the outgoing ghost would show the incoming
+    /// surface's content at the incoming surface's pose. Retain until the close
+    /// retires, which is the rule a dragged window already follows
+    pub(in crate::shell::layer) fn close_image(
         &self,
         record: &crate::shell::layer::LayerRecord,
-    ) -> Option<ImageId> {
-        (self.close_spec.is_some() && record.wants_close_image())
-            .then(|| ImageId::Layer(record.id()))
+    ) -> SceneViewImage {
+        if self.close_spec.is_none() || !record.wants_close_image() {
+            return SceneViewImage::Unrelated;
+        }
+        let image = ImageId::Layer(record.id());
+        let outgoing = self.closing.iter().any(|close| close.id() == record.id())
+            || self
+                .pending_closes
+                .iter()
+                .any(|pending| pending.id() == record.id());
+        if outgoing {
+            SceneViewImage::Retain(image)
+        } else {
+            SceneViewImage::Refresh(image)
+        }
     }
 }
