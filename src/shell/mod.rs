@@ -24,6 +24,7 @@ mod dialog;
 mod fullscreen;
 mod grab;
 mod hit_test;
+mod image;
 mod layer;
 mod lifecycle;
 mod opening;
@@ -42,6 +43,7 @@ pub(crate) use hit_test::{
     SceneMemory, SceneOpenFade, SceneProtocolBlur, SceneResize, SceneRounding, SceneSolid,
     SceneSurface, SceneViewImage, SurfaceDamagePolicy, SurfaceOutputAssignment,
 };
+pub(crate) use image::ImageId;
 pub(crate) use transition::resize::FrozenResizeContent;
 
 pub(crate) struct WindowGrabFinish {
@@ -56,7 +58,9 @@ pub(crate) struct WorkspaceActionOutcome {
 
 use appearance::AppearanceRuleSet;
 pub(crate) use appearance::window::WindowVisualFrame;
-pub(crate) use layer::{LayerAppearanceUpdate, LayerScene, LayerShellSnapshot};
+pub(crate) use layer::{
+    LayerAnimationRefusal, LayerAppearanceUpdate, LayerScene, LayerShellSnapshot,
+};
 pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
 pub(crate) use opening::OpeningRuleSnapshot;
 use opening::{OpeningDecision, OpeningRuleSet};
@@ -278,6 +282,14 @@ impl ShellState {
             }
         }
         self.desktop.sync_outputs(outputs);
+    }
+
+    /// The accepted animation policy.
+    ///
+    /// The layer scene is owned by the protocol layer rather than the shell, so
+    /// its admission has to read this from outside.
+    pub(crate) const fn animations(&self) -> sweets_config::AnimationsConfig {
+        self.animations
     }
 
     pub(crate) fn finish_output_sync(&mut self, work_areas: &[(String, LayoutRect)]) {

@@ -1,6 +1,9 @@
 use smithay::{
     output::Output,
-    reexports::wayland_server::{Resource, protocol::wl_output::WlOutput},
+    reexports::wayland_server::{
+        Resource,
+        protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+    },
     wayland::shell::{
         wlr_layer::{Layer, LayerSurface, WlrLayerShellHandler, WlrLayerShellState},
         xdg::PopupSurface,
@@ -9,6 +12,7 @@ use smithay::{
 use tracing::{debug, warn};
 
 use super::State;
+use crate::shell::LayerAnimationRefusal;
 
 impl WlrLayerShellHandler for State {
     fn shell_state(&mut self) -> &mut WlrLayerShellState {
@@ -73,7 +77,8 @@ impl WlrLayerShellHandler for State {
         self.dismiss_popups_for_root(surface.wl_surface());
         if self.layers.remove_layer(&surface) {
             self.leave_surface_outputs(surface.wl_surface());
-            self.sync_layer_work_areas();
+            let work_area_changed = self.sync_layer_work_areas();
+            self.arm_layer_close_animations(work_area_changed);
             self.reconfigure_layer_popups();
             self.repair_keyboard_focus();
             self.repair_pointer();
@@ -90,6 +95,62 @@ impl State {
             .map(|entry| entry.output.clone())
             .collect::<Vec<_>>();
         self.layers.work_areas(&outputs)
+    }
+
+    /// Admits one freshly mapped layer surface to an open animation
+    pub(in crate::protocol) fn consider_layer_open_animation(
+        &mut self,
+        surface: &WlSurface,
+        work_area_changed: bool,
+    ) {
+        let animations = self.shell.animations();
+        let spec = animations.layer_open();
+        let declined = if !animations.enabled() {
+            Some("animations are disabled")
+        } else if !spec.enabled() || spec.duration().is_zero() {
+            Some("layer_open is disabled or has a zero duration")
+        } else if work_area_changed {
+            Some("the map changed the work area, so windows reflowed with it")
+        } else if self.is_session_locked() {
+            Some("the session is locked")
+        } else {
+            self.layers
+                .open_animation_refusal(surface)
+                .map(LayerAnimationRefusal::reason)
+        };
+        if let Some(reason) = declined {
+            debug!(
+                surface = ?surface.id(),
+                reason,
+                "declined a layer open animation"
+            );
+            return;
+        }
+        let generation = self.shell.next_generation();
+        self.redraw_requested |= self.layers.begin_open_transition(surface, generation, spec);
+    }
+
+    /// Arms every close the layer scene staged this turn
+    pub(in crate::protocol) fn arm_layer_close_animations(&mut self, work_area_changed: bool) {
+        let declined = if work_area_changed {
+            Some("the unmap changed the work area, so windows reflowed with it")
+        } else if self.is_session_locked() {
+            Some("the session is locked")
+        } else {
+            None
+        };
+        while let Some(pending) = self.layers.take_pending_close() {
+            if let Some(reason) = declined {
+                debug!(
+                    layer = ?pending.id(),
+                    reason,
+                    "declined a layer close animation"
+                );
+                continue;
+            }
+            let generation = self.shell.next_generation();
+            self.redraw_requested |= self.layers.begin_close_transition(pending, generation);
+        }
     }
 
     pub(in crate::protocol) fn sync_layer_work_areas(&mut self) -> bool {

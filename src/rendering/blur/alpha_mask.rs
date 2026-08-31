@@ -12,7 +12,7 @@ use smithay::{
             utils::CommitCounter,
         },
     },
-    utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform},
+    utils::{Buffer, IsAlive, Logical, Physical, Point, Rectangle, Scale, Size, Transform},
 };
 
 use crate::shell::SceneBlur;
@@ -138,17 +138,29 @@ impl AlphaMaskCache {
         let location = mask.location - output.loc;
         let physical: Point<i32, Physical> = location.to_physical_precise_round(scale);
         let local = physical - geometry.capture.loc;
-        let elements = render_elements_from_surface_tree::<
-            GlesRenderer,
-            WaylandSurfaceRenderElement<GlesRenderer>,
-        >(
-            renderer,
-            &mask.surface,
-            local,
-            scale,
-            1.0,
-            Kind::Unspecified,
-        );
+        let elements = if mask.surface.alive() {
+            render_elements_from_surface_tree::<
+                GlesRenderer,
+                WaylandSurfaceRenderElement<GlesRenderer>,
+            >(
+                renderer,
+                &mask.surface,
+                local,
+                scale,
+                1.0,
+                Kind::Unspecified,
+            )
+        } else {
+            Vec::new()
+        };
+        if elements.is_empty()
+            && let Some(resources) = self.entries[index].resources.as_ref()
+        {
+            return Some(PreparedAlphaMask {
+                texture: resources.texture.clone(),
+                threshold: mask.threshold.value(),
+            });
+        }
         let source = elements
             .iter()
             .map(|element| SourceState {

@@ -45,7 +45,7 @@ pub(crate) enum SceneViewImage {
     #[default]
     Unrelated,
     /// Replace this view's image with the frame drawn here.
-    Refresh(crate::desktop::ViewId),
+    Refresh(super::ImageId),
     /// Keep this view's image; this frame must not replace it.
     ///
     /// The precedent is the transition elements, which retain the image they
@@ -54,7 +54,7 @@ pub(crate) enum SceneViewImage {
     /// from its live surface, but its slot is covered and its rectangle
     /// commonly hangs over an output edge, so this frame cannot own the image
     /// while the drop that follows still needs one to resize out of.
-    Retain(crate::desktop::ViewId),
+    Retain(super::ImageId),
 }
 
 impl SceneViewImage {
@@ -63,17 +63,17 @@ impl SceneViewImage {
     /// Cached borders follow their content: a ring cached beside a frame that
     /// must not replace the image would install itself around pixels it never
     /// enclosed.
-    pub(crate) const fn refreshed(self) -> Option<crate::desktop::ViewId> {
+    pub(crate) const fn refreshed(self) -> Option<super::ImageId> {
         match self {
-            Self::Refresh(view_id) => Some(view_id),
+            Self::Refresh(image) => Some(image),
             Self::Unrelated | Self::Retain(_) => None,
         }
     }
 
     /// The view whose image must survive this frame, however it was produced.
-    pub(crate) const fn retained(self) -> Option<crate::desktop::ViewId> {
+    pub(crate) const fn retained(self) -> Option<super::ImageId> {
         match self {
-            Self::Refresh(view_id) | Self::Retain(view_id) => Some(view_id),
+            Self::Refresh(image) | Self::Retain(image) => Some(image),
             Self::Unrelated => None,
         }
     }
@@ -224,7 +224,7 @@ pub(crate) struct SceneBorder {
     pub(crate) primary: bool,
     pub(crate) output_name: String,
     pub(crate) exclusive_output: bool,
-    pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
+    pub(crate) snapshot_owner: Option<super::ImageId>,
     pub(crate) special: bool,
 }
 
@@ -254,7 +254,7 @@ pub(crate) struct SceneMemory {
 
 #[derive(Clone)]
 pub(crate) struct SceneCloseFade {
-    pub(crate) view_id: crate::desktop::ViewId,
+    pub(crate) image: super::ImageId,
     pub(crate) generation: crate::animation::TransitionGeneration,
     pub(crate) output_name: String,
     pub(crate) outer: LayoutRect,
@@ -537,7 +537,7 @@ impl ShellState {
                     // The callback/output scene has historically identified
                     // every live managed root, independently of close-cache
                     // eligibility in the display scene.
-                    root.image = SceneViewImage::Refresh(id);
+                    root.image = SceneViewImage::Refresh(id.into());
                     surfaces.push(root);
                     Some(surfaces)
                 })

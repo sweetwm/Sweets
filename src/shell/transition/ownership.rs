@@ -229,7 +229,7 @@ impl ShellState {
     /// first knowing whose it was. The renderer's snapshot key already carried
     /// the view and the role, so this makes an existing key unambiguous rather
     /// than changing what it distinguishes.
-    pub(in crate::shell) fn next_generation(&mut self) -> crate::animation::TransitionGeneration {
+    pub(crate) fn next_generation(&mut self) -> crate::animation::TransitionGeneration {
         let generation = self.presentation.next_transition_generation;
         self.presentation.next_transition_generation =
             self.presentation.next_transition_generation.next();

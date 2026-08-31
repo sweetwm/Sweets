@@ -28,9 +28,9 @@ mod window;
 
 pub use animation::{
     ANIMATION_DURATION_MAX_MS, AnimationCurve, AnimationDuration, AnimationSpec, AnimationsConfig,
-    SpecialWorkspaceAnimationSpec, WindowAnimationDirection, WindowAnimationDistance,
-    WindowAnimationScale, WindowAnimationSpec, WindowAnimationType, WindowOpenAnimationSpec,
-    WorkspaceAnimationDirection, WorkspaceAnimationSpec,
+    LayerAnimationSpec, LayerSlideOrigin, SpecialWorkspaceAnimationSpec, WindowAnimationDirection,
+    WindowAnimationDistance, WindowAnimationScale, WindowAnimationSpec, WindowAnimationType,
+    WindowOpenAnimationSpec, WorkspaceAnimationDirection, WorkspaceAnimationSpec,
 };
 pub use appearance::{
     AppearancePolicy, PopupAppearance, PopupAppearancePolicy, ViewAppearance, ViewOpacity,

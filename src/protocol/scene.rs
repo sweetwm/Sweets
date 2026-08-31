@@ -56,7 +56,7 @@ impl State {
 
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
         if self.is_session_locked() {
-            self.shell.settle_visual_presentation();
+            self.settle_visual_presentation();
             return self.session_lock_scene_elements();
         }
         let fullscreen_outputs = self

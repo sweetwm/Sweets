@@ -7,7 +7,7 @@ use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
     wayland::shell::{
-        wlr_layer::{KeyboardInteractivity, Layer, LayerSurface as WlrLayerSurface},
+        wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerSurface as WlrLayerSurface},
         xdg::PopupSurface,
     },
 };
@@ -17,17 +17,20 @@ mod arrange;
 mod focus;
 mod lifecycle;
 mod scene;
+mod transition;
 
-use crate::shell::PopupConstraint;
+pub(crate) use transition::LayerAnimationRefusal;
+
+use crate::shell::{PopupConstraint, SceneBlur};
 use sweets_config::{
     LayerAppearance, LayerIdentity, LayerKind, LayerRule, resolve_layer_appearance,
 };
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct LayerId(u64);
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct LayerId(u64);
 
 impl LayerId {
-    const fn number(self) -> u64 {
+    pub(crate) const fn number(self) -> u64 {
         self.0
     }
 }
@@ -43,6 +46,8 @@ struct LayerRecord {
     mapped: bool,
     layer: Layer,
     keyboard_interactivity: KeyboardInteractivity,
+    /// The anchor the surface last mapped with
+    anchor: Anchor,
     geometry: Option<Rectangle<i32, Logical>>,
     identity: LayerIdentity,
     appearance: LayerAppearance,
@@ -50,6 +55,22 @@ struct LayerRecord {
     blur_id: Id,
     blur_commit: CommitCounter,
     blur_parameters: Option<LayerBlurParameters>,
+    /// The open transition this record is travelling through, if any
+    open: Option<transition::LayerOpenTransition>,
+    /// The backdrop effect the last presented frame drew for this record
+    presented_blur: Option<SceneBlur>,
+}
+
+impl LayerRecord {
+    const fn id(&self) -> LayerId {
+        self.id
+    }
+
+    /// Whether this record's renderer image is worth keeping
+    fn wants_close_image(&self) -> bool {
+        matches!(self.layer, Layer::Top | Layer::Overlay)
+            && self.appearance.animation() != Some(false)
+    }
 }
 
 pub(crate) struct LayerScene {
@@ -57,6 +78,12 @@ pub(crate) struct LayerScene {
     next_id: u64,
     on_demand_focus: Option<LayerId>,
     rules: Arc<[LayerRule]>,
+    /// Closes in flight. They outlive their records, which is the whole reason
+    /// they are held here rather than on one.
+    closing: Vec<transition::LayerCloseTransition>,
+    /// Closes captured this turn and not yet armed with a generation.
+    pending_closes: Vec<transition::PendingLayerClose>,
+    close_spec: Option<sweets_config::LayerAnimationSpec>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -94,6 +121,7 @@ pub(crate) struct LayerCommit {
     pub(crate) arranged: bool,
     pub(crate) membership_changed: bool,
     pub(crate) redraw: bool,
+    pub(crate) root_mapped: bool,
     pub(crate) root_unmapped: bool,
 }
 
@@ -104,14 +132,21 @@ impl Default for LayerScene {
             next_id: 1,
             on_demand_focus: None,
             rules: Arc::from([]),
+            closing: Vec::new(),
+            pending_closes: Vec::new(),
+            close_spec: None,
         }
     }
 }
 
 impl LayerScene {
-    pub(crate) fn new(rules: &[LayerRule]) -> Self {
+    pub(crate) fn with_close_animation(
+        rules: &[LayerRule],
+        close_spec: Option<sweets_config::LayerAnimationSpec>,
+    ) -> Self {
         Self {
             rules: rules.into(),
+            close_spec,
             ..Self::default()
         }
     }
@@ -145,6 +180,18 @@ impl LayerScene {
         }
         self.rules = next;
         update
+    }
+
+    /// Installs the close animation, or `None` when nothing can animate one
+    pub(crate) fn replace_close_animation(
+        &mut self,
+        spec: Option<sweets_config::LayerAnimationSpec>,
+    ) -> bool {
+        if self.close_spec == spec {
+            return false;
+        }
+        self.close_spec = spec;
+        spec.is_none() && self.settle_close_transitions()
     }
 
     pub(crate) fn has_visible_forced_blur(&self) -> bool {

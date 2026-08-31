@@ -410,7 +410,7 @@ impl CursorRenderer {
                     }
                 }
                 SceneElement::CloseFade(close) => {
-                    snapshot_refresh.retain(close.view_id);
+                    snapshot_refresh.retain(close.image);
                     let rendered = self.closing.borrow_mut().render(
                         renderer,
                         views,
@@ -448,7 +448,7 @@ impl CursorRenderer {
                             .collect::<Vec<_>>()
                     } else {
                         let mut destination = open.destination.clone();
-                        destination.image = SceneViewImage::Refresh(open.view_id);
+                        destination.image = SceneViewImage::Refresh(open.view_id.into());
                         let mut fallback = vec![SceneElement::Surface(destination)];
                         if let Some(blur) = open.fallback_blur.clone() {
                             fallback.push(SceneElement::Blur(blur));
@@ -472,7 +472,7 @@ impl CursorRenderer {
                     // output it is arriving at long before its rectangle is
                     // wholly there. Retiring the image underneath it is what
                     // left the moved window with nothing to resize out of.
-                    snapshot_refresh.retain(resize.view_id);
+                    snapshot_refresh.retain(resize.view_id.into());
                     let outcome = prepared_resizes
                         .iter_mut()
                         .find(|(view_id, generation, _)| {
@@ -503,7 +503,7 @@ impl CursorRenderer {
                             .collect::<Vec<_>>()
                     } else {
                         let mut destination = resize.destination.clone();
-                        destination.image = SceneViewImage::Refresh(resize.view_id);
+                        destination.image = SceneViewImage::Refresh(resize.view_id.into());
                         let mut fallback = vec![SceneElement::Surface(destination)];
                         if let Some(mut blur) = resize.blur.clone() {
                             blur.geometry = Rectangle::new(

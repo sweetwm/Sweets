@@ -18,12 +18,16 @@ pub(crate) enum AnimationFamily {
     Minimize,
     Workspace,
     SpecialWorkspace,
+    /// A layer-shell surface entering the scene. Unlike every family above it,
+    /// this one can never hold the presentation.
+    Layer,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum AnimationOwner {
     View(u64),
     Output(String),
+    Layer(u64),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

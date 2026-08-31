@@ -146,7 +146,7 @@ impl WindowVisualFrame<'_> {
     ///
     /// A border is cached beside the content it encloses, so it follows
     /// [`SceneViewImage::refreshed`] rather than asking a second question.
-    pub(crate) const fn snapshot_owner(&self) -> Option<ViewId> {
+    pub(crate) const fn snapshot_owner(&self) -> Option<crate::shell::ImageId> {
         self.image.refreshed()
     }
 
@@ -318,12 +318,12 @@ impl ShellState {
         // fence in between would retire the image on exactly the frame the
         // drop needs it. See `ShellState::dropped_view_awaiting_relayout`.
         let image = if refreshes_image {
-            SceneViewImage::Refresh(id)
+            SceneViewImage::Refresh(crate::shell::ImageId::View(id))
         } else if resize_snapshots_enabled
             && (self.desktop.move_overlay() == Some(id)
                 || self.dropped_view_awaiting_relayout() == Some(id))
         {
-            SceneViewImage::Retain(id)
+            SceneViewImage::Retain(crate::shell::ImageId::View(id))
         } else {
             SceneViewImage::Unrelated
         };

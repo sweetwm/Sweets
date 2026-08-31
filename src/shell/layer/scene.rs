@@ -72,6 +72,7 @@ impl LayerScene {
                         &output.name(),
                         global_blur,
                     ));
+                    let close_image = self.close_image(record);
                     let protocol_blur = layer_protocol_blur(record, global_blur);
                     let consumes_blur = (protocol_blur.is_some()
                         && crate::protocol::surface_tree_has_blur(surface.wl_surface()))
@@ -82,7 +83,7 @@ impl LayerScene {
                         clip: Some(output_bounds),
                         visibility: None,
                         output_name: output.name(),
-                        image: SceneViewImage::Unrelated,
+                        image: close_image,
                         damage_policy: Default::default(),
                         rounding: None,
                         opacity: record.appearance.opacity().value(),
@@ -105,7 +106,8 @@ impl LayerScene {
     ) -> Vec<SceneElement> {
         let surfaces = self.scene_surfaces(layers, global_blur);
         let mut elements = Vec::with_capacity(surfaces.len());
-        for surface in surfaces {
+        let mut animating = Vec::new();
+        for mut surface in surfaces {
             let root_index = self.records.iter().position(|record| {
                 record.mapped && record.surface.wl_surface() == &surface.surface
             });
@@ -114,12 +116,36 @@ impl LayerScene {
                 .then(|| self.record_index_for_surface(&surface.surface))
                 .flatten()
                 .filter(|index| xdg_popup_matches(&self.records[*index], &surface.surface));
+            // A root and its popups are one object, so both ride the owning
+            // record's sample. A popup left at the settled origin while its
+            // root slides is the artifact this prevents
+            let sample = root_index
+                .or(popup_index)
+                .and_then(|index| self.open_sample(index));
+            if let Some(sample) = sample {
+                surface.location += Point::from(sample.offset);
+                surface.opacity *= sample.alpha;
+                if let Some(index) = root_index {
+                    animating.push(index);
+                }
+            }
             let popup_surface = surface.surface.clone();
-            let popup_geometry = surface.visibility;
+            let popup_geometry = surface.visibility.map(|geometry| {
+                sample.map_or(geometry, |sample| {
+                    Rectangle::new(geometry.loc + Point::from(sample.offset), geometry.size)
+                })
+            });
             let output_name = surface.output_name.clone();
             elements.push(SceneElement::Surface(surface));
             if let Some(index) = root_index {
-                if let Some(blur) = layer_blur_element(&mut self.records[index], global_blur) {
+                if let Some(mut blur) = layer_blur_element(&mut self.records[index], global_blur) {
+                    if let Some(sample) = sample {
+                        blur.geometry.loc += Point::from(sample.offset);
+                        if let Some(mask) = blur.alpha_mask.as_mut() {
+                            mask.location += Point::from(sample.offset);
+                        }
+                    }
+                    self.records[index].presented_blur = Some(blur.clone());
                     elements.push(SceneElement::Blur(blur));
                 }
             } else if let Some(index) = popup_index {
@@ -137,10 +163,24 @@ impl LayerScene {
                     )
                 });
                 if let Some(blur) = blur {
+                    // Not faded, for the reason above; its geometry already
+                    // rode the sample through `popup_geometry`
                     elements.push(SceneElement::Blur(blur));
                 }
             }
         }
+        // One damage element per animating root, after the content it sweeps.
+        // Sorted first: `dedup` only removes adjacent duplicates, and a root
+        // drawn for more than one output would otherwise damage twice
+        animating.sort_unstable();
+        animating.dedup();
+        elements.extend(
+            animating
+                .into_iter()
+                .filter_map(|index| self.open_damage(index))
+                .map(SceneElement::Damage),
+        );
+        elements.extend(self.close_scene_elements_for(layers));
         elements
     }
 
@@ -171,6 +211,21 @@ impl LayerScene {
                     focus_surface: root,
                 })
             })
+    }
+
+    /// The global logical rectangle one record's root is drawn at
+    pub(in crate::shell::layer) fn record_outer(&self, index: usize) -> Option<LayoutRect> {
+        Self::outer_of(self.records[index].geometry)
+    }
+
+    pub(in crate::shell::layer) fn outer_of(
+        geometry: Option<Rectangle<i32, Logical>>,
+    ) -> Option<LayoutRect> {
+        let geometry = geometry?;
+        Some(LayoutRect::new(
+            (geometry.loc.x, geometry.loc.y),
+            (geometry.size.w, geometry.size.h),
+        ))
     }
 
     pub(crate) fn surface_is_visible(&self, surface: &WlSurface) -> bool {

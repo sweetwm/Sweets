@@ -19,7 +19,10 @@ use smithay::{
     utils::{Logical, Physical, Point, Rectangle, Scale, Size},
 };
 
-use crate::{desktop::ViewId, shell::SceneBorder};
+use crate::{
+    desktop::ViewId,
+    shell::{ImageId, SceneBorder},
+};
 
 mod space;
 
@@ -40,7 +43,7 @@ use super::{
 /// on both sides from this one image; each entry records the output space it
 /// was taken in, and an output asking for it elsewhere relocates it first.
 pub(crate) struct ViewImageCache {
-    snapshots: RefCell<HashMap<ViewId, CachedSnapshot>>,
+    snapshots: RefCell<HashMap<ImageId, CachedSnapshot>>,
     stats: RefCell<CloseSnapshotStats>,
     profile: bool,
 }
@@ -56,8 +59,8 @@ pub(super) struct CloseSnapshotStats {
 
 pub(super) struct SnapshotRefresh {
     enabled: bool,
-    entries: HashMap<ViewId, CachedSnapshot>,
-    retained: HashSet<ViewId>,
+    entries: HashMap<ImageId, CachedSnapshot>,
+    retained: HashSet<ImageId>,
 }
 
 pub(super) struct SnapshotSurfacePresentation {
@@ -201,14 +204,14 @@ impl ViewImageCache {
     pub(super) fn render(
         &self,
         renderer: &mut GlesRenderer,
-        view_id: ViewId,
+        image: ImageId,
         fade: f32,
         target: &SnapshotOutputSpace,
         white: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
     ) -> Option<Vec<SceneRenderElement>> {
         let snapshots = self.snapshots.borrow();
         let snapshot = snapshots
-            .get(&view_id)
+            .get(&image)
             .filter(|snapshot| snapshot.has_content)?;
         if self.profile {
             let mut stats = self.stats.borrow_mut();
@@ -318,9 +321,9 @@ impl ViewImageCache {
     /// the view, or it holds something that would not relocate - and they lead
     /// to different fixes. The warning that reports the failure cannot
     /// distinguish them without this.
-    pub(super) fn held_space(&self, view_id: ViewId) -> Option<Option<String>> {
+    pub(super) fn held_space(&self, image: ImageId) -> Option<Option<String>> {
         let snapshots = self.snapshots.borrow();
-        let snapshot = snapshots.get(&view_id)?;
+        let snapshot = snapshots.get(&image)?;
         Some(
             snapshot
                 .space
@@ -337,11 +340,11 @@ impl ViewImageCache {
     /// it is rendered.
     pub(super) fn content_image(
         &self,
-        view_id: ViewId,
+        image: ImageId,
         target: &SnapshotOutputSpace,
     ) -> CachedContentImage {
         let snapshots = self.snapshots.borrow();
-        let Some(snapshot) = snapshots.get(&view_id) else {
+        let Some(snapshot) = snapshots.get(&image) else {
             return CachedContentImage::default();
         };
         let held = snapshot.relocation_from(target);
@@ -433,10 +436,11 @@ impl ViewImageCache {
         // from the destination instead sampled the top-left corner of the
         // window at 1:1 in the second case.
         let mut snapshots = self.snapshots.borrow_mut();
-        let existed = self.profile && snapshots.contains_key(&view_id);
+        let image = ImageId::View(view_id);
+        let existed = self.profile && snapshots.contains_key(&image);
         let borders = if preserve_borders {
             snapshots
-                .get(&view_id)
+                .get(&image)
                 .into_iter()
                 .flat_map(|snapshot| {
                     let held = snapshot.space.clone();
@@ -499,7 +503,7 @@ impl ViewImageCache {
             }]
         });
         snapshots.insert(
-            view_id,
+            image,
             CachedSnapshot {
                 elements,
                 // A replacement texture is exactly the rectangle it is drawn
@@ -543,7 +547,7 @@ impl SnapshotRefresh {
         }
     }
 
-    pub(super) fn retain(&mut self, owner: ViewId) {
+    pub(super) fn retain(&mut self, owner: ImageId) {
         if self.enabled {
             self.retained.insert(owner);
         }
@@ -555,7 +559,7 @@ impl SnapshotRefresh {
     )]
     pub(super) fn cache_border(
         &mut self,
-        owner: Option<ViewId>,
+        owner: Option<ImageId>,
         border: SceneBorder,
         space: &SnapshotOutputSpace,
         geometry: Rectangle<i32, Physical>,
@@ -588,7 +592,7 @@ impl SnapshotRefresh {
 
     pub(super) fn cache_surface<'a>(
         &mut self,
-        owner: Option<ViewId>,
+        owner: Option<ImageId>,
         renderer: &GlesRenderer,
         elements: impl Iterator<Item = &'a WaylandSurfaceRenderElement<GlesRenderer>>,
         space: &SnapshotOutputSpace,
@@ -986,7 +990,7 @@ mod tests {
         CachedRenderElement, CachedSnapshot, Color32F, CommitCounter, Id, SceneRenderElement,
         SnapshotOutputSpace, ViewImageCache,
     };
-    use crate::desktop::ViewId;
+    use crate::{desktop::ViewId, shell::ImageId};
     use smithay::utils::Rectangle;
 
     /// A cached element carries the window's configured opacity, because that
@@ -1039,12 +1043,15 @@ mod tests {
             )
         };
         let cache = ViewImageCache::new(false);
-        let (stays, goes) = (ViewId::for_test(1), ViewId::for_test(2));
+        let (stays, goes) = (
+            ImageId::View(ViewId::for_test(1)),
+            ImageId::View(ViewId::for_test(2)),
+        );
         {
             let mut snapshots = cache.snapshots.borrow_mut();
-            for (view, name, x) in [(stays, "HL-1", 0), (goes, "HL-2", 2560)] {
+            for (image, name, x) in [(stays, "HL-1", 0), (goes, "HL-2", 2560)] {
                 snapshots.insert(
-                    view,
+                    image,
                     CachedSnapshot {
                         space: Some(space(name, x)),
                         has_content: true,

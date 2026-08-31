@@ -320,6 +320,133 @@ impl Default for WindowAnimationSpec {
 /// Compatibility name retained for the already-public opening policy.
 pub type WindowOpenAnimationSpec = WindowAnimationSpec;
 
+/// Where a layer surface's slide starts from.
+///
+/// A window has no equivalent: it is placed by the layout and has no edge of
+/// its own, so `WindowAnimationDirection` deliberately gains no `Auto` variant
+/// it could not answer for. A layer surface does have one, and it told us which
+/// through its anchor.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LayerSlideOrigin {
+    /// Derived from the surface's anchor.
+    #[default]
+    Anchor,
+    /// One fixed direction, whatever the surface is anchored to.
+    Fixed(WindowAnimationDirection),
+}
+
+impl LayerSlideOrigin {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Anchor),
+            other => WindowAnimationDirection::parse(other).map(Self::Fixed),
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Anchor => "auto",
+            Self::Fixed(direction) => direction.name(),
+        }
+    }
+}
+
+/// Layer-shell transition settings: a whole-object visual, plus where a slide
+/// travels from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LayerAnimationSpec {
+    visual: WindowAnimationSpec,
+    origin: LayerSlideOrigin,
+}
+
+impl LayerAnimationSpec {
+    pub const fn origin(self) -> LayerSlideOrigin {
+        self.origin
+    }
+
+    pub const fn animation(self) -> AnimationSpec {
+        self.visual.animation()
+    }
+
+    pub const fn enabled(self) -> bool {
+        self.visual.enabled()
+    }
+
+    pub const fn duration(self) -> AnimationDuration {
+        self.visual.duration()
+    }
+
+    pub const fn curve(self) -> AnimationCurve {
+        self.visual.curve()
+    }
+
+    pub const fn effect(self) -> WindowAnimationType {
+        self.visual.effect()
+    }
+
+    pub const fn distance(self) -> WindowAnimationDistance {
+        self.visual.distance()
+    }
+
+    /// Where a slide travels from when the surface is against no edge at all.
+    ///
+    /// It rises from below and leaves downward, which is the ordinary launcher
+    /// motion and what the one population this is reached for - a centred,
+    /// unanchored launcher - almost always wants.
+    pub const EDGELESS_DIRECTION: WindowAnimationDirection = WindowAnimationDirection::Down;
+
+    /// The visual to run, once the caller has resolved which edge the surface
+    /// is against.
+    ///
+    /// `None` means it is against no edge - unanchored, or anchored to all four
+    /// or to two opposite ones - and the slide falls back to
+    /// [`Self::EDGELESS_DIRECTION`] rather than being rewritten into a fade.
+    ///
+    /// It was a fade until daily use rejected it: `type` decides whether the
+    /// surface travels and `direction` decides which way, so an anchor that
+    /// resolves nothing must not overrule the effect the user configured. A
+    /// centred launcher has no edge to name, but `direction` does not mean "the
+    /// screen edge it comes from" for any other family either - a window has no
+    /// edge and slides a bounded distance - so the fallback uses the meaning the
+    /// field already has everywhere else rather than inventing geometry.
+    ///
+    /// An explicitly configured direction ignores the anchor, because the user
+    /// named one.
+    pub fn resolved(self, anchor: Option<WindowAnimationDirection>) -> WindowAnimationSpec {
+        let mut visual = self.visual;
+        let direction = match self.origin {
+            LayerSlideOrigin::Fixed(direction) => direction,
+            LayerSlideOrigin::Anchor => anchor.unwrap_or(Self::EDGELESS_DIRECTION),
+        };
+        visual.set_direction(direction);
+        visual
+    }
+
+    pub(crate) fn visual_mut(&mut self) -> &mut WindowAnimationSpec {
+        &mut self.visual
+    }
+
+    /// The same spec with a `layer_rule` override replacing where a slide
+    /// travels from
+    #[must_use]
+    pub fn with_origin(self, origin: LayerSlideOrigin) -> Self {
+        Self { origin, ..self }
+    }
+
+    pub(crate) fn set_origin(&mut self, origin: LayerSlideOrigin) {
+        self.origin = origin;
+    }
+}
+
+impl Default for LayerAnimationSpec {
+    fn default() -> Self {
+        Self {
+            visual: WindowAnimationSpec::default(),
+            origin: LayerSlideOrigin::Anchor,
+        }
+    }
+}
+
 /// Whole-overlay visual settings for showing or hiding the special workspace.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SpecialWorkspaceAnimationSpec {
@@ -459,6 +586,8 @@ pub struct AnimationsConfig {
     window_open: WindowOpenAnimationSpec,
     window_close: WindowAnimationSpec,
     window_minimize: WindowAnimationSpec,
+    layer_open: LayerAnimationSpec,
+    layer_close: LayerAnimationSpec,
     special_workspace: SpecialWorkspaceAnimationSpec,
     workspace_switch: WorkspaceAnimationSpec,
 }
@@ -486,6 +615,14 @@ impl AnimationsConfig {
 
     pub const fn window_minimize(self) -> WindowAnimationSpec {
         self.window_minimize
+    }
+
+    pub const fn layer_open(self) -> LayerAnimationSpec {
+        self.layer_open
+    }
+
+    pub const fn layer_close(self) -> LayerAnimationSpec {
+        self.layer_close
     }
 
     pub const fn special_workspace(self) -> SpecialWorkspaceAnimationSpec {
@@ -520,6 +657,14 @@ impl AnimationsConfig {
         &mut self.window_minimize
     }
 
+    pub(crate) fn layer_open_mut(&mut self) -> &mut LayerAnimationSpec {
+        &mut self.layer_open
+    }
+
+    pub(crate) fn layer_close_mut(&mut self) -> &mut LayerAnimationSpec {
+        &mut self.layer_close
+    }
+
     pub(crate) fn special_workspace_mut(&mut self) -> &mut SpecialWorkspaceAnimationSpec {
         &mut self.special_workspace
     }
@@ -538,6 +683,8 @@ impl Default for AnimationsConfig {
             window_open: WindowOpenAnimationSpec::default(),
             window_close: WindowAnimationSpec::default(),
             window_minimize: WindowAnimationSpec::default(),
+            layer_open: LayerAnimationSpec::default(),
+            layer_close: LayerAnimationSpec::default(),
             special_workspace: SpecialWorkspaceAnimationSpec::default(),
             workspace_switch: WorkspaceAnimationSpec::default(),
         }

@@ -314,7 +314,7 @@ impl ShellState {
             .collect();
         let mut elements = vec![crate::shell::hit_test::SceneElement::CloseFade(Box::new(
             crate::shell::hit_test::SceneCloseFade {
-                view_id: presentation.view_id(),
+                image: presentation.view_id().into(),
                 generation: sample.generation,
                 output_name: presentation.output_name().to_owned(),
                 outer: sample.outer,
