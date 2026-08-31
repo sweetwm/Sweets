@@ -1,9 +1,9 @@
 use std::path::Path;
 
 use sweets_config::{
-    AnimationCurve, AnimationDuration, AnimationsConfig, Config, ConfigErrorKind, LayerSlideOrigin,
-    WindowAnimationDirection, WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
-    WorkspaceAnimationDirection, load_source,
+    AnimationCurve, AnimationDuration, AnimationsConfig, Config, ConfigErrorKind,
+    LayerAnimationSpec, LayerSlideOrigin, WindowAnimationDirection, WindowAnimationDistance,
+    WindowAnimationScale, WindowAnimationType, WorkspaceAnimationDirection, load_source,
 };
 
 fn source() -> &'static Path {
@@ -487,10 +487,10 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
 ///
 /// The mapping from an anchor to an edge lives in the compositor, which is
 /// where the surface is; this pins the half the configuration owns - that an
-/// unresolvable anchor turns a slide into a fade rather than into a guess, and
-/// that it leaves an explicit fade alone.
+/// anchor resolving nothing falls back to the default axis instead of
+/// overruling the configured effect, and that it leaves a fade alone.
 #[test]
-fn an_unresolvable_anchor_turns_a_layer_slide_into_a_fade() -> Result<(), sweets_config::ConfigError>
+fn an_unresolvable_anchor_falls_back_to_the_default_axis() -> Result<(), sweets_config::ConfigError>
 {
     let config = load_source(
         source(),
@@ -514,10 +514,19 @@ fn an_unresolvable_anchor_turns_a_layer_slide_into_a_fade() -> Result<(), sweets
         WindowAnimationDistance::new(64).expect("64 is within bounds")
     );
 
-    // Unanchored, in a corner, or anchored to all four edges: no edge to
-    // travel from, so the slide becomes a fade rather than picking one.
+    // Unanchored, or anchored to all four edges: no edge to travel from, so the
+    // slide takes the default axis. `type` decides whether the surface travels
+    // and the anchor must not overrule it.
     let against_nothing = animations.layer_open().resolved(None);
-    assert_eq!(against_nothing.effect(), WindowAnimationType::Fade);
+    assert_eq!(against_nothing.effect(), WindowAnimationType::Slide);
+    assert_eq!(
+        against_nothing.direction(),
+        LayerAnimationSpec::EDGELESS_DIRECTION
+    );
+    assert_eq!(
+        against_nothing.distance(),
+        WindowAnimationDistance::new(64).expect("64 is within bounds")
+    );
     // A fade was never going to travel, so an unresolvable anchor changes it
     // in no way at all.
     assert_eq!(

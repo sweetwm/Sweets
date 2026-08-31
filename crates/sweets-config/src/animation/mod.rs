@@ -388,26 +388,37 @@ impl LayerAnimationSpec {
         self.visual.distance()
     }
 
+    /// Where a slide travels from when the surface is against no edge at all.
+    ///
+    /// It rises from below and leaves downward, which is the ordinary launcher
+    /// motion and what the one population this is reached for - a centred,
+    /// unanchored launcher - almost always wants.
+    pub const EDGELESS_DIRECTION: WindowAnimationDirection = WindowAnimationDirection::Down;
+
     /// The visual to run, once the caller has resolved which edge the surface
     /// is against.
     ///
-    /// `None` means it is against no single edge - unanchored, in a corner, or
-    /// anchored to all four - so a slide has nowhere to travel from and becomes
-    /// a fade rather than a guess. An explicitly configured direction ignores
-    /// the anchor, because the user named one.
+    /// `None` means it is against no edge - unanchored, or anchored to all four
+    /// or to two opposite ones - and the slide falls back to
+    /// [`Self::EDGELESS_DIRECTION`] rather than being rewritten into a fade.
+    ///
+    /// It was a fade until daily use rejected it: `type` decides whether the
+    /// surface travels and `direction` decides which way, so an anchor that
+    /// resolves nothing must not overrule the effect the user configured. A
+    /// centred launcher has no edge to name, but `direction` does not mean "the
+    /// screen edge it comes from" for any other family either - a window has no
+    /// edge and slides a bounded distance - so the fallback uses the meaning the
+    /// field already has everywhere else rather than inventing geometry.
+    ///
+    /// An explicitly configured direction ignores the anchor, because the user
+    /// named one.
     pub fn resolved(self, anchor: Option<WindowAnimationDirection>) -> WindowAnimationSpec {
         let mut visual = self.visual;
         let direction = match self.origin {
-            LayerSlideOrigin::Fixed(direction) => Some(direction),
-            LayerSlideOrigin::Anchor => anchor,
+            LayerSlideOrigin::Fixed(direction) => direction,
+            LayerSlideOrigin::Anchor => anchor.unwrap_or(Self::EDGELESS_DIRECTION),
         };
-        match direction {
-            Some(direction) => visual.set_direction(direction),
-            None if visual.effect() == WindowAnimationType::Slide => {
-                visual.set_effect(WindowAnimationType::Fade);
-            }
-            None => {}
-        }
+        visual.set_direction(direction);
         visual
     }
 

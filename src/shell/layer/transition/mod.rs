@@ -99,14 +99,17 @@ fn corner_direction(anchor: Anchor) -> Option<WindowAnimationDirection> {
 
 /// How a layer slide's origin resolved, which is what the admission log has to
 /// name
+///
+/// A derived direction and one that fell back to the default axis are the same
+/// value afterwards, so the resolved spec cannot answer this on its own
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum LayerSlideResolution {
     /// The origin named a direction outright, so the anchor was not consulted
     Fixed,
     /// `auto`, and the anchor named an edge
     Anchor,
-    /// `auto`, and the anchor named none, so a slide became a fade
-    NoEdge,
+    /// `auto`, and the anchor named none, so the slide took the default axis
+    Fallback,
 }
 
 impl LayerSlideResolution {
@@ -114,7 +117,7 @@ impl LayerSlideResolution {
         match self {
             Self::Fixed => "fixed",
             Self::Anchor => "anchor",
-            Self::NoEdge => "none",
+            Self::Fallback => "default",
         }
     }
 }
@@ -137,16 +140,15 @@ pub(super) fn resolve_layer_slide(
     let resolution = match spec.origin() {
         LayerSlideOrigin::Fixed(_) => LayerSlideResolution::Fixed,
         LayerSlideOrigin::Anchor if edge.is_some() => LayerSlideResolution::Anchor,
-        LayerSlideOrigin::Anchor => LayerSlideResolution::NoEdge,
+        LayerSlideOrigin::Anchor => LayerSlideResolution::Fallback,
     };
     (spec.resolved(edge), resolution)
 }
 
 /// The direction a slide travels from, for the admission log.
 ///
-/// `None` for anything that is not a slide. A fade does not travel, and its
-/// spec still carries whatever direction the configuration defaulted to, so
-/// printing that value is worse than printing nothing
+/// `None` for anything that is not a slide: a fade does not travel, and its
+/// spec carries a resolved direction all the same
 pub(super) fn slide_direction(spec: WindowAnimationSpec) -> Option<&'static str> {
     (spec.effect() == WindowAnimationType::Slide).then(|| spec.direction().name())
 }
@@ -193,9 +195,10 @@ mod tests {
             assert_eq!(anchor_direction(anchor), Some(direction), "{anchor:?}");
         }
 
-        // Against no edge. Two opposite edges are the one that a corner rule
-        // written as "exactly two anchors" would get wrong: the surface spans
-        // the output between them and lies along neither.
+        // Against no edge, which the caller resolves to the default axis. Two
+        // opposite edges are the one that a corner rule written as "exactly two
+        // anchors" would get wrong: the surface spans the output between them
+        // and lies along neither.
         for anchor in [
             Anchor::empty(),
             Anchor::all(),
