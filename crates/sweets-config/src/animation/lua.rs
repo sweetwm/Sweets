@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    AnimationCurve, AnimationDuration, AnimationSpec, WindowAnimationDirection,
+    AnimationCurve, AnimationDuration, AnimationSpec, LayerSlideOrigin, WindowAnimationDirection,
     WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
     WorkspaceAnimationDirection,
     lua::{
@@ -62,16 +62,14 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             "animations.window_minimize",
             next.window_minimize_mut(),
         ),
-        "layer_open" => parse_effect(
+        "layer_open" => parse_layer_effect(
             table_value(value, "animations.layer_open")?,
             "animations.layer_open",
-            EffectSet::Translatable,
             next.layer_open_mut(),
         ),
-        "layer_close" => parse_effect(
+        "layer_close" => parse_layer_effect(
             table_value(value, "animations.layer_close")?,
             "animations.layer_close",
-            EffectSet::Translatable,
             next.layer_close_mut(),
         ),
         "special_workspace" => parse_window_effect(
@@ -134,15 +132,60 @@ fn parse_window_effect(
     parse_effect(table, section, EffectSet::Whole, spec)
 }
 
+/// A layer section, whose `direction` may also be `auto`.
+///
+/// The direction is held on the layer spec rather than on the visual, because
+/// `auto` is not a direction: it is a statement that the surface's anchor will
+/// name one. Resolving it needs the surface, which the compositor has and this
+/// boundary does not.
+fn parse_layer_effect(
+    table: Table,
+    section: &str,
+    spec: &mut crate::LayerAnimationSpec,
+) -> mlua::Result<()> {
+    for_each_field(table, section, |key, value| match key.as_str() {
+        "direction" => {
+            let value = string_value(value, &format!("{section}.direction"))?;
+            let origin = LayerSlideOrigin::parse(&value).ok_or_else(|| {
+                schema_error(format!(
+                    "{section}.direction must be auto, left, right, up, or down"
+                ))
+            })?;
+            spec.set_origin(origin);
+            Ok(())
+        }
+        _ => parse_effect_field(
+            &key,
+            value,
+            section,
+            EffectSet::Translatable,
+            spec.visual_mut(),
+        ),
+    })
+}
+
 fn parse_effect(
     table: Table,
     section: &str,
     effects: EffectSet,
     spec: &mut crate::WindowAnimationSpec,
 ) -> mlua::Result<()> {
-    for_each_field(table, section, |key, value| match key.as_str() {
+    for_each_field(table, section, |key, value| {
+        parse_effect_field(&key, value, section, effects, spec)
+    })
+}
+
+/// One field shared by every whole-object section.
+fn parse_effect_field(
+    key: &str,
+    value: Value,
+    section: &str,
+    effects: EffectSet,
+    spec: &mut crate::WindowAnimationSpec,
+) -> mlua::Result<()> {
+    match key {
         "enabled" | "duration" | "curve" => {
-            parse_common_field(&key, value, section, spec.animation_mut())
+            parse_common_field(key, value, section, spec.animation_mut())
         }
         "type" => {
             let value = string_value(value, &format!("{section}.type"))?;
@@ -191,7 +234,7 @@ fn parse_effect(
             Ok(())
         }
         _ => Err(schema_error(format!("unknown {section} field `{key}`"))),
-    })
+    }
 }
 
 fn parse_workspace(table: Table, spec: &mut crate::WorkspaceAnimationSpec) -> mlua::Result<()> {

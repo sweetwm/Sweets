@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use sweets_config::{
-    AnimationCurve, AnimationDuration, AnimationsConfig, Config, ConfigErrorKind,
+    AnimationCurve, AnimationDuration, AnimationsConfig, Config, ConfigErrorKind, LayerSlideOrigin,
     WindowAnimationDirection, WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
     WorkspaceAnimationDirection, load_source,
 };
@@ -413,6 +413,10 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ layer_close = { scale = 0.8 } })"#,
         r#"sweets.animations({ layer_open = { type = "spin" } })"#,
         r#"sweets.animations({ layer_open = { direction = "diagonal" } })"#,
+        // `auto` belongs to a layer surface, which has an anchor; a window has
+        // no edge of its own to derive one from.
+        r#"sweets.animations({ window_open = { direction = "auto" } })"#,
+        r#"sweets.animations({ window_close = { direction = "auto" } })"#,
         r#"sweets.animations({ layer_open = { distance = 4097 } })"#,
         r#"sweets.animations({ layer_open = { duration = 5001 } })"#,
         r#"sweets.animations({ window_close = { opacity = 0 } })"#,
@@ -440,6 +444,8 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
         assert!(spec.enabled());
         assert_eq!(spec.duration().milliseconds(), 160);
         assert_eq!(spec.effect(), WindowAnimationType::Fade);
+        // The built-in origin is the surface's own anchor.
+        assert_eq!(spec.origin(), LayerSlideOrigin::Anchor);
     }
 
     let config = load_source(
@@ -454,7 +460,15 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
     let animations = config.animations();
     assert_eq!(animations.layer_open().effect(), WindowAnimationType::Slide);
     assert_eq!(
-        animations.layer_open().direction(),
+        animations.layer_open().origin(),
+        LayerSlideOrigin::Fixed(WindowAnimationDirection::Up)
+    );
+    // An explicit direction ignores whatever the surface is anchored to.
+    assert_eq!(
+        animations
+            .layer_open()
+            .resolved(Some(WindowAnimationDirection::Down))
+            .direction(),
         WindowAnimationDirection::Up
     );
     assert_eq!(
@@ -466,5 +480,49 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
     assert_eq!(animations.layer_close().effect(), WindowAnimationType::Fade);
     assert_eq!(animations.layer_close().duration().milliseconds(), 240);
     assert_eq!(animations.window_open().duration().milliseconds(), 160);
+    Ok(())
+}
+
+/// `direction = "auto"` resolves from whatever the surface is anchored to.
+///
+/// The mapping from an anchor to an edge lives in the compositor, which is
+/// where the surface is; this pins the half the configuration owns - that an
+/// unresolvable anchor turns a slide into a fade rather than into a guess, and
+/// that it leaves an explicit fade alone.
+#[test]
+fn an_unresolvable_anchor_turns_a_layer_slide_into_a_fade() -> Result<(), sweets_config::ConfigError>
+{
+    let config = load_source(
+        source(),
+        br#"
+        sweets.animations({
+            layer_open = { type = "slide", direction = "auto", distance = 64 },
+            layer_close = { type = "fade", direction = "auto" },
+        })
+        "#,
+    )?;
+    let animations = config.animations();
+    assert_eq!(animations.layer_open().origin(), LayerSlideOrigin::Anchor);
+
+    let against_an_edge = animations
+        .layer_open()
+        .resolved(Some(WindowAnimationDirection::Left));
+    assert_eq!(against_an_edge.effect(), WindowAnimationType::Slide);
+    assert_eq!(against_an_edge.direction(), WindowAnimationDirection::Left);
+    assert_eq!(
+        against_an_edge.distance(),
+        WindowAnimationDistance::new(64).expect("64 is within bounds")
+    );
+
+    // Unanchored, in a corner, or anchored to all four edges: no edge to
+    // travel from, so the slide becomes a fade rather than picking one.
+    let against_nothing = animations.layer_open().resolved(None);
+    assert_eq!(against_nothing.effect(), WindowAnimationType::Fade);
+    // A fade was never going to travel, so an unresolvable anchor changes it
+    // in no way at all.
+    assert_eq!(
+        animations.layer_close().resolved(None).effect(),
+        WindowAnimationType::Fade
+    );
     Ok(())
 }

@@ -15,8 +15,10 @@
 use std::time::Duration;
 
 use smithay::{
-    reexports::wayland_server::protocol::wl_surface::WlSurface, wayland::shell::wlr_layer::Layer,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    wayland::shell::wlr_layer::{Anchor, Layer},
 };
+use sweets_config::{LayerAnimationSpec, WindowAnimationDirection};
 use tracing::debug;
 
 use super::LayerScene;
@@ -100,6 +102,35 @@ impl LayerOpenTransition {
     }
 }
 
+fn anchor_direction(anchor: Anchor) -> Option<WindowAnimationDirection> {
+    const EDGES: [(Anchor, Anchor, WindowAnimationDirection); 4] = [
+        (
+            Anchor::TOP,
+            Anchor::LEFT.union(Anchor::RIGHT),
+            WindowAnimationDirection::Up,
+        ),
+        (
+            Anchor::BOTTOM,
+            Anchor::LEFT.union(Anchor::RIGHT),
+            WindowAnimationDirection::Down,
+        ),
+        (
+            Anchor::LEFT,
+            Anchor::TOP.union(Anchor::BOTTOM),
+            WindowAnimationDirection::Left,
+        ),
+        (
+            Anchor::RIGHT,
+            Anchor::TOP.union(Anchor::BOTTOM),
+            WindowAnimationDirection::Right,
+        ),
+    ];
+    EDGES
+        .iter()
+        .find(|(edge, perpendicular, _)| anchor == *edge || anchor == edge.union(*perpendicular))
+        .map(|(_, _, direction)| *direction)
+}
+
 impl LayerScene {
     /// Whether this surface is one the layer scene will animate
     ///
@@ -130,7 +161,7 @@ impl LayerScene {
         &mut self,
         surface: &WlSurface,
         generation: TransitionGeneration,
-        spec: sweets_config::WindowAnimationSpec,
+        spec: LayerAnimationSpec,
     ) -> bool {
         let Some(index) = self
             .records
@@ -145,6 +176,10 @@ impl LayerScene {
             return false;
         };
         let output_name = output.name();
+        // The anchor is the layer scene's knowledge, so `auto` resolves here
+        // rather than at the admission boundary that chose the spec.
+        let anchor = record.surface.cached_state().anchor;
+        let spec = spec.resolved(anchor_direction(anchor));
         let geometry = LayoutRect::new(
             (geometry.loc.x, geometry.loc.y),
             (geometry.size.w, geometry.size.h),
@@ -164,6 +199,11 @@ impl LayerScene {
             output = output_name,
             generation = generation.get(),
             effect = spec.effect().name(),
+            // The resolved direction, not the configured one: `auto` is the
+            // built-in default, so this is what says which edge the anchor
+            // named - or that it named none and the slide became a fade.
+            direction = spec.direction().name(),
+            anchor = ?anchor,
             "started a layer open animation"
         );
         self.records[index].open = Some(open);

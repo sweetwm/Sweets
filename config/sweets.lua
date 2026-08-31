@@ -283,7 +283,10 @@ sweets.animations({
     layer_open = {
         enabled = true,
         type = "fade", -- fade | slide
-        direction = "down",
+        -- "auto" slides from the edge the surface is anchored to. A surface
+        -- anchored to a corner, to all four edges, or to none has no edge to
+        -- come from, and fades instead.
+        direction = "auto", -- auto | left | right | up | down
         distance = 48,
         duration = 160,
         curve = { 0.33, 1.0, 0.68, 1.0 },
