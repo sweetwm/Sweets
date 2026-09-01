@@ -736,6 +736,8 @@ impl ShellState {
             return Some(compose_relayout_order(
                 &batch.source_order,
                 &batch.target_order,
+                &batch.members,
+                &[],
                 &[],
                 &[],
                 true,
@@ -756,6 +758,15 @@ impl ShellState {
                     })
             })
             .collect::<Vec<_>>();
+        // A motion that owns more than the output pacing it is drawn on both
+        // sides of a seam, and the target order ranks a view against the peers
+        // of one output only. Such a view therefore has no position in that
+        // order that describes where it still is.
+        let seam = overlay
+            .iter()
+            .copied()
+            .filter(|id| !self.motion_owns_output_presentation(*id))
+            .collect::<Vec<_>>();
         let retained = batch
             .workspace_cover
             .as_ref()
@@ -765,7 +776,9 @@ impl ShellState {
         Some(compose_relayout_order(
             &batch.source_order,
             &batch.target_order,
+            &batch.members,
             &overlay,
+            &seam,
             &retained,
             false,
         ))
@@ -1025,24 +1038,76 @@ fn reposition_source_location(
 fn compose_relayout_order(
     source: &[ViewId],
     target: &[ViewId],
+    members: &[ViewId],
     overlay: &[ViewId],
+    seam: &[ViewId],
     retained_background: &[ViewId],
     source_pending: bool,
 ) -> Vec<ViewId> {
     if source_pending {
         return source.to_vec();
     }
-    overlay
+    // A view still travelling is drawn above the ones that have already
+    // settled, in the relative order the source presentation had, so its
+    // stacking cannot flip half way through the round. That is a statement
+    // about what this round is animating. Lifting it over the whole scene put
+    // every view the round is not animating underneath it instead, and a
+    // floating window is always such a view - its slot does not change, so it
+    // never joins a relayout - which left it under every tiled window for the
+    // length of every layout and master-position animation, and back on top
+    // the instant the animation retired. The desktop's own stacking is the
+    // authority for anything the round is not moving, so a still view is a
+    // barrier the hoist may not cross.
+    //
+    // `overlay` is not a subset of `members`: it is every live non-endpoint
+    // motion in the source order, which includes the one motion the batch
+    // deliberately excludes - the window a pointer grab is dragging, and the
+    // motion continuing its drop.
+    let animating = |id: &ViewId| members.contains(id) || overlay.contains(id);
+    // Two travellers have no position in the target order that describes where
+    // they still are: one absent from it, and one crossing a seam. The target
+    // order ranks a view among the peers of a single output, so a view drawn
+    // on two of them at once is ranked against the wrong ones - a window
+    // released across a seam sinks to the far output's segment while it is
+    // still on the near one, under the survivors closing over the slot it
+    // left, and disappears from that output in the frame after the release.
+    // Both keep the front.
+    let hoisted = overlay
         .iter()
         .copied()
-        .chain(target.iter().copied().filter(|id| !overlay.contains(id)))
-        .chain(
-            retained_background
+        .filter(|id| seam.contains(id) || !target.contains(id))
+        .collect::<Vec<_>>();
+    let mut composed = hoisted.clone();
+    let mut rest = target
+        .iter()
+        .copied()
+        .filter(|id| !hoisted.contains(id))
+        .peekable();
+    while let Some(id) = rest.next() {
+        if !animating(&id) {
+            composed.push(id);
+            continue;
+        }
+        // One run of animating views, reordered among themselves.
+        let mut run = vec![id];
+        while rest.peek().is_some_and(animating) {
+            run.extend(rest.next());
+        }
+        composed.extend(
+            source
                 .iter()
                 .copied()
-                .filter(|id| !overlay.contains(id) && !target.contains(id)),
-        )
-        .collect()
+                .filter(|id| overlay.contains(id) && run.contains(id)),
+        );
+        composed.extend(run.into_iter().filter(|id| !overlay.contains(id)));
+    }
+    composed.extend(
+        retained_background
+            .iter()
+            .copied()
+            .filter(|id| !overlay.contains(id) && !target.contains(id)),
+    );
+    composed
 }
 
 fn live_or_retained_output_exclusive(live: Option<bool>, retained: bool) -> bool {
@@ -1503,20 +1568,74 @@ mod tests {
         let target = [third, second, first];
 
         assert_eq!(
-            compose_relayout_order(&source, &target, &[], &[], true),
+            compose_relayout_order(&source, &target, &source, &[], &[], &[], true),
             source
         );
         assert_eq!(
-            compose_relayout_order(&source, &target, &[first, third], &[], false),
+            compose_relayout_order(&source, &target, &source, &[first, third], &[], &[], false),
             [first, third, second]
         );
         assert_eq!(
-            compose_relayout_order(&source, &target, &[], &[], false),
+            compose_relayout_order(&source, &target, &source, &[], &[], &[], false),
             target
         );
         assert_eq!(
-            compose_relayout_order(&source, &[third], &[third], &[first, second], false),
+            compose_relayout_order(
+                &source,
+                &[third],
+                &[third],
+                &[third],
+                &[],
+                &[first, second],
+                false
+            ),
             [third, first, second]
+        );
+    }
+
+    /// A floating window never joins a relayout batch: its slot does not
+    /// change, so nothing about it is animating. Hoisting the travelling
+    /// members over the whole scene therefore put it under every tiled window
+    /// for the length of each layout and master-position animation, and back
+    /// on top the instant the animation retired. The desktop's stacking is the
+    /// authority for a view the round is not moving.
+    #[test]
+    fn the_hoist_does_not_cross_a_view_the_round_is_not_moving() {
+        let mut desktop = DesktopState::default();
+        let floating = desktop.create_view(false).expect("floating view");
+        let first = desktop.create_view(false).expect("first view");
+        let second = desktop.create_view(false).expect("second view");
+        // The desktop stacks a floating window above every tiled one.
+        let target = [floating, first, second];
+        let source = [floating, second, first];
+        let members = [first, second];
+
+        assert_eq!(
+            compose_relayout_order(&source, &target, &members, &members, &[], &[], false),
+            [floating, second, first]
+        );
+    }
+
+    /// The one traveller that keeps the front. The target order ranks a view
+    /// among the peers of one output, so a window released across a seam sinks
+    /// into the far output's segment while it is still drawn on the near one -
+    /// under the survivors closing over the slot it left, which is the frame
+    /// `dev/drag-centering`'s `cross-output-seam` case reads.
+    #[test]
+    fn a_traveller_crossing_a_seam_is_not_ranked_against_one_output() {
+        let mut desktop = DesktopState::default();
+        let crossing = desktop.create_view(false).expect("crossing view");
+        let near = desktop.create_view(false).expect("near view");
+        let far = desktop.create_view(false).expect("far view");
+        // It was on top of the output it is leaving, and the target order has
+        // already moved it into the destination output's segment.
+        let source = [crossing, near, far];
+        let target = [near, far, crossing];
+        let members = [crossing];
+
+        assert_eq!(
+            compose_relayout_order(&source, &target, &members, &members, &members, &[], false),
+            [crossing, near, far]
         );
     }
 }
