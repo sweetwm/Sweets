@@ -5,12 +5,12 @@ use smithay::{
     utils::{Logical, Rectangle},
     wayland::shell::wlr_layer::Layer,
 };
-use sweets_config::{LayerSlideOrigin, WindowAnimationSpec};
+use sweets_config::{LayerSlideDistance, LayerSlideOrigin, WindowAnimationSpec};
 use tracing::debug;
 
 use super::{
-    LayerAnimationRefusal, LayerOpenTransition, LayerSlideResolution, projected_alpha,
-    resolve_layer_slide, slide_direction,
+    LayerAnimationRefusal, LayerOpenTransition, LayerSlideBounds, LayerSlideResolution,
+    LayerSlideRule, SlideTravel, projected_alpha, resolve_layer_slide,
 };
 use crate::{
     animation::TransitionGeneration,
@@ -33,17 +33,11 @@ pub(crate) struct PendingLayerClose {
     outer: LayoutRect,
     effects: Vec<SceneBlur>,
     spec: WindowAnimationSpec,
-    /// Whether a slide takes the shared machine's alpha. See
-    /// [`super::projected_alpha`]
     slide_fades: bool,
-    /// How the origin resolved, carried because the resolution happens while
-    /// the record is still alive and the admission log is written a step later
     resolution: LayerSlideResolution,
-    /// Whether a `layer_rule` chose the direction
+    distance: LayerSlideDistance,
     rule_direction: Option<&'static str>,
-    /// Whether `outer` is an interrupted opening's pose rather than the
-    /// surface's own slot. A surface leaving from somewhere its layout never
-    /// put it is otherwise unexplainable from the log
+    rule_distance: Option<&'static str>,
     interrupted_open: bool,
 }
 
@@ -91,9 +85,6 @@ impl LayerCloseTransition {
         self.fade.prepare(sampled_at)
     }
 
-    /// Accepts the sample the renderer just drew. Returns true once the hidden
-    /// endpoint is accepted, which retires this transition and releases its
-    /// image.
     pub(in crate::shell::layer) fn accept(&mut self) -> bool {
         self.fade.accept()
     }
@@ -106,9 +97,6 @@ impl LayerCloseTransition {
             .iter()
             .cloned()
             .map(|mut effect| {
-                // Moves and blends with the sample, exactly as the window
-                // families' outgoing effects do. A plain slide projects an
-                // alpha of 1.0, so it still leaves whole.
                 effect.alpha *= alpha;
                 project_window_blur(&mut effect, sample.outer, sample.scale, sample.offset);
                 effect
@@ -171,23 +159,27 @@ impl LayerScene {
             LayoutRect::new((slot.location.0 + x, slot.location.1 + y), slot.size)
         });
         let record = &mut self.records[index];
-        let Some(output_name) = record.resolved_output.as_ref().map(Output::name) else {
+        let Some(output) = record.resolved_output.clone() else {
             return;
         };
-        let origin = record.appearance.animation_direction();
-        let resolved = resolve_layer_slide(configured, origin, record.anchor);
+        let rule = LayerSlideRule {
+            origin: record.appearance.animation_direction(),
+            distance: record.appearance.animation_distance(),
+        };
+        let bounds = LayerSlideBounds::new(outer, &output);
+        let resolved = resolve_layer_slide(configured, rule, record.anchor, bounds);
         self.pending_closes.push(PendingLayerClose {
             id: record.id,
             layer: record.layer,
-            output_name,
+            output_name: output.name(),
             outer,
-            // Whatever was last drawn, rather than what policy would resolve
-            // now: the retained effect has to match the retained image.
             effects: record.presented_blur.take().into_iter().collect(),
             spec: resolved.spec,
             slide_fades: resolved.slide_fades,
             resolution: resolved.resolution,
-            rule_direction: origin.map(LayerSlideOrigin::name),
+            distance: resolved.distance,
+            rule_direction: rule.origin.map(LayerSlideOrigin::name),
+            rule_distance: rule.distance.map(LayerSlideDistance::kind),
             interrupted_open: offset.is_some(),
         });
     }
@@ -215,7 +207,7 @@ impl LayerScene {
         None
     }
 
-    /// One staged close, for the caller to arm with a generation.
+    /// One staged close, for the caller to arm with a generation
     pub(crate) fn take_pending_close(&mut self) -> Option<PendingLayerClose> {
         self.pending_closes.pop()
     }
@@ -234,22 +226,19 @@ impl LayerScene {
             );
             return false;
         }
+        let travel = SlideTravel::of(spec, pending.distance);
         debug!(
             layer = ?pending.id,
             output = pending.output_name,
             generation = generation.get(),
             effect = spec.effect().name(),
-            // Whether the slide also fades, for the reason the opening half
-            // records it: `effect` prints `slide` either way.
             slide_fades = pending.slide_fades,
-            // Both only mean something for a slide, and the origin is what
-            // distinguishes a configured fade from an `auto` that found no edge
-            // to travel from. See `LayerSlideResolution`.
-            direction = slide_direction(spec),
+            direction = travel.direction,
             origin = pending.resolution.name(),
+            distance = travel.distance,
+            distance_origin = travel.distance_origin,
             rule_direction = pending.rule_direction,
-            // Whether this close froze an opening's pose instead of the
-            // surface's slot, which is what says why it left from where it did
+            rule_distance = pending.rule_distance,
             interrupted_open = pending.interrupted_open,
             frozen = ?pending.outer,
             "started a layer close animation"
@@ -271,7 +260,7 @@ impl LayerScene {
         true
     }
 
-    /// Advances every live close on one output towards this frame's time.
+    /// Advances every live close on one output towards this frame's time
     pub(crate) fn prepare_close_frame(&mut self, output_name: &str, sampled_at: Duration) -> bool {
         let mut prepared = false;
         for close in &mut self.closing {
@@ -282,7 +271,7 @@ impl LayerScene {
         prepared
     }
 
-    /// Accepts the samples one output just drew, retiring whatever finished.
+    /// Accepts the samples one output just drew, retiring whatever finished
     pub(crate) fn accept_close_frame(&mut self, output_name: &str) -> bool {
         let mut accepted = false;
         let mut completed = Vec::new();

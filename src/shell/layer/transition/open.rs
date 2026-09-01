@@ -1,18 +1,17 @@
-//! The open transition for a layer-shell surface.
-//!
-//! A layer surface entering the scene draws from its live surface tree, which
-//! is what makes this half cheap: there is no renderer-owned image to capture,
-//! qualify or retire. See [`super::close`] for the half that has one.
+//! The open transition for a layer-shell surface
 
 use std::time::Duration;
 
 use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface, wayland::shell::wlr_layer::Layer,
 };
-use sweets_config::{LayerAnimationSpec, LayerSlideOrigin};
+use sweets_config::{LayerAnimationSpec, LayerSlideDistance, LayerSlideOrigin};
 use tracing::debug;
 
-use super::{LayerAnimationRefusal, projected_alpha, resolve_layer_slide, slide_direction};
+use super::{
+    LayerAnimationRefusal, LayerSlideBounds, LayerSlideRule, SlideTravel, projected_alpha,
+    resolve_layer_slide,
+};
 use crate::shell::layer::LayerScene;
 use crate::{
     animation::TransitionGeneration,
@@ -20,12 +19,7 @@ use crate::{
     shell::{hit_test::SceneDamage, transition::visibility::WindowVisibilityFade},
 };
 
-/// What the scene applies to one animating layer root for this frame.
-///
-/// Both members are whole-object: the offset moves the root and everything
-/// drawn with it, and the alpha multiplies whatever opacity the layer rule
-/// already resolved. There is no scale, because `zoom` is rejected for layer
-/// surfaces at the config boundary.
+/// What the scene applies to one animating layer root for this frame
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::shell::layer) struct LayerOpenSample {
     pub(in crate::shell::layer) alpha: f32,
@@ -42,10 +36,7 @@ pub(in crate::shell::layer) struct LayerOpenTransition {
 }
 
 impl LayerOpenTransition {
-    /// Starts one surface travelling from hidden towards present.
-    ///
-    /// Returns `None` when the spec cannot carry a transition, so the caller
-    /// stores nothing rather than holding an owner that will never animate.
+    /// Starts one surface travelling from hidden towards present
     pub(in crate::shell::layer) fn entering(
         generation: TransitionGeneration,
         geometry: LayoutRect,
@@ -86,13 +77,6 @@ impl LayerOpenTransition {
         self.fade.accept()
     }
 
-    /// The pose the renderer last accepted, which is where this surface was
-    /// actually drawn.
-    ///
-    /// `None` until one sample has been accepted: the image a close travels
-    /// out of is a frame the renderer produced, so until there is one there is
-    /// nothing to freeze. A sample still in flight was never presented, so the
-    /// accepted one is the only valid source for an interruption.
     pub(in crate::shell::layer) fn accepted_offset(&self) -> Option<(i32, i32)> {
         self.fade
             .is_materialized()
@@ -113,11 +97,6 @@ impl LayerOpenTransition {
 }
 
 impl LayerScene {
-    /// Why the layer scene will not animate this surface, if it will not
-    ///
-    /// This answers only the half the layer scene owns. The caller adds the
-    /// two it does not: whether the map changed the work area, and whether the
-    /// session is locked
     pub(crate) fn open_animation_refusal(
         &self,
         surface: &WlSurface,
@@ -138,10 +117,6 @@ impl LayerScene {
         None
     }
 
-    /// Starts the open transition for one mapped layer surface
-    ///
-    /// Returns whether a transition was installed, so the caller can schedule
-    /// the first frame without asking a second question
     pub(crate) fn begin_open_transition(
         &mut self,
         surface: &WlSurface,
@@ -163,12 +138,15 @@ impl LayerScene {
             return false;
         };
         let output_name = output.name();
-        // The anchor is the layer scene's knowledge, so `auto` resolves here
-        // rather than at the admission boundary that chose the spec.
         let anchor = record.anchor;
-        let origin = record.appearance.animation_direction();
-        let resolved = resolve_layer_slide(spec, origin, anchor);
+        let rule = LayerSlideRule {
+            origin: record.appearance.animation_direction(),
+            distance: record.appearance.animation_distance(),
+        };
+        let resolved =
+            resolve_layer_slide(spec, rule, anchor, LayerSlideBounds::new(geometry, output));
         let spec = resolved.spec;
+        let travel = SlideTravel::of(spec, resolved.distance);
         let Some(open) = LayerOpenTransition::entering(
             generation,
             geometry,
@@ -188,21 +166,13 @@ impl LayerScene {
             output = output_name,
             generation = generation.get(),
             effect = spec.effect().name(),
-            // Whether the slide also fades, because `effect` prints `slide` for
-            // both and "it travelled but did not fade" has to be answerable
-            // from the log rather than from a capture.
             slide_fades = resolved.slide_fades,
-            // The resolved direction, and only when it means something: a fade
-            // has none, and printing the configuration's unused default beside
-            // one made a degraded `auto` read exactly like a configured fade.
-            direction = slide_direction(spec),
-            // Which of the three ways it resolved: named outright, derived from
-            // the anchor, or `auto` with no edge to derive - the last being the
-            // only one that explains a slide arriving as a fade.
+            direction = travel.direction,
             origin = resolved.resolution.name(),
-            // Whether a `layer_rule` chose it, so a surface entering from an
-            // edge its anchor never named is answerable from the log.
-            rule_direction = origin.map(LayerSlideOrigin::name),
+            distance = travel.distance,
+            distance_origin = travel.distance_origin,
+            rule_direction = rule.origin.map(LayerSlideOrigin::name),
+            rule_distance = rule.distance.map(LayerSlideDistance::kind),
             anchor = ?anchor,
             "started a layer open animation"
         );
@@ -224,9 +194,6 @@ impl LayerScene {
     }
 
     /// Accepts the samples one output just drew, retiring whatever finished
-    ///
-    /// Returns whether anything was accepted, which is the caller's signal to
-    /// schedule the next frame
     pub(crate) fn accept_open_frame(&mut self, output_name: &str) -> bool {
         let mut accepted = false;
         let mut completed = Vec::new();
@@ -251,10 +218,6 @@ impl LayerScene {
     }
 
     /// Settles every live transition to its target at once
-    ///
-    /// Renderer loss, session lock, output power loss and output topology
-    /// changes all reach this through the one settle path, so no call site
-    /// enumerates the families itself
     pub(crate) fn settle_open_transitions(&mut self) -> bool {
         let mut settled = false;
         for record in &mut self.records {
@@ -281,10 +244,6 @@ impl LayerScene {
     }
 
     /// The sample one record's transition contributes to this frame
-    ///
-    /// An entering transition is released the moment it is built and is
-    /// retired the moment it settles, so its existence is exactly the
-    /// condition for drawing it; there is no third state to filter for
     pub(in crate::shell::layer) fn open_sample(&self, index: usize) -> Option<LayerOpenSample> {
         self.records[index]
             .open

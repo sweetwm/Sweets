@@ -3,8 +3,8 @@ pub(crate) mod lua;
 use std::sync::Arc;
 
 use crate::{
-    AppearancePolicy, BlurMode, LayerSlideOrigin, PopupAppearance, PopupAppearancePolicy,
-    ViewOpacity,
+    AppearancePolicy, BlurMode, LayerSlideDistance, LayerSlideOrigin, PopupAppearance,
+    PopupAppearancePolicy, ViewOpacity,
 };
 
 const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
@@ -151,6 +151,7 @@ pub struct LayerAppearance {
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
     animation: Option<bool>,
     animation_direction: Option<LayerSlideOrigin>,
+    animation_distance: Option<LayerSlideDistance>,
     popups: PopupAppearance,
 }
 
@@ -165,21 +166,17 @@ impl LayerAppearance {
         self.blur
     }
 
-    /// Optional per-layer-root blur-mode override.
+    /// Optional per-layer-root blur-mode override
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
     }
 
-    /// Optional client-alpha threshold for forced blur.
+    /// Optional client-alpha threshold for forced blur
     pub fn blur_ignore_alpha(self) -> Option<BlurIgnoreAlpha> {
         self.blur_ignore_alpha
     }
 
-    /// Whether matching rules turned this surface's own animation off.
-    ///
-    /// `None` leaves `animations.layer_open` to decide. `Some(false)` is an
-    /// opt-out for one namespace or layer, which is what a panel that manages
-    /// its own entrance needs.
+    /// Whether matching rules turned this surface's own animation off
     pub fn animation(self) -> Option<bool> {
         self.animation
     }
@@ -187,6 +184,11 @@ impl LayerAppearance {
     /// Where matching rules say this surface's slide travels from
     pub fn animation_direction(self) -> Option<LayerSlideOrigin> {
         self.animation_direction
+    }
+
+    /// How far matching rules say this surface's slide travels
+    pub fn animation_distance(self) -> Option<LayerSlideDistance> {
+        self.animation_distance
     }
 
     /// Effective appearance inherited by this layer root's XDG popups
@@ -204,19 +206,45 @@ impl Default for LayerAppearance {
             blur_ignore_alpha: None,
             animation: None,
             animation_direction: None,
+            animation_distance: None,
             popups: PopupAppearance::default(),
         }
     }
 }
 
-/// One validated live layer-shell appearance rule.
+/// Transition properties one rule contributes
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct LayerAnimationPolicy {
+    enabled: Option<bool>,
+    direction: Option<LayerSlideOrigin>,
+    distance: Option<LayerSlideDistance>,
+}
+
+impl LayerAnimationPolicy {
+    pub(crate) const fn new(
+        enabled: Option<bool>,
+        direction: Option<LayerSlideOrigin>,
+        distance: Option<LayerSlideDistance>,
+    ) -> Self {
+        Self {
+            enabled,
+            direction,
+            distance,
+        }
+    }
+
+    pub(crate) const fn is_empty(self) -> bool {
+        self.enabled.is_none() && self.direction.is_none() && self.distance.is_none()
+    }
+}
+
+/// One validated live layer-shell appearance rule
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LayerRule {
     matcher: LayerRuleMatcher,
     policy: AppearancePolicy,
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
-    animation: Option<bool>,
-    animation_direction: Option<LayerSlideOrigin>,
+    animation: LayerAnimationPolicy,
     popup_policy: PopupAppearancePolicy,
 }
 
@@ -225,8 +253,7 @@ impl LayerRule {
         matcher: LayerRuleMatcher,
         policy: AppearancePolicy,
         blur_ignore_alpha: Option<BlurIgnoreAlpha>,
-        animation: Option<bool>,
-        animation_direction: Option<LayerSlideOrigin>,
+        animation: LayerAnimationPolicy,
         popup_policy: PopupAppearancePolicy,
     ) -> Self {
         Self {
@@ -234,22 +261,21 @@ impl LayerRule {
             policy,
             blur_ignore_alpha,
             animation,
-            animation_direction,
             popup_policy,
         }
     }
 
-    /// Exact predicates used by this rule.
+    /// Exact predicates used by this rule
     pub fn matcher(&self) -> &LayerRuleMatcher {
         &self.matcher
     }
 
-    /// Live appearance properties contributed by this rule.
+    /// Live appearance properties contributed by this rule
     pub fn policy(&self) -> AppearancePolicy {
         self.policy
     }
 
-    /// Live popup appearance properties contributed when this rule matches.
+    /// Live popup appearance properties contributed when this rule matches
     pub fn popup_policy(&self) -> PopupAppearancePolicy {
         self.popup_policy
     }
@@ -289,7 +315,7 @@ impl LayerRuleBuilder {
     }
 }
 
-/// Resolves effective live appearance from ordered layer rules.
+/// Resolves effective live appearance from ordered layer rules
 pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -> LayerAppearance {
     let mut resolved = LayerAppearance::default();
     for rule in rules {
@@ -309,11 +335,14 @@ pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -
         if let Some(threshold) = rule.blur_ignore_alpha {
             resolved.blur_ignore_alpha = Some(threshold);
         }
-        if let Some(animation) = rule.animation {
+        if let Some(animation) = rule.animation.enabled {
             resolved.animation = Some(animation);
         }
-        if let Some(direction) = rule.animation_direction {
+        if let Some(direction) = rule.animation.direction {
             resolved.animation_direction = Some(direction);
+        }
+        if let Some(distance) = rule.animation.distance {
+            resolved.animation_distance = Some(distance);
         }
         resolved.popups.overlay(rule.popup_policy);
     }

@@ -290,19 +290,26 @@ sweets.animations({
         -- to none names no edge and rises from below; use type = "fade" if you
         -- want one of those to fade without moving.
         direction = "auto", -- auto | left | right | up | down
-        distance = 48,
+        -- "auto" travels exactly far enough to start outside the screen, which
+        -- depends on the surface's own size and position: a notification in a
+        -- corner clears its edge in its own width, while a centred launcher
+        -- crosses half the output. A number is in logical pixels and is the
+        -- same for every surface, so use one to make a particular surface move
+        -- less. The duration does not change, so a longer travel is faster.
+        distance = "auto", -- auto | 0..=4096
         duration = 160,
         curve = { 0.33, 1.0, 0.68, 1.0 },
     },
-    -- The same surfaces leaving. "auto" resolves to the same edge, so a
-    -- surface slides back out the way it came in. A plain slide does not fade,
-    -- so set a distance large enough to carry the surface off the screen;
-    -- "slide_fade" reaches zero alpha whatever the distance.
+    -- The same surfaces leaving. "auto" resolves to the same edge and the same
+    -- distance, so a surface slides back out the way it came in. A plain slide
+    -- does not fade, so a number too small to carry the surface off the screen
+    -- makes it stop part-way and vanish; "slide_fade" reaches zero alpha
+    -- whatever the distance.
     layer_close = {
         enabled = true,
         type = "fade", -- fade | slide | slide_fade
         direction = "auto", -- auto | left | right | up | down
-        distance = 48,
+        distance = "auto", -- auto | 0..=4096
         duration = 160,
         curve = { 0.33, 1.0, 0.68, 1.0 },
     },
@@ -432,6 +439,15 @@ sweets.animations({
 --     -- Naming an edge here changes one surface without fixing the direction
 --     -- for every other.
 --     animation_direction = "left",
+-- })
+
+-- sweets.layer_rule({
+--     namespace = "mako",
+--     -- Override how far this surface's slide travels. "auto" measures the
+--     -- surface's own edge, so a launcher that must clear the screen and a
+--     -- notification that should barely move can differ without either of
+--     -- them changing the other. A number here is logical pixels.
+--     animation_distance = 60,
 -- })
 -- sweets.layer_rule({
 --     namespace = "waybar",

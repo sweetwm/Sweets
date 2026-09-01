@@ -3,8 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    AnimationCurve, AnimationDuration, AnimationSpec, LayerSlideOrigin, WindowAnimationDirection,
-    WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
+    AnimationCurve, AnimationDuration, AnimationSpec, LayerSlideDistance, LayerSlideOrigin,
+    WindowAnimationDirection, WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
     WorkspaceAnimationDirection,
     lua::{
         Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
@@ -132,13 +132,7 @@ fn parse_window_effect(
     parse_effect(table, section, EffectSet::Whole, spec)
 }
 
-/// A layer section's `type`, which also decides whether a slide fades.
-///
-/// `slide_fade` sets the shared visual to `slide` and asks this family to stop
-/// suppressing the alpha the shared machine already produces. It is not a
-/// fourth `WindowAnimationType`; see [`crate::LayerAnimationSpec::slide_fades`]
-/// for why. Every other value resolves exactly as it does for a window, so
-/// `zoom` is still rejected here.
+/// A layer section's `type`, which also decides whether a slide fades
 fn parse_layer_type(value: &str) -> Option<(WindowAnimationType, bool)> {
     match value {
         "slide_fade" => Some((WindowAnimationType::Slide, true)),
@@ -149,14 +143,7 @@ fn parse_layer_type(value: &str) -> Option<(WindowAnimationType, bool)> {
 }
 
 /// A layer section, whose `type` may also be `slide_fade` and whose
-/// `direction` may also be `auto`.
-///
-/// Both are held on the layer spec rather than on the visual, because neither
-/// is something the shared visual can answer: `auto` is not a direction but a
-/// statement that the surface's anchor will name one, and `slide_fade` is not
-/// a visual but a property of how this family projects the one it has.
-/// Resolving the first needs the surface, which the compositor has and this
-/// boundary does not.
+/// `direction` may also be `auto`
 fn parse_layer_effect(
     table: Table,
     section: &str,
@@ -185,6 +172,10 @@ fn parse_layer_effect(
             spec.set_origin(origin);
             Ok(())
         }
+        "distance" => {
+            spec.set_distance(parse_layer_distance(value, &format!("{section}.distance"))?);
+            Ok(())
+        }
         _ => parse_effect_field(
             &key,
             value,
@@ -193,6 +184,39 @@ fn parse_layer_effect(
             spec.visual_mut(),
         ),
     })
+}
+
+/// A layer section's `distance`, which is `"auto"` or a number of pixels.
+///
+/// A window section takes only the number: it is placed by a layout and has no
+/// edge of its own to clear, so there is nothing for `"auto"` to measure there.
+pub(crate) fn parse_layer_distance(value: Value, field: &str) -> mlua::Result<LayerSlideDistance> {
+    if matches!(value, Value::String(_)) {
+        let text = string_value(value, field)?;
+        return if text == "auto" {
+            Ok(LayerSlideDistance::Edge)
+        } else {
+            Err(distance_error(field))
+        };
+    }
+    let pixels = integer_value(
+        value,
+        field,
+        i32::from(WindowAnimationDistance::MIN),
+        i32::from(WindowAnimationDistance::MAX),
+    )
+    .map_err(|_| distance_error(field))?;
+    let distance = WindowAnimationDistance::new(pixels as u16)
+        .unwrap_or_else(|| unreachable!("integer bounds were validated"));
+    Ok(LayerSlideDistance::Fixed(distance))
+}
+
+fn distance_error(field: &str) -> mlua::Error {
+    schema_error(format!(
+        "{field} must be auto or a whole number of pixels between {} and {}",
+        WindowAnimationDistance::MIN,
+        WindowAnimationDistance::MAX
+    ))
 }
 
 fn parse_effect(
@@ -251,6 +275,12 @@ fn parse_effect_field(
             })?;
             spec.set_direction(direction);
             Ok(())
+        }
+        "distance" if matches!(&value, Value::String(text) if text.as_bytes() == "auto") => {
+            Err(schema_error(format!(
+                "{section}.distance must be a number; auto is accepted only by \
+                 layer_open and layer_close"
+            )))
         }
         "distance" => {
             let value = integer_value(
