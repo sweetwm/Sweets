@@ -9,8 +9,8 @@ use sweets_config::{LayerSlideOrigin, WindowAnimationSpec};
 use tracing::debug;
 
 use super::{
-    LayerAnimationRefusal, LayerOpenTransition, LayerSlideResolution, resolve_layer_slide,
-    slide_direction,
+    LayerAnimationRefusal, LayerOpenTransition, LayerSlideResolution, projected_alpha,
+    resolve_layer_slide, slide_direction,
 };
 use crate::{
     animation::TransitionGeneration,
@@ -33,6 +33,9 @@ pub(crate) struct PendingLayerClose {
     outer: LayoutRect,
     effects: Vec<SceneBlur>,
     spec: WindowAnimationSpec,
+    /// Whether a slide takes the shared machine's alpha. See
+    /// [`super::projected_alpha`]
+    slide_fades: bool,
     /// How the origin resolved, carried because the resolution happens while
     /// the record is still alive and the admission log is written a step later
     resolution: LayerSlideResolution,
@@ -58,6 +61,9 @@ pub(in crate::shell::layer) struct LayerCloseTransition {
     /// The backdrop the surface had on its last presented frame
     effects: Vec<SceneBlur>,
     fade: WindowVisibilityFade,
+    /// Whether a slide takes the shared machine's alpha. See
+    /// [`super::projected_alpha`]
+    slide_fades: bool,
 }
 
 impl LayerCloseTransition {
@@ -94,11 +100,7 @@ impl LayerCloseTransition {
 
     pub(in crate::shell::layer) fn scene_element(&self) -> SceneElement {
         let sample = self.fade.scene_sample();
-        let alpha = if sample.effect == sweets_config::WindowAnimationType::Slide {
-            1.0
-        } else {
-            sample.alpha
-        };
+        let alpha = projected_alpha(sample.effect, sample.alpha, self.slide_fades);
         let effects = self
             .effects
             .iter()
@@ -170,7 +172,7 @@ impl LayerScene {
             return;
         };
         let origin = record.appearance.animation_direction();
-        let (spec, resolution) = resolve_layer_slide(configured, origin, record.anchor);
+        let resolved = resolve_layer_slide(configured, origin, record.anchor);
         self.pending_closes.push(PendingLayerClose {
             id: record.id,
             layer: record.layer,
@@ -179,8 +181,9 @@ impl LayerScene {
             // Whatever was last drawn, rather than what policy would resolve
             // now: the retained effect has to match the retained image.
             effects: record.presented_blur.take().into_iter().collect(),
-            spec,
-            resolution,
+            spec: resolved.spec,
+            slide_fades: resolved.slide_fades,
+            resolution: resolved.resolution,
             rule_direction: origin.map(LayerSlideOrigin::name),
             interrupted_open: offset.is_some(),
         });
@@ -233,6 +236,9 @@ impl LayerScene {
             output = pending.output_name,
             generation = generation.get(),
             effect = spec.effect().name(),
+            // Whether the slide also fades, for the reason the opening half
+            // records it: `effect` prints `slide` either way.
+            slide_fades = pending.slide_fades,
             // Both only mean something for a slide, and the origin is what
             // distinguishes a configured fade from an `auto` that found no edge
             // to travel from. See `LayerSlideResolution`.
@@ -257,6 +263,7 @@ impl LayerScene {
                 1.0,
                 VisibilityDirection::Out,
             ),
+            slide_fades: pending.slide_fades,
         });
         true
     }

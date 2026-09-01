@@ -111,7 +111,7 @@ impl EffectSet {
     const fn accepted(self) -> &'static str {
         match self {
             Self::Whole => "fade, zoom, or slide",
-            Self::Translatable => "fade or slide",
+            Self::Translatable => "fade, slide, or slide_fade",
         }
     }
 
@@ -132,11 +132,30 @@ fn parse_window_effect(
     parse_effect(table, section, EffectSet::Whole, spec)
 }
 
-/// A layer section, whose `direction` may also be `auto`.
+/// A layer section's `type`, which also decides whether a slide fades.
 ///
-/// The direction is held on the layer spec rather than on the visual, because
-/// `auto` is not a direction: it is a statement that the surface's anchor will
-/// name one. Resolving it needs the surface, which the compositor has and this
+/// `slide_fade` sets the shared visual to `slide` and asks this family to stop
+/// suppressing the alpha the shared machine already produces. It is not a
+/// fourth `WindowAnimationType`; see [`crate::LayerAnimationSpec::slide_fades`]
+/// for why. Every other value resolves exactly as it does for a window, so
+/// `zoom` is still rejected here.
+fn parse_layer_type(value: &str) -> Option<(WindowAnimationType, bool)> {
+    match value {
+        "slide_fade" => Some((WindowAnimationType::Slide, true)),
+        other => EffectSet::Translatable
+            .parse(other)
+            .map(|effect| (effect, false)),
+    }
+}
+
+/// A layer section, whose `type` may also be `slide_fade` and whose
+/// `direction` may also be `auto`.
+///
+/// Both are held on the layer spec rather than on the visual, because neither
+/// is something the shared visual can answer: `auto` is not a direction but a
+/// statement that the surface's anchor will name one, and `slide_fade` is not
+/// a visual but a property of how this family projects the one it has.
+/// Resolving the first needs the surface, which the compositor has and this
 /// boundary does not.
 fn parse_layer_effect(
     table: Table,
@@ -144,6 +163,18 @@ fn parse_layer_effect(
     spec: &mut crate::LayerAnimationSpec,
 ) -> mlua::Result<()> {
     for_each_field(table, section, |key, value| match key.as_str() {
+        "type" => {
+            let value = string_value(value, &format!("{section}.type"))?;
+            let (effect, slide_fades) = parse_layer_type(&value).ok_or_else(|| {
+                schema_error(format!(
+                    "{section}.type must be {}",
+                    EffectSet::Translatable.accepted()
+                ))
+            })?;
+            spec.visual_mut().set_effect(effect);
+            spec.set_slide_fades(slide_fades);
+            Ok(())
+        }
         "direction" => {
             let value = string_value(value, &format!("{section}.direction"))?;
             let origin = LayerSlideOrigin::parse(&value).ok_or_else(|| {

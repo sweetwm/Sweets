@@ -282,23 +282,25 @@ sweets.animations({
     -- Layer surfaces that reserve no space: launchers, notifications, OSDs
     layer_open = {
         enabled = true,
-        type = "fade", -- fade | slide
+        -- "slide" travels in whole; "slide_fade" also fades on the way.
+        type = "fade", -- fade | slide | slide_fade
         -- "auto" slides from the edge the surface is anchored to. A corner
         -- names two, and the horizontal one wins: a notification in the top
         -- right enters from the right. A surface anchored to all four edges or
         -- to none names no edge and rises from below; use type = "fade" if you
-        -- want one of those to fade instead.
+        -- want one of those to fade without moving.
         direction = "auto", -- auto | left | right | up | down
         distance = 48,
         duration = 160,
         curve = { 0.33, 1.0, 0.68, 1.0 },
     },
     -- The same surfaces leaving. "auto" resolves to the same edge, so a
-    -- surface slides back out the way it came in. A slide does not fade, so
-    -- set a distance large enough to carry the surface off the screen.
+    -- surface slides back out the way it came in. A plain slide does not fade,
+    -- so set a distance large enough to carry the surface off the screen;
+    -- "slide_fade" reaches zero alpha whatever the distance.
     layer_close = {
         enabled = true,
-        type = "fade", -- fade | slide
+        type = "fade", -- fade | slide | slide_fade
         direction = "auto", -- auto | left | right | up | down
         distance = 48,
         duration = 160,
