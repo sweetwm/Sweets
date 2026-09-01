@@ -2,12 +2,25 @@ use std::path::Path;
 
 use sweets_config::{
     AnimationCurve, AnimationDuration, AnimationsConfig, Config, ConfigErrorKind,
-    LayerAnimationSpec, LayerSlideOrigin, WindowAnimationDirection, WindowAnimationDistance,
-    WindowAnimationScale, WindowAnimationType, WorkspaceAnimationDirection, load_source,
+    LayerAnimationSpec, LayerSlideDistance, LayerSlideOrigin, WindowAnimationDirection,
+    WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
+    WorkspaceAnimationDirection, load_source,
 };
 
 fn source() -> &'static Path {
     Path::new("/test/animations.lua")
+}
+
+/// Stands in for the compositor's measurement of how far a surface must travel
+/// to clear the edge it is sliding toward
+fn clearing(pixels: u32) -> impl Fn(WindowAnimationDirection) -> WindowAnimationDistance {
+    move |_| WindowAnimationDistance::resolved(pixels)
+}
+
+fn fixed(pixels: u16) -> LayerSlideDistance {
+    LayerSlideDistance::Fixed(
+        WindowAnimationDistance::new(pixels).expect("the test value is within bounds"),
+    )
 }
 
 #[test]
@@ -405,27 +418,29 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ window_move = { curve = { 0, 0, 1.1, 1 } } })"#,
         r#"sweets.animations({ window_move = { curve = { 0, 0, 1, 4.1 } } })"#,
         r#"sweets.animations({ window_move = { curve = { 0/0, 0, 1, 1 } } })"#,
-        // A layer surface is drawn from its live surface tree, so it cannot
-        // zoom, and `scale` would be a value nothing ever reads.
         r#"sweets.animations({ layer_open = { type = "zoom" } })"#,
         r#"sweets.animations({ layer_close = { type = "zoom" } })"#,
         r#"sweets.animations({ layer_open = { scale = 0.8 } })"#,
         r#"sweets.animations({ layer_close = { scale = 0.8 } })"#,
         r#"sweets.animations({ layer_open = { type = "spin" } })"#,
         r#"sweets.animations({ layer_open = { direction = "diagonal" } })"#,
-        // `slide_fade` belongs to the layer families, whose slide is the only
-        // one that holds its surface opaque. Every window family's slide
-        // already fades, so accepting it there would be a second name for one
-        // behaviour.
         r#"sweets.animations({ window_open = { type = "slide_fade" } })"#,
         r#"sweets.animations({ window_close = { type = "slide_fade" } })"#,
         r#"sweets.animations({ window_minimize = { type = "slide_fade" } })"#,
         r#"sweets.animations({ special_workspace = { type = "slide_fade" } })"#,
-        // `auto` belongs to a layer surface, which has an anchor; a window has
-        // no edge of its own to derive one from.
         r#"sweets.animations({ window_open = { direction = "auto" } })"#,
         r#"sweets.animations({ window_close = { direction = "auto" } })"#,
         r#"sweets.animations({ layer_open = { distance = 4097 } })"#,
+        r#"sweets.animations({ layer_open = { distance = -1 } })"#,
+        r#"sweets.animations({ layer_open = { distance = 1.5 } })"#,
+        r#"sweets.animations({ layer_open = { distance = "edge" } })"#,
+        r#"sweets.animations({ layer_open = { distance = "AUTO" } })"#,
+        r#"sweets.animations({ layer_open = { distance = true } })"#,
+        r#"sweets.animations({ layer_close = { distance = "screen" } })"#,
+        r#"sweets.animations({ window_open = { distance = "auto" } })"#,
+        r#"sweets.animations({ window_close = { distance = "auto" } })"#,
+        r#"sweets.animations({ window_minimize = { distance = "auto" } })"#,
+        r#"sweets.animations({ special_workspace = { distance = "auto" } })"#,
         r#"sweets.animations({ layer_open = { duration = 5001 } })"#,
         r#"sweets.animations({ window_close = { opacity = 0 } })"#,
         r#"sweets.animations({ delay = 10 })"#,
@@ -437,14 +452,7 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
     }
 }
 
-/// The layer families accept exactly what a layer surface can be drawn with.
-///
-/// `zoom` and `scale` are rejected rather than ignored: the compositor draws a
-/// layer surface from its live surface tree, which it can translate and blend
-/// but not scale, so a configuration that asked for a zoom would otherwise be
-/// accepted and then silently do something else. The rejection cases are in
-/// `malformed_animation_configuration_rejects_the_complete_candidate`; this is
-/// the other half, and it also pins the two defaults the docs promise.
+/// The layer families accept exactly what a layer surface can be drawn with
 #[test]
 fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_config::ConfigError> {
     let defaults = Config::default().animations();
@@ -471,17 +479,23 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
         animations.layer_open().origin(),
         LayerSlideOrigin::Fixed(WindowAnimationDirection::Up)
     );
-    // An explicit direction ignores whatever the surface is anchored to.
+    // An explicit direction ignores whatever the surface is anchored to
     assert_eq!(
         animations
             .layer_open()
-            .resolved(Some(WindowAnimationDirection::Down))
+            .resolved(Some(WindowAnimationDirection::Down), clearing(900))
             .direction(),
         WindowAnimationDirection::Up
     );
+    // A written distance is used as written, and never measures anything
+    assert_eq!(animations.layer_open().distance(), fixed(96));
     assert_eq!(
-        animations.layer_open().distance(),
-        WindowAnimationDistance::new(96).expect("96 is within bounds")
+        animations
+            .layer_open()
+            .resolved(Some(WindowAnimationDirection::Down), clearing(900))
+            .distance()
+            .value(),
+        96
     );
     assert_eq!(animations.layer_open().duration().milliseconds(), 90);
     // Independent of the opening, and of every window family.
@@ -494,7 +508,7 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
 /// `slide_fade` is a slide that also takes the shared machine's alpha
 #[test]
 fn slide_fade_is_a_slide_that_also_fades() -> Result<(), sweets_config::ConfigError> {
-    // Absent, so an existing configuration keeps the opaque slide it had.
+    // Absent, so an existing configuration keeps the opaque slide it had
     for spec in [
         Config::default().animations().layer_open(),
         Config::default().animations().layer_close(),
@@ -514,26 +528,23 @@ fn slide_fade_is_a_slide_that_also_fades() -> Result<(), sweets_config::ConfigEr
     let animations = config.animations();
 
     // A slide in every respect the shared machine can see, including once the
-    // anchor has resolved its direction.
+    // anchor has resolved its direction
     let open = animations.layer_open();
     assert_eq!(open.effect(), WindowAnimationType::Slide);
     assert!(open.slide_fades());
     assert_eq!(open.origin(), LayerSlideOrigin::Anchor);
-    let resolved = open.resolved(Some(WindowAnimationDirection::Left));
+    let resolved = open.resolved(Some(WindowAnimationDirection::Left), clearing(900));
     assert_eq!(resolved.effect(), WindowAnimationType::Slide);
     assert_eq!(resolved.direction(), WindowAnimationDirection::Left);
-    assert_eq!(
-        resolved.distance(),
-        WindowAnimationDistance::new(64).expect("64 is within bounds")
-    );
+    assert_eq!(resolved.distance().value(), 64);
 
-    // The two halves are independent, so one may fade while the other does not.
+    // The two halves are independent, so one may fade while the other does not
     let close = animations.layer_close();
     assert_eq!(close.effect(), WindowAnimationType::Slide);
     assert!(!close.slide_fades());
 
     // A section that goes back to a plain visual clears it rather than
-    // retaining the previous candidate's answer.
+    // retaining the previous candidate's answer
     let config = load_source(
         source(),
         br#"sweets.animations({ layer_open = { type = "fade" } })"#,
@@ -564,32 +575,90 @@ fn an_unresolvable_anchor_falls_back_to_the_default_axis() -> Result<(), sweets_
 
     let against_an_edge = animations
         .layer_open()
-        .resolved(Some(WindowAnimationDirection::Left));
+        .resolved(Some(WindowAnimationDirection::Left), clearing(900));
     assert_eq!(against_an_edge.effect(), WindowAnimationType::Slide);
     assert_eq!(against_an_edge.direction(), WindowAnimationDirection::Left);
-    assert_eq!(
-        against_an_edge.distance(),
-        WindowAnimationDistance::new(64).expect("64 is within bounds")
-    );
+    assert_eq!(against_an_edge.distance().value(), 64);
 
-    // Unanchored, or anchored to all four edges: no edge to travel from, so the
-    // slide takes the default axis. `type` decides whether the surface travels
-    // and the anchor must not overrule it.
-    let against_nothing = animations.layer_open().resolved(None);
+    let against_nothing = animations.layer_open().resolved(None, clearing(900));
     assert_eq!(against_nothing.effect(), WindowAnimationType::Slide);
     assert_eq!(
         against_nothing.direction(),
         LayerAnimationSpec::EDGELESS_DIRECTION
     );
+    assert_eq!(against_nothing.distance().value(), 64);
     assert_eq!(
-        against_nothing.distance(),
-        WindowAnimationDistance::new(64).expect("64 is within bounds")
-    );
-    // A fade was never going to travel, so an unresolvable anchor changes it
-    // in no way at all.
-    assert_eq!(
-        animations.layer_close().resolved(None).effect(),
+        animations
+            .layer_close()
+            .resolved(None, clearing(900))
+            .effect(),
         WindowAnimationType::Fade
     );
+    Ok(())
+}
+
+/// `distance = "auto"` measures the surface rather than trusting a number
+#[test]
+fn an_auto_distance_defers_to_the_compositor_measurement() -> Result<(), sweets_config::ConfigError>
+{
+    for spec in [
+        Config::default().animations().layer_open(),
+        Config::default().animations().layer_close(),
+    ] {
+        assert_eq!(spec.distance(), LayerSlideDistance::Edge);
+    }
+
+    let config = load_source(
+        source(),
+        br#"
+        sweets.animations({
+            layer_open = { type = "slide", direction = "up", distance = "auto" },
+            layer_close = { type = "slide", direction = "auto", distance = 120 },
+        })
+        "#,
+    )?;
+    let animations = config.animations();
+
+    assert_eq!(animations.layer_open().distance(), LayerSlideDistance::Edge);
+    assert_eq!(
+        animations
+            .layer_open()
+            .resolved(Some(WindowAnimationDirection::Up), clearing(1337))
+            .distance()
+            .value(),
+        1337
+    );
+
+    // A written number wins over any measurement, on either half.
+    assert_eq!(animations.layer_close().distance(), fixed(120));
+    assert_eq!(
+        animations
+            .layer_close()
+            .resolved(Some(WindowAnimationDirection::Up), clearing(1337))
+            .distance()
+            .value(),
+        120
+    );
+
+    assert_eq!(
+        animations
+            .layer_open()
+            .resolved(Some(WindowAnimationDirection::Left), clearing(5120))
+            .distance()
+            .value(),
+        5120
+    );
+    assert_eq!(
+        WindowAnimationDistance::resolved(WindowAnimationDistance::RESOLVED_MAX + 1).value(),
+        WindowAnimationDistance::RESOLVED_MAX
+    );
+
+    // Going back to a written distance clears the policy rather than retaining
+    // the previous candidate's answer
+    let config = load_source(
+        source(),
+        br#"sweets.animations({ layer_open = { distance = 32 } })"#,
+    )?;
+    assert_eq!(config.animations().layer_open().distance(), fixed(32));
     Ok(())
 }

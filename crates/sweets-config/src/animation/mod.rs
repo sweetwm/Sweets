@@ -182,24 +182,33 @@ impl WindowAnimationDirection {
     }
 }
 
-/// Bounded logical-pixel distance for a whole-window slide.
+/// Logical-pixel distance for a whole-object slide
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct WindowAnimationDistance(u16);
+pub struct WindowAnimationDistance(u32);
 
 impl WindowAnimationDistance {
     pub const MIN: u16 = 0;
     pub const MAX: u16 = 4096;
+    pub const RESOLVED_MAX: u32 = 32_768;
     pub const DEFAULT: Self = Self(48);
 
     pub const fn new(value: u16) -> Option<Self> {
         if value <= Self::MAX {
-            Some(Self(value))
+            Some(Self(value as u32))
         } else {
             None
         }
     }
 
-    pub const fn value(self) -> u16 {
+    pub const fn resolved(value: u32) -> Self {
+        if value > Self::RESOLVED_MAX {
+            Self(Self::RESOLVED_MAX)
+        } else {
+            Self(value)
+        }
+    }
+
+    pub const fn value(self) -> u32 {
         self.0
     }
 }
@@ -210,7 +219,7 @@ impl Default for WindowAnimationDistance {
     }
 }
 
-/// Finite hidden-endpoint scale for a whole-window zoom.
+/// Finite hidden-endpoint scale for a whole-window zoom
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowAnimationScale(f64);
 
@@ -237,7 +246,7 @@ impl Default for WindowAnimationScale {
     }
 }
 
-/// Window transition settings retain effect-specific tuning beside common timing.
+/// Window transition settings retain effect-specific tuning beside common timing
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WindowAnimationSpec {
     animation: AnimationSpec,
@@ -317,15 +326,10 @@ impl Default for WindowAnimationSpec {
     }
 }
 
-/// Compatibility name retained for the already-public opening policy.
+/// Compatibility name retained for the already-public opening policy
 pub type WindowOpenAnimationSpec = WindowAnimationSpec;
 
-/// Where a layer surface's slide starts from.
-///
-/// A window has no equivalent: it is placed by the layout and has no edge of
-/// its own, so `WindowAnimationDirection` deliberately gains no `Auto` variant
-/// it could not answer for. A layer surface does have one, and it told us which
-/// through its anchor.
+/// Where a layer surface's slide starts from
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum LayerSlideOrigin {
     /// Derived from the surface's anchor.
@@ -351,12 +355,38 @@ impl LayerSlideOrigin {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LayerSlideDistance {
+    #[default]
+    Edge,
+    /// One fixed number of logical pixels, whatever the surface is
+    Fixed(WindowAnimationDistance),
+}
+
+impl LayerSlideDistance {
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::Edge => "auto",
+            Self::Fixed(_) => "fixed",
+        }
+    }
+
+    /// This policy applied to one caller-measured clearing distance
+    pub const fn resolve(self, clearing: WindowAnimationDistance) -> WindowAnimationDistance {
+        match self {
+            Self::Edge => clearing,
+            Self::Fixed(distance) => distance,
+        }
+    }
+}
+
 /// Layer-shell transition settings: a whole-object visual, plus where a slide
-/// travels from and whether it fades on the way.
+/// travels from, how far it travels, and whether it fades on the way
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LayerAnimationSpec {
     visual: WindowAnimationSpec,
     origin: LayerSlideOrigin,
+    distance: LayerSlideDistance,
     slide_fades: bool,
 }
 
@@ -385,8 +415,8 @@ impl LayerAnimationSpec {
         self.visual.effect()
     }
 
-    pub const fn distance(self) -> WindowAnimationDistance {
-        self.visual.distance()
+    pub const fn distance(self) -> LayerSlideDistance {
+        self.distance
     }
 
     /// Whether a slide also fades, which `type = "slide_fade"` asks for
@@ -394,22 +424,23 @@ impl LayerAnimationSpec {
         self.slide_fades
     }
 
-    /// Where a slide travels from when the surface is against no edge at all.
-    ///
-    /// It rises from below and leaves downward, which is the ordinary launcher
-    /// motion and what the one population this is reached for - a centred,
-    /// unanchored launcher - almost always wants.
     pub const EDGELESS_DIRECTION: WindowAnimationDirection = WindowAnimationDirection::Down;
 
-    /// The visual to run, once the caller has resolved which edge the surface
-    /// is against
-    pub fn resolved(self, anchor: Option<WindowAnimationDirection>) -> WindowAnimationSpec {
+    pub fn resolved(
+        self,
+        anchor: Option<WindowAnimationDirection>,
+        clearing: impl FnOnce(WindowAnimationDirection) -> WindowAnimationDistance,
+    ) -> WindowAnimationSpec {
         let mut visual = self.visual;
         let direction = match self.origin {
             LayerSlideOrigin::Fixed(direction) => direction,
             LayerSlideOrigin::Anchor => anchor.unwrap_or(Self::EDGELESS_DIRECTION),
         };
         visual.set_direction(direction);
+        visual.set_distance(match self.distance {
+            LayerSlideDistance::Fixed(distance) => distance,
+            LayerSlideDistance::Edge => clearing(direction),
+        });
         visual
     }
 
@@ -424,8 +455,17 @@ impl LayerAnimationSpec {
         Self { origin, ..self }
     }
 
+    #[must_use]
+    pub fn with_distance(self, distance: LayerSlideDistance) -> Self {
+        Self { distance, ..self }
+    }
+
     pub(crate) fn set_origin(&mut self, origin: LayerSlideOrigin) {
         self.origin = origin;
+    }
+
+    pub(crate) fn set_distance(&mut self, distance: LayerSlideDistance) {
+        self.distance = distance;
     }
 
     pub(crate) fn set_slide_fades(&mut self, slide_fades: bool) {
@@ -438,6 +478,7 @@ impl Default for LayerAnimationSpec {
         Self {
             visual: WindowAnimationSpec::default(),
             origin: LayerSlideOrigin::Anchor,
+            distance: LayerSlideDistance::Edge,
             slide_fades: false,
         }
     }

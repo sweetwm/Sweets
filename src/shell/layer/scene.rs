@@ -429,7 +429,7 @@ fn layer_root_location(
     output.current_location() + geometry.loc - layer.geometry().loc
 }
 
-fn output_bounds(output: &Output) -> Rectangle<i32, Logical> {
+pub(super) fn output_bounds(output: &Output) -> Rectangle<i32, Logical> {
     let size = output
         .current_mode()
         .map(|mode| {
