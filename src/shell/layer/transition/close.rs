@@ -106,7 +106,10 @@ impl LayerCloseTransition {
             .iter()
             .cloned()
             .map(|mut effect| {
-                // Travels with the sample, but never takes its alpha.
+                // Moves and blends with the sample, exactly as the window
+                // families' outgoing effects do. A plain slide projects an
+                // alpha of 1.0, so it still leaves whole.
+                effect.alpha *= alpha;
                 project_window_blur(&mut effect, sample.outer, sample.scale, sample.offset);
                 effect
             })

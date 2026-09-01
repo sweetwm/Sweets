@@ -145,7 +145,14 @@ impl LayerScene {
                             mask.location += Point::from(sample.offset);
                         }
                     }
+                    // Retained at its settled strength rather than this frame's,
+                    // for the reason a cached image carries no transition alpha
+                    // either: a close re-derives its own alpha from 1.0, so a
+                    // faded value here would attenuate twice
                     self.records[index].presented_blur = Some(blur.clone());
+                    if let Some(sample) = sample {
+                        blur.alpha *= sample.alpha;
+                    }
                     elements.push(SceneElement::Blur(blur));
                 }
             } else if let Some(index) = popup_index {
@@ -162,9 +169,13 @@ impl LayerScene {
                         false,
                     )
                 });
-                if let Some(blur) = blur {
-                    // Not faded, for the reason above; its geometry already
-                    // rode the sample through `popup_geometry`
+                if let Some(mut blur) = blur {
+                    // Its geometry already rode the sample through
+                    // `popup_geometry` so this is the other half of the same
+                    // object moving and blending together
+                    if let Some(sample) = sample {
+                        blur.alpha *= sample.alpha;
+                    }
                     elements.push(SceneElement::Blur(blur));
                 }
             }
