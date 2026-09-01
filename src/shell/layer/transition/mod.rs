@@ -124,14 +124,25 @@ impl LayerSlideResolution {
 
 /// One layer surface's configured animation, resolved against its `layer_rule`
 /// override and its anchor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ResolvedLayerSlide {
+    /// The whole-object visual the shared machine runs
+    pub(super) spec: WindowAnimationSpec,
+    /// Whether a slide also fades, which the visual cannot carry
+    pub(super) slide_fades: bool,
+    /// How the origin resolved, which the resolved spec cannot answer
+    pub(super) resolution: LayerSlideResolution,
+}
+
+/// Resolves one surface's animation against its rule override and its anchor.
 ///
 /// Both halves resolve identically, so a surface slides back out the way it
-/// came in.
+/// came in and fades on the way out exactly if it faded on the way in.
 pub(super) fn resolve_layer_slide(
     spec: LayerAnimationSpec,
     rule: Option<LayerSlideOrigin>,
     anchor: Anchor,
-) -> (WindowAnimationSpec, LayerSlideResolution) {
+) -> ResolvedLayerSlide {
     // A rule replaces the configured origin before resolution, so a rule naming
     // an edge beats the anchor and a rule naming `auto` beats a globally fixed
     // direction.
@@ -142,7 +153,32 @@ pub(super) fn resolve_layer_slide(
         LayerSlideOrigin::Anchor if edge.is_some() => LayerSlideResolution::Anchor,
         LayerSlideOrigin::Anchor => LayerSlideResolution::Fallback,
     };
-    (spec.resolved(edge), resolution)
+    ResolvedLayerSlide {
+        spec: spec.resolved(edge),
+        slide_fades: spec.slide_fades(),
+        resolution,
+    }
+}
+
+/// The alpha one layer sample contributes, which is the one thing these two
+/// families project differently from every other user of the shared machine.
+///
+/// A slide travels in from beyond the edge it is anchored to, already whole, so
+/// it holds its surface opaque and `slide` reads as travel rather than as a
+/// fade that happens to move. `slide_fade` opts back into the alpha the shared
+/// machine is already producing. Every other visual is a fade and always takes
+/// it.
+///
+/// The backdrop is unaffected either way. It travels with the sample and never
+/// takes its alpha, because scaling a blurred copy over a sharp one reads as no
+/// blur early in the transition and as a double image wherever the source has
+/// structure - which was measured on both halves before this option existed.
+pub(super) fn projected_alpha(effect: WindowAnimationType, alpha: f32, slide_fades: bool) -> f32 {
+    if effect == WindowAnimationType::Slide && !slide_fades {
+        1.0
+    } else {
+        alpha
+    }
 }
 
 /// The direction a slide travels from, for the admission log.

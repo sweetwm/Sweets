@@ -12,7 +12,7 @@ use smithay::{
 use sweets_config::{LayerAnimationSpec, LayerSlideOrigin};
 use tracing::debug;
 
-use super::{LayerAnimationRefusal, resolve_layer_slide, slide_direction};
+use super::{LayerAnimationRefusal, projected_alpha, resolve_layer_slide, slide_direction};
 use crate::shell::layer::LayerScene;
 use crate::{
     animation::TransitionGeneration,
@@ -36,6 +36,9 @@ pub(in crate::shell::layer) struct LayerOpenSample {
 pub(in crate::shell::layer) struct LayerOpenTransition {
     fade: WindowVisibilityFade,
     output_name: String,
+    /// Whether a slide takes the shared machine's alpha. See
+    /// [`super::projected_alpha`]
+    slide_fades: bool,
 }
 
 impl LayerOpenTransition {
@@ -48,6 +51,7 @@ impl LayerOpenTransition {
         geometry: LayoutRect,
         output_name: String,
         spec: sweets_config::WindowAnimationSpec,
+        slide_fades: bool,
     ) -> Option<Self> {
         if !spec.enabled() || spec.duration().is_zero() {
             return None;
@@ -55,6 +59,7 @@ impl LayerOpenTransition {
         Some(Self {
             fade: WindowVisibilityFade::entering(generation, geometry, spec),
             output_name,
+            slide_fades,
         })
     }
 
@@ -96,9 +101,8 @@ impl LayerOpenTransition {
 
     pub(in crate::shell::layer) fn sample(&self) -> LayerOpenSample {
         let sample = self.fade.scene_sample();
-        let travelling = sample.effect == sweets_config::WindowAnimationType::Slide;
         LayerOpenSample {
-            alpha: if travelling { 1.0 } else { sample.alpha },
+            alpha: projected_alpha(sample.effect, sample.alpha, self.slide_fades),
             offset: sample.offset,
         }
     }
@@ -163,10 +167,15 @@ impl LayerScene {
         // rather than at the admission boundary that chose the spec.
         let anchor = record.anchor;
         let origin = record.appearance.animation_direction();
-        let (spec, resolution) = resolve_layer_slide(spec, origin, anchor);
-        let Some(open) =
-            LayerOpenTransition::entering(generation, geometry, output_name.clone(), spec)
-        else {
+        let resolved = resolve_layer_slide(spec, origin, anchor);
+        let spec = resolved.spec;
+        let Some(open) = LayerOpenTransition::entering(
+            generation,
+            geometry,
+            output_name.clone(),
+            spec,
+            resolved.slide_fades,
+        ) else {
             debug!(
                 layer = ?record.id,
                 output = output_name,
@@ -179,6 +188,10 @@ impl LayerScene {
             output = output_name,
             generation = generation.get(),
             effect = spec.effect().name(),
+            // Whether the slide also fades, because `effect` prints `slide` for
+            // both and "it travelled but did not fade" has to be answerable
+            // from the log rather than from a capture.
+            slide_fades = resolved.slide_fades,
             // The resolved direction, and only when it means something: a fade
             // has none, and printing the configuration's unused default beside
             // one made a degraded `auto` read exactly like a configured fade.
@@ -186,7 +199,7 @@ impl LayerScene {
             // Which of the three ways it resolved: named outright, derived from
             // the anchor, or `auto` with no edge to derive - the last being the
             // only one that explains a slide arriving as a fade.
-            origin = resolution.name(),
+            origin = resolved.resolution.name(),
             // Whether a `layer_rule` chose it, so a surface entering from an
             // edge its anchor never named is answerable from the log.
             rule_direction = origin.map(LayerSlideOrigin::name),

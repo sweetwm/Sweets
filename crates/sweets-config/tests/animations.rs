@@ -413,6 +413,14 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ layer_close = { scale = 0.8 } })"#,
         r#"sweets.animations({ layer_open = { type = "spin" } })"#,
         r#"sweets.animations({ layer_open = { direction = "diagonal" } })"#,
+        // `slide_fade` belongs to the layer families, whose slide is the only
+        // one that holds its surface opaque. Every window family's slide
+        // already fades, so accepting it there would be a second name for one
+        // behaviour.
+        r#"sweets.animations({ window_open = { type = "slide_fade" } })"#,
+        r#"sweets.animations({ window_close = { type = "slide_fade" } })"#,
+        r#"sweets.animations({ window_minimize = { type = "slide_fade" } })"#,
+        r#"sweets.animations({ special_workspace = { type = "slide_fade" } })"#,
         // `auto` belongs to a layer surface, which has an anchor; a window has
         // no edge of its own to derive one from.
         r#"sweets.animations({ window_open = { direction = "auto" } })"#,
@@ -483,12 +491,62 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
     Ok(())
 }
 
-/// `direction = "auto"` resolves from whatever the surface is anchored to.
-///
-/// The mapping from an anchor to an edge lives in the compositor, which is
-/// where the surface is; this pins the half the configuration owns - that an
-/// anchor resolving nothing falls back to the default axis instead of
-/// overruling the configured effect, and that it leaves a fade alone.
+/// `slide_fade` is a slide that also takes the shared machine's alpha
+#[test]
+fn slide_fade_is_a_slide_that_also_fades() -> Result<(), sweets_config::ConfigError> {
+    // Absent, so an existing configuration keeps the opaque slide it had.
+    for spec in [
+        Config::default().animations().layer_open(),
+        Config::default().animations().layer_close(),
+    ] {
+        assert!(!spec.slide_fades());
+    }
+
+    let config = load_source(
+        source(),
+        br#"
+        sweets.animations({
+            layer_open = { type = "slide_fade", direction = "auto", distance = 64 },
+            layer_close = { type = "slide", direction = "up" },
+        })
+        "#,
+    )?;
+    let animations = config.animations();
+
+    // A slide in every respect the shared machine can see, including once the
+    // anchor has resolved its direction.
+    let open = animations.layer_open();
+    assert_eq!(open.effect(), WindowAnimationType::Slide);
+    assert!(open.slide_fades());
+    assert_eq!(open.origin(), LayerSlideOrigin::Anchor);
+    let resolved = open.resolved(Some(WindowAnimationDirection::Left));
+    assert_eq!(resolved.effect(), WindowAnimationType::Slide);
+    assert_eq!(resolved.direction(), WindowAnimationDirection::Left);
+    assert_eq!(
+        resolved.distance(),
+        WindowAnimationDistance::new(64).expect("64 is within bounds")
+    );
+
+    // The two halves are independent, so one may fade while the other does not.
+    let close = animations.layer_close();
+    assert_eq!(close.effect(), WindowAnimationType::Slide);
+    assert!(!close.slide_fades());
+
+    // A section that goes back to a plain visual clears it rather than
+    // retaining the previous candidate's answer.
+    let config = load_source(
+        source(),
+        br#"sweets.animations({ layer_open = { type = "fade" } })"#,
+    )?;
+    assert_eq!(
+        config.animations().layer_open().effect(),
+        WindowAnimationType::Fade
+    );
+    assert!(!config.animations().layer_open().slide_fades());
+    Ok(())
+}
+
+/// `direction = "auto"` resolves from whatever the surface is anchored to
 #[test]
 fn an_unresolvable_anchor_falls_back_to_the_default_axis() -> Result<(), sweets_config::ConfigError>
 {

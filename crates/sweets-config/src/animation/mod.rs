@@ -352,11 +352,12 @@ impl LayerSlideOrigin {
 }
 
 /// Layer-shell transition settings: a whole-object visual, plus where a slide
-/// travels from.
+/// travels from and whether it fades on the way.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LayerAnimationSpec {
     visual: WindowAnimationSpec,
     origin: LayerSlideOrigin,
+    slide_fades: bool,
 }
 
 impl LayerAnimationSpec {
@@ -388,6 +389,11 @@ impl LayerAnimationSpec {
         self.visual.distance()
     }
 
+    /// Whether a slide also fades, which `type = "slide_fade"` asks for
+    pub const fn slide_fades(self) -> bool {
+        self.slide_fades
+    }
+
     /// Where a slide travels from when the surface is against no edge at all.
     ///
     /// It rises from below and leaves downward, which is the ordinary launcher
@@ -396,22 +402,7 @@ impl LayerAnimationSpec {
     pub const EDGELESS_DIRECTION: WindowAnimationDirection = WindowAnimationDirection::Down;
 
     /// The visual to run, once the caller has resolved which edge the surface
-    /// is against.
-    ///
-    /// `None` means it is against no edge - unanchored, or anchored to all four
-    /// or to two opposite ones - and the slide falls back to
-    /// [`Self::EDGELESS_DIRECTION`] rather than being rewritten into a fade.
-    ///
-    /// It was a fade until daily use rejected it: `type` decides whether the
-    /// surface travels and `direction` decides which way, so an anchor that
-    /// resolves nothing must not overrule the effect the user configured. A
-    /// centred launcher has no edge to name, but `direction` does not mean "the
-    /// screen edge it comes from" for any other family either - a window has no
-    /// edge and slides a bounded distance - so the fallback uses the meaning the
-    /// field already has everywhere else rather than inventing geometry.
-    ///
-    /// An explicitly configured direction ignores the anchor, because the user
-    /// named one.
+    /// is against
     pub fn resolved(self, anchor: Option<WindowAnimationDirection>) -> WindowAnimationSpec {
         let mut visual = self.visual;
         let direction = match self.origin {
@@ -436,6 +427,10 @@ impl LayerAnimationSpec {
     pub(crate) fn set_origin(&mut self, origin: LayerSlideOrigin) {
         self.origin = origin;
     }
+
+    pub(crate) fn set_slide_fades(&mut self, slide_fades: bool) {
+        self.slide_fades = slide_fades;
+    }
 }
 
 impl Default for LayerAnimationSpec {
@@ -443,6 +438,7 @@ impl Default for LayerAnimationSpec {
         Self {
             visual: WindowAnimationSpec::default(),
             origin: LayerSlideOrigin::Anchor,
+            slide_fades: false,
         }
     }
 }
