@@ -96,6 +96,23 @@ impl ShellState {
         true
     }
 
+    /// Records one managed X11 window's `_NET_WM_ICON`
+    pub(crate) fn set_x11_icon(&mut self, window: u32, icon: Option<crate::shell::ViewIcon>) {
+        if let Some(view) = self
+            .views
+            .iter_mut()
+            .find(|view| view.x11_window_id() == Some(window))
+        {
+            view.set_x11_icon(icon);
+        } else if let Some(pending) = self
+            .pending_x11
+            .iter_mut()
+            .find(|pending| pending.surface.window_id() == window)
+        {
+            pending.icon = icon;
+        }
+    }
+
     pub(crate) fn refresh_pending_x11_properties(&mut self, window: u32) {
         if let Some(pending) = self
             .pending_x11
@@ -210,7 +227,7 @@ impl ShellState {
         let root = pending.root?;
         let opening = pending.opening?;
         let appearance = self.appearance_rules.resolve(opening.identity());
-        let view = View::new_x11(
+        let mut view = View::new_x11(
             pending.id,
             pending.surface.clone(),
             root.clone(),
@@ -218,6 +235,7 @@ impl ShellState {
             opening,
             appearance,
         );
+        view.set_x11_icon(pending.icon);
         let metadata = super::properties::X11Metadata::capture(&pending.surface);
         info!(
             view = ?view.id(),

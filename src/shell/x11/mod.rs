@@ -33,6 +33,9 @@ pub(super) struct PendingX11View {
     association_attempts: u8,
     properties: X11Properties,
     opening: Option<super::OpeningDecision>,
+    /// `_NET_WM_ICON` the compositor's X11 reader resolved before this window
+    /// had a view to hold it
+    icon: Option<super::ViewIcon>,
 }
 
 impl ShellState {
@@ -67,6 +70,7 @@ impl ShellState {
             association_attempts: 0,
             properties,
             opening: None,
+            icon: None,
         });
     }
 

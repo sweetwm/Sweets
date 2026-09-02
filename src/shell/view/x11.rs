@@ -47,6 +47,7 @@ pub(super) struct X11View {
     configured_target: Option<Option<LayoutRect>>,
     configure_generation: u64,
     commit_epoch: u64,
+    icon: Option<super::icon::ViewIcon>,
 }
 
 impl X11View {
@@ -69,6 +70,7 @@ impl X11View {
             configured_target,
             configure_generation: 0,
             commit_epoch: 0,
+            icon: None,
         }
     }
 
@@ -204,6 +206,13 @@ impl X11View {
         }
     }
 
+    /// Adopts the `_NET_WM_ICON` the compositor's X11 reader resolved
+    pub(super) fn set_icon(&mut self, icon: Option<super::icon::ViewIcon>) {
+        if self.icon != icon {
+            self.icon = icon;
+        }
+    }
+
     pub(super) fn metadata(&self) -> ViewMetadata {
         let metadata = X11Metadata::capture(&self.surface);
         let app_id = metadata.class.clone().or_else(|| metadata.instance.clone());
@@ -212,7 +221,7 @@ impl X11View {
             app_id,
             class: metadata.class,
             instance: metadata.instance,
-            icon: None,
+            icon: self.icon.clone(),
         }
     }
 

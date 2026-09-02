@@ -232,6 +232,14 @@ impl State {
         );
     }
 
+    pub(crate) fn set_x11_window_icon(
+        &mut self,
+        window: u32,
+        icon: Option<crate::shell::ViewIcon>,
+    ) {
+        self.shell.set_x11_icon(window, icon);
+    }
+
     pub(crate) fn x11_property_changed(&mut self, window: u32) {
         self.shell.refresh_pending_x11_properties(window);
         self.shell.refresh_x11_relationships(window);

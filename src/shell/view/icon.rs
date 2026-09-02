@@ -1,6 +1,9 @@
 //! `xdg-toplevel-icon-v1` state for one managed XDG toplevel
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 
 use smithay::{
     reexports::wayland_server::{
@@ -20,17 +23,55 @@ const MAX_ICON_BUFFERS: usize = 16;
 const MAX_ICON_PIXEL_BYTES: usize = 256 * 1024;
 const BYTES_PER_PIXEL: usize = 4;
 
+/// Identifies one resolved icon, so an observation can tell two icons apart
+/// without hashing their pixels every turn
+static ICON_REVISION: AtomicU64 = AtomicU64::new(0);
+
 /// One managed toplevel's committed icon
 #[derive(Clone, Debug)]
 pub(crate) struct ViewIcon(Arc<ViewIconData>);
 
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 struct ViewIconData {
+    revision: u64,
     name: Option<String>,
     buffers: Vec<ViewIconBuffer>,
 }
 
+/// Two icons are the same icon when they hold the same name and the same
+/// pixels. The revision is deliberately outside that comparison: it identifies a
+/// resolution, and a source that re-resolves identical content must be able to
+/// discard the new value and keep the revision an observer already saw
+impl PartialEq for ViewIcon {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+            || (self.0.name == other.0.name && self.0.buffers == other.0.buffers)
+    }
+}
+
+impl Eq for ViewIcon {}
+
 impl ViewIcon {
+    /// Builds an icon from buffers a source has already admitted through an
+    /// [`IconBudget`]. An icon with neither a name nor a buffer is absent
+    pub(crate) fn from_buffers(name: Option<String>, buffers: Vec<ViewIconBuffer>) -> Option<Self> {
+        (name.is_some() || !buffers.is_empty()).then(|| {
+            Self(Arc::new(ViewIconData {
+                revision: ICON_REVISION.fetch_add(1, Ordering::Relaxed),
+                name,
+                buffers,
+            }))
+        })
+    }
+
+    /// Identifies this resolution. Two icons whose published descriptors match
+    /// can still hold different pixels — a themed name a toolkit rasterizes to
+    /// the same sizes is the ordinary case — and the pixels are fetchable, so an
+    /// observation compares this rather than the descriptors
+    pub(crate) fn revision(&self) -> u64 {
+        self.0.revision
+    }
+
     /// Themed icon name to resolve through the XDG icon theme specification
     pub(crate) fn name(&self) -> Option<&str> {
         self.0.name.as_deref()
@@ -42,7 +83,7 @@ impl ViewIcon {
 }
 
 /// One square icon buffer the client declared
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ViewIconBuffer {
     size: i32,
     scale: i32,
@@ -50,6 +91,14 @@ pub(crate) struct ViewIconBuffer {
 }
 
 impl ViewIconBuffer {
+    pub(crate) const fn new(size: i32, scale: i32, pixels: ViewIconPixels) -> Self {
+        Self {
+            size,
+            scale,
+            pixels,
+        }
+    }
+
     /// Edge length of the square buffer in pixels
     pub(crate) const fn size(&self) -> i32 {
         self.size
@@ -66,7 +115,7 @@ impl ViewIconBuffer {
 }
 
 /// Whether a declared buffer's pixels can be handed to a consumer
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ViewIconPixels {
     /// `size * size * 4` bytes, row-major, R, G, B, premultiplied A
     Retained(Arc<[u8]>),
@@ -74,6 +123,50 @@ pub(crate) enum ViewIconPixels {
     TooLarge,
     /// A shm format or layout this compositor does not convert
     Unsupported,
+}
+
+/// The retention policy both icon sources share
+pub(crate) struct IconBudget {
+    remaining: usize,
+}
+
+/// What an [`IconBudget`] decided about one square image
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum IconAdmission {
+    /// The bytes are reserved; the source may convert this image
+    Convert,
+    /// Wider than one response frame carries
+    Oversized,
+    /// Past this window's retained-pixel budget
+    OverBudget,
+}
+
+impl IconBudget {
+    /// Buffers one window may declare, whether or not their pixels are retained
+    pub(crate) const MAX_BUFFERS: usize = MAX_ICON_BUFFERS;
+
+    pub(crate) const fn new() -> Self {
+        Self {
+            remaining: MAX_ICON_PIXEL_BYTES,
+        }
+    }
+
+    /// Reserves one square RGBA image's pixels
+    pub(crate) fn admit(&mut self, edge: i32) -> IconAdmission {
+        if edge <= 0 || edge > sweets_ipc::MAX_WINDOW_ICON_PIXEL_EDGE {
+            return IconAdmission::Oversized;
+        }
+        let bytes = (edge as usize)
+            .saturating_mul(edge as usize)
+            .saturating_mul(BYTES_PER_PIXEL);
+        match self.remaining.checked_sub(bytes) {
+            Some(remaining) => {
+                self.remaining = remaining;
+                IconAdmission::Convert
+            }
+            None => IconAdmission::OverBudget,
+        }
+    }
 }
 
 #[derive(Eq, PartialEq)]
@@ -131,10 +224,10 @@ fn resolve(
             "bounded the toplevel icon buffers retained for one window"
         );
     }
-    let mut budget = MAX_ICON_PIXEL_BYTES;
+    let mut budget = IconBudget::new();
     let buffers = buffers
         .iter()
-        .take(MAX_ICON_BUFFERS)
+        .take(IconBudget::MAX_BUFFERS)
         .filter_map(|(buffer, scale)| {
             let (size, pixels) = read_buffer(buffer, &mut budget, surface)?;
             (size > 0 && *scale > 0).then_some(ViewIconBuffer {
@@ -144,30 +237,20 @@ fn resolve(
             })
         })
         .collect::<Vec<_>>();
-    (name.is_some() || !buffers.is_empty())
-        .then(|| ViewIcon(Arc::new(ViewIconData { name, buffers })))
+    ViewIcon::from_buffers(name, buffers)
 }
 
 /// Reads one committed buffer's edge length and, when it is small enough and in
 /// a convertible format, a copy of its pixels
 fn read_buffer(
     buffer: &WlBuffer,
-    budget: &mut usize,
+    budget: &mut IconBudget,
     surface: &WlSurface,
 ) -> Option<(i32, ViewIconPixels)> {
     with_buffer_contents(buffer, |pointer, length, data| {
         // Smithay rejects a non-square or non-shm buffer at `add_buffer`, so the
         // committed width is the icon's edge length
         let size = data.width;
-        if size > sweets_ipc::MAX_WINDOW_ICON_PIXEL_EDGE {
-            debug!(
-                surface = ?surface.id(),
-                size,
-                limit = sweets_ipc::MAX_WINDOW_ICON_PIXEL_EDGE,
-                "declined to retain an oversized toplevel icon buffer"
-            );
-            return (size, ViewIconPixels::TooLarge);
-        }
         let Some(opaque) = alpha_policy(data.format) else {
             debug!(
                 surface = ?surface.id(),
@@ -176,6 +259,26 @@ fn read_buffer(
             );
             return (size, ViewIconPixels::Unsupported);
         };
+        match budget.admit(size) {
+            IconAdmission::Oversized => {
+                debug!(
+                    surface = ?surface.id(),
+                    size,
+                    limit = sweets_ipc::MAX_WINDOW_ICON_PIXEL_EDGE,
+                    "declined to retain an oversized toplevel icon buffer"
+                );
+                return (size, ViewIconPixels::TooLarge);
+            }
+            IconAdmission::OverBudget => {
+                debug!(
+                    surface = ?surface.id(),
+                    size,
+                    "declined to retain a toplevel icon buffer past this window's pixel budget"
+                );
+                return (size, ViewIconPixels::TooLarge);
+            }
+            IconAdmission::Convert => {}
+        }
         let Some(pixels) = copy_rgba(pointer, length, data, opaque) else {
             debug!(
                 surface = ?surface.id(),
@@ -185,15 +288,6 @@ fn read_buffer(
             );
             return (size, ViewIconPixels::Unsupported);
         };
-        let Some(remaining) = budget.checked_sub(pixels.len()) else {
-            debug!(
-                surface = ?surface.id(),
-                size,
-                "declined to retain a toplevel icon buffer past this window's pixel budget"
-            );
-            return (size, ViewIconPixels::TooLarge);
-        };
-        *budget = remaining;
         (size, ViewIconPixels::Retained(pixels))
     })
     .ok()

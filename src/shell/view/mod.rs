@@ -33,7 +33,7 @@ pub(in crate::shell) use fence::{
     CommitEvidence, ConfigureEmission, ConfigureFence, content_covers,
 };
 pub(in crate::shell) use geometry::committed_surface_geometry;
-pub(crate) use icon::{ViewIcon, ViewIconBuffer, ViewIconPixels};
+pub(crate) use icon::{IconAdmission, IconBudget, ViewIcon, ViewIconBuffer, ViewIconPixels};
 use x11::X11View;
 pub(in crate::shell) use x11::configure_x11_surface;
 use xdg::XdgView;
@@ -128,6 +128,10 @@ impl View {
 
     pub(super) fn x11_window_id(&self) -> Option<u32> {
         self.backend.x11_window_id()
+    }
+
+    pub(super) fn set_x11_icon(&mut self, icon: Option<icon::ViewIcon>) {
+        self.backend.set_x11_icon(icon);
     }
 
     pub(super) fn x11_surface(&self) -> Option<X11Surface> {

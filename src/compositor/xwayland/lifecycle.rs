@@ -50,6 +50,8 @@ impl State {
                 ) {
                     Ok(xwm) => {
                         self.install_xwm(xwm);
+                        self.xwayland.icon_reader =
+                            super::icon::X11IconReader::connect(display_number, handle);
                         self.xwayland.xwm_started(handle);
                         info!(
                             display = %format_args!(":{display_number}"),

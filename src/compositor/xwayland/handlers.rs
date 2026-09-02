@@ -25,7 +25,9 @@ impl XwmHandler for State {
     }
 
     fn map_window_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        let id = window.window_id();
         self.x11_map_window(window);
+        self.x11_watch_icon(id);
     }
 
     fn map_window_notify(&mut self, _xwm: XwmId, _window: X11Surface) {

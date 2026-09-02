@@ -2,9 +2,8 @@ use std::num::NonZeroU64;
 
 use sweets_ipc::{
     ConfigEvent, ConfigSnapshot, Event, EventKind, FocusEvent, InputEvent, InputId, InputSnapshot,
-    LockEvent, OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, WindowEvent,
-    WindowIconSnapshot, WindowId, WindowMetadataEvent, WorkspaceEvent, WorkspaceLocation,
-    WorkspaceSnapshot,
+    LockEvent, OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, WindowEvent, WindowId,
+    WindowMetadataEvent, WorkspaceEvent, WorkspaceLocation, WorkspaceSnapshot,
 };
 
 use crate::layout::LayoutRect;
@@ -35,6 +34,7 @@ pub(crate) struct ObservedWindow {
     pub(crate) target: Option<LayoutRect>,
 }
 
+/// One mapped window's descriptive metadata as a consumer can observe it
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ObservedWindowMetadata {
     pub(crate) id: WindowId,
@@ -42,7 +42,7 @@ pub(crate) struct ObservedWindowMetadata {
     pub(crate) app_id: Option<String>,
     pub(crate) class: Option<String>,
     pub(crate) instance: Option<String>,
-    pub(crate) icon: Option<WindowIconSnapshot>,
+    pub(crate) icon: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -208,9 +208,8 @@ fn config_event(config: &ConfigSnapshot) -> EventKind {
 #[cfg(test)]
 mod tests {
     use sweets_ipc::{
-        ConfigOrigin, ConfigSnapshot, EventKind, LayoutKind, MasterPosition,
-        WindowIconBufferSnapshot, WindowIconSnapshot, WindowId, WorkspaceId, WorkspaceLocation,
-        WorkspaceSnapshot,
+        ConfigOrigin, ConfigSnapshot, EventKind, LayoutKind, MasterPosition, WindowId, WorkspaceId,
+        WorkspaceLocation, WorkspaceSnapshot,
     };
 
     use super::{
@@ -325,14 +324,9 @@ mod tests {
         };
         assert_eq!(event.windows, vec![WindowId(1)]);
 
-        changed.metadata[0].icon = Some(WindowIconSnapshot {
-            name: None,
-            buffers: vec![WindowIconBufferSnapshot {
-                size: 64,
-                scale: 1,
-                retained: true,
-            }],
-        });
+        // A re-resolved icon with identical sizes still raises an event,
+        // because its pixels are fetchable and may differ
+        changed.metadata[0].icon = Some(7);
         let events = tracker.observe(changed);
         assert_eq!(events.len(), 1);
         assert!(matches!(events[0].event, EventKind::WindowMetadata(_)));
@@ -378,7 +372,7 @@ mod tests {
                 app_id: Some("foot".to_owned()),
                 class: None,
                 instance: None,
-                icon: None,
+                icon: Some(3),
             }],
             workspaces: vec![
                 WorkspaceSnapshot {
