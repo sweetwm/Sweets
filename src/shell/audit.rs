@@ -86,7 +86,11 @@ const fn positive(size: (i32, i32)) -> bool {
     size.0 > 0 && size.1 > 0
 }
 
-fn covers(target: (i32, i32), content: Option<(i32, i32)>) -> bool {
+/// True when a client's committed content fills the rectangle in question.
+///
+/// Shared with retention, which asks the same thing before drawing a view the
+/// round has stopped presenting: whatever it retains, it must be able to paint
+pub(super) fn covers(target: (i32, i32), content: Option<(i32, i32)>) -> bool {
     content.is_some_and(|size| size.0 >= target.0 && size.1 >= target.1)
 }
 

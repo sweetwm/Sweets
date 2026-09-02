@@ -319,6 +319,35 @@ mod tests {
     }
 
     #[test]
+    fn layout_occlusion_is_distinguished_from_a_cover_and_from_leaving() {
+        let mut desktop = desktop_with_work_area();
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+        for id in [first, second] {
+            assert!(desktop.map_view(id));
+        }
+        assert!(desktop.focus(first));
+
+        assert!(!desktop.is_occluded_by_layout(second));
+
+        assert!(desktop.set_layout(LayoutKind::Monocle));
+        assert!(desktop.is_visible(first));
+        assert!(desktop.is_occluded_by_layout(second));
+
+        assert!(desktop.set_layout(LayoutKind::Tile));
+        assert!(desktop.set_maximized(first, true));
+        assert!(!desktop.is_visible(second));
+        assert!(!desktop.is_occluded_by_layout(second));
+        assert!(desktop.set_maximized(first, false));
+
+        // Leaving the desktop is not occlusion either
+        assert!(desktop.set_layout(LayoutKind::Monocle));
+        assert!(desktop.is_occluded_by_layout(second));
+        assert!(desktop.set_minimized(second, true));
+        assert!(!desktop.is_occluded_by_layout(second));
+    }
+
+    #[test]
     fn minimized_views_leave_live_policy_but_keep_order_and_presentation() {
         let mut desktop = desktop_with_work_area();
         let oldest = desktop.create_view(false).unwrap_or(ViewId(0));

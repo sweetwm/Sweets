@@ -644,6 +644,14 @@ impl DesktopState {
         })
     }
 
+    pub(crate) fn is_occluded_by_layout(&self, id: ViewId) -> bool {
+        self.is_mapped_on_visible_workspace(id)
+            && !self.is_visible(id)
+            && self
+                .view(id)
+                .is_some_and(|view| self.cover_for_workspace(view.workspace).is_none())
+    }
+
     pub(crate) fn is_visible(&self, id: ViewId) -> bool {
         self.view(id).is_some_and(|view| {
             view.lifecycle == ViewLifecycle::Mapped
@@ -873,7 +881,7 @@ impl DesktopState {
                     if !ordered[start..].contains(&id) {
                         // ICCCM globally-active or no-input clients may be visible without ever
                         // entering focus history. Stacking is a presentation membership list,
-                        // so it must still contain every mapped tiled view exactly once.
+                        // so it must still contain every mapped tiled view exactly once
                         ordered.push(id);
                     }
                 }
