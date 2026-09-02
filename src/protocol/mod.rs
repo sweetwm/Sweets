@@ -39,6 +39,7 @@ use smithay::{
         viewporter::ViewporterState,
         xdg_activation::XdgActivationState,
         xdg_system_bell::XdgSystemBellState,
+        xdg_toplevel_icon::XdgToplevelIconManager,
     },
 };
 
@@ -109,6 +110,7 @@ pub(crate) struct State {
     _alpha_modifier: AlphaModifierState,
     _background_effect: surface::background_effect::BackgroundEffectState,
     _system_bell: XdgSystemBellState,
+    _toplevel_icon: XdgToplevelIconManager,
     _pointer_constraints: PointerConstraintsState,
     _pointer_gestures: PointerGesturesState,
     _relative_pointer: RelativePointerManagerState,

@@ -22,6 +22,7 @@ use super::{
 mod backend;
 mod fence;
 mod geometry;
+mod icon;
 mod x11;
 mod xdg;
 
@@ -32,6 +33,7 @@ pub(in crate::shell) use fence::{
     CommitEvidence, ConfigureEmission, ConfigureFence, content_covers,
 };
 pub(in crate::shell) use geometry::committed_surface_geometry;
+pub(crate) use icon::{ViewIcon, ViewIconBuffer};
 use x11::X11View;
 pub(in crate::shell) use x11::configure_x11_surface;
 use xdg::XdgView;
@@ -63,7 +65,7 @@ impl View {
         Self {
             id,
             root_surface,
-            backend: ViewBackend::Xdg(XdgView::new(surface)),
+            backend: ViewBackend::Xdg(Box::new(XdgView::new(surface))),
             committed_geometry: None,
             pointer_position: None,
             mapped_once: false,
@@ -217,6 +219,8 @@ impl View {
             stacking: crate::desktop::StackingClass::Normal,
             urgent: false,
         });
+
+        self.backend.refresh_icon();
 
         let mapped =
             with_renderer_surface_state(self.root_surface(), |state| state.buffer().is_some())

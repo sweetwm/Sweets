@@ -212,6 +212,7 @@ impl X11View {
             app_id,
             class: metadata.class,
             instance: metadata.instance,
+            icon: None,
         }
     }
 

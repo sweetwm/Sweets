@@ -41,10 +41,11 @@ pub(in crate::shell) struct ViewMetadata {
     pub(in crate::shell) app_id: Option<String>,
     pub(in crate::shell) class: Option<String>,
     pub(in crate::shell) instance: Option<String>,
+    pub(in crate::shell) icon: Option<super::icon::ViewIcon>,
 }
 
 pub(super) enum ViewBackend {
-    Xdg(XdgView),
+    Xdg(Box<XdgView>),
     X11(Box<X11View>),
 }
 
@@ -59,6 +60,12 @@ impl ViewBackend {
         match self {
             Self::Xdg(_) => ViewKind::Xdg,
             Self::X11(_) => ViewKind::X11,
+        }
+    }
+
+    pub(super) fn refresh_icon(&mut self) {
+        if let Self::Xdg(view) = self {
+            view.refresh_icon();
         }
     }
 
