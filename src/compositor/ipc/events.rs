@@ -139,9 +139,6 @@ fn observed_window_metadata(view: &ToplevelSnapshot) -> ObservedWindowMetadata {
         app_id: view.app_id.as_deref().map(super::bounded),
         class: view.class.as_deref().map(super::bounded),
         instance: view.instance.as_deref().map(super::bounded),
-        icon: view
-            .icon
-            .as_ref()
-            .map(super::snapshots::window_icon_snapshot),
+        icon: view.icon.as_ref().map(crate::shell::ViewIcon::revision),
     }
 }

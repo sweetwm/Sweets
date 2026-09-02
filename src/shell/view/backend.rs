@@ -69,6 +69,12 @@ impl ViewBackend {
         }
     }
 
+    pub(super) fn set_x11_icon(&mut self, icon: Option<super::icon::ViewIcon>) {
+        if let Self::X11(view) = self {
+            view.set_icon(icon);
+        }
+    }
+
     pub(super) fn x11_window_id(&self) -> Option<u32> {
         match self {
             Self::Xdg(_) => None,

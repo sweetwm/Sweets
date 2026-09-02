@@ -8,6 +8,7 @@ use super::State;
 
 mod diagnostics;
 mod handlers;
+mod icon;
 mod lifecycle;
 mod selection;
 mod spawn;
@@ -43,6 +44,7 @@ pub(super) struct XWaylandRuntime {
     failure_pending: Option<(u64, FailureCause)>,
     restart_policy: RestartPolicy,
     stale_display: bool,
+    icon_reader: Option<icon::X11IconReader>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -216,6 +218,9 @@ impl XWaylandRuntime {
     }
 
     fn remove_generation_sources(&mut self, handle: &LoopHandle<'static, State>) {
+        if let Some(reader) = self.icon_reader.take() {
+            reader.remove(handle);
+        }
         if let Some(token) = self.source_token.take() {
             handle.remove(token);
         }
@@ -255,6 +260,7 @@ impl XWaylandRuntime {
             failure_pending: None,
             restart_policy: RestartPolicy::default(),
             stale_display: false,
+            icon_reader: None,
         }
     }
 
@@ -275,6 +281,7 @@ impl XWaylandRuntime {
             failure_pending: None,
             restart_policy: RestartPolicy::default(),
             stale_display: false,
+            icon_reader: None,
         }
     }
 }
