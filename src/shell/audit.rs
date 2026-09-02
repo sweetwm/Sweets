@@ -1,14 +1,3 @@
-//! Self-detection for presentation/protocol divergence.
-//!
-//! Every silent presentation defect found so far had the same shape: two
-//! representations of the current visual state disagreed and nothing noticed.
-//! The compositor therefore audits its own settled state and reports a
-//! divergence once, with the geometry needed to identify the owner, instead of
-//! leaving it to be discovered as a visual artifact.
-//!
-//! This module observes only. It applies no policy, sends no configure and
-//! schedules no redraw, so a finding can never change what the user sees.
-
 use std::time::{Duration, Instant};
 
 use tracing::{debug, info, warn};
@@ -17,42 +6,25 @@ use super::transition::ownership::PresentationOwner;
 use crate::desktop::ViewId;
 
 /// Upper bound on retained findings. Windows are already bounded, but the
-/// audit must never become the thing that grows without limit.
+/// audit must never become the thing that grows without limit
 const MAX_FINDINGS: usize = 64;
 
-/// Longest a bounded transition may legitimately hold the presentation.
-///
-/// A protocol round is bounded by its 300 ms deadline and an animation by the
-/// 5 s configuration maximum, so a hold beyond this is a defect rather than a
-/// slow desktop. Reporting it matters because every other finding in this
-/// module observes only settled state: a presentation that never settles makes
-/// the whole audit silent, which reads exactly like a healthy desktop.
+/// Longest a bounded transition may legitimately hold the presentation
 const MAX_HELD_PRESENTATION: Duration = Duration::from_secs(20);
 
-/// One settled managed view as the audit sees it.
+/// One settled managed view as the audit sees it
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct AuditSample {
     pub(super) view_id: ViewId,
-    /// Size the compositor is presenting for this view.
     pub(super) target_size: (i32, i32),
-    /// Size carried by the last configure the view actually sent.
     pub(super) configured_size: Option<(i32, i32)>,
-    /// Size the client has actually committed.
     pub(super) committed_size: Option<(i32, i32)>,
-    /// Client content generation, used to tell a stuck view from one that is
-    /// still catching up.
     pub(super) content_revision: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum AuditFinding {
-    /// The client was never told the size it is being presented at. This is
-    /// always a compositor defect: a settled view that owns a different
-    /// configure will keep its old buffer until something else reconfigures it.
     StaleConfigure,
-    /// The client was told the right size but its content still cannot fill
-    /// the presented slot. The configure path is correct here, so this is a
-    /// slow or constrained client rather than a divergence.
     UncoveredContent,
 }
 
@@ -65,10 +37,6 @@ impl AuditFinding {
     }
 }
 
-/// Classifies one settled sample.
-///
-/// A configure that never reached the client outranks missing coverage,
-/// because the missing coverage is then only its symptom.
 pub(super) fn classify(sample: AuditSample) -> Option<AuditFinding> {
     if !positive(sample.target_size) {
         return None;
@@ -86,10 +54,7 @@ const fn positive(size: (i32, i32)) -> bool {
     size.0 > 0 && size.1 > 0
 }
 
-/// True when a client's committed content fills the rectangle in question.
-///
-/// Shared with retention, which asks the same thing before drawing a view the
-/// round has stopped presenting: whatever it retains, it must be able to paint
+/// True when a client's committed content fills the rectangle in question
 pub(super) fn covers(target: (i32, i32), content: Option<(i32, i32)>) -> bool {
     content.is_some_and(|size| size.0 >= target.0 && size.1 >= target.1)
 }
@@ -103,23 +68,18 @@ struct RetainedFinding {
     reported: bool,
 }
 
-/// Bounded observation state for the settled-presentation audit.
+/// Bounded observation state for the settled-presentation audit
 #[derive(Default)]
 pub(super) struct PresentationAudit {
     retained: Vec<RetainedFinding>,
     coverage: CoverageProbe,
-    /// When the current uninterrupted hold began, if the desktop is held.
+    /// When the current uninterrupted hold began, if the desktop is held
     held_since: Option<Instant>,
     held_reported: bool,
 }
 
 impl PresentationAudit {
-    /// Observes one settled sweep and returns the findings worth logging.
-    ///
-    /// A divergence is reported only after it survives a second observation
-    /// with no new client content in between. An in-flight client therefore
-    /// never produces a finding, while a genuinely stuck view is reported
-    /// exactly once until it recovers or its target changes.
+    /// Observes one settled sweep and returns the findings worth logging
     pub(super) fn observe(&mut self, samples: &[AuditSample]) -> Vec<(AuditSample, AuditFinding)> {
         let mut reports = Vec::new();
         let mut next = Vec::with_capacity(self.retained.len().min(MAX_FINDINGS));
@@ -164,13 +124,7 @@ impl PresentationAudit {
     }
 
     /// Observes one sweep that found the desktop held, and returns how long
-    /// the hold has lasted once it passes the bound.
-    ///
-    /// The clock spans owner changes on purpose: a chain that hands from one
-    /// owner to the next without ever settling is exactly the failure worth
-    /// reporting. It is reported once per hold, and direct manipulation is
-    /// excluded because a pointer grab legitimately lasts as long as the user
-    /// drags.
+    /// the hold has lasted once it passes the bound
     fn observe_held(&mut self, owner: PresentationOwner, now: Instant) -> Option<Duration> {
         if owner.is_direct_manipulation() {
             self.release();
@@ -185,7 +139,7 @@ impl PresentationAudit {
         Some(held)
     }
 
-    /// Observes one sweep that found the desktop settled.
+    /// Observes one sweep that found the desktop settled
     fn release(&mut self) {
         if self.held_reported {
             debug!("held presentation released");
@@ -194,18 +148,14 @@ impl PresentationAudit {
         self.held_reported = false;
     }
 
-    /// Drops retained state for a view that no longer exists.
+    /// Drops retained state for a view that no longer exists
     pub(super) fn forget(&mut self, view_id: ViewId) {
         self.retained.retain(|retained| retained.view_id != view_id);
         self.coverage.forget(view_id);
     }
 }
 
-/// One drawn view as the transition-coverage probe sees it.
-///
-/// Only views drawn from their live surface are sampled. A view a transition is
-/// drawing from a renderer-owned image has the transition's own geometry, not
-/// its client's, so comparing the two would report every shrink animation.
+/// One drawn view as the transition-coverage probe sees it
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct DrawnSample {
     pub(super) view_id: ViewId,
@@ -215,16 +165,7 @@ pub(super) struct DrawnSample {
     pub(super) committed_size: Option<(i32, i32)>,
 }
 
-/// Opt-in observation of the frames the settled audit is blind to.
-///
-/// The settled sweep runs when the transaction chain drains, so it never sees a
-/// frame drawn while a transition owns the presentation - and that is exactly
-/// where a commit released early leaves a window drawn inside a slot its new
-/// buffer no longer covers. Two such defects survived every automated check in
-/// this tree because the mixed frames are one or two frames long and no capture
-/// is fast enough to catch them. This probe compares the two sizes on the frame
-/// itself, which is per drawn view per frame, so it stays off unless
-/// `SWEETS_DEBUG_PRESENTATION_COVERAGE` is `1`.
+/// Opt-in observation of the frames the settled audit is blind to
 #[derive(Default)]
 struct CoverageProbe {
     reported: Vec<DrawnSample>,
@@ -317,19 +258,20 @@ impl super::ShellState {
         self.presentation_audit.forget(view_id);
     }
 
-    /// True when the transition-coverage probe is switched on for this session.
-    ///
-    /// Checked before the scene collects anything so an ordinary session pays
-    /// one boolean per frame.
+    /// True when the transition-coverage probe is switched on for this session
     pub(super) fn drawn_coverage_probe_is_enabled(&self) -> bool {
         CoverageProbe::enabled()
     }
 
     /// Reports drawn views whose committed content no longer covers the
-    /// geometry this frame is drawing them at.
+    /// geometry this frame is drawing them at
     pub(super) fn observe_drawn_coverage(&mut self, samples: &[DrawnSample]) {
         let held = self.presentation_owner();
+        let dragged = self.desktop.move_overlay();
         for sample in samples {
+            if Some(sample.view_id) == dragged {
+                continue;
+            }
             if self.presentation_audit.coverage.observe(*sample) {
                 warn!(
                     view = ?sample.view_id,
@@ -343,11 +285,6 @@ impl super::ShellState {
     }
 }
 
-/// Emits one confirmed finding. `StaleConfigure` is a compositor defect and is
-/// warned. Missing coverage behind a correct configure is client behavior, but
-/// the user is still looking at unpainted slot area, so it is recorded at info:
-/// a finding that only a raised log level can reveal is useless in the session
-/// where it actually happens. Both are bounded and reported once.
 pub(super) fn report(sample: AuditSample, finding: AuditFinding) {
     match finding {
         AuditFinding::StaleConfigure => warn!(
@@ -405,7 +342,7 @@ mod tests {
             classify(sample(Some((918, 2_090)), Some((918, 1_035)), 1)),
             Some(AuditFinding::UncoveredContent)
         );
-        // A settled, covering view is silent, and so is a covering shrink.
+        // A settled, covering view is silent, and so is a covering shrink
         assert_eq!(
             classify(sample(Some((918, 2_090)), Some((918, 2_090)), 1)),
             None
@@ -420,13 +357,13 @@ mod tests {
     fn a_divergence_is_reported_once_and_only_after_client_content_stops_moving() {
         let mut audit = PresentationAudit::default();
         let stuck = sample(Some((918, 1_035)), Some((918, 1_035)), 7);
-        // First observation is a candidate, never a report.
+        // First observation is a candidate, never a report
         assert!(audit.observe(&[stuck]).is_empty());
-        // Confirmed by a second observation with no new content.
+        // Confirmed by a second observation with no new content
         assert_eq!(audit.observe(&[stuck]).len(), 1);
-        // Never repeated while it persists.
+        // Never repeated while it persists
         assert!(audit.observe(&[stuck]).is_empty());
-        // Recovery clears the retained entry, so a later relapse reports again.
+        // Recovery clears the retained entry, so a later relapse reports again
         assert!(
             audit
                 .observe(&[sample(Some((918, 2_090)), Some((918, 2_090)), 8)])
@@ -444,7 +381,7 @@ mod tests {
                 .observe(&[sample(Some((918, 2_090)), Some((918, 1_035)), 1)])
                 .is_empty()
         );
-        // New content between observations means the view is in flight.
+        // New content between observations means the view is in flight
         assert!(
             audit
                 .observe(&[sample(Some((918, 2_090)), Some((918, 1_600)), 2)])
