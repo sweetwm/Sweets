@@ -1,21 +1,31 @@
 //! `xdg-toplevel-icon-v1` state for one managed XDG toplevel
 
+use std::sync::Arc;
+
 use smithay::{
     reexports::wayland_server::{
-        Resource, backend::ObjectId, protocol::wl_buffer::WlBuffer, protocol::wl_surface::WlSurface,
+        Resource, backend::ObjectId, protocol::wl_buffer::WlBuffer, protocol::wl_shm,
+        protocol::wl_surface::WlSurface,
     },
     wayland::{
-        compositor::with_states, shm::with_buffer_contents,
+        compositor::with_states,
+        shm::{BufferData, with_buffer_contents},
         xdg_toplevel_icon::ToplevelIconCachedState,
     },
 };
 use tracing::debug;
 
 const MAX_ICON_BUFFERS: usize = 16;
+/// Bytes of retained icon pixels one window may own
+const MAX_ICON_PIXEL_BYTES: usize = 256 * 1024;
+const BYTES_PER_PIXEL: usize = 4;
 
 /// One managed toplevel's committed icon
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct ViewIcon {
+#[derive(Clone, Debug)]
+pub(crate) struct ViewIcon(Arc<ViewIconData>);
+
+#[derive(Debug)]
+struct ViewIconData {
     name: Option<String>,
     buffers: Vec<ViewIconBuffer>,
 }
@@ -23,31 +33,47 @@ pub(crate) struct ViewIcon {
 impl ViewIcon {
     /// Themed icon name to resolve through the XDG icon theme specification
     pub(crate) fn name(&self) -> Option<&str> {
-        self.name.as_deref()
+        self.0.name.as_deref()
     }
 
     pub(crate) fn buffers(&self) -> &[ViewIconBuffer] {
-        &self.buffers
+        &self.0.buffers
     }
 }
 
 /// One square icon buffer the client declared
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct ViewIconBuffer {
     size: i32,
     scale: i32,
+    pixels: ViewIconPixels,
 }
 
 impl ViewIconBuffer {
     /// Edge length of the square buffer in pixels
-    pub(crate) const fn size(self) -> i32 {
+    pub(crate) const fn size(&self) -> i32 {
         self.size
     }
 
     /// Buffer scale the client declared for that pixel data
-    pub(crate) const fn scale(self) -> i32 {
+    pub(crate) const fn scale(&self) -> i32 {
         self.scale
     }
+
+    pub(crate) const fn pixels(&self) -> &ViewIconPixels {
+        &self.pixels
+    }
+}
+
+/// Whether a declared buffer's pixels can be handed to a consumer
+#[derive(Clone, Debug)]
+pub(crate) enum ViewIconPixels {
+    /// `size * size * 4` bytes, row-major, R, G, B, premultiplied A
+    Retained(Arc<[u8]>),
+    /// Larger than one response frame carries, or past this window's budget
+    TooLarge,
+    /// A shm format or layout this compositor does not convert
+    Unsupported,
 }
 
 #[derive(Eq, PartialEq)]
@@ -63,8 +89,8 @@ pub(in crate::shell) struct ToplevelIcon {
 }
 
 impl ToplevelIcon {
-    /// Re-reads the committed icon, resolving buffer dimensions only when the
-    /// client actually changed the icon
+    /// Re-reads the committed icon, copying pixel data only when the client
+    /// actually changed the icon
     pub(in crate::shell) fn refresh(&mut self, surface: &WlSurface) {
         let (source, buffers) = with_states(surface, |states| {
             let mut cached = states.cached_state.get::<ToplevelIconCachedState>();
@@ -105,18 +131,215 @@ fn resolve(
             "bounded the toplevel icon buffers retained for one window"
         );
     }
+    let mut budget = MAX_ICON_PIXEL_BYTES;
     let buffers = buffers
         .iter()
         .take(MAX_ICON_BUFFERS)
         .filter_map(|(buffer, scale)| {
-            // Smithay rejects a non-square or non-shm buffer at `add_buffer`,
-            // so the committed width is the icon's edge length
-            let size = with_buffer_contents(buffer, |_, _, data| data.width).ok()?;
+            let (size, pixels) = read_buffer(buffer, &mut budget, surface)?;
             (size > 0 && *scale > 0).then_some(ViewIconBuffer {
                 size,
                 scale: *scale,
+                pixels,
             })
         })
         .collect::<Vec<_>>();
-    (name.is_some() || !buffers.is_empty()).then_some(ViewIcon { name, buffers })
+    (name.is_some() || !buffers.is_empty())
+        .then(|| ViewIcon(Arc::new(ViewIconData { name, buffers })))
+}
+
+/// Reads one committed buffer's edge length and, when it is small enough and in
+/// a convertible format, a copy of its pixels
+fn read_buffer(
+    buffer: &WlBuffer,
+    budget: &mut usize,
+    surface: &WlSurface,
+) -> Option<(i32, ViewIconPixels)> {
+    with_buffer_contents(buffer, |pointer, length, data| {
+        // Smithay rejects a non-square or non-shm buffer at `add_buffer`, so the
+        // committed width is the icon's edge length
+        let size = data.width;
+        if size > sweets_ipc::MAX_WINDOW_ICON_PIXEL_EDGE {
+            debug!(
+                surface = ?surface.id(),
+                size,
+                limit = sweets_ipc::MAX_WINDOW_ICON_PIXEL_EDGE,
+                "declined to retain an oversized toplevel icon buffer"
+            );
+            return (size, ViewIconPixels::TooLarge);
+        }
+        let Some(opaque) = alpha_policy(data.format) else {
+            debug!(
+                surface = ?surface.id(),
+                format = ?data.format,
+                "declined to retain a toplevel icon buffer in an unconvertible format"
+            );
+            return (size, ViewIconPixels::Unsupported);
+        };
+        let Some(pixels) = copy_rgba(pointer, length, data, opaque) else {
+            debug!(
+                surface = ?surface.id(),
+                size,
+                stride = data.stride,
+                "declined to retain a toplevel icon buffer with an inconsistent layout"
+            );
+            return (size, ViewIconPixels::Unsupported);
+        };
+        let Some(remaining) = budget.checked_sub(pixels.len()) else {
+            debug!(
+                surface = ?surface.id(),
+                size,
+                "declined to retain a toplevel icon buffer past this window's pixel budget"
+            );
+            return (size, ViewIconPixels::TooLarge);
+        };
+        *budget = remaining;
+        (size, ViewIconPixels::Retained(pixels))
+    })
+    .ok()
+}
+
+/// Reports whether a supported shm format carries alpha, or `None` when this
+/// compositor does not convert it
+const fn alpha_policy(format: wl_shm::Format) -> Option<bool> {
+    match format {
+        wl_shm::Format::Argb8888 => Some(false),
+        wl_shm::Format::Xrgb8888 => Some(true),
+        _ => None,
+    }
+}
+
+/// Copies one shm buffer into tightly packed R, G, B, A rows
+#[allow(unsafe_code)]
+fn copy_rgba(
+    pointer: *const u8,
+    length: usize,
+    data: BufferData,
+    opaque: bool,
+) -> Option<Arc<[u8]>> {
+    let width = usize::try_from(data.width).ok()?;
+    let height = usize::try_from(data.height).ok()?;
+    let stride = usize::try_from(data.stride).ok()?;
+    let offset = usize::try_from(data.offset).ok()?;
+    let row_bytes = width.checked_mul(BYTES_PER_PIXEL)?;
+    if width != height || row_bytes == 0 || stride < row_bytes {
+        return None;
+    }
+    let required = offset.checked_add(stride.checked_mul(height)?)?;
+    if required > length {
+        return None;
+    }
+    let mut pixels = vec![0_u8; row_bytes.checked_mul(height)?];
+    for row in 0..height {
+        // SAFETY: Smithay grants read access to this SHM mapping for the
+        // callback's lifetime. The bounds check above proves that every row
+        // starting at `offset + row * stride` holds `row_bytes` within `length`
+        let source =
+            unsafe { std::slice::from_raw_parts(pointer.add(offset + row * stride), row_bytes) };
+        let target = &mut pixels[row * row_bytes..][..row_bytes];
+        for (source, target) in source
+            .chunks_exact(BYTES_PER_PIXEL)
+            .zip(target.chunks_exact_mut(BYTES_PER_PIXEL))
+        {
+            target[0] = source[2];
+            target[1] = source[1];
+            target[2] = source[0];
+            target[3] = if opaque { u8::MAX } else { source[3] };
+        }
+    }
+    Some(pixels.into())
+}
+
+#[cfg(test)]
+impl ViewIconBuffer {
+    pub(crate) fn for_test(size: i32, scale: i32, pixels: ViewIconPixels) -> Self {
+        Self {
+            size,
+            scale,
+            pixels,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::{reexports::wayland_server::protocol::wl_shm, wayland::shm::BufferData};
+
+    use super::copy_rgba;
+
+    fn buffer_data(width: i32, stride: i32, format: wl_shm::Format) -> BufferData {
+        BufferData {
+            offset: 0,
+            width,
+            height: width,
+            stride,
+            format,
+        }
+    }
+
+    #[test]
+    fn shm_rows_convert_to_packed_rgba_across_stride_padding_and_opacity() {
+        // Two rows of two little-endian B, G, R, A pixels, padded to 12 bytes
+        let source: [u8; 24] = [
+            0x10, 0x20, 0x30, 0x40, 0x11, 0x21, 0x31, 0x41, 0xFF, 0xFF, 0xFF, 0xFF, //
+            0x12, 0x22, 0x32, 0x42, 0x13, 0x23, 0x33, 0x43, 0xFF, 0xFF, 0xFF, 0xFF,
+        ];
+        let alpha = copy_rgba(
+            source.as_ptr(),
+            source.len(),
+            buffer_data(2, 12, wl_shm::Format::Argb8888),
+            false,
+        )
+        .unwrap_or_else(|| panic!("a consistent layout must convert"));
+        assert_eq!(
+            alpha.as_ref(),
+            [
+                0x30, 0x20, 0x10, 0x40, 0x31, 0x21, 0x11, 0x41, //
+                0x32, 0x22, 0x12, 0x42, 0x33, 0x23, 0x13, 0x43,
+            ]
+        );
+
+        let opaque = copy_rgba(
+            source.as_ptr(),
+            source.len(),
+            buffer_data(2, 12, wl_shm::Format::Xrgb8888),
+            true,
+        )
+        .unwrap_or_else(|| panic!("a consistent layout must convert"));
+        assert!(opaque.chunks_exact(4).all(|pixel| pixel[3] == u8::MAX));
+    }
+
+    #[test]
+    fn an_inconsistent_shm_layout_is_refused_rather_than_read() {
+        let source = [0_u8; 16];
+        // A mapping one row short of what the declared stride requires
+        assert!(
+            copy_rgba(
+                source.as_ptr(),
+                source.len(),
+                buffer_data(2, 8, wl_shm::Format::Argb8888),
+                false,
+            )
+            .is_some()
+        );
+        assert!(
+            copy_rgba(
+                source.as_ptr(),
+                source.len() - 1,
+                buffer_data(2, 8, wl_shm::Format::Argb8888),
+                false,
+            )
+            .is_none()
+        );
+        // A stride narrower than one row of pixels
+        assert!(
+            copy_rgba(
+                source.as_ptr(),
+                source.len(),
+                buffer_data(2, 4, wl_shm::Format::Argb8888),
+                false,
+            )
+            .is_none()
+        );
+    }
 }

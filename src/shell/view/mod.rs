@@ -33,7 +33,7 @@ pub(in crate::shell) use fence::{
     CommitEvidence, ConfigureEmission, ConfigureFence, content_covers,
 };
 pub(in crate::shell) use geometry::committed_surface_geometry;
-pub(crate) use icon::{ViewIcon, ViewIconBuffer};
+pub(crate) use icon::{ViewIcon, ViewIconBuffer, ViewIconPixels};
 use x11::X11View;
 pub(in crate::shell) use x11::configure_x11_surface;
 use xdg::XdgView;

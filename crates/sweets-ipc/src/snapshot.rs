@@ -146,7 +146,7 @@ pub struct WindowIconSnapshot {
     pub buffers: Vec<WindowIconBufferSnapshot>,
 }
 
-/// One square icon buffer the client declared, described but never carried
+/// One square icon buffer the client declared
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowIconBufferSnapshot {
@@ -154,6 +154,30 @@ pub struct WindowIconBufferSnapshot {
     pub size: i32,
     /// Buffer scale the client declared for that pixel data
     pub scale: i32,
+    /// Whether `window_icon` can deliver this buffer's pixels
+    pub retained: bool,
+}
+
+/// One icon buffer's pixels, the only wire field that carries image data
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowIconPixelsSnapshot {
+    pub window: WindowId,
+    /// Edge length of the square buffer in pixels
+    pub size: i32,
+    /// Buffer scale the client declared for that pixel data
+    pub scale: i32,
+    pub format: WindowIconPixelFormat,
+    /// `size * size * 4` bytes, row-major, base64 with padding
+    pub data: String,
+}
+
+/// Pixel layout of a [`WindowIconPixelsSnapshot`]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowIconPixelFormat {
+    /// Four bytes per pixel in R, G, B, A order, alpha premultiplied
+    Rgba8888Premultiplied,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

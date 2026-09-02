@@ -327,7 +327,11 @@ mod tests {
 
         changed.metadata[0].icon = Some(WindowIconSnapshot {
             name: None,
-            buffers: vec![WindowIconBufferSnapshot { size: 64, scale: 1 }],
+            buffers: vec![WindowIconBufferSnapshot {
+                size: 64,
+                scale: 1,
+                retained: true,
+            }],
         });
         let events = tracker.observe(changed);
         assert_eq!(events.len(), 1);
