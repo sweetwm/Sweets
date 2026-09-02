@@ -374,7 +374,7 @@ fn window_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> WindowSnapshot {
     }
 }
 
-fn window_icon_snapshot(icon: &crate::shell::ViewIcon) -> WindowIconSnapshot {
+pub(super) fn window_icon_snapshot(icon: &crate::shell::ViewIcon) -> WindowIconSnapshot {
     WindowIconSnapshot {
         name: icon.name().map(bounded),
         buffers: icon

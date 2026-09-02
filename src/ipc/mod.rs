@@ -6,5 +6,7 @@ mod replay;
 mod server;
 
 pub(crate) use connection::{ConnectionRead, IpcConnection};
-pub(crate) use events::{ObservationFailureTransition, ObservedState, ObservedWindow};
+pub(crate) use events::{
+    ObservationFailureTransition, ObservedState, ObservedWindow, ObservedWindowMetadata,
+};
 pub(crate) use server::IpcServer;

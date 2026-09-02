@@ -1,6 +1,9 @@
 use tracing::{info, warn};
 
-use crate::ipc::{ObservationFailureTransition, ObservedState, ObservedWindow};
+use crate::ipc::{
+    ObservationFailureTransition, ObservedState, ObservedWindow, ObservedWindowMetadata,
+};
+use crate::shell::ToplevelSnapshot;
 
 use super::{State, bounded_count};
 
@@ -91,25 +94,15 @@ impl State {
             .iter()
             .find(|view| view.active)
             .map(|view| sweets_ipc::WindowId(view.id.number()));
-        let windows = view_snapshots
-            .into_iter()
-            .map(|view| ObservedWindow {
-                id: sweets_ipc::WindowId(view.id.number()),
-                workspace: super::ipc_workspace_location(view.workspace),
-                output: view
-                    .output_name
-                    .map(|name| sweets_ipc::OutputId(super::bounded(&name))),
-                floating: view.floating,
-                maximized: view.maximized,
-                minimized: view.minimized,
-                fullscreen: view.fullscreen,
-                urgent: view.urgent,
-                target: view.target,
-            })
+        let windows = view_snapshots.iter().map(observed_window).collect();
+        let metadata = view_snapshots
+            .iter()
+            .map(observed_window_metadata)
             .collect();
         Ok(ObservedState {
             focus,
             windows,
+            metadata,
             workspaces: self.ipc_workspaces()?,
             outputs: self.ipc_outputs()?,
             inputs: self.ipc_inputs()?,
@@ -117,5 +110,38 @@ impl State {
             locked: self.is_session_locked(),
             shutdown_requested: self.shutdown_requested,
         })
+    }
+}
+
+fn observed_window(view: &ToplevelSnapshot) -> ObservedWindow {
+    ObservedWindow {
+        id: sweets_ipc::WindowId(view.id.number()),
+        workspace: super::ipc_workspace_location(view.workspace),
+        output: view
+            .output_name
+            .as_deref()
+            .map(|name| sweets_ipc::OutputId(super::bounded(name))),
+        floating: view.floating,
+        maximized: view.maximized,
+        minimized: view.minimized,
+        fullscreen: view.fullscreen,
+        urgent: view.urgent,
+        target: view.target,
+    }
+}
+
+/// Projects the metadata exactly as the singular `window` query publishes it, so
+/// a change the published snapshot would truncate away raises no event.
+fn observed_window_metadata(view: &ToplevelSnapshot) -> ObservedWindowMetadata {
+    ObservedWindowMetadata {
+        id: sweets_ipc::WindowId(view.id.number()),
+        title: view.title.as_deref().map(super::bounded),
+        app_id: view.app_id.as_deref().map(super::bounded),
+        class: view.class.as_deref().map(super::bounded),
+        instance: view.instance.as_deref().map(super::bounded),
+        icon: view
+            .icon
+            .as_ref()
+            .map(super::snapshots::window_icon_snapshot),
     }
 }

@@ -9,7 +9,7 @@ mod wire;
 pub use event::{
     ConfigEvent, Event, EventFilter, EventKind, EventReplay, EventReplayQuery, EventResumeAck,
     EventResumeStatus, FocusEvent, InputEvent, LockEvent, OutputEvent, Subscription,
-    SubscriptionAck, WindowEvent, WorkspaceEvent,
+    SubscriptionAck, WindowEvent, WindowMetadataEvent, WorkspaceEvent,
 };
 pub use snapshot::{
     AccelProfile, AdaptiveSyncMode, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot,
@@ -29,7 +29,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 25;
+pub const PROTOCOL_VERSION: u16 = 26;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;

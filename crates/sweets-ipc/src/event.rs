@@ -13,6 +13,7 @@ pub struct Subscription {
 pub enum EventFilter {
     Focus,
     Window,
+    WindowMetadata,
     Workspace,
     Output,
     Input,
@@ -22,9 +23,10 @@ pub enum EventFilter {
 }
 
 impl EventFilter {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Focus,
         Self::Window,
+        Self::WindowMetadata,
         Self::Workspace,
         Self::Output,
         Self::Input,
@@ -37,6 +39,7 @@ impl EventFilter {
         match self {
             Self::Focus => "focus",
             Self::Window => "window",
+            Self::WindowMetadata => "window_metadata",
             Self::Workspace => "workspace",
             Self::Output => "output",
             Self::Input => "input",
@@ -104,6 +107,7 @@ pub struct Event {
 pub enum EventKind {
     Focus(FocusEvent),
     Window(WindowEvent),
+    WindowMetadata(WindowMetadataEvent),
     Workspace(WorkspaceEvent),
     Output(OutputEvent),
     Input(InputEvent),
@@ -117,6 +121,7 @@ impl EventKind {
         match self {
             Self::Focus(_) => EventFilter::Focus,
             Self::Window(_) => EventFilter::Window,
+            Self::WindowMetadata(_) => EventFilter::WindowMetadata,
             Self::Workspace(_) => EventFilter::Workspace,
             Self::Output(_) => EventFilter::Output,
             Self::Input(_) => EventFilter::Input,
@@ -136,6 +141,16 @@ pub struct FocusEvent {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowEvent {
+    pub windows: Vec<WindowId>,
+}
+
+/// Mapped windows whose descriptive metadata changed since the last observation
+///
+/// Windows that appeared or disappeared are reported by [`WindowEvent`] instead,
+/// so this payload only ever names windows that were already observed
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowMetadataEvent {
     pub windows: Vec<WindowId>,
 }
 
