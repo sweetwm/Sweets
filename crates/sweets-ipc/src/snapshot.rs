@@ -135,6 +135,25 @@ pub struct WindowSnapshot {
     pub minimized: bool,
     pub fullscreen: bool,
     pub urgent: bool,
+    pub icon: Option<WindowIconSnapshot>,
+}
+
+/// One window's committed `xdg-toplevel-icon-v1` state
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowIconSnapshot {
+    pub name: Option<String>,
+    pub buffers: Vec<WindowIconBufferSnapshot>,
+}
+
+/// One square icon buffer the client declared, described but never carried
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowIconBufferSnapshot {
+    /// Edge length of the square buffer in pixels
+    pub size: i32,
+    /// Buffer scale the client declared for that pixel data
+    pub scale: i32,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -144,7 +163,7 @@ pub enum WindowKind {
     X11,
 }
 
-/// One live layer-shell root. Popups are intentionally independent and absent.
+/// One live layer-shell root. Popups are intentionally independent and absent
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayerSnapshot {

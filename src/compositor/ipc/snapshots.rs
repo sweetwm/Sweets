@@ -6,8 +6,9 @@ use sweets_ipc::{
     LayerKind, LayerSnapshot, LayoutKind, MasterPosition, ModeSnapshot, OpeningPolicySnapshot,
     OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend, RuleDiagnostic,
     RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
-    RuleSizeSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, WindowId, WindowKind,
-    WindowRuleSnapshot, WindowSnapshot, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
+    RuleSizeSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, WindowIconBufferSnapshot,
+    WindowIconSnapshot, WindowId, WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceId,
+    WorkspaceSelector, WorkspaceSnapshot,
 };
 
 use super::{State, bounded, bounded_count, validate_input_id, validate_output_id};
@@ -369,6 +370,27 @@ fn window_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> WindowSnapshot {
         minimized: snapshot.minimized,
         fullscreen: snapshot.fullscreen,
         urgent: snapshot.urgent,
+        icon: snapshot.icon.as_ref().map(window_icon_snapshot),
+    }
+}
+
+fn window_icon_snapshot(icon: &crate::shell::ViewIcon) -> WindowIconSnapshot {
+    WindowIconSnapshot {
+        name: icon.name().map(bounded),
+        buffers: icon
+            .buffers()
+            .iter()
+            .take(sweets_ipc::MAX_WINDOW_ICON_BUFFERS)
+            .copied()
+            .map(window_icon_buffer_snapshot)
+            .collect(),
+    }
+}
+
+fn window_icon_buffer_snapshot(buffer: crate::shell::ViewIconBuffer) -> WindowIconBufferSnapshot {
+    WindowIconBufferSnapshot {
+        size: buffer.size(),
+        scale: buffer.scale(),
     }
 }
 

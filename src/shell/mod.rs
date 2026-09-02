@@ -69,7 +69,7 @@ pub(crate) use popup::PopupConstraint;
 use relayout::LayoutRepositionPolicy;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
-pub(crate) use view::ViewKind;
+pub(crate) use view::{ViewIcon, ViewIconBuffer, ViewKind};
 pub(crate) use x11::X11WindowId;
 
 #[derive(Clone, Debug)]
@@ -81,6 +81,7 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) app_id: Option<String>,
     pub(crate) class: Option<String>,
     pub(crate) instance: Option<String>,
+    pub(crate) icon: Option<ViewIcon>,
     pub(crate) active: bool,
     pub(crate) maximized: bool,
     pub(crate) minimized: bool,
@@ -555,6 +556,7 @@ impl ShellState {
             app_id: metadata.app_id,
             class: metadata.class,
             instance: metadata.instance,
+            icon: metadata.icon,
             active: self.desktop.focused() == Some(view.id()) && self.desktop.is_visible(view.id()),
             maximized: self.desktop.is_maximized(view.id()),
             minimized: self.desktop.is_minimized(view.id()),

@@ -15,6 +15,7 @@ use smithay::{
 use tracing::trace;
 
 use super::backend::{ViewConfiguration, ViewMetadata};
+use super::icon::ToplevelIcon;
 
 mod geometry;
 
@@ -44,6 +45,7 @@ impl From<ViewConfiguration> for XdgConfiguration {
 pub(super) struct XdgView {
     surface: ToplevelSurface,
     configured: Option<XdgConfiguration>,
+    icon: ToplevelIcon,
 }
 
 impl XdgView {
@@ -51,7 +53,14 @@ impl XdgView {
         Self {
             surface,
             configured: None,
+            icon: ToplevelIcon::default(),
         }
+    }
+
+    /// The icon protocol is double-buffered, so the committed value is only
+    /// available once the client commits its root surface
+    pub(super) fn refresh_icon(&mut self) {
+        self.icon.refresh(self.surface.wl_surface());
     }
 
     pub(super) fn parent_for_surface(surface: &ToplevelSurface) -> Option<WlSurface> {
@@ -118,24 +127,22 @@ impl XdgView {
     }
 
     pub(super) fn metadata(&self) -> ViewMetadata {
-        with_states(self.surface.wl_surface(), |states| {
+        let (title, app_id) = with_states(self.surface.wl_surface(), |states| {
             states
                 .data_map
                 .get::<XdgToplevelSurfaceData>()
                 .and_then(|attributes| attributes.lock().ok())
-                .map(|attributes| ViewMetadata {
-                    title: attributes.title.clone(),
-                    app_id: attributes.app_id.clone(),
-                    class: None,
-                    instance: None,
+                .map_or((None, None), |attributes| {
+                    (attributes.title.clone(), attributes.app_id.clone())
                 })
-                .unwrap_or(ViewMetadata {
-                    title: None,
-                    app_id: None,
-                    class: None,
-                    instance: None,
-                })
-        })
+        });
+        ViewMetadata {
+            title,
+            app_id,
+            class: None,
+            instance: None,
+            icon: self.icon.get().cloned(),
+        }
     }
 
     pub(super) fn opening_identity(&self) -> sweets_config::ViewIdentity {

@@ -19,7 +19,8 @@ pub use snapshot::{
     ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
     RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
     RuleSizeSnapshot, RuleStacking, SpecialWorkspaceSnapshot, SwitchKind, SwitchSnapshot,
-    SwitchState, Transform, WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
+    SwitchState, Transform, WindowIconBufferSnapshot, WindowIconSnapshot, WindowKind,
+    WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -28,7 +29,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 24;
+pub const PROTOCOL_VERSION: u16 = 25;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -49,6 +50,7 @@ pub const MAX_WINDOWS: usize = 256;
 pub const MAX_LAYERS: usize = 64;
 pub const MAX_WORKSPACES: usize = MAX_OUTPUTS * 10 + MAX_WINDOWS;
 pub const MAX_INPUTS: usize = 64;
+pub const MAX_WINDOW_ICON_BUFFERS: usize = 16;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
