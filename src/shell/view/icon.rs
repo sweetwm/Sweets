@@ -13,10 +13,11 @@ use smithay::{
     wayland::{
         compositor::with_states,
         shm::{BufferData, with_buffer_contents},
-        xdg_toplevel_icon::ToplevelIconCachedState,
     },
 };
 use tracing::debug;
+
+use crate::protocol::CommittedToplevelIcon;
 
 const MAX_ICON_BUFFERS: usize = 16;
 /// Bytes of retained icon pixels one window may own
@@ -185,22 +186,17 @@ impl ToplevelIcon {
     /// Re-reads the committed icon, copying pixel data only when the client
     /// actually changed the icon
     pub(in crate::shell) fn refresh(&mut self, surface: &WlSurface) {
-        let (source, buffers) = with_states(surface, |states| {
-            let mut cached = states.cached_state.get::<ToplevelIconCachedState>();
-            let current = cached.current();
-            let name = current.icon_name().map(str::to_owned);
-            let buffers = current.buffers().to_vec();
-            let source = IconSource {
-                name: name.clone(),
-                buffers: buffers.iter().map(|(buffer, _)| buffer.id()).collect(),
-            };
-            (source, buffers)
-        });
+        let committed = with_states(surface, crate::protocol::committed_toplevel_icon);
+        let CommittedToplevelIcon { name, buffers } = committed;
+        let source = IconSource {
+            name: name.clone(),
+            buffers: buffers.iter().map(|(buffer, _)| buffer.id()).collect(),
+        };
 
         if self.source.as_ref() == Some(&source) {
             return;
         }
-        self.resolved = resolve(source.name.clone(), &buffers, surface);
+        self.resolved = resolve(name, &buffers, surface);
         self.source = Some(source);
     }
 

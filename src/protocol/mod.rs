@@ -39,7 +39,6 @@ use smithay::{
         viewporter::ViewporterState,
         xdg_activation::XdgActivationState,
         xdg_system_bell::XdgSystemBellState,
-        xdg_toplevel_icon::XdgToplevelIconManager,
     },
 };
 
@@ -67,6 +66,7 @@ mod state;
 pub(crate) mod surface;
 mod xwayland;
 
+pub(crate) use desktop::icon::{CommittedToplevelIcon, committed_toplevel_icon};
 pub(crate) use output::frame::FrameTimerUpdate;
 pub(crate) use session::IdleTimerUpdate;
 pub(crate) use surface::background_effect::{
@@ -110,7 +110,7 @@ pub(crate) struct State {
     _alpha_modifier: AlphaModifierState,
     _background_effect: surface::background_effect::BackgroundEffectState,
     _system_bell: XdgSystemBellState,
-    _toplevel_icon: XdgToplevelIconManager,
+    _toplevel_icon: desktop::icon::ToplevelIconState,
     _pointer_constraints: PointerConstraintsState,
     _pointer_gestures: PointerGesturesState,
     _relative_pointer: RelativePointerManagerState,

@@ -42,7 +42,6 @@ use smithay::{
         viewporter::ViewporterState,
         xdg_activation::XdgActivationState,
         xdg_system_bell::XdgSystemBellState,
-        xdg_toplevel_icon::XdgToplevelIconManager,
     },
 };
 
@@ -238,7 +237,7 @@ impl State {
                 display,
             ),
             _system_bell: XdgSystemBellState::new::<Self>(display),
-            _toplevel_icon: XdgToplevelIconManager::new::<Self>(display),
+            _toplevel_icon: super::desktop::icon::ToplevelIconState::new(display),
             _pointer_constraints: PointerConstraintsState::new::<Self>(display),
             _pointer_gestures: PointerGesturesState::new::<Self>(display),
             _relative_pointer: RelativePointerManagerState::new::<Self>(display),
