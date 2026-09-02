@@ -231,6 +231,9 @@ impl State {
                 .ipc_window_rule(window)
                 .map(Box::new)
                 .map(ResponseData::WindowRule),
+            RequestKind::WindowIcon(query) => {
+                self.ipc_window_icon(query).map(ResponseData::WindowIcon)
+            }
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),
             RequestKind::Input(input) => self.ipc_input(input).map(ResponseData::Input),
             RequestKind::Frames => Ok(ResponseData::Frames(

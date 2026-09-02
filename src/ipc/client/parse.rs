@@ -4,8 +4,8 @@ use sweets_ipc::{
     Action, BatchQuery, BatchQueryItem, CycleDirection, Direction, EventFilter, EventReplayQuery,
     FocusedResize, InputId, LayoutKind, LayoutResetScope, OutputId, OutputPower, PROTOCOL_VERSION,
     Request, RequestKind, ResizeAxis, ResizeDirection, Subscription, WindowDirection,
-    WindowFloating, WindowFullscreen, WindowId, WindowMaximized, WindowMinimized, WindowOutput,
-    WindowWorkspace, WorkspaceId, WorkspaceSelector,
+    WindowFloating, WindowFullscreen, WindowIconQuery, WindowId, WindowMaximized, WindowMinimized,
+    WindowOutput, WindowWorkspace, WorkspaceId, WorkspaceSelector,
 };
 
 use super::Error;
@@ -66,6 +66,21 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["layers"] => RequestKind::Layers,
         ["window", window] => RequestKind::Window(parse_window(window)?),
         ["window-rule", window] => RequestKind::WindowRule(parse_window(window)?),
+        ["window-icon", window] => RequestKind::WindowIcon(WindowIconQuery {
+            window: parse_window(window)?,
+            size: None,
+            scale: None,
+        }),
+        ["window-icon", window, size] => RequestKind::WindowIcon(WindowIconQuery {
+            window: parse_window(window)?,
+            size: Some(parse_icon_dimension(size, "icon size")?),
+            scale: None,
+        }),
+        ["window-icon", window, size, scale] => RequestKind::WindowIcon(WindowIconQuery {
+            window: parse_window(window)?,
+            size: Some(parse_icon_dimension(size, "icon size")?),
+            scale: Some(parse_icon_dimension(scale, "icon scale")?),
+        }),
         ["inputs"] => RequestKind::Inputs,
         ["input", input] => RequestKind::Input(InputId(bounded(input, "input ID")?)),
         ["frames"] => RequestKind::Frames,
@@ -379,6 +394,13 @@ fn parse_window(value: &str) -> Result<WindowId, Error> {
     Ok(WindowId(number))
 }
 
+fn parse_icon_dimension(value: &str, name: &str) -> Result<i32, Error> {
+    match value.parse::<i32>() {
+        Ok(parsed) if parsed > 0 => Ok(parsed),
+        _ => Err(usage(&format!("{name} must be a positive integer"))),
+    }
+}
+
 fn bounded(value: &str, name: &str) -> Result<String, Error> {
     if value.is_empty() || value.len() > sweets_ipc::MAX_STRING_BYTES {
         return Err(usage(&format!(
@@ -400,6 +422,7 @@ pub(super) fn help() -> &'static str {
        version | outputs | output OUTPUT_ID\n\
        workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n\
        windows | window WINDOW_ID | window-rule WINDOW_ID | layers\n\
+       window-icon WINDOW_ID [SIZE [SCALE]]\n\
        batch [--window ID] [--output ID] [--input ID] [--frame OUTPUT_ID]\n\
              [--workspace NUMBER]\n\
              [--workspace-at NUMBER OUTPUT_ID] ...\n\

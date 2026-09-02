@@ -13,8 +13,8 @@ use std::{
 };
 
 use sweets_ipc::{
-    MAX_RESPONSE_BYTES, Outcome, Request, Response, ResponseData, XWaylandRuntimeState,
-    XWaylandSnapshot, decode_response, encode_request,
+    MAX_RESPONSE_BYTES, Outcome, Request, Response, ResponseData, WindowIconPixelsSnapshot,
+    XWaylandRuntimeState, XWaylandSnapshot, decode_response, encode_request,
 };
 
 pub(crate) fn run(arguments: Vec<OsString>) -> ExitCode {
@@ -100,9 +100,15 @@ fn validate_response(response: &Response, expected_id: u64) -> Result<(), Error>
 fn print_human(response: Response) -> Result<(), Error> {
     match response.outcome {
         Outcome::Success(ResponseData::Xwayland(snapshot)) => print_xwayland(snapshot),
+        Outcome::Success(ResponseData::WindowIcon(snapshot)) => print_window_icon(snapshot),
         Outcome::Success(value) => print_pretty(value),
         Outcome::Error(error) => Err(server_error(error)),
     }
+}
+
+fn print_window_icon(snapshot: WindowIconPixelsSnapshot) -> Result<(), Error> {
+    println!("{}", snapshot.data);
+    Ok(())
 }
 
 fn print_pretty(value: ResponseData) -> Result<(), Error> {

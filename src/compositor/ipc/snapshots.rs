@@ -7,8 +7,9 @@ use sweets_ipc::{
     OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend, RuleDiagnostic,
     RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
     RuleSizeSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, WindowIconBufferSnapshot,
-    WindowIconSnapshot, WindowId, WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceId,
-    WorkspaceSelector, WorkspaceSnapshot,
+    WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconQuery, WindowIconSnapshot, WindowId,
+    WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceId, WorkspaceSelector,
+    WorkspaceSnapshot,
 };
 
 use super::{State, bounded, bounded_count, validate_input_id, validate_output_id};
@@ -132,6 +133,39 @@ impl State {
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))
     }
 
+    /// One window's icon pixels. The window resolves through the same singular
+    /// owner the `window` query uses, so the two can never disagree about which
+    /// windows exist or which buffers they declared
+    pub(super) fn ipc_window_icon(
+        &self,
+        query: WindowIconQuery,
+    ) -> Result<WindowIconPixelsSnapshot, IpcError> {
+        validate_window_icon_query(&query)?;
+        let icon = self
+            .ipc_view_snapshot(query.window.0)
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))?
+            .icon
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "window has no committed icon"))?;
+        let buffer = select_window_icon_buffer(icon.buffers(), &query)?;
+        match buffer.pixels() {
+            crate::shell::ViewIconPixels::Retained(pixels) => Ok(WindowIconPixelsSnapshot {
+                window: query.window,
+                size: buffer.size(),
+                scale: buffer.scale(),
+                format: WindowIconPixelFormat::Rgba8888Premultiplied,
+                data: sweets_ipc::encode_base64(pixels),
+            }),
+            crate::shell::ViewIconPixels::TooLarge => Err(IpcError::new(
+                ErrorCode::LimitExceeded,
+                "icon buffer's pixels exceed what this compositor retains for transport",
+            )),
+            crate::shell::ViewIconPixels::Unsupported => Err(IpcError::new(
+                ErrorCode::Unavailable,
+                "icon buffer format is not one this compositor converts",
+            )),
+        }
+    }
+
     pub(super) fn ipc_special_workspace(&self) -> Result<SpecialWorkspaceSnapshot, IpcError> {
         let views = self.special_workspace_views();
         bounded_count(
@@ -244,6 +278,7 @@ pub(super) fn capabilities() -> Capabilities {
             "layers",
             "window",
             "window_rule",
+            "window_icon",
             "inputs",
             "input",
             "frames",
@@ -381,17 +416,61 @@ pub(super) fn window_icon_snapshot(icon: &crate::shell::ViewIcon) -> WindowIconS
             .buffers()
             .iter()
             .take(sweets_ipc::MAX_WINDOW_ICON_BUFFERS)
-            .copied()
             .map(window_icon_buffer_snapshot)
             .collect(),
     }
 }
 
-fn window_icon_buffer_snapshot(buffer: crate::shell::ViewIconBuffer) -> WindowIconBufferSnapshot {
+fn window_icon_buffer_snapshot(buffer: &crate::shell::ViewIconBuffer) -> WindowIconBufferSnapshot {
     WindowIconBufferSnapshot {
         size: buffer.size(),
         scale: buffer.scale(),
+        retained: matches!(buffer.pixels(), crate::shell::ViewIconPixels::Retained(_)),
     }
+}
+
+fn validate_window_icon_query(query: &WindowIconQuery) -> Result<(), IpcError> {
+    if query.size.is_some_and(|size| size <= 0) || query.scale.is_some_and(|scale| scale <= 0) {
+        return Err(IpcError::new(
+            ErrorCode::InvalidRequest,
+            "icon size and scale must be positive",
+        ));
+    }
+    Ok(())
+}
+
+fn select_window_icon_buffer<'a>(
+    buffers: &'a [crate::shell::ViewIconBuffer],
+    query: &WindowIconQuery,
+) -> Result<&'a crate::shell::ViewIconBuffer, IpcError> {
+    let matching = buffers
+        .iter()
+        .filter(|buffer| query.size.is_none_or(|size| buffer.size() == size))
+        .filter(|buffer| query.scale.is_none_or(|scale| buffer.scale() == scale))
+        .collect::<Vec<_>>();
+    let missing = || IpcError::new(ErrorCode::NotFound, "window declared no such icon buffer");
+    if query.size.is_some() {
+        return match matching.as_slice() {
+            [] => Err(missing()),
+            [buffer] => Ok(buffer),
+            _ => Err(IpcError::new(
+                ErrorCode::Ambiguous,
+                "icon size is ambiguous; provide a scale",
+            )),
+        };
+    }
+    matching
+        .iter()
+        .copied()
+        .filter(|buffer| matches!(buffer.pixels(), crate::shell::ViewIconPixels::Retained(_)))
+        .max_by_key(|buffer| (buffer.size(), buffer.scale()))
+        .or_else(|| {
+            matching
+                .iter()
+                .copied()
+                .max_by_key(|buffer| (buffer.size(), buffer.scale()))
+        })
+        .ok_or_else(missing)
 }
 
 fn layer_snapshot(
@@ -602,10 +681,15 @@ mod tests {
 
     use sweets_ipc::{
         BatchQuery, BatchQueryItem, ErrorCode, InputId, LayerBlurMode, LayerBlurPolicy, LayerKind,
-        OutputId, WindowId, WorkspaceId, WorkspaceSelector,
+        OutputId, WindowIconQuery, WindowId, WorkspaceId, WorkspaceSelector,
     };
 
-    use super::{capabilities, layer_snapshot, opening_policy_snapshot, validate_batch};
+    use crate::shell::{ViewIconBuffer, ViewIconPixels};
+
+    use super::{
+        capabilities, layer_snapshot, opening_policy_snapshot, select_window_icon_buffer,
+        validate_batch,
+    };
 
     #[test]
     fn layer_snapshot_explains_resolved_rule_and_blur_gate() {
@@ -793,5 +877,45 @@ mod tests {
         };
         let error = validate_batch(&over_budget).expect_err("response-cost overflow must fail");
         assert_eq!(error.code, ErrorCode::LimitExceeded);
+    }
+
+    #[test]
+    fn icon_selection_prefers_retained_pixels_and_explains_every_refusal() {
+        let buffers = [
+            ViewIconBuffer::for_test(32, 1, ViewIconPixels::Retained([0; 4].into())),
+            ViewIconBuffer::for_test(32, 2, ViewIconPixels::Unsupported),
+            ViewIconBuffer::for_test(256, 1, ViewIconPixels::TooLarge),
+        ];
+        let query = |size, scale| WindowIconQuery {
+            window: WindowId(1),
+            size,
+            scale,
+        };
+
+        // The default request skips the larger undeliverable buffer
+        let selected = select_window_icon_buffer(&buffers, &query(None, None))
+            .unwrap_or_else(|error| panic!("a retained buffer must be selected: {error:?}"));
+        assert_eq!((selected.size(), selected.scale()), (32, 1));
+
+        // A named size keeps an undeliverable buffer visible so the caller
+        // learns why, and resolves an ambiguous size only with a scale
+        let selected = select_window_icon_buffer(&buffers, &query(Some(256), None))
+            .unwrap_or_else(|error| panic!("a declared buffer must be selected: {error:?}"));
+        assert!(matches!(selected.pixels(), ViewIconPixels::TooLarge));
+        assert_eq!(
+            select_window_icon_buffer(&buffers, &query(Some(32), None))
+                .expect_err("two scales at one size are ambiguous")
+                .code,
+            ErrorCode::Ambiguous
+        );
+        let selected = select_window_icon_buffer(&buffers, &query(Some(32), Some(2)))
+            .unwrap_or_else(|error| panic!("an exact selector must resolve: {error:?}"));
+        assert!(matches!(selected.pixels(), ViewIconPixels::Unsupported));
+        assert_eq!(
+            select_window_icon_buffer(&buffers, &query(Some(48), None))
+                .expect_err("an undeclared size is absent")
+                .code,
+            ErrorCode::NotFound
+        );
     }
 }

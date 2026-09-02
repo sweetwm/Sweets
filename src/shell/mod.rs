@@ -69,7 +69,7 @@ pub(crate) use popup::PopupConstraint;
 use relayout::LayoutRepositionPolicy;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
-pub(crate) use view::{ViewIcon, ViewIconBuffer, ViewKind};
+pub(crate) use view::{ViewIcon, ViewIconBuffer, ViewIconPixels, ViewKind};
 pub(crate) use x11::X11WindowId;
 
 #[derive(Clone, Debug)]

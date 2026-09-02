@@ -1,10 +1,13 @@
 //! Owned wire types for the local Sweets control socket.
 //!
-//! This crate intentionally has no compositor or Smithay dependency.
+//! This crate intentionally has no compositor or Smithay dependency
 
+mod base64;
 mod event;
 mod snapshot;
 mod wire;
+
+pub use base64::encode_base64;
 
 pub use event::{
     ConfigEvent, Event, EventFilter, EventKind, EventReplay, EventReplayQuery, EventResumeAck,
@@ -19,8 +22,9 @@ pub use snapshot::{
     ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
     RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
     RuleSizeSnapshot, RuleStacking, SpecialWorkspaceSnapshot, SwitchKind, SwitchSnapshot,
-    SwitchState, Transform, WindowIconBufferSnapshot, WindowIconSnapshot, WindowKind,
-    WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
+    SwitchState, Transform, WindowIconBufferSnapshot, WindowIconPixelFormat,
+    WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind, WindowRuleSnapshot, WindowSnapshot,
+    WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -51,6 +55,8 @@ pub const MAX_LAYERS: usize = 64;
 pub const MAX_WORKSPACES: usize = MAX_OUTPUTS * 10 + MAX_WINDOWS;
 pub const MAX_INPUTS: usize = 64;
 pub const MAX_WINDOW_ICON_BUFFERS: usize = 16;
+/// Largest icon buffer edge whose pixels one response frame can carry
+pub const MAX_WINDOW_ICON_PIXEL_EDGE: i32 = 128;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -76,6 +82,7 @@ pub enum RequestKind {
     Layers,
     Window(WindowId),
     WindowRule(WindowId),
+    WindowIcon(WindowIconQuery),
     Inputs,
     Input(InputId),
     Frames,
@@ -85,6 +92,17 @@ pub enum RequestKind {
     Xwayland,
     Subscribe(Subscription),
     Action(Action),
+}
+
+/// Selects one of a window's declared icon buffers
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowIconQuery {
+    pub window: WindowId,
+    #[serde(default)]
+    pub size: Option<i32>,
+    #[serde(default)]
+    pub scale: Option<i32>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -334,6 +352,7 @@ pub enum ResponseData {
     Layers(Vec<LayerSnapshot>),
     Window(WindowSnapshot),
     WindowRule(Box<WindowRuleSnapshot>),
+    WindowIcon(WindowIconPixelsSnapshot),
     Inputs(Vec<InputSnapshot>),
     Input(InputSnapshot),
     Frames(Vec<FrameClockSnapshot>),
