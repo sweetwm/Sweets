@@ -935,6 +935,23 @@ impl ShellState {
             .and_then(super::transaction::scene::PresentedView::drawn)
     }
 
+    /// The rectangle a view may honestly be *retained* at.
+    ///
+    /// Retention draws a view the round has stopped presenting as a still
+    /// picture, out of whatever buffer it already holds, and never configures
+    /// it. So it must be able to paint what it is given. A layout that presents
+    /// fewer views than it holds configures the ones it hides at the full slot
+    /// and places them directly, deliberately without a fence: they receive no
+    /// frame callbacks and never draw that size, while the presentation records
+    /// it. Retaining such a view paints unpainted slot area, which is the
+    /// artifact retention exists to remove: an instrumented deck arrival showed
+    /// exactly that view, recorded at a 1412-tall slot while its client had
+    /// committed 696.
+    ///
+    /// Retain nothing for it instead, which is exactly what happened before
+    /// backgrounds were retained at all. Whether that recorded rectangle should
+    /// exist is residual 1 in `plan/LAYOUT-OCCLUSION-ANIMATION.md`, which is
+    /// open for deck and must not be solved from here.
     fn retainable_presentation(&self, view_id: ViewId) -> Option<(LayoutRect, LayoutRect)> {
         let (outer, content) = self.presented_target(view_id)?;
         let committed = self
@@ -1664,7 +1681,24 @@ fn occluded_membership_change(
         && entering_or_leaving.all(|id| desktop.is_mapped_on_visible_workspace(id))
 }
 
-/// Every view this round stops presenting while it stays on the desktop
+/// Every view this round stops presenting while it stays on the desktop.
+///
+/// The removed half of [`occluded_membership_change`], asked one level down:
+/// that predicate decides whether the round may animate at all, and this one
+/// decides what has to be drawn underneath it while it does. Both read
+/// `DesktopState::is_mapped_on_visible_workspace`, so a view that is closing,
+/// minimizing or leaving for a hidden workspace is excluded here exactly as it
+/// is excluded there - each of those owns a transition of its own, and
+/// retaining a second picture of it would draw it twice.
+///
+/// A view with a slot of its own to travel to is admitted as an ordinary
+/// member instead and drawn by its own motion; `begin_ready_relayout` drops it
+/// from what this returns, for the same reason. Retention is what answers for
+/// a view that has stopped being presented and is *not* moving.
+///
+/// Captured where the round is admitted, because `presented` still describes
+/// where each view was drawn and stops doing so at the handoff; see
+/// [`RetainedBackground`].
 fn occluded_retention(
     desktop: &crate::desktop::DesktopState,
     source: &[ViewId],

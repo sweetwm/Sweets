@@ -55,12 +55,7 @@ impl LayoutRepositionPolicy {
         }
     }
 
-    /// The logical output this keyboard move is reversing or departing from.
-    ///
-    /// An interrupted crossing motion still identifies the output where its
-    /// previous leg began. The new leg must instead own the output the window
-    /// has logically reached, or a reversal can name the same output as both
-    /// ends and disappear from the other side of the seam.
+    /// The logical output this keyboard move is reversing or departing from
     pub(in crate::shell) fn keyboard_source_output(&self, view_id: ViewId) -> Option<&str> {
         match self {
             Self::KeyboardOutputMove {
@@ -75,11 +70,7 @@ impl LayoutRepositionPolicy {
     }
 
     /// True while this member is the window a keyboard output move is
-    /// carrying across the seam.
-    ///
-    /// It is the one member of its round whose source and destination are on
-    /// different outputs, so it is the only one the output-transfer and
-    /// multi-output rules below exist for.
+    /// carrying across the seam
     fn migrates_across_outputs(&self, view_id: ViewId) -> bool {
         matches!(self, Self::KeyboardOutputMove { view_id: owner, .. } if *owner == view_id)
     }
@@ -88,12 +79,7 @@ impl LayoutRepositionPolicy {
         self.migrates_across_outputs(view_id) && target.is_some_and(|target| target != source)
     }
 
-    /// The window a pointer release dropped, if this policy carries one.
-    ///
-    /// Its image outlives the grab: nothing draws that window live at a
-    /// rectangle worth caching between the release and this round's handoff,
-    /// and the resize that follows needs one. See
-    /// `ShellState::dropped_view_awaiting_relayout`.
+    /// The window a pointer release dropped, if this policy carries one
     pub(in crate::shell) fn dropped_view(&self) -> Option<ViewId> {
         match self {
             Self::ForceMouseDrop { view_id, .. } => Some(*view_id),
@@ -101,16 +87,7 @@ impl LayoutRepositionPolicy {
         }
     }
 
-    /// True while this member's motion may only be drawn on its own output.
-    ///
-    /// An ordinary layout motion is display-owned by the output pacing it, so
-    /// curve overshoot cannot enter a neighbour. The two motions that
-    /// deliberately cross the seam are not: the keyboard output move, and the
-    /// motion continuing a drop that changed a window's output. The dropped
-    /// window was drawn on both sides of the seam right up to the button
-    /// release - a drag is direct manipulation and nothing confines it - so
-    /// confining what continues it made the half on the source output vanish
-    /// in the frame the button came up.
+    /// True while this member's motion may only be drawn on its own output
     fn motion_is_output_exclusive(&self, view_id: ViewId) -> bool {
         !self.migrates_across_outputs(view_id)
             && !matches!(
@@ -150,22 +127,15 @@ pub(super) struct ReadyRelayoutCandidate {
     pub(super) target_outer: LayoutRect,
     pub(super) target_content: LayoutRect,
     pub(super) target_visual: ResizeVisual,
-    /// Set when this candidate took over a window that was still opening.
+    /// Set when this candidate took over a window that was still opening
     pub(super) residual: Option<super::transition::resize::ResizeResidual>,
-    /// True when this member's client is recomposing its content because its
-    /// fullscreen state changed in this round.
-    ///
-    /// A property of the member rather than a decision about the round: a
-    /// coalesced round may carry one window entering fullscreen beside
-    /// ordinary survivors, and only the one changing state has two different
-    /// pictures for its ends. See `recomposing_views`.
     pub(super) recomposes: bool,
 }
 
 impl ReadyRelayoutCandidate {
     /// True when this candidate's slot actually moves or changes size, which
     /// is what makes it a relayout member and what supersedes any opening the
-    /// view still owns.
+    /// view still owns
     pub(super) fn changes_geometry(&self) -> bool {
         self.source_outer != self.target_outer || self.source_content != self.target_content
     }
@@ -176,25 +146,9 @@ pub(super) struct RelayoutBatch {
     source_order: Vec<ViewId>,
     target_order: Vec<ViewId>,
     members: Vec<ViewId>,
-    /// Every view this round stops presenting while it stays on the desktop
     retained_background: Vec<RetainedBackground>,
 }
 
-/// One view a round stopped presenting, and the rectangle it was drawn at.
-///
-/// The geometry travels with the round rather than being read from the
-/// presented sample when the scene draws it. This view has no motion of its
-/// own - being retained is precisely the statement that it is not moving - so
-/// that sample is its only other source, and by the time the round is
-/// animating the sample describes where the desktop has moved it to, not where
-/// it was. It was then drawn at the cover's own rectangle out of a buffer that
-/// could not fill it, which is the flicker behind a growing monocle window.
-///
-/// Three attempts to fix that by changing when samples are dropped each broke
-/// something further away, because that lifetime is shared with close,
-/// minimize, restore and every workspace switch. See
-/// `plan/LAYOUT-OCCLUSION-ANIMATION.md` section 7.1. The rectangle belongs to
-/// the transition that retained it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct RetainedBackground {
     pub(super) view_id: ViewId,
@@ -203,21 +157,11 @@ pub(super) struct RetainedBackground {
 }
 
 pub(super) enum ReadyRelayoutTopology {
-    /// Safe to animate, retaining the listed views underneath for the round
     Stable(Vec<RetainedBackground>),
     Unsafe,
 }
 
 impl ShellState {
-    /// Prepares one coherent geometry sample for every member of the active
-    /// relayout.
-    ///
-    /// A cross-output round contains the migrating window and the neighbours
-    /// reflowing around it. Sampling those members from their individual
-    /// output predictions gives adjacent edges different progress values:
-    /// they overlap in one direction and open an oversized gap in the other.
-    /// Actual monotonic time is shared by the compositor turn, so it preserves
-    /// the arrangement while whichever output is fastest can still drive it.
     pub(crate) fn prepare_window_relayout_frame(&mut self, sampled_at: Duration) -> bool {
         let mut prepared = false;
         for motion in self
@@ -231,12 +175,6 @@ impl ShellState {
         prepared
     }
 
-    /// Accepts a coordinated sample only when every live member has one.
-    ///
-    /// Accepting members from separate output completions recreates the same
-    /// geometry skew on the following compositor turn, even if preparation
-    /// used one timestamp. The renderer built one scene from this sample, so
-    /// its geometry becomes the batch's accepted presentation atomically.
     pub(crate) fn accept_window_relayout_frame(&mut self) -> bool {
         let expected = self.visual_batch().map_or(0, |batch| batch.members.len());
         if expected == 0 {
@@ -277,6 +215,17 @@ impl ShellState {
         true
     }
 
+    fn occluded_member_is_drawable(&self, view_id: ViewId, target: (i32, i32)) -> bool {
+        self.desktop.is_occluded_by_layout(view_id)
+            && super::audit::covers(
+                target,
+                self.views
+                    .iter()
+                    .find(|view| view.id() == view_id)
+                    .and_then(super::View::committed_size),
+            )
+    }
+
     pub(super) fn begin_ready_relayout(
         &mut self,
         source_order: Vec<ViewId>,
@@ -286,7 +235,7 @@ impl ShellState {
         covering_ready: bool,
         layout_reposition: LayoutRepositionPolicy,
     ) -> bool {
-        let (topology_changed, retained_background) = match topology {
+        let (topology_changed, mut retained_background) = match topology {
             ReadyRelayoutTopology::Stable(retained) => (false, retained),
             ReadyRelayoutTopology::Unsafe => (true, Vec::new()),
         };
@@ -311,23 +260,11 @@ impl ShellState {
                 })
             })
             .collect::<Vec<_>>();
-        // The window a pointer grab is dragging is not one of this round's to
-        // move; see `ShellState::motion_owned_by_pointer_grab`. Its target is
-        // wherever the pointer holds it, so it changes with every motion event
-        // and it qualifies as a candidate on every round the drag stages.
-        // Animating it would give it a second, stale source to travel from and
-        // fight the pointer for the rest of the grab.
         let dragged = self.motion_owned_by_pointer_grab();
         let changed = changed
             .into_iter()
             .filter(|member| Some(member.candidate.id) != dragged)
             .collect::<Vec<_>>();
-        // Nor is a window whose client is recomposing its content for a new
-        // fullscreen state. The resize primitive interpolates between two
-        // frames of one picture, and this member's ends are two pictures, so
-        // it takes its target directly. The round still holds the presentation
-        // until its buffer covers that target, which is what keeps the change
-        // free of a flash; only the cosmetic travel is dropped.
         let changed = changed
             .into_iter()
             .filter(|member| !member.candidate.recomposes)
@@ -338,15 +275,6 @@ impl ShellState {
             return false;
         }
 
-        // A member the round cannot animate is placed directly, exactly as the
-        // dragged, migrating and recomposing ones above are. Reading it as a
-        // decision about the round instead is what let one window leaving for
-        // another output settle every window it left behind: that window has to
-        // migrate immediately by the cross-output rule, and its siblings still
-        // have the reflow the user is actually watching. The transaction
-        // already draws this line one layer down, where a participant whose
-        // destination is outside the visible presentation is deliberately not
-        // fenced; admission had simply not followed it up.
         let ineligible = changed
             .iter()
             .filter_map(|member| {
@@ -367,16 +295,13 @@ impl ShellState {
                         self.desktop.output_name_for_view(candidate.id),
                         self.continuing_crossing(candidate.id).is_some(),
                     ),
-                    self.desktop.is_visible(candidate.id),
+                    self.desktop.is_visible(candidate.id)
+                        || self.occluded_member_is_drawable(
+                            candidate.id,
+                            candidate.target_content.size,
+                        ),
                 )
                 .map(|reason| {
-                    // The arguments the decision was actually made from, not
-                    // values re-derived beside it. Logging `presented_output_name`
-                    // here instead of `candidate.source_output` produced a line
-                    // showing the two outputs equal on a member the check had
-                    // just rejected for differing - which is impossible, and cost
-                    // a round to notice was the diagnostic's fault rather than
-                    // the compositor's.
                     (
                         candidate.id,
                         reason,
@@ -390,11 +315,6 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         if !ineligible.is_empty() {
-            // The reason alone has never been enough to act on. `OutputTransfer`
-            // means this member is presented on an output its target is not on,
-            // and which two outputs those are - plus whether a crossing is still
-            // in flight to carry it - is what separates a stale presented
-            // sample from a policy that should have named the view.
             debug!(
                 detail = ?ineligible,
                 policy = ?layout_reposition,
@@ -411,17 +331,6 @@ impl ShellState {
             return false;
         }
 
-        // How many outputs the batch touches is not a property of the round.
-        // Every member declares the outputs its own motion owns: a confined one
-        // is hard-clipped to the output pacing it, and the single member the
-        // policy permits to cross owns exactly its pair. `ineligible_member`
-        // already removes a member that would change output without that
-        // permission, so counting distinct outputs across the batch only
-        // rejected rounds that were correct. It rejected a common one: chaining
-        // a move onto a third monitor while the first two are still reflowing
-        // makes a three-output batch of one crossing member and confined
-        // survivors, and the whole round settled - the window appeared at its
-        // destination instantly with every sibling animation cancelled.
         let needs_resize = changed
             .iter()
             .any(|member| member.primitive == RelayoutPrimitive::Resize);
@@ -453,9 +362,6 @@ impl ShellState {
                 resize_enabled = resize_spec.enabled(),
                 resize_duration_ms = resize_spec.duration().milliseconds(),
                 ?layout_reposition,
-                // The rejected candidate geometry is the only way to tell a
-                // mixed-axis source from an output or visibility rejection
-                // without another instrumented build.
                 candidates = ?changed
                     .iter()
                     .map(|member| (
@@ -472,10 +378,6 @@ impl ShellState {
         };
         let natural_enabled = !position_only;
 
-        // A natural mixed batch uses the resize timeline and snapshot primitive
-        // for every member. If an explicit layout change cannot preserve one
-        // frozen natural-size image, the bounded fallback keeps final ready
-        // windows at their natural size and translates only their position.
         let generation = self.next_generation();
         let spec = if natural_enabled && needs_resize {
             resize_spec
@@ -496,18 +398,6 @@ impl ShellState {
                 }
             })
             .count();
-        // Which members are still crossing a seam, read before the loop below
-        // clears the motions that know it. `continuing_crossing` answers from
-        // the live motion, so asking it after the clear can only ever say
-        // `None`: a window half way across the seam was then confined to the
-        // output it was leaving, so the monitor it was arriving at drew
-        // nothing until the motion ended - an empty reserved slot, and the
-        // window appearing in it all at once. The next round then found that
-        // motion declaring no crossing, judged the view to be changing output
-        // on its own, and placed it directly.
-        //
-        // Admission above reads the same fact at line-of-sight range, before
-        // anything is cleared; this is the one caller that has to remember it.
         let crossing = changed
             .iter()
             .map(|member| member.candidate.id)
@@ -535,15 +425,6 @@ impl ShellState {
             if position_geometry.is_some_and(|(source, target)| source == target) {
                 continue;
             }
-            // The outputs this motion owns, named here rather than read by the
-            // scene from the presented sample: every capture rewrites that
-            // sample from the motion's source output, so a coalesced round
-            // capturing mid-flight would take a crossing transition off the
-            // monitor it is arriving at.
-            // The same fact the admission and primitive checks above read: a
-            // window half way across the seam owns both sides for the rest of
-            // its crossing whatever this round's policy says, and confining it
-            // would delete the half still drawn on the output it is leaving.
             let outputs = if layout_reposition.motion_is_output_exclusive(candidate.id)
                 && !crossing.contains(&candidate.id)
             {
@@ -559,10 +440,6 @@ impl ShellState {
             let Some(view) = self.views.iter_mut().find(|view| view.id() == candidate.id) else {
                 continue;
             };
-            // This relayout takes presentation ownership from an interrupted
-            // zoom. Its source geometry and renderer cache already describe
-            // the last accepted zoom frame, so the opening owner must not
-            // continue pacing or apply its transform a second time.
             view.open = None;
             if let Some((source, target)) = position_geometry {
                 view.motion = Some(
@@ -634,10 +511,6 @@ impl ShellState {
             .filter(|view| Some(view.id()) != dragged && view.motion.is_some())
             .count();
         if members.len() != expected_members || members.len() != installed || members.is_empty() {
-            // Every other rejection above says why. This one settled silently,
-            // which made a whole round losing its animation indistinguishable
-            // from one that was never asked to animate - the two log lines a
-            // report of "the animation just stopped" has to be told apart by.
             debug!(
                 members = members.len(),
                 expected_members,
@@ -648,6 +521,7 @@ impl ShellState {
             self.settle_window_relayout();
             return false;
         }
+        retained_background.retain(|retained| !members.contains(&retained.view_id));
         let batch = RelayoutBatch {
             source_order,
             target_order,
@@ -668,7 +542,7 @@ impl ShellState {
     }
 
     /// Settles every geometry motion this cosmetic round owns, which is every
-    /// view except the one [`ShellState::motion_owned_by_pointer_grab`] names.
+    /// view except the one [`ShellState::motion_owned_by_pointer_grab`] names
     pub(crate) fn settle_window_relayout(&mut self) -> bool {
         let dragged = self.motion_owned_by_pointer_grab();
         let changed = self
@@ -684,11 +558,7 @@ impl ShellState {
         changed
     }
 
-    /// True while this view may only be drawn on the output it is presented on.
-    ///
-    /// A live motion answers for itself whichever kind it is; between rounds
-    /// the retained presentation answers instead, so an interrupted motion
-    /// keeps its boundary until the next owner replaces it.
+    /// True while this view may only be drawn on the output it is presented on
     pub(super) fn motion_owns_output_presentation(&self, view_id: ViewId) -> bool {
         self.views
             .iter()
@@ -742,10 +612,6 @@ impl ShellState {
                     })
             })
             .collect::<Vec<_>>();
-        // A motion that owns more than the output pacing it is drawn on both
-        // sides of a seam, and the target order ranks a view against the peers
-        // of one output only. Such a view therefore has no position in that
-        // order that describes where it still is.
         let seam = overlay
             .iter()
             .copied()
@@ -767,11 +633,6 @@ impl ShellState {
         ))
     }
 
-    /// Where a view this round retains should be drawn.
-    ///
-    /// Answered before the presented sample, which by now describes where the
-    /// desktop has moved this view to rather than where it was; see
-    /// [`RetainedBackground`].
     pub(super) fn retained_background_geometry(
         &self,
         view_id: ViewId,
@@ -783,13 +644,14 @@ impl ShellState {
             .map(|retained| (retained.outer, retained.content))
     }
 
-    /// Retained backgrounds are display-only. Input follows the logical target
-    /// membership, so a view retained underneath cannot receive pointer focus
-    /// or clicks: it is a picture of where it was, and the desktop has already
-    /// stopped presenting it
     pub(super) fn retained_background_input_order(&self) -> Option<Vec<ViewId>> {
         let batch = self.visual_batch()?;
-        (!batch.retained_background.is_empty()).then(|| batch.target_order.clone())
+        let draws_below = !batch.retained_background.is_empty()
+            || batch
+                .members
+                .iter()
+                .any(|id| !batch.target_order.contains(id));
+        draws_below.then(|| batch.target_order.clone())
     }
 
     pub(super) fn prune_relayout_batch(&mut self) {
@@ -816,10 +678,6 @@ fn select_relayout_admission(
 ) -> Option<bool> {
     match policy {
         LayoutRepositionPolicy::Disabled => natural_available.then_some(false),
-        // Every batch here is ordinary same-output relayout, so it prefers the
-        // natural primitive exactly like the bounded fallback does. A pointer
-        // drop is no longer an exception: its window resizes out of the
-        // rectangle it was released at like any other member.
         LayoutRepositionPolicy::Fallback
         | LayoutRepositionPolicy::KeyboardOutputMove { .. }
         | LayoutRepositionPolicy::ForceMouseDrop { .. }
@@ -854,11 +712,6 @@ fn forced_source_geometry(
     (outer, content)
 }
 
-/// True when this member's resize submits an image of its source rectangle.
-///
-/// The renderer crops one complete client frame per pixel, so a path the
-/// destination frame covers whole is drawn entirely out of the frame the client
-/// has already committed at the target size.
 fn classify_geometry(
     source_outer: LayoutRect,
     source_content: LayoutRect,
@@ -882,17 +735,13 @@ fn positive(rect: LayoutRect) -> bool {
     rect.size.0 > 0 && rect.size.1 > 0
 }
 
-/// Why one candidate cannot travel, when it cannot.
-///
-/// Each variant is a property of that member alone, which is why it removes
-/// that member rather than the round.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum MemberIneligibility {
-    /// A rectangle with a non-positive extent cannot be interpolated.
+    /// A rectangle with a non-positive extent cannot be interpolated
     DegenerateGeometry,
-    /// This member changes output, and this round's policy does not carry it.
+    /// This member changes output, and this round's policy does not carry it
     OutputTransfer,
-    /// Not part of the visible presentation, so it has nothing to animate.
+    /// Not drawn by this round, so it has nothing to animate
     NotVisible,
 }
 
@@ -900,12 +749,9 @@ fn ineligible_member(
     source: ResizeGeometry,
     target: ResizeGeometry,
     ownership_is_valid: bool,
-    visible: bool,
+    drawn: bool,
 ) -> Option<MemberIneligibility> {
-    // Visibility is asked first because it subsumes the rest: an undrawn
-    // window's geometry and output ownership are moot, and "not drawn" is the
-    // answer a log reader wants rather than whichever later check also failed.
-    if !visible {
+    if !drawn {
         return Some(MemberIneligibility::NotVisible);
     }
     if !positive(source.outer)
@@ -918,20 +764,6 @@ fn ineligible_member(
     (!ownership_is_valid).then_some(MemberIneligibility::OutputTransfer)
 }
 
-/// True when this member may be presented on an output its target is not on.
-///
-/// Authority normally comes from the round's policy, which names the one view
-/// permitted to change output. A migration already in flight is the other
-/// source of it: a window still crossing the seam is presented on the output it
-/// is leaving while the desktop has already assigned it the one it is arriving
-/// at, so the round that interrupts it - an ordinary reorder on the
-/// destination, changing no output and therefore carrying no policy - finds it
-/// in exactly that state. Refusing it there placed the one window the user was
-/// moving directly while its neighbours animated around it.
-///
-/// Its source rectangle straddles the seam, so the image it resizes out of is
-/// its own entry on the output it is drawn on rather than a fresh crop of a
-/// rectangle that fits; see `member_carries_final_size_object`.
 fn candidate_output_ownership_is_valid(
     policy: &LayoutRepositionPolicy,
     view_id: ViewId,
@@ -979,14 +811,6 @@ fn reposition_geometry(
     (source, target)
 }
 
-/// A position-only fallback normally starts the complete final-size object at
-/// the old slot origin. Adjacent master positions can share that origin while
-/// changing aspect ratio, which would otherwise make the owner appear at its
-/// endpoint immediately. On only those explicit layout operations, center the
-/// final-size proxy along each axis where it fits inside the old slot. The
-/// growing axis keeps the shared edge, so the complete object stays bounded by
-/// the old/final slot union and translates without stretching. Pointer drops
-/// retain their exact release origin.
 fn reposition_source_location(
     policy: &LayoutRepositionPolicy,
     source: LayoutRect,
@@ -1023,35 +847,12 @@ fn compose_relayout_order(
     if source_pending {
         return source.to_vec();
     }
-    // A view still travelling is drawn above the ones that have already
-    // settled, in the relative order the source presentation had, so its
-    // stacking cannot flip half way through the round. That is a statement
-    // about what this round is animating. Lifting it over the whole scene put
-    // every view the round is not animating underneath it instead, and a
-    // floating window is always such a view - its slot does not change, so it
-    // never joins a relayout - which left it under every tiled window for the
-    // length of every layout and master-position animation, and back on top
-    // the instant the animation retired. The desktop's own stacking is the
-    // authority for anything the round is not moving, so a still view is a
-    // barrier the hoist may not cross.
-    //
-    // `overlay` is not a subset of `members`: it is every live non-endpoint
-    // motion in the source order, which includes the one motion the batch
-    // deliberately excludes - the window a pointer grab is dragging, and the
-    // motion continuing its drop.
     let animating = |id: &ViewId| members.contains(id) || overlay.contains(id);
-    // Two travellers have no position in the target order that describes where
-    // they still are: one absent from it, and one crossing a seam. The target
-    // order ranks a view among the peers of a single output, so a view drawn
-    // on two of them at once is ranked against the wrong ones - a window
-    // released across a seam sinks to the far output's segment while it is
-    // still on the near one, under the survivors closing over the slot it
-    // left, and disappears from that output in the frame after the release.
-    // Both keep the front.
+    let occluded = |id: &ViewId| members.contains(id) && !target.contains(id);
     let hoisted = overlay
         .iter()
         .copied()
-        .filter(|id| seam.contains(id) || !target.contains(id))
+        .filter(|id| (seam.contains(id) || !target.contains(id)) && !occluded(id))
         .collect::<Vec<_>>();
     let mut composed = hoisted.clone();
     let mut rest = target
@@ -1064,7 +865,7 @@ fn compose_relayout_order(
             composed.push(id);
             continue;
         }
-        // One run of animating views, reordered among themselves.
+        // One run of animating views, reordered among themselves
         let mut run = vec![id];
         while rest.peek().is_some_and(animating) {
             run.extend(rest.next());
@@ -1081,7 +882,9 @@ fn compose_relayout_order(
         retained_background
             .iter()
             .copied()
-            .filter(|id| !overlay.contains(id) && !target.contains(id)),
+            .filter(|id| !overlay.contains(id))
+            .chain(members.iter().copied().filter(occluded))
+            .filter(|id| !target.contains(id)),
     );
     composed
 }
@@ -1103,16 +906,6 @@ mod tests {
     };
     use crate::{desktop::DesktopState, layout::LayoutRect};
 
-    /// Only the dropped window of a pointer release owns a position-only
-    /// object. Reading that as a batch decision gave every survivor its final
-    /// size at its old slot origin and then slid it into place, which anchors
-    /// the resize wherever the old slot started rather than where the geometry
-    /// actually moved: dropping onto the left made the survivor shrink leftward
-    /// and then travel right.
-    /// A member that cannot travel removes itself, never the round. Reading it
-    /// as a decision about the round let one window leaving for a hidden
-    /// workspace settle every window it left behind - a whole workspace of
-    /// animation lost to a window that was not even drawn.
     #[test]
     fn an_ineligible_member_is_a_property_of_that_member_alone() {
         let rect = |width, height| ResizeGeometry {
@@ -1120,9 +913,9 @@ mod tests {
             content: LayoutRect::new((0, 0), (width, height)),
         };
         let (source, target) = (rect(100, 100), rect(200, 100));
-        // The ordinary member of a reflow: visible, positive, staying put.
+        // The ordinary member of a reflow: visible, positive, staying put
         assert_eq!(ineligible_member(source, target, true, true), None);
-        // Not drawn, so it has nothing to animate and settles nobody else.
+        // Not drawn, so it has nothing to animate and settles nobody else
         assert_eq!(
             ineligible_member(source, target, true, false),
             Some(MemberIneligibility::NotVisible)
@@ -1136,27 +929,13 @@ mod tests {
             Some(MemberIneligibility::DegenerateGeometry)
         );
         // An undrawn window is reported as undrawn rather than as whichever
-        // later check also failed, so the log names the cause a reader needs.
+        // later check also failed, so the log names the cause a reader needs
         assert_eq!(
             ineligible_member(rect(0, 100), target, false, false),
             Some(MemberIneligibility::NotVisible)
         );
     }
 
-    /// A pointer drop is an ordinary batch: its window resizes out of the
-    /// rectangle it was released at exactly as its survivors resize out of
-    /// theirs.
-    ///
-    /// It was not always. The dropped window used to carry its complete final
-    /// size from the release origin whenever the resize would have submitted a
-    /// source frame, because the renderer held no image of a window it had
-    /// been drawing through the direct-move overlay. That predicate is
-    /// direction-shaped rather than drop-shaped - only a shrinking or
-    /// mixed-axis path submits the source frame - so a window dropped into a
-    /// smaller slot snapped to its new size while the same window dropped into
-    /// a larger one resized smoothly. The image is now retained for the length
-    /// of the grab, and a missing one is the renderer's fallback rather than
-    /// something admission predicts.
     #[test]
     fn a_pointer_drop_is_admitted_as_an_ordinary_relayout_batch() {
         let dropped = crate::desktop::ViewId::for_test(1);
@@ -1173,12 +952,9 @@ mod tests {
             select_relayout_admission(true, true, &LayoutRepositionPolicy::Fallback),
             Some(false)
         );
-        // Natural is preferred, for the drop exactly as for its survivors.
+        // Natural is preferred, for the drop exactly as for its survivors
         assert_eq!(select_relayout_admission(true, true, &force), Some(false));
         assert_eq!(select_relayout_admission(true, false, &force), Some(false));
-        // Position-only remains the bounded fallback when the natural
-        // primitive is unavailable, and is where the dropped window still
-        // carries its final size from the release origin.
         assert_eq!(
             select_relayout_admission(false, true, &LayoutRepositionPolicy::Fallback),
             Some(true)
@@ -1195,17 +971,10 @@ mod tests {
             view_id: moved,
             source_output: "DP-1".to_owned(),
         };
-        // The migrating window travels with its survivors rather than placing
-        // directly; only it may change output inside the round.
         assert!(policy.migrates_across_outputs(moved));
         assert!(!policy.migrates_across_outputs(survivor));
         assert!(!LayoutRepositionPolicy::Fallback.migrates_across_outputs(moved));
-        // A surviving batch resizes naturally instead of translating a
-        // final-size object from a slot it never occupied.
         assert_eq!(select_relayout_admission(true, true, &policy), Some(false));
-        // Position-only remains the bounded fallback when natural is not
-        // representable, and a pointer drop's survivors resize naturally just
-        // like these do.
         assert_eq!(select_relayout_admission(false, true, &policy), Some(true));
         assert_eq!(
             select_relayout_admission(
@@ -1221,11 +990,6 @@ mod tests {
         );
     }
 
-    /// Output ownership belongs to each member, never to the batch. Only the
-    /// one view the policy names may change output; every other member is
-    /// confined to its own, however many outputs the batch happens to touch.
-    /// Counting distinct outputs across the round instead cancelled a whole
-    /// reflow whenever a move was chained onto a third monitor.
     #[test]
     fn only_the_named_view_may_change_output_and_the_batch_may_touch_any() {
         let moved = crate::desktop::ViewId::for_test(1);
@@ -1269,9 +1033,6 @@ mod tests {
         ));
         assert!(LayoutRepositionPolicy::Disabled.motion_is_output_exclusive(moved));
         assert!(LayoutRepositionPolicy::Fallback.motion_is_output_exclusive(moved));
-        // Both deliberate seam crossings stay visible on both sides while they
-        // run, and only for the window that crosses. A drop that stayed on its
-        // own output is an ordinary confined motion.
         assert!(!mouse_drop.motion_is_output_exclusive(moved));
         assert!(mouse_drop.motion_is_output_exclusive(survivor));
         assert!(
@@ -1331,14 +1092,6 @@ mod tests {
         assert_eq!(policy.keyboard_source_output(moved), Some("DP-1"));
     }
 
-    /// An interrupted crossing is admitted and resizes like any other member.
-    ///
-    /// The round that interrupts it changes no output, so it carries no policy
-    /// at all: authority to be presented off its target's output comes from the
-    /// crossing still in flight. Its source rectangle straddles the seam, which
-    /// is not a reason to hand it its final size in one frame: a cache entry
-    /// holds the client's whole buffer rather than the part that fitted on one
-    /// monitor.
     #[test]
     fn an_interrupted_crossing_is_admitted_and_resizes_out_of_its_own_image() {
         let crossing = crate::desktop::ViewId::for_test(1);
@@ -1468,12 +1221,6 @@ mod tests {
         assert_ne!(top_to_left, left_target);
     }
 
-    /// The bounded position-only fallback still hands the dropped window its
-    /// final size at the release origin, and a mixed-axis drop is where that
-    /// has to translate without stretching.
-    ///
-    /// Only that fallback does. With the natural primitive available the same
-    /// drop resizes out of its release rectangle like every other member.
     #[test]
     fn position_only_drop_moves_final_size_from_the_released_overlay() {
         let released_overlay = LayoutRect::new((540, 140), (300, 584));
@@ -1569,12 +1316,6 @@ mod tests {
         );
     }
 
-    /// A floating window never joins a relayout batch: its slot does not
-    /// change, so nothing about it is animating. Hoisting the travelling
-    /// members over the whole scene therefore put it under every tiled window
-    /// for the length of each layout and master-position animation, and back
-    /// on top the instant the animation retired. The desktop's stacking is the
-    /// authority for a view the round is not moving.
     #[test]
     fn the_hoist_does_not_cross_a_view_the_round_is_not_moving() {
         let mut desktop = DesktopState::default();
@@ -1592,19 +1333,28 @@ mod tests {
         );
     }
 
-    /// The one traveller that keeps the front. The target order ranks a view
-    /// among the peers of one output, so a window released across a seam sinks
-    /// into the far output's segment while it is still drawn on the near one -
-    /// under the survivors closing over the slot it left, which is the frame
-    /// `dev/drag-centering`'s `cross-output-seam` case reads.
+    #[test]
+    fn a_member_the_round_occluded_is_drawn_below_the_views_that_remain() {
+        let mut desktop = DesktopState::default();
+        let arriving = desktop.create_view(false).expect("arriving view");
+        let staying = desktop.create_view(false).expect("staying view");
+        let occluded = desktop.create_view(false).expect("occluded view");
+        let source = [arriving, occluded, staying];
+        let target = [arriving, staying];
+        let members = [arriving, occluded];
+
+        assert_eq!(
+            compose_relayout_order(&source, &target, &members, &members, &[], &[], false),
+            [arriving, staying, occluded]
+        );
+    }
+
     #[test]
     fn a_traveller_crossing_a_seam_is_not_ranked_against_one_output() {
         let mut desktop = DesktopState::default();
         let crossing = desktop.create_view(false).expect("crossing view");
         let near = desktop.create_view(false).expect("near view");
         let far = desktop.create_view(false).expect("far view");
-        // It was on top of the output it is leaving, and the target order has
-        // already moved it into the destination output's segment.
         let source = [crossing, near, far];
         let target = [near, far, crossing];
         let members = [crossing];
