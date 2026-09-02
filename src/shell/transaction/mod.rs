@@ -45,21 +45,6 @@ impl ShellState {
         self.presentation.is_active()
     }
 
-    /// True while a staged round has released its participants but at least one
-    /// of their commits has not been applied yet.
-    ///
-    /// Staging signals the barrier and queues every held client for release, so
-    /// a participant whose commit carries no other blocker is applied in that
-    /// same turn. A participant whose commit also carries an explicit-sync
-    /// acquire point is applied only once its fence signals, which is normally
-    /// a frame later. Between those two moments the desktop is mid-swap: the
-    /// participants that landed already own their target buffer while the
-    /// presentation still holds the source geometry, so a window that shrank
-    /// no longer covers the slot it is drawn in. There is nothing to draw that
-    /// frame that is not a mixture, and the last complete presentation is the
-    /// renderer's source of truth until the replacement is ready, so the
-    /// compositor keeps the frame it already has. The round's bounded timeout
-    /// is the backstop.
     pub(crate) fn presentation_swap_is_incomplete(&self) -> bool {
         self.presentation
             .active
@@ -68,20 +53,6 @@ impl ShellState {
             .is_some_and(ProtocolTransition::swap_is_incomplete)
     }
 
-    /// The window a pointer release dropped, while the round carrying that
-    /// drop has not started animating it yet.
-    ///
-    /// The grab retains that window's renderer image, and the motion the round
-    /// installs retains it again, but between the two there is a fence in
-    /// which nothing draws the view live at a rectangle worth caching: a
-    /// released window commonly hangs over an output edge, because a wide
-    /// window carried toward a narrow slot cannot be centred on the pointer
-    /// and stay wholly on the output. The image was retired on exactly the
-    /// frame the drop needed it, which is why a window dropped into a smaller
-    /// slot used to reach that slot in one frame.
-    ///
-    /// A drop landing inside an older round's fence waits in the pending
-    /// policy instead, so both are asked.
     pub(super) fn dropped_view_awaiting_relayout(&self) -> Option<ViewId> {
         self.pending_layout_reposition.dropped_view().or_else(|| {
             self.presentation
@@ -92,7 +63,7 @@ impl ShellState {
         })
     }
 
-    /// The animating members of the transition, if it has handed off.
+    /// The animating members of the transition, if it has handed off
     pub(in crate::shell) fn visual_batch(&self) -> Option<&super::relayout::RelayoutBatch> {
         self.presentation
             .active
@@ -109,13 +80,13 @@ impl ShellState {
             .and_then(Transition::as_visual_mut)
     }
 
-    /// Installs the visual phase of the transition that just handed off.
+    /// Installs the visual phase of the transition that just handed off
     pub(in crate::shell) fn install_visual_phase(&mut self, batch: super::relayout::RelayoutBatch) {
         self.presentation.active = Some(Transition::Visual(batch));
     }
 
     /// Retires the visual phase. A protocol round is never dropped here: the
-    /// two phases share one slot precisely because they never overlap.
+    /// two phases share one slot precisely because they never overlap
     pub(in crate::shell) fn clear_visual_phase(&mut self) {
         if self
             .presentation
@@ -144,11 +115,6 @@ impl ShellState {
         self.capture_resize_presentation_inner();
     }
 
-    /// Keeps the pointer-controlled source visible after the tiled move overlay
-    /// is cleared, including when an older sibling transaction is still active
-    /// and the general capture path deliberately cannot replace its hold. The
-    /// output is read after placement so a cross-output release transfers
-    /// presentation ownership instead of exposing the old source-output hold.
     pub(super) fn retain_tiled_drop_release_presentation(
         &mut self,
         view_id: ViewId,
@@ -194,9 +160,6 @@ impl ShellState {
         if self.presentation.is_active() {
             return;
         }
-        // Audit before this capture mutates the settled state, so a divergence
-        // left by the previous round is confirmed against unchanged client
-        // content rather than against the topology about to replace it.
         self.audit_settled_presentation();
         self.capture_presentation_membership();
         let ids = self.views.iter().map(|view| view.id()).collect::<Vec<_>>();
@@ -216,27 +179,6 @@ impl ShellState {
                         )
                     })
                     .or_else(|| {
-                        // A view the live round is retaining has no motion of
-                        // its own - being retained is precisely the statement
-                        // that it is not moving - and the scene draws it at the
-                        // rectangle that round captured. This is that same
-                        // rectangle, so a capture during the round freezes what
-                        // is on screen.
-                        //
-                        // Without it the chain reaches `logical`, which is
-                        // where the desktop has decided the view is going. A
-                        // monocle workspace gives every tiled view the full
-                        // area, so the capture recorded a rectangle the view
-                        // was never drawn at and holds no buffer for, and the
-                        // next round animated it out of that rectangle: four
-                        // views drawn at 2012x974 out of 1256x338 buffers.
-                        //
-                        // Deck is answered here too, since retention stopped
-                        // belonging to the cover: it presents two slots, so no
-                        // single view covers its workspace, but a round that
-                        // stops presenting one of them retains it all the same.
-                        // Its own residual is separate and still open; see
-                        // `plan/LAYOUT-OCCLUSION-ANIMATION.md`.
                         let (outer, content) = self.retained_background_geometry(id)?;
                         let output_name = self
                             .presentation
@@ -276,7 +218,7 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         for (id, outer, content, output_name, output_exclusive, appearance) in targets {
-            // Read before the settle below retires the transition that knows it.
+            // Read before the settle below retires the transition that knows it
             let drawn = self.resize_accepted_drawn(id);
             self.presentation.presented.set_view(
                 id,
@@ -288,17 +230,11 @@ impl ShellState {
             );
             self.presentation.presented.set_view_drawn(id, drawn);
         }
-        // A new held transaction starts from pixels the user actually saw, and
-        // both motion kinds are frozen at the sample that produced them. The
-        // round that follows replaces them; if none does, because the action
-        // turned out to change nothing, `finish_resize_transactions` gives them
-        // back their own clock rather than leaving the desktop on the frame
-        // they were frozen at.
         self.hold_window_movements();
         self.hold_window_resizes();
     }
 
-    /// The covering windows of `order`, which is one half of the global sample.
+    /// The covering windows of `order`, which is one half of the global sample
     fn presented_covers(&self, order: &[ViewId]) -> Vec<PresentedCover> {
         order
             .iter()
@@ -335,20 +271,12 @@ impl ShellState {
 
     pub(super) fn stage_resize_transaction(&mut self) {
         if self.interactive_resize_is_active() {
-            // Pointer release clears the live grab before the final client-
-            // ready transaction necessarily completes. Retain direct ownership
-            // until the complete transaction chain drains so that release can
-            // never turn its final geometry into a cosmetic relayout.
             self.presentation.interactive_resize_pending = true;
         }
         if self.presentation.is_active() {
             self.presentation.queue_latest();
             return;
         }
-        // A newly completed snapshot relayout or opening is not interruptible
-        // until its first renderer-owned copy exists. Coalesce any actions
-        // arriving in that short window and configure only the latest target
-        // after every required frame is materialized.
         if !self.resize_destination_is_materialized()
             || !self.opening_presentations_are_materialized()
         {
@@ -376,15 +304,6 @@ impl ShellState {
         {
             return false;
         }
-        // A queued request never captured. It arrived while a round was
-        // fencing, which is the one phase the capture path deliberately cannot
-        // replace the hold in, so the request reached this point owning no
-        // source of its own. The predecessor has since handed off and installed
-        // its target as the hold, while the renderer is drawing the motion that
-        // target started. Capturing here is what the request would have done
-        // had it arrived a frame later: it freezes that motion at its accepted
-        // sample so this round travels from the geometry on screen instead of
-        // from the target the handoff just recorded.
         if self.visual_batch().is_some() {
             self.capture_resize_presentation_inner();
         }
@@ -393,10 +312,6 @@ impl ShellState {
         true
     }
 
-    /// Keeps the source tile visually covered while the live root is lifted
-    /// into the interactive-move overlay and its siblings wait for configure.
-    /// The renderer already retains a whole-object snapshot for every tiled
-    /// root; this presentation freezes that copy until the reflow barrier.
     pub(super) fn begin_vacated_slot_presentation(&mut self, view_id: ViewId) -> bool {
         if let Some(index) = self.presentation.outgoing.iter().position(|presentation| {
             presentation.kind().is_vacated_slot() && presentation.view_id() == view_id
@@ -426,13 +341,6 @@ impl ShellState {
         else {
             return false;
         };
-        // A vacated-slot image and its live dragged window coexist in one
-        // scene. Their backdrop effects therefore are two render-element
-        // instances even though both originated from one view. Reusing the
-        // live effect identity makes Smithay treat them as duplicates and
-        // discard framebuffer-effect caching for every frame of the grab.
-        // Detached close/minimize images replace their live view and keep the
-        // original identity; only this simultaneous copy needs its own.
         for effect in &mut effects {
             effect.id = smithay::backend::renderer::element::Id::new();
         }
@@ -493,18 +401,6 @@ impl ShellState {
         {
             return None;
         }
-        // Freeze the last accepted move/resize geometry into presented_target
-        // before retiring its transition. The renderer close cache contains
-        // pixels and border at that same submitted geometry; sampling the
-        // logical target here would detach effects and damage from the image.
-        //
-        // A close during the newcomer's opening is the one exception: its
-        // siblings may still own the coordinated map reflow. Interrupting
-        // that reflow and immediately freezing another growth destination can
-        // preserve a target-sized buffer whose newly exposed pixels have not
-        // yet appeared on screen. Normalize only that superseded sibling
-        // reflow first. The closing object keeps its accepted opening pose in
-        // `opening`, so the open-to-close handoff remains continuous.
         if opening.interrupted_opening {
             self.settle_window_relayout();
         }
@@ -550,9 +446,6 @@ impl ShellState {
                     generation, outer, fade_spec,
                 ),
             ));
-        // Install the detached owner before a transaction that has no configure
-        // participants can complete synchronously. Relayout admission must be
-        // able to prove that every removed source member is already covered.
         if begin_transaction {
             self.begin_resize_transaction();
         }
@@ -624,9 +517,6 @@ impl ShellState {
         if self.presentation.is_active() {
             return;
         }
-        // The chain has drained, so every visible view should already agree
-        // with its protocol state. This is the first of the audit's two
-        // settled observations; the next capture confirms it.
         self.audit_settled_presentation();
         if self.presentation.deferred_configure {
             self.presentation.deferred_configure = false;
@@ -639,10 +529,6 @@ impl ShellState {
             self.clear_presented_targets();
             self.presentation.interactive_resize_pending = false;
         }
-        // Nothing is active and nothing is queued, so any motion still held is
-        // one this action's capture froze and then did not use. It has to run
-        // again here: a held motion asks for no frame, so no later frame will
-        // reach it.
         if !self.presentation.queued && self.resume_ownerless_motions() {
             self.presentation_redraw = true;
         }
@@ -678,9 +564,6 @@ impl ShellState {
             else {
                 return ResizeCommitAction::None;
             };
-            // Tracked until the commit is applied: a pre-commit hook proves
-            // only that the pending state covers the target, and another
-            // blocker on the same commit can hold it past the next render.
             let Some(fence) = active.satisfy_pending(view_id, evidence) else {
                 trace!(
                     ?view_id,
@@ -699,10 +582,7 @@ impl ShellState {
             );
             if !active.waiting_is_empty() {
                 if is_x11 {
-                    // Every X11 root belongs to the same Wayland client. The
-                    // growth configure covers the held and target axes, so the
-                    // new buffer can commit under the old clip without
-                    // serializing unrelated X11 roots behind a client queue.
+                    // Every X11 root belongs to the same Wayland client
                     return ResizeCommitAction::None;
                 }
                 if let Some(client) = surface.client() {
@@ -716,10 +596,6 @@ impl ShellState {
             };
             (generation, blocked)
         };
-        // Release the participants held behind the barrier now so their queued
-        // commits can be applied in this dispatch round. The transaction stays
-        // active, and its bounded timeout keeps running, until every applied
-        // commit is observed.
         self.presentation.release_clients(blocked);
         trace!(
             generation,
@@ -734,10 +610,6 @@ impl ShellState {
         ResizeCommitAction::None
     }
 
-    /// Observes a surface commit that Smithay has already applied. A staged
-    /// transaction hands off only once every participant's committed content
-    /// covers its target, so the renderer's destination snapshot cannot be
-    /// built from a superseded buffer.
     pub(super) fn handle_resize_applied_commit(&mut self, view_id: ViewId) {
         let Some(evidence) = self
             .views
@@ -891,11 +763,6 @@ impl ShellState {
             return;
         };
         active.forget(view_id, current_focus);
-        // Resource destruction can remove the detached close owner from both
-        // held and target orders before the survivor transaction completes.
-        // Recompute membership from the orders that still exist; retaining the
-        // original topology bit would misclassify a survivor-only resize as an
-        // uncovered removal and force its immediate endpoint.
         let ready_membership = active
             .target
             .order()
@@ -912,7 +779,7 @@ impl ShellState {
     }
 
     /// Records where a transformed transition last drew this view, before that
-    /// transition is retired and the rectangle is lost with it.
+    /// transition is retired and the rectangle is lost with it
     pub(super) fn record_presented_drawn(
         &mut self,
         view_id: ViewId,
@@ -924,7 +791,7 @@ impl ShellState {
     }
 
     /// Where a transformed transition last drew this view, recorded before it
-    /// was retired so a later freeze holds the image rather than the slot.
+    /// was retired so a later freeze holds the image rather than the slot
     pub(super) fn presented_drawn(
         &self,
         view_id: ViewId,
@@ -935,23 +802,6 @@ impl ShellState {
             .and_then(super::transaction::scene::PresentedView::drawn)
     }
 
-    /// The rectangle a view may honestly be *retained* at.
-    ///
-    /// Retention draws a view the round has stopped presenting as a still
-    /// picture, out of whatever buffer it already holds, and never configures
-    /// it. So it must be able to paint what it is given. A layout that presents
-    /// fewer views than it holds configures the ones it hides at the full slot
-    /// and places them directly, deliberately without a fence: they receive no
-    /// frame callbacks and never draw that size, while the presentation records
-    /// it. Retaining such a view paints unpainted slot area, which is the
-    /// artifact retention exists to remove: an instrumented deck arrival showed
-    /// exactly that view, recorded at a 1412-tall slot while its client had
-    /// committed 696.
-    ///
-    /// Retain nothing for it instead, which is exactly what happened before
-    /// backgrounds were retained at all. Whether that recorded rectangle should
-    /// exist is residual 1 in `plan/LAYOUT-OCCLUSION-ANIMATION.md`, which is
-    /// open for deck and must not be solved from here.
     fn retainable_presentation(&self, view_id: ViewId) -> Option<(LayoutRect, LayoutRect)> {
         let (outer, content) = self.presented_target(view_id)?;
         let committed = self
@@ -1001,7 +851,7 @@ impl ShellState {
         );
     }
 
-    /// Restyles a held view without disturbing its geometry or the round.
+    /// Restyles a held view without disturbing its geometry or the round
     pub(super) fn replace_presented_appearance_decision(
         &mut self,
         view_id: ViewId,
@@ -1024,7 +874,7 @@ impl ShellState {
     }
 
     /// The held geometry for one view, without the live fallbacks that
-    /// [`Self::presented_target`] applies.
+    /// [`Self::presented_target`] applies
     pub(super) fn presented_view_target(
         &self,
         view_id: ViewId,
@@ -1125,7 +975,7 @@ impl ShellState {
                     output_name: self.desktop.output_name_for_view(id)?.to_owned(),
                 };
                 // Equal geometry is not sufficient when a hidden view re-enters:
-                // its current client buffer may no longer cover the saved slot.
+                // its current client buffer may no longer cover the saved slot
                 let entering_presentation = presented_order
                     .as_deref()
                     .is_some_and(|order| !order.contains(&id));
@@ -1136,10 +986,6 @@ impl ShellState {
                 let presented_output = held
                     .map(scene::PresentedView::output_name)
                     .unwrap_or(target.output_name.as_str());
-                // A superseded round already configured this view even though
-                // nothing it produced was ever presented. Geometry that settles
-                // back on the held presentation would otherwise leave the
-                // client owning that intermediate configure permanently.
                 let stale_configure = self.desktop.is_visible(id)
                     && configure_is_stale(
                         entering_presentation,
@@ -1197,7 +1043,7 @@ impl ShellState {
                 .map(|target| target.size)
                 .unwrap_or(target.content.size);
             // A stale configure is a size change from the client's point of
-            // view even when the held presentation already matches the target.
+            // view even when the held presentation already matches the target
             let size_changed = presented.1.size != target.content.size || *stale_configure;
             let mut emission = self.sync_toplevel_configure_to_with_x11_target(
                 *view_id,
@@ -1219,11 +1065,7 @@ impl ShellState {
                     .and_then(|view| view.resend_configure());
             }
             // A destination outside the visible presentation cannot answer a
-            // fence. It receives no frame callbacks, so a client may
-            // acknowledge the configure and redraw only once it is shown
-            // again; holding the visible round for it would spend the whole
-            // bounded timeout without changing one presented pixel. The reveal
-            // path fences it as an entering participant instead.
+            // fence
             if let Some(emission) = emission
                 && self.desktop.is_visible(*view_id)
                 && emission.requires_fence(
@@ -1313,10 +1155,6 @@ impl ShellState {
         }
         let ready = active.is_ready_for_handoff();
         if should_skip_superseded_completion(queued_completion, direct_manipulation, ready) {
-            // This round never satisfied its fence, so nothing it produced can
-            // be presented: no participant holds a buffer covering its target.
-            // Keep the last presentation the user actually saw and transfer
-            // lifecycle owners directly to the newest barrier.
             let next_barrier = self.presentation.queued_barrier();
             self.rebind_outgoing_presentations(&active.barrier, &next_barrier);
             debug!(
@@ -1345,22 +1183,13 @@ impl ShellState {
             .iter()
             .filter_map(|(view_id, target)| {
                 let opening = self.open_accepted_presentation(*view_id);
-                // The source is the slot, never the pose: see
-                // `OpenAcceptedPresentation`. An opening's slot is exactly the
-                // presented target, because that is what map admission held.
                 let (source_outer, source_content) = self.presented_target(*view_id)?;
-                // An interrupted crossing motion is still presented on the
-                // output its previous leg began from. A reversal must own the
-                // output the window has logically reached instead, or it names
-                // the same output as both ends and vanishes across the seam.
                 let source_output = active
                     .layout_reposition
                     .keyboard_source_output(*view_id)
                     .or_else(|| self.presented_output_name(*view_id))?
                     .to_owned();
                 let view = self.views.iter().find(|view| view.id() == *view_id)?;
-                // A residual already in flight is carried rather than settled,
-                // so a third window opening mid-handover cannot pop.
                 let residual = opening.map_or_else(
                     || self.resize_accepted_residual(*view_id),
                     |opening| Some(opening.residual),
@@ -1387,10 +1216,6 @@ impl ShellState {
                 })
             })
             .collect::<Vec<_>>();
-        // An opening whose slot this round replaces has been superseded: its
-        // accepted sample is now the relayout's source, and section 4.4 retires
-        // the superseded transition whole rather than letting it contribute a
-        // second sample for the view.
         let superseded_openings = candidates
             .iter()
             .filter(|candidate| candidate.changes_geometry())
@@ -1474,27 +1299,10 @@ impl ShellState {
         if should_begin_relayout(workspace_animation, interactive_resize) {
             let changed = candidates
                 .iter()
-                // A relayout may only transform objects that belonged to the
-                // displayed source presentation. Newly visible windows own
-                // their opening/restore effect (or appear ready at the final
-                // target when that family is disabled); treating their seeded
-                // final target as an old visual source can invalidate the
-                // complete sibling resize batch during rapid maps.
                 .filter(|candidate| participates_in_relayout(&source_order, candidate.id))
                 .filter(|candidate| candidate.changes_geometry())
                 .cloned()
                 .collect::<Vec<_>>();
-            // The cover branch answers first, and monocle now reaches it: one
-            // view its layout presents alone is a workspace cover in every
-            // sense that matters here, so it retains its siblings underneath
-            // while it grows rather than leaving them at handoff. That is the
-            // whole of why entering monocle reads like maximizing.
-            //
-            // The occlusion exemption below is what remains - a membership
-            // change with no single view covering, which is every promotion of
-            // a monocle top and every deck change. `maximize-reversal` and
-            // `fullscreen-reversal` prove the older path through this branch is
-            // unchanged.
             let topology = if let Some(retained) = workspace_cover {
                 ReadyRelayoutTopology::Stable(retained)
             } else if active.topology_changed
@@ -1520,11 +1328,6 @@ impl ShellState {
                 active.layout_reposition,
             );
         } else {
-            // The other reason a round can end with nothing moving, and the
-            // last one on this path that said nothing about itself. A workspace
-            // animation owning the round is ordinary; an interactive resize
-            // still owning it after the grab looks identical on screen to an
-            // animation that was cancelled.
             debug!(
                 workspace_animation,
                 interactive_resize, "relayout skipped because another owner holds the round"
@@ -1544,9 +1347,6 @@ impl ShellState {
     }
 
     fn log_resize_transaction_timeout(&self, active: &ProtocolTransition) {
-        // A timeout means the user saw a degraded transition. The summary has
-        // to survive the default session filter; the per-participant detail
-        // below stays at debug.
         info!(
             generation = active.generation,
             waiting = active.waiting_len(),
@@ -1593,7 +1393,7 @@ impl ShellState {
 
     fn clear_presented_targets(&mut self) {
         // A minimized view keeps its geometry as a later restore source; see
-        // `PresentedScene::release_held`.
+        // `PresentedScene::release_held`
         let minimized = self
             .views
             .iter()
@@ -1641,31 +1441,6 @@ fn presentation_membership_changed(presented: Option<&[ViewId]>, ready: &[ViewId
     presented.is_some_and(|presented| !same_presentation_membership(presented, ready))
 }
 
-/// True when a membership change is occlusion rather than topology.
-///
-/// The hazard the topology bit exists to prevent is a member with no coherent
-/// source or target, and both halves of that are already answered per member
-/// before admission reads the bit: `participates_in_relayout` drops a
-/// candidate absent from the source order, and `ineligible_member` drops one
-/// the desktop reports as not visible. What survives is the intersection -
-/// present in the source, visible in the target - and every member of it has a
-/// real source and a real target. The round-level bit was then refusing that
-/// safe set because of members it had already removed.
-///
-/// So ask what the difference between the two memberships actually is. When
-/// every view entering or leaving the presentation is still mapped on a
-/// workspace an output shows, nothing opened, closed, minimized or changed
-/// workspace: a layout has merely changed how many of the views it holds it
-/// presents, which is what monocle and deck do on every entry, exit and
-/// promotion of their top. Anything else keeps the conservative fallback.
-///
-/// Written about that property rather than about monocle and deck, because the
-/// next layout to present a subset of what it holds lands here too and a rule
-/// naming layout kinds would not carry it.
-///
-/// An empty difference answers false. Membership is compared as a set, so the
-/// bit is never set without one, and claiming an exemption for a change that
-/// did not happen would be a second way to reach `Stable`.
 fn occluded_membership_change(
     desktop: &crate::desktop::DesktopState,
     source: &[ViewId],
@@ -1681,24 +1456,6 @@ fn occluded_membership_change(
         && entering_or_leaving.all(|id| desktop.is_mapped_on_visible_workspace(id))
 }
 
-/// Every view this round stops presenting while it stays on the desktop.
-///
-/// The removed half of [`occluded_membership_change`], asked one level down:
-/// that predicate decides whether the round may animate at all, and this one
-/// decides what has to be drawn underneath it while it does. Both read
-/// `DesktopState::is_mapped_on_visible_workspace`, so a view that is closing,
-/// minimizing or leaving for a hidden workspace is excluded here exactly as it
-/// is excluded there - each of those owns a transition of its own, and
-/// retaining a second picture of it would draw it twice.
-///
-/// A view with a slot of its own to travel to is admitted as an ordinary
-/// member instead and drawn by its own motion; `begin_ready_relayout` drops it
-/// from what this returns, for the same reason. Retention is what answers for
-/// a view that has stopped being presented and is *not* moving.
-///
-/// Captured where the round is admitted, because `presented` still describes
-/// where each view was drawn and stops doing so at the handoff; see
-/// [`RetainedBackground`].
 fn occluded_retention(
     desktop: &crate::desktop::DesktopState,
     source: &[ViewId],
@@ -1720,9 +1477,6 @@ fn occluded_retention(
         .collect()
 }
 
-/// A detached close snapshot makes a removal-only membership change safe for
-/// survivor relayout. Any added or otherwise uncovered member keeps the
-/// conservative topology fallback.
 fn covered_topology_removal(source: &[ViewId], target: &[ViewId], detached: &[ViewId]) -> bool {
     if same_presentation_membership(source, target) || target.iter().any(|id| !source.contains(id))
     {
@@ -1755,21 +1509,6 @@ fn covered_detached_topology_removal(
     covered_topology_removal(source, &ready_target, &detached)
 }
 
-/// The views whose protocol fullscreen state differs between the presented
-/// source and this round's target.
-///
-/// `window_resize` crops one complete client frame into an interpolated
-/// rectangle, which is honest only while the source and target frames are the
-/// same picture at two sizes - a terminal showing more of itself, a tiled
-/// window taking a neighbour's space. `xdg_toplevel` fullscreen is precisely
-/// the signal by which a client *recomposes* its content instead: chrome and
-/// toolbars go away and one element is presented alone. The two frames are
-/// then different pictures, and interpolating between them draws a fragment of
-/// the new composition growing out of the old slot - a browser video reads as
-/// the whole window resizing first and the video arriving afterwards.
-///
-/// Maximize deliberately is not this. A maximized client keeps its
-/// composition, so it is an ordinary resize and keeps animating.
 fn recomposing_views(source: &[PresentedCover], target: &[PresentedCover]) -> Vec<ViewId> {
     let fullscreen =
         |covers: &[PresentedCover]| PresentedCover::views_of(covers, CoverKind::Fullscreen);
@@ -1782,17 +1521,6 @@ fn recomposing_views(source: &[PresentedCover], target: &[PresentedCover]) -> Ve
         .collect()
 }
 
-/// The views covering their whole workspace, of either kind that grows.
-///
-/// Maximized and layout covers want the same transition: both put one window
-/// over siblings that stay mapped on the same workspace, and both look right
-/// only when those siblings are retained underneath while the cover grows.
-/// Asking one question of both is what let monocle reuse a path that was
-/// already proven rather than grow a second one beside it.
-///
-/// Fullscreen is deliberately absent. It is the protocol signal by which a
-/// client recomposes its content, so its geometry does not animate at all and
-/// there is nothing for a background to sit under.
 fn workspace_cover_views(covers: &[PresentedCover]) -> Vec<ViewId> {
     PresentedCover::views_of(covers, CoverKind::Maximized)
         .into_iter()
@@ -1853,16 +1581,6 @@ fn workspace_cover_retention(
             .iter()
             .all(|id| eligible(*id) && same_workspace(view_id, *id)))
     .then(|| {
-        // Captured here, where the presented sample still describes where each
-        // of these views was drawn: this runs before the handoff advances that
-        // sample to the target. A view whose rectangle cannot be answered is
-        // left out rather than guessed at, which retains nothing for it and is
-        // the behaviour from before backgrounds were retained at all.
-        //
-        // An exiting cover retains nothing: what it uncovers is entering the
-        // presentation, not leaving it. `Some` still separates that from a
-        // round this is not a cover transition for at all, which is what keeps
-        // the branch ahead of the occlusion predicate.
         if entering {
             removed
                 .iter()
@@ -1881,20 +1599,6 @@ fn workspace_cover_retention(
     })
 }
 
-/// True when a superseded round must abandon its handoff entirely.
-///
-/// Only an unready round qualifies. Its participants never satisfied the fence,
-/// so it holds no buffers that could be presented and nothing it produced may
-/// reach the renderer. A *ready* superseded round is the opposite case: its
-/// clients have committed, and skipping it threw that frame away, jumped the
-/// hold to its target and left the successor to travel from a rectangle the
-/// user never saw. Sustained keyboard input reaches this every time a request
-/// lands inside the previous round's fence, which is why rapid movement kept
-/// snapping. It hands off like any other round instead, and the successor
-/// captures the motion that starts here.
-///
-/// Direct manipulation is excluded because every ready intermediate target must
-/// become visible so a grab keeps tracking physical input.
 fn should_skip_superseded_completion(queued: bool, direct_manipulation: bool, ready: bool) -> bool {
     queued && !direct_manipulation && !ready
 }
@@ -1921,7 +1625,7 @@ fn held_transaction_chain_is_idle(queued: bool, direct_manipulation_active: bool
 
 /// Size the next configure would carry for one participant. X11 roots are
 /// configured with a rectangle covering both the held and target geometry, so
-/// they cannot be compared against the target content size directly.
+/// they cannot be compared against the target content size directly
 fn protocol_target_size(
     is_x11: bool,
     presented_content: LayoutRect,
@@ -1995,7 +1699,7 @@ mod tests {
         assert!(!shell.special_workspace_presented_at((900.0, 100.0).into()));
 
         // A held sample with no overlay: the special workspace was hidden
-        // while the sample still describes the visible desktop.
+        // while the sample still describes the visible desktop
         shell
             .presentation
             .presented
@@ -2140,9 +1844,6 @@ mod tests {
         ));
     }
 
-    /// The rule is about the fullscreen state alone. Reading it as "covering"
-    /// would silently take the resize animation away from maximize, whose
-    /// client keeps its composition and is an ordinary resize.
     #[test]
     fn only_a_fullscreen_state_change_recomposes_a_client() {
         let entering = ViewId::for_test(1);
@@ -2166,7 +1867,7 @@ mod tests {
         assert!(!recomposing.contains(&maximizing));
         assert_eq!(recomposing.len(), 2);
         // A maximized window going fullscreen recomposes in both directions,
-        // even though it covered its workspace the whole time.
+        // even though it covered its workspace the whole time
         let maximized = [cover(entering, CoverKind::Maximized)];
         let fullscreen = [cover(entering, CoverKind::Fullscreen)];
         assert_eq!(
@@ -2181,7 +1882,7 @@ mod tests {
     }
 
     /// Every view has the same rectangle here; the classification under test
-    /// is about membership, and the geometry only has to be answerable.
+    /// is about membership, and the geometry only has to be answerable
     fn test_rect() -> LayoutRect {
         LayoutRect::new((0, 0), (100, 100))
     }
@@ -2230,7 +1931,7 @@ mod tests {
         )
         .expect("prepared maximize exit");
         // Directional: what an exiting cover uncovers is entering the
-        // presentation, so there is nothing to retain underneath it.
+        // presentation, so there is nothing to retain underneath it
         assert!(exiting.is_empty());
 
         assert!(
@@ -2437,13 +2138,6 @@ mod tests {
         assert!(!should_skip_superseded_completion(false, true, false));
     }
 
-    /// A ready superseded round hands off like any other.
-    ///
-    /// Its clients have committed, so the frame exists; discarding it jumped
-    /// the hold to a target the user never saw and left the successor
-    /// travelling from that rectangle. Sustained keyboard movement lands a
-    /// request inside the previous round's fence constantly, which is the one
-    /// window a capture cannot run in, so this was reached on ordinary input.
     #[test]
     fn a_ready_superseded_round_still_reaches_its_handoff() {
         assert!(!should_skip_superseded_completion(true, false, true));
