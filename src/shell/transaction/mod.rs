@@ -11,9 +11,7 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 
 use super::{
     SceneSurface, SceneViewImage, ShellState, SurfaceDamagePolicy,
-    relayout::{
-        ReadyRelayoutCandidate, ReadyRelayoutTopology, RetainedBackground, WorkspaceCoverTransition,
-    },
+    relayout::{ReadyRelayoutCandidate, ReadyRelayoutTopology, RetainedBackground},
 };
 
 mod readiness;
@@ -218,12 +216,12 @@ impl ShellState {
                         )
                     })
                     .or_else(|| {
-                        // A view a live cover transition is retaining has no
-                        // motion of its own - being retained is precisely the
-                        // statement that it is not moving - and the scene draws
-                        // it at the rectangle that transition captured. This is
-                        // that same rectangle, so a capture during the cover
-                        // freezes what is on screen.
+                        // A view the live round is retaining has no motion of
+                        // its own - being retained is precisely the statement
+                        // that it is not moving - and the scene draws it at the
+                        // rectangle that round captured. This is that same
+                        // rectangle, so a capture during the round freezes what
+                        // is on screen.
                         //
                         // Without it the chain reaches `logical`, which is
                         // where the desktop has decided the view is going. A
@@ -233,11 +231,13 @@ impl ShellState {
                         // next round animated it out of that rectangle: four
                         // views drawn at 2012x974 out of 1256x338 buffers.
                         //
-                        // Deck reaches the same `logical` and is not answered
-                        // here - it presents two slots, so no single view
-                        // covers its workspace and nothing is retained. Its own
-                        // warning has never been reproduced; see DEV.md.
-                        let (outer, content) = self.retained_cover_geometry(id)?;
+                        // Deck is answered here too, since retention stopped
+                        // belonging to the cover: it presents two slots, so no
+                        // single view covers its workspace, but a round that
+                        // stops presenting one of them retains it all the same.
+                        // Its own residual is separate and still open; see
+                        // `plan/LAYOUT-OCCLUSION-ANIMATION.md`.
+                        let (outer, content) = self.retained_background_geometry(id)?;
                         let output_name = self
                             .presentation
                             .presented
@@ -935,6 +935,16 @@ impl ShellState {
             .and_then(super::transaction::scene::PresentedView::drawn)
     }
 
+    fn retainable_presentation(&self, view_id: ViewId) -> Option<(LayoutRect, LayoutRect)> {
+        let (outer, content) = self.presented_target(view_id)?;
+        let committed = self
+            .views
+            .iter()
+            .find(|view| view.id() == view_id)?
+            .committed_size();
+        super::audit::covers(content.size, committed).then_some((outer, content))
+    }
+
     pub(super) fn presented_target(&self, view_id: ViewId) -> Option<(LayoutRect, LayoutRect)> {
         let view = self.views.iter().find(|view| view.id() == view_id)?;
         let logical = || {
@@ -1376,7 +1386,7 @@ impl ShellState {
         }
         let source_cover = workspace_cover_views(&source_covers);
         let target_cover = workspace_cover_views(&target_covers);
-        let workspace_cover = classify_workspace_cover_transition(
+        let workspace_cover = workspace_cover_retention(
             &source_order,
             &target_order,
             &source_cover,
@@ -1468,8 +1478,8 @@ impl ShellState {
             // a monocle top and every deck change. `maximize-reversal` and
             // `fullscreen-reversal` prove the older path through this branch is
             // unchanged.
-            let topology = if let Some(transition) = workspace_cover {
-                ReadyRelayoutTopology::WorkspaceCover(transition)
+            let topology = if let Some(retained) = workspace_cover {
+                ReadyRelayoutTopology::Stable(retained)
             } else if active.topology_changed
                 && !opening_topology
                 && !removal_topology_covered
@@ -1477,7 +1487,12 @@ impl ShellState {
             {
                 ReadyRelayoutTopology::Unsafe
             } else {
-                ReadyRelayoutTopology::Stable
+                ReadyRelayoutTopology::Stable(occluded_retention(
+                    &self.desktop,
+                    &source_order,
+                    &target_order,
+                    |id| self.retainable_presentation(id),
+                ))
             };
             self.begin_ready_relayout(
                 source_order,
@@ -1649,6 +1664,28 @@ fn occluded_membership_change(
         && entering_or_leaving.all(|id| desktop.is_mapped_on_visible_workspace(id))
 }
 
+/// Every view this round stops presenting while it stays on the desktop
+fn occluded_retention(
+    desktop: &crate::desktop::DesktopState,
+    source: &[ViewId],
+    target: &[ViewId],
+    presented: impl Fn(ViewId) -> Option<(LayoutRect, LayoutRect)>,
+) -> Vec<RetainedBackground> {
+    source
+        .iter()
+        .copied()
+        .filter(|id| !target.contains(id) && desktop.is_mapped_on_visible_workspace(*id))
+        .filter_map(|view_id| {
+            let (outer, content) = presented(view_id)?;
+            Some(RetainedBackground {
+                view_id,
+                outer,
+                content,
+            })
+        })
+        .collect()
+}
+
 /// A detached close snapshot makes a removal-only membership change safe for
 /// survivor relayout. Any added or otherwise uncovered member keeps the
 /// conservative topology fallback.
@@ -1729,7 +1766,7 @@ fn workspace_cover_views(covers: &[PresentedCover]) -> Vec<ViewId> {
         .collect()
 }
 
-fn classify_workspace_cover_transition(
+fn workspace_cover_retention(
     source: &[ViewId],
     target: &[ViewId],
     source_cover: &[ViewId],
@@ -1737,7 +1774,7 @@ fn classify_workspace_cover_transition(
     same_workspace: impl Fn(ViewId, ViewId) -> bool,
     eligible: impl Fn(ViewId) -> bool,
     presented: impl Fn(ViewId) -> Option<(LayoutRect, LayoutRect)>,
-) -> Option<WorkspaceCoverTransition> {
+) -> Option<Vec<RetainedBackground>> {
     let entered = target_cover
         .iter()
         .copied()
@@ -1781,15 +1818,18 @@ fn classify_workspace_cover_transition(
         && changed
             .iter()
             .all(|id| eligible(*id) && same_workspace(view_id, *id)))
-    .then(|| WorkspaceCoverTransition {
-        view_id,
-        entering,
+    .then(|| {
         // Captured here, where the presented sample still describes where each
         // of these views was drawn: this runs before the handoff advances that
         // sample to the target. A view whose rectangle cannot be answered is
         // left out rather than guessed at, which retains nothing for it and is
         // the behaviour from before backgrounds were retained at all.
-        retained_background: if entering {
+        //
+        // An exiting cover retains nothing: what it uncovers is entering the
+        // presentation, not leaving it. `Some` still separates that from a
+        // round this is not a cover transition for at all, which is what keeps
+        // the branch ahead of the occlusion predicate.
+        if entering {
             removed
                 .iter()
                 .filter_map(|id| {
@@ -1803,7 +1843,7 @@ fn classify_workspace_cover_transition(
                 .collect()
         } else {
             Vec::new()
-        },
+        }
     })
 }
 
@@ -1887,12 +1927,12 @@ mod tests {
     use super::scene;
     use super::{
         CoverKind, PresentedCover, ProtocolTransition, RetainedBackground, SpecialPresentation,
-        Transition, classify_workspace_cover_transition, covered_detached_topology_removal,
-        covered_topology_removal, direct_manipulation_completion, held_transaction_chain_is_idle,
+        Transition, covered_detached_topology_removal, covered_topology_removal,
+        direct_manipulation_completion, held_transaction_chain_is_idle,
         interactive_resize_completion, move_overlay_order, participates_in_relayout,
         presentation_membership_changed, rebind_barrier, same_presentation_membership,
         select_presented_target, should_begin_relayout, should_skip_superseded_completion,
-        x11_covering_target,
+        workspace_cover_retention, x11_covering_target,
     };
     use crate::desktop::{DesktopState, ViewId};
     use crate::layout::LayoutRect;
@@ -2126,7 +2166,7 @@ mod tests {
                 || (first == other_output && second == other_output)
         };
 
-        let entering = classify_workspace_cover_transition(
+        let entering = workspace_cover_retention(
             &[cover, sibling, other_output],
             &[cover, other_output],
             &[],
@@ -2136,10 +2176,8 @@ mod tests {
             test_presented,
         )
         .expect("covered maximize entry");
-        assert_eq!(entering.view_id, cover);
-        assert!(entering.entering);
         assert_eq!(
-            entering.retained_background,
+            entering,
             [RetainedBackground {
                 view_id: sibling,
                 outer: test_rect(),
@@ -2147,7 +2185,7 @@ mod tests {
             }]
         );
 
-        let exiting = classify_workspace_cover_transition(
+        let exiting = workspace_cover_retention(
             &[cover, other_output],
             &[cover, sibling, other_output],
             &[cover],
@@ -2157,12 +2195,12 @@ mod tests {
             test_presented,
         )
         .expect("prepared maximize exit");
-        assert_eq!(exiting.view_id, cover);
-        assert!(!exiting.entering);
-        assert!(exiting.retained_background.is_empty());
+        // Directional: what an exiting cover uncovers is entering the
+        // presentation, so there is nothing to retain underneath it.
+        assert!(exiting.is_empty());
 
         assert!(
-            classify_workspace_cover_transition(
+            workspace_cover_retention(
                 &[cover, sibling],
                 &[cover, other_output],
                 &[],
@@ -2174,7 +2212,7 @@ mod tests {
             .is_none()
         );
         assert!(
-            classify_workspace_cover_transition(
+            workspace_cover_retention(
                 &[cover, sibling],
                 &[cover],
                 &[],
@@ -2186,7 +2224,7 @@ mod tests {
             .is_none()
         );
         assert!(
-            classify_workspace_cover_transition(
+            workspace_cover_retention(
                 &[cover, sibling],
                 &[cover],
                 &[],
@@ -2218,7 +2256,7 @@ mod tests {
         let tiled_order = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
         assert!(desktop.set_maximized(maximized, true));
         let cover_order = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
-        let entering = classify_workspace_cover_transition(
+        let entering = workspace_cover_retention(
             &tiled_order,
             &cover_order,
             &[],
@@ -2228,13 +2266,11 @@ mod tests {
             test_presented,
         )
         .expect("maximize entry");
-        assert!(entering.entering);
-        assert_eq!(entering.view_id, maximized);
-        assert_eq!(entering.retained_background.len(), 2);
+        assert_eq!(entering.len(), 2);
 
         assert!(desktop.set_maximized(maximized, false));
         let restored_order = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
-        let exiting = classify_workspace_cover_transition(
+        let exiting = workspace_cover_retention(
             &cover_order,
             &restored_order,
             &[maximized],
@@ -2244,9 +2280,50 @@ mod tests {
             test_presented,
         )
         .expect("maximize exit");
-        assert!(!exiting.entering);
-        assert_eq!(exiting.view_id, maximized);
-        assert!(exiting.retained_background.is_empty());
+        assert!(exiting.is_empty());
+    }
+
+    #[test]
+    fn occlusion_is_retained_and_departure_is_not() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::new(
+            crate::desktop::OutputIdentity::new("test", "test", "test", "test"),
+            "test".to_owned(),
+            LayoutRect::new((0, 0), (1200, 800)),
+        )]);
+        let first = desktop.create_view(false).expect("first view");
+        let second = desktop.create_view(false).expect("second view");
+        let top = desktop.create_view(false).expect("third view");
+        for id in [first, second, top] {
+            assert!(desktop.map_view(id));
+        }
+        // Mapping last leaves `top` focused, which is the tiled view monocle
+        // then presents alone
+        let tiled = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Monocle));
+        let occluded = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        assert_eq!(occluded, [top]);
+
+        let retained = super::occluded_retention(&desktop, &tiled, &occluded, test_presented);
+        let mut retained_ids = retained
+            .iter()
+            .map(|retained| retained.view_id)
+            .collect::<Vec<_>>();
+        retained_ids.sort_by_key(|id| id.number());
+        assert_eq!(retained_ids, [first, second]);
+
+        // Minimizing is one of the ways a view leaves the desktop rather than
+        // being covered, and it owns a transition of its own
+        assert!(desktop.set_minimized(second, true));
+        let retained = super::occluded_retention(&desktop, &tiled, &occluded, test_presented);
+        assert_eq!(
+            retained.iter().map(|r| r.view_id).collect::<Vec<_>>(),
+            [first]
+        );
+
+        // A rectangle that cannot be answered is left out rather than guessed
+        // at, exactly as the cover path leaves it out
+        assert!(super::occluded_retention(&desktop, &tiled, &occluded, |_| None).is_empty());
     }
 
     #[test]

@@ -176,15 +176,16 @@ pub(super) struct RelayoutBatch {
     source_order: Vec<ViewId>,
     target_order: Vec<ViewId>,
     members: Vec<ViewId>,
-    workspace_cover: Option<WorkspaceCoverTransition>,
+    /// Every view this round stops presenting while it stays on the desktop
+    retained_background: Vec<RetainedBackground>,
 }
 
-/// One view retained under a growing cover, and the rectangle it was drawn at.
+/// One view a round stopped presenting, and the rectangle it was drawn at.
 ///
-/// The geometry travels with the transition rather than being read from the
+/// The geometry travels with the round rather than being read from the
 /// presented sample when the scene draws it. This view has no motion of its
 /// own - being retained is precisely the statement that it is not moving - so
-/// that sample is its only other source, and by the time the cover is
+/// that sample is its only other source, and by the time the round is
 /// animating the sample describes where the desktop has moved it to, not where
 /// it was. It was then drawn at the cover's own rectangle out of a buffer that
 /// could not fill it, which is the flicker behind a growing monocle window.
@@ -201,26 +202,10 @@ pub(super) struct RetainedBackground {
     pub(super) content: LayoutRect,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct WorkspaceCoverTransition {
-    pub(super) view_id: ViewId,
-    pub(super) entering: bool,
-    pub(super) retained_background: Vec<RetainedBackground>,
-}
-
-impl WorkspaceCoverTransition {
-    fn retained_ids(&self) -> Vec<ViewId> {
-        self.retained_background
-            .iter()
-            .map(|retained| retained.view_id)
-            .collect()
-    }
-}
-
 pub(super) enum ReadyRelayoutTopology {
-    Stable,
+    /// Safe to animate, retaining the listed views underneath for the round
+    Stable(Vec<RetainedBackground>),
     Unsafe,
-    WorkspaceCover(WorkspaceCoverTransition),
 }
 
 impl ShellState {
@@ -301,10 +286,9 @@ impl ShellState {
         covering_ready: bool,
         layout_reposition: LayoutRepositionPolicy,
     ) -> bool {
-        let (topology_changed, workspace_cover) = match topology {
-            ReadyRelayoutTopology::Stable => (false, None),
-            ReadyRelayoutTopology::Unsafe => (true, None),
-            ReadyRelayoutTopology::WorkspaceCover(transition) => (false, Some(transition)),
+        let (topology_changed, retained_background) = match topology {
+            ReadyRelayoutTopology::Stable(retained) => (false, retained),
+            ReadyRelayoutTopology::Unsafe => (true, Vec::new()),
         };
         let changed = candidates
             .into_iter()
@@ -668,7 +652,7 @@ impl ShellState {
             source_order,
             target_order,
             members,
-            workspace_cover,
+            retained_background,
         };
         debug!(
             members = batch.members.len(),
@@ -768,11 +752,10 @@ impl ShellState {
             .filter(|id| !self.motion_owns_output_presentation(*id))
             .collect::<Vec<_>>();
         let retained = batch
-            .workspace_cover
-            .as_ref()
-            .filter(|transition| transition.entering)
-            .map(WorkspaceCoverTransition::retained_ids)
-            .unwrap_or_default();
+            .retained_background
+            .iter()
+            .map(|retained| retained.view_id)
+            .collect::<Vec<_>>();
         Some(compose_relayout_order(
             &batch.source_order,
             &batch.target_order,
@@ -784,36 +767,29 @@ impl ShellState {
         ))
     }
 
-    /// Where a view retained under a growing cover should be drawn.
+    /// Where a view this round retains should be drawn.
     ///
     /// Answered before the presented sample, which by now describes where the
     /// desktop has moved this view to rather than where it was; see
     /// [`RetainedBackground`].
-    pub(super) fn retained_cover_geometry(
+    pub(super) fn retained_background_geometry(
         &self,
         view_id: ViewId,
     ) -> Option<(LayoutRect, LayoutRect)> {
         self.visual_batch()?
-            .workspace_cover
-            .as_ref()
-            .filter(|transition| transition.entering)?
             .retained_background
             .iter()
             .find(|retained| retained.view_id == view_id)
             .map(|retained| (retained.outer, retained.content))
     }
 
-    /// Retained cover backgrounds are display-only. Input follows the logical
-    /// target membership, so a sibling retained under the growing cover cannot
-    /// receive pointer focus or clicks. That holds for a layout cover exactly
-    /// as it does for a maximized one: the sibling is a picture of where it
-    /// was, and the desktop has already stopped presenting it.
-    pub(super) fn workspace_cover_input_order(&self) -> Option<Vec<ViewId>> {
+    /// Retained backgrounds are display-only. Input follows the logical target
+    /// membership, so a view retained underneath cannot receive pointer focus
+    /// or clicks: it is a picture of where it was, and the desktop has already
+    /// stopped presenting it
+    pub(super) fn retained_background_input_order(&self) -> Option<Vec<ViewId>> {
         let batch = self.visual_batch()?;
-        batch
-            .workspace_cover
-            .as_ref()
-            .map(|_| batch.target_order.clone())
+        (!batch.retained_background.is_empty()).then(|| batch.target_order.clone())
     }
 
     pub(super) fn prune_relayout_batch(&mut self) {
