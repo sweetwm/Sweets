@@ -91,15 +91,17 @@ impl DesktopState {
             return false;
         }
         if !floating {
+            let workspace_id = view.workspace;
+            let index = self.take_remembered_slot(id, workspace_id).unwrap_or(0);
             let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
                 return false;
             };
             view.floating_geometry = view.target;
             view.mode = ViewMode::Tiled;
-            let workspace_id = view.workspace;
             if let Some(workspace) = self.workspace_mut(workspace_id) {
                 workspace.floating_stack.retain(|view| *view != id);
-                workspace.tiled_order.insert(0, id);
+                let index = index.min(workspace.tiled_order.len());
+                workspace.tiled_order.insert(index, id);
             }
             self.retile_workspace(workspace_id);
             return true;
@@ -261,7 +263,7 @@ impl DesktopState {
 
     pub(crate) fn sync_floating_committed_size(&mut self, id: ViewId, size: (i32, i32)) -> bool {
         // A move target is global transient geometry; ownership and its
-        // recovery bounds remain on the source output until release.
+        // recovery bounds remain on the source output until release
         let move_owns_geometry = self.move_overlay() == Some(id);
         if size.0 <= 0
             || size.1 <= 0
@@ -302,6 +304,7 @@ impl DesktopState {
         };
         let workspace_id = self.views[index].workspace;
         let bounds = self.bounds_for_view(id);
+        self.remember_slot(id);
         let view = &mut self.views[index];
         view.mode = ViewMode::Floating;
         view.floating_geometry = geometry.or_else(|| bounds.map(initial_geometry));
@@ -409,9 +412,13 @@ pub(super) fn clamp_recoverable(geometry: LayoutRect, bounds: LayoutRect) -> Lay
 mod tests {
     use super::{GrabKind, ResizeEdge};
     use crate::{
-        desktop::{CycleDirection, DesktopState, ViewId},
+        desktop::{CycleDirection, DEFAULT_WORKSPACE, DesktopState, ViewId, WorkspaceId},
         layout::LayoutRect,
     };
+
+    fn workspace(number: u8) -> WorkspaceId {
+        WorkspaceId::from_number(number).unwrap_or(DEFAULT_WORKSPACE)
+    }
 
     #[test]
     fn floating_toggle_preserves_geometry_focus_and_layering() {
@@ -460,6 +467,59 @@ mod tests {
         assert!(!desktop.is_floating(floating));
         assert!(desktop.toggle_focused_floating((1, 1)));
         assert_eq!(desktop.target(floating), Some(moved));
+    }
+
+    #[test]
+    fn unfloating_restores_the_tiled_slot_the_view_floated_out_of() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        for _ in 0..3 {
+            let view = desktop.create_view(false).unwrap_or(ViewId(0));
+            assert!(desktop.map_view(view));
+        }
+        let order = desktop.tiled_order();
+        assert_eq!(order.len(), 3);
+        let middle = order[1];
+
+        // A float and back is a round trip, not a promotion to master
+        assert!(desktop.set_view_floating(middle, true, (400, 300)));
+        assert_eq!(desktop.tiled_order(), vec![order[0], order[2]]);
+        assert!(desktop.set_view_floating(middle, false, (400, 300)));
+        assert_eq!(desktop.tiled_order(), order);
+
+        // The memory is one-shot: a second return has nothing to restore and
+        // takes the front, so a float out and back cannot replay an old slot
+        assert!(desktop.set_view_floating(middle, true, (400, 300)));
+        assert!(desktop.remove_view(order[0]));
+        assert!(desktop.set_view_floating(middle, false, (400, 300)));
+        assert_eq!(desktop.tiled_order(), vec![middle, order[2]]);
+    }
+
+    #[test]
+    fn unfloating_in_another_workspace_ignores_the_slot_left_behind() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let resident = desktop.create_view(false).unwrap_or(ViewId(0));
+        let travelling = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(resident));
+        assert!(desktop.map_view(travelling));
+        let elsewhere = desktop.create_view_on_workspace(false, workspace(2));
+        let elsewhere = elsewhere.unwrap_or(ViewId(0));
+        assert!(desktop.map_view(elsewhere));
+
+        // The slot belongs to the workspace it was recorded in, so a view that
+        // floated away from one workspace enters another at the front
+        assert!(desktop.set_view_floating(travelling, true, (400, 300)));
+        assert!(desktop.move_view_to_workspace(travelling, workspace(2)));
+        assert!(desktop.set_view_floating(travelling, false, (400, 300)));
+        assert!(desktop.switch_workspace(workspace(2)));
+        assert_eq!(desktop.tiled_order(), vec![travelling, elsewhere]);
     }
 
     #[test]
