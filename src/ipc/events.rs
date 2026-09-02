@@ -2,8 +2,9 @@ use std::num::NonZeroU64;
 
 use sweets_ipc::{
     ConfigEvent, ConfigSnapshot, Event, EventKind, FocusEvent, InputEvent, InputId, InputSnapshot,
-    LockEvent, OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, WindowEvent, WindowId,
-    WorkspaceEvent, WorkspaceLocation, WorkspaceSnapshot,
+    LockEvent, OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, WindowEvent,
+    WindowIconSnapshot, WindowId, WindowMetadataEvent, WorkspaceEvent, WorkspaceLocation,
+    WorkspaceSnapshot,
 };
 
 use crate::layout::LayoutRect;
@@ -12,6 +13,7 @@ use crate::layout::LayoutRect;
 pub(crate) struct ObservedState {
     pub(crate) focus: Option<WindowId>,
     pub(crate) windows: Vec<ObservedWindow>,
+    pub(crate) metadata: Vec<ObservedWindowMetadata>,
     pub(crate) workspaces: Vec<WorkspaceSnapshot>,
     pub(crate) outputs: Vec<OutputSnapshot>,
     pub(crate) inputs: Vec<InputSnapshot>,
@@ -31,6 +33,16 @@ pub(crate) struct ObservedWindow {
     pub(crate) fullscreen: bool,
     pub(crate) urgent: bool,
     pub(crate) target: Option<LayoutRect>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ObservedWindowMetadata {
+    pub(crate) id: WindowId,
+    pub(crate) title: Option<String>,
+    pub(crate) app_id: Option<String>,
+    pub(crate) class: Option<String>,
+    pub(crate) instance: Option<String>,
+    pub(crate) icon: Option<WindowIconSnapshot>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -99,6 +111,12 @@ impl EventTracker {
                 windows: current.windows.iter().map(|window| window.id).collect(),
             }));
         }
+        if previous.metadata != current.metadata {
+            let windows = changed_metadata(&previous.metadata, &current.metadata);
+            if !windows.is_empty() {
+                kinds.push(EventKind::WindowMetadata(WindowMetadataEvent { windows }));
+            }
+        }
         if previous.workspaces != current.workspaces {
             kinds.push(EventKind::Workspace(WorkspaceEvent {
                 active: current
@@ -160,6 +178,25 @@ impl EventTracker {
     }
 }
 
+/// Only a window observed on both sides can have *changed* its metadata; an
+/// arrival or a departure is the `window` event's subject. Matching by ID keeps
+/// that comparison correct when the observed order moves under a removal
+fn changed_metadata(
+    previous: &[ObservedWindowMetadata],
+    current: &[ObservedWindowMetadata],
+) -> Vec<WindowId> {
+    current
+        .iter()
+        .filter(|window| {
+            previous
+                .iter()
+                .find(|earlier| earlier.id == window.id)
+                .is_some_and(|earlier| earlier != *window)
+        })
+        .map(|window| window.id)
+        .collect()
+}
+
 fn config_event(config: &ConfigSnapshot) -> EventKind {
     EventKind::Config(ConfigEvent {
         generation: config.generation,
@@ -171,14 +208,18 @@ fn config_event(config: &ConfigSnapshot) -> EventKind {
 #[cfg(test)]
 mod tests {
     use sweets_ipc::{
-        ConfigOrigin, ConfigSnapshot, EventKind, LayoutKind, MasterPosition, WindowId, WorkspaceId,
-        WorkspaceLocation, WorkspaceSnapshot,
+        ConfigOrigin, ConfigSnapshot, EventKind, LayoutKind, MasterPosition,
+        WindowIconBufferSnapshot, WindowIconSnapshot, WindowId, WorkspaceId, WorkspaceLocation,
+        WorkspaceSnapshot,
     };
 
-    use super::{EventTracker, ObservationFailureTransition, ObservedState, ObservedWindow};
+    use super::{
+        EventTracker, ObservationFailureTransition, ObservedState, ObservedWindow,
+        ObservedWindowMetadata,
+    };
 
     #[test]
-    fn observation_coalesces_categories_and_ignores_unobserved_metadata() {
+    fn observation_coalesces_categories_in_deterministic_order() {
         let mut tracker = EventTracker::default();
         let baseline = observed();
         assert!(tracker.observe(baseline.clone()).is_empty());
@@ -269,6 +310,50 @@ mod tests {
         assert_eq!(tracker.finish_observation_recovery(), None);
     }
 
+    #[test]
+    fn metadata_change_emits_one_window_metadata_event_naming_that_window() {
+        let mut tracker = EventTracker::default();
+        let baseline = observed();
+        tracker.seed(baseline.clone());
+
+        let mut changed = baseline;
+        changed.metadata[0].title = Some("build running".to_owned());
+        let events = tracker.observe(changed.clone());
+        assert_eq!(events.len(), 1);
+        let EventKind::WindowMetadata(event) = &events[0].event else {
+            panic!("expected a window metadata event");
+        };
+        assert_eq!(event.windows, vec![WindowId(1)]);
+
+        changed.metadata[0].icon = Some(WindowIconSnapshot {
+            name: None,
+            buffers: vec![WindowIconBufferSnapshot { size: 64, scale: 1 }],
+        });
+        let events = tracker.observe(changed);
+        assert_eq!(events.len(), 1);
+        assert!(matches!(events[0].event, EventKind::WindowMetadata(_)));
+    }
+
+    #[test]
+    fn an_arriving_window_is_reported_by_the_window_event_alone() {
+        let mut tracker = EventTracker::default();
+        let baseline = observed();
+        tracker.seed(baseline.clone());
+
+        let mut changed = baseline;
+        let mut arrival = changed.windows[0].clone();
+        arrival.id = WindowId(2);
+        changed.windows.push(arrival);
+        let mut metadata = changed.metadata[0].clone();
+        metadata.id = WindowId(2);
+        metadata.title = Some("second".to_owned());
+        changed.metadata.push(metadata);
+
+        let events = tracker.observe(changed);
+        assert_eq!(events.len(), 1);
+        assert!(matches!(events[0].event, EventKind::Window(_)));
+    }
+
     fn observed() -> ObservedState {
         ObservedState {
             focus: Some(WindowId(1)),
@@ -282,6 +367,14 @@ mod tests {
                 fullscreen: false,
                 urgent: false,
                 target: Some(crate::layout::LayoutRect::new((0, 0), (100, 100))),
+            }],
+            metadata: vec![ObservedWindowMetadata {
+                id: WindowId(1),
+                title: Some("shell".to_owned()),
+                app_id: Some("foot".to_owned()),
+                class: None,
+                instance: None,
+                icon: None,
             }],
             workspaces: vec![
                 WorkspaceSnapshot {

@@ -274,9 +274,12 @@ fn parse_filter(value: &str) -> Result<EventFilter, Error> {
         .into_iter()
         .find(|filter| filter.as_str() == value)
         .ok_or_else(|| {
-            usage(
-                "event filter must be focus, window, workspace, output, input, config, lock, or shutdown",
-            )
+            let names = EventFilter::ALL
+                .iter()
+                .map(|filter| filter.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            usage(&format!("event filter must be one of: {names}"))
         })
 }
 
@@ -430,7 +433,9 @@ pub(super) fn help() -> &'static str {
        output-power OUTPUT on|off\n\
      \n\
      DIRECTION is left, right, up, or down.\n\
-     LAYOUT is tile, monocle, centered, grid, columns, deck, or dwindle.\n"
+     LAYOUT is tile, monocle, centered, grid, columns, deck, or dwindle.\n\
+     FILTER is focus, window, window_metadata, workspace, output, input,\n\
+     config, lock, or shutdown.\n"
 }
 
 #[cfg(test)]
