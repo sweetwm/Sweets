@@ -4,11 +4,8 @@ use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
     AppearancePolicy, BlurMode, OpeningPolicy, PopupAppearancePolicy, RuleLength, RuleMatcher,
-    RulePosition, RuleSize, ViewBackend, ViewOpacity, WindowAnchor, WindowRule, WindowStacking,
-    lua::{
-        Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
-        string_value,
-    },
+    RulePosition, RuleSize, ViewBackend, WindowAnchor, WindowRule, WindowStacking,
+    lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
     window::lua::parse_corner_radius,
 };
 
@@ -106,6 +103,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut stacking = None;
     let mut corner_radius = None;
     let mut opacity = None;
+    let mut unfocused_opacity = None;
     let mut blur = None;
     let mut blur_mode = None;
     let mut popup_policy = PopupAppearancePolicy::default();
@@ -178,13 +176,12 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
             }
             "opacity" if api.accepts_appearance() => {
                 appearance_property = true;
-                let value = number_value(value, &format!("{} opacity", api.context()))?;
-                opacity = Some(ViewOpacity::new(value).ok_or_else(|| {
-                    schema_error(format!(
-                        "{} opacity must be finite and between 0.0 and 1.0",
-                        api.context()
-                    ))
-                })?);
+                let (focused, unfocused) = crate::appearance::lua::parse_opacity_pair(
+                    value,
+                    &format!("{} opacity", api.context()),
+                )?;
+                opacity = focused;
+                unfocused_opacity = unfocused;
                 Ok(())
             }
             "blur" if api.accepts_appearance() => {
@@ -243,7 +240,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;
-    let appearance_policy = AppearancePolicy::new(opacity, blur, blur_mode);
+    let appearance_policy = AppearancePolicy::new(opacity, unfocused_opacity, blur, blur_mode);
     debug_assert_eq!(
         appearance_property,
         !appearance_policy.is_empty() || !popup_policy.is_empty()

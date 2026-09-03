@@ -586,6 +586,7 @@ pub struct AnimationsConfig {
     enabled: bool,
     window_move: AnimationSpec,
     border: AnimationSpec,
+    window_opacity: AnimationSpec,
     window_open: WindowOpenAnimationSpec,
     window_close: WindowAnimationSpec,
     window_minimize: WindowAnimationSpec,
@@ -606,6 +607,10 @@ impl AnimationsConfig {
 
     pub const fn border(self) -> AnimationSpec {
         self.border
+    }
+
+    pub const fn window_opacity(self) -> AnimationSpec {
+        self.window_opacity
     }
 
     pub const fn window_open(self) -> WindowOpenAnimationSpec {
@@ -646,6 +651,10 @@ impl AnimationsConfig {
 
     pub(crate) fn border_mut(&mut self) -> &mut AnimationSpec {
         &mut self.border
+    }
+
+    pub(crate) fn window_opacity_mut(&mut self) -> &mut AnimationSpec {
+        &mut self.window_opacity
     }
 
     pub(crate) fn window_open_mut(&mut self) -> &mut WindowOpenAnimationSpec {
@@ -693,10 +702,11 @@ impl AnimationsConfig {
     }
 
     /// The common timing of every family, listed once beside the fields
-    fn common_mut(&mut self) -> [&mut AnimationSpec; 9] {
+    fn common_mut(&mut self) -> [&mut AnimationSpec; 10] {
         [
             &mut self.window_move,
             &mut self.border,
+            &mut self.window_opacity,
             self.window_open.animation_mut(),
             self.window_close.animation_mut(),
             self.window_minimize.animation_mut(),
@@ -714,6 +724,9 @@ impl Default for AnimationsConfig {
             enabled: false,
             window_move: AnimationSpec::with_duration(220),
             border: AnimationSpec::with_duration(160),
+            // The other half of one focus change, so it shares the border's
+            // timing by default rather than reading as a second transition.
+            window_opacity: AnimationSpec::with_duration(160),
             window_open: WindowOpenAnimationSpec::default(),
             window_close: WindowAnimationSpec::default(),
             window_minimize: WindowAnimationSpec::default(),

@@ -1,5 +1,6 @@
 pub(super) mod border;
 pub(super) mod effect;
+pub(super) mod opacity;
 pub(super) mod visual;
 pub(super) mod window;
 
@@ -14,13 +15,20 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct AppearanceRuleSet {
     generation: u64,
+    /// The global `sweets.window` appearance every rule overlays
+    window: sweets_config::WindowConfig,
     rules: Arc<[WindowRule]>,
 }
 
 impl AppearanceRuleSet {
-    pub(super) fn new(generation: u64, rules: &[WindowRule]) -> Self {
+    pub(super) fn new(
+        generation: u64,
+        window: sweets_config::WindowConfig,
+        rules: &[WindowRule],
+    ) -> Self {
         Self {
             generation,
+            window,
             rules: rules.into(),
         }
     }
@@ -28,7 +36,7 @@ impl AppearanceRuleSet {
     pub(super) fn resolve(&self, identity: &ViewIdentity) -> AppearanceDecision {
         AppearanceDecision {
             generation: self.generation,
-            appearance: resolve_view_appearance(&self.rules, identity),
+            appearance: resolve_view_appearance(self.window, &self.rules, identity),
         }
     }
 }
@@ -45,6 +53,8 @@ pub(super) struct PresentedAppearance {
     blur: sweets_config::BlurConfig,
     blur_epoch: u64,
     corner_radius: sweets_config::CornerRadius,
+    /// The whole-content opacity this appearance is presented with
+    opacity: sweets_config::ViewOpacity,
 }
 
 impl PresentedAppearance {
@@ -53,17 +63,31 @@ impl PresentedAppearance {
         blur: sweets_config::BlurConfig,
         blur_epoch: u64,
         corner_radius: sweets_config::CornerRadius,
+        opacity: sweets_config::ViewOpacity,
     ) -> Self {
         Self {
             decision,
             blur,
             blur_epoch,
             corner_radius,
+            opacity,
         }
     }
 
-    pub(super) fn replace_decision(&mut self, decision: AppearanceDecision) {
+    /// The same appearance presented at a different opacity
+    pub(super) fn with_opacity(mut self, opacity: sweets_config::ViewOpacity) -> Self {
+        self.opacity = opacity;
+        self
+    }
+
+    /// Adopts a reloaded decision, and the opacity it now resolves
+    pub(super) fn replace_decision(
+        &mut self,
+        decision: AppearanceDecision,
+        opacity: sweets_config::ViewOpacity,
+    ) {
         self.decision = decision;
+        self.opacity = opacity;
     }
 
     pub(super) fn replace_blur(&mut self, blur: sweets_config::BlurConfig, blur_epoch: u64) {
@@ -72,7 +96,12 @@ impl PresentedAppearance {
     }
 
     pub(super) fn opacity(self) -> f32 {
-        self.decision.opacity()
+        self.opacity.value()
+    }
+
+    /// The presented opacity as its validated type, for the backdrop rule
+    pub(super) fn opacity_value(self) -> sweets_config::ViewOpacity {
+        self.opacity
     }
 
     pub(super) fn popup_opacity(self) -> f32 {
@@ -149,8 +178,14 @@ impl AppearanceDecision {
         self.generation
     }
 
+    /// The configured opacity while this view holds focus
     pub(super) fn opacity(self) -> f32 {
         self.appearance.opacity().value()
+    }
+
+    /// The configured opacity for one focus state, before any crossfade
+    pub(super) fn opacity_value(self, focused: bool) -> sweets_config::ViewOpacity {
+        self.appearance.opacity_for(focused)
     }
 
     pub(super) fn blur(self) -> Option<bool> {
@@ -193,34 +228,40 @@ pub(crate) struct AppearanceUpdate {
 }
 
 impl ShellState {
+    /// The appearance a transaction records as this view's target
     pub(super) fn current_presented_appearance(
         &self,
         view_id: ViewId,
         outer: LayoutRect,
     ) -> Option<PresentedAppearance> {
         let view = self.views.iter().find(|view| view.id() == view_id)?;
+        let visually_focused = self.visually_focused_view();
         Some(PresentedAppearance::new(
             view.appearance_decision(),
             self.blur,
             self.blur_epoch,
             self.effective_corner_radius(view_id, outer),
+            self.view_opacity_target(view, visually_focused),
         ))
     }
 
     pub(super) fn presented_appearance(&self, view: &View) -> PresentedAppearance {
-        self.presented_appearance_for(view.id()).unwrap_or_else(|| {
-            let radius = self
-                .desktop
-                .target(view.id())
-                .map(|outer| self.effective_corner_radius(view.id(), outer))
-                .unwrap_or_default();
-            PresentedAppearance::new(
-                view.appearance_decision(),
-                self.blur,
-                self.blur_epoch,
-                radius,
-            )
-        })
+        self.presented_appearance_for(view.id())
+            .unwrap_or_else(|| {
+                let radius = self
+                    .desktop
+                    .target(view.id())
+                    .map(|outer| self.effective_corner_radius(view.id(), outer))
+                    .unwrap_or_default();
+                PresentedAppearance::new(
+                    view.appearance_decision(),
+                    self.blur,
+                    self.blur_epoch,
+                    radius,
+                    sweets_config::ViewOpacity::OPAQUE,
+                )
+            })
+            .with_opacity(self.drawn_opacity(view))
     }
 
     pub(crate) fn global_protocol_blur(&self) -> Option<super::SceneProtocolBlur> {
@@ -261,7 +302,7 @@ impl ShellState {
         generation: u64,
         rules: &[WindowRule],
     ) -> AppearanceUpdate {
-        let next = AppearanceRuleSet::new(generation, rules);
+        let next = AppearanceRuleSet::new(generation, self.window, rules);
         let resolved = self
             .views
             .iter()
@@ -296,6 +337,7 @@ impl ShellState {
                     view = ?view.id(),
                     appearance_generation = decision.generation,
                     opacity = decision.opacity(),
+                    unfocused_opacity = decision.opacity_value(false).value(),
                     popup_opacity = decision.popup_opacity(),
                     popup_blur = ?decision.popup_blur(),
                     popup_blur_mode = ?decision.popup_blur_mode(),
@@ -303,11 +345,21 @@ impl ShellState {
                     "updated live view appearance"
                 );
             }
+            // A reload is not a focus change. Drifting every window toward a
+            // new configured opacity at once reads as a glitch, so the fade is
+            // dropped and the next turn adopts the new value whole
+            if view.appearance_decision().opacity_value(true) != decision.opacity_value(true)
+                || view.appearance_decision().opacity_value(false) != decision.opacity_value(false)
+            {
+                view.opacity_fade.forget();
+            }
             view.set_appearance_decision(decision);
             updated.push((view.id(), decision));
         }
+        let visually_focused = self.visually_focused_view();
         for (view_id, decision) in updated {
-            self.replace_presented_appearance_decision(view_id, decision);
+            let opacity = decision.opacity_value(visually_focused == Some(view_id));
+            self.replace_presented_appearance_decision(view_id, decision, opacity);
         }
         update
     }
@@ -371,8 +423,10 @@ mod tests {
         .expect("second appearance config should load");
         let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
 
-        let first = AppearanceRuleSet::new(3, first.window_rules()).resolve(&identity);
-        let second = AppearanceRuleSet::new(4, second.window_rules()).resolve(&identity);
+        let first =
+            AppearanceRuleSet::new(3, first.window(), first.window_rules()).resolve(&identity);
+        let second =
+            AppearanceRuleSet::new(4, second.window(), second.window_rules()).resolve(&identity);
         assert_eq!(first.opacity(), 0.75);
         assert_eq!(second.opacity(), 0.75);
         assert!(first.same_effective_appearance(second));
@@ -402,15 +456,16 @@ mod tests {
         .expect("replacement appearance config should load");
         let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
         let mut held = PresentedAppearance::new(
-            AppearanceRuleSet::new(1, initial.window_rules()).resolve(&identity),
+            AppearanceRuleSet::new(1, initial.window(), initial.window_rules()).resolve(&identity),
             initial.blur(),
             4,
             sweets_config::CornerRadius::uniform(12),
+            sweets_config::ViewOpacity::OPAQUE,
         );
 
-        held.replace_decision(
-            AppearanceRuleSet::new(2, replacement.window_rules()).resolve(&identity),
-        );
+        let replaced = AppearanceRuleSet::new(2, replacement.window(), replacement.window_rules())
+            .resolve(&identity);
+        held.replace_decision(replaced, replaced.opacity_value(true));
         held.replace_blur(replacement.blur(), 5);
 
         assert_eq!(held.opacity(), 0.5);
@@ -447,10 +502,11 @@ mod tests {
         .expect("popup blur config should load");
         let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
         let appearance = PresentedAppearance::new(
-            AppearanceRuleSet::new(1, config.window_rules()).resolve(&identity),
+            AppearanceRuleSet::new(1, config.window(), config.window_rules()).resolve(&identity),
             config.blur(),
             1,
             Default::default(),
+            sweets_config::ViewOpacity::OPAQUE,
         );
 
         assert!(appearance.blur_vetoed());
@@ -472,10 +528,11 @@ mod tests {
         .expect("inherited popup blur config should load");
         let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
         let appearance = PresentedAppearance::new(
-            AppearanceRuleSet::new(1, config.window_rules()).resolve(&identity),
+            AppearanceRuleSet::new(1, config.window(), config.window_rules()).resolve(&identity),
             config.blur(),
             1,
             Default::default(),
+            sweets_config::ViewOpacity::OPAQUE,
         );
 
         assert!(!appearance.popup_protocol_blur_enabled());

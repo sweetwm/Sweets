@@ -17,6 +17,7 @@ use super::{
     OpeningDecision,
     appearance::AppearanceDecision,
     appearance::border::BorderFade,
+    appearance::opacity::OpacityFade,
     appearance::visual::{ViewBlurParameters, ViewVisual},
 };
 
@@ -56,6 +57,9 @@ pub(super) struct View {
     /// The view's border colour and the crossfade carrying it, if one is
     /// running. See [`BorderFade`] for why it is derived rather than pushed.
     pub(super) border_fade: BorderFade,
+    /// The view's whole-content opacity and the crossfade carrying it, the
+    /// other half of the same focus change. See [`OpacityFade`]
+    pub(super) opacity_fade: OpacityFade,
     /// The view's geometry motion, if one is running. See
     /// [`super::transition::motion::GeometryMotion`] for why this is one field.
     pub(super) motion: Option<super::transition::motion::GeometryMotion>,
@@ -81,6 +85,7 @@ impl View {
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
             border_fade: BorderFade::default(),
+            opacity_fade: OpacityFade::default(),
             motion: None,
             open: None,
             content_revision: 0,
@@ -110,6 +115,7 @@ impl View {
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
             border_fade: BorderFade::default(),
+            opacity_fade: OpacityFade::default(),
             motion: None,
             open: None,
             content_revision: 0,

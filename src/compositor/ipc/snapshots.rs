@@ -522,6 +522,9 @@ fn layer_snapshot(
             }
         },
         appearance: LayerAppearanceSnapshot {
+            // The configured focused opacity, which is what this field has
+            // always meant: every configuration without a focus pair resolves
+            // one value for both states
             opacity: snapshot.appearance.opacity().value(),
             blur_policy,
             blur_mode: match blur_mode {

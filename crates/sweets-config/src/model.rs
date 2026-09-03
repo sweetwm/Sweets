@@ -188,7 +188,7 @@ impl Config {
 
     /// Resolves live compositor appearance for one immutable opening identity.
     pub fn resolve_view_appearance(&self, identity: &ViewIdentity) -> ViewAppearance {
-        resolve_view_appearance(&self.window_rules, identity)
+        resolve_view_appearance(self.window, &self.window_rules, identity)
     }
 
     /// Resolves live compositor appearance for one layer-shell identity.

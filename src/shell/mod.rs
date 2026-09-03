@@ -240,7 +240,7 @@ impl ShellState {
             move_cross_monitor: config.general().move_cross_monitor(),
             drag_center_cursor: config.general().drag_center_cursor(),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
-            appearance_rules: AppearanceRuleSet::new(0, config.window_rules()),
+            appearance_rules: AppearanceRuleSet::new(0, config.window(), config.window_rules()),
             presentation_audit: audit::PresentationAudit::default(),
             presentation_redraw: false,
         }

@@ -18,7 +18,7 @@ use crate::{
     shell::{
         PointerTarget, PopupConstraint, SceneBlur, SceneBlurAlphaMask, SceneElement,
         SceneProtocolBlur, SceneSurface, SceneViewImage,
-        appearance::effect::{popup_blur_alpha, popup_blur_element},
+        appearance::effect::{backdrop_blur_alpha, popup_blur_element},
     },
 };
 
@@ -317,7 +317,7 @@ fn layer_popup_protocol_blur(
         return None;
     }
     global_blur.map(|mut blur| {
-        blur.alpha = popup_blur_alpha(record.appearance.popups().opacity());
+        blur.alpha = backdrop_blur_alpha(record.appearance.popups().opacity());
         blur.radius = record
             .appearance
             .popups()
@@ -351,7 +351,7 @@ fn layer_protocol_blur(
         return None;
     }
     global_blur.map(|mut blur| {
-        blur.alpha = record.appearance.opacity().value();
+        blur.alpha = backdrop_blur_alpha(record.appearance.opacity());
         if let Some(mode) = record.appearance.blur_mode() {
             blur.mode = mode;
         }
@@ -413,7 +413,7 @@ fn layer_blur_element(
         mode: parameters.mode,
         strength: parameters.strength,
         noise: parameters.noise,
-        alpha: parameters.opacity.value(),
+        alpha: backdrop_blur_alpha(parameters.opacity),
         alpha_mask,
         output_name: output.name(),
         exclusive_output: false,

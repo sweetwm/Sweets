@@ -84,7 +84,12 @@ impl ShellState {
             let appearance = self.appearance_rules.resolve(decision.identity());
             self.views[index].set_opening_decision(decision);
             self.views[index].set_appearance_decision(appearance);
-            self.replace_presented_appearance_decision(id, appearance);
+            let focused = self.visually_focused_view() == Some(id);
+            self.replace_presented_appearance_decision(
+                id,
+                appearance,
+                appearance.opacity_value(focused),
+            );
         }
         if !was_mapped {
             let explicit_floating = self.views[index]

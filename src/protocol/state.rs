@@ -471,6 +471,15 @@ impl State {
         self.shell.accept_border_frame()
     }
 
+    /// Advances every live window-opacity crossfade, once per compositor turn
+    pub(crate) fn prepare_opacity_frame(&mut self, sampled_at: std::time::Duration) -> bool {
+        self.shell.prepare_opacity_frame(sampled_at)
+    }
+
+    pub(crate) fn accept_opacity_frame(&self) -> bool {
+        self.shell.accept_opacity_frame()
+    }
+
     pub(crate) fn refresh_geometry_motion_pacing(&mut self) {
         self.shell.refresh_geometry_motion_pacing();
     }

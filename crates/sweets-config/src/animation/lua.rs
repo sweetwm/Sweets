@@ -57,6 +57,12 @@ fn parse(table: Table, config: &mut crate::Config, curves: &CurveRegistry) -> ml
             next.border_mut(),
             curves,
         ),
+        "window_opacity" => parse_common(
+            table_value(value, "animations.window_opacity")?,
+            "animations.window_opacity",
+            next.window_opacity_mut(),
+            curves,
+        ),
         "window_open" => parse_window_effect(
             table_value(value, "animations.window_open")?,
             "animations.window_open",
