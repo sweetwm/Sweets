@@ -624,7 +624,7 @@ impl ShellState {
                         )
                     })
                     .collect();
-                let color = self.border_color(id, visually_focused).as_f32().into();
+                let color = self.border_color(id, visually_focused);
                 let borders = self.views[index]
                     .border_elements(
                         sample.drawn.outer,
@@ -702,7 +702,7 @@ impl ShellState {
                     effect.alpha *= sample.visibility;
                     project_window_blur(effect, sample.outer, sample.scale, sample.offset);
                 }
-                let color = self.border_color(id, visually_focused).as_f32().into();
+                let color = self.border_color(id, visually_focused);
                 let fallback_borders = self.views[index]
                     .border_elements(outer, content, color, &output_name, radius)
                     .into_iter()
@@ -765,7 +765,7 @@ impl ShellState {
                     effect.alpha *= sample.fade;
                     project_window_blur(effect, sample.outer, sample.scale, sample.offset);
                 }
-                let color = self.border_color(id, visually_focused).as_f32().into();
+                let color = self.border_color(id, visually_focused);
                 let fallback_borders = self.views[index]
                     .border_elements(outer, content, color, &output_name, radius)
                     .into_iter()
@@ -887,7 +887,7 @@ impl ShellState {
                 blur.exclusive_output = exclusive_output;
                 elements.push(SceneElement::Blur(blur));
             }
-            let color = self.border_color(id, visually_focused).as_f32().into();
+            let color = self.border_color(id, visually_focused);
             elements.extend(
                 self.views[index]
                     .border_elements(outer, content, color, &output_name, radius)

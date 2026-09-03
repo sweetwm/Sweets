@@ -88,6 +88,9 @@ impl ShellState {
         if let Some(border) = border {
             self.border = *border;
         }
+        if border_changed {
+            self.forget_border_fades();
+        }
         self.capture_resize_presentation();
         if !self.desktop.update_layout_config(
             layout,

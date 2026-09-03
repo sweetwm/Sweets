@@ -257,6 +257,12 @@ sweets.animations({
         enabled = true,
         duration = 220,
     },
+    -- Crossfades a window's border between the colours set by sweets.border
+    -- when focus or urgency moves
+    border = {
+        enabled = true,
+        duration = 160,
+    },
     window_open = {
         enabled = true,
         type = "fade", -- fade | zoom | slide
