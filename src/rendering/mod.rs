@@ -29,7 +29,7 @@ use smithay::{
 use crate::{
     cursor::CursorThemeSnapshot,
     protocol::surface_client_scale,
-    shell::{SceneBorder, SceneElement, SceneViewImage},
+    shell::{BorderFill, SceneBorder, SceneElement, SceneViewImage},
 };
 
 mod animation_snapshot;
@@ -206,7 +206,7 @@ fn prepare_border_element(
                     inner,
                     border.id.clone(),
                     border.commit,
-                    border.color,
+                    border.fill,
                     geometry,
                     shape,
                     inner_shape,
@@ -226,12 +226,17 @@ fn prepare_border_element(
     }
 
     let geometry = physical_rect_from_rounded_edges(border.geometry, output.geometry, output.scale);
-    let element = if border.content_radius.is_zero() || color_shader.is_none() {
+    // A gradient needs the shader whatever the corner radius is: the four
+    // strips are separate elements, and only the shader can paint each from the
+    // one outer rectangle they share
+    let shaped =
+        color_shader.is_some() && (!border.content_radius.is_zero() || !border.fill.is_solid());
+    let element = if !shaped {
         SolidColorRenderElement::new(
             border.id.clone(),
             geometry,
             border.commit,
-            border.color,
+            border.fill.solid_color(),
             Kind::Unspecified,
         )
         .into()
@@ -251,7 +256,7 @@ fn prepare_border_element(
             inner,
             border.id.clone(),
             border.commit,
-            border.color,
+            border.fill,
             shape,
             outer_radius,
             output.scale,
@@ -678,7 +683,7 @@ impl CursorRenderer {
                                         inner,
                                         element.id().clone(),
                                         element.current_commit(),
-                                        *color * element.alpha(),
+                                        BorderFill::solid(*color * element.alpha()),
                                         shape,
                                         radius,
                                         output.scale,

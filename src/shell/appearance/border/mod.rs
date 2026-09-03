@@ -1,23 +1,25 @@
-use std::time::Duration;
+mod fill;
 
-use smithay::backend::renderer::Color32F;
+use std::time::Duration;
 
 use crate::animation::Timeline;
 use crate::desktop::ViewId;
 
 use crate::shell::ShellState;
 
-/// One view's drawn border colour, and the crossfade carrying it to a new one
+pub(crate) use fill::BorderFill;
+
+/// One view's drawn border paint, and the crossfade carrying it to a new one
 #[derive(Debug, Default)]
 pub(in crate::shell) struct BorderFade {
-    sample: Option<[f32; 4]>,
+    sample: Option<BorderFill>,
     live: Option<LiveFade>,
 }
 
 #[derive(Debug)]
 struct LiveFade {
-    from: [f32; 4],
-    to: [f32; 4],
+    from: BorderFill,
+    to: BorderFill,
     timeline: Timeline,
 }
 
@@ -25,7 +27,7 @@ impl BorderFade {
     /// Advances to `sampled_at`, starting or retargeting toward `target`
     pub(in crate::shell) fn prepare(
         &mut self,
-        target: [f32; 4],
+        target: BorderFill,
         sampled_at: Duration,
         master_enabled: bool,
         spec: sweets_config::AnimationSpec,
@@ -58,11 +60,10 @@ impl BorderFade {
             self.live = None;
             return false;
         }
-        self.sample = Some(blend(
-            live.from,
-            live.to,
-            live.timeline.bounded_progress(sampled_at),
-        ));
+        self.sample = Some(
+            live.from
+                .blend(live.to, live.timeline.bounded_progress(sampled_at) as f32),
+        );
         true
     }
 
@@ -85,18 +86,9 @@ impl BorderFade {
         *self = Self::default();
     }
 
-    fn color(&self, resolved: Color32F) -> Color32F {
-        self.sample.map_or(resolved, Color32F::from)
+    fn fill(&self, resolved: BorderFill) -> BorderFill {
+        self.sample.unwrap_or(resolved)
     }
-}
-
-/// Straight per-channel interpolation, in the space the colours are written in
-fn blend(from: [f32; 4], to: [f32; 4], progress: f64) -> [f32; 4] {
-    let progress = progress as f32;
-    std::array::from_fn(|channel| {
-        let (from, to) = (from[channel], to[channel]);
-        (from + (to - from) * progress).clamp(0.0, 1.0)
-    })
 }
 
 impl ShellState {
@@ -109,24 +101,21 @@ impl ShellState {
         )
     }
 
-    /// The colour to draw this view's border with right now
-    pub(in crate::shell) fn border_color(
+    /// The paint to draw this view's border with right now
+    pub(in crate::shell) fn border_fill(
         &self,
         id: ViewId,
         visually_focused: Option<ViewId>,
-    ) -> Color32F {
-        let resolved = Color32F::from(
-            resolved_border_color(
-                self.border,
-                visually_focused == Some(id),
-                self.desktop.is_urgent(id),
-            )
-            .as_f32(),
-        );
+    ) -> BorderFill {
+        let resolved = BorderFill::from_config(resolved_border_paint(
+            self.border,
+            visually_focused == Some(id),
+            self.desktop.is_urgent(id),
+        ));
         self.views
             .iter()
             .find(|view| view.id() == id)
-            .map_or(resolved, |view| view.border_fade.color(resolved))
+            .map_or(resolved, |view| view.border_fade.fill(resolved))
     }
 
     /// Advances every live border crossfade, once per compositor turn
@@ -139,9 +128,11 @@ impl ShellState {
         let mut live = false;
         for view in views.iter_mut() {
             let id = view.id();
-            let target =
-                resolved_border_color(border, visually_focused == Some(id), desktop.is_urgent(id))
-                    .as_f32();
+            let target = BorderFill::from_config(resolved_border_paint(
+                border,
+                visually_focused == Some(id),
+                desktop.is_urgent(id),
+            ));
             live |= view
                 .border_fade
                 .prepare(target, sampled_at, master_enabled, spec);
@@ -177,11 +168,11 @@ fn resolved_visual_focus(
         .or_else(|| presented.unwrap_or(current))
 }
 
-pub(in crate::shell) fn resolved_border_color(
+fn resolved_border_paint(
     config: sweets_config::BorderConfig,
     focused: bool,
     urgent: bool,
-) -> sweets_config::Rgba {
+) -> sweets_config::BorderPaint {
     if focused {
         config.focused()
     } else if urgent {
@@ -195,11 +186,17 @@ pub(in crate::shell) fn resolved_border_color(
 mod tests {
     use std::time::Duration;
 
-    use super::BorderFade;
+    use super::{BorderFade, BorderFill};
     use crate::desktop::DesktopState;
+    use smithay::backend::renderer::Color32F;
 
-    const FOCUSED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
-    const UNFOCUSED: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+    fn focused() -> BorderFill {
+        BorderFill::solid(Color32F::new(1.0, 0.0, 0.0, 1.0))
+    }
+
+    fn unfocused() -> BorderFill {
+        BorderFill::solid(Color32F::new(0.0, 0.0, 1.0, 1.0))
+    }
 
     fn spec(milliseconds: u16) -> sweets_config::AnimationSpec {
         let source = format!(
@@ -215,70 +212,71 @@ mod tests {
     #[test]
     fn the_first_observation_takes_its_colour_whole() {
         let mut fade = BorderFade::default();
-        assert!(!fade.prepare(FOCUSED, Duration::ZERO, true, spec(160)));
+        assert!(!fade.prepare(focused(), Duration::ZERO, true, spec(160)));
         assert!(!fade.is_live());
-        assert_eq!(fade.sample, Some(FOCUSED));
+        assert_eq!(fade.sample, Some(focused()));
     }
 
     #[test]
     fn a_changed_target_crossfades_and_then_stops() {
         let mut fade = BorderFade::default();
-        fade.prepare(FOCUSED, Duration::ZERO, true, spec(160));
+        fade.prepare(focused(), Duration::ZERO, true, spec(160));
 
-        assert!(fade.prepare(UNFOCUSED, Duration::ZERO, true, spec(160)));
+        assert!(fade.prepare(unfocused(), Duration::ZERO, true, spec(160)));
         assert!(fade.is_live());
         let midpoint = fade
-            .prepare(UNFOCUSED, Duration::from_millis(80), true, spec(160))
+            .prepare(unfocused(), Duration::from_millis(80), true, spec(160))
             .then(|| fade.sample.expect("a live fade has a sample"))
             .expect("the fade is still running at its midpoint");
         // Between the two colours on both moving channels, and at neither end.
+        let midpoint = midpoint.stops()[0];
         assert!(midpoint[0] > 0.0 && midpoint[0] < 1.0, "{midpoint:?}");
         assert!(midpoint[2] > 0.0 && midpoint[2] < 1.0, "{midpoint:?}");
 
-        assert!(!fade.prepare(UNFOCUSED, Duration::from_millis(160), true, spec(160)));
+        assert!(!fade.prepare(unfocused(), Duration::from_millis(160), true, spec(160)));
         assert!(!fade.is_live());
-        assert_eq!(fade.sample, Some(UNFOCUSED));
+        assert_eq!(fade.sample, Some(unfocused()));
     }
 
     #[test]
     fn a_reversal_resumes_from_the_drawn_colour() {
         let mut fade = BorderFade::default();
-        fade.prepare(FOCUSED, Duration::ZERO, true, spec(160));
-        fade.prepare(UNFOCUSED, Duration::ZERO, true, spec(160));
-        fade.prepare(UNFOCUSED, Duration::from_millis(80), true, spec(160));
+        fade.prepare(focused(), Duration::ZERO, true, spec(160));
+        fade.prepare(unfocused(), Duration::ZERO, true, spec(160));
+        fade.prepare(unfocused(), Duration::from_millis(80), true, spec(160));
         let reversed_from = fade.sample.expect("a live fade has a sample");
 
-        assert!(fade.prepare(FOCUSED, Duration::from_millis(80), true, spec(160)));
+        assert!(fade.prepare(focused(), Duration::from_millis(80), true, spec(160)));
         assert_eq!(fade.sample, Some(reversed_from));
-        assert!(!fade.prepare(FOCUSED, Duration::from_millis(240), true, spec(160)));
-        assert_eq!(fade.sample, Some(FOCUSED));
+        assert!(!fade.prepare(focused(), Duration::from_millis(240), true, spec(160)));
+        assert_eq!(fade.sample, Some(focused()));
     }
 
     #[test]
     fn a_disabled_family_changes_colour_without_a_fade() {
         for (master, milliseconds) in [(false, 160), (true, 0)] {
             let mut fade = BorderFade::default();
-            fade.prepare(FOCUSED, Duration::ZERO, master, spec(milliseconds));
-            assert!(!fade.prepare(UNFOCUSED, Duration::ZERO, master, spec(milliseconds)));
+            fade.prepare(focused(), Duration::ZERO, master, spec(milliseconds));
+            assert!(!fade.prepare(unfocused(), Duration::ZERO, master, spec(milliseconds)));
             assert!(!fade.is_live());
-            assert_eq!(fade.sample, Some(UNFOCUSED));
+            assert_eq!(fade.sample, Some(unfocused()));
         }
     }
 
     #[test]
     fn settling_reaches_the_target_and_forgetting_drops_the_observation() {
         let mut fade = BorderFade::default();
-        fade.prepare(FOCUSED, Duration::ZERO, true, spec(160));
-        fade.prepare(UNFOCUSED, Duration::ZERO, true, spec(160));
+        fade.prepare(focused(), Duration::ZERO, true, spec(160));
+        fade.prepare(unfocused(), Duration::ZERO, true, spec(160));
         assert!(fade.settle());
         assert!(!fade.is_live());
-        assert_eq!(fade.sample, Some(UNFOCUSED));
+        assert_eq!(fade.sample, Some(unfocused()));
         assert!(!fade.settle());
 
         fade.forget();
         assert_eq!(fade.sample, None);
-        assert!(!fade.prepare(FOCUSED, Duration::from_millis(300), true, spec(160)));
-        assert_eq!(fade.sample, Some(FOCUSED));
+        assert!(!fade.prepare(focused(), Duration::from_millis(300), true, spec(160)));
+        assert_eq!(fade.sample, Some(focused()));
     }
 
     #[test]
@@ -306,18 +304,18 @@ mod tests {
     }
 
     #[test]
-    fn focused_color_takes_precedence_over_urgent() {
+    fn focused_paint_takes_precedence_over_urgent() {
         let config = sweets_config::BorderConfig::default();
         assert_eq!(
-            super::resolved_border_color(config, true, true),
+            super::resolved_border_paint(config, true, true),
             config.focused()
         );
         assert_eq!(
-            super::resolved_border_color(config, false, true),
+            super::resolved_border_paint(config, false, true),
             config.urgent()
         );
         assert_eq!(
-            super::resolved_border_color(config, false, false),
+            super::resolved_border_paint(config, false, false),
             config.unfocused()
         );
     }

@@ -8,6 +8,47 @@ use sweets_config::{
 };
 use xkbcommon::xkb::keysyms as key;
 
+/// A border paint's stops as raw channels, which is what these assertions
+/// compare against
+fn stops(paint: sweets_config::BorderPaint) -> Vec<[u8; 4]> {
+    paint.stops().iter().map(|stop| stop.channels()).collect()
+}
+
+/// `sweets.border` colours accept a gradient as well as one colour, and the
+/// gradient is where a mistyped stop or angle has to be rejected
+#[test]
+fn border_colors_accept_gradients() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br##"sweets.border({
+            focused = { "#112233", "#445566", "#778899", angle = 135 },
+            unfocused = { "#0a0b0c" },
+            urgent = "#f7768e",
+        })"##,
+    )?;
+    assert_eq!(
+        stops(loaded.border().focused()),
+        vec![
+            [0x11, 0x22, 0x33, 0xff],
+            [0x44, 0x55, 0x66, 0xff],
+            [0x77, 0x88, 0x99, 0xff]
+        ]
+    );
+    assert_eq!(loaded.border().focused().angle(), 135);
+    assert!(!loaded.border().focused().is_solid());
+
+    // A one-stop list and a bare string are the same solid paint, and a solid
+    // paint has no angle to resolve.
+    assert_eq!(
+        stops(loaded.border().unfocused()),
+        vec![[0x0a, 0x0b, 0x0c, 0xff]]
+    );
+    assert!(loaded.border().unfocused().is_solid());
+    assert_eq!(loaded.border().unfocused().angle(), 0);
+    assert!(loaded.border().urgent().is_solid());
+    Ok(())
+}
+
 fn source() -> &'static Path {
     Path::new("/test/sweets.lua")
 }
@@ -291,16 +332,16 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert!(!loaded.border().smart());
     assert_eq!(loaded.window().corner_radius().corners(), [0; 4]);
     assert_eq!(
-        loaded.border().focused().channels(),
-        [0xc2, 0x7a, 0xff, 0xff]
+        stops(loaded.border().focused()),
+        vec![[0xc2, 0x7a, 0xff, 0xff]]
     );
     assert_eq!(
-        loaded.border().unfocused().channels(),
-        [0x33, 0x33, 0x38, 0xff]
+        stops(loaded.border().unfocused()),
+        vec![[0x33, 0x33, 0x38, 0xff]]
     );
     assert_eq!(
-        loaded.border().urgent().channels(),
-        [0xf7, 0x76, 0x8e, 0xff]
+        stops(loaded.border().urgent()),
+        vec![[0xf7, 0x76, 0x8e, 0xff]]
     );
     assert_eq!(
         loaded.notify().background().channels(),
@@ -782,16 +823,16 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     );
     assert_eq!(loaded.window().corner_radius().corners(), [4, 8, 12, 16]);
     assert_eq!(
-        loaded.border().focused().channels(),
-        [0x10, 0x20, 0x30, 0x40]
+        stops(loaded.border().focused()),
+        vec![[0x10, 0x20, 0x30, 0x40]]
     );
     assert_eq!(
-        loaded.border().unfocused().channels(),
-        [0x50, 0x60, 0x70, 0xff]
+        stops(loaded.border().unfocused()),
+        vec![[0x50, 0x60, 0x70, 0xff]]
     );
     assert_eq!(
-        loaded.border().urgent().channels(),
-        [0x80, 0x90, 0xa0, 0xb0]
+        stops(loaded.border().urgent()),
+        vec![[0x80, 0x90, 0xa0, 0xb0]]
     );
     assert_eq!(loaded.cursor().theme(), Some("Breeze_Snow"));
     assert_eq!(loaded.cursor().size(), 32);
@@ -945,6 +986,14 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br##"sweets.border({ focused = "C27AFF" })"##,
         br##"sweets.border({ unfocused = "#12345" })"##,
         br##"sweets.border({ urgent = "#GG0000" })"##,
+        br#"sweets.border({ focused = {} })"#,
+        br##"sweets.border({ focused = { "#112233", angle = -1 } })"##,
+        br##"sweets.border({ focused = { "#112233", angle = 360 } })"##,
+        br##"sweets.border({ focused = { "#112233", angle = 45.5 } })"##,
+        br##"sweets.border({ focused = { "#112233", typo = 1 } })"##,
+        br##"sweets.border({ focused = { "#112233", 7 } })"##,
+        br##"sweets.border({ focused = { [1] = "#112233", [3] = "#445566" } })"##,
+        br##"sweets.border({ focused = { "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8", "#9" } })"##,
         br#"sweets.border({ typo = true })"#,
         br#"sweets.border({}); sweets.border({})"#,
         br#"sweets.window({ corner_radius = -1 })"#,

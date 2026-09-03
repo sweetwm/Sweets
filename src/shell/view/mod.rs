@@ -1,5 +1,4 @@
 use smithay::{
-    backend::renderer::Color32F,
     backend::renderer::utils::with_renderer_surface_state,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle},
@@ -16,7 +15,7 @@ use crate::{
 use super::{
     OpeningDecision,
     appearance::AppearanceDecision,
-    appearance::border::BorderFade,
+    appearance::border::{BorderFade, BorderFill},
     appearance::opacity::OpacityFade,
     appearance::visual::{ViewBlurParameters, ViewVisual},
 };
@@ -358,12 +357,12 @@ impl View {
         &mut self,
         outer: LayoutRect,
         content: LayoutRect,
-        color: Color32F,
+        fill: BorderFill,
         output_name: &str,
         radius: sweets_config::CornerRadius,
     ) -> Vec<SceneBorder> {
         self.visual
-            .elements(outer, content, color, output_name, radius)
+            .elements(outer, content, fill, output_name, radius)
     }
 
     pub(super) fn rounding_damage(

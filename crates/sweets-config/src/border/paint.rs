@@ -1,0 +1,94 @@
+use crate::Rgba;
+
+/// One border colour: a single colour, or an evenly spaced linear gradient
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BorderPaint {
+    stops: [Rgba; Self::MAX_STOPS],
+    count: u8,
+    angle: u16,
+}
+
+impl BorderPaint {
+    /// Largest accepted number of gradient stops
+    pub const MAX_STOPS: usize = 8;
+
+    /// Largest accepted angle, one degree short of a full turn
+    pub const MAX_ANGLE: u16 = 359;
+
+    /// The colour drawn across the whole ring
+    pub(crate) const fn solid(color: Rgba) -> Self {
+        Self {
+            stops: [color; Self::MAX_STOPS],
+            count: 1,
+            angle: 0,
+        }
+    }
+
+    /// A gradient over `stops`, travelling `angle` degrees clockwise from left
+    /// to right
+    pub(crate) fn gradient(stops: &[Rgba], angle: u16) -> Option<Self> {
+        if stops.is_empty() || stops.len() > Self::MAX_STOPS || angle > Self::MAX_ANGLE {
+            return None;
+        }
+        let last = *stops.last()?;
+        let mut paint = Self {
+            stops: [last; Self::MAX_STOPS],
+            count: stops.len() as u8,
+            angle,
+        };
+        paint.stops[..stops.len()].copy_from_slice(stops);
+        Some(paint)
+    }
+
+    /// The gradient stops, in order, always at least one
+    pub fn stops(&self) -> &[Rgba] {
+        &self.stops[..usize::from(self.count).clamp(1, Self::MAX_STOPS)]
+    }
+
+    /// Degrees clockwise from left-to-right. Meaningless for a solid colour
+    pub fn angle(self) -> u16 {
+        self.angle
+    }
+
+    /// Whether this paint is one colour rather than a gradient
+    pub fn is_solid(self) -> bool {
+        self.count <= 1
+    }
+}
+
+impl Default for BorderPaint {
+    fn default() -> Self {
+        Self::solid(Rgba::new(0, 0, 0, 0xff))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BorderPaint;
+    use crate::Rgba;
+
+    const RED: Rgba = Rgba::new(0xff, 0, 0, 0xff);
+    const BLUE: Rgba = Rgba::new(0, 0, 0xff, 0xff);
+
+    #[test]
+    fn a_solid_paint_is_one_stop() {
+        let paint = BorderPaint::solid(RED);
+        assert!(paint.is_solid());
+        assert_eq!(paint.stops(), &[RED]);
+    }
+
+    #[test]
+    fn a_gradient_keeps_its_stops_and_angle() {
+        let paint = BorderPaint::gradient(&[RED, BLUE], 45).expect("two stops are accepted");
+        assert!(!paint.is_solid());
+        assert_eq!(paint.stops(), &[RED, BLUE]);
+        assert_eq!(paint.angle(), 45);
+    }
+
+    #[test]
+    fn out_of_range_stop_counts_and_angles_are_rejected() {
+        assert!(BorderPaint::gradient(&[], 0).is_none());
+        assert!(BorderPaint::gradient(&[RED; BorderPaint::MAX_STOPS + 1], 0).is_none());
+        assert!(BorderPaint::gradient(&[RED, BLUE], 360).is_none());
+    }
+}

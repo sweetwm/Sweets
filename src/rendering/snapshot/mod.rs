@@ -21,7 +21,7 @@ use smithay::{
 
 use crate::{
     desktop::ViewId,
-    shell::{ImageId, SceneBorder},
+    shell::{BorderFill, ImageId, SceneBorder},
 };
 
 mod space;
@@ -174,7 +174,7 @@ enum CachedRenderElement {
     Border {
         id: Id,
         commit: CommitCounter,
-        color: Color32F,
+        fill: BorderFill,
         geometry: Rectangle<i32, Physical>,
         logical_size: Size<i32, Logical>,
         shape: Rectangle<f64, Logical>,
@@ -581,7 +581,7 @@ impl SnapshotRefresh {
         entry.elements.push(CachedRenderElement::Border {
             id: border.id,
             commit: border.commit,
-            color: border.color,
+            fill: border.fill,
             geometry,
             logical_size,
             shape,
@@ -666,7 +666,7 @@ impl CachedRenderElement {
             Self::Border {
                 id,
                 commit,
-                color,
+                fill,
                 geometry,
                 logical_size,
                 shape,
@@ -675,7 +675,7 @@ impl CachedRenderElement {
             } => Self::Border {
                 id: id.clone(),
                 commit: *commit,
-                color: *color,
+                fill: *fill,
                 geometry: source.relocate_rect(target, *geometry),
                 logical_size: *logical_size,
                 shape: source.relocate_logical(target, *shape),
@@ -855,7 +855,7 @@ impl CachedRenderElement {
             Self::Border {
                 id,
                 commit,
-                color,
+                fill,
                 geometry,
                 logical_size,
                 shape,
@@ -879,7 +879,7 @@ impl CachedRenderElement {
                         inner,
                         id.clone(),
                         *commit,
-                        *color * fade,
+                        fill.scaled(fade),
                         *geometry,
                         *shape,
                         *inner_shape,
@@ -892,7 +892,7 @@ impl CachedRenderElement {
                 if ring.is_some() {
                     return None;
                 }
-                if radius.iter().any(|radius| *radius > 0.0)
+                if (radius.iter().any(|radius| *radius > 0.0) || !fill.is_solid())
                     && let (_, Some(shader), _) = shaders(renderer)
                     && let Ok(inner) = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
                         renderer,
@@ -908,7 +908,7 @@ impl CachedRenderElement {
                         inner,
                         id.clone(),
                         *commit,
-                        *color * fade,
+                        fill.scaled(fade),
                         *shape,
                         *radius,
                         output_scale,
@@ -920,7 +920,7 @@ impl CachedRenderElement {
                         id.clone(),
                         *geometry,
                         *commit,
-                        *color * fade,
+                        fill.solid_color() * fade,
                         Kind::Unspecified,
                     )
                     .into(),
@@ -951,7 +951,7 @@ impl CachedRenderElement {
                         inner,
                         id.clone(),
                         *commit,
-                        *color * *alpha * fade,
+                        BorderFill::solid(*color * *alpha * fade),
                         *shape,
                         *radius,
                         output_scale,

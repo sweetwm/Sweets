@@ -15,13 +15,14 @@ uniform vec2 element_size;
 uniform vec2 shape_offset;
 uniform vec2 shape_size;
 uniform vec4 corner_radius;
-uniform vec4 fill_color;
-
 float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+vec4 sweets_border_fill(vec2 coords, vec2 size);
 
 void main() {
     vec2 shape = v_coords * element_size + shape_offset;
-    vec4 color = fill_color * sweets_rounding_alpha(shape, shape_size, corner_radius) * alpha;
+    vec4 color = sweets_border_fill(shape, shape_size)
+        * sweets_rounding_alpha(shape, shape_size, corner_radius)
+        * alpha;
 #if defined(DEBUG_FLAGS)
     if (tint == 1.0)
         color = vec4(0.0, 0.2, 0.0, 0.2) + color * 0.8;

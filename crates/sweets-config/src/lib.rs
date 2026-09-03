@@ -42,7 +42,7 @@ pub use binding::{
     KeyBinding, LayoutResetScope, ModKey, ResizeAxis, ResizeDirection,
 };
 pub use blur::{BlurConfig, BlurMode, BlurNoise, BlurStrength};
-pub use border::BorderConfig;
+pub use border::{BorderConfig, BorderPaint};
 pub use cursor::CursorConfig;
 pub use error::{ConfigError, ConfigErrorKind};
 pub use gaps::GapsConfig;
