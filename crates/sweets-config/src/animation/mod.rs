@@ -1,4 +1,7 @@
+pub(crate) mod curve;
 pub(crate) mod lua;
+
+pub use curve::AnimationCurve;
 
 /// Maximum configured animation duration in milliseconds
 pub const ANIMATION_DURATION_MAX_MS: u16 = 5_000;
@@ -25,43 +28,6 @@ impl AnimationDuration {
 
     pub const fn is_zero(self) -> bool {
         self.0 == 0
-    }
-}
-
-/// Validated CSS cubic-bezier control points `(x1, y1, x2, y2)`
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct AnimationCurve {
-    control_points: [f64; 4],
-}
-
-impl AnimationCurve {
-    pub const DEFAULT: Self = Self {
-        control_points: [0.33, 1.0, 0.68, 1.0],
-    };
-
-    pub fn new(x1: f64, y1: f64, x2: f64, y2: f64) -> Option<Self> {
-        let points = [x1, y1, x2, y2];
-        (points.iter().all(|point| point.is_finite())
-            && (0.0..=1.0).contains(&x1)
-            && (0.0..=1.0).contains(&x2)
-            && (-4.0..=4.0).contains(&y1)
-            && (-4.0..=4.0).contains(&y2))
-        .then_some(Self {
-            control_points: points,
-        })
-    }
-
-    pub const fn control_points(self) -> [f64; 4] {
-        self.control_points
-    }
-}
-
-// Construction rejects non-finite values, so equality is reflexive.
-impl Eq for AnimationCurve {}
-
-impl Default for AnimationCurve {
-    fn default() -> Self {
-        Self::DEFAULT
     }
 }
 
@@ -699,6 +665,36 @@ impl AnimationsConfig {
 
     pub(crate) fn workspace_switch_mut(&mut self) -> &mut WorkspaceAnimationSpec {
         &mut self.workspace_switch
+    }
+
+    /// Seed every family from `animations.defaults`
+    pub(crate) fn apply_defaults(
+        &mut self,
+        duration: Option<AnimationDuration>,
+        curve: Option<AnimationCurve>,
+    ) {
+        for spec in self.common_mut() {
+            if let Some(duration) = duration {
+                spec.set_duration(duration);
+            }
+            if let Some(curve) = curve {
+                spec.set_curve(curve);
+            }
+        }
+    }
+
+    /// The common timing of every family, listed once beside the fields
+    fn common_mut(&mut self) -> [&mut AnimationSpec; 8] {
+        [
+            &mut self.window_move,
+            self.window_open.animation_mut(),
+            self.window_close.animation_mut(),
+            self.window_minimize.animation_mut(),
+            self.layer_open.visual_mut().animation_mut(),
+            self.layer_close.visual_mut().animation_mut(),
+            self.special_workspace.visual_mut().animation_mut(),
+            self.workspace_switch.animation_mut(),
+        ]
     }
 }
 

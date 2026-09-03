@@ -22,6 +22,7 @@ pub(crate) struct Candidate {
     pub(crate) border_seen: bool,
     pub(crate) blur_seen: bool,
     pub(crate) animations_seen: bool,
+    pub(crate) curves: crate::animation::curve::CurveRegistry,
     pub(crate) window_seen: bool,
     pub(crate) notify_seen: bool,
     pub(crate) special_seen: bool,
@@ -97,6 +98,9 @@ impl Candidate {
         self.border_seen = false;
         self.blur_seen = false;
         self.animations_seen = false;
+        // The registry is not cleared: an installed layer may ship a palette a
+        // user layer draws on, and a redeclaration overlays it.
+        self.curves.begin_layer();
         self.window_seen = false;
         self.notify_seen = false;
         self.special_seen = false;

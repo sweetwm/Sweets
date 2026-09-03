@@ -439,11 +439,158 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ window_resize = { duration = 220 } })"#,
         r#"sweets.animations({ delay = 10 })"#,
         r#"sweets.animations({}); sweets.animations({})"#,
+        // A curve name resolves where it is written, so a use before its
+        // declaration is as wrong as a misspelling and must say so
+        r#"sweets.animations({ window_move = { curve = "house" } })"#,
+        r#"sweets.animations({ window_move = { curve = "house" } }); sweets.curve("house", { 0, 0, 1, 1 })"#,
+        r#"sweets.curve("house", { 0, 0, 1, 1 }); sweets.animations({ window_move = { curve = "House" } })"#,
+        // The built-in vocabulary means the same thing in every configuration
+        r#"sweets.curve("linear", { 0, 0, 1, 1 })"#,
+        r#"sweets.curve("default", { 0, 0, 1, 1 })"#,
+        r#"sweets.curve("house", { 0, 0, 1, 1 }); sweets.curve("house", { 0, 0, 1, 1 })"#,
+        r#"sweets.curve("", { 0, 0, 1, 1 })"#,
+        r#"sweets.curve("my curve", { 0, 0, 1, 1 })"#,
+        r#"sweets.curve(42, { 0, 0, 1, 1 })"#,
+        r#"sweets.curve("house", { 0, 0, 1 })"#,
+        r#"sweets.curve("house", { 1.1, 0, 1, 1 })"#,
+        r#"sweets.curve("house", "0,0,1,1")"#,
+        // `defaults` carries only what a configuration actually repeats
+        r#"sweets.animations({ defaults = { enabled = false } })"#,
+        r#"sweets.animations({ defaults = { type = "zoom" } })"#,
+        r#"sweets.animations({ defaults = { direction = "up" } })"#,
+        r#"sweets.animations({ defaults = 220 })"#,
+        r#"sweets.animations({ defaults = { duration = 5001 } })"#,
+        r#"sweets.animations({ defaults = { curve = "house" } })"#,
     ] {
         let error = load_source(source(), invalid.as_bytes())
             .expect_err("invalid animation configuration must reject the complete candidate");
         assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
     }
+}
+
+/// A curve name is a boundary convenience: it resolves while the chunk runs,
+/// so every family keeps taking control points and nothing downstream sees a
+/// name
+#[test]
+fn declared_and_built_in_curve_names_resolve_to_control_points()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+        sweets.curve("house", { 0.2, 0.3, 0.7, 0.8 })
+        sweets.animations({
+            window_move = { curve = "house" },
+            window_open = { curve = "linear" },
+            window_close = { curve = "ease_in_out" },
+            window_minimize = { curve = "default" },
+            layer_open = { curve = "house" },
+            workspace_switch = { curve = "house" },
+            special_workspace = { curve = { 0.5, 1.0, 0.5, 1.0 } },
+        })
+        "#,
+    )?;
+    let animations = config.animations();
+    assert_eq!(
+        animations.window_move().curve().control_points(),
+        [0.2, 0.3, 0.7, 0.8]
+    );
+    assert_eq!(
+        animations.window_open().curve().control_points(),
+        [0.0, 0.0, 1.0, 1.0]
+    );
+    assert_eq!(
+        animations.window_close().curve().control_points(),
+        [0.42, 0.0, 0.58, 1.0]
+    );
+    assert_eq!(
+        animations.window_minimize().curve(),
+        AnimationCurve::DEFAULT
+    );
+    assert_eq!(
+        animations.layer_open().curve().control_points(),
+        [0.2, 0.3, 0.7, 0.8]
+    );
+    assert_eq!(
+        animations.workspace_switch().curve().control_points(),
+        [0.2, 0.3, 0.7, 0.8]
+    );
+    // An inline array still means what it always meant.
+    assert_eq!(
+        animations.special_workspace().curve().control_points(),
+        [0.5, 1.0, 0.5, 1.0]
+    );
+    Ok(())
+}
+
+/// `defaults` seeds every family, and a section still wins over it.
+///
+/// The per-family default underneath must survive a `defaults` that omits the
+/// field, or setting a curve globally would flatten the deliberate 220/160
+/// duration split.
+#[test]
+fn defaults_seed_every_family_beneath_its_own_section() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+        sweets.curve("house", { 0.2, 0.3, 0.7, 0.8 })
+        sweets.animations({
+            defaults = { duration = 200, curve = "house" },
+            window_open = { duration = 90 },
+            layer_close = { curve = "linear" },
+        })
+        "#,
+    )?;
+    let animations = config.animations();
+    let seeded = [0.2, 0.3, 0.7, 0.8];
+    for curve in [
+        animations.window_move().curve(),
+        animations.window_open().curve(),
+        animations.window_close().curve(),
+        animations.window_minimize().curve(),
+        animations.layer_open().curve(),
+        animations.special_workspace().curve(),
+        animations.workspace_switch().curve(),
+    ] {
+        assert_eq!(curve.control_points(), seeded);
+    }
+    for duration in [
+        animations.window_move().duration(),
+        animations.window_close().duration(),
+        animations.window_minimize().duration(),
+        animations.layer_open().duration(),
+        animations.layer_close().duration(),
+        animations.special_workspace().duration(),
+        animations.workspace_switch().duration(),
+    ] {
+        assert_eq!(duration.milliseconds(), 200);
+    }
+    // A section field wins over its layer's defaults, whatever the table order.
+    assert_eq!(animations.window_open().duration().milliseconds(), 90);
+    assert_eq!(
+        animations.layer_close().curve().control_points(),
+        [0.0, 0.0, 1.0, 1.0]
+    );
+
+    // A `defaults` naming one field leaves the other at its per-family value.
+    let config = load_source(
+        source(),
+        br#"sweets.animations({ defaults = { curve = "linear" } })"#,
+    )?;
+    let animations = config.animations();
+    assert_eq!(animations.window_move().duration().milliseconds(), 220);
+    assert_eq!(animations.window_open().duration().milliseconds(), 160);
+    assert_eq!(
+        animations.window_open().curve().control_points(),
+        [0.0, 0.0, 1.0, 1.0]
+    );
+    // It touches timing alone: every effect field keeps its own default.
+    assert_eq!(animations.window_open().effect(), WindowAnimationType::Fade);
+    assert_eq!(
+        animations.window_open().distance(),
+        WindowAnimationDistance::DEFAULT
+    );
+    assert_eq!(animations.layer_open().origin(), LayerSlideOrigin::Anchor);
+    Ok(())
 }
 
 /// The layer families accept exactly what a layer surface can be drawn with
