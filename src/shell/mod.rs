@@ -863,7 +863,9 @@ impl ShellState {
             }
             info!(workspace = workspace.number(), "switched workspace");
         } else {
-            self.settle_workspace_transitions();
+            // The desktop rejected the action, so it says nothing about a
+            // slide already running: only the armed intents are dropped
+            self.discard_workspace_switch_intents();
             self.finish_resize_transactions();
         }
         WorkspaceActionOutcome {
@@ -886,7 +888,7 @@ impl ShellState {
             .desktop
             .move_focused_to_workspace(workspace, self.workspace_move_follow)
         {
-            self.settle_workspace_transitions();
+            self.discard_workspace_switch_intents();
             self.finish_resize_transactions();
             return WorkspaceActionOutcome {
                 focus: self.deliver_keyboard_focus(),

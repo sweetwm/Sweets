@@ -67,11 +67,7 @@ impl ShellState {
     }
 
     /// Keeps the armed outputs whose visible workspace the switch actually
-    /// changed, and drops the rest.
-    ///
-    /// More than one may survive: in shared mode a numbered switch can take a
-    /// workspace away from the output that was showing it, which changes both
-    /// monitors and slides both.
+    /// changed, and drops the rest
     pub(in crate::shell) fn finish_workspace_switch_intent(&mut self) -> bool {
         let contexts = self.desktop.workspace_contexts();
         let mut changed = false;
@@ -83,7 +79,7 @@ impl ShellState {
         }
         if !changed {
             debug!("workspace switch did not animate: no output changed the workspace it shows");
-            self.settle_numbered_workspace_transitions();
+            self.discard_workspace_switch_intents();
             return false;
         }
         self.presentation
@@ -181,6 +177,11 @@ impl ShellState {
         self.settle_special_workspace_transition() | self.settle_numbered_workspace_transitions()
     }
 
+    /// Drops the armed intents and leaves everything already sliding alone
+    pub(in crate::shell) fn discard_workspace_switch_intents(&mut self) {
+        self.presentation.pending_workspaces.clear();
+    }
+
     pub(in crate::shell) fn settle_numbered_workspace_transitions(&mut self) -> bool {
         let changed = !self.presentation.workspaces.is_empty()
             || !self.presentation.pending_workspaces.is_empty();
@@ -232,14 +233,7 @@ impl ShellState {
     }
 }
 
-/// The workspace an armed output ended up showing, when the switch changed it.
-///
-/// `None` keeps the armed output out of the animation: its workspace is
-/// unchanged, its geometry moved under it (which is a reconfiguration rather
-/// than a slide), or the output is gone. The armed output need not be the
-/// selected one - a numbered switch resolves to the workspace's own output, so
-/// the monitor that changes is often not the monitor the action was issued
-/// from, and that is exactly the case this must keep.
+/// The workspace an armed output ended up showing, when the switch changed it
 fn switched_workspace(
     intent: &WorkspaceSwitchIntent,
     contexts: &[(WorkspaceId, String, LayoutRect)],
@@ -252,11 +246,24 @@ fn switched_workspace(
 
 #[cfg(test)]
 mod tests {
-    use super::{WorkspaceSwitchIntent, switched_workspace};
-    use crate::{desktop::WorkspaceId, layout::LayoutRect};
+    use super::{WorkspaceSwitchIntent, WorkspaceTransition, switched_workspace};
+    use crate::{
+        animation::TransitionGeneration,
+        desktop::{OutputDescriptor, OutputIdentity, WorkspaceId},
+        layout::LayoutRect,
+        shell::ShellState,
+    };
 
     fn workspace(number: u8) -> WorkspaceId {
         WorkspaceId::from_number(number).expect("valid workspace number")
+    }
+
+    fn descriptor(name: &str, bounds: LayoutRect) -> OutputDescriptor {
+        OutputDescriptor::new(
+            OutputIdentity::new(name, "test", "test", name),
+            name.to_owned(),
+            bounds,
+        )
     }
 
     fn intent(output: &str, source: u8, bounds: LayoutRect) -> WorkspaceSwitchIntent {
@@ -276,6 +283,46 @@ mod tests {
     }
 
     #[test]
+    fn a_switch_that_changed_no_workspace_leaves_another_output_sliding() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/ws.lua"),
+            b"sweets.animations({ enabled = true, workspace_switch = { duration = 300 } })",
+        )
+        .expect("valid animation config");
+        let mut shell = ShellState::new(&config);
+        let left = LayoutRect::new((0, 0), (1_000, 600));
+        let right = LayoutRect::new((1_000, 0), (800, 600));
+        shell
+            .desktop
+            .sync_outputs(vec![descriptor("left", left), descriptor("right", right)]);
+        let view = shell.desktop.create_view(false).expect("a view id");
+        shell.presentation.workspaces.push(
+            WorkspaceTransition::new(
+                TransitionGeneration::FIRST,
+                intent("left", 1, left),
+                vec![(view, left, left)],
+                Vec::new(),
+                None,
+            )
+            .expect("a slide with something to move"),
+        );
+
+        shell.prepare_workspace_switch_intent();
+        assert!(!shell.finish_workspace_switch_intent());
+
+        assert!(shell.presentation.pending_workspaces.is_empty());
+        assert_eq!(
+            shell
+                .presentation
+                .workspaces
+                .iter()
+                .map(WorkspaceTransition::output_name)
+                .collect::<Vec<_>>(),
+            vec!["left"],
+        );
+    }
+
+    #[test]
     fn an_armed_output_animates_only_when_its_own_workspace_changed() {
         let bounds = LayoutRect::new((0, 0), (1_000, 600));
         let other = LayoutRect::new((1_000, 0), (800, 600));
@@ -285,25 +332,25 @@ mod tests {
         ];
 
         // The monitor the action was issued from did not change: a numbered
-        // switch resolves to the workspace's own output, so this one is out.
+        // switch resolves to the workspace's own output, so this one is out
         assert_eq!(
             switched_workspace(&intent("DP-1", 2, bounds), &contexts),
             None
         );
         // The monitor that actually changed is kept, though it need not be the
         // selected one. This is the regression: it used to be unreachable,
-        // because only the selected output was ever armed.
+        // because only the selected output was ever armed
         assert_eq!(
             switched_workspace(&intent("DP-2", 3, other), &contexts),
             Some(workspace(4))
         );
         // Geometry moving under the workspace is a reconfiguration, not a
-        // slide, so the armed output is dropped even though the number differs.
+        // slide, so the armed output is dropped even though the number differs
         assert_eq!(
             switched_workspace(&intent("DP-2", 3, bounds), &contexts),
             None
         );
-        // An output that disappeared between arming and finishing.
+        // An output that disappeared between arming and finishing
         assert_eq!(
             switched_workspace(&intent("DP-9", 3, bounds), &contexts),
             None
