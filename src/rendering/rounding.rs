@@ -1,7 +1,7 @@
 use glam::{Mat3, Vec2};
 use smithay::{
     backend::renderer::{
-        Color32F, buffer_y_inverted,
+        buffer_y_inverted,
         element::{Element, Id, Kind, RenderElement, UnderlyingStorage},
         gles::{
             GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType,
@@ -16,6 +16,8 @@ use smithay::backend::renderer::element::{
     memory::MemoryRenderBufferRenderElement, surface::WaylandSurfaceRenderElement,
     texture::TextureRenderElement,
 };
+
+use crate::shell::BorderFill;
 
 use super::geometry::physical_rect_from_precise_rounded_edges;
 
@@ -48,7 +50,7 @@ pub(super) struct RoundedColorRenderElement {
     inner: MemoryRenderBufferRenderElement<GlesRenderer>,
     id: Id,
     commit: CommitCounter,
-    color: Color32F,
+    fill: BorderFill,
     shape: Rectangle<f64, Logical>,
     radius: [f32; 4],
     scale: f32,
@@ -60,7 +62,7 @@ pub(super) struct RoundedBorderRenderElement {
     inner: MemoryRenderBufferRenderElement<GlesRenderer>,
     id: Id,
     commit: CommitCounter,
-    color: Color32F,
+    fill: BorderFill,
     geometry: Rectangle<i32, Physical>,
     outer_shape: Rectangle<f64, Logical>,
     inner_shape: Rectangle<f64, Logical>,
@@ -148,7 +150,7 @@ impl RoundedColorRenderElement {
         inner: MemoryRenderBufferRenderElement<GlesRenderer>,
         id: Id,
         commit: CommitCounter,
-        color: Color32F,
+        fill: BorderFill,
         shape: Rectangle<f64, Logical>,
         radius: [f32; 4],
         scale: f64,
@@ -158,7 +160,7 @@ impl RoundedColorRenderElement {
             inner,
             id,
             commit,
-            color,
+            fill,
             shape,
             radius,
             scale: scale as f32,
@@ -173,7 +175,7 @@ impl RoundedBorderRenderElement {
         inner: MemoryRenderBufferRenderElement<GlesRenderer>,
         id: Id,
         commit: CommitCounter,
-        color: Color32F,
+        fill: BorderFill,
         geometry: Rectangle<i32, Physical>,
         outer_shape: Rectangle<f64, Logical>,
         inner_shape: Rectangle<f64, Logical>,
@@ -186,7 +188,7 @@ impl RoundedBorderRenderElement {
             inner,
             id,
             commit,
-            color,
+            fill,
             geometry,
             outer_shape,
             inner_shape,
@@ -324,7 +326,7 @@ impl Element for RoundedColorRenderElement {
         OpaqueRegions::default()
     }
     fn alpha(&self) -> f32 {
-        self.color.a()
+        self.fill.alpha()
     }
     fn kind(&self) -> Kind {
         self.inner.kind()
@@ -364,7 +366,7 @@ impl Element for RoundedBorderRenderElement {
         OpaqueRegions::default()
     }
     fn alpha(&self) -> f32 {
-        self.color.a()
+        self.fill.alpha()
     }
     fn kind(&self) -> Kind {
         self.inner.kind()
@@ -398,8 +400,10 @@ impl RenderElement<GlesRenderer> for RoundedColorRenderElement {
                     "corner_radius",
                     self.radius.map(|radius| radius * self.scale),
                 ),
-                Uniform::new("fill_color", self.color.components()),
-            ],
+            ]
+            .into_iter()
+            .chain(fill_uniforms(self.fill))
+            .collect(),
         );
         let result = self
             .inner
@@ -455,8 +459,10 @@ impl RenderElement<GlesRenderer> for RoundedBorderRenderElement {
                     "inner_radius",
                     self.inner_radius.map(|radius| radius * self.scale),
                 ),
-                Uniform::new("fill_color", self.color.components()),
-            ],
+            ]
+            .into_iter()
+            .chain(fill_uniforms(self.fill))
+            .collect(),
         );
         let result = self
             .inner
@@ -509,6 +515,47 @@ impl RenderElement<GlesRenderer> for ExtraDamage {
     }
 }
 
+/// The gradient-stop uniform names, one per accepted stop
+const FILL_STOP_UNIFORMS: [&str; BorderFill::MAX_STOPS] = [
+    "fill_stops[0]",
+    "fill_stops[1]",
+    "fill_stops[2]",
+    "fill_stops[3]",
+    "fill_stops[4]",
+    "fill_stops[5]",
+    "fill_stops[6]",
+    "fill_stops[7]",
+];
+
+fn fill_uniform_names() -> impl Iterator<Item = UniformName<'static>> {
+    FILL_STOP_UNIFORMS
+        .into_iter()
+        .map(|name| UniformName::new(name, UniformType::_4f))
+        .chain([
+            UniformName::new("fill_count", UniformType::_1f),
+            UniformName::new("fill_axis", UniformType::_2f),
+        ])
+}
+
+/// Only the stops the fill actually has are written. A stale value left in a
+/// higher element by an earlier draw is never read, because `fill_count`
+/// bounds the shader's loop
+fn fill_uniforms(fill: BorderFill) -> impl Iterator<Item = Uniform<'static>> {
+    let count = fill.stops().len();
+    let [x, y] = fill.axis();
+    let mut stops = [[0.0_f32; 4]; BorderFill::MAX_STOPS];
+    stops[..count].copy_from_slice(fill.stops());
+    FILL_STOP_UNIFORMS
+        .into_iter()
+        .zip(stops)
+        .take(count)
+        .map(|(name, stop)| Uniform::new(name, stop))
+        .chain([
+            Uniform::new("fill_count", count as f32),
+            Uniform::new("fill_axis", (x, y)),
+        ])
+}
+
 pub(super) fn shaders(
     renderer: &mut GlesRenderer,
 ) -> (
@@ -544,7 +591,8 @@ pub(super) fn shaders(
         .compile_custom_texture_shader(
             concat!(
                 include_str!("rounded_color.frag"),
-                include_str!("rounding_alpha.frag")
+                include_str!("rounding_alpha.frag"),
+                include_str!("border_fill.frag")
             ),
             &[
                 UniformName::new("sweets_scale", UniformType::_1f),
@@ -552,8 +600,10 @@ pub(super) fn shaders(
                 UniformName::new("shape_offset", UniformType::_2f),
                 UniformName::new("shape_size", UniformType::_2f),
                 UniformName::new("corner_radius", UniformType::_4f),
-                UniformName::new("fill_color", UniformType::_4f),
-            ],
+            ]
+            .into_iter()
+            .chain(fill_uniform_names())
+            .collect::<Vec<_>>(),
         )
         .map_err(
             |error| tracing::warn!(%error, "failed to compile the rounded-window color shader"),
@@ -563,7 +613,8 @@ pub(super) fn shaders(
         .compile_custom_texture_shader(
             concat!(
                 include_str!("rounded_border.frag"),
-                include_str!("rounding_alpha.frag")
+                include_str!("rounding_alpha.frag"),
+                include_str!("border_fill.frag")
             ),
             &[
                 UniformName::new("sweets_scale", UniformType::_1f),
@@ -574,8 +625,10 @@ pub(super) fn shaders(
                 UniformName::new("inner_shape_size", UniformType::_2f),
                 UniformName::new("outer_radius", UniformType::_4f),
                 UniformName::new("inner_radius", UniformType::_4f),
-                UniformName::new("fill_color", UniformType::_4f),
-            ],
+            ]
+            .into_iter()
+            .chain(fill_uniform_names())
+            .collect::<Vec<_>>(),
         )
         .map_err(
             |error| tracing::warn!(%error, "failed to compile the rounded-window border shader"),

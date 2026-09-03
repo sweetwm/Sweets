@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use smithay::{
     backend::renderer::{
-        Color32F,
         element::memory::MemoryRenderBuffer,
         element::{Id, solid::SolidColorBuffer},
         utils::CommitCounter,
@@ -16,6 +15,7 @@ use super::{
     ShellState,
     appearance::{
         PresentedAppearance,
+        border::BorderFill,
         effect::{backdrop_blur_alpha, popup_blur_element},
         visual::ViewBlurParameters,
     },
@@ -211,7 +211,7 @@ impl ResizeOutputOwnership {
 pub(crate) struct SceneBorder {
     pub(crate) id: Id,
     pub(crate) commit: CommitCounter,
-    pub(crate) color: Color32F,
+    pub(crate) fill: BorderFill,
     pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) shape: Rectangle<i32, Logical>,
     /// The rectangle this ring encloses. Carried rather than derived from
@@ -480,7 +480,7 @@ impl ShellState {
         Some(SceneElement::Border(SceneBorder {
             id: self.special_dim_id.clone(),
             commit: self.special_dim_commit,
-            color: self.special_dim * visibility,
+            fill: BorderFill::solid(self.special_dim * visibility),
             geometry: Rectangle::new(bounds.location.into(), bounds.size.into()),
             output_name: output_name.to_owned(),
             exclusive_output: false,
@@ -624,12 +624,12 @@ impl ShellState {
                         )
                     })
                     .collect();
-                let color = self.border_color(id, visually_focused);
+                let fill = self.border_fill(id, visually_focused);
                 let borders = self.views[index]
                     .border_elements(
                         sample.drawn.outer,
                         sample.drawn.content,
-                        color,
+                        fill,
                         &output_name,
                         sample.radius,
                     )
@@ -682,7 +682,7 @@ impl ShellState {
                     fallback_borders: resize_fallback_borders(
                         sample.target.outer,
                         sample.target.content,
-                        color,
+                        fill,
                         &output_name,
                         appearance.corner_radius(),
                         special,
@@ -702,9 +702,9 @@ impl ShellState {
                     effect.alpha *= sample.visibility;
                     project_window_blur(effect, sample.outer, sample.scale, sample.offset);
                 }
-                let color = self.border_color(id, visually_focused);
+                let fill = self.border_fill(id, visually_focused);
                 let fallback_borders = self.views[index]
-                    .border_elements(outer, content, color, &output_name, radius)
+                    .border_elements(outer, content, fill, &output_name, radius)
                     .into_iter()
                     .map(|mut border| {
                         border.snapshot_owner = snapshot_owner;
@@ -717,7 +717,7 @@ impl ShellState {
                         .iter()
                         .cloned()
                         .map(|mut border| {
-                            border.color = border.color * sample.visibility;
+                            border.fill = border.fill.scaled(sample.visibility);
                             border
                         })
                         .collect()
@@ -765,9 +765,9 @@ impl ShellState {
                     effect.alpha *= sample.fade;
                     project_window_blur(effect, sample.outer, sample.scale, sample.offset);
                 }
-                let color = self.border_color(id, visually_focused);
+                let fill = self.border_fill(id, visually_focused);
                 let fallback_borders = self.views[index]
-                    .border_elements(outer, content, color, &output_name, radius)
+                    .border_elements(outer, content, fill, &output_name, radius)
                     .into_iter()
                     .map(|mut border| {
                         border.snapshot_owner = snapshot_owner;
@@ -780,9 +780,7 @@ impl ShellState {
                         .iter()
                         .cloned()
                         .map(|mut border| {
-                            // Smithay colors are premultiplied, so scaling the
-                            // complete value keeps border RGB and alpha coherent
-                            border.color = border.color * sample.fade;
+                            border.fill = border.fill.scaled(sample.fade);
                             border
                         })
                         .collect()
@@ -887,10 +885,10 @@ impl ShellState {
                 blur.exclusive_output = exclusive_output;
                 elements.push(SceneElement::Blur(blur));
             }
-            let color = self.border_color(id, visually_focused);
+            let fill = self.border_fill(id, visually_focused);
             elements.extend(
                 self.views[index]
-                    .border_elements(outer, content, color, &output_name, radius)
+                    .border_elements(outer, content, fill, &output_name, radius)
                     .into_iter()
                     .map(|mut border| {
                         border.snapshot_owner = snapshot_owner;
@@ -1179,7 +1177,7 @@ fn scaled_corner_radius(
 fn resize_fallback_borders(
     outer: LayoutRect,
     content: LayoutRect,
-    color: Color32F,
+    fill: BorderFill,
     output_name: &str,
     radius: sweets_config::CornerRadius,
     special: bool,
@@ -1194,7 +1192,7 @@ fn resize_fallback_borders(
         .map(|(index, geometry)| SceneBorder {
             id: Id::new(),
             commit: CommitCounter::default(),
-            color,
+            fill,
             geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
             shape: Rectangle::new(outer.location.into(), outer.size.into()),
             content: Rectangle::new(content.location.into(), content.size.into()),
@@ -1226,8 +1224,8 @@ fn resolved_corner_radius(
 #[cfg(test)]
 mod tests {
     use super::{
-        ResizeOutputOwnership, SceneBlur, SceneBorder, SceneDamage, SceneElement, SceneRounding,
-        output_owned_animation_visible, project_opening_blur, project_window_blur,
+        BorderFill, ResizeOutputOwnership, SceneBlur, SceneBorder, SceneDamage, SceneElement,
+        SceneRounding, output_owned_animation_visible, project_opening_blur, project_window_blur,
         resolved_corner_radius,
     };
     use crate::layout::LayoutRect;
@@ -1282,7 +1280,7 @@ mod tests {
             SceneElement::Border(SceneBorder {
                 id: Id::new(),
                 commit: Default::default(),
-                color: [1.0, 1.0, 1.0, 1.0].into(),
+                fill: BorderFill::solid([1.0, 1.0, 1.0, 1.0].into()),
                 geometry,
                 shape: geometry,
                 content: geometry,

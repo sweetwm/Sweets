@@ -5,7 +5,10 @@ use smithay::{
 
 use crate::{
     layout::LayoutRect,
-    shell::hit_test::{SceneBlur, SceneBorder, SceneDamage},
+    shell::{
+        appearance::border::BorderFill,
+        hit_test::{SceneBlur, SceneBorder, SceneDamage},
+    },
 };
 
 pub(in crate::shell) struct ViewVisual {
@@ -33,7 +36,7 @@ pub(in crate::shell) struct ViewBlurParameters {
 struct BorderStrip {
     id: Id,
     commit: CommitCounter,
-    color: Color32F,
+    fill: BorderFill,
     width: i32,
     radius: sweets_config::CornerRadius,
 }
@@ -44,7 +47,7 @@ impl ViewVisual {
             strips: std::array::from_fn(|_| BorderStrip {
                 id: Id::new(),
                 commit: CommitCounter::default(),
-                color: Color32F::BLACK,
+                fill: BorderFill::solid(Color32F::BLACK),
                 width: 0,
                 radius: sweets_config::CornerRadius::default(),
             }),
@@ -63,7 +66,7 @@ impl ViewVisual {
         &mut self,
         outer: LayoutRect,
         content: LayoutRect,
-        color: Color32F,
+        fill: BorderFill,
         output_name: &str,
         radius: sweets_config::CornerRadius,
     ) -> Vec<SceneBorder> {
@@ -76,8 +79,8 @@ impl ViewVisual {
             .zip(strip_geometries(outer, content))
             .enumerate()
             .map(|(index, (strip, geometry))| {
-                if strip.color != color || strip.width != width || strip.radius != radius {
-                    strip.color = color;
+                if strip.fill != fill || strip.width != width || strip.radius != radius {
+                    strip.fill = fill;
                     strip.width = width;
                     strip.radius = radius;
                     strip.commit.increment();
@@ -85,7 +88,7 @@ impl ViewVisual {
                 SceneBorder {
                     id: strip.id.clone(),
                     commit: strip.commit,
-                    color: strip.color,
+                    fill: strip.fill,
                     geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
                     shape: Rectangle::new(outer.location.into(), outer.size.into()),
                     content: Rectangle::new(content.location.into(), content.size.into()),
@@ -204,7 +207,7 @@ pub(in crate::shell) fn strip_geometries(
 mod tests {
     use smithay::backend::renderer::Color32F;
 
-    use super::{ViewBlurParameters, ViewVisual};
+    use super::{BorderFill, ViewBlurParameters, ViewVisual};
     use crate::layout::LayoutRect;
 
     #[test]
@@ -251,7 +254,7 @@ mod tests {
         let elements = visual.elements(
             outer,
             content,
-            Color32F::BLACK,
+            BorderFill::solid(Color32F::BLACK),
             "test",
             sweets_config::CornerRadius::uniform(64),
         );
@@ -277,7 +280,7 @@ mod tests {
         let changed = visual.elements(
             outer,
             content,
-            Color32F::BLACK,
+            BorderFill::solid(Color32F::BLACK),
             "test",
             sweets_config::CornerRadius::uniform(96),
         );

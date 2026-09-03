@@ -36,6 +36,7 @@ mod transition;
 mod view;
 mod x11;
 
+pub(crate) use appearance::border::BorderFill;
 pub(crate) use capture::ViewCaptureScene;
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{

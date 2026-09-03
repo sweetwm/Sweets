@@ -104,6 +104,10 @@ sweets.gaps({
 })
 
 -- Borders use logical pixels. Smart borders hide for one tiled window.
+--
+-- Each colour is one #RRGGBB[AA] string, or a table of up to 8 gradient stops
+-- with an optional angle in degrees clockwise from left-to-right:
+--     focused = { colors.magenta, colors.blue, angle = 45 },
 sweets.border({
     width = 4,
     smart = false,

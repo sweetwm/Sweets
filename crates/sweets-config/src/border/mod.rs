@@ -1,4 +1,7 @@
 pub(crate) mod lua;
+mod paint;
+
+pub use paint::BorderPaint;
 
 use crate::Rgba;
 
@@ -7,9 +10,9 @@ use crate::Rgba;
 pub struct BorderConfig {
     width: u16,
     smart: bool,
-    focused: Rgba,
-    unfocused: Rgba,
-    urgent: Rgba,
+    focused: BorderPaint,
+    unfocused: BorderPaint,
+    urgent: BorderPaint,
 }
 
 impl BorderConfig {
@@ -26,18 +29,18 @@ impl BorderConfig {
         self.smart
     }
 
-    /// Border color for the focused view
-    pub fn focused(self) -> Rgba {
+    /// Border paint for the focused view
+    pub fn focused(self) -> BorderPaint {
         self.focused
     }
 
-    /// Border color for an unfocused attention-requesting view
-    pub fn urgent(self) -> Rgba {
+    /// Border paint for an unfocused attention-requesting view
+    pub fn urgent(self) -> BorderPaint {
         self.urgent
     }
 
-    /// Border color for an ordinary unfocused view
-    pub fn unfocused(self) -> Rgba {
+    /// Border paint for an ordinary unfocused view
+    pub fn unfocused(self) -> BorderPaint {
         self.unfocused
     }
 
@@ -49,16 +52,16 @@ impl BorderConfig {
         self.smart = smart;
     }
 
-    pub(crate) fn set_focused(&mut self, color: Rgba) {
-        self.focused = color;
+    pub(crate) fn set_focused(&mut self, paint: BorderPaint) {
+        self.focused = paint;
     }
 
-    pub(crate) fn set_unfocused(&mut self, color: Rgba) {
-        self.unfocused = color;
+    pub(crate) fn set_unfocused(&mut self, paint: BorderPaint) {
+        self.unfocused = paint;
     }
 
-    pub(crate) fn set_urgent(&mut self, color: Rgba) {
-        self.urgent = color;
+    pub(crate) fn set_urgent(&mut self, paint: BorderPaint) {
+        self.urgent = paint;
     }
 }
 
@@ -67,9 +70,9 @@ impl Default for BorderConfig {
         Self {
             width: 2,
             smart: false,
-            focused: Rgba::new(0xc2, 0x7a, 0xff, 0xff),
-            unfocused: Rgba::new(0x33, 0x33, 0x38, 0xff),
-            urgent: Rgba::new(0xf7, 0x76, 0x8e, 0xff),
+            focused: BorderPaint::solid(Rgba::new(0xc2, 0x7a, 0xff, 0xff)),
+            unfocused: BorderPaint::solid(Rgba::new(0x33, 0x33, 0x38, 0xff)),
+            urgent: BorderPaint::solid(Rgba::new(0xf7, 0x76, 0x8e, 0xff)),
         }
     }
 }

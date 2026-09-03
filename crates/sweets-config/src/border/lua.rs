@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    BorderConfig,
+    BorderConfig, BorderPaint, Rgba,
     lua::{
         Candidate, boolean_value, for_each_field, integer_value, parse_color, schema_error,
         string_value,
@@ -42,23 +42,84 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
                 .set_smart(boolean_value(value, "border.smart")?);
             Ok(())
         }
-        "focused" => set_color(value, "border.focused", |color| {
-            config.border_mut().set_focused(color);
+        "focused" => set_paint(value, "border.focused", |paint| {
+            config.border_mut().set_focused(paint);
         }),
-        "unfocused" => set_color(value, "border.unfocused", |color| {
-            config.border_mut().set_unfocused(color);
+        "unfocused" => set_paint(value, "border.unfocused", |paint| {
+            config.border_mut().set_unfocused(paint);
         }),
-        "urgent" => set_color(value, "border.urgent", |color| {
-            config.border_mut().set_urgent(color);
+        "urgent" => set_paint(value, "border.urgent", |paint| {
+            config.border_mut().set_urgent(paint);
         }),
         _ => Err(schema_error(format!("unknown border field `{key}`"))),
     })
 }
 
-fn set_color(value: Value, field: &str, set: impl FnOnce(crate::Rgba)) -> mlua::Result<()> {
-    let text = string_value(value, field)?;
-    let color = parse_color(&text)
-        .ok_or_else(|| schema_error(format!("{field} must be #RRGGBB or #RRGGBBAA")))?;
-    set(color);
+fn set_paint(value: Value, field: &str, set: impl FnOnce(BorderPaint)) -> mlua::Result<()> {
+    set(parse_paint(value, field)?);
     Ok(())
+}
+
+/// Parses a border colour, which is either one colour string or a table
+/// listing its gradient stops with an optional `angle`
+fn parse_paint(value: Value, field: &str) -> mlua::Result<BorderPaint> {
+    let Value::Table(table) = value else {
+        return Ok(BorderPaint::solid(parse_stop(value, field)?));
+    };
+    let mut stops: Vec<Option<Rgba>> = Vec::new();
+    let mut angle = None;
+    let mut seen = 0usize;
+    table.for_each::<Value, Value>(|key, value| {
+        seen += 1;
+        if seen > BorderPaint::MAX_STOPS + 1 {
+            return Err(stop_count_error(field));
+        }
+        match key {
+            Value::Integer(index) => {
+                let index = usize::try_from(index)
+                    .ok()
+                    .filter(|index| (1..=BorderPaint::MAX_STOPS).contains(index))
+                    .ok_or_else(|| stop_count_error(field))?;
+                if stops.len() < index {
+                    stops.resize(index, None);
+                }
+                stops[index - 1] = Some(parse_stop(value, &format!("{field}[{index}]"))?);
+                Ok(())
+            }
+            Value::String(key) if key.as_bytes().as_ref() == b"angle" => {
+                angle = Some(integer_value(
+                    value,
+                    &format!("{field}.angle"),
+                    0,
+                    i32::from(BorderPaint::MAX_ANGLE),
+                )? as u16);
+                Ok(())
+            }
+            _ => Err(schema_error(format!(
+                "{field} takes gradient stops and an optional angle"
+            ))),
+        }
+    })?;
+    let stops = stops
+        .into_iter()
+        .collect::<Option<Vec<Rgba>>>()
+        .filter(|stops| !stops.is_empty())
+        .ok_or_else(|| {
+            schema_error(format!(
+                "{field} gradient stops must be a dense list of colors"
+            ))
+        })?;
+    BorderPaint::gradient(&stops, angle.unwrap_or(0)).ok_or_else(|| stop_count_error(field))
+}
+
+fn stop_count_error(field: &str) -> mlua::Error {
+    schema_error(format!(
+        "{field} takes 1 to {} gradient stops and an optional angle",
+        BorderPaint::MAX_STOPS
+    ))
+}
+
+fn parse_stop(value: Value, field: &str) -> mlua::Result<Rgba> {
+    let text = string_value(value, field)?;
+    parse_color(&text).ok_or_else(|| schema_error(format!("{field} must be #RRGGBB or #RRGGBBAA")))
 }
