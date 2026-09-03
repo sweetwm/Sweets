@@ -242,12 +242,8 @@ sweets.keyboard({
 
 sweets.animations({
     enabled = false,
+    -- Paces every geometry motion: moving, resizing and both at once
     window_move = {
-        enabled = true,
-        duration = 220,
-        curve = { 0.33, 1.0, 0.68, 1.0 },
-    },
-    window_resize = {
         enabled = true,
         duration = 220,
         curve = { 0.33, 1.0, 0.68, 1.0 },

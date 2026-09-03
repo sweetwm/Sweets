@@ -29,14 +29,12 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
     assert_eq!(defaults, AnimationsConfig::default());
     assert!(!defaults.enabled());
     assert!(defaults.window_move().enabled());
-    assert!(defaults.window_resize().enabled());
     assert!(defaults.window_open().enabled());
     assert!(defaults.window_close().enabled());
     assert!(defaults.window_minimize().enabled());
     assert!(defaults.special_workspace().enabled());
     assert!(defaults.workspace_switch().enabled());
     assert_eq!(defaults.window_move().duration().milliseconds(), 220);
-    assert_eq!(defaults.window_resize().duration().milliseconds(), 220);
     assert_eq!(defaults.window_open().duration().milliseconds(), 160);
     assert_eq!(defaults.window_open().effect(), WindowAnimationType::Fade);
     assert_eq!(
@@ -120,11 +118,6 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
                     duration = 0,
                     curve = { 0.0, -4.0, 1.0, 4.0 },
                 },
-                window_resize = {
-                    enabled = false,
-                    duration = 5000,
-                    curve = { 0.25, 0.1, 0.25, 1.0 },
-                },
                 window_open = {
                     enabled = false,
                     type = "zoom",
@@ -174,7 +167,6 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
         animations.window_move().curve().control_points(),
         [0.0, -4.0, 1.0, 4.0]
     );
-    assert_eq!(animations.window_resize().duration().milliseconds(), 5000);
     assert_eq!(animations.window_open().duration().milliseconds(), 1);
     assert_eq!(animations.window_open().effect(), WindowAnimationType::Zoom);
     assert_eq!(animations.window_open().scale().value(), 0.1);
@@ -242,7 +234,6 @@ fn omitted_animation_fields_inherit_typed_defaults() -> Result<(), sweets_config
     let animations = config.animations();
     assert!(!animations.enabled());
     assert_eq!(animations.window_move(), defaults.window_move());
-    assert_eq!(animations.window_resize(), defaults.window_resize());
     assert_eq!(animations.window_open(), defaults.window_open());
     assert_eq!(animations.window_minimize(), defaults.window_minimize());
     assert_eq!(animations.special_workspace(), defaults.special_workspace());
@@ -443,6 +434,9 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ special_workspace = { distance = "auto" } })"#,
         r#"sweets.animations({ layer_open = { duration = 5001 } })"#,
         r#"sweets.animations({ window_close = { opacity = 0 } })"#,
+        // One family paces every geometry motion. A stale config naming the
+        // removed one must say so rather than be silently ignored.
+        r#"sweets.animations({ window_resize = { duration = 220 } })"#,
         r#"sweets.animations({ delay = 10 })"#,
         r#"sweets.animations({}); sweets.animations({})"#,
     ] {

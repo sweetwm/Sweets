@@ -32,8 +32,7 @@ use crate::shell::appearance::PresentedAppearance;
 /// answer whether a covering window was maximized or fullscreen. That
 /// distinction decides whether a round may animate the window's geometry: a
 /// fullscreen state change is the protocol signal by which a client recomposes
-/// its content, and `window_resize` interpolates between two frames of one
-/// picture.
+/// its content, and a resize interpolates between two frames of one picture.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum CoverKind {
     Maximized,

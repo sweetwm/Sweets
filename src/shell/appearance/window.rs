@@ -279,9 +279,9 @@ impl ShellState {
         } else {
             geometry.translated(self.movement_offset(id, outer, scene))
         };
-        let resize_snapshots_enabled = self.animations.enabled()
-            && self.animations.window_resize().enabled()
-            && !self.animations.window_resize().duration().is_zero();
+        let motion_snapshots_enabled = self.animations.enabled()
+            && self.animations.window_move().enabled()
+            && !self.animations.window_move().duration().is_zero();
         let close_snapshots_enabled = self.animations.enabled()
             && self.animations.window_close().enabled()
             && !self.animations.window_close().duration().is_zero();
@@ -291,7 +291,7 @@ impl ShellState {
         let refreshes_image = !self.has_vacated_slot_presentation(id)
             && (!self.desktop.is_floating(id)
                 || self.desktop.is_covering(id)
-                || resize_snapshots_enabled
+                || motion_snapshots_enabled
                 || close_snapshots_enabled
                 || minimize_snapshots_enabled)
             && self.desktop.output_contains(output_name, geometry.outer());
@@ -319,7 +319,7 @@ impl ShellState {
         // drop needs it. See `ShellState::dropped_view_awaiting_relayout`.
         let image = if refreshes_image {
             SceneViewImage::Refresh(crate::shell::ImageId::View(id))
-        } else if resize_snapshots_enabled
+        } else if motion_snapshots_enabled
             && (self.desktop.move_overlay() == Some(id)
                 || self.dropped_view_awaiting_relayout() == Some(id))
         {

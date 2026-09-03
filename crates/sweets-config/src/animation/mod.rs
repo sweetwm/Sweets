@@ -619,7 +619,6 @@ impl Default for WorkspaceAnimationSpec {
 pub struct AnimationsConfig {
     enabled: bool,
     window_move: AnimationSpec,
-    window_resize: AnimationSpec,
     window_open: WindowOpenAnimationSpec,
     window_close: WindowAnimationSpec,
     window_minimize: WindowAnimationSpec,
@@ -636,10 +635,6 @@ impl AnimationsConfig {
 
     pub const fn window_move(self) -> AnimationSpec {
         self.window_move
-    }
-
-    pub const fn window_resize(self) -> AnimationSpec {
-        self.window_resize
     }
 
     pub const fn window_open(self) -> WindowOpenAnimationSpec {
@@ -678,10 +673,6 @@ impl AnimationsConfig {
         &mut self.window_move
     }
 
-    pub(crate) fn window_resize_mut(&mut self) -> &mut AnimationSpec {
-        &mut self.window_resize
-    }
-
     pub(crate) fn window_open_mut(&mut self) -> &mut WindowOpenAnimationSpec {
         &mut self.window_open
     }
@@ -716,7 +707,6 @@ impl Default for AnimationsConfig {
         Self {
             enabled: false,
             window_move: AnimationSpec::with_duration(220),
-            window_resize: AnimationSpec::with_duration(220),
             window_open: WindowOpenAnimationSpec::default(),
             window_close: WindowAnimationSpec::default(),
             window_minimize: WindowAnimationSpec::default(),
