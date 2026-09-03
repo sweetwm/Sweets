@@ -42,11 +42,6 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             "animations.window_move",
             next.window_move_mut(),
         ),
-        "window_resize" => parse_common(
-            table_value(value, "animations.window_resize")?,
-            "animations.window_resize",
-            next.window_resize_mut(),
-        ),
         "window_open" => parse_window_effect(
             table_value(value, "animations.window_open")?,
             "animations.window_open",

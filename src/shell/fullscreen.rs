@@ -80,19 +80,17 @@ impl ShellState {
         // Entry always needs a covering buffer. Slice 4 also makes exit
         // transactional while discrete resize animation is enabled so an
         // opposite action can retarget from the last accepted pixels.
-        let changed = if maximized
-            || self.presentation.is_active()
-            || self.discrete_window_resize_animation_enabled()
-        {
-            self.set_maximized_transactional(focused, maximized)
-        } else {
-            let changed = self.desktop.set_maximized(focused, false);
-            if changed {
-                self.sync_toplevel_configures();
-                self.reconfigure_popups_for_output();
-            }
-            changed
-        };
+        let changed =
+            if maximized || self.presentation.is_active() || self.geometry_animation_enabled() {
+                self.set_maximized_transactional(focused, maximized)
+            } else {
+                let changed = self.desktop.set_maximized(focused, false);
+                if changed {
+                    self.sync_toplevel_configures();
+                    self.reconfigure_popups_for_output();
+                }
+                changed
+            };
         (changed, self.deliver_keyboard_focus())
     }
 
@@ -112,9 +110,7 @@ impl ShellState {
         };
         let state_changed = maximized != self.desktop.is_maximized(id);
         if state_changed
-            && (maximized
-                || self.presentation.is_active()
-                || self.discrete_window_resize_animation_enabled())
+            && (maximized || self.presentation.is_active() || self.geometry_animation_enabled())
         {
             let changed = self.set_maximized_transactional(id, maximized);
             return (changed, self.deliver_keyboard_focus());
@@ -172,7 +168,7 @@ impl ShellState {
     /// siblings all move together, and the target is only shown once the
     /// client's buffer covers it. The window itself does not animate on the way
     /// there - see `recomposing_views` - so this no longer depends on whether
-    /// the `window_resize` family is enabled.
+    /// the `window_move` family is enabled.
     fn set_fullscreen_transactional(
         &mut self,
         id: crate::desktop::ViewId,

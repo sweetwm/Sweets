@@ -337,19 +337,15 @@ impl ShellState {
         let needs_move = changed
             .iter()
             .any(|member| member.primitive == RelayoutPrimitive::Move);
-        let move_spec = self.animations.window_move();
-        let resize_spec = self.animations.window_resize();
-        let common_ready = self.animations.enabled() && covering_ready && !topology_changed;
-        let natural_available = common_ready
-            && (!needs_move || move_spec.enabled() && !move_spec.duration().is_zero())
-            && (!needs_resize || resize_spec.enabled() && !resize_spec.duration().is_zero());
-        let position_only_available =
-            common_ready && move_spec.enabled() && !move_spec.duration().is_zero();
-        let Some(position_only) = select_relayout_admission(
-            natural_available,
-            position_only_available,
-            &layout_reposition,
-        ) else {
+        // One family paces every geometry motion, so a round's members share
+        // this clock whether they travel, resize, or do both
+        let spec = self.animations.window_move();
+        if !(self.animations.enabled()
+            && covering_ready
+            && !topology_changed
+            && spec.enabled()
+            && !spec.duration().is_zero())
+        {
             debug!(
                 members = changed.len(),
                 topology_changed,
@@ -357,10 +353,8 @@ impl ShellState {
                 needs_move,
                 needs_resize,
                 animations_enabled = self.animations.enabled(),
-                move_enabled = move_spec.enabled(),
-                move_duration_ms = move_spec.duration().milliseconds(),
-                resize_enabled = resize_spec.enabled(),
-                resize_duration_ms = resize_spec.duration().milliseconds(),
+                move_enabled = spec.enabled(),
+                move_duration_ms = spec.duration().milliseconds(),
                 ?layout_reposition,
                 candidates = ?changed
                     .iter()
@@ -375,29 +369,10 @@ impl ShellState {
             );
             self.settle_window_relayout();
             return false;
-        };
-        let natural_enabled = !position_only;
+        }
 
         let generation = self.next_generation();
-        let spec = if natural_enabled && needs_resize {
-            resize_spec
-        } else {
-            move_spec
-        };
-        let expected_members = changed
-            .iter()
-            .filter(|member| {
-                !position_only || {
-                    let (source, target) = reposition_geometry(
-                        &layout_reposition,
-                        member.candidate.source_outer,
-                        member.candidate.target_outer,
-                        member.candidate.target_content,
-                    );
-                    source != target
-                }
-            })
-            .count();
+        let expected_members = changed.len();
         let crossing = changed
             .iter()
             .map(|member| member.candidate.id)
@@ -414,17 +389,6 @@ impl ShellState {
             primitive,
         } in changed
         {
-            let position_geometry = position_only.then(|| {
-                reposition_geometry(
-                    &layout_reposition,
-                    candidate.source_outer,
-                    candidate.target_outer,
-                    candidate.target_content,
-                )
-            });
-            if position_geometry.is_some_and(|(source, target)| source == target) {
-                continue;
-            }
             let outputs = if layout_reposition.motion_is_output_exclusive(candidate.id)
                 && !crossing.contains(&candidate.id)
             {
@@ -441,21 +405,7 @@ impl ShellState {
                 continue;
             };
             view.open = None;
-            if let Some((source, target)) = position_geometry {
-                view.motion = Some(
-                    GeometryMotion::Move(
-                        WindowMovement::new(
-                            generation,
-                            candidate.source_output,
-                            source,
-                            target,
-                            spec,
-                        )
-                        .with_outputs(outputs),
-                    )
-                    .coordinated_relayout(),
-                );
-            } else if needs_resize {
+            if needs_resize {
                 view.motion = Some(
                     GeometryMotion::Resize(
                         WindowResize::new(
@@ -532,7 +482,6 @@ impl ShellState {
             members = batch.members.len(),
             needs_move,
             needs_resize,
-            position_only,
             ?layout_reposition,
             ?batch.members,
             "admitted coordinated relayout"
@@ -671,26 +620,6 @@ impl ShellState {
     }
 }
 
-fn select_relayout_admission(
-    natural_available: bool,
-    position_only_available: bool,
-    policy: &LayoutRepositionPolicy,
-) -> Option<bool> {
-    match policy {
-        LayoutRepositionPolicy::Disabled => natural_available.then_some(false),
-        LayoutRepositionPolicy::Fallback
-        | LayoutRepositionPolicy::KeyboardOutputMove { .. }
-        | LayoutRepositionPolicy::ForceMouseDrop { .. }
-            if natural_available =>
-        {
-            Some(false)
-        }
-        LayoutRepositionPolicy::Fallback
-        | LayoutRepositionPolicy::KeyboardOutputMove { .. }
-        | LayoutRepositionPolicy::ForceMouseDrop { .. } => position_only_available.then_some(true),
-    }
-}
-
 fn forced_source_geometry(
     policy: &LayoutRepositionPolicy,
     view_id: ViewId,
@@ -783,58 +712,6 @@ fn translation(source: LayoutRect, target: LayoutRect) -> (i32, i32) {
     )
 }
 
-fn reposition_geometry(
-    policy: &LayoutRepositionPolicy,
-    source_outer: LayoutRect,
-    target_outer: LayoutRect,
-    target_content: LayoutRect,
-) -> (MoveGeometry, MoveGeometry) {
-    let source_location = reposition_source_location(policy, source_outer, target_outer);
-    let offset = (
-        source_location.0.saturating_sub(target_outer.location.0),
-        source_location.1.saturating_sub(target_outer.location.1),
-    );
-    let source = MoveGeometry {
-        outer: LayoutRect::new(source_location, target_outer.size),
-        content: LayoutRect::new(
-            (
-                target_content.location.0.saturating_add(offset.0),
-                target_content.location.1.saturating_add(offset.1),
-            ),
-            target_content.size,
-        ),
-    };
-    let target = MoveGeometry {
-        outer: target_outer,
-        content: target_content,
-    };
-    (source, target)
-}
-
-fn reposition_source_location(
-    policy: &LayoutRepositionPolicy,
-    source: LayoutRect,
-    target: LayoutRect,
-) -> (i32, i32) {
-    if *policy != LayoutRepositionPolicy::Fallback
-        || source.location != target.location
-        || source.size == target.size
-    {
-        return source.location;
-    }
-    let centered_axis = |location: i32, source_size: i32, target_size: i32| {
-        if target_size < source_size {
-            location.saturating_add(source_size.saturating_sub(target_size) / 2)
-        } else {
-            location
-        }
-    };
-    (
-        centered_axis(source.location.0, source.size.0, target.size.0),
-        centered_axis(source.location.1, source.size.1, target.size.1),
-    )
-}
-
 fn compose_relayout_order(
     source: &[ViewId],
     target: &[ViewId],
@@ -899,11 +776,9 @@ mod tests {
         LayoutRepositionPolicy, MemberIneligibility, RelayoutPrimitive,
         candidate_output_ownership_is_valid, classify_geometry, compose_relayout_order,
         forced_source_geometry, ineligible_member, keyboard_output_reposition,
-        live_or_retained_output_exclusive, reposition_geometry, select_relayout_admission,
+        live_or_retained_output_exclusive,
     };
-    use crate::shell::transition::resize::{
-        ResizeContentPath, ResizeGeometry, resize_content_path,
-    };
+    use crate::shell::transition::resize::ResizeGeometry;
     use crate::{desktop::DesktopState, layout::LayoutRect};
 
     #[test]
@@ -937,33 +812,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pointer_drop_is_admitted_as_an_ordinary_relayout_batch() {
-        let dropped = crate::desktop::ViewId::for_test(1);
-        let force = LayoutRepositionPolicy::ForceMouseDrop {
-            view_id: dropped,
-            source_location: (600, 160),
-            cross_output: false,
-        };
-        assert_eq!(
-            select_relayout_admission(true, true, &LayoutRepositionPolicy::Disabled),
-            Some(false)
-        );
-        assert_eq!(
-            select_relayout_admission(true, true, &LayoutRepositionPolicy::Fallback),
-            Some(false)
-        );
-        // Natural is preferred, for the drop exactly as for its survivors
-        assert_eq!(select_relayout_admission(true, true, &force), Some(false));
-        assert_eq!(select_relayout_admission(true, false, &force), Some(false));
-        assert_eq!(
-            select_relayout_admission(false, true, &LayoutRepositionPolicy::Fallback),
-            Some(true)
-        );
-        assert_eq!(select_relayout_admission(false, true, &force), Some(true));
-        assert_eq!(select_relayout_admission(false, false, &force), None);
-    }
-
-    #[test]
     fn a_keyboard_output_move_carries_its_own_window_and_animates_survivors_naturally() {
         let moved = crate::desktop::ViewId::for_test(1);
         let survivor = crate::desktop::ViewId::for_test(2);
@@ -974,20 +822,6 @@ mod tests {
         assert!(policy.migrates_across_outputs(moved));
         assert!(!policy.migrates_across_outputs(survivor));
         assert!(!LayoutRepositionPolicy::Fallback.migrates_across_outputs(moved));
-        assert_eq!(select_relayout_admission(true, true, &policy), Some(false));
-        assert_eq!(select_relayout_admission(false, true, &policy), Some(true));
-        assert_eq!(
-            select_relayout_admission(
-                true,
-                true,
-                &LayoutRepositionPolicy::ForceMouseDrop {
-                    view_id: moved,
-                    source_location: (1_920, 120),
-                    cross_output: true,
-                },
-            ),
-            Some(false)
-        );
     }
 
     #[test]
@@ -1048,25 +882,9 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_output_move_uses_complete_final_size_at_the_held_source_origin() {
+    fn keyboard_output_move_names_its_source_output_only_when_it_changes() {
         let moved = crate::desktop::ViewId::for_test(1);
-        let source = LayoutRect::new((100, 80), (620, 700));
-        let target = LayoutRect::new((1928, 8), (1264, 884));
-        let target_content = LayoutRect::new((1931, 11), (1258, 878));
-        let (proxy, endpoint) = reposition_geometry(
-            &LayoutRepositionPolicy::KeyboardOutputMove {
-                view_id: moved,
-                source_output: "DP-4".to_owned(),
-            },
-            source,
-            target,
-            target_content,
-        );
-        assert_eq!(proxy.outer, LayoutRect::new(source.location, target.size));
-        assert_eq!(proxy.content.size, target_content.size);
-        assert_eq!(proxy.content.location, (103, 83));
-        assert_eq!(endpoint.outer, target);
-        assert_eq!(endpoint.content, target_content);
+
         assert_eq!(
             keyboard_output_reposition(Some(moved), Some("DP-4"), Some("DP-1")),
             LayoutRepositionPolicy::KeyboardOutputMove {
@@ -1162,101 +980,6 @@ mod tests {
             ),
             Some(RelayoutPrimitive::Move)
         );
-    }
-
-    #[test]
-    fn layout_reposition_uses_final_natural_size_at_the_old_slot_origin() {
-        let old_outer = LayoutRect::new((100, 200), (300, 700));
-        let old_content = LayoutRect::new((104, 204), (292, 692));
-        let new_outer = LayoutRect::new((500, 40), (700, 300));
-        let new_content = LayoutRect::new((504, 44), (692, 292));
-        assert!(matches!(
-            resize_content_path(
-                ResizeGeometry {
-                    outer: old_outer,
-                    content: old_content,
-                },
-                ResizeGeometry {
-                    outer: new_outer,
-                    content: new_content,
-                },
-            ),
-            ResizeContentPath::Mixed(_)
-        ));
-        let (source, target) = reposition_geometry(
-            &LayoutRepositionPolicy::Fallback,
-            old_outer,
-            new_outer,
-            new_content,
-        );
-
-        assert_eq!(source.outer, LayoutRect::new((100, 200), (700, 300)));
-        assert_eq!(source.content, LayoutRect::new((104, 204), (692, 292)));
-        assert_eq!(target.outer, LayoutRect::new((500, 40), (700, 300)));
-        assert_eq!(target.content, LayoutRect::new((504, 44), (692, 292)));
-        assert_eq!(source.outer.size, target.outer.size);
-        assert_eq!(source.content.size, target.content.size);
-    }
-
-    #[test]
-    fn shared_origin_master_rotation_moves_along_the_contained_axis() {
-        let shared_origin = (0, 0);
-        let left = LayoutRect::new(shared_origin, (400, 800));
-        let top = LayoutRect::new(shared_origin, (800, 400));
-        let top_content = top.inset(4);
-
-        let (left_to_top, top_target) =
-            reposition_geometry(&LayoutRepositionPolicy::Fallback, left, top, top_content);
-        assert_eq!(left_to_top.outer, LayoutRect::new((0, 200), (800, 400)));
-        assert_eq!(left_to_top.content, LayoutRect::new((4, 204), (792, 392)));
-        assert_eq!(top_target.outer, top);
-        assert_ne!(left_to_top, top_target);
-
-        let left_content = left.inset(4);
-        let (top_to_left, left_target) =
-            reposition_geometry(&LayoutRepositionPolicy::Fallback, top, left, left_content);
-        assert_eq!(top_to_left.outer, LayoutRect::new((200, 0), (400, 800)));
-        assert_eq!(top_to_left.content, LayoutRect::new((204, 4), (392, 792)));
-        assert_eq!(left_target.outer, left);
-        assert_ne!(top_to_left, left_target);
-    }
-
-    #[test]
-    fn position_only_drop_moves_final_size_from_the_released_overlay() {
-        let released_overlay = LayoutRect::new((540, 140), (300, 584));
-        let new_stack = LayoutRect::new((316, 300), (476, 292));
-        let new_content = LayoutRect::new((320, 304), (468, 284));
-
-        assert!(matches!(
-            resize_content_path(
-                ResizeGeometry {
-                    outer: released_overlay,
-                    content: released_overlay.inset(4),
-                },
-                ResizeGeometry {
-                    outer: new_stack,
-                    content: new_content,
-                },
-            ),
-            ResizeContentPath::Mixed(_)
-        ));
-
-        let (source, target) = reposition_geometry(
-            &LayoutRepositionPolicy::ForceMouseDrop {
-                view_id: crate::desktop::ViewId::for_test(1),
-                source_location: released_overlay.location,
-                cross_output: false,
-            },
-            released_overlay,
-            new_stack,
-            new_content,
-        );
-        assert_eq!(source.outer, LayoutRect::new((540, 140), (476, 292)));
-        assert_eq!(source.content, LayoutRect::new((544, 144), (468, 284)));
-        assert_eq!(target.outer, new_stack);
-        assert_eq!(target.content, new_content);
-        assert_eq!(source.outer.size, target.outer.size);
-        assert_eq!(source.content.size, target.content.size);
     }
 
     #[test]

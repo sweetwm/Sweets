@@ -237,9 +237,9 @@ impl ShellState {
         }
         let previous = self.animations;
         let master_disabled = !animations.enabled();
+        // One family paces every geometry motion, so a change to it settles the
+        // relayout round whichever mechanism that round's members are using
         let settle = master_disabled || previous.window_move() != animations.window_move();
-        let settle_resize =
-            master_disabled || previous.window_resize() != animations.window_resize();
         self.animations = animations;
         let settle_open = master_disabled || previous.window_open() != animations.window_open();
         let open_changed = settle_open && self.settle_window_open_fades();
@@ -254,7 +254,7 @@ impl ShellState {
         let settle_workspace =
             master_disabled || previous.workspace_switch() != animations.workspace_switch();
         let workspace_changed = settle_workspace && self.settle_numbered_workspace_transitions();
-        if settle || settle_resize {
+        if settle {
             self.settle_window_relayout()
                 || open_changed
                 || close_changed

@@ -643,8 +643,10 @@ impl WindowResize {
 }
 
 impl ShellState {
-    pub(in crate::shell) fn discrete_window_resize_animation_enabled(&self) -> bool {
-        let spec = self.animations.window_resize();
+    /// Whether a geometry motion would animate at all, which is what decides
+    /// whether an otherwise immediate maximize exit still needs a transaction
+    pub(in crate::shell) fn geometry_animation_enabled(&self) -> bool {
+        let spec = self.animations.window_move();
         self.animations.enabled() && spec.enabled() && !spec.duration().is_zero()
     }
 
@@ -1117,11 +1119,11 @@ mod tests {
     };
 
     fn spec() -> sweets_config::AnimationSpec {
-        let source = b"sweets.animations({ enabled = true, window_resize = { duration = 100, curve = { 0, 0, 1, 1 } } })";
+        let source = b"sweets.animations({ enabled = true, window_move = { duration = 100, curve = { 0, 0, 1, 1 } } })";
         sweets_config::load_source(std::path::Path::new("/test/resize.lua"), source)
             .expect("valid animation config")
             .animations()
-            .window_resize()
+            .window_move()
     }
 
     fn mixed(source: (i32, i32), target: (i32, i32)) -> ResizeContentPath {
