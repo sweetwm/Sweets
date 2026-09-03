@@ -16,6 +16,7 @@ use crate::{
 use super::{
     OpeningDecision,
     appearance::AppearanceDecision,
+    appearance::border::BorderFade,
     appearance::visual::{ViewBlurParameters, ViewVisual},
 };
 
@@ -52,6 +53,9 @@ pub(super) struct View {
     appearance: AppearanceDecision,
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
+    /// The view's border colour and the crossfade carrying it, if one is
+    /// running. See [`BorderFade`] for why it is derived rather than pushed.
+    pub(super) border_fade: BorderFade,
     /// The view's geometry motion, if one is running. See
     /// [`super::transition::motion::GeometryMotion`] for why this is one field.
     pub(super) motion: Option<super::transition::motion::GeometryMotion>,
@@ -76,6 +80,7 @@ impl View {
             appearance: AppearanceDecision::default(),
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
+            border_fade: BorderFade::default(),
             motion: None,
             open: None,
             content_revision: 0,
@@ -104,6 +109,7 @@ impl View {
             appearance,
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
+            border_fade: BorderFade::default(),
             motion: None,
             open: None,
             content_revision: 0,

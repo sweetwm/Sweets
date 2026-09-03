@@ -191,13 +191,11 @@ impl ShellState {
                 PresentationOwner::GeometryMotion => self.settle_window_relayout(),
             };
         }
+        changed |= self.settle_border_fades();
         changed
     }
 
-    /// Starts whichever workspace transition this round made ready.
-    ///
-    /// `timed_out` settles both families instead, because a degraded round
-    /// must reach its target rather than animate towards it.
+    /// Starts whichever workspace transition this round made ready
     pub(in crate::shell) fn handoff_workspace_transitions(
         &mut self,
         source_order: &[ViewId],
@@ -219,16 +217,7 @@ impl ShellState {
         }
     }
 
-    /// Hands out the next transition generation.
-    ///
-    /// One sequence for the whole desktop, not one per family. A generation is
-    /// how a sample proves which transition produced it, and four independent
-    /// sequences meant that proof only held inside the family that issued it:
-    /// two families could hold the same number at the same moment, and nothing
-    /// could ask whether a sample belonged to the current transition without
-    /// first knowing whose it was. The renderer's snapshot key already carried
-    /// the view and the role, so this makes an existing key unambiguous rather
-    /// than changing what it distinguishes.
+    /// Hands out the next transition generation
     pub(crate) fn next_generation(&mut self) -> crate::animation::TransitionGeneration {
         let generation = self.presentation.next_transition_generation;
         self.presentation.next_transition_generation =
@@ -236,10 +225,7 @@ impl ShellState {
         generation
     }
 
-    /// Settles every group transition the incoming capture does not own.
-    ///
-    /// This was written out once per capture path, each naming the families it
-    /// happened to know about. It is one rule: supersede everything else.
+    /// Settles every group transition the incoming capture does not own
     pub(in crate::shell) fn settle_superseded_transitions(
         &mut self,
         source: CaptureSource,
@@ -254,24 +240,12 @@ impl ShellState {
         changed
     }
 
-    /// Settles every transition presenting a transformed sample.
-    ///
-    /// Hit testing cannot invert a scale or a slide, so a window drawn away
-    /// from its layout rectangle cannot be clicked where it appears. Rather
-    /// than route a button through a transform, the first genuine press
-    /// settles those transitions and lets the click land on the settled
-    /// desktop. A fade needs no such rule: it never moves what it draws, and
-    /// neither does a numbered workspace slide, whose hit testing already
-    /// reads the accepted geometry rather than the sample on screen.
-    ///
-    /// This was one rule written once per family, called in pairs at both of
-    /// its call sites. It is a question about a property of the presentation,
-    /// not about which family owns it.
+    /// Settles every transition presenting a transformed sample
     pub(crate) fn settle_transformed_presentations(&mut self) -> bool {
         let mut changed = false;
         // A resize that took over an opening carries the rest of that
         // transform, so it draws away from its slot for exactly the same
-        // reason and settles under exactly the same rule.
+        // reason and settles under exactly the same rule
         let transformed = self
             .views
             .iter()
@@ -295,7 +269,7 @@ impl ShellState {
         if !transformed.is_empty() {
             // Its siblings keep animating, so only the batch membership drops -
             // and it has to, or the visual phase holds the transition slot for
-            // a member that no longer moves.
+            // a member that no longer moves
             self.prune_relayout_batch();
         }
         if self

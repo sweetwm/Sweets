@@ -585,6 +585,7 @@ impl Default for WorkspaceAnimationSpec {
 pub struct AnimationsConfig {
     enabled: bool,
     window_move: AnimationSpec,
+    border: AnimationSpec,
     window_open: WindowOpenAnimationSpec,
     window_close: WindowAnimationSpec,
     window_minimize: WindowAnimationSpec,
@@ -601,6 +602,10 @@ impl AnimationsConfig {
 
     pub const fn window_move(self) -> AnimationSpec {
         self.window_move
+    }
+
+    pub const fn border(self) -> AnimationSpec {
+        self.border
     }
 
     pub const fn window_open(self) -> WindowOpenAnimationSpec {
@@ -637,6 +642,10 @@ impl AnimationsConfig {
 
     pub(crate) fn window_move_mut(&mut self) -> &mut AnimationSpec {
         &mut self.window_move
+    }
+
+    pub(crate) fn border_mut(&mut self) -> &mut AnimationSpec {
+        &mut self.border
     }
 
     pub(crate) fn window_open_mut(&mut self) -> &mut WindowOpenAnimationSpec {
@@ -684,9 +693,10 @@ impl AnimationsConfig {
     }
 
     /// The common timing of every family, listed once beside the fields
-    fn common_mut(&mut self) -> [&mut AnimationSpec; 8] {
+    fn common_mut(&mut self) -> [&mut AnimationSpec; 9] {
         [
             &mut self.window_move,
+            &mut self.border,
             self.window_open.animation_mut(),
             self.window_close.animation_mut(),
             self.window_minimize.animation_mut(),
@@ -703,6 +713,7 @@ impl Default for AnimationsConfig {
         Self {
             enabled: false,
             window_move: AnimationSpec::with_duration(220),
+            border: AnimationSpec::with_duration(160),
             window_open: WindowOpenAnimationSpec::default(),
             window_close: WindowAnimationSpec::default(),
             window_minimize: WindowAnimationSpec::default(),

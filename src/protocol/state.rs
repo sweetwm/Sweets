@@ -459,6 +459,18 @@ impl State {
         self.shell.prepare_window_relayout_frame(sampled_at)
     }
 
+    /// Advances every live border crossfade.
+    ///
+    /// Per turn rather than per output: a window's border is the same colour on
+    /// every output it is drawn on
+    pub(crate) fn prepare_border_frame(&mut self, sampled_at: std::time::Duration) -> bool {
+        self.shell.prepare_border_frame(sampled_at)
+    }
+
+    pub(crate) fn accept_border_frame(&self) -> bool {
+        self.shell.accept_border_frame()
+    }
+
     pub(crate) fn refresh_geometry_motion_pacing(&mut self) {
         self.shell.refresh_geometry_motion_pacing();
     }
