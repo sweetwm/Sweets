@@ -207,6 +207,21 @@ fn unknown_global_reads_fail_instead_of_erasing_typed_fields()
             sweets.input({ natural_scroll = disabled })
         "#,
     )?;
+    // The packaged file declares one curve and seeds it through
+    // `animations.defaults`; every family must actually receive it.
+    let animations = loaded.animations();
+    for curve in [
+        animations.window_move().curve(),
+        animations.window_open().curve(),
+        animations.window_close().curve(),
+        animations.window_minimize().curve(),
+        animations.layer_open().curve(),
+        animations.layer_close().curve(),
+        animations.special_workspace().curve(),
+        animations.workspace_switch().curve(),
+    ] {
+        assert_eq!(curve.control_points(), [0.33, 1.0, 0.68, 1.0]);
+    }
     assert!(loaded.pointer().follow_focus());
     assert_eq!(loaded.input().global().natural_scroll(), Some(false));
 

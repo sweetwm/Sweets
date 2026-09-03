@@ -240,13 +240,22 @@ sweets.keyboard({
 
 -- === Animations ===
 
+-- Name a curve once and use it by name below. The built-in names are
+-- "default", "linear", "ease", "ease_in", "ease_out" and "ease_in_out"
+-- Declaration must come before the uses that read it
+sweets.curve("standard", { 0.33, 1.0, 0.68, 1.0 })
+-- sweets.curve("my_curve", { 0.1, 0.1, 0.2, 1.0 })
+
 sweets.animations({
     enabled = false,
+    -- Seeds duration and curve for every family below
+    defaults = {
+        curve = "standard",
+    },
     -- Paces every geometry motion: moving, resizing and both at once
     window_move = {
         enabled = true,
         duration = 220,
-        curve = { 0.33, 1.0, 0.68, 1.0 },
     },
     window_open = {
         enabled = true,
@@ -254,8 +263,8 @@ sweets.animations({
         scale = 0.8,
         direction = "down",
         distance = 48,
-        duration = 160,
-        curve = { 0.33, 1.0, 0.68, 1.0 },
+        duration = 220,
+     -- curve = "my_curve",
     },
     window_close = {
         enabled = true,
@@ -263,8 +272,7 @@ sweets.animations({
         scale = 0.8,
         direction = "down",
         distance = 48,
-        duration = 160,
-        curve = { 0.33, 1.0, 0.68, 1.0 },
+        duration = 220,
     },
     window_minimize = {
         enabled = true,
@@ -272,48 +280,31 @@ sweets.animations({
         scale = 0.8,
         direction = "down",
         distance = 48,
-        duration = 160,
-        curve = { 0.33, 1.0, 0.68, 1.0 },
+        duration = 220,
     },
     -- Layer surfaces that reserve no space: launchers, notifications, OSDs
     layer_open = {
         enabled = true,
-        -- "slide" travels in whole; "slide_fade" also fades on the way.
+        -- "slide" travels in whole; "slide_fade" also fades on the way
         type = "fade", -- fade | slide | slide_fade
-        -- "auto" slides from the edge the surface is anchored to. A corner
-        -- names two, and the horizontal one wins: a notification in the top
-        -- right enters from the right. A surface anchored to all four edges or
-        -- to none names no edge and rises from below; use type = "fade" if you
-        -- want one of those to fade without moving.
+        -- "auto" slides from the edge the surface is anchored to
         direction = "auto", -- auto | left | right | up | down
         -- "auto" travels exactly far enough to start outside the screen, which
-        -- depends on the surface's own size and position: a notification in a
-        -- corner clears its edge in its own width, while a centred launcher
-        -- crosses half the output. A number is in logical pixels and is the
-        -- same for every surface, so use one to make a particular surface move
-        -- less. The duration does not change, so a longer travel is faster.
+        -- depends on the surface's own size and position
         distance = "auto", -- auto | 0..=4096
         duration = 160,
-        curve = { 0.33, 1.0, 0.68, 1.0 },
     },
-    -- The same surfaces leaving. "auto" resolves to the same edge and the same
-    -- distance, so a surface slides back out the way it came in. A plain slide
-    -- does not fade, so a number too small to carry the surface off the screen
-    -- makes it stop part-way and vanish; "slide_fade" reaches zero alpha
-    -- whatever the distance.
     layer_close = {
         enabled = true,
         type = "fade", -- fade | slide | slide_fade
         direction = "auto", -- auto | left | right | up | down
         distance = "auto", -- auto | 0..=4096
         duration = 160,
-        curve = { 0.33, 1.0, 0.68, 1.0 },
     },
     workspace_switch = {
         enabled = true,
         duration = 220,
         direction = "auto",
-        curve = { 0.33, 1.0, 0.68, 1.0 },
     },
     special_workspace = {
         enabled = true,
@@ -322,7 +313,6 @@ sweets.animations({
         direction = "down",
         distance = 48,
         duration = 220,
-        curve = { 0.33, 1.0, 0.68, 1.0 },
     },
 })
 

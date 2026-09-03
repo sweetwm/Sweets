@@ -3,9 +3,10 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    AnimationCurve, AnimationDuration, AnimationSpec, LayerSlideDistance, LayerSlideOrigin,
+    AnimationDuration, AnimationSpec, LayerSlideDistance, LayerSlideOrigin,
     WindowAnimationDirection, WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
     WorkspaceAnimationDirection,
+    animation::curve::{CurveRegistry, lua::curve_value},
     lua::{
         Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
         string_value,
@@ -17,68 +18,117 @@ pub(crate) fn install(
     sweets: &Table,
     candidate: Rc<RefCell<Candidate>>,
 ) -> mlua::Result<()> {
+    crate::animation::curve::lua::install(lua, sweets, Rc::clone(&candidate))?;
     sweets.set(
         "animations",
         lua.create_function(move |_, table: Table| {
-            let mut candidate = candidate.borrow_mut();
+            let candidate = &mut *candidate.borrow_mut();
             if candidate.animations_seen {
                 return Err(schema_error("sweets.animations may be declared only once"));
             }
             candidate.animations_seen = true;
-            parse(table, &mut candidate.config)
+            parse(table, &mut candidate.config, &candidate.curves)
         })?,
     )
 }
 
-fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
+fn parse(table: Table, config: &mut crate::Config, curves: &CurveRegistry) -> mlua::Result<()> {
     let mut next = config.animations();
+    // Lua does not order a table's fields, so `defaults` is read before the
+    // sections rather than when the iteration happens to reach it. That is
+    // also what makes a section win over it
+    seed_defaults(&table, &mut next, curves)?;
     for_each_field(table, "animations", |key, value| match key.as_str() {
         "enabled" => {
             next.set_enabled(boolean_value(value, "animations.enabled")?);
             Ok(())
         }
+        // Already applied above; reaching it here keeps it a known field
+        "defaults" => Ok(()),
         "window_move" => parse_common(
             table_value(value, "animations.window_move")?,
             "animations.window_move",
             next.window_move_mut(),
+            curves,
         ),
         "window_open" => parse_window_effect(
             table_value(value, "animations.window_open")?,
             "animations.window_open",
             next.window_open_mut(),
+            curves,
         ),
         "window_close" => parse_window_effect(
             table_value(value, "animations.window_close")?,
             "animations.window_close",
             next.window_close_mut(),
+            curves,
         ),
         "window_minimize" => parse_window_effect(
             table_value(value, "animations.window_minimize")?,
             "animations.window_minimize",
             next.window_minimize_mut(),
+            curves,
         ),
         "layer_open" => parse_layer_effect(
             table_value(value, "animations.layer_open")?,
             "animations.layer_open",
             next.layer_open_mut(),
+            curves,
         ),
         "layer_close" => parse_layer_effect(
             table_value(value, "animations.layer_close")?,
             "animations.layer_close",
             next.layer_close_mut(),
+            curves,
         ),
         "special_workspace" => parse_window_effect(
             table_value(value, "animations.special_workspace")?,
             "animations.special_workspace",
             next.special_workspace_mut().visual_mut(),
+            curves,
         ),
         "workspace_switch" => parse_workspace(
             table_value(value, "animations.workspace_switch")?,
             next.workspace_switch_mut(),
+            curves,
         ),
         _ => Err(schema_error(format!("unknown animations field `{key}`"))),
     })?;
     *config.animations_mut() = next;
+    Ok(())
+}
+
+/// Apply `animations.defaults` to every family before the sections parse
+fn seed_defaults(
+    table: &Table,
+    next: &mut crate::AnimationsConfig,
+    curves: &CurveRegistry,
+) -> mlua::Result<()> {
+    let Some(defaults) = table.get::<Option<Value>>("defaults")? else {
+        return Ok(());
+    };
+    let defaults = table_value(defaults, "animations.defaults")?;
+    let mut duration = None;
+    let mut curve = None;
+    for_each_field(defaults, "animations.defaults", |key, value| {
+        match key.as_str() {
+            "duration" => duration = Some(duration_value(value, "animations.defaults")?),
+            "curve" => curve = Some(curve_value(value, "animations.defaults.curve", curves)?),
+            "enabled" => {
+                return Err(schema_error(
+                    "animations.defaults has no enabled: use animations.enabled for the \
+                     master switch, or the family's own enabled",
+                ));
+            }
+            _ => {
+                return Err(schema_error(format!(
+                    "unknown animations.defaults field `{key}`; it accepts duration and curve"
+                )));
+            }
+        }
+        Ok(())
+    })?;
+    next.apply_defaults(duration, curve);
     Ok(())
 }
 
@@ -123,8 +173,9 @@ fn parse_window_effect(
     table: Table,
     section: &str,
     spec: &mut crate::WindowAnimationSpec,
+    curves: &CurveRegistry,
 ) -> mlua::Result<()> {
-    parse_effect(table, section, EffectSet::Whole, spec)
+    parse_effect(table, section, EffectSet::Whole, spec, curves)
 }
 
 /// A layer section's `type`, which also decides whether a slide fades
@@ -143,6 +194,7 @@ fn parse_layer_effect(
     table: Table,
     section: &str,
     spec: &mut crate::LayerAnimationSpec,
+    curves: &CurveRegistry,
 ) -> mlua::Result<()> {
     for_each_field(table, section, |key, value| match key.as_str() {
         "type" => {
@@ -177,6 +229,7 @@ fn parse_layer_effect(
             section,
             EffectSet::Translatable,
             spec.visual_mut(),
+            curves,
         ),
     })
 }
@@ -219,9 +272,10 @@ fn parse_effect(
     section: &str,
     effects: EffectSet,
     spec: &mut crate::WindowAnimationSpec,
+    curves: &CurveRegistry,
 ) -> mlua::Result<()> {
     for_each_field(table, section, |key, value| {
-        parse_effect_field(&key, value, section, effects, spec)
+        parse_effect_field(&key, value, section, effects, spec, curves)
     })
 }
 
@@ -232,10 +286,11 @@ fn parse_effect_field(
     section: &str,
     effects: EffectSet,
     spec: &mut crate::WindowAnimationSpec,
+    curves: &CurveRegistry,
 ) -> mlua::Result<()> {
     match key {
         "enabled" | "duration" | "curve" => {
-            parse_common_field(key, value, section, spec.animation_mut())
+            parse_common_field(key, value, section, spec.animation_mut(), curves)
         }
         "type" => {
             let value = string_value(value, &format!("{section}.type"))?;
@@ -293,7 +348,11 @@ fn parse_effect_field(
     }
 }
 
-fn parse_workspace(table: Table, spec: &mut crate::WorkspaceAnimationSpec) -> mlua::Result<()> {
+fn parse_workspace(
+    table: Table,
+    spec: &mut crate::WorkspaceAnimationSpec,
+    curves: &CurveRegistry,
+) -> mlua::Result<()> {
     for_each_field(
         table,
         "animations.workspace_switch",
@@ -303,6 +362,7 @@ fn parse_workspace(table: Table, spec: &mut crate::WorkspaceAnimationSpec) -> ml
                 value,
                 "animations.workspace_switch",
                 spec.animation_mut(),
+                curves,
             ),
             "direction" => {
                 let value = string_value(value, "animations.workspace_switch.direction")?;
@@ -321,9 +381,14 @@ fn parse_workspace(table: Table, spec: &mut crate::WorkspaceAnimationSpec) -> ml
     )
 }
 
-fn parse_common(table: Table, section: &str, spec: &mut AnimationSpec) -> mlua::Result<()> {
+fn parse_common(
+    table: Table,
+    section: &str,
+    spec: &mut AnimationSpec,
+    curves: &CurveRegistry,
+) -> mlua::Result<()> {
     for_each_field(table, section, |key, value| {
-        parse_common_field(&key, value, section, spec)
+        parse_common_field(&key, value, section, spec, curves)
     })
 }
 
@@ -332,6 +397,7 @@ fn parse_common_field(
     value: Value,
     section: &str,
     spec: &mut AnimationSpec,
+    curves: &CurveRegistry,
 ) -> mlua::Result<()> {
     match key {
         "enabled" => {
@@ -339,79 +405,30 @@ fn parse_common_field(
             Ok(())
         }
         "duration" => {
-            let milliseconds = integer_value(
-                value,
-                &format!("{section}.duration"),
-                i32::from(AnimationDuration::MIN_MS),
-                i32::from(AnimationDuration::MAX_MS),
-            )? as u16;
-            let duration = AnimationDuration::new(milliseconds).ok_or_else(|| {
-                schema_error(format!(
-                    "{section}.duration must be between 0 and {}",
-                    AnimationDuration::MAX_MS
-                ))
-            })?;
-            spec.set_duration(duration);
+            spec.set_duration(duration_value(value, section)?);
             Ok(())
         }
         "curve" => {
-            spec.set_curve(curve_value(value, section)?);
+            spec.set_curve(curve_value(value, &format!("{section}.curve"), curves)?);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown {section} field `{key}`"))),
     }
 }
 
-fn curve_value(value: Value, section: &str) -> mlua::Result<AnimationCurve> {
-    let field = format!("{section}.curve");
-    let Value::Table(table) = value else {
-        return Err(schema_error(format!(
-            "{field} must be an array of four numbers, got {}",
-            value.type_name()
-        )));
-    };
-    if table.raw_len() != 4 {
-        return Err(curve_shape_error(&field));
-    }
-
-    let mut points = [None; 4];
-    let mut fields = 0usize;
-    table.for_each::<Value, Value>(|key, value| {
-        fields += 1;
-        let Value::Integer(index) = key else {
-            return Err(curve_shape_error(&field));
-        };
-        let slot = usize::try_from(index)
-            .ok()
-            .and_then(|index| index.checked_sub(1))
-            .filter(|index| *index < points.len())
-            .ok_or_else(|| curve_shape_error(&field))?;
-        if points[slot].is_some() {
-            return Err(schema_error(format!(
-                "{field} contains duplicate numeric entry {}",
-                slot + 1
-            )));
-        }
-        points[slot] = Some(number_value(value, &format!("{field}[{}]", slot + 1))?);
-        Ok(())
-    })?;
-    if fields != 4 {
-        return Err(curve_shape_error(&field));
-    }
-    let [Some(x1), Some(y1), Some(x2), Some(y2)] = points else {
-        return Err(curve_shape_error(&field));
-    };
-    AnimationCurve::new(x1, y1, x2, y2).ok_or_else(|| {
+fn duration_value(value: Value, section: &str) -> mlua::Result<AnimationDuration> {
+    let milliseconds = integer_value(
+        value,
+        &format!("{section}.duration"),
+        i32::from(AnimationDuration::MIN_MS),
+        i32::from(AnimationDuration::MAX_MS),
+    )? as u16;
+    AnimationDuration::new(milliseconds).ok_or_else(|| {
         schema_error(format!(
-            "{field} requires finite x1,y1,x2,y2 with x values in 0.0..=1.0 and y values in -4.0..=4.0"
+            "{section}.duration must be between 0 and {}",
+            AnimationDuration::MAX_MS
         ))
     })
-}
-
-fn curve_shape_error(field: &str) -> mlua::Error {
-    schema_error(format!(
-        "{field} must be a contiguous array of exactly four numbers"
-    ))
 }
 
 fn table_value(value: Value, field: &str) -> mlua::Result<Table> {

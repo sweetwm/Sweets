@@ -558,10 +558,11 @@ mod tests {
                 sweets.workspace(1, { monitor = "DP-1" })
                 sweets.input({ natural_scroll = false, accel_speed = 0.25 })
                 sweets.input("pointer", { left_handed = false })
+                sweets.curve("house", { 0.2, 0.3, 0.7, 0.8 })
                 sweets.animations({
                     enabled = true,
                     window_move = { duration = 400, curve = { 0, 0, 1, 1 } },
-                    window_close = { enabled = false, duration = 300 },
+                    window_close = { enabled = false, duration = 300, curve = "house" },
                     window_minimize = { enabled = false, duration = 250 },
                 })
             "##,
@@ -590,8 +591,9 @@ mod tests {
                 sweets.workspace(1, { monitor = "DP-2" })
                 sweets.input({ natural_scroll = true })
                 sweets.input("name:ELAN", { accel_speed = -0.5 })
+                sweets.curve("house", { 0.4, 0.5, 0.6, 0.7 })
                 sweets.animations({
-                    window_move = { duration = 180 },
+                    window_move = { duration = 180, curve = "house" },
                     workspace_switch = { direction = "vertical" },
                 })
             "##,
@@ -703,8 +705,13 @@ mod tests {
         );
         assert_eq!(
             config.animations().window_move().curve().control_points(),
-            [0.0, 0.0, 1.0, 1.0]
+            [0.4, 0.5, 0.6, 0.7]
         );
+        assert_eq!(
+            config.animations().window_close().curve().control_points(),
+            [0.2, 0.3, 0.7, 0.8]
+        );
+
         assert!(!config.animations().window_close().enabled());
         assert_eq!(
             config.animations().window_close().duration().milliseconds(),
@@ -740,6 +747,54 @@ mod tests {
             panic!("duplicate installed binding unexpectedly passed");
         };
         assert_eq!(error.path(), Some(directory.join("system.lua").as_path()));
+
+        std::fs::remove_dir_all(&directory)
+            .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));
+    }
+
+    #[test]
+    fn a_curve_palette_crosses_the_layer_boundary_and_is_overlaid_in_place() {
+        let directory = test_directory();
+        let user_path = directory.join("user.lua");
+        let system_path = directory.join("system.lua");
+        std::fs::write(
+            &system_path,
+            br#"
+                sweets.curve("house", { 0.2, 0.3, 0.7, 0.8 })
+                sweets.curve("snappy", { 0.1, 0.1, 0.2, 1.0 })
+                sweets.animations({ window_close = { curve = "house" } })
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("failed to write system config: {error}"));
+        std::fs::write(
+            &user_path,
+            br#"
+                sweets.curve("house", { 0.4, 0.5, 0.6, 0.7 })
+                sweets.animations({
+                    window_move = { curve = "house" },
+                    window_open = { curve = "snappy" },
+                })
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("failed to write user config: {error}"));
+
+        let load = load_paths(user_path.clone(), Some(system_path))
+            .unwrap_or_else(|error| panic!("layered curve palette failed to load: {error}"));
+        let animations = load.config.animations();
+        // Declared by the installed layer, used by the user layer
+        assert_eq!(
+            animations.window_open().curve().control_points(),
+            [0.1, 0.1, 0.2, 1.0]
+        );
+        // Redeclared by the user layer, which reaches only its own uses
+        assert_eq!(
+            animations.window_move().curve().control_points(),
+            [0.4, 0.5, 0.6, 0.7]
+        );
+        assert_eq!(
+            animations.window_close().curve().control_points(),
+            [0.2, 0.3, 0.7, 0.8]
+        );
 
         std::fs::remove_dir_all(&directory)
             .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));
