@@ -856,10 +856,11 @@ impl ShellState {
         &mut self,
         view_id: ViewId,
         decision: super::appearance::AppearanceDecision,
+        opacity: sweets_config::ViewOpacity,
     ) {
         self.presentation
             .presented
-            .replace_appearance_decision(view_id, decision);
+            .replace_appearance_decision(view_id, decision, opacity);
     }
 
     pub(super) fn replace_presented_appearance_blur(

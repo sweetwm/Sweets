@@ -114,8 +114,13 @@ sweets.border({
 
 -- Managed window corner radius in logical pixels.
 -- Fullscreen and smart-gap single windows stay square.
+--
+-- `opacity` is one number for every state, or a table naming the two focus
+-- states. A window rule overrides it for one window. Borders and popups keep
+-- their own opacity. See animations.window_opacity to crossfade the step.
 sweets.window({
     corner_radius = 12,
+ -- opacity = { focused = 1.0, unfocused = 0.92 },
 })
 
 -- Dim color behind the special workspace overlay.
@@ -263,6 +268,12 @@ sweets.animations({
         enabled = true,
         duration = 160,
     },
+    -- Crossfades a window between its focused and unfocused opacity. Does
+    -- nothing until sweets.window or a window rule sets the two apart
+    window_opacity = {
+        enabled = true,
+        duration = 160,
+    },
     window_open = {
         enabled = true,
         type = "fade", -- fade | zoom | slide
@@ -364,7 +375,8 @@ sweets.animations({
 
 -- Window appearance
 
--- Opacity affects window content, not borders or popups.
+-- Opacity affects window content, not borders or popups. It is one number for
+-- both focus states, or a table naming them.
 -- Blur also requires sweets.blur({ enabled = true }).
 -- "optimized" samples the background. "scene" includes lower windows.
 -- Use `popups` to style owned XDG popups separately.
@@ -390,6 +402,16 @@ sweets.animations({
 --     -- X11 class, not instance.
 --     app_id = "XTerm",
 --     opacity = 0.92,
+-- })
+-- sweets.window_rule({
+--     app_id = "mpv",
+--     -- Keep one window opaque whichever window holds focus.
+--     opacity = 1.0,
+-- })
+-- sweets.window_rule({
+--     app_id = "zen",
+--     -- Or set the two states apart for one window only.
+--     opacity = { focused = 0.95, unfocused = 0.8 },
 -- })
 -- sweets.window_rule({
 --     app_id = "org.gnome.Nautilus",

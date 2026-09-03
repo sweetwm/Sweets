@@ -192,6 +192,7 @@ impl ShellState {
             };
         }
         changed |= self.settle_border_fades();
+        changed |= self.settle_opacity_fades();
         changed
     }
 

@@ -1,9 +1,13 @@
 pub(crate) mod lua;
 
+use crate::ViewOpacity;
+
 /// Per-window compositor appearance.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct WindowConfig {
     corner_radius: CornerRadius,
+    opacity: ViewOpacity,
+    unfocused_opacity: ViewOpacity,
 }
 
 /// Four logical-pixel corner radii in CSS order.
@@ -62,7 +66,31 @@ impl WindowConfig {
         self.corner_radius
     }
 
+    /// Whole-content opacity every managed window starts from while focused
+    pub const fn opacity(self) -> ViewOpacity {
+        self.opacity
+    }
+
+    /// Whole-content opacity every managed window starts from while another
+    /// window holds focus
+    pub const fn unfocused_opacity(self) -> ViewOpacity {
+        self.unfocused_opacity
+    }
+
     pub(crate) fn set_corner_radius(&mut self, radius: CornerRadius) {
         self.corner_radius = radius;
+    }
+
+    pub(crate) fn set_opacity(
+        &mut self,
+        focused: Option<ViewOpacity>,
+        unfocused: Option<ViewOpacity>,
+    ) {
+        if let Some(focused) = focused {
+            self.opacity = focused;
+        }
+        if let Some(unfocused) = unfocused {
+            self.unfocused_opacity = unfocused;
+        }
     }
 }

@@ -56,6 +56,62 @@ fn window_rule_appearance_matches_immutable_identity_and_overlays_in_order()
     Ok(())
 }
 
+/// The one rule that makes the pair impossible to set incoherently at a layer:
+/// a scalar `opacity` is both states, so a configuration that never mentions
+/// focus keeps one opacity throughout and cannot leave a window brighter
+/// unfocused than focused by writing only half of it
+#[test]
+fn window_opacity_layers_the_focus_pair_from_the_global_through_the_rules()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window({ opacity = { focused = 0.95, unfocused = 0.7 } })
+            sweets.window_rule({ app_id = "foot", opacity = 0.5 })
+            sweets.window_rule({ app_id = "mpv", opacity = { unfocused = 1.0 } })
+        "#,
+    )?;
+
+    let opacity = |value| ViewOpacity::new(value).expect("test opacity is valid");
+
+    // Nothing matches: the global pair is what every window starts from
+    let other = ViewIdentity::xdg(Some("org.example.App".to_owned()), None, false, false);
+    let other = config.resolve_view_appearance(&other);
+    assert_eq!(other.opacity(), opacity(0.95));
+    assert_eq!(other.unfocused_opacity(), opacity(0.7));
+
+    // A scalar replaces both, so the rule cannot invert the global step
+    let foot = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
+    let foot = config.resolve_view_appearance(&foot);
+    assert_eq!(foot.opacity(), opacity(0.5));
+    assert_eq!(foot.unfocused_opacity(), opacity(0.5));
+    assert_eq!(foot.opacity_for(true), opacity(0.5));
+    assert_eq!(foot.opacity_for(false), opacity(0.5));
+
+    // One named field overlays alone and leaves the other inherited
+    let mpv = ViewIdentity::xdg(Some("mpv".to_owned()), None, false, false);
+    let mpv = config.resolve_view_appearance(&mpv);
+    assert_eq!(mpv.opacity(), opacity(0.95));
+    assert_eq!(mpv.unfocused_opacity(), ViewOpacity::OPAQUE);
+    Ok(())
+}
+
+/// A table naming neither state contributes nothing, which would leave a rule
+/// claiming an appearance property it does not have
+#[test]
+fn an_opacity_table_must_name_a_focus_state() {
+    for source_text in [
+        b"sweets.window({ opacity = {} })".as_slice(),
+        b"sweets.window_rule({ app_id = \"foot\", opacity = {} })".as_slice(),
+        b"sweets.window({ opacity = { focussed = 0.5 } })".as_slice(),
+        b"sweets.window({ opacity = { focused = 1.5 } })".as_slice(),
+    ] {
+        let error = load_source(source(), source_text)
+            .expect_err("an opacity table that names no valid focus state must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{error}");
+    }
+}
+
 #[test]
 fn one_window_rule_can_contribute_opening_and_live_properties()
 -> Result<(), sweets_config::ConfigError> {

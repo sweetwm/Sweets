@@ -487,10 +487,14 @@ impl State {
         let sampled_at = crate::frame::monotonic_now();
         self.prepare_window_relayout_frame(sampled_at);
         self.prepare_border_frame(sampled_at);
+        self.prepare_opacity_frame(sampled_at);
         for output in &outputs {
             self.render_headless_output(output)?;
         }
         if !outputs.is_empty() && self.accept_border_frame() {
+            self.request_redraw();
+        }
+        if !outputs.is_empty() && self.accept_opacity_frame() {
             self.request_redraw();
         }
         if !outputs.is_empty() && self.accept_window_relayout_frame() {
@@ -613,6 +617,7 @@ impl State {
         self.refresh_geometry_motion_pacing();
         self.prepare_window_relayout_frame(now);
         self.prepare_border_frame(now);
+        self.prepare_opacity_frame(now);
         self.prepare_output_timing(&output, target);
         self.prepare_window_move_frame(&output.name(), target);
         self.prepare_window_resize_frame(&output.name(), target);
@@ -654,6 +659,9 @@ impl State {
             self.request_redraw();
         }
         if self.accept_border_frame() {
+            self.request_redraw();
+        }
+        if self.accept_opacity_frame() {
             self.request_redraw();
         }
         if self.accept_window_relayout_frame() {
@@ -747,6 +755,7 @@ impl State {
         self.refresh_geometry_motion_pacing();
         self.prepare_window_relayout_frame(now);
         self.prepare_border_frame(now);
+        self.prepare_opacity_frame(now);
         for (output, target) in &output_targets {
             self.prepare_output_timing(output, *target);
             self.prepare_window_move_frame(&output.name(), *target);
@@ -796,6 +805,9 @@ impl State {
         let rendered_output =
             !status.queued_outputs.is_empty() || !status.no_damage_outputs.is_empty();
         if rendered_output && self.accept_border_frame() {
+            self.request_redraw();
+        }
+        if rendered_output && self.accept_opacity_frame() {
             self.request_redraw();
         }
         if rendered_output && self.accept_window_relayout_frame() {

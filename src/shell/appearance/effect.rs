@@ -16,11 +16,11 @@ use smithay::{
 use crate::layout::LayoutRect;
 use crate::shell::{SceneBlur, SceneProtocolBlur, SceneSurface};
 
-pub(in crate::shell) const fn popup_blur_alpha(
+/// The alpha a backdrop effect is drawn at, given its owner's configured
+/// content opacity
+pub(in crate::shell) const fn backdrop_blur_alpha(
     _content_opacity: sweets_config::ViewOpacity,
 ) -> f32 {
-    // Backdrop blur filters the scene below the popup. Attenuating it with the
-    // popup content multiplier would mix the original sharp scene back in.
     1.0
 }
 
@@ -371,14 +371,14 @@ mod tests {
 
     use smithay::{backend::renderer::element::Id, utils::Rectangle};
 
-    use super::{RetainedProtocolBlurs, SceneBlur, popup_blur_alpha};
+    use super::{RetainedProtocolBlurs, SceneBlur, backdrop_blur_alpha};
     use crate::layout::LayoutRect;
 
     #[test]
-    fn popup_content_opacity_does_not_attenuate_backdrop_blur() {
+    fn content_opacity_does_not_attenuate_backdrop_blur() {
         for opacity in [0.0, 0.8, 1.0] {
             let opacity = sweets_config::ViewOpacity::new(opacity).expect("valid opacity");
-            assert_eq!(popup_blur_alpha(opacity), 1.0);
+            assert_eq!(backdrop_blur_alpha(opacity), 1.0);
         }
     }
 

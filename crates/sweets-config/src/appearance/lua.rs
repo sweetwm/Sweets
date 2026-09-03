@@ -7,6 +7,43 @@ use crate::{
     window::lua::parse_corner_radius,
 };
 
+/// Parses `opacity`, which is either one number for both focus states or a
+/// table naming them
+pub(crate) fn parse_opacity_pair(
+    value: Value,
+    field: &str,
+) -> mlua::Result<(Option<ViewOpacity>, Option<ViewOpacity>)> {
+    let Value::Table(table) = value else {
+        let opacity = parse_opacity(value, field)?;
+        return Ok((Some(opacity), Some(opacity)));
+    };
+    let mut focused = None;
+    let mut unfocused = None;
+    for_each_field(table, field, |key, value| match key.as_str() {
+        "focused" => {
+            focused = Some(parse_opacity(value, &format!("{field}.focused"))?);
+            Ok(())
+        }
+        "unfocused" => {
+            unfocused = Some(parse_opacity(value, &format!("{field}.unfocused"))?);
+            Ok(())
+        }
+        _ => Err(schema_error(format!("unknown {field} field `{key}`"))),
+    })?;
+    if focused.is_none() && unfocused.is_none() {
+        return Err(schema_error(format!(
+            "{field} requires a focused or unfocused field"
+        )));
+    }
+    Ok((focused, unfocused))
+}
+
+fn parse_opacity(value: Value, field: &str) -> mlua::Result<ViewOpacity> {
+    let value = number_value(value, field)?;
+    ViewOpacity::new(value)
+        .ok_or_else(|| schema_error(format!("{field} must be finite and between 0.0 and 1.0")))
+}
+
 pub(crate) fn parse_popup_policy(
     value: Value,
     context: &str,
@@ -19,12 +56,7 @@ pub(crate) fn parse_popup_policy(
 
     for_each_field(table, context, |key, value| match key.as_str() {
         "opacity" => {
-            let value = number_value(value, &format!("{context} opacity"))?;
-            opacity = Some(ViewOpacity::new(value).ok_or_else(|| {
-                schema_error(format!(
-                    "{context} opacity must be finite and between 0.0 and 1.0"
-                ))
-            })?);
+            opacity = Some(parse_opacity(value, &format!("{context} opacity"))?);
             Ok(())
         }
         "blur" => {

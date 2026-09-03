@@ -278,9 +278,10 @@ impl PresentedScene {
         &mut self,
         view_id: ViewId,
         decision: crate::shell::appearance::AppearanceDecision,
+        opacity: sweets_config::ViewOpacity,
     ) {
         if let Some(view) = self.views.get_mut(&view_id) {
-            view.appearance.replace_decision(decision);
+            view.appearance.replace_decision(decision, opacity);
         }
     }
 
@@ -346,6 +347,7 @@ mod tests {
                     sweets_config::BlurConfig::default(),
                     0,
                     sweets_config::CornerRadius::default(),
+                    sweets_config::ViewOpacity::OPAQUE,
                 ),
             );
         }

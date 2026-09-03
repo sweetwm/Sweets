@@ -121,7 +121,9 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     })?;
 
     let matcher = LayerRuleMatcher::new(namespace, layer).map_err(schema_error)?;
-    let policy = AppearancePolicy::new(opacity, blur, blur_mode);
+    // A layer surface has no focus state, so it never contributes an
+    // unfocused opacity.
+    let policy = AppearancePolicy::new(opacity, None, blur, blur_mode);
     let animation = LayerAnimationPolicy::new(animation, animation_direction, animation_distance);
     if policy.is_empty()
         && blur_ignore_alpha.is_none()

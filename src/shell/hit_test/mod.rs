@@ -16,7 +16,7 @@ use super::{
     ShellState,
     appearance::{
         PresentedAppearance,
-        effect::{popup_blur_alpha, popup_blur_element},
+        effect::{backdrop_blur_alpha, popup_blur_element},
         visual::ViewBlurParameters,
     },
 };
@@ -964,7 +964,7 @@ impl ShellState {
             mode: appearance.blur_mode(),
             strength: appearance.blur_strength(),
             noise: appearance.blur_noise(),
-            alpha: appearance.opacity(),
+            alpha: backdrop_blur_alpha(appearance.opacity_value()),
             radius: Default::default(),
             visual_epoch: appearance.visual_epoch(),
         })
@@ -980,7 +980,7 @@ impl ShellState {
                 mode: appearance.popup_blur_mode(),
                 strength: appearance.blur_strength(),
                 noise: appearance.blur_noise(),
-                alpha: popup_blur_alpha(appearance.popup_opacity_value()),
+                alpha: backdrop_blur_alpha(appearance.popup_opacity_value()),
                 radius: appearance.popup_corner_radius(),
                 visual_epoch: appearance.visual_epoch(),
             })
