@@ -305,6 +305,7 @@ mod tests {
                         spec(),
                         LayoutRect::new((10, 20), (100, 80)),
                         LayoutRect::new((0, 0), (1920, 1080)),
+                        LayoutRect::new((0, 0), (1920, 1080)),
                     ),
                 ),
             ),

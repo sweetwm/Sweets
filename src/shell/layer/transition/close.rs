@@ -6,7 +6,8 @@ use smithay::{
     wayland::shell::wlr_layer::Layer,
 };
 use sweets_config::{
-    LayerSlideOrigin, SlideDistance, WindowAnimationDistance, WindowAnimationSpec,
+    SlideDistance, SlideOrigin, WindowAnimationDirection, WindowAnimationDistance,
+    WindowAnimationSpec,
 };
 use tracing::debug;
 
@@ -35,6 +36,8 @@ pub(crate) struct PendingLayerClose {
     outer: LayoutRect,
     effects: Vec<SceneBlur>,
     spec: WindowAnimationSpec,
+    /// `spec`'s origin resolved against this surface's anchor.
+    direction: WindowAnimationDirection,
     /// `spec`'s distance policy measured against `outer` and its output.
     travel: WindowAnimationDistance,
     resolution: LayerSlideResolution,
@@ -175,10 +178,11 @@ impl LayerScene {
             outer,
             effects: record.presented_blur.take().into_iter().collect(),
             spec: resolved.spec,
+            direction: resolved.direction,
             travel: resolved.travel,
             resolution: resolved.resolution,
             distance: resolved.distance,
-            rule_direction: rule.origin.map(LayerSlideOrigin::name),
+            rule_direction: rule.origin.map(SlideOrigin::name),
             rule_distance: rule.distance.map(SlideDistance::kind),
             interrupted_open: offset.is_some(),
         });
@@ -226,7 +230,7 @@ impl LayerScene {
             );
             return false;
         }
-        let travel = SlideTravel::of(spec, pending.travel, pending.distance);
+        let travel = SlideTravel::of(spec, pending.direction, pending.travel, pending.distance);
         debug!(
             layer = ?pending.id,
             output = pending.output_name,
@@ -251,7 +255,7 @@ impl LayerScene {
             fade: WindowVisibilityFade::travelling(
                 generation,
                 pending.outer,
-                ResolvedVisibility::new(spec, pending.travel),
+                ResolvedVisibility::new(spec, pending.direction, pending.travel),
                 1.0,
                 VisibilityDirection::Out,
             ),

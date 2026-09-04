@@ -297,6 +297,22 @@ impl ShellState {
                 &output_name,
             );
             let generation = self.next_generation();
+            let spec = resolved.spec();
+            // A resolved direction cannot say where it came from, and a report
+            // is usually about a window entering from an edge nobody named
+            tracing::debug!(
+                ?id,
+                output = output_name,
+                generation = generation.get(),
+                restore = restoring,
+                effect = spec.effect().name(),
+                slide_fades = spec.slide_fades(),
+                direction = resolved.direction().name(),
+                origin = resolved.resolution().name("slot"),
+                distance = resolved.distance().value(),
+                distance_origin = spec.distance().kind(),
+                "started a window opening"
+            );
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == *id) {
                 view.open = Some(OpeningPresentation::new(
                     generation,
@@ -574,7 +590,7 @@ mod tests {
     /// These specs all write their distance, so the measurement is inert and
     /// the object stands in for its own output
     fn resolved(spec: sweets_config::WindowAnimationSpec) -> ResolvedVisibility {
-        ResolvedVisibility::measured(spec, outer(), outer())
+        ResolvedVisibility::measured(spec, outer(), outer(), outer())
     }
 
     fn opening(spec: sweets_config::WindowAnimationSpec) -> OpeningPresentation {

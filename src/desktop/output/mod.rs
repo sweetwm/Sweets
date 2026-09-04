@@ -83,6 +83,20 @@ impl DesktopState {
             .unwrap_or(0)
     }
 
+    /// The area a layout places its slots in, which a bar's exclusive zone has
+    /// already been taken out of
+    ///
+    /// This is the frame `direction = "auto"` reads a window's slot against: a
+    /// window under a bar lies along the top of the *work area*, not of the
+    /// output. How far it must then travel is measured against the output,
+    /// because a slide leaves the screen rather than stopping at the bar
+    pub(crate) fn output_work_area(&self, output_name: &str) -> Option<LayoutRect> {
+        self.outputs
+            .iter()
+            .find(|output| output.name == output_name)
+            .map(|output| output.work_area)
+    }
+
     pub(crate) fn output_bounds(&self, output_name: &str) -> Option<LayoutRect> {
         self.outputs
             .iter()

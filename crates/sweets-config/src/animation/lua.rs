@@ -3,9 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    AnimationDuration, AnimationSpec, LayerSlideOrigin, SlideDistance, WindowAnimationDirection,
-    WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
-    WorkspaceAnimationDirection,
+    AnimationDuration, AnimationSpec, SlideDistance, SlideOrigin, WindowAnimationDistance,
+    WindowAnimationScale, WindowAnimationType, WorkspaceAnimationDirection,
     animation::curve::{CurveRegistry, lua::curve_value},
     lua::{
         Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
@@ -189,36 +188,26 @@ fn parse_window_effect(
     parse_effect(table, section, EffectSet::Whole, spec, curves)
 }
 
-/// A layer section, whose `direction` may also be `auto`
+/// A layer section, which differs from a window section only in refusing
+/// `zoom`
 ///
-/// Everything else it accepts is what a window section accepts: a layer
-/// surface resolves *where* its slide comes from, which a window cannot yet
-/// answer for itself
+/// Both resolve `direction = "auto"` from where the object is; a layer surface
+/// answers it from its anchor and a window from its slot
 fn parse_layer_effect(
     table: Table,
     section: &str,
     spec: &mut crate::LayerAnimationSpec,
     curves: &CurveRegistry,
 ) -> mlua::Result<()> {
-    for_each_field(table, section, |key, value| match key.as_str() {
-        "direction" => {
-            let value = string_value(value, &format!("{section}.direction"))?;
-            let origin = LayerSlideOrigin::parse(&value).ok_or_else(|| {
-                schema_error(format!(
-                    "{section}.direction must be auto, left, right, up, or down"
-                ))
-            })?;
-            spec.set_origin(origin);
-            Ok(())
-        }
-        _ => parse_effect_field(
+    for_each_field(table, section, |key, value| {
+        parse_effect_field(
             &key,
             value,
             section,
             EffectSet::Translatable,
             spec.visual_mut(),
             curves,
-        ),
+        )
     })
 }
 
@@ -308,12 +297,12 @@ fn parse_effect_field(
         }
         "direction" => {
             let value = string_value(value, &format!("{section}.direction"))?;
-            let direction = WindowAnimationDirection::parse(&value).ok_or_else(|| {
+            let origin = SlideOrigin::parse(&value).ok_or_else(|| {
                 schema_error(format!(
-                    "{section}.direction must be left, right, up, or down"
+                    "{section}.direction must be auto, left, right, up, or down"
                 ))
             })?;
-            spec.set_direction(direction);
+            spec.set_origin(origin);
             Ok(())
         }
         "distance" => {

@@ -283,7 +283,8 @@ sweets.animations({
         -- "slide" travels in whole; "slide_fade" also fades on the way
         type = "fade", -- fade | zoom | slide | slide_fade
         scale = 0.8,
-        direction = "down",
+        -- "auto" enters from the work-area edge this window's slot lies along
+        direction = "auto", -- auto | left | right | up | down
         -- "auto" travels exactly far enough to start outside the screen, which
         -- depends on the window's own size and position
         distance = "auto", -- auto | 0..=4096
@@ -294,7 +295,8 @@ sweets.animations({
         enabled = true,
         type = "fade", -- fade | zoom | slide | slide_fade
         scale = 0.8,
-        direction = "down",
+        -- "auto" enters from the work-area edge this window's slot lies along
+        direction = "auto", -- auto | left | right | up | down
         distance = "auto", -- auto | 0..=4096
         duration = 220,
     },
@@ -302,7 +304,8 @@ sweets.animations({
         enabled = true,
         type = "fade", -- fade | zoom | slide | slide_fade
         scale = 0.8,
-        direction = "down",
+        -- "auto" enters from the work-area edge this window's slot lies along
+        direction = "auto", -- auto | left | right | up | down
         distance = "auto", -- auto | 0..=4096
         duration = 220,
     },
@@ -334,7 +337,8 @@ sweets.animations({
         enabled = true,
         type = "fade", -- fade | zoom | slide | slide_fade
         scale = 0.8,
-        direction = "down",
+        -- "auto" enters from the work-area edge this window's slot lies along
+        direction = "auto", -- auto | left | right | up | down
         distance = "auto", -- auto | 0..=4096
         duration = 220,
     },

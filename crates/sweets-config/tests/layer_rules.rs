@@ -2,7 +2,7 @@ use std::path::Path;
 
 use sweets_config::{
     BlurIgnoreAlpha, BlurMode, ConfigErrorKind, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity,
-    LayerKind, LayerSlideOrigin, SlideDistance, ViewOpacity, WindowAnimationDirection,
+    LayerKind, SlideDistance, SlideOrigin, ViewOpacity, WindowAnimationDirection,
     WindowAnimationDistance, load_source,
 };
 
@@ -225,7 +225,7 @@ fn layer_rule_animation_direction_overrides_the_resolved_origin()
     // A rule carrying nothing but `animation_direction` is valid on its own
     assert_eq!(
         resolve("sweetwall", LayerKind::Top).animation_direction(),
-        Some(LayerSlideOrigin::Fixed(WindowAnimationDirection::Left))
+        Some(SlideOrigin::Fixed(WindowAnimationDirection::Left))
     );
     // Absent is not the same as `auto`: it defers rather than forcing anchor
     // derivation over a globally fixed direction
@@ -240,12 +240,12 @@ fn layer_rule_animation_direction_overrides_the_resolved_origin()
     // of saying nothing
     assert_eq!(
         resolve("rofi", LayerKind::Overlay).animation_direction(),
-        Some(LayerSlideOrigin::Anchor)
+        Some(SlideOrigin::Auto)
     );
     // The layer-wide rule still applies to an overlay no later rule names
     assert_eq!(
         resolve("mako", LayerKind::Overlay).animation_direction(),
-        Some(LayerSlideOrigin::Fixed(WindowAnimationDirection::Up))
+        Some(SlideOrigin::Fixed(WindowAnimationDirection::Up))
     );
     Ok(())
 }

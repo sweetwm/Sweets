@@ -3,8 +3,8 @@ pub(crate) mod lua;
 use std::sync::Arc;
 
 use crate::{
-    AppearancePolicy, BlurMode, LayerSlideOrigin, PopupAppearance, PopupAppearancePolicy,
-    SlideDistance, ViewOpacity,
+    AppearancePolicy, BlurMode, PopupAppearance, PopupAppearancePolicy, SlideDistance, SlideOrigin,
+    ViewOpacity,
 };
 
 const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
@@ -150,7 +150,7 @@ pub struct LayerAppearance {
     blur_mode: Option<BlurMode>,
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
     animation: Option<bool>,
-    animation_direction: Option<LayerSlideOrigin>,
+    animation_direction: Option<SlideOrigin>,
     animation_distance: Option<SlideDistance>,
     popups: PopupAppearance,
 }
@@ -182,7 +182,7 @@ impl LayerAppearance {
     }
 
     /// Where matching rules say this surface's slide travels from
-    pub fn animation_direction(self) -> Option<LayerSlideOrigin> {
+    pub fn animation_direction(self) -> Option<SlideOrigin> {
         self.animation_direction
     }
 
@@ -216,14 +216,14 @@ impl Default for LayerAppearance {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct LayerAnimationPolicy {
     enabled: Option<bool>,
-    direction: Option<LayerSlideOrigin>,
+    direction: Option<SlideOrigin>,
     distance: Option<SlideDistance>,
 }
 
 impl LayerAnimationPolicy {
     pub(crate) const fn new(
         enabled: Option<bool>,
-        direction: Option<LayerSlideOrigin>,
+        direction: Option<SlideOrigin>,
         distance: Option<SlideDistance>,
     ) -> Self {
         Self {
