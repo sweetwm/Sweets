@@ -5,18 +5,20 @@ use std::time::Duration;
 use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface, wayland::shell::wlr_layer::Layer,
 };
-use sweets_config::{LayerAnimationSpec, LayerSlideDistance, LayerSlideOrigin};
+use sweets_config::{LayerAnimationSpec, LayerSlideOrigin, SlideDistance};
 use tracing::debug;
 
 use super::{
-    LayerAnimationRefusal, LayerSlideBounds, LayerSlideRule, SlideTravel, projected_alpha,
-    resolve_layer_slide,
+    LayerAnimationRefusal, LayerSlideBounds, LayerSlideRule, SlideTravel, resolve_layer_slide,
 };
 use crate::shell::layer::LayerScene;
 use crate::{
     animation::TransitionGeneration,
     layout::LayoutRect,
-    shell::{hit_test::SceneDamage, transition::visibility::WindowVisibilityFade},
+    shell::{
+        hit_test::SceneDamage,
+        transition::visibility::{ResolvedVisibility, WindowVisibilityFade},
+    },
 };
 
 /// What the scene applies to one animating layer root for this frame
@@ -30,9 +32,6 @@ pub(in crate::shell::layer) struct LayerOpenSample {
 pub(in crate::shell::layer) struct LayerOpenTransition {
     fade: WindowVisibilityFade,
     output_name: String,
-    /// Whether a slide takes the shared machine's alpha. See
-    /// [`super::projected_alpha`]
-    slide_fades: bool,
 }
 
 impl LayerOpenTransition {
@@ -41,16 +40,15 @@ impl LayerOpenTransition {
         generation: TransitionGeneration,
         geometry: LayoutRect,
         output_name: String,
-        spec: sweets_config::WindowAnimationSpec,
-        slide_fades: bool,
+        resolved: ResolvedVisibility,
     ) -> Option<Self> {
+        let spec = resolved.spec();
         if !spec.enabled() || spec.duration().is_zero() {
             return None;
         }
         Some(Self {
-            fade: WindowVisibilityFade::entering(generation, geometry, spec),
+            fade: WindowVisibilityFade::entering(generation, geometry, resolved),
             output_name,
-            slide_fades,
         })
     }
 
@@ -86,7 +84,7 @@ impl LayerOpenTransition {
     pub(in crate::shell::layer) fn sample(&self) -> LayerOpenSample {
         let sample = self.fade.scene_sample();
         LayerOpenSample {
-            alpha: projected_alpha(sample.effect, sample.alpha, self.slide_fades),
+            alpha: sample.alpha,
             offset: sample.offset,
         }
     }
@@ -146,13 +144,12 @@ impl LayerScene {
         let resolved =
             resolve_layer_slide(spec, rule, anchor, LayerSlideBounds::new(geometry, output));
         let spec = resolved.spec;
-        let travel = SlideTravel::of(spec, resolved.distance);
+        let travel = SlideTravel::of(spec, resolved.travel, resolved.distance);
         let Some(open) = LayerOpenTransition::entering(
             generation,
             geometry,
             output_name.clone(),
-            spec,
-            resolved.slide_fades,
+            ResolvedVisibility::new(spec, resolved.travel),
         ) else {
             debug!(
                 layer = ?record.id,
@@ -166,13 +163,13 @@ impl LayerScene {
             output = output_name,
             generation = generation.get(),
             effect = spec.effect().name(),
-            slide_fades = resolved.slide_fades,
+            slide_fades = spec.slide_fades(),
             direction = travel.direction,
             origin = resolved.resolution.name(),
             distance = travel.distance,
             distance_origin = travel.distance_origin,
             rule_direction = rule.origin.map(LayerSlideOrigin::name),
-            rule_distance = rule.distance.map(LayerSlideDistance::kind),
+            rule_distance = rule.distance.map(SlideDistance::kind),
             anchor = ?anchor,
             "started a layer open animation"
         );

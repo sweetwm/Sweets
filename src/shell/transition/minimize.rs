@@ -110,6 +110,7 @@ impl ShellState {
         {
             return false;
         }
+        let resolved = self.resolve_visibility(spec, opening.outer, &output_name);
         let generation = self.next_generation();
         self.presentation.outgoing.push(OutgoingPresentation::new(
             id,
@@ -119,7 +120,7 @@ impl ShellState {
             source_rank,
             special,
             effects,
-            WindowVisibilityFade::new(generation, opening.outer, Some(spec)),
+            WindowVisibilityFade::new(generation, opening.outer, Some(resolved)),
         ));
         true
     }
@@ -298,7 +299,14 @@ mod tests {
             WindowVisibilityFade::new(
                 TransitionGeneration::FIRST,
                 LayoutRect::new((10, 20), (100, 80)),
-                Some(spec()),
+                // A fade reads no distance, so the measurement is inert here
+                Some(
+                    crate::shell::transition::visibility::ResolvedVisibility::measured(
+                        spec(),
+                        LayoutRect::new((10, 20), (100, 80)),
+                        LayoutRect::new((0, 0), (1920, 1080)),
+                    ),
+                ),
             ),
         )
     }

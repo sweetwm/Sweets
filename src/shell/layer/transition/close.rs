@@ -5,12 +5,14 @@ use smithay::{
     utils::{Logical, Rectangle},
     wayland::shell::wlr_layer::Layer,
 };
-use sweets_config::{LayerSlideDistance, LayerSlideOrigin, WindowAnimationSpec};
+use sweets_config::{
+    LayerSlideOrigin, SlideDistance, WindowAnimationDistance, WindowAnimationSpec,
+};
 use tracing::debug;
 
 use super::{
     LayerAnimationRefusal, LayerOpenTransition, LayerSlideBounds, LayerSlideResolution,
-    LayerSlideRule, SlideTravel, projected_alpha, resolve_layer_slide,
+    LayerSlideRule, SlideTravel, resolve_layer_slide,
 };
 use crate::{
     animation::TransitionGeneration,
@@ -22,7 +24,7 @@ use crate::{
             project_window_blur,
         },
         layer::{LayerId, LayerScene},
-        transition::visibility::{VisibilityDirection, WindowVisibilityFade},
+        transition::visibility::{ResolvedVisibility, VisibilityDirection, WindowVisibilityFade},
     },
 };
 
@@ -33,9 +35,10 @@ pub(crate) struct PendingLayerClose {
     outer: LayoutRect,
     effects: Vec<SceneBlur>,
     spec: WindowAnimationSpec,
-    slide_fades: bool,
+    /// `spec`'s distance policy measured against `outer` and its output.
+    travel: WindowAnimationDistance,
     resolution: LayerSlideResolution,
-    distance: LayerSlideDistance,
+    distance: SlideDistance,
     rule_direction: Option<&'static str>,
     rule_distance: Option<&'static str>,
     interrupted_open: bool,
@@ -55,9 +58,6 @@ pub(in crate::shell::layer) struct LayerCloseTransition {
     /// The backdrop the surface had on its last presented frame
     effects: Vec<SceneBlur>,
     fade: WindowVisibilityFade,
-    /// Whether a slide takes the shared machine's alpha. See
-    /// [`super::projected_alpha`]
-    slide_fades: bool,
 }
 
 impl LayerCloseTransition {
@@ -91,7 +91,7 @@ impl LayerCloseTransition {
 
     pub(in crate::shell::layer) fn scene_element(&self) -> SceneElement {
         let sample = self.fade.scene_sample();
-        let alpha = projected_alpha(sample.effect, sample.alpha, self.slide_fades);
+        let alpha = sample.alpha;
         let effects = self
             .effects
             .iter()
@@ -175,11 +175,11 @@ impl LayerScene {
             outer,
             effects: record.presented_blur.take().into_iter().collect(),
             spec: resolved.spec,
-            slide_fades: resolved.slide_fades,
+            travel: resolved.travel,
             resolution: resolved.resolution,
             distance: resolved.distance,
             rule_direction: rule.origin.map(LayerSlideOrigin::name),
-            rule_distance: rule.distance.map(LayerSlideDistance::kind),
+            rule_distance: rule.distance.map(SlideDistance::kind),
             interrupted_open: offset.is_some(),
         });
     }
@@ -226,13 +226,13 @@ impl LayerScene {
             );
             return false;
         }
-        let travel = SlideTravel::of(spec, pending.distance);
+        let travel = SlideTravel::of(spec, pending.travel, pending.distance);
         debug!(
             layer = ?pending.id,
             output = pending.output_name,
             generation = generation.get(),
             effect = spec.effect().name(),
-            slide_fades = pending.slide_fades,
+            slide_fades = spec.slide_fades(),
             direction = travel.direction,
             origin = pending.resolution.name(),
             distance = travel.distance,
@@ -251,11 +251,10 @@ impl LayerScene {
             fade: WindowVisibilityFade::travelling(
                 generation,
                 pending.outer,
-                spec,
+                ResolvedVisibility::new(spec, pending.travel),
                 1.0,
                 VisibilityDirection::Out,
             ),
-            slide_fades: pending.slide_fades,
         });
         true
     }

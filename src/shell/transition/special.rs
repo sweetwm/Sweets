@@ -6,7 +6,7 @@ use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect
 
 use super::{
     motion::transform_layout_rect,
-    visibility::{VisibilityDirection, WindowVisibilityFade},
+    visibility::{ResolvedVisibility, VisibilityDirection, WindowVisibilityFade},
 };
 
 use crate::shell::{ShellState, hit_test::SceneDamage};
@@ -254,7 +254,14 @@ impl SpecialWorkspaceTransition {
             fade: WindowVisibilityFade::travelling(
                 generation,
                 intent.output_bounds,
-                intent.spec.visual(),
+                // The overlay covers the whole output, so an `auto` slide
+                // measures the output against itself and travels its own
+                // width or height to clear the edge
+                ResolvedVisibility::measured(
+                    intent.spec.visual(),
+                    intent.output_bounds,
+                    intent.output_bounds,
+                ),
                 from,
                 direction,
             ),
@@ -301,14 +308,15 @@ impl SpecialWorkspaceTransition {
         self.visuals.iter().map(|visual| visual.id)
     }
 
-    /// The scene sample includes the frame in flight; the accepted one is the
-    /// last the renderer took, which is what an interruption must resume from.
+    /// The overlay's raw progress. The scene value includes the frame in
+    /// flight; the accepted one is the last the renderer took, which is what an
+    /// interruption must resume from
+    ///
+    /// This is the progress rather than the drawn alpha, because the dimmer is
+    /// not part of the object that travels: a plain slide carries its windows
+    /// out whole while the dimmer behind them still has to fade away
     pub(in crate::shell) fn visibility(&self, scene: bool) -> f32 {
-        if scene {
-            self.fade.scene_sample().alpha
-        } else {
-            self.fade.accepted_sample().alpha
-        }
+        self.fade.visibility(scene)
     }
 
     /// Projects the one whole-object sample onto a member of the group. Each
@@ -473,9 +481,35 @@ mod tests {
         assert!(!transition.accept());
         assert!(transition.prepare(Duration::from_millis(100)));
         let endpoint = transition.scene_sample(visual.id).expect("endpoint");
-        assert_eq!(endpoint.visibility, 0.0);
+        // A plain slide carries its windows out whole rather than dissolving
+        // them, so the drawn alpha holds while the offset does the leaving
+        assert_eq!(endpoint.visibility, 1.0);
         assert_eq!(endpoint.offset, (0, 40));
+        // The dimmer behind them still follows the raw progress, which is what
+        // a reversal resumes from
+        assert_eq!(transition.visibility(true), 0.0);
         assert!(transition.accept());
+    }
+
+    /// `slide_fade` is the one bit that asks a slide for the shared machine's
+    /// alpha as well as its offset
+    #[test]
+    fn a_slide_fade_travels_and_dissolves_together() {
+        let visual = visual();
+        let mut transition = SpecialWorkspaceTransition::new(
+            TransitionGeneration::FIRST,
+            intent(false, "slide_fade"),
+            vec![visual],
+            None,
+        )
+        .expect("valid transition");
+
+        assert!(transition.prepare(Duration::ZERO));
+        assert!(!transition.accept());
+        assert!(transition.prepare(Duration::from_millis(50)));
+        let midpoint = transition.scene_sample(visual.id).expect("midpoint");
+        assert_eq!(midpoint.visibility, 0.5);
+        assert_eq!(midpoint.offset, (0, 20));
     }
 
     #[test]

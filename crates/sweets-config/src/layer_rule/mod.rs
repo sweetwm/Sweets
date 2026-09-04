@@ -3,8 +3,8 @@ pub(crate) mod lua;
 use std::sync::Arc;
 
 use crate::{
-    AppearancePolicy, BlurMode, LayerSlideDistance, LayerSlideOrigin, PopupAppearance,
-    PopupAppearancePolicy, ViewOpacity,
+    AppearancePolicy, BlurMode, LayerSlideOrigin, PopupAppearance, PopupAppearancePolicy,
+    SlideDistance, ViewOpacity,
 };
 
 const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
@@ -151,7 +151,7 @@ pub struct LayerAppearance {
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
     animation: Option<bool>,
     animation_direction: Option<LayerSlideOrigin>,
-    animation_distance: Option<LayerSlideDistance>,
+    animation_distance: Option<SlideDistance>,
     popups: PopupAppearance,
 }
 
@@ -187,7 +187,7 @@ impl LayerAppearance {
     }
 
     /// How far matching rules say this surface's slide travels
-    pub fn animation_distance(self) -> Option<LayerSlideDistance> {
+    pub fn animation_distance(self) -> Option<SlideDistance> {
         self.animation_distance
     }
 
@@ -217,14 +217,14 @@ impl Default for LayerAppearance {
 pub(crate) struct LayerAnimationPolicy {
     enabled: Option<bool>,
     direction: Option<LayerSlideOrigin>,
-    distance: Option<LayerSlideDistance>,
+    distance: Option<SlideDistance>,
 }
 
 impl LayerAnimationPolicy {
     pub(crate) const fn new(
         enabled: Option<bool>,
         direction: Option<LayerSlideOrigin>,
-        distance: Option<LayerSlideDistance>,
+        distance: Option<SlideDistance>,
     ) -> Self {
         Self {
             enabled,
