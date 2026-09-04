@@ -5,7 +5,7 @@ use std::time::Duration;
 use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface, wayland::shell::wlr_layer::Layer,
 };
-use sweets_config::{LayerAnimationSpec, LayerSlideOrigin, SlideDistance};
+use sweets_config::{LayerAnimationSpec, SlideDistance, SlideOrigin};
 use tracing::debug;
 
 use super::{
@@ -144,12 +144,12 @@ impl LayerScene {
         let resolved =
             resolve_layer_slide(spec, rule, anchor, LayerSlideBounds::new(geometry, output));
         let spec = resolved.spec;
-        let travel = SlideTravel::of(spec, resolved.travel, resolved.distance);
+        let travel = SlideTravel::of(spec, resolved.direction, resolved.travel, resolved.distance);
         let Some(open) = LayerOpenTransition::entering(
             generation,
             geometry,
             output_name.clone(),
-            ResolvedVisibility::new(spec, resolved.travel),
+            ResolvedVisibility::new(spec, resolved.direction, resolved.travel),
         ) else {
             debug!(
                 layer = ?record.id,
@@ -168,7 +168,7 @@ impl LayerScene {
             origin = resolved.resolution.name(),
             distance = travel.distance,
             distance_origin = travel.distance_origin,
-            rule_direction = rule.origin.map(LayerSlideOrigin::name),
+            rule_direction = rule.origin.map(SlideOrigin::name),
             rule_distance = rule.distance.map(SlideDistance::kind),
             anchor = ?anchor,
             "started a layer open animation"

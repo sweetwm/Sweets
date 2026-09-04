@@ -37,44 +37,117 @@ impl VisibilityDirection {
     }
 }
 
-/// One configured visual beside the pixels its slide actually travels
+/// How a slide's direction resolved, which is what an admission log has to
+/// name: the resolved direction cannot say whether it was written down or
+/// derived, and a report is usually about an object entering from an edge
+/// nobody named
 ///
-/// The spec keeps the distance *policy* the user wrote, which stays `auto`
-/// forever; the pixels are that policy measured once against the object's own
-/// rectangle and the output pacing it. They are separate because a measured
-/// distance may legitimately exceed what a configuration is allowed to name -
-/// an ultrawide's horizontal clearance passes the written cap
+/// The derivation's own word differs by family - a layer surface answers from
+/// its anchor, a window from its slot - so the caller supplies it rather than
+/// the enum guessing
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::shell) enum SlideResolution {
+    /// The origin named a direction outright, so nothing was consulted
+    Fixed,
+    /// `auto`, and the object's own position answered
+    Derived,
+    /// `auto`, and nothing could be derived, so the default axis was used
+    Fallback,
+}
+
+impl SlideResolution {
+    pub(in crate::shell) const fn name(self, derived: &'static str) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::Derived => derived,
+            Self::Fallback => "default",
+        }
+    }
+
+    const fn of(origin: sweets_config::SlideOrigin, derived: bool) -> Self {
+        match origin {
+            sweets_config::SlideOrigin::Fixed(_) => Self::Fixed,
+            sweets_config::SlideOrigin::Auto if derived => Self::Derived,
+            sweets_config::SlideOrigin::Auto => Self::Fallback,
+        }
+    }
+}
+
+/// One configured visual beside the direction and distance its slide resolved
+///
+/// The spec keeps the *policies* the user wrote, which stay `auto` forever;
+/// these are those policies answered once against where the object actually is.
+/// They are separate because a resolved value is not a configurable one: a
+/// derived direction has no written spelling, and a measured distance may
+/// legitimately exceed what a configuration is allowed to name - an ultrawide's
+/// horizontal clearance passes the written cap
 #[derive(Clone, Copy, Debug)]
 pub(in crate::shell) struct ResolvedVisibility {
     spec: sweets_config::WindowAnimationSpec,
+    direction: sweets_config::WindowAnimationDirection,
     distance: sweets_config::WindowAnimationDistance,
+    resolution: SlideResolution,
 }
 
 impl ResolvedVisibility {
     pub(in crate::shell) const fn new(
         spec: sweets_config::WindowAnimationSpec,
+        direction: sweets_config::WindowAnimationDirection,
         distance: sweets_config::WindowAnimationDistance,
     ) -> Self {
-        Self { spec, distance }
+        Self {
+            spec,
+            direction,
+            distance,
+            resolution: SlideResolution::of(spec.origin(), true),
+        }
     }
 
-    /// One spec resolved against the object's rectangle and its pacing output
+    /// One spec resolved against where the object actually is: its direction
+    /// from the work-area edge its slot lies along, then its distance from that
+    /// slot to the edge of the output pacing it
+    ///
+    /// The order matters - the distance is measured along the direction - and
+    /// the two rectangles differ on purpose. A slot lies along the *work area*,
+    /// which is the frame a layout places it in; it has to clear the *output*,
+    /// because a slide travels behind a bar rather than stopping at it
     pub(in crate::shell) fn measured(
         spec: sweets_config::WindowAnimationSpec,
         object: LayoutRect,
+        work_area: LayoutRect,
         output: LayoutRect,
     ) -> Self {
-        let distance = spec
-            .resolve_distance(|direction| super::motion::slide_clearing(object, output, direction));
-        Self { spec, distance }
+        let mut derived = false;
+        let (direction, distance) = spec.resolve(
+            || {
+                let edge = super::motion::slot_direction(object, work_area);
+                derived = edge.is_some();
+                edge
+            },
+            |direction| super::motion::slide_clearing(object, output, direction),
+        );
+        Self {
+            spec,
+            direction,
+            distance,
+            resolution: SlideResolution::of(spec.origin(), derived),
+        }
     }
 
     pub(in crate::shell) const fn spec(self) -> sweets_config::WindowAnimationSpec {
         self.spec
     }
 
+    pub(in crate::shell) const fn direction(self) -> sweets_config::WindowAnimationDirection {
+        self.direction
+    }
+
     pub(in crate::shell) const fn distance(self) -> sweets_config::WindowAnimationDistance {
         self.distance
+    }
+
+    pub(in crate::shell) const fn resolution(self) -> SlideResolution {
+        self.resolution
     }
 }
 
@@ -102,9 +175,11 @@ enum VisibilityPhase {
 pub(in crate::shell) struct WindowVisibilityFade {
     generation: TransitionGeneration,
     outer: LayoutRect,
-    /// The spec's distance policy already resolved against `outer` and the
-    /// output pacing this transition. `auto` is a measurement, so it is taken
-    /// once here rather than at every sample
+    /// The spec's direction and distance policies already resolved against
+    /// `outer`, its work area and the output pacing this transition. Both are
+    /// derivations only the compositor can make, so they are taken once here
+    /// rather than at every sample
+    direction: sweets_config::WindowAnimationDirection,
     distance: sweets_config::WindowAnimationDistance,
     accepted_visibility: f32,
     accepted_scale: f64,
@@ -190,6 +265,10 @@ impl WindowVisibilityFade {
         phase: VisibilityPhase,
     ) -> Self {
         let spec = resolved.map(ResolvedVisibility::spec);
+        let direction = resolved.map_or(
+            sweets_config::EDGELESS_DIRECTION,
+            ResolvedVisibility::direction,
+        );
         let distance = resolved.map_or(
             sweets_config::WindowAnimationDistance::resolved(0),
             ResolvedVisibility::distance,
@@ -197,10 +276,11 @@ impl WindowVisibilityFade {
         Self {
             generation,
             outer,
+            direction,
             distance,
             accepted_visibility: visibility,
             accepted_scale: visibility_scale(spec, f64::from(visibility)),
-            accepted_offset: visibility_offset(spec, distance, f64::from(visibility)),
+            accepted_offset: visibility_offset(spec, direction, distance, f64::from(visibility)),
             pending: None,
             accepted_at: None,
             phase,
@@ -281,7 +361,12 @@ impl WindowVisibilityFade {
             frame: AnimationFrameSample::new(self.generation, sampled_at),
             visibility,
             scale: visibility_scale(self.spec, f64::from(visibility)),
-            offset: visibility_offset(self.spec, self.distance, f64::from(visibility)),
+            offset: visibility_offset(
+                self.spec,
+                self.direction,
+                self.distance,
+                f64::from(visibility),
+            ),
             endpoint,
         });
         true
@@ -345,7 +430,8 @@ impl WindowVisibilityFade {
         let endpoint = direction.endpoint();
         self.accepted_visibility = endpoint as f32;
         self.accepted_scale = visibility_scale(self.spec, endpoint);
-        self.accepted_offset = visibility_offset(self.spec, self.distance, endpoint);
+        self.accepted_offset =
+            visibility_offset(self.spec, self.direction, self.distance, endpoint);
     }
 
     /// The sample to draw: the one in flight, or the last accepted one.
@@ -424,7 +510,7 @@ impl WindowVisibilityFade {
         self.damage_over(
             super::motion::transition_damage_bounds(
                 self.outer,
-                visibility_endpoint_offset(self.spec, self.distance),
+                visibility_endpoint_offset(self.spec, self.direction, self.distance),
                 crate::rendering::MAX_EXPANDED_RADIUS,
             ),
             output_name,
@@ -467,7 +553,8 @@ impl crate::shell::ShellState {
         output_name: &str,
     ) -> ResolvedVisibility {
         let output = self.desktop.output_bounds(output_name).unwrap_or(outer);
-        ResolvedVisibility::measured(spec, outer, output)
+        let work_area = self.desktop.output_work_area(output_name).unwrap_or(output);
+        ResolvedVisibility::measured(spec, outer, work_area, output)
     }
 }
 
@@ -479,20 +566,22 @@ fn visibility_scale(spec: Option<sweets_config::WindowAnimationSpec>, visibility
 
 fn visibility_offset(
     spec: Option<sweets_config::WindowAnimationSpec>,
+    direction: sweets_config::WindowAnimationDirection,
     distance: sweets_config::WindowAnimationDistance,
     visibility: f64,
 ) -> (i32, i32) {
     spec.map_or((0, 0), |spec| {
-        super::motion::whole_object_offset(spec, distance, visibility)
+        super::motion::whole_object_offset(spec, direction, distance, visibility)
     })
 }
 
 fn visibility_endpoint_offset(
     spec: Option<sweets_config::WindowAnimationSpec>,
+    direction: sweets_config::WindowAnimationDirection,
     distance: sweets_config::WindowAnimationDistance,
 ) -> (i32, i32) {
     spec.map_or((0, 0), |spec| {
-        super::motion::whole_object_endpoint_offset(spec, distance)
+        super::motion::whole_object_endpoint_offset(spec, direction, distance)
     })
 }
 
@@ -537,7 +626,7 @@ mod tests {
     /// These specs all write their distance, so the measurement is inert and
     /// the object stands in for its own output
     fn resolved(spec: sweets_config::WindowAnimationSpec) -> super::ResolvedVisibility {
-        super::ResolvedVisibility::measured(spec, outer(), outer())
+        super::ResolvedVisibility::measured(spec, outer(), outer(), outer())
     }
 
     fn fade(spec: sweets_config::WindowAnimationSpec) -> WindowVisibilityFade {

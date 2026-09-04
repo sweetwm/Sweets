@@ -554,32 +554,111 @@ pub(in crate::shell) fn whole_object_scale(
 
 /// The offset for one visibility sample
 ///
-/// `distance` is the spec's policy already resolved against the object's own
-/// geometry, because `auto` is a measurement only the compositor can take and
-/// a resolved value may legitimately exceed what a configuration may write
+/// `direction` and `distance` are the spec's policies already resolved against
+/// the object's own position, because `auto` is a derivation only the
+/// compositor can make and a measured distance may legitimately exceed what a
+/// configuration may write
 pub(in crate::shell) fn whole_object_offset(
     spec: sweets_config::WindowAnimationSpec,
+    direction: sweets_config::WindowAnimationDirection,
     distance: sweets_config::WindowAnimationDistance,
     visibility: f64,
 ) -> (i32, i32) {
     if spec.effect() != sweets_config::WindowAnimationType::Slide {
         return (0, 0);
     }
-    interpolate_offset(
-        spec.direction().offset(distance),
-        1.0 - visibility.clamp(0.0, 1.0),
-    )
+    interpolate_offset(direction.offset(distance), 1.0 - visibility.clamp(0.0, 1.0))
 }
 
 pub(in crate::shell) fn whole_object_endpoint_offset(
     spec: sweets_config::WindowAnimationSpec,
+    direction: sweets_config::WindowAnimationDirection,
     distance: sweets_config::WindowAnimationDistance,
 ) -> (i32, i32) {
     if spec.effect() == sweets_config::WindowAnimationType::Slide {
-        spec.direction().offset(distance)
+        direction.offset(distance)
     } else {
         (0, 0)
     }
+}
+
+/// The four edges an object lies along, as one mask
+///
+/// A layer surface reads them from its anchor and a window from its slot, but
+/// the rule that turns them into a direction is the same one and is written
+/// once, in [`edge_direction`]
+pub(in crate::shell) mod edges {
+    pub(in crate::shell) const TOP: u8 = 1;
+    pub(in crate::shell) const BOTTOM: u8 = 2;
+    pub(in crate::shell) const LEFT: u8 = 4;
+    pub(in crate::shell) const RIGHT: u8 = 8;
+    pub(in crate::shell) const HORIZONTAL: u8 = LEFT | RIGHT;
+    pub(in crate::shell) const VERTICAL: u8 = TOP | BOTTOM;
+}
+
+/// The edge these put an object against, if they put it against one
+///
+/// One edge, or that edge plus both edges perpendicular to it, is the edge:
+/// both describe an object lying along it. A corner names two rather than one,
+/// and the tie is broken by policy rather than by measurement - the horizontal
+/// edge wins - because a stack grows away from the horizontal edge it shares,
+/// so asking which edge the object sits *closer* to would send the second entry
+/// in a notification stack in from a different edge than the first
+///
+/// Everything left names no edge at all: all four, none, or two opposite ones,
+/// where the object spans its area and lies along neither
+pub(in crate::shell) const fn edge_direction(
+    against: u8,
+) -> Option<sweets_config::WindowAnimationDirection> {
+    use sweets_config::WindowAnimationDirection as Direction;
+    match against {
+        edges::TOP => Some(Direction::Up),
+        edges::BOTTOM => Some(Direction::Down),
+        edges::LEFT => Some(Direction::Left),
+        edges::RIGHT => Some(Direction::Right),
+        value if value == edges::TOP | edges::HORIZONTAL => Some(Direction::Up),
+        value if value == edges::BOTTOM | edges::HORIZONTAL => Some(Direction::Down),
+        value if value == edges::LEFT | edges::VERTICAL => Some(Direction::Left),
+        value if value == edges::RIGHT | edges::VERTICAL => Some(Direction::Right),
+        value if value == edges::TOP | edges::LEFT || value == edges::BOTTOM | edges::LEFT => {
+            Some(Direction::Left)
+        }
+        value if value == edges::TOP | edges::RIGHT || value == edges::BOTTOM | edges::RIGHT => {
+            Some(Direction::Right)
+        }
+        _ => None,
+    }
+}
+
+pub(in crate::shell) fn slot_direction(
+    slot: LayoutRect,
+    work_area: LayoutRect,
+) -> Option<sweets_config::WindowAnimationDirection> {
+    const SHARE: i32 = 8;
+    let (slot_left, slot_top) = slot.location;
+    let (area_left, area_top) = work_area.location;
+    let horizontal = work_area.size.0 / SHARE;
+    let vertical = work_area.size.1 / SHARE;
+    let bottom_clearance = area_top
+        .saturating_add(work_area.size.1)
+        .saturating_sub(slot_top.saturating_add(slot.size.1));
+    let right_clearance = area_left
+        .saturating_add(work_area.size.0)
+        .saturating_sub(slot_left.saturating_add(slot.size.0));
+    let mut against = 0;
+    if slot_top.saturating_sub(area_top) <= vertical {
+        against |= edges::TOP;
+    }
+    if bottom_clearance <= vertical {
+        against |= edges::BOTTOM;
+    }
+    if slot_left.saturating_sub(area_left) <= horizontal {
+        against |= edges::LEFT;
+    }
+    if right_clearance <= horizontal {
+        against |= edges::RIGHT;
+    }
+    edge_direction(against)
 }
 
 /// How far `object` must travel along `direction` to leave `output` entirely
@@ -895,5 +974,63 @@ mod tests {
             transition_damage_bounds(LayoutRect::new((10, 20), (100, 80)), (-48, 0), 8),
             smithay::utils::Rectangle::new((-46, 12).into(), (164, 96).into())
         );
+    }
+
+    /// The slot rule has four distinct answers over a two-dimensional space,
+    /// and each layout reaches a different one. Getting it wrong is invisible
+    /// in a settled frame - the window simply enters from the wrong edge - so
+    /// the table is pinned rather than left to the harness
+    #[test]
+    fn a_slot_derives_the_work_area_edge_it_lies_along() {
+        use sweets_config::WindowAnimationDirection as Direction;
+        let area = LayoutRect::new((0, 0), (2560, 1440));
+        let gap = 8;
+        let half = 1280 - gap;
+        let derive = |slot| super::slot_direction(slot, area);
+
+        // Tile, master left, three windows: the master lies along the left and
+        // both stack members along the right, so the stack enters as one
+        let master = LayoutRect::new((gap, gap), (half, 1440 - 2 * gap));
+        assert_eq!(derive(master), Some(Direction::Left));
+        let stack_top = LayoutRect::new((1280 + gap, gap), (half, 720 - 2 * gap));
+        let stack_bottom = LayoutRect::new((1280 + gap, 720 + gap), (half, 720 - 2 * gap));
+        assert_eq!(derive(stack_top), Some(Direction::Right));
+        assert_eq!(derive(stack_bottom), Some(Direction::Right));
+
+        // A corner names two edges and the horizontal one wins, which is what
+        // gives a 2x2 grid a side per column rather than a direction per cell
+        let quarter = LayoutRect::new((gap, gap), (half, 720 - 2 * gap));
+        assert_eq!(derive(quarter), Some(Direction::Left));
+
+        // Master on top: one edge plus both perpendicular ones is still that
+        // edge, and the stack below it derives the opposite
+        let top = LayoutRect::new((gap, gap), (2560 - 2 * gap, 720 - gap));
+        assert_eq!(derive(top), Some(Direction::Up));
+        let bottom = LayoutRect::new((gap, 720 + gap), (2560 - 2 * gap, 720 - gap));
+        assert_eq!(derive(bottom), Some(Direction::Down));
+
+        // A single window lies along all four, and a centred column along two
+        // opposite ones. Neither names an edge, so both fall back
+        let whole = LayoutRect::new((gap, gap), (2560 - 2 * gap, 1440 - 2 * gap));
+        assert_eq!(derive(whole), None);
+        let centred = LayoutRect::new((854, gap), (852, 1440 - 2 * gap));
+        assert_eq!(derive(centred), None);
+    }
+
+    /// A window changing size by a few pixels must not change which edge it
+    /// enters from, which is the whole reason the rule is structural rather
+    /// than a nearest-edge measurement
+    #[test]
+    fn a_slot_edge_is_stable_under_small_size_changes() {
+        use sweets_config::WindowAnimationDirection as Direction;
+        let area = LayoutRect::new((0, 0), (2560, 1440));
+        for drift in [-6, -2, 0, 2, 6] {
+            let master = LayoutRect::new((8, 8), (1272 + drift, 1424));
+            assert_eq!(
+                super::slot_direction(master, area),
+                Some(Direction::Left),
+                "master drifted by {drift}"
+            );
+        }
     }
 }

@@ -205,6 +205,43 @@ impl Default for WindowAnimationScale {
     }
 }
 
+/// Which way a whole-object slide travels.
+///
+/// `Auto` is only answerable by the compositor, and each family answers it from
+/// where the object actually is: a layer surface from the edge its anchor puts
+/// it against, a window from the work-area edge its slot lies along. Neither is
+/// something [`WindowAnimationDirection`] could answer for, which is why the
+/// policy is its own type rather than a fifth variant of that one
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SlideOrigin {
+    /// Derived from where the object is
+    #[default]
+    Auto,
+    /// One fixed direction, wherever the object is
+    Fixed(WindowAnimationDirection),
+}
+
+impl SlideOrigin {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            other => WindowAnimationDirection::parse(other).map(Self::Fixed),
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Fixed(direction) => direction.name(),
+        }
+    }
+}
+
+/// Where a slide travels when nothing can be derived: the object rises from
+/// below and leaves downward, which is the ordinary motion for the centred,
+/// unanchored thing this is mostly reached for
+pub const EDGELESS_DIRECTION: WindowAnimationDirection = WindowAnimationDirection::Down;
+
 /// How far a whole-object slide travels
 ///
 /// `Edge` is only answerable by the compositor, because it is a function of the
@@ -251,7 +288,7 @@ pub struct WindowAnimationSpec {
     /// variant falls on the wrong side of each of those silently
     slide_fades: bool,
     scale: WindowAnimationScale,
-    direction: WindowAnimationDirection,
+    origin: SlideOrigin,
     distance: SlideDistance,
 }
 
@@ -262,7 +299,7 @@ impl WindowAnimationSpec {
             effect: WindowAnimationType::Fade,
             slide_fades: false,
             scale: WindowAnimationScale::DEFAULT,
-            direction: WindowAnimationDirection::Down,
+            origin: SlideOrigin::Auto,
             distance: SlideDistance::Edge,
         }
     }
@@ -291,8 +328,10 @@ impl WindowAnimationSpec {
         self.scale
     }
 
-    pub const fn direction(self) -> WindowAnimationDirection {
-        self.direction
+    /// Which way this spec's slide travels, as the user wrote it. `Auto` is a
+    /// derivation only the compositor can make; see [`Self::resolve`]
+    pub const fn origin(self) -> SlideOrigin {
+        self.origin
     }
 
     pub const fn distance(self) -> SlideDistance {
@@ -304,20 +343,33 @@ impl WindowAnimationSpec {
         self.slide_fades
     }
 
-    /// This spec's distance policy resolved against one caller-measured
-    /// clearing distance
+    /// This spec's direction and distance policies resolved against where the
+    /// object actually is
     ///
-    /// Resolution is ordered: the distance is measured *along* the direction,
-    /// so the caller supplies a closure rather than a value and a fixed
-    /// distance measures nothing
-    pub fn resolve_distance(
+    /// Resolution is ordered, and that is why both halves take a closure: the
+    /// distance is measured *along* the direction, so the direction has to
+    /// settle first, and neither closure runs when its half was written out.
+    ///
+    /// `derive` answers `direction = "auto"` from the object's own position -
+    /// a layer surface's anchor, a window's slot - and `None` from it means
+    /// there was nothing to derive, which falls back to [`EDGELESS_DIRECTION`]
+    /// rather than to a fade: `type` decides whether the object travels and
+    /// `direction` only decides which way, so an origin that resolves nothing
+    /// must not overrule the effect
+    pub fn resolve(
         self,
+        derive: impl FnOnce() -> Option<WindowAnimationDirection>,
         clearing: impl FnOnce(WindowAnimationDirection) -> WindowAnimationDistance,
-    ) -> WindowAnimationDistance {
-        match self.distance {
+    ) -> (WindowAnimationDirection, WindowAnimationDistance) {
+        let direction = match self.origin {
+            SlideOrigin::Fixed(direction) => direction,
+            SlideOrigin::Auto => derive().unwrap_or(EDGELESS_DIRECTION),
+        };
+        let distance = match self.distance {
             SlideDistance::Fixed(distance) => distance,
-            SlideDistance::Edge => clearing(self.direction),
-        }
+            SlideDistance::Edge => clearing(direction),
+        };
+        (direction, distance)
     }
 
     /// The alpha this spec projects for one visibility sample
@@ -346,8 +398,8 @@ impl WindowAnimationSpec {
         self.scale = scale;
     }
 
-    pub(crate) fn set_direction(&mut self, direction: WindowAnimationDirection) {
-        self.direction = direction;
+    pub(crate) fn set_origin(&mut self, origin: SlideOrigin) {
+        self.origin = origin;
     }
 
     pub(crate) fn set_distance(&mut self, distance: SlideDistance) {
@@ -368,43 +420,25 @@ impl Default for WindowAnimationSpec {
 /// Compatibility name retained for the already-public opening policy
 pub type WindowOpenAnimationSpec = WindowAnimationSpec;
 
-/// Where a layer surface's slide starts from
+/// Layer-shell transition settings
+///
+/// Every field a layer surface has is now a field of the visual it wraps: the
+/// two families differ only in refusing `zoom` and in what answers
+/// `direction = "auto"`, neither of which is state. The wrapper stays because
+/// it is the type the rest of the tree names
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum LayerSlideOrigin {
-    /// Derived from the surface's anchor
-    #[default]
-    Anchor,
-    /// One fixed direction, whatever the surface is anchored to
-    Fixed(WindowAnimationDirection),
-}
-
-impl LayerSlideOrigin {
-    pub(crate) fn parse(value: &str) -> Option<Self> {
-        match value {
-            "auto" => Some(Self::Anchor),
-            other => WindowAnimationDirection::parse(other).map(Self::Fixed),
-        }
-    }
-
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Anchor => "auto",
-            Self::Fixed(direction) => direction.name(),
-        }
-    }
-}
-
-/// Layer-shell transition settings: a whole-object visual, plus where a slide
-/// travels from, how far it travels, and whether it fades on the way
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LayerAnimationSpec {
     visual: WindowAnimationSpec,
-    origin: LayerSlideOrigin,
 }
 
 impl LayerAnimationSpec {
-    pub const fn origin(self) -> LayerSlideOrigin {
-        self.origin
+    pub const fn origin(self) -> SlideOrigin {
+        self.visual.origin()
+    }
+
+    /// The whole-object visual this layer spec wraps
+    pub const fn visual(self) -> WindowAnimationSpec {
+        self.visual
     }
 
     pub const fn animation(self) -> AnimationSpec {
@@ -436,27 +470,20 @@ impl LayerAnimationSpec {
         self.visual.slide_fades()
     }
 
-    pub const EDGELESS_DIRECTION: WindowAnimationDirection = WindowAnimationDirection::Down;
+    pub const EDGELESS_DIRECTION: WindowAnimationDirection = EDGELESS_DIRECTION;
 
-    /// This spec resolved against one surface's anchor and geometry: the visual
-    /// with its slide direction settled, beside the pixels that slide travels
+    /// This spec resolved against one surface's anchor and geometry: which way
+    /// its slide travels, beside how far
     ///
-    /// The two are returned separately because the spec carries the distance
-    /// *policy*, which stays what the user wrote. A resolved measurement may
-    /// legitimately exceed what a configuration is allowed to name
+    /// Both are returned rather than written back, because the spec carries the
+    /// *policies* the user wrote. A measured distance may legitimately exceed
+    /// what a configuration is allowed to name, and `auto` stays `auto`
     pub fn resolved(
         self,
         anchor: Option<WindowAnimationDirection>,
         clearing: impl FnOnce(WindowAnimationDirection) -> WindowAnimationDistance,
-    ) -> (WindowAnimationSpec, WindowAnimationDistance) {
-        let mut visual = self.visual;
-        let direction = match self.origin {
-            LayerSlideOrigin::Fixed(direction) => direction,
-            LayerSlideOrigin::Anchor => anchor.unwrap_or(Self::EDGELESS_DIRECTION),
-        };
-        visual.set_direction(direction);
-        let distance = visual.resolve_distance(clearing);
-        (visual, distance)
+    ) -> (WindowAnimationDirection, WindowAnimationDistance) {
+        self.visual.resolve(|| anchor, clearing)
     }
 
     pub(crate) fn visual_mut(&mut self) -> &mut WindowAnimationSpec {
@@ -466,8 +493,10 @@ impl LayerAnimationSpec {
     /// The same spec with a `layer_rule` override replacing where a slide
     /// travels from
     #[must_use]
-    pub fn with_origin(self, origin: LayerSlideOrigin) -> Self {
-        Self { origin, ..self }
+    pub fn with_origin(self, origin: SlideOrigin) -> Self {
+        let mut resolved = self;
+        resolved.visual.set_origin(origin);
+        resolved
     }
 
     #[must_use]
@@ -475,19 +504,6 @@ impl LayerAnimationSpec {
         let mut resolved = self;
         resolved.visual.set_distance(distance);
         resolved
-    }
-
-    pub(crate) fn set_origin(&mut self, origin: LayerSlideOrigin) {
-        self.origin = origin;
-    }
-}
-
-impl Default for LayerAnimationSpec {
-    fn default() -> Self {
-        Self {
-            visual: WindowAnimationSpec::default(),
-            origin: LayerSlideOrigin::Anchor,
-        }
     }
 }
 
@@ -526,8 +542,8 @@ impl SpecialWorkspaceAnimationSpec {
         self.visual.scale()
     }
 
-    pub const fn direction(self) -> WindowAnimationDirection {
-        self.visual.direction()
+    pub const fn origin(self) -> SlideOrigin {
+        self.visual.origin()
     }
 
     pub const fn distance(self) -> SlideDistance {

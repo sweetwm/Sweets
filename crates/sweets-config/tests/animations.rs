@@ -2,7 +2,7 @@ use std::path::Path;
 
 use sweets_config::{
     AnimationCurve, AnimationDuration, AnimationsConfig, Config, ConfigErrorKind,
-    LayerAnimationSpec, LayerSlideOrigin, SlideDistance, WindowAnimationDirection,
+    LayerAnimationSpec, SlideDistance, SlideOrigin, WindowAnimationDirection,
     WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
     WorkspaceAnimationDirection, load_source,
 };
@@ -41,10 +41,7 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
         defaults.window_open().scale(),
         WindowAnimationScale::DEFAULT
     );
-    assert_eq!(
-        defaults.window_open().direction(),
-        WindowAnimationDirection::Down
-    );
+    assert_eq!(defaults.window_open().origin(), SlideOrigin::Auto);
     assert_eq!(defaults.window_open().distance(), SlideDistance::Edge);
     assert_eq!(defaults.window_close().duration().milliseconds(), 160);
     assert_eq!(defaults.window_minimize().duration().milliseconds(), 160);
@@ -54,10 +51,7 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
         defaults.window_close().scale(),
         WindowAnimationScale::DEFAULT
     );
-    assert_eq!(
-        defaults.window_close().direction(),
-        WindowAnimationDirection::Down
-    );
+    assert_eq!(defaults.window_close().origin(), SlideOrigin::Auto);
     assert_eq!(defaults.window_close().distance(), SlideDistance::Edge);
     assert_eq!(
         defaults.window_minimize().effect(),
@@ -67,10 +61,7 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
         defaults.window_minimize().scale(),
         WindowAnimationScale::DEFAULT
     );
-    assert_eq!(
-        defaults.window_minimize().direction(),
-        WindowAnimationDirection::Down
-    );
+    assert_eq!(defaults.window_minimize().origin(), SlideOrigin::Auto);
     assert_eq!(defaults.window_minimize().distance(), SlideDistance::Edge);
     assert_eq!(
         defaults.special_workspace().effect(),
@@ -80,10 +71,7 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
         defaults.special_workspace().scale(),
         WindowAnimationScale::DEFAULT
     );
-    assert_eq!(
-        defaults.special_workspace().direction(),
-        WindowAnimationDirection::Down
-    );
+    assert_eq!(defaults.special_workspace().origin(), SlideOrigin::Auto);
     assert_eq!(defaults.special_workspace().distance(), SlideDistance::Edge);
     assert_eq!(defaults.workspace_switch().duration().milliseconds(), 220);
     assert_eq!(
@@ -172,8 +160,8 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
     );
     assert_eq!(animations.window_minimize().scale().value(), 0.6);
     assert_eq!(
-        animations.window_minimize().direction(),
-        WindowAnimationDirection::Right
+        animations.window_minimize().origin(),
+        SlideOrigin::Fixed(WindowAnimationDirection::Right)
     );
     assert_eq!(animations.window_minimize().distance(), fixed(4096));
     assert_eq!(
@@ -191,8 +179,8 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
     );
     assert_eq!(animations.special_workspace().scale().value(), 0.55);
     assert_eq!(
-        animations.special_workspace().direction(),
-        WindowAnimationDirection::Left
+        animations.special_workspace().origin(),
+        SlideOrigin::Fixed(WindowAnimationDirection::Left)
     );
     assert_eq!(animations.special_workspace().distance(), fixed(72));
     assert_eq!(
@@ -274,8 +262,8 @@ fn window_and_special_workspace_tuning_is_independent() -> Result<(), sweets_con
         WindowAnimationType::Slide
     );
     assert_eq!(
-        animations.window_open().direction(),
-        WindowAnimationDirection::Left
+        animations.window_open().origin(),
+        SlideOrigin::Fixed(WindowAnimationDirection::Left)
     );
     assert_eq!(animations.window_open().distance(), fixed(0));
     assert_eq!(
@@ -283,8 +271,8 @@ fn window_and_special_workspace_tuning_is_independent() -> Result<(), sweets_con
         WindowAnimationType::Slide
     );
     assert_eq!(
-        animations.window_close().direction(),
-        WindowAnimationDirection::Up
+        animations.window_close().origin(),
+        SlideOrigin::Fixed(WindowAnimationDirection::Up)
     );
     assert_eq!(animations.window_close().distance(), fixed(4096));
     assert_eq!(
@@ -293,8 +281,8 @@ fn window_and_special_workspace_tuning_is_independent() -> Result<(), sweets_con
     );
     assert_eq!(animations.window_minimize().scale().value(), 0.65);
     assert_eq!(
-        animations.window_minimize().direction(),
-        WindowAnimationDirection::Right
+        animations.window_minimize().origin(),
+        SlideOrigin::Fixed(WindowAnimationDirection::Right)
     );
     assert_eq!(animations.window_minimize().distance(), fixed(96));
     assert_eq!(
@@ -303,8 +291,8 @@ fn window_and_special_workspace_tuning_is_independent() -> Result<(), sweets_con
     );
     assert_eq!(animations.special_workspace().scale().value(), 0.45);
     assert_eq!(
-        animations.special_workspace().direction(),
-        WindowAnimationDirection::Down
+        animations.special_workspace().origin(),
+        SlideOrigin::Fixed(WindowAnimationDirection::Down)
     );
     assert_eq!(animations.special_workspace().distance(), fixed(128));
     Ok(())
@@ -403,8 +391,8 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ layer_close = { scale = 0.8 } })"#,
         r#"sweets.animations({ layer_open = { type = "spin" } })"#,
         r#"sweets.animations({ layer_open = { direction = "diagonal" } })"#,
-        r#"sweets.animations({ window_open = { direction = "auto" } })"#,
-        r#"sweets.animations({ window_close = { direction = "auto" } })"#,
+        r#"sweets.animations({ window_open = { direction = "diagonal" } })"#,
+        r#"sweets.animations({ window_close = { direction = "AUTO" } })"#,
         r#"sweets.animations({ layer_open = { distance = 4097 } })"#,
         r#"sweets.animations({ layer_open = { distance = -1 } })"#,
         r#"sweets.animations({ layer_open = { distance = 1.5 } })"#,
@@ -568,7 +556,7 @@ fn defaults_seed_every_family_beneath_its_own_section() -> Result<(), sweets_con
     // It touches timing alone: every effect field keeps its own default.
     assert_eq!(animations.window_open().effect(), WindowAnimationType::Fade);
     assert_eq!(animations.window_open().distance(), SlideDistance::Edge);
-    assert_eq!(animations.layer_open().origin(), LayerSlideOrigin::Anchor);
+    assert_eq!(animations.layer_open().origin(), SlideOrigin::Auto);
     Ok(())
 }
 
@@ -581,7 +569,7 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
         assert_eq!(spec.duration().milliseconds(), 160);
         assert_eq!(spec.effect(), WindowAnimationType::Fade);
         // The built-in origin is the surface's own anchor.
-        assert_eq!(spec.origin(), LayerSlideOrigin::Anchor);
+        assert_eq!(spec.origin(), SlideOrigin::Auto);
     }
 
     let config = load_source(
@@ -597,15 +585,14 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
     assert_eq!(animations.layer_open().effect(), WindowAnimationType::Slide);
     assert_eq!(
         animations.layer_open().origin(),
-        LayerSlideOrigin::Fixed(WindowAnimationDirection::Up)
+        SlideOrigin::Fixed(WindowAnimationDirection::Up)
     );
     // An explicit direction ignores whatever the surface is anchored to
     assert_eq!(
         animations
             .layer_open()
             .resolved(Some(WindowAnimationDirection::Down), clearing(900))
-            .0
-            .direction(),
+            .0,
         WindowAnimationDirection::Up
     );
     // A written distance is used as written, and never measures anything
@@ -653,11 +640,9 @@ fn slide_fade_is_a_slide_that_also_fades() -> Result<(), sweets_config::ConfigEr
     let open = animations.layer_open();
     assert_eq!(open.effect(), WindowAnimationType::Slide);
     assert!(open.slide_fades());
-    assert_eq!(open.origin(), LayerSlideOrigin::Anchor);
-    let (resolved, travel) = open.resolved(Some(WindowAnimationDirection::Left), clearing(900));
-    assert_eq!(resolved.effect(), WindowAnimationType::Slide);
-    assert!(resolved.slide_fades());
-    assert_eq!(resolved.direction(), WindowAnimationDirection::Left);
+    assert_eq!(open.origin(), SlideOrigin::Auto);
+    let (direction, travel) = open.resolved(Some(WindowAnimationDirection::Left), clearing(900));
+    assert_eq!(direction, WindowAnimationDirection::Left);
     assert_eq!(travel.value(), 64);
 
     // The two halves are independent, so one may fade while the other does not
@@ -714,7 +699,10 @@ fn window_families_accept_slide_fade_and_an_auto_distance() -> Result<(), sweets
     let open = animations.window_open();
     assert_eq!(open.effect(), WindowAnimationType::Slide);
     assert!(open.slide_fades());
-    assert_eq!(open.direction(), WindowAnimationDirection::Up);
+    assert_eq!(
+        open.origin(),
+        SlideOrigin::Fixed(WindowAnimationDirection::Up)
+    );
     assert_eq!(open.distance(), SlideDistance::Edge);
 
     // A written number wins over any measurement, and asks for no fade
@@ -723,7 +711,7 @@ fn window_families_accept_slide_fade_and_an_auto_distance() -> Result<(), sweets
     assert!(!close.slide_fades());
     assert_eq!(close.distance(), fixed(320));
     assert_eq!(
-        close.resolve_distance(clearing(1337)),
+        close.resolve(|| None, clearing(1337)).1,
         WindowAnimationDistance::new(320).expect("within bounds")
     );
 
@@ -733,7 +721,8 @@ fn window_families_accept_slide_fade_and_an_auto_distance() -> Result<(), sweets
     assert_eq!(
         animations
             .window_minimize()
-            .resolve_distance(clearing(5120)),
+            .resolve(|| None, clearing(5120))
+            .1,
         WindowAnimationDistance::resolved(5120)
     );
 
@@ -744,6 +733,65 @@ fn window_families_accept_slide_fade_and_an_auto_distance() -> Result<(), sweets
         br#"sweets.animations({ window_open = { type = "fade" } })"#,
     )?;
     assert!(!config.animations().window_open().slide_fades());
+    Ok(())
+}
+
+/// `direction = "auto"` is the built-in in every family, and each answers it
+/// from where its own object is
+#[test]
+fn window_families_accept_an_auto_direction() -> Result<(), sweets_config::ConfigError> {
+    let defaults = Config::default().animations();
+    for spec in [
+        defaults.window_open(),
+        defaults.window_close(),
+        defaults.window_minimize(),
+        defaults.special_workspace().visual(),
+    ] {
+        assert_eq!(spec.origin(), SlideOrigin::Auto);
+    }
+
+    let config = load_source(
+        source(),
+        br#"
+        sweets.animations({
+            window_open = { type = "slide", direction = "auto" },
+            window_close = { type = "slide", direction = "left" },
+        })
+        "#,
+    )?;
+    let animations = config.animations();
+
+    // `auto` defers to the compositor, which answers from the window's slot;
+    // the closure stands in for that here.
+    let open = animations.window_open();
+    assert_eq!(open.origin(), SlideOrigin::Auto);
+    assert_eq!(
+        open.resolve(|| Some(WindowAnimationDirection::Right), clearing(900))
+            .0,
+        WindowAnimationDirection::Right
+    );
+    // A slot that lies along no edge derives nothing, and the effect survives
+    // it: an origin that resolves nothing must not turn a slide into a fade.
+    assert_eq!(
+        open.resolve(|| None, clearing(900)).0,
+        sweets_config::EDGELESS_DIRECTION
+    );
+
+    // A written direction never consults the slot at all.
+    let close = animations.window_close();
+    assert_eq!(
+        close.origin(),
+        SlideOrigin::Fixed(WindowAnimationDirection::Left)
+    );
+    assert_eq!(
+        close
+            .resolve(
+                || panic!("a written direction must not derive"),
+                clearing(900)
+            )
+            .0,
+        WindowAnimationDirection::Left
+    );
     Ok(())
 }
 
@@ -761,29 +809,20 @@ fn an_unresolvable_anchor_falls_back_to_the_default_axis() -> Result<(), sweets_
         "#,
     )?;
     let animations = config.animations();
-    assert_eq!(animations.layer_open().origin(), LayerSlideOrigin::Anchor);
+    assert_eq!(animations.layer_open().origin(), SlideOrigin::Auto);
 
     let (against_an_edge, edge_travel) = animations
         .layer_open()
         .resolved(Some(WindowAnimationDirection::Left), clearing(900));
-    assert_eq!(against_an_edge.effect(), WindowAnimationType::Slide);
-    assert_eq!(against_an_edge.direction(), WindowAnimationDirection::Left);
+    assert_eq!(against_an_edge, WindowAnimationDirection::Left);
     assert_eq!(edge_travel.value(), 64);
 
     let (against_nothing, edgeless_travel) = animations.layer_open().resolved(None, clearing(900));
-    assert_eq!(against_nothing.effect(), WindowAnimationType::Slide);
-    assert_eq!(
-        against_nothing.direction(),
-        LayerAnimationSpec::EDGELESS_DIRECTION
-    );
+    assert_eq!(against_nothing, LayerAnimationSpec::EDGELESS_DIRECTION);
     assert_eq!(edgeless_travel.value(), 64);
     assert_eq!(
-        animations
-            .layer_close()
-            .resolved(None, clearing(900))
-            .0
-            .effect(),
-        WindowAnimationType::Fade
+        animations.layer_close().resolved(None, clearing(900)).0,
+        LayerAnimationSpec::EDGELESS_DIRECTION
     );
     Ok(())
 }

@@ -2,7 +2,7 @@
 
 use smithay::{output::Output, wayland::shell::wlr_layer::Anchor};
 use sweets_config::{
-    LayerAnimationSpec, LayerSlideOrigin, SlideDistance, WindowAnimationDirection,
+    LayerAnimationSpec, SlideDistance, SlideOrigin, WindowAnimationDirection,
     WindowAnimationDistance, WindowAnimationSpec, WindowAnimationType,
 };
 
@@ -37,60 +37,23 @@ impl LayerAnimationRefusal {
 }
 
 /// The edge an anchor puts a surface against, if it puts it against one
+///
+/// The anchor is only how a *layer surface* names its edges; what those edges
+/// then mean is [`crate::shell::transition::motion::edge_direction`], which a
+/// window reaches from its slot instead
 pub(super) fn anchor_direction(anchor: Anchor) -> Option<WindowAnimationDirection> {
-    const EDGES: [(Anchor, Anchor, WindowAnimationDirection); 4] = [
-        (
-            Anchor::TOP,
-            Anchor::LEFT.union(Anchor::RIGHT),
-            WindowAnimationDirection::Up,
-        ),
-        (
-            Anchor::BOTTOM,
-            Anchor::LEFT.union(Anchor::RIGHT),
-            WindowAnimationDirection::Down,
-        ),
-        (
-            Anchor::LEFT,
-            Anchor::TOP.union(Anchor::BOTTOM),
-            WindowAnimationDirection::Left,
-        ),
-        (
-            Anchor::RIGHT,
-            Anchor::TOP.union(Anchor::BOTTOM),
-            WindowAnimationDirection::Right,
-        ),
+    use crate::shell::transition::motion::edges;
+    const NAMED: [(Anchor, u8); 4] = [
+        (Anchor::TOP, edges::TOP),
+        (Anchor::BOTTOM, edges::BOTTOM),
+        (Anchor::LEFT, edges::LEFT),
+        (Anchor::RIGHT, edges::RIGHT),
     ];
-    EDGES
+    let against = NAMED
         .iter()
-        .find(|(edge, perpendicular, _)| anchor == *edge || anchor == edge.union(*perpendicular))
-        .map(|(_, _, direction)| *direction)
-        .or_else(|| corner_direction(anchor))
-}
-
-/// The edge a corner-anchored surface travels from: the horizontal one
-fn corner_direction(anchor: Anchor) -> Option<WindowAnimationDirection> {
-    const CORNERS: [(Anchor, WindowAnimationDirection); 4] = [
-        (
-            Anchor::TOP.union(Anchor::LEFT),
-            WindowAnimationDirection::Left,
-        ),
-        (
-            Anchor::BOTTOM.union(Anchor::LEFT),
-            WindowAnimationDirection::Left,
-        ),
-        (
-            Anchor::TOP.union(Anchor::RIGHT),
-            WindowAnimationDirection::Right,
-        ),
-        (
-            Anchor::BOTTOM.union(Anchor::RIGHT),
-            WindowAnimationDirection::Right,
-        ),
-    ];
-    CORNERS
-        .iter()
-        .find(|(corner, _)| anchor == *corner)
-        .map(|(_, direction)| *direction)
+        .filter(|(edge, _)| anchor.contains(*edge))
+        .fold(0, |mask, (_, bit)| mask | bit);
+    crate::shell::transition::motion::edge_direction(against)
 }
 
 /// How a layer slide's origin resolved, which is what the admission log has to
@@ -118,7 +81,7 @@ impl LayerSlideResolution {
 /// The `layer_rule` overrides one record contributes to its own slide
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct LayerSlideRule {
-    pub(super) origin: Option<LayerSlideOrigin>,
+    pub(super) origin: Option<SlideOrigin>,
     pub(super) distance: Option<SlideDistance>,
 }
 
@@ -149,6 +112,8 @@ impl LayerSlideBounds {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ResolvedLayerSlide {
     pub(super) spec: WindowAnimationSpec,
+    /// `spec`'s origin resolved against this surface's anchor
+    pub(super) direction: WindowAnimationDirection,
     /// `spec`'s distance policy measured against this surface's own rectangle
     pub(super) travel: WindowAnimationDistance,
     pub(super) resolution: LayerSlideResolution,
@@ -169,13 +134,14 @@ pub(super) fn resolve_layer_slide(
         .map_or(spec, |distance| spec.with_distance(distance));
     let edge = anchor_direction(anchor);
     let resolution = match spec.origin() {
-        LayerSlideOrigin::Fixed(_) => LayerSlideResolution::Fixed,
-        LayerSlideOrigin::Anchor if edge.is_some() => LayerSlideResolution::Anchor,
-        LayerSlideOrigin::Anchor => LayerSlideResolution::Fallback,
+        SlideOrigin::Fixed(_) => LayerSlideResolution::Fixed,
+        SlideOrigin::Auto if edge.is_some() => LayerSlideResolution::Anchor,
+        SlideOrigin::Auto => LayerSlideResolution::Fallback,
     };
-    let (visual, travel) = spec.resolved(edge, |direction| bounds.clearing(direction));
+    let (direction, travel) = spec.resolved(edge, |direction| bounds.clearing(direction));
     ResolvedLayerSlide {
-        spec: visual,
+        spec: spec.visual(),
+        direction,
         travel,
         resolution,
         distance: spec.distance(),
@@ -192,6 +158,7 @@ pub(super) struct SlideTravel {
 impl SlideTravel {
     pub(super) fn of(
         spec: WindowAnimationSpec,
+        direction: WindowAnimationDirection,
         travel: WindowAnimationDistance,
         distance: SlideDistance,
     ) -> Self {
@@ -199,7 +166,7 @@ impl SlideTravel {
             return Self::default();
         }
         Self {
-            direction: Some(spec.direction().name()),
+            direction: Some(direction.name()),
             distance: Some(travel.value()),
             distance_origin: Some(distance.kind()),
         }

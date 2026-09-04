@@ -4,7 +4,7 @@ use mlua::{Lua, MultiValue, Table};
 
 use crate::{
     AppearancePolicy, BlurIgnoreAlpha, BlurMode, LayerKind, LayerRule, LayerRuleMatcher,
-    LayerSlideOrigin, PopupAppearancePolicy, ViewOpacity,
+    PopupAppearancePolicy, SlideOrigin, ViewOpacity,
     layer_rule::LayerAnimationPolicy,
     lua::{Candidate, boolean_value, for_each_field, number_value, schema_error, string_value},
     rule::lua::table_value,
@@ -99,7 +99,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         }
         "animation_direction" => {
             let value = string_value(value, "layer rule animation_direction")?;
-            animation_direction = Some(LayerSlideOrigin::parse(&value).ok_or_else(|| {
+            animation_direction = Some(SlideOrigin::parse(&value).ok_or_else(|| {
                 schema_error(
                     "layer rule animation_direction must be auto, left, right, up, or down",
                 )

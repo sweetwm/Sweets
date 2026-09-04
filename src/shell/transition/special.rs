@@ -261,6 +261,7 @@ impl SpecialWorkspaceTransition {
                     intent.spec.visual(),
                     intent.output_bounds,
                     intent.output_bounds,
+                    intent.output_bounds,
                 ),
                 from,
                 direction,
