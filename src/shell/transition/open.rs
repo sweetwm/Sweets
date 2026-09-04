@@ -15,7 +15,7 @@ use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect
 
 use super::{
     motion::positive,
-    visibility::{VisibilitySceneSample, WindowVisibilityFade},
+    visibility::{ResolvedVisibility, VisibilitySceneSample, WindowVisibilityFade},
 };
 
 use crate::shell::{
@@ -82,7 +82,7 @@ impl OpeningPresentation {
         output_name: String,
         outer: LayoutRect,
         content: LayoutRect,
-        spec: sweets_config::WindowAnimationSpec,
+        spec: ResolvedVisibility,
         restore: bool,
     ) -> Self {
         Self {
@@ -291,6 +291,11 @@ impl ShellState {
             {
                 continue;
             }
+            let resolved = self.resolve_visibility(
+                if restoring { restore_spec } else { open_spec },
+                outer,
+                &output_name,
+            );
             let generation = self.next_generation();
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == *id) {
                 view.open = Some(OpeningPresentation::new(
@@ -298,7 +303,7 @@ impl ShellState {
                     output_name,
                     outer,
                     content,
-                    if restoring { restore_spec } else { open_spec },
+                    resolved,
                     restoring,
                 ));
                 started += 1;
@@ -557,18 +562,28 @@ fn coordinated_open_membership(
 
 #[cfg(test)]
 mod tests {
-    use super::{OpeningPresentation, coordinated_open_membership};
+    use super::{OpeningPresentation, ResolvedVisibility, coordinated_open_membership};
     use crate::shell::transition::resize::{ResizeGeometry, ResizeResidual};
     use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect};
     use std::time::Duration;
+
+    fn outer() -> LayoutRect {
+        LayoutRect::new((10, 20), (100, 80))
+    }
+
+    /// These specs all write their distance, so the measurement is inert and
+    /// the object stands in for its own output
+    fn resolved(spec: sweets_config::WindowAnimationSpec) -> ResolvedVisibility {
+        ResolvedVisibility::measured(spec, outer(), outer())
+    }
 
     fn opening(spec: sweets_config::WindowAnimationSpec) -> OpeningPresentation {
         OpeningPresentation::new(
             TransitionGeneration::FIRST,
             "test".to_owned(),
-            LayoutRect::new((10, 20), (100, 80)),
+            outer(),
             LayoutRect::new((12, 22), (96, 76)),
-            spec,
+            resolved(spec),
             false,
         )
     }
@@ -722,7 +737,7 @@ mod tests {
             "test".to_owned(),
             LayoutRect::new((10, 20), (100, 80)),
             LayoutRect::new((12, 22), (96, 76)),
-            minimize_zoom_spec(),
+            resolved(minimize_zoom_spec()),
             true,
         );
         assert!(restore.is_restore());

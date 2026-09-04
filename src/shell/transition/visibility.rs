@@ -37,6 +37,47 @@ impl VisibilityDirection {
     }
 }
 
+/// One configured visual beside the pixels its slide actually travels
+///
+/// The spec keeps the distance *policy* the user wrote, which stays `auto`
+/// forever; the pixels are that policy measured once against the object's own
+/// rectangle and the output pacing it. They are separate because a measured
+/// distance may legitimately exceed what a configuration is allowed to name -
+/// an ultrawide's horizontal clearance passes the written cap
+#[derive(Clone, Copy, Debug)]
+pub(in crate::shell) struct ResolvedVisibility {
+    spec: sweets_config::WindowAnimationSpec,
+    distance: sweets_config::WindowAnimationDistance,
+}
+
+impl ResolvedVisibility {
+    pub(in crate::shell) const fn new(
+        spec: sweets_config::WindowAnimationSpec,
+        distance: sweets_config::WindowAnimationDistance,
+    ) -> Self {
+        Self { spec, distance }
+    }
+
+    /// One spec resolved against the object's rectangle and its pacing output
+    pub(in crate::shell) fn measured(
+        spec: sweets_config::WindowAnimationSpec,
+        object: LayoutRect,
+        output: LayoutRect,
+    ) -> Self {
+        let distance = spec
+            .resolve_distance(|direction| super::motion::slide_clearing(object, output, direction));
+        Self { spec, distance }
+    }
+
+    pub(in crate::shell) const fn spec(self) -> sweets_config::WindowAnimationSpec {
+        self.spec
+    }
+
+    pub(in crate::shell) const fn distance(self) -> sweets_config::WindowAnimationDistance {
+        self.distance
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct PendingVisibilitySample {
     frame: AnimationFrameSample,
@@ -61,6 +102,10 @@ enum VisibilityPhase {
 pub(in crate::shell) struct WindowVisibilityFade {
     generation: TransitionGeneration,
     outer: LayoutRect,
+    /// The spec's distance policy already resolved against `outer` and the
+    /// output pacing this transition. `auto` is a measurement, so it is taken
+    /// once here rather than at every sample
+    distance: sweets_config::WindowAnimationDistance,
     accepted_visibility: f32,
     accepted_scale: f64,
     accepted_offset: (i32, i32),
@@ -91,7 +136,7 @@ impl WindowVisibilityFade {
     pub(in crate::shell) fn new(
         generation: TransitionGeneration,
         outer: LayoutRect,
-        spec: Option<sweets_config::WindowAnimationSpec>,
+        spec: Option<ResolvedVisibility>,
     ) -> Self {
         Self::at(
             generation,
@@ -110,7 +155,7 @@ impl WindowVisibilityFade {
     pub(in crate::shell) fn entering(
         generation: TransitionGeneration,
         outer: LayoutRect,
-        spec: sweets_config::WindowAnimationSpec,
+        spec: ResolvedVisibility,
     ) -> Self {
         Self::travelling(generation, outer, spec, 0.0, VisibilityDirection::In)
     }
@@ -124,7 +169,7 @@ impl WindowVisibilityFade {
     pub(in crate::shell) fn travelling(
         generation: TransitionGeneration,
         outer: LayoutRect,
-        spec: sweets_config::WindowAnimationSpec,
+        spec: ResolvedVisibility,
         from: f32,
         direction: VisibilityDirection,
     ) -> Self {
@@ -140,16 +185,22 @@ impl WindowVisibilityFade {
     fn at(
         generation: TransitionGeneration,
         outer: LayoutRect,
-        spec: Option<sweets_config::WindowAnimationSpec>,
+        resolved: Option<ResolvedVisibility>,
         visibility: f32,
         phase: VisibilityPhase,
     ) -> Self {
+        let spec = resolved.map(ResolvedVisibility::spec);
+        let distance = resolved.map_or(
+            sweets_config::WindowAnimationDistance::resolved(0),
+            ResolvedVisibility::distance,
+        );
         Self {
             generation,
             outer,
+            distance,
             accepted_visibility: visibility,
             accepted_scale: visibility_scale(spec, f64::from(visibility)),
-            accepted_offset: visibility_offset(spec, f64::from(visibility)),
+            accepted_offset: visibility_offset(spec, distance, f64::from(visibility)),
             pending: None,
             accepted_at: None,
             phase,
@@ -230,7 +281,7 @@ impl WindowVisibilityFade {
             frame: AnimationFrameSample::new(self.generation, sampled_at),
             visibility,
             scale: visibility_scale(self.spec, f64::from(visibility)),
-            offset: visibility_offset(self.spec, f64::from(visibility)),
+            offset: visibility_offset(self.spec, self.distance, f64::from(visibility)),
             endpoint,
         });
         true
@@ -294,7 +345,7 @@ impl WindowVisibilityFade {
         let endpoint = direction.endpoint();
         self.accepted_visibility = endpoint as f32;
         self.accepted_scale = visibility_scale(self.spec, endpoint);
-        self.accepted_offset = visibility_offset(self.spec, endpoint);
+        self.accepted_offset = visibility_offset(self.spec, self.distance, endpoint);
     }
 
     /// The sample to draw: the one in flight, or the last accepted one.
@@ -310,8 +361,24 @@ impl WindowVisibilityFade {
         self.sample(alpha, scale, offset)
     }
 
+    /// The raw timeline progress, 1.0 present and 0.0 hidden
+    ///
+    /// This is not what the object is drawn at. A plain slide travels whole, so
+    /// its drawn alpha is projected to 1.0 while this keeps advancing - and the
+    /// two consumers here need the progress: a reversal resumes from it, and a
+    /// companion element that is not part of the travelling object follows it.
+    /// Reading the drawn alpha instead pins both to 1.0 for a whole slide
+    pub(in crate::shell) fn visibility(&self, scene: bool) -> f32 {
+        if scene {
+            self.pending
+                .map_or(self.accepted_visibility, |pending| pending.visibility)
+        } else {
+            self.accepted_visibility
+        }
+    }
+
     /// The last sample the renderer accepted, which is the only valid source
-    /// for an interruption: a sample still in flight was never presented.
+    /// for an interruption: a sample still in flight was never presented
     pub(in crate::shell) fn accepted_sample(&self) -> VisibilitySceneSample {
         self.sample(
             self.accepted_visibility,
@@ -341,7 +408,12 @@ impl WindowVisibilityFade {
                 self.outer, self.outer, scale, offset,
             )
             .unwrap_or(self.outer),
-            alpha,
+            // A plain slide travels whole: it enters from beyond the edge it is
+            // heading for, already complete, so driving its alpha from the same
+            // progress that drives its offset would make `slide` read as a fade
+            // that happens to move. `slide_fade` is the one bit that asks for
+            // both, and every family reaching this machine can ask for it
+            alpha: self.spec.map_or(alpha, |spec| spec.projected_alpha(alpha)),
             scale,
             offset,
             effect: self.effect(),
@@ -352,7 +424,7 @@ impl WindowVisibilityFade {
         self.damage_over(
             super::motion::transition_damage_bounds(
                 self.outer,
-                visibility_endpoint_offset(self.spec),
+                visibility_endpoint_offset(self.spec, self.distance),
                 crate::rendering::MAX_EXPANDED_RADIUS,
             ),
             output_name,
@@ -381,6 +453,24 @@ impl WindowVisibilityFade {
     }
 }
 
+impl crate::shell::ShellState {
+    /// One configured whole-object visual resolved against the object's own
+    /// rectangle and the output pacing it
+    ///
+    /// An unknown output measures the object against itself, which carries it
+    /// exactly out of its own footprint. That is bounded and visible, unlike a
+    /// zero travel, which would draw `slide` as a transition that never moves
+    pub(in crate::shell) fn resolve_visibility(
+        &self,
+        spec: sweets_config::WindowAnimationSpec,
+        outer: LayoutRect,
+        output_name: &str,
+    ) -> ResolvedVisibility {
+        let output = self.desktop.output_bounds(output_name).unwrap_or(outer);
+        ResolvedVisibility::measured(spec, outer, output)
+    }
+}
+
 fn visibility_scale(spec: Option<sweets_config::WindowAnimationSpec>, visibility: f64) -> f64 {
     spec.map_or(1.0, |spec| {
         super::motion::whole_object_scale(spec, visibility)
@@ -389,15 +479,21 @@ fn visibility_scale(spec: Option<sweets_config::WindowAnimationSpec>, visibility
 
 fn visibility_offset(
     spec: Option<sweets_config::WindowAnimationSpec>,
+    distance: sweets_config::WindowAnimationDistance,
     visibility: f64,
 ) -> (i32, i32) {
     spec.map_or((0, 0), |spec| {
-        super::motion::whole_object_offset(spec, visibility)
+        super::motion::whole_object_offset(spec, distance, visibility)
     })
 }
 
-fn visibility_endpoint_offset(spec: Option<sweets_config::WindowAnimationSpec>) -> (i32, i32) {
-    spec.map_or((0, 0), super::motion::whole_object_endpoint_offset)
+fn visibility_endpoint_offset(
+    spec: Option<sweets_config::WindowAnimationSpec>,
+    distance: sweets_config::WindowAnimationDistance,
+) -> (i32, i32) {
+    spec.map_or((0, 0), |spec| {
+        super::motion::whole_object_endpoint_offset(spec, distance)
+    })
 }
 
 #[cfg(test)]
@@ -434,12 +530,18 @@ mod tests {
         spec("/test/close-slide.lua", source.as_bytes())
     }
 
+    fn outer() -> LayoutRect {
+        LayoutRect::new((10, 20), (100, 80))
+    }
+
+    /// These specs all write their distance, so the measurement is inert and
+    /// the object stands in for its own output
+    fn resolved(spec: sweets_config::WindowAnimationSpec) -> super::ResolvedVisibility {
+        super::ResolvedVisibility::measured(spec, outer(), outer())
+    }
+
     fn fade(spec: sweets_config::WindowAnimationSpec) -> WindowVisibilityFade {
-        WindowVisibilityFade::new(
-            TransitionGeneration::FIRST,
-            LayoutRect::new((10, 20), (100, 80)),
-            Some(spec),
-        )
+        WindowVisibilityFade::new(TransitionGeneration::FIRST, outer(), Some(resolved(spec)))
     }
 
     #[test]

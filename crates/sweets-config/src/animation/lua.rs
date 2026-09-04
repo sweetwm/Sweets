@@ -3,8 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    AnimationDuration, AnimationSpec, LayerSlideDistance, LayerSlideOrigin,
-    WindowAnimationDirection, WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
+    AnimationDuration, AnimationSpec, LayerSlideOrigin, SlideDistance, WindowAnimationDirection,
+    WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
     WorkspaceAnimationDirection,
     animation::curve::{CurveRegistry, lua::curve_value},
     lua::{
@@ -144,12 +144,7 @@ fn seed_defaults(
     Ok(())
 }
 
-/// Which whole-object visuals one section accepts.
-///
-/// A window is composited from a renderer-owned image, so it can be scaled. A
-/// layer surface is drawn from its live surface tree, which the scene can
-/// translate and blend but not scale, so `zoom` is rejected at the boundary
-/// rather than silently ignored at render time.
+/// Which whole-object visuals one section accepts
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum EffectSet {
     Whole,
@@ -157,25 +152,29 @@ enum EffectSet {
 }
 
 impl EffectSet {
-    fn parse(self, value: &str) -> Option<WindowAnimationType> {
+    /// One section's `type`, which also decides whether a slide fades
+    fn parse(self, value: &str) -> Option<(WindowAnimationType, bool)> {
+        if value == "slide_fade" {
+            return Some((WindowAnimationType::Slide, true));
+        }
         let effect = WindowAnimationType::parse(value)?;
         match (self, effect) {
             (Self::Translatable, WindowAnimationType::Zoom) => None,
-            _ => Some(effect),
+            _ => Some((effect, false)),
         }
     }
 
     const fn accepted(self) -> &'static str {
         match self {
-            Self::Whole => "fade, zoom, or slide",
+            Self::Whole => "fade, zoom, slide, or slide_fade",
             Self::Translatable => "fade, slide, or slide_fade",
         }
     }
 
-    /// Whether this section has a `scale` to tune.
+    /// Whether this section has a `scale` to tune
     ///
     /// `scale` exists only for `zoom`, so a section that cannot zoom rejects
-    /// it rather than validating a value nothing will ever read.
+    /// it rather than validating a value nothing will ever read
     const fn scales(self) -> bool {
         matches!(self, Self::Whole)
     }
@@ -190,18 +189,11 @@ fn parse_window_effect(
     parse_effect(table, section, EffectSet::Whole, spec, curves)
 }
 
-/// A layer section's `type`, which also decides whether a slide fades
-fn parse_layer_type(value: &str) -> Option<(WindowAnimationType, bool)> {
-    match value {
-        "slide_fade" => Some((WindowAnimationType::Slide, true)),
-        other => EffectSet::Translatable
-            .parse(other)
-            .map(|effect| (effect, false)),
-    }
-}
-
-/// A layer section, whose `type` may also be `slide_fade` and whose
-/// `direction` may also be `auto`
+/// A layer section, whose `direction` may also be `auto`
+///
+/// Everything else it accepts is what a window section accepts: a layer
+/// surface resolves *where* its slide comes from, which a window cannot yet
+/// answer for itself
 fn parse_layer_effect(
     table: Table,
     section: &str,
@@ -209,18 +201,6 @@ fn parse_layer_effect(
     curves: &CurveRegistry,
 ) -> mlua::Result<()> {
     for_each_field(table, section, |key, value| match key.as_str() {
-        "type" => {
-            let value = string_value(value, &format!("{section}.type"))?;
-            let (effect, slide_fades) = parse_layer_type(&value).ok_or_else(|| {
-                schema_error(format!(
-                    "{section}.type must be {}",
-                    EffectSet::Translatable.accepted()
-                ))
-            })?;
-            spec.visual_mut().set_effect(effect);
-            spec.set_slide_fades(slide_fades);
-            Ok(())
-        }
         "direction" => {
             let value = string_value(value, &format!("{section}.direction"))?;
             let origin = LayerSlideOrigin::parse(&value).ok_or_else(|| {
@@ -229,10 +209,6 @@ fn parse_layer_effect(
                 ))
             })?;
             spec.set_origin(origin);
-            Ok(())
-        }
-        "distance" => {
-            spec.set_distance(parse_layer_distance(value, &format!("{section}.distance"))?);
             Ok(())
         }
         _ => parse_effect_field(
@@ -246,15 +222,16 @@ fn parse_layer_effect(
     })
 }
 
-/// A layer section's `distance`, which is `"auto"` or a number of pixels.
+/// A section's `distance`, which is `"auto"` or a number of pixels
 ///
-/// A window section takes only the number: it is placed by a layout and has no
-/// edge of its own to clear, so there is nothing for `"auto"` to measure there.
-pub(crate) fn parse_layer_distance(value: Value, field: &str) -> mlua::Result<LayerSlideDistance> {
+/// `"auto"` is the smallest travel that carries the object entirely outside the
+/// edge it slides toward. Only the compositor can answer it, because the answer
+/// is a function of that object's own size and position
+pub(crate) fn parse_slide_distance(value: Value, field: &str) -> mlua::Result<SlideDistance> {
     if matches!(value, Value::String(_)) {
         let text = string_value(value, field)?;
         return if text == "auto" {
-            Ok(LayerSlideDistance::Edge)
+            Ok(SlideDistance::Edge)
         } else {
             Err(distance_error(field))
         };
@@ -268,7 +245,7 @@ pub(crate) fn parse_layer_distance(value: Value, field: &str) -> mlua::Result<La
     .map_err(|_| distance_error(field))?;
     let distance = WindowAnimationDistance::new(pixels as u16)
         .unwrap_or_else(|| unreachable!("integer bounds were validated"));
-    Ok(LayerSlideDistance::Fixed(distance))
+    Ok(SlideDistance::Fixed(distance))
 }
 
 fn distance_error(field: &str) -> mlua::Error {
@@ -291,7 +268,7 @@ fn parse_effect(
     })
 }
 
-/// One field shared by every whole-object section.
+/// One field shared by every whole-object section
 fn parse_effect_field(
     key: &str,
     value: Value,
@@ -306,10 +283,11 @@ fn parse_effect_field(
         }
         "type" => {
             let value = string_value(value, &format!("{section}.type"))?;
-            let effect = effects.parse(&value).ok_or_else(|| {
+            let (effect, slide_fades) = effects.parse(&value).ok_or_else(|| {
                 schema_error(format!("{section}.type must be {}", effects.accepted()))
             })?;
             spec.set_effect(effect);
+            spec.set_slide_fades(slide_fades);
             Ok(())
         }
         "scale" if !effects.scales() => Err(schema_error(format!(
@@ -338,22 +316,8 @@ fn parse_effect_field(
             spec.set_direction(direction);
             Ok(())
         }
-        "distance" if matches!(&value, Value::String(text) if text.as_bytes() == "auto") => {
-            Err(schema_error(format!(
-                "{section}.distance must be a number; auto is accepted only by \
-                 layer_open and layer_close"
-            )))
-        }
         "distance" => {
-            let value = integer_value(
-                value,
-                &format!("{section}.distance"),
-                i32::from(WindowAnimationDistance::MIN),
-                i32::from(WindowAnimationDistance::MAX),
-            )?;
-            let distance = WindowAnimationDistance::new(value as u16)
-                .unwrap_or_else(|| unreachable!("integer bounds were validated"));
-            spec.set_distance(distance);
+            spec.set_distance(parse_slide_distance(value, &format!("{section}.distance"))?);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown {section} field `{key}`"))),

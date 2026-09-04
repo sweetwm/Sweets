@@ -156,7 +156,6 @@ impl WindowAnimationDistance {
     pub const MIN: u16 = 0;
     pub const MAX: u16 = 4096;
     pub const RESOLVED_MAX: u32 = 32_768;
-    pub const DEFAULT: Self = Self(48);
 
     pub const fn new(value: u16) -> Option<Self> {
         if value <= Self::MAX {
@@ -176,12 +175,6 @@ impl WindowAnimationDistance {
 
     pub const fn value(self) -> u32 {
         self.0
-    }
-}
-
-impl Default for WindowAnimationDistance {
-    fn default() -> Self {
-        Self::DEFAULT
     }
 }
 
@@ -212,14 +205,54 @@ impl Default for WindowAnimationScale {
     }
 }
 
+/// How far a whole-object slide travels
+///
+/// `Edge` is only answerable by the compositor, because it is a function of the
+/// object's own size and position: a corner-anchored notification clears its
+/// edge in its own width while a centred launcher crosses half the output
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SlideDistance {
+    /// The smallest travel carrying the object entirely outside the edge it
+    /// slides toward
+    #[default]
+    Edge,
+    /// One fixed number of logical pixels, whatever the object is
+    Fixed(WindowAnimationDistance),
+}
+
+impl SlideDistance {
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::Edge => "auto",
+            Self::Fixed(_) => "fixed",
+        }
+    }
+
+    /// This policy applied to one caller-measured clearing distance
+    pub const fn resolve(self, clearing: WindowAnimationDistance) -> WindowAnimationDistance {
+        match self {
+            Self::Edge => clearing,
+            Self::Fixed(distance) => distance,
+        }
+    }
+}
+
 /// Window transition settings retain effect-specific tuning beside common timing
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WindowAnimationSpec {
     animation: AnimationSpec,
     effect: WindowAnimationType,
+    /// Whether a slide also fades, which `type = "slide_fade"` asks for.
+    ///
+    /// It is one bit beside the effect rather than a fourth [`WindowAnimationType`]
+    /// variant, because that enum is read as `== Slide` or `!= Fade` to decide
+    /// whether an object travels, what its endpoint offset is, whether borders
+    /// are drawn, and whether a pointer button settles it first. A fourth
+    /// variant falls on the wrong side of each of those silently
+    slide_fades: bool,
     scale: WindowAnimationScale,
     direction: WindowAnimationDirection,
-    distance: WindowAnimationDistance,
+    distance: SlideDistance,
 }
 
 impl WindowAnimationSpec {
@@ -227,9 +260,10 @@ impl WindowAnimationSpec {
         Self {
             animation: AnimationSpec::with_duration(milliseconds),
             effect: WindowAnimationType::Fade,
+            slide_fades: false,
             scale: WindowAnimationScale::DEFAULT,
             direction: WindowAnimationDirection::Down,
-            distance: WindowAnimationDistance::DEFAULT,
+            distance: SlideDistance::Edge,
         }
     }
 
@@ -261,8 +295,43 @@ impl WindowAnimationSpec {
         self.direction
     }
 
-    pub const fn distance(self) -> WindowAnimationDistance {
+    pub const fn distance(self) -> SlideDistance {
         self.distance
+    }
+
+    /// Whether a slide also fades, which `type = "slide_fade"` asks for
+    pub const fn slide_fades(self) -> bool {
+        self.slide_fades
+    }
+
+    /// This spec's distance policy resolved against one caller-measured
+    /// clearing distance
+    ///
+    /// Resolution is ordered: the distance is measured *along* the direction,
+    /// so the caller supplies a closure rather than a value and a fixed
+    /// distance measures nothing
+    pub fn resolve_distance(
+        self,
+        clearing: impl FnOnce(WindowAnimationDirection) -> WindowAnimationDistance,
+    ) -> WindowAnimationDistance {
+        match self.distance {
+            SlideDistance::Fixed(distance) => distance,
+            SlideDistance::Edge => clearing(self.direction),
+        }
+    }
+
+    /// The alpha this spec projects for one visibility sample
+    ///
+    /// A slide travels in from beyond the edge it is heading for, already
+    /// whole, so driving its alpha from the same progress that drives its
+    /// offset makes `slide` read as a fade that happens to move. `slide_fade`
+    /// asks for both
+    pub fn projected_alpha(self, alpha: f32) -> f32 {
+        if self.effect == WindowAnimationType::Slide && !self.slide_fades {
+            1.0
+        } else {
+            alpha
+        }
     }
 
     pub(crate) fn animation_mut(&mut self) -> &mut AnimationSpec {
@@ -281,8 +350,12 @@ impl WindowAnimationSpec {
         self.direction = direction;
     }
 
-    pub(crate) fn set_distance(&mut self, distance: WindowAnimationDistance) {
+    pub(crate) fn set_distance(&mut self, distance: SlideDistance) {
         self.distance = distance;
+    }
+
+    pub(crate) fn set_slide_fades(&mut self, slide_fades: bool) {
+        self.slide_fades = slide_fades;
     }
 }
 
@@ -298,10 +371,10 @@ pub type WindowOpenAnimationSpec = WindowAnimationSpec;
 /// Where a layer surface's slide starts from
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum LayerSlideOrigin {
-    /// Derived from the surface's anchor.
+    /// Derived from the surface's anchor
     #[default]
     Anchor,
-    /// One fixed direction, whatever the surface is anchored to.
+    /// One fixed direction, whatever the surface is anchored to
     Fixed(WindowAnimationDirection),
 }
 
@@ -321,39 +394,12 @@ impl LayerSlideOrigin {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum LayerSlideDistance {
-    #[default]
-    Edge,
-    /// One fixed number of logical pixels, whatever the surface is
-    Fixed(WindowAnimationDistance),
-}
-
-impl LayerSlideDistance {
-    pub const fn kind(self) -> &'static str {
-        match self {
-            Self::Edge => "auto",
-            Self::Fixed(_) => "fixed",
-        }
-    }
-
-    /// This policy applied to one caller-measured clearing distance
-    pub const fn resolve(self, clearing: WindowAnimationDistance) -> WindowAnimationDistance {
-        match self {
-            Self::Edge => clearing,
-            Self::Fixed(distance) => distance,
-        }
-    }
-}
-
 /// Layer-shell transition settings: a whole-object visual, plus where a slide
 /// travels from, how far it travels, and whether it fades on the way
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LayerAnimationSpec {
     visual: WindowAnimationSpec,
     origin: LayerSlideOrigin,
-    distance: LayerSlideDistance,
-    slide_fades: bool,
 }
 
 impl LayerAnimationSpec {
@@ -381,33 +427,36 @@ impl LayerAnimationSpec {
         self.visual.effect()
     }
 
-    pub const fn distance(self) -> LayerSlideDistance {
-        self.distance
+    pub const fn distance(self) -> SlideDistance {
+        self.visual.distance()
     }
 
     /// Whether a slide also fades, which `type = "slide_fade"` asks for
     pub const fn slide_fades(self) -> bool {
-        self.slide_fades
+        self.visual.slide_fades()
     }
 
     pub const EDGELESS_DIRECTION: WindowAnimationDirection = WindowAnimationDirection::Down;
 
+    /// This spec resolved against one surface's anchor and geometry: the visual
+    /// with its slide direction settled, beside the pixels that slide travels
+    ///
+    /// The two are returned separately because the spec carries the distance
+    /// *policy*, which stays what the user wrote. A resolved measurement may
+    /// legitimately exceed what a configuration is allowed to name
     pub fn resolved(
         self,
         anchor: Option<WindowAnimationDirection>,
         clearing: impl FnOnce(WindowAnimationDirection) -> WindowAnimationDistance,
-    ) -> WindowAnimationSpec {
+    ) -> (WindowAnimationSpec, WindowAnimationDistance) {
         let mut visual = self.visual;
         let direction = match self.origin {
             LayerSlideOrigin::Fixed(direction) => direction,
             LayerSlideOrigin::Anchor => anchor.unwrap_or(Self::EDGELESS_DIRECTION),
         };
         visual.set_direction(direction);
-        visual.set_distance(match self.distance {
-            LayerSlideDistance::Fixed(distance) => distance,
-            LayerSlideDistance::Edge => clearing(direction),
-        });
-        visual
+        let distance = visual.resolve_distance(clearing);
+        (visual, distance)
     }
 
     pub(crate) fn visual_mut(&mut self) -> &mut WindowAnimationSpec {
@@ -422,20 +471,14 @@ impl LayerAnimationSpec {
     }
 
     #[must_use]
-    pub fn with_distance(self, distance: LayerSlideDistance) -> Self {
-        Self { distance, ..self }
+    pub fn with_distance(self, distance: SlideDistance) -> Self {
+        let mut resolved = self;
+        resolved.visual.set_distance(distance);
+        resolved
     }
 
     pub(crate) fn set_origin(&mut self, origin: LayerSlideOrigin) {
         self.origin = origin;
-    }
-
-    pub(crate) fn set_distance(&mut self, distance: LayerSlideDistance) {
-        self.distance = distance;
-    }
-
-    pub(crate) fn set_slide_fades(&mut self, slide_fades: bool) {
-        self.slide_fades = slide_fades;
     }
 }
 
@@ -444,13 +487,11 @@ impl Default for LayerAnimationSpec {
         Self {
             visual: WindowAnimationSpec::default(),
             origin: LayerSlideOrigin::Anchor,
-            distance: LayerSlideDistance::Edge,
-            slide_fades: false,
         }
     }
 }
 
-/// Whole-overlay visual settings for showing or hiding the special workspace.
+/// Whole-overlay visual settings for showing or hiding the special workspace
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SpecialWorkspaceAnimationSpec {
     visual: WindowAnimationSpec,
@@ -489,7 +530,7 @@ impl SpecialWorkspaceAnimationSpec {
         self.visual.direction()
     }
 
-    pub const fn distance(self) -> WindowAnimationDistance {
+    pub const fn distance(self) -> SlideDistance {
         self.visual.distance()
     }
 

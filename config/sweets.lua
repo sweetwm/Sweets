@@ -280,27 +280,30 @@ sweets.animations({
     },
     window_open = {
         enabled = true,
-        type = "fade", -- fade | zoom | slide
+        -- "slide" travels in whole; "slide_fade" also fades on the way
+        type = "fade", -- fade | zoom | slide | slide_fade
         scale = 0.8,
         direction = "down",
-        distance = 48,
+        -- "auto" travels exactly far enough to start outside the screen, which
+        -- depends on the window's own size and position
+        distance = "auto", -- auto | 0..=4096
         duration = 220,
      -- curve = "my_curve",
     },
     window_close = {
         enabled = true,
-        type = "fade", -- fade | zoom | slide
+        type = "fade", -- fade | zoom | slide | slide_fade
         scale = 0.8,
         direction = "down",
-        distance = 48,
+        distance = "auto", -- auto | 0..=4096
         duration = 220,
     },
     window_minimize = {
         enabled = true,
-        type = "fade", -- fade | zoom | slide
+        type = "fade", -- fade | zoom | slide | slide_fade
         scale = 0.8,
         direction = "down",
-        distance = 48,
+        distance = "auto", -- auto | 0..=4096
         duration = 220,
     },
     -- Layer surfaces that reserve no space: launchers, notifications, OSDs
@@ -329,10 +332,10 @@ sweets.animations({
     },
     special_workspace = {
         enabled = true,
-        type = "fade", -- fade | zoom | slide
+        type = "fade", -- fade | zoom | slide | slide_fade
         scale = 0.8,
         direction = "down",
-        distance = 48,
+        distance = "auto", -- auto | 0..=4096
         duration = 220,
     },
 })

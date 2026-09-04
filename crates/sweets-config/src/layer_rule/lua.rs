@@ -107,7 +107,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
             Ok(())
         }
         "animation_distance" => {
-            animation_distance = Some(crate::animation::lua::parse_layer_distance(
+            animation_distance = Some(crate::animation::lua::parse_slide_distance(
                 value,
                 "layer rule animation_distance",
             )?);

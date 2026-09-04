@@ -2,7 +2,7 @@ use std::path::Path;
 
 use sweets_config::{
     BlurIgnoreAlpha, BlurMode, ConfigErrorKind, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity,
-    LayerKind, LayerSlideDistance, LayerSlideOrigin, ViewOpacity, WindowAnimationDirection,
+    LayerKind, LayerSlideOrigin, SlideDistance, ViewOpacity, WindowAnimationDirection,
     WindowAnimationDistance, load_source,
 };
 
@@ -274,7 +274,7 @@ fn layer_rule_animation_distance_overrides_the_resolved_distance()
     // A rule carrying nothing but `animation_distance` is valid on its own
     assert_eq!(
         resolve("mako", LayerKind::Top).animation_distance(),
-        Some(LayerSlideDistance::Fixed(
+        Some(SlideDistance::Fixed(
             WindowAnimationDistance::new(64).expect("64 is within bounds")
         ))
     );
@@ -289,12 +289,12 @@ fn layer_rule_animation_distance_overrides_the_resolved_distance()
     // Later rules win, and `auto` overrides rather than saying nothing
     assert_eq!(
         resolve("rofi", LayerKind::Overlay).animation_distance(),
-        Some(LayerSlideDistance::Edge)
+        Some(SlideDistance::Edge)
     );
     // The layer-wide rule still applies to an overlay no later rule names
     assert_eq!(
         resolve("waybar", LayerKind::Overlay).animation_distance(),
-        Some(LayerSlideDistance::Fixed(
+        Some(SlideDistance::Fixed(
             WindowAnimationDistance::new(200).expect("200 is within bounds")
         ))
     );

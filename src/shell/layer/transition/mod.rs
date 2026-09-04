@@ -2,7 +2,7 @@
 
 use smithay::{output::Output, wayland::shell::wlr_layer::Anchor};
 use sweets_config::{
-    LayerAnimationSpec, LayerSlideDistance, LayerSlideOrigin, WindowAnimationDirection,
+    LayerAnimationSpec, LayerSlideOrigin, SlideDistance, WindowAnimationDirection,
     WindowAnimationDistance, WindowAnimationSpec, WindowAnimationType,
 };
 
@@ -119,7 +119,7 @@ impl LayerSlideResolution {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct LayerSlideRule {
     pub(super) origin: Option<LayerSlideOrigin>,
-    pub(super) distance: Option<LayerSlideDistance>,
+    pub(super) distance: Option<SlideDistance>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -140,21 +140,7 @@ impl LayerSlideBounds {
 
     /// How far this surface must travel to leave the output entirely
     fn clearing(self, direction: WindowAnimationDirection) -> WindowAnimationDistance {
-        let (left, top) = self.surface.location;
-        let right = left.saturating_add(self.surface.size.0);
-        let bottom = top.saturating_add(self.surface.size.1);
-        let (output_left, output_top) = self.output.location;
-        let output_right = output_left.saturating_add(self.output.size.0);
-        let output_bottom = output_top.saturating_add(self.output.size.1);
-        let travel = match direction {
-            WindowAnimationDirection::Up => bottom.saturating_sub(output_top),
-            WindowAnimationDirection::Down => output_bottom.saturating_sub(top),
-            WindowAnimationDirection::Left => right.saturating_sub(output_left),
-            WindowAnimationDirection::Right => output_right.saturating_sub(left),
-        };
-        // A surface already outside the edge it travels toward needs no travel
-        // at all, which a negative value is exactly saying
-        WindowAnimationDistance::resolved(travel.max(0).unsigned_abs())
+        crate::shell::transition::motion::slide_clearing(self.surface, self.output, direction)
     }
 }
 
@@ -163,9 +149,10 @@ impl LayerSlideBounds {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ResolvedLayerSlide {
     pub(super) spec: WindowAnimationSpec,
-    pub(super) slide_fades: bool,
+    /// `spec`'s distance policy measured against this surface's own rectangle
+    pub(super) travel: WindowAnimationDistance,
     pub(super) resolution: LayerSlideResolution,
-    pub(super) distance: LayerSlideDistance,
+    pub(super) distance: SlideDistance,
 }
 
 /// Resolves one surface's animation against its rule overrides, its anchor and
@@ -186,19 +173,12 @@ pub(super) fn resolve_layer_slide(
         LayerSlideOrigin::Anchor if edge.is_some() => LayerSlideResolution::Anchor,
         LayerSlideOrigin::Anchor => LayerSlideResolution::Fallback,
     };
+    let (visual, travel) = spec.resolved(edge, |direction| bounds.clearing(direction));
     ResolvedLayerSlide {
-        spec: spec.resolved(edge, |direction| bounds.clearing(direction)),
-        slide_fades: spec.slide_fades(),
+        spec: visual,
+        travel,
         resolution,
         distance: spec.distance(),
-    }
-}
-
-pub(super) fn projected_alpha(effect: WindowAnimationType, alpha: f32, slide_fades: bool) -> f32 {
-    if effect == WindowAnimationType::Slide && !slide_fades {
-        1.0
-    } else {
-        alpha
     }
 }
 
@@ -210,13 +190,17 @@ pub(super) struct SlideTravel {
 }
 
 impl SlideTravel {
-    pub(super) fn of(spec: WindowAnimationSpec, distance: LayerSlideDistance) -> Self {
+    pub(super) fn of(
+        spec: WindowAnimationSpec,
+        travel: WindowAnimationDistance,
+        distance: SlideDistance,
+    ) -> Self {
         if spec.effect() != WindowAnimationType::Slide {
             return Self::default();
         }
         Self {
             direction: Some(spec.direction().name()),
-            distance: Some(spec.distance().value()),
+            distance: Some(travel.value()),
             distance_origin: Some(distance.kind()),
         }
     }

@@ -552,27 +552,60 @@ pub(in crate::shell) fn whole_object_scale(
     (hidden + (1.0 - hidden) * visibility).clamp(hidden, 1.0)
 }
 
+/// The offset for one visibility sample
+///
+/// `distance` is the spec's policy already resolved against the object's own
+/// geometry, because `auto` is a measurement only the compositor can take and
+/// a resolved value may legitimately exceed what a configuration may write
 pub(in crate::shell) fn whole_object_offset(
     spec: sweets_config::WindowAnimationSpec,
+    distance: sweets_config::WindowAnimationDistance,
     visibility: f64,
 ) -> (i32, i32) {
     if spec.effect() != sweets_config::WindowAnimationType::Slide {
         return (0, 0);
     }
     interpolate_offset(
-        spec.direction().offset(spec.distance()),
+        spec.direction().offset(distance),
         1.0 - visibility.clamp(0.0, 1.0),
     )
 }
 
 pub(in crate::shell) fn whole_object_endpoint_offset(
     spec: sweets_config::WindowAnimationSpec,
+    distance: sweets_config::WindowAnimationDistance,
 ) -> (i32, i32) {
     if spec.effect() == sweets_config::WindowAnimationType::Slide {
-        spec.direction().offset(spec.distance())
+        spec.direction().offset(distance)
     } else {
         (0, 0)
     }
+}
+
+/// How far `object` must travel along `direction` to leave `output` entirely
+///
+/// This is what `distance = "auto"` measures, for a layer surface and a window
+/// alike: the far edge of the object's own rectangle to the near edge of the
+/// output it is pacing on. An object already outside the edge it travels toward
+/// needs no travel at all, which a negative value is exactly saying
+pub(in crate::shell) fn slide_clearing(
+    object: LayoutRect,
+    output: LayoutRect,
+    direction: sweets_config::WindowAnimationDirection,
+) -> sweets_config::WindowAnimationDistance {
+    let (left, top) = object.location;
+    let right = left.saturating_add(object.size.0);
+    let bottom = top.saturating_add(object.size.1);
+    let (output_left, output_top) = output.location;
+    let output_right = output_left.saturating_add(output.size.0);
+    let output_bottom = output_top.saturating_add(output.size.1);
+    let travel = match direction {
+        sweets_config::WindowAnimationDirection::Up => bottom.saturating_sub(output_top),
+        sweets_config::WindowAnimationDirection::Down => output_bottom.saturating_sub(top),
+        sweets_config::WindowAnimationDirection::Left => right.saturating_sub(output_left),
+        sweets_config::WindowAnimationDirection::Right => output_right.saturating_sub(left),
+    };
+    sweets_config::WindowAnimationDistance::resolved(travel.max(0).unsigned_abs())
 }
 
 pub(in crate::shell) fn transform_layout_rect(
