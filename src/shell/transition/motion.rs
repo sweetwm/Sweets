@@ -462,6 +462,17 @@ impl GeometryMotion {
             Self::Resize(resize) => resize.accepted_presentation(),
         }
     }
+
+    /// The endpoint this motion is travelling to
+    ///
+    /// Whatever ends a motion records this, never
+    /// [`Self::accepted_presentation`] - see `record_motion_endpoint`
+    pub(in crate::shell) const fn target_presentation(&self) -> (LayoutRect, LayoutRect) {
+        match self {
+            Self::Move(movement) => movement.target_presentation(),
+            Self::Resize(resize) => resize.target_presentation(),
+        }
+    }
 }
 
 impl crate::shell::ShellState {

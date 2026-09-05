@@ -142,10 +142,6 @@ impl WindowVisualFrame<'_> {
         self.special
     }
 
-    /// The view whose cached ring this frame's borders may replace.
-    ///
-    /// A border is cached beside the content it encloses, so it follows
-    /// [`SceneViewImage::refreshed`] rather than asking a second question.
     pub(crate) const fn snapshot_owner(&self) -> Option<crate::shell::ImageId> {
         self.image.refreshed()
     }
@@ -273,6 +269,7 @@ impl ShellState {
             self.desktop.output_bounds(output_name),
         );
         let appearance = self.presented_appearance(view);
+        let (outer, content) = self.covered_by_commit(id, outer, content);
         let geometry = WindowVisualGeometry::new(outer, content, view.surface_location(content));
         let geometry = if workspace.is_some() {
             geometry
@@ -295,28 +292,6 @@ impl ShellState {
                 || close_snapshots_enabled
                 || minimize_snapshots_enabled)
             && self.desktop.output_contains(output_name, geometry.outer());
-        // A window a pointer is dragging fails both of those tests for most of
-        // its grab, and the drop that ends the grab is precisely when its image
-        // is needed: a window let go of into a smaller slot resizes out of the
-        // rectangle it was released at. Its slot is covered while the vacated
-        // cover lives, and once that retires at the survivors' handoff the
-        // window is usually hanging over an output edge, because a wide window
-        // carried toward a narrow slot cannot be centred on the pointer and
-        // stay wholly on the output.
-        //
-        // Retain rather than refresh. The pre-drag image is already the right
-        // size - a tiled drag carries the window, it does not resize it - and
-        // the crop is rebased to the frame's own window rectangle, so the
-        // location it was drawn at does not matter. Refreshing instead would
-        // hand the vacated cover an image of the window at the pointer to
-        // rebuild its own slot from, and would let two outputs fight over one
-        // entry while the window straddles a seam.
-        //
-        // The grab is not the whole lifetime. Clearing the overlay is the
-        // first thing a release does, and the round it starts only installs
-        // the motion that retains the image again at its handoff, so the
-        // fence in between would retire the image on exactly the frame the
-        // drop needs it. See `ShellState::dropped_view_awaiting_relayout`.
         let image = if refreshes_image {
             SceneViewImage::Refresh(crate::shell::ImageId::View(id))
         } else if motion_snapshots_enabled
@@ -350,6 +325,45 @@ impl ShellState {
 struct ManagedOutputClips {
     presentation: Option<Rectangle<i32, Logical>>,
     snapshot: Option<Rectangle<i32, Logical>>,
+}
+
+impl crate::shell::ShellState {
+    fn covered_by_commit(
+        &self,
+        id: ViewId,
+        outer: LayoutRect,
+        content: LayoutRect,
+    ) -> (LayoutRect, LayoutRect) {
+        if !self.desktop.is_occluded_by_layout(id) {
+            return (outer, content);
+        }
+        let Some(view) = self.views.iter().find(|view| view.id() == id) else {
+            return (outer, content);
+        };
+        if view.motion.is_some() || view.open.is_some() {
+            return (outer, content);
+        }
+        let Some(committed) = view.committed_size() else {
+            return (outer, content);
+        };
+        if super::super::audit::covers(content.size, Some(committed)) {
+            return (outer, content);
+        }
+        let size = (
+            content.size.0.min(committed.0).max(0),
+            content.size.1.min(committed.1).max(0),
+        );
+        let border = self.desktop.border_width(id);
+        let content = LayoutRect::new(content.location, size);
+        let outer = LayoutRect::new(
+            outer.location,
+            (
+                size.0.saturating_add(border.saturating_mul(2)),
+                size.1.saturating_add(border.saturating_mul(2)),
+            ),
+        );
+        (outer, content)
+    }
 }
 
 fn managed_output_clips(
