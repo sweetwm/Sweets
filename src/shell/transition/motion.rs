@@ -21,28 +21,23 @@ use smithay::backend::renderer::{element::Id, utils::CommitCounter};
 
 use crate::animation::{AnimationFrameSample, Timeline, TransitionGeneration};
 use crate::desktop::ViewId;
-use crate::layout::LayoutRect;
+use crate::layout::{LayoutRect, SlideTie};
 
 #[derive(Clone, Copy, Debug)]
 pub(in crate::shell) enum MotionPhase {
     Source,
     Running(Timeline),
-    /// Frozen at its accepted sample while a newer round takes ownership.
-    ///
-    /// It carries the phase it was frozen from, because a capture that turns
-    /// out to install no round has to give the motion back rather than leave
-    /// it stopped: see [`MotionCore::resume`].
     Held(Option<Timeline>),
 }
 
-/// What accepting one prepared frame did to the motion.
+/// What accepting one prepared frame did to the motion
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum MotionAccept {
-    /// The sample belonged to a superseded generation, or none was pending.
+    /// The sample belonged to a superseded generation, or none was pending
     Rejected,
-    /// The timeline is now running, or continues to run.
+    /// The timeline is now running, or continues to run
     Running,
-    /// The motion reached its target and should be retired.
+    /// The motion reached its target and should be retired
     Endpoint,
 }
 
@@ -54,74 +49,27 @@ pub(in crate::shell) struct MotionCore {
     phase: MotionPhase,
     damage_id: Id,
     damage_commit: CommitCounter,
-    /// The latest time this motion has already been interpolated for.
-    ///
-    /// Progress is a function of this time, so it must never go backwards.
-    /// Each output predicts its own next presentation independently, and on a
-    /// 60 Hz monitor beside a 144 Hz one those predictions interleave and
-    /// reverse - the sample time was observed running backwards by up to 6 ms
-    /// dozens of times in one move, which walks the window backwards just as
-    /// often.
     sampled_through: Option<Duration>,
-    /// Which outputs this motion owns while it runs. See [`MotionOutputs`].
-    ///
-    /// Which kind of motion carries it does not change the answer, so it lives
-    /// here rather than on one of them.
     outputs: MotionOutputs,
-    /// True when this motion advances with every member of one relayout rather
-    /// than from an output-local presentation prediction.
     coordinated_relayout: bool,
-    /// Which member of a crossing pair currently advances the one shared
-    /// sample. False names the source; true names the destination.
-    ///
-    /// This changes only when one output contains strictly more of the drawn
-    /// window than the other. Keeping it on ties prevents a half-on-each seam
-    /// sample from alternating clocks.
     pacing_destination: bool,
 }
 
-/// Which outputs one motion owns while it runs.
-///
-/// A motion carries this itself rather than letting the scene read it from the
-/// presented sample. Every capture rewrites that sample from the motion's
-/// *source* output, so a coalesced round capturing mid-flight took a crossing
-/// transition off the monitor it was arriving at for one frame - long enough to
-/// retire the image that monitor had already prepared, and to leave it
-/// re-preparing 50 ms later against a commit that no longer covered.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) enum MotionOutputs {
-    /// Only the output pacing it, so curve overshoot cannot enter a neighbour.
+    /// Only the output pacing it, so curve overshoot cannot enter a neighbour
     #[default]
     Confined,
-    /// Its own output and the one it is travelling to.
-    ///
-    /// Both own it for its whole run rather than from the frame its rectangle
-    /// reaches them, because each holds the window's pixels at its own density
-    /// and a late joiner would prepare from a different client frame than its
-    /// neighbour is already drawing.
     Crossing(String),
-    /// Wherever its geometry reaches.
-    ///
-    /// A drag is direct manipulation and nothing confines it, so the residual
-    /// that centres a dragged window under the pointer has no destination
-    /// output to name - it is drawn on every output the drag crosses.
     Unconfined,
 }
 
 impl MotionOutputs {
-    /// True while the motion may only be drawn on the output pacing it.
+    /// True while the motion may only be drawn on the output pacing it
     pub(crate) const fn is_confined(&self) -> bool {
         matches!(self, Self::Confined)
     }
 
-    /// True while a motion pacing `source` is also drawn on `output_name`.
-    ///
-    /// Every per-output question about a motion - does this output pace it,
-    /// prepare its sample, accept its frame, or stop scanning out for it - is
-    /// this question. Asking where the motion *started* instead left the
-    /// monitor a window was arriving at unpaced: it redrew only when something
-    /// else happened to damage it, so the travel arrived in a few large steps
-    /// while the compositor's frame rate never moved.
     pub(crate) fn draw_on(&self, source: &str, output_name: &str) -> bool {
         source == output_name || self.crossing_to() == Some(output_name)
     }
@@ -171,9 +119,6 @@ impl MotionCore {
         &self.outputs
     }
 
-    /// Chooses the clock belonging to the output that currently contains more
-    /// of a crossing window. Equal occupancy retains the existing choice so a
-    /// seam-straddling window cannot switch back and forth within one frame.
     pub(in crate::shell) const fn update_pacing_output(
         &mut self,
         source_area: i64,
@@ -188,22 +133,11 @@ impl MotionCore {
         }
     }
 
-    /// True when `output_name` supplies this motion's presentation timestamp.
+    /// True when `output_name` supplies this motion's presentation timestamp
     pub(in crate::shell) fn paced_by(&self, output_name: &str) -> bool {
         self.pacing_output() == output_name
     }
 
-    /// The output this motion is currently presented on.
-    ///
-    /// `output_name` is where the motion *started* and never changes, so a
-    /// crossing motion keeps naming the monitor it is leaving for its whole
-    /// run. Every capture writes the presented sample from this, and the sample
-    /// is what admission later compares against the desktop: a window that
-    /// crossed would be recorded as still presented on its old output, and the
-    /// next round - carrying no policy, because it moves nothing across
-    /// outputs - would judge it to be changing output and place it directly.
-    /// That is a window snapping while its neighbours animate, on the third of
-    /// three moves, once the crossing that would have excused it has ended.
     pub(in crate::shell) fn pacing_output(&self) -> &str {
         if self.pacing_destination
             && let Some(destination) = self.outputs.crossing_to()
@@ -214,7 +148,7 @@ impl MotionCore {
         }
     }
 
-    /// True while this motion may only be drawn on [`Self::output_name`].
+    /// True while this motion may only be drawn on [`Self::output_name`]
     pub(in crate::shell) const fn exclusive_output(&self) -> bool {
         self.outputs.is_confined()
     }
@@ -243,15 +177,6 @@ impl MotionCore {
         });
     }
 
-    /// Gives a held motion back to its own clock.
-    ///
-    /// A capture freezes every live motion so the round it is about to install
-    /// can take them over. When no round follows - the action turned out to be
-    /// a no-op - nothing else ever will: a held motion prepares no sample, so
-    /// it asks for no frame, and with no active or queued round there is no
-    /// timeout and nothing to settle it. The desktop then stays at the sample
-    /// it was frozen on. Resuming on the original timeline is what makes that
-    /// capture invisible, because the hold lasted one action.
     pub(in crate::shell) fn resume(&mut self) -> bool {
         let MotionPhase::Held(timeline) = self.phase else {
             return false;
@@ -271,10 +196,6 @@ impl MotionCore {
         self.damage_commit
     }
 
-    /// Opens one frame sample.
-    ///
-    /// Returns the interpolation progress and whether this frame reaches the
-    /// endpoint, or `None` when the motion is held and must not advance.
     pub(in crate::shell) fn begin_sample(&mut self, sampled_at: Duration) -> Option<(f64, bool)> {
         if self
             .sampled_through
@@ -299,7 +220,7 @@ impl MotionCore {
         AnimationFrameSample::new(self.generation, sampled_at)
     }
 
-    /// Applies one prepared frame that the renderer accepted.
+    /// Applies one prepared frame that the renderer accepted
     pub(in crate::shell) fn accept_frame(
         &mut self,
         frame: AnimationFrameSample,
@@ -327,11 +248,6 @@ impl MotionCore {
     }
 }
 
-/// The one geometry motion a view can own.
-///
-/// A relayout gives each member either a translation or a resize, never both,
-/// so this is a kind rather than two fields. Later transition families become
-/// further variants rather than further fields.
 pub(in crate::shell) enum GeometryMotion {
     Move(super::movement::WindowMovement),
     Resize(super::resize::WindowResize),
@@ -406,7 +322,6 @@ impl GeometryMotion {
         }
     }
 
-    /// Gives this motion back to its own clock; see [`MotionCore::resume`].
     pub(in crate::shell) fn resume(&mut self) -> bool {
         match self {
             Self::Move(movement) => movement.resume(),
@@ -414,7 +329,7 @@ impl GeometryMotion {
         }
     }
 
-    /// The output this motion is drawing on.
+    /// The output this motion is drawing on
     pub(in crate::shell) fn output_name(&self) -> &str {
         match self {
             Self::Move(movement) => movement.output_name(),
@@ -422,7 +337,6 @@ impl GeometryMotion {
         }
     }
 
-    /// True while this motion may only be drawn on [`Self::output_name`].
     pub(in crate::shell) const fn exclusive_output(&self) -> bool {
         match self {
             Self::Move(movement) => movement.exclusive_output(),
@@ -430,7 +344,7 @@ impl GeometryMotion {
         }
     }
 
-    /// Which outputs this motion owns while it runs.
+    /// Which outputs this motion owns while it runs
     pub(in crate::shell) fn outputs(&self) -> &MotionOutputs {
         match self {
             Self::Move(movement) => movement.outputs(),
@@ -449,13 +363,6 @@ impl GeometryMotion {
         }
     }
 
-    /// The outer and content rectangles the renderer last drew this view at.
-    ///
-    /// While a motion owns a view, this is where its pixels, its border and
-    /// its backdrop effect are; the held presentation describes the topology
-    /// the motion is still travelling to. The two differ by exactly the
-    /// distance left to travel, so anything freezing the presentation - a
-    /// close above all - has to freeze this one.
     pub(in crate::shell) fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
         match self {
             Self::Move(movement) => movement.accepted_presentation(),
@@ -463,10 +370,6 @@ impl GeometryMotion {
         }
     }
 
-    /// The endpoint this motion is travelling to
-    ///
-    /// Whatever ends a motion records this, never
-    /// [`Self::accepted_presentation`] - see `record_motion_endpoint`
     pub(in crate::shell) const fn target_presentation(&self) -> (LayoutRect, LayoutRect) {
         match self {
             Self::Move(movement) => movement.target_presentation(),
@@ -476,12 +379,6 @@ impl GeometryMotion {
 }
 
 impl crate::shell::ShellState {
-    /// Selects one frame clock for each live geometry motion.
-    ///
-    /// A seam-crossing motion is drawn on both outputs from the handoff, but it
-    /// must have one geometry sample or the halves tear at different refresh
-    /// rates. The output containing most of the last accepted rectangle owns
-    /// that sample; exact ties retain the current clock.
     pub(crate) fn refresh_geometry_motion_pacing(&mut self) {
         let desktop = &self.desktop;
         for motion in self
@@ -500,16 +397,6 @@ impl crate::shell::ShellState {
         }
     }
 
-    /// The output this view is still crossing to, when a previous round
-    /// authorized that migration and the desktop still agrees with it.
-    ///
-    /// One question, answered once for everything that asks a per-output
-    /// question about such a member: whether it may be presented off its target
-    /// output, whether its motion owns both sides of the seam, and whether the
-    /// renderer holds an image of where it is coming from. A held motion still
-    /// answers - a capture freezes the sample, not the migration it is half way
-    /// through - and a crossing bound somewhere the desktop no longer agrees
-    /// with is not one this round may continue.
     pub(in crate::shell) fn continuing_crossing(&self, view_id: ViewId) -> Option<&str> {
         let crossing = self
             .views
@@ -522,18 +409,6 @@ impl crate::shell::ShellState {
         (self.desktop.output_name_for_view(view_id) == Some(crossing)).then_some(crossing)
     }
 
-    /// Resumes every motion left held by a capture that installed no round.
-    ///
-    /// A capture freezes the live motions so the round it is about to install
-    /// can take them over, but it runs before the action is known to change
-    /// anything. An action the desktop rejects - a directional move at the
-    /// edge of its layout, a resize already at its limit - leaves them frozen
-    /// with no owner, no frame to advance them, no timeout and nothing for the
-    /// settled audit to observe, so the desktop stays on the sample they were
-    /// frozen at until some later action happens to capture again.
-    ///
-    /// Only an ownerless hold qualifies. An active round owns what it froze,
-    /// and a queued one will replace it when it starts.
     pub(in crate::shell) fn resume_ownerless_motions(&mut self) -> bool {
         let mut resumed = false;
         for view in &mut self.views {
@@ -545,12 +420,6 @@ impl crate::shell::ShellState {
     }
 }
 
-/// Whole-object transform math shared by every transition that scales, slides
-/// or fades a complete window.
-///
-/// This lived in the opening module, which meant the visibility fade, the
-/// special-workspace transition and hit testing all depended on one feature's
-/// module for shared geometry. It belongs beside the shared machine instead.
 pub(in crate::shell) fn whole_object_scale(
     spec: sweets_config::WindowAnimationSpec,
     visibility: f64,
@@ -563,12 +432,6 @@ pub(in crate::shell) fn whole_object_scale(
     (hidden + (1.0 - hidden) * visibility).clamp(hidden, 1.0)
 }
 
-/// The offset for one visibility sample
-///
-/// `direction` and `distance` are the spec's policies already resolved against
-/// the object's own position, because `auto` is a derivation only the
-/// compositor can make and a measured distance may legitimately exceed what a
-/// configuration may write
 pub(in crate::shell) fn whole_object_offset(
     spec: sweets_config::WindowAnimationSpec,
     direction: sweets_config::WindowAnimationDirection,
@@ -594,10 +457,6 @@ pub(in crate::shell) fn whole_object_endpoint_offset(
 }
 
 /// The four edges an object lies along, as one mask
-///
-/// A layer surface reads them from its anchor and a window from its slot, but
-/// the rule that turns them into a direction is the same one and is written
-/// once, in [`edge_direction`]
 pub(in crate::shell) mod edges {
     pub(in crate::shell) const TOP: u8 = 1;
     pub(in crate::shell) const BOTTOM: u8 = 2;
@@ -605,21 +464,16 @@ pub(in crate::shell) mod edges {
     pub(in crate::shell) const RIGHT: u8 = 8;
     pub(in crate::shell) const HORIZONTAL: u8 = LEFT | RIGHT;
     pub(in crate::shell) const VERTICAL: u8 = TOP | BOTTOM;
+    pub(in crate::shell) const TOP_LEFT: u8 = TOP | LEFT;
+    pub(in crate::shell) const TOP_RIGHT: u8 = TOP | RIGHT;
+    pub(in crate::shell) const BOTTOM_LEFT: u8 = BOTTOM | LEFT;
+    pub(in crate::shell) const BOTTOM_RIGHT: u8 = BOTTOM | RIGHT;
 }
 
 /// The edge these put an object against, if they put it against one
-///
-/// One edge, or that edge plus both edges perpendicular to it, is the edge:
-/// both describe an object lying along it. A corner names two rather than one,
-/// and the tie is broken by policy rather than by measurement - the horizontal
-/// edge wins - because a stack grows away from the horizontal edge it shares,
-/// so asking which edge the object sits *closer* to would send the second entry
-/// in a notification stack in from a different edge than the first
-///
-/// Everything left names no edge at all: all four, none, or two opposite ones,
-/// where the object spans its area and lies along neither
 pub(in crate::shell) const fn edge_direction(
     against: u8,
+    tie: SlideTie,
 ) -> Option<sweets_config::WindowAnimationDirection> {
     use sweets_config::WindowAnimationDirection as Direction;
     match against {
@@ -631,19 +485,39 @@ pub(in crate::shell) const fn edge_direction(
         value if value == edges::BOTTOM | edges::HORIZONTAL => Some(Direction::Down),
         value if value == edges::LEFT | edges::VERTICAL => Some(Direction::Left),
         value if value == edges::RIGHT | edges::VERTICAL => Some(Direction::Right),
-        value if value == edges::TOP | edges::LEFT || value == edges::BOTTOM | edges::LEFT => {
-            Some(Direction::Left)
-        }
-        value if value == edges::TOP | edges::RIGHT || value == edges::BOTTOM | edges::RIGHT => {
-            Some(Direction::Right)
+        edges::TOP_LEFT | edges::TOP_RIGHT | edges::BOTTOM_LEFT | edges::BOTTOM_RIGHT => {
+            Some(corner_direction(against, tie))
         }
         _ => None,
     }
 }
 
+/// One corner resolved along `tie`
+const fn corner_direction(against: u8, tie: SlideTie) -> sweets_config::WindowAnimationDirection {
+    use sweets_config::WindowAnimationDirection as Direction;
+    match tie {
+        SlideTie::Horizontal => {
+            if against & edges::LEFT != 0 {
+                Direction::Left
+            } else {
+                Direction::Right
+            }
+        }
+        SlideTie::Vertical => {
+            if against & edges::TOP != 0 {
+                Direction::Up
+            } else {
+                Direction::Down
+            }
+        }
+    }
+}
+
+/// The work-area edge a layout slot lies along, if it lies along one
 pub(in crate::shell) fn slot_direction(
     slot: LayoutRect,
     work_area: LayoutRect,
+    tie: SlideTie,
 ) -> Option<sweets_config::WindowAnimationDirection> {
     const SHARE: i32 = 8;
     let (slot_left, slot_top) = slot.location;
@@ -669,15 +543,10 @@ pub(in crate::shell) fn slot_direction(
     if right_clearance <= horizontal {
         against |= edges::RIGHT;
     }
-    edge_direction(against)
+    edge_direction(against, tie)
 }
 
 /// How far `object` must travel along `direction` to leave `output` entirely
-///
-/// This is what `distance = "auto"` measures, for a layer surface and a window
-/// alike: the far edge of the object's own rectangle to the near edge of the
-/// output it is pacing on. An object already outside the edge it travels toward
-/// needs no travel at all, which a negative value is exactly saying
 pub(in crate::shell) fn slide_clearing(
     object: LayoutRect,
     output: LayoutRect,
@@ -805,13 +674,9 @@ mod tests {
         MotionAccept, MotionCore, MotionOutputs, MotionPhase, scale_layout_rect_about,
         transition_damage_bounds,
     };
-    use crate::layout::LayoutRect;
+    use crate::layout::{LayoutRect, SlideTie};
     use std::time::Duration;
 
-    /// A capture freezes every live motion for the round it is about to
-    /// install. An action the desktop rejects installs none, and a held motion
-    /// opens no frame, so nothing else would ever start it again: the desktop
-    /// stays on the sample it was frozen at until some later action captures.
     #[test]
     fn an_unclaimed_hold_returns_to_its_own_clock() {
         let started = |at: Duration| {
@@ -832,12 +697,6 @@ mod tests {
 
         assert!(core.resume());
         assert!(!core.is_held());
-        // The same clock, so a hold that lasted one action is invisible: the
-        // next real frame lands where an unheld motion would have been. It is
-        // a later frame because time does not repeat - `sampled_through`
-        // rejects a sample at an instant already drawn, which is what stopped
-        // two monitors predicting their own vblanks from walking one motion
-        // backwards.
         let mut unheld = started(Duration::ZERO);
         assert!(unheld.begin_sample(Duration::from_millis(50)).is_some());
         assert_eq!(
@@ -848,12 +707,6 @@ mod tests {
         assert!(!core.resume());
     }
 
-    /// Progress is a function of the sample time, so that time may never go
-    /// backwards or repeat. Each output predicts its own next presentation
-    /// independently, and on a 60 Hz monitor beside a 144 Hz one those
-    /// predictions interleave: the sample time was measured running backwards
-    /// by up to 6 ms dozens of times in a single cross-monitor move, which
-    /// walks the window backwards just as often.
     #[test]
     fn a_motion_never_samples_an_instant_it_has_already_drawn() {
         let mut core = MotionCore::new(
@@ -864,17 +717,14 @@ mod tests {
         let frame = core.frame(Duration::ZERO);
         assert_eq!(core.accept_frame(frame, false), MotionAccept::Running);
         assert!(core.begin_sample(Duration::from_millis(50)).is_some());
-        // The other monitor's prediction lands earlier, and is refused.
+        // The other monitor's prediction lands earlier, and is refused
         assert!(core.begin_sample(Duration::from_millis(44)).is_none());
-        // So is the same instant offered twice.
+        // So is the same instant offered twice
         assert!(core.begin_sample(Duration::from_millis(50)).is_none());
-        // Only a later one advances it.
+        // Only a later one advances it
         assert!(core.begin_sample(Duration::from_millis(51)).is_some());
     }
 
-    /// One output clock advances a crossing motion at a time. The clock follows
-    /// strict majority occupancy and stays put on a tie, keeping one coherent
-    /// sample through the seam on mixed-refresh monitor pairs.
     #[test]
     fn crossing_motion_clock_follows_occupancy_and_retains_ties() {
         let mut core = MotionCore::new(
@@ -896,12 +746,6 @@ mod tests {
         assert!(core.paced_by("HL-1"));
     }
 
-    /// Every per-output question about a motion - pacing, preparing its
-    /// sample, accepting its frame, inhibiting scanout - is one question, and
-    /// it is about where the motion is drawn rather than where it started.
-    /// Asking where it started left the monitor a window was arriving at
-    /// unpaced, so it redrew only when something else damaged it and the
-    /// travel arrived in a few large steps.
     #[test]
     fn a_crossing_motion_is_drawn_on_both_of_its_outputs() {
         let crossing = MotionOutputs::Crossing("HL-2".to_owned());
@@ -910,12 +754,9 @@ mod tests {
         assert!(!crossing.draw_on("HL-1", "HL-3"));
         assert!(!crossing.is_confined());
 
-        // An ordinary layout motion is display-owned by the output pacing it.
         assert!(MotionOutputs::Confined.draw_on("HL-1", "HL-1"));
         assert!(!MotionOutputs::Confined.draw_on("HL-1", "HL-2"));
 
-        // A drag residual names no destination, so it paces the output it
-        // started on and the drag itself drives the rest.
         assert!(MotionOutputs::Unconfined.draw_on("HL-1", "HL-1"));
         assert!(!MotionOutputs::Unconfined.draw_on("HL-1", "HL-2"));
     }
@@ -929,8 +770,6 @@ mod tests {
         );
         core.hold();
         assert!(core.is_held());
-        // Holding freezes the accepted sample: no new frame is opened, and a
-        // frame prepared before the hold cannot advance the timeline.
         assert!(core.begin_sample(Duration::from_millis(10)).is_none());
         let frame = core.frame(Duration::from_millis(10));
         assert_eq!(core.accept_frame(frame, false), MotionAccept::Rejected);
@@ -987,28 +826,22 @@ mod tests {
         );
     }
 
-    /// The slot rule has four distinct answers over a two-dimensional space,
-    /// and each layout reaches a different one. Getting it wrong is invisible
-    /// in a settled frame - the window simply enters from the wrong edge - so
-    /// the table is pinned rather than left to the harness
     #[test]
     fn a_slot_derives_the_work_area_edge_it_lies_along() {
         use sweets_config::WindowAnimationDirection as Direction;
         let area = LayoutRect::new((0, 0), (2560, 1440));
         let gap = 8;
         let half = 1280 - gap;
-        let derive = |slot| super::slot_direction(slot, area);
+        let derive = |slot| super::slot_direction(slot, area, SlideTie::Horizontal);
 
-        // Tile, master left, three windows: the master lies along the left and
-        // both stack members along the right, so the stack enters as one
+        // Tile, master left, two windows: neither is against a corner, so no
+        // tie is involved and each takes the one edge it lies along
         let master = LayoutRect::new((gap, gap), (half, 1440 - 2 * gap));
         assert_eq!(derive(master), Some(Direction::Left));
-        let stack_top = LayoutRect::new((1280 + gap, gap), (half, 720 - 2 * gap));
-        let stack_bottom = LayoutRect::new((1280 + gap, 720 + gap), (half, 720 - 2 * gap));
-        assert_eq!(derive(stack_top), Some(Direction::Right));
-        assert_eq!(derive(stack_bottom), Some(Direction::Right));
+        let column = LayoutRect::new((1280 + gap, gap), (half, 1440 - 2 * gap));
+        assert_eq!(derive(column), Some(Direction::Right));
 
-        // A corner names two edges and the horizontal one wins, which is what
+        // A corner names two edges, and the horizontal tie takes the one that
         // gives a 2x2 grid a side per column rather than a direction per cell
         let quarter = LayoutRect::new((gap, gap), (half, 720 - 2 * gap));
         assert_eq!(derive(quarter), Some(Direction::Left));
@@ -1028,9 +861,35 @@ mod tests {
         assert_eq!(derive(centred), None);
     }
 
-    /// A window changing size by a few pixels must not change which edge it
-    /// enters from, which is the whole reason the rule is structural rather
-    /// than a nearest-edge measurement
+    #[test]
+    fn a_stack_member_enters_along_the_axis_its_own_stack_grows() {
+        use sweets_config::WindowAnimationDirection as Direction;
+        let area = LayoutRect::new((0, 0), (2560, 1440));
+        let gap = 8;
+        let half = 1280 - gap;
+        let stack_top = LayoutRect::new((1280 + gap, gap), (half, 720 - 2 * gap));
+        let stack_bottom = LayoutRect::new((1280 + gap, 720 + gap), (half, 720 - 2 * gap));
+
+        // Master left: the stack axis is vertical, so each member takes the
+        // horizontal edge of the work area it is nearest to along that axis
+        let derive = |slot| super::slot_direction(slot, area, SlideTie::Vertical);
+        assert_eq!(derive(stack_top), Some(Direction::Up));
+        assert_eq!(derive(stack_bottom), Some(Direction::Down));
+
+        // A middle member is against one edge only, so there is no tie to
+        // break and it keeps the edge it actually lies along
+        let middle = LayoutRect::new((1280 + gap, 480 + gap), (half, 480 - 2 * gap));
+        assert_eq!(derive(middle), Some(Direction::Right));
+
+        // Master top: the stack axis is horizontal, which is what the fixed
+        // tie already gave. This half of the table must not move
+        let derive = |slot| super::slot_direction(slot, area, SlideTie::Horizontal);
+        let stack_left = LayoutRect::new((gap, 720 + gap), (half, 720 - 2 * gap));
+        let stack_right = LayoutRect::new((1280 + gap, 720 + gap), (half, 720 - 2 * gap));
+        assert_eq!(derive(stack_left), Some(Direction::Left));
+        assert_eq!(derive(stack_right), Some(Direction::Right));
+    }
+
     #[test]
     fn a_slot_edge_is_stable_under_small_size_changes() {
         use sweets_config::WindowAnimationDirection as Direction;
@@ -1038,7 +897,7 @@ mod tests {
         for drift in [-6, -2, 0, 2, 6] {
             let master = LayoutRect::new((8, 8), (1272 + drift, 1424));
             assert_eq!(
-                super::slot_direction(master, area),
+                super::slot_direction(master, area, SlideTie::Horizontal),
                 Some(Direction::Left),
                 "master drifted by {drift}"
             );
