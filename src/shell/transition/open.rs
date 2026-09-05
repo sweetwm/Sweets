@@ -1,11 +1,4 @@
-//! Ownership policy for a window arriving on screen.
-//!
-//! An opening window and a window restoring from fully minimized both travel
-//! from hidden to present. The transition itself lives in
-//! [`super::visibility`], alongside closing, vacating and minimizing;
-//! this module decides when one is created, what it carries that a held image
-//! does not - the live content rectangle and its retained blur regions - and
-//! when it retires.
+//! Ownership policy for a window arriving on screen
 
 use std::time::Duration;
 
@@ -22,16 +15,11 @@ use crate::shell::{
     SceneBlur, ShellState, appearance::effect::RetainedProtocolBlurs, hit_test::SceneDamage,
 };
 
-/// One window travelling from hidden to present.
-///
-/// Unlike the other members of the visibility family this one animates a live
-/// surface tree rather than a renderer-owned image, so it carries the content
-/// rectangle that tree is drawn into and the blur regions it committed.
 pub(in crate::shell) struct OpeningPresentation {
     output_name: String,
     content: LayoutRect,
     /// True when this is a window returning from fully minimized rather than
-    /// one being mapped, which selects the configured family and its pose.
+    /// one being mapped, which selects the configured family and its pose
     restore: bool,
     fade: WindowVisibilityFade,
     protocol_blurs: RetainedProtocolBlurs,
@@ -49,15 +37,6 @@ pub(in crate::shell) struct OpenFadeSceneSample {
     pub(in crate::shell) effect: sweets_config::WindowAnimationType,
 }
 
-/// What a round superseding an opening inherits from it.
-///
-/// Deliberately not the projected pose: a round animates the window's *slot*,
-/// and the pose is that slot seen through a transform the round continues.
-/// Handing over the pose instead made the geometry path compare a zoomed
-/// rectangle against a layout rectangle, which is a mixed-axis resize whenever
-/// the zoom has passed the target width - and a mixed-axis path reverses one
-/// edge, because it travels through the componentwise minimum while the
-/// position travels straight.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::shell) struct OpenAcceptedPresentation {
     pub(in crate::shell) fade: f32,
@@ -118,7 +97,7 @@ impl OpeningPresentation {
     }
 
     /// True when this opening draws its window away from its layout rectangle,
-    /// which is what hit testing cannot invert.
+    /// which is what hit testing cannot invert
     pub(in crate::shell) fn is_transformed(&self) -> bool {
         self.effect() != sweets_config::WindowAnimationType::Fade
     }
@@ -142,9 +121,6 @@ impl OpeningPresentation {
         self.fade.accept()
     }
 
-    /// True once the renderer owns an image of this opening. A later round may
-    /// only supersede it after that, because that accepted image is the only
-    /// valid source for the resize the opening hands over to.
     fn is_materialized(&self) -> bool {
         self.fade.is_materialized()
     }
@@ -153,9 +129,6 @@ impl OpeningPresentation {
         self.project(self.fade.scene_sample())
     }
 
-    /// Projects one whole-object sample onto both rectangles this presentation
-    /// draws. The content rectangle rides the outer one, so a single sample
-    /// keeps them on one center.
     fn project(&self, sample: VisibilitySceneSample) -> OpenFadeSceneSample {
         OpenFadeSceneSample {
             generation: sample.generation,
@@ -209,9 +182,6 @@ impl ShellState {
         }
     }
 
-    /// Begins every newly-visible first map at the held-presentation handoff.
-    /// The return value admits a topology relayout only when the membership
-    /// change consists exclusively of these opening views
     pub(in crate::shell) fn begin_ready_open_fades(
         &mut self,
         source_order: &[ViewId],
@@ -235,8 +205,14 @@ impl ShellState {
             })
             .map(|view| view.id())
             .collect::<Vec<_>>();
-        let coordinated =
-            coordinated_open_membership(source_order, target_order, &pending, covering_ready);
+        let desktop = &self.desktop;
+        let coordinated = coordinated_open_membership(
+            source_order,
+            target_order,
+            &pending,
+            covering_ready,
+            |id| desktop.is_mapped_on_visible_workspace(id),
+        );
 
         let open_spec = self.animations.window_open();
         let restore_spec = self.animations.window_minimize();
@@ -257,6 +233,16 @@ impl ShellState {
             }
         }
         if !enabled {
+            if !added.is_empty() {
+                tracing::debug!(
+                    added = ?added,
+                    pending = ?pending,
+                    coordinated,
+                    covering_ready,
+                    animations_enabled = self.animations.enabled(),
+                    "window opening skipped because the round is not a coordinated first map"
+                );
+            }
             return false;
         }
 
@@ -280,6 +266,10 @@ impl ShellState {
                         Some((outer, content, self.presented_output_name(*id)?.to_owned()))
                     })
             else {
+                tracing::debug!(
+                    ?id,
+                    "window opening skipped because it has no presented target"
+                );
                 continue;
             };
             if !positive(outer)
@@ -287,6 +277,14 @@ impl ShellState {
                 || !self.desktop.is_visible(*id)
                 || self.desktop.output_name_for_view(*id) != Some(output_name.as_str())
             {
+                tracing::debug!(
+                    ?id,
+                    output = output_name,
+                    ?outer,
+                    ?content,
+                    visible = self.desktop.is_visible(*id),
+                    "window opening skipped because its presented rectangle is unusable"
+                );
                 continue;
             }
             let resolved = self.resolve_visibility(
@@ -349,6 +347,7 @@ impl ShellState {
                 invalid.then_some(view.id())
             })
             .collect::<Vec<_>>();
+        let retired = !invalid.is_empty();
         for id in invalid {
             let desktop_output = self.desktop.output_name_for_view(id);
             let presented = self.presented_target(id);
@@ -369,6 +368,9 @@ impl ShellState {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
                 view.open = None;
             }
+        }
+        if retired {
+            self.prune_relayout_batch();
         }
         let mut prepared = false;
         for view in &mut self.views {
@@ -404,13 +406,13 @@ impl ShellState {
                 view.open = None;
             }
         }
+        // A round that only retains is paced by these openings, so it retires
+        // with the last of them
+        self.prune_relayout_batch();
         let resumed = self.resume_queued_resize_transaction();
         accepted || resumed
     }
 
-    /// Returns true once every live opening owner has submitted at least one
-    /// renderer-owned frame. That accepted image is the only valid source for
-    /// an opening-to-resize interruption.
     pub(in crate::shell) fn opening_presentations_are_materialized(&self) -> bool {
         self.views
             .iter()
@@ -440,6 +442,9 @@ impl ShellState {
             view.pending_restore_fade = false;
             view.pending_restore_barrier = None;
             view.open = None;
+        }
+        if changed {
+            self.prune_relayout_batch();
         }
         changed
     }
@@ -476,12 +481,7 @@ impl ShellState {
             .map(OpeningPresentation::scene_sample)
     }
 
-    /// The sample a round superseding this opening starts from.
-    ///
-    /// Section 4.4 of the transition design: the new transition's source is
-    /// the active one's current interpolated sample, which for an opening is
-    /// its accepted pose *and* its accepted alpha. A fade contributes only the
-    /// alpha, because it never moves what it draws.
+    /// The sample a round superseding this opening starts from
     pub(in crate::shell) fn open_accepted_presentation(
         &self,
         id: ViewId,
@@ -500,27 +500,7 @@ impl ShellState {
     }
 
     pub(in crate::shell) fn take_open_fade_for_close(&mut self, id: ViewId) -> OpenCloseHandoff {
-        // A motion still owning this view draws it away from the slot the hold
-        // describes: a resize is part way between two sizes, a slide part way
-        // between two positions, and a resize carrying an opening's transform
-        // is away from the slot it is interpolating as well. What the renderer
-        // accepted - and what its cached image, border and backdrop effect are
-        // at - is that drawn rectangle, so freezing the hold instead bounds the
-        // closing object by a rectangle its image does not fit inside: the
-        // sides that fall outside are clipped away, and the backdrop effect
-        // covers area the window never had.
-        //
-        // Then what a retired transition recorded, then the last held
-        // presentation, and only then the logical target. Several windows
-        // closing at once settle each other's transitions, so a close whose
-        // predecessor already settled its motion finds none - and the logical
-        // target by then describes the reflow those earlier closes started,
-        // not the pixels this window's cached image holds.
         let empty = LayoutRect::new((0, 0), (0, 0));
-        // Only while the motion is still drawing on the output that will
-        // render the closing image. A cross-output move is seam-visible and
-        // its rectangle can already belong to the destination, which a
-        // single-output close owner cannot present.
         let output_name = self.presented_output_name(id).map(str::to_owned);
         let live = self
             .views
@@ -564,9 +544,13 @@ fn coordinated_open_membership(
     target: &[ViewId],
     pending: &[ViewId],
     covering_ready: bool,
+    occluded: impl Fn(ViewId) -> bool,
 ) -> bool {
     covering_ready
-        && source.iter().all(|id| target.contains(id))
+        && source
+            .iter()
+            .filter(|id| !target.contains(id))
+            .all(|id| occluded(*id))
         && target.iter().any(|id| !source.contains(id))
         && target
             .iter()
@@ -609,9 +593,6 @@ mod tests {
         )
     }
 
-    /// The fixture's slot seen through one sample's transform, which is what a
-    /// round superseding the opening reconstructs from the residual it is
-    /// handed. Both rectangles come from one scale about one centre.
     fn projected(scale: f64, offset: (i32, i32)) -> ResizeGeometry {
         ResizeResidual::new(scale, offset).applied(ResizeGeometry {
             outer: LayoutRect::new((10, 20), (100, 80)),
@@ -707,9 +688,6 @@ mod tests {
         assert!((midpoint.scale - 0.9).abs() < f64::EPSILON);
         assert_eq!(midpoint.geometry_outer, LayoutRect::new((15, 24), (90, 72)));
         assert!(!open.accept());
-        // The handoff carries the slot plus what is left of the transform, and
-        // applying one to the other has to reproduce the pose on screen -
-        // otherwise the round taking this opening over starts with a jump.
         let interrupted = open.accepted_presentation();
         let pose = interrupted.residual.applied(ResizeGeometry {
             outer: LayoutRect::new((10, 20), (100, 80)),
@@ -742,9 +720,6 @@ mod tests {
         assert!(open.prepare(Duration::from_millis(50)));
         assert!(!open.accept());
 
-        // A fade never moves what it draws, so it owes the round taking it
-        // over no transform at all - only the alpha reached so far, which is
-        // the half of the sample a fade does contribute.
         let interrupted = open.accepted_presentation();
         assert!(interrupted.residual.is_identity());
         assert!((interrupted.scale - 1.0).abs() < f64::EPSILON);
@@ -825,29 +800,55 @@ mod tests {
         let first = ViewId::for_test(1);
         let second = ViewId::for_test(2);
         let third = ViewId::for_test(3);
+        let removed = |_: ViewId| false;
         assert!(coordinated_open_membership(
             &[first],
             &[second, first],
             &[second],
             true,
+            removed,
         ));
         assert!(!coordinated_open_membership(
             &[first],
             &[second, first],
             &[second],
             false,
+            removed,
         ));
         assert!(!coordinated_open_membership(
             &[first],
             &[second, first],
             &[third],
             true,
+            removed,
         ));
         assert!(!coordinated_open_membership(
             &[first, third],
             &[second, first],
             &[second],
             true,
+            removed,
+        ));
+    }
+
+    #[test]
+    fn topology_admission_accepts_an_occluded_incumbent_leaving() {
+        let first = ViewId::for_test(1);
+        let second = ViewId::for_test(2);
+        assert!(coordinated_open_membership(
+            &[first],
+            &[second],
+            &[second],
+            true,
+            |id| id == first,
+        ));
+        // The same shape when the incumbent really did leave the desktop
+        assert!(!coordinated_open_membership(
+            &[first],
+            &[second],
+            &[second],
+            true,
+            |_| false,
         ));
     }
 }
