@@ -104,19 +104,9 @@ impl ResolvedVisibility {
         }
     }
 
-    /// One spec resolved against where the object actually is: its direction
-    /// from the work-area edge its slot lies along, then its distance from that
-    /// slot to the edge of the output pacing it
-    ///
-    /// The order matters - the distance is measured along the direction - and
-    /// the two rectangles differ on purpose. A slot lies along the *work area*,
-    /// which is the frame a layout places it in; it has to clear the *output*,
-    /// because a slide travels behind a bar rather than stopping at it.
-    ///
-    /// `tie` is the stack axis of the layout that placed the slot, which is
-    /// what a slot lying along a corner resolves along
     pub(in crate::shell) fn measured(
         spec: sweets_config::WindowAnimationSpec,
+        slot: LayoutRect,
         object: LayoutRect,
         work_area: LayoutRect,
         output: LayoutRect,
@@ -125,7 +115,7 @@ impl ResolvedVisibility {
         let mut derived = false;
         let (direction, distance) = spec.resolve(
             || {
-                let edge = super::motion::slot_direction(object, work_area, tie);
+                let edge = super::motion::slot_direction(slot, work_area, tie);
                 derived = edge.is_some();
                 edge
             },
@@ -167,9 +157,9 @@ struct PendingVisibilitySample {
 
 #[derive(Clone, Copy, Debug)]
 enum VisibilityPhase {
-    /// Held at the last accepted sample until its owner releases it.
+    /// Held at the last accepted sample until its owner releases it
     Waiting(VisibilityDirection),
-    /// Released, presenting the exact source sample the timeline starts from.
+    /// Released, presenting the exact source sample the timeline starts from
     Source(VisibilityDirection),
     Running {
         timeline: Timeline,
@@ -180,18 +170,12 @@ enum VisibilityPhase {
 pub(in crate::shell) struct WindowVisibilityFade {
     generation: TransitionGeneration,
     outer: LayoutRect,
-    /// The spec's direction and distance policies already resolved against
-    /// `outer`, its work area and the output pacing this transition. Both are
-    /// derivations only the compositor can make, so they are taken once here
-    /// rather than at every sample
     direction: sweets_config::WindowAnimationDirection,
     distance: sweets_config::WindowAnimationDistance,
     accepted_visibility: f32,
     accepted_scale: f64,
     accepted_offset: (i32, i32),
     pending: Option<PendingVisibilitySample>,
-    /// When the renderer last accepted a sample. `None` until the first one,
-    /// which is also what proves a renderer-owned image exists.
     accepted_at: Option<Duration>,
     phase: VisibilityPhase,
     spec: Option<sweets_config::WindowAnimationSpec>,
@@ -212,7 +196,7 @@ pub(in crate::shell) struct VisibilitySceneSample {
 
 impl WindowVisibilityFade {
     /// A presentation that is fully present and held until its owner releases
-    /// it: a closing window, a vacated slot cover, or a minimizing window.
+    /// it: a closing window, a vacated slot cover, or a minimizing window
     pub(in crate::shell) fn new(
         generation: TransitionGeneration,
         outer: LayoutRect,
@@ -227,11 +211,6 @@ impl WindowVisibilityFade {
         )
     }
 
-    /// A presentation that starts hidden and is already travelling towards
-    /// presence: a window opening, or one restoring from fully minimized.
-    ///
-    /// There is nothing to hold here - no earlier frame of this window was ever
-    /// presented - so it begins released, in the hidden pose its spec defines.
     pub(in crate::shell) fn entering(
         generation: TransitionGeneration,
         outer: LayoutRect,
@@ -240,12 +219,6 @@ impl WindowVisibilityFade {
         Self::travelling(generation, outer, spec, 0.0, VisibilityDirection::In)
     }
 
-    /// A presentation already travelling from a known visibility.
-    ///
-    /// A group transition that reverses mid-flight resumes this way: its
-    /// replacement starts from the sample the user last saw rather than from a
-    /// fresh endpoint, which is the same rule [`Self::hold_for`] gives the
-    /// transitions that can outlive their reversal.
     pub(in crate::shell) fn travelling(
         generation: TransitionGeneration,
         outer: LayoutRect,
@@ -315,15 +288,11 @@ impl WindowVisibilityFade {
         matches!(self.phase, VisibilityPhase::Waiting(waiting) if waiting == direction)
     }
 
-    /// Returns to the held state so a reversal can restart from the sample the
-    /// user last saw instead of from a fresh endpoint.
     pub(in crate::shell) fn hold_for(&mut self, direction: VisibilityDirection) {
         self.pending = None;
         self.phase = VisibilityPhase::Waiting(direction);
     }
 
-    /// Releases the held image. Returns false when this transition cannot
-    /// animate, so its owner retires the presentation immediately.
     pub(in crate::shell) fn begin(&mut self, direction: VisibilityDirection) -> bool {
         if !self.is_waiting_for(direction)
             || !self
@@ -347,7 +316,7 @@ impl WindowVisibilityFade {
         let (visibility, endpoint) = match self.phase {
             VisibilityPhase::Waiting(_) => return false,
             // The source frame is the exact sample already on screen, so an
-            // interrupted transition reverses without a visible jump.
+            // interrupted transition reverses without a visible jump
             VisibilityPhase::Source(_) => (self.accepted_visibility, false),
             VisibilityPhase::Running {
                 timeline,
@@ -377,8 +346,6 @@ impl WindowVisibilityFade {
         true
     }
 
-    /// Returns true once the travelled endpoint is accepted, which is the
-    /// owner's signal to retire the presentation.
     pub(in crate::shell) fn accept(&mut self) -> bool {
         let Some(pending) = self.pending.take() else {
             return false;
@@ -401,15 +368,13 @@ impl WindowVisibilityFade {
         };
         if !self.start_travel(direction, pending.frame.sampled_at()) {
             // Nothing can carry this transition, so it is already at its
-            // endpoint and its owner may retire it.
+            // endpoint and its owner may retire it
             self.settle_at(direction);
             return true;
         }
         false
     }
 
-    /// Installs the travel towards `direction`, returning false when no
-    /// timeline can carry it.
     fn start_travel(&mut self, direction: VisibilityDirection, start: Duration) -> bool {
         let Some(timeline) = self.timeline(direction, start) else {
             return false;
@@ -421,7 +386,7 @@ impl WindowVisibilityFade {
         true
     }
 
-    /// The timeline for the remaining travel at the configured pace.
+    /// The timeline for the remaining travel at the configured pace
     fn timeline(&self, direction: VisibilityDirection, start: Duration) -> Option<Timeline> {
         let source = f64::from(self.accepted_visibility);
         self.spec.and_then(|spec| {
@@ -439,7 +404,7 @@ impl WindowVisibilityFade {
             visibility_offset(self.spec, self.direction, self.distance, endpoint);
     }
 
-    /// The sample to draw: the one in flight, or the last accepted one.
+    /// The sample to draw: the one in flight, or the last accepted one
     pub(in crate::shell) fn scene_sample(&self) -> VisibilitySceneSample {
         let (alpha, scale, offset) = self.pending.map_or(
             (
@@ -452,13 +417,6 @@ impl WindowVisibilityFade {
         self.sample(alpha, scale, offset)
     }
 
-    /// The raw timeline progress, 1.0 present and 0.0 hidden
-    ///
-    /// This is not what the object is drawn at. A plain slide travels whole, so
-    /// its drawn alpha is projected to 1.0 while this keeps advancing - and the
-    /// two consumers here need the progress: a reversal resumes from it, and a
-    /// companion element that is not part of the travelling object follows it.
-    /// Reading the drawn alpha instead pins both to 1.0 for a whole slide
     pub(in crate::shell) fn visibility(&self, scene: bool) -> f32 {
         if scene {
             self.pending
@@ -468,8 +426,6 @@ impl WindowVisibilityFade {
         }
     }
 
-    /// The last sample the renderer accepted, which is the only valid source
-    /// for an interruption: a sample still in flight was never presented
     pub(in crate::shell) fn accepted_sample(&self) -> VisibilitySceneSample {
         self.sample(
             self.accepted_visibility,
@@ -478,8 +434,6 @@ impl WindowVisibilityFade {
         )
     }
 
-    /// True once the renderer has accepted at least one sample, so an
-    /// immutable image of this transition exists.
     pub(in crate::shell) const fn is_materialized(&self) -> bool {
         self.accepted_at.is_some()
     }
@@ -499,11 +453,6 @@ impl WindowVisibilityFade {
                 self.outer, self.outer, scale, offset,
             )
             .unwrap_or(self.outer),
-            // A plain slide travels whole: it enters from beyond the edge it is
-            // heading for, already complete, so driving its alpha from the same
-            // progress that drives its offset would make `slide` read as a fade
-            // that happens to move. `slide_fade` is the one bit that asks for
-            // both, and every family reaching this machine can ask for it
             alpha: self.spec.map_or(alpha, |spec| spec.projected_alpha(alpha)),
             scale,
             offset,
@@ -523,9 +472,6 @@ impl WindowVisibilityFade {
         )
     }
 
-    /// Damage over an explicit extent, for a transition whose swept area is
-    /// not derived from one window rectangle - a whole-output overlay moves
-    /// every window it covers.
     pub(in crate::shell) fn damage_over(
         &self,
         geometry: smithay::utils::Rectangle<i32, smithay::utils::Logical>,
@@ -545,17 +491,6 @@ impl WindowVisibilityFade {
 }
 
 impl crate::shell::ShellState {
-    /// One configured whole-object visual resolved against the object's own
-    /// rectangle and the output pacing it
-    ///
-    /// An unknown output measures the object against itself, which carries it
-    /// exactly out of its own footprint. That is bounded and visible, unlike a
-    /// zero travel, which would draw `slide` as a transition that never moves.
-    ///
-    /// The corner tie comes from the layout that placed `view`, because it is
-    /// the layout's own stack axis. A floating view is in no stack and takes
-    /// the default: its rectangle is wherever the user left it rather than a
-    /// slot, so no layout answers for it
     pub(in crate::shell) fn resolve_visibility(
         &self,
         spec: sweets_config::WindowAnimationSpec,
@@ -566,7 +501,15 @@ impl crate::shell::ShellState {
         let output = self.desktop.output_bounds(output_name).unwrap_or(outer);
         let work_area = self.desktop.output_work_area(output_name).unwrap_or(output);
         let tie = self.desktop.slide_tie_for_view(view).unwrap_or_default();
-        ResolvedVisibility::measured(spec, outer, work_area, output, tie)
+        let slot = self.slide_slot(view, output_name, outer);
+        ResolvedVisibility::measured(spec, slot, outer, work_area, output, tie)
+    }
+
+    fn slide_slot(&self, view: ViewId, output_name: &str, outer: LayoutRect) -> LayoutRect {
+        if self.desktop.output_name_for_view(view) != Some(output_name) {
+            return outer;
+        }
+        self.desktop.target(view).unwrap_or(outer)
     }
 }
 
@@ -640,6 +583,7 @@ mod tests {
     fn resolved(spec: sweets_config::WindowAnimationSpec) -> super::ResolvedVisibility {
         super::ResolvedVisibility::measured(
             spec,
+            outer(),
             outer(),
             outer(),
             outer(),
@@ -768,7 +712,7 @@ mod tests {
 
         let midpoint = restore.scene_sample();
 
-        // A reversal holds the exact midpoint, then travels to full presence.
+        // A reversal holds the exact midpoint, then travels to full presence
         restore.hold_for(VisibilityDirection::In);
         let held = restore.scene_sample();
         assert_eq!(held.alpha, midpoint.alpha);
@@ -785,7 +729,7 @@ mod tests {
         assert_eq!(source.geometry_outer, midpoint.geometry_outer);
         assert!(!restore.accept());
 
-        // Halfway back doubles every component towards full presence.
+        // Halfway back doubles every component towards full presence
         assert!(restore.prepare(Duration::from_millis(100)));
         let reverse_midpoint = restore.scene_sample();
         assert!((reverse_midpoint.alpha - 0.75).abs() < f32::EPSILON);

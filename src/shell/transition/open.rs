@@ -593,6 +593,7 @@ mod tests {
             outer(),
             outer(),
             outer(),
+            outer(),
             crate::layout::SlideTie::Horizontal,
         )
     }

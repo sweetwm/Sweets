@@ -302,6 +302,7 @@ mod tests {
                     crate::shell::transition::visibility::ResolvedVisibility::measured(
                         spec(),
                         LayoutRect::new((10, 20), (100, 80)),
+                        LayoutRect::new((10, 20), (100, 80)),
                         LayoutRect::new((0, 0), (1920, 1080)),
                         LayoutRect::new((0, 0), (1920, 1080)),
                         crate::layout::SlideTie::Horizontal,
