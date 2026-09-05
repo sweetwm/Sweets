@@ -18,7 +18,7 @@ enum RelayoutPrimitive {
     Resize,
 }
 
-/// One admitted member and how it travels.
+/// One admitted member and how it travels
 struct RelayoutMember {
     candidate: ReadyRelayoutCandidate,
     primitive: RelayoutPrimitive,
@@ -226,6 +226,42 @@ impl ShellState {
             )
     }
 
+    fn retain_occluded_background_only(
+        &mut self,
+        source_order: Vec<ViewId>,
+        target_order: Vec<ViewId>,
+        retained_background: Vec<RetainedBackground>,
+    ) -> bool {
+        self.settle_window_relayout();
+        if retained_background.is_empty()
+            || !self.retention_opening_is_live(&source_order, &target_order)
+        {
+            return false;
+        }
+        debug!(
+            retained = ?retained_background.iter().map(|retained| retained.view_id).collect::<Vec<_>>(),
+            "admitted a round that only retains the views it occluded"
+        );
+        self.install_visual_phase(RelayoutBatch {
+            source_order,
+            target_order,
+            members: Vec::new(),
+            retained_background,
+        });
+        true
+    }
+
+    fn retention_opening_is_live(&self, source_order: &[ViewId], target_order: &[ViewId]) -> bool {
+        target_order
+            .iter()
+            .filter(|id| !source_order.contains(id))
+            .any(|id| {
+                self.views
+                    .iter()
+                    .any(|view| view.id() == *id && view.open.is_some())
+            })
+    }
+
     pub(super) fn begin_ready_relayout(
         &mut self,
         source_order: Vec<ViewId>,
@@ -271,8 +307,11 @@ impl ShellState {
             .collect::<Vec<_>>();
         if changed.is_empty() {
             debug!("relayout admission skipped because no displayed source geometry changed");
-            self.settle_window_relayout();
-            return false;
+            return self.retain_occluded_background_only(
+                source_order,
+                target_order,
+                retained_background,
+            );
         }
 
         let ineligible = changed
@@ -327,8 +366,11 @@ impl ShellState {
             .collect::<Vec<_>>();
         if changed.is_empty() {
             debug!("relayout admission skipped because every member was ineligible");
-            self.settle_window_relayout();
-            return false;
+            return self.retain_occluded_background_only(
+                source_order,
+                target_order,
+                retained_background,
+            );
         }
 
         let needs_resize = changed
@@ -523,7 +565,24 @@ impl ShellState {
     pub(super) fn relayout_presentation_order(&self) -> Option<Vec<ViewId>> {
         let batch = self.visual_batch()?;
         if batch.members.is_empty() {
-            return None;
+            // A round that only retains still owns the order, because what it
+            // retains is exactly what the target order does not name
+            if batch.retained_background.is_empty() {
+                return None;
+            }
+            return Some(compose_relayout_order(
+                &batch.source_order,
+                &batch.target_order,
+                &[],
+                &[],
+                &[],
+                &batch
+                    .retained_background
+                    .iter()
+                    .map(|retained| retained.view_id)
+                    .collect::<Vec<_>>(),
+                false,
+            ));
         }
         let source_pending = batch.members.iter().any(|id| {
             self.views
@@ -610,11 +669,26 @@ impl ShellState {
             .filter(|view| view.motion.is_some())
             .map(super::View::id)
             .collect::<Vec<_>>();
+        let opening = self
+            .views
+            .iter()
+            .filter(|view| view.open.is_some())
+            .map(super::View::id)
+            .collect::<Vec<_>>();
         let Some(batch) = self.visual_batch_mut() else {
             return;
         };
         batch.members.retain(|id| animating.contains(id));
-        if batch.members.is_empty() {
+        // A round that only retains is paced by the opening that displaced
+        // what it holds, so it retires with that opening rather than with a
+        // motion it never had
+        let retains = !batch.retained_background.is_empty()
+            && batch
+                .target_order
+                .iter()
+                .filter(|id| !batch.source_order.contains(id))
+                .any(|id| opening.contains(id));
+        if batch.members.is_empty() && !retains {
             self.clear_visual_phase();
         }
     }
