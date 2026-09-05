@@ -692,15 +692,25 @@ impl DesktopState {
             .map(|workspace| workspace.layout)
     }
 
-    /// The axis the layout holding `id` arranges its slots along, which is what
-    /// a slide direction derived from that view's slot resolves a corner along
     pub(crate) fn slide_tie_for_view(&self, id: ViewId) -> Option<SlideTie> {
         let view = self.view(id)?;
         if view.mode == ViewMode::Floating {
             return None;
         }
-        self.workspace(view.workspace)
-            .map(|workspace| SlideTie::for_layout(workspace.layout, workspace.master_position))
+        let workspace = self.workspace(view.workspace)?;
+        let mut slots = workspace
+            .tiled_order
+            .iter()
+            .copied()
+            .filter(|id| self.participates_in_tiled_layout(*id));
+        let index = slots.by_ref().position(|candidate| candidate == id)?;
+        let count = index.saturating_add(1).saturating_add(slots.count());
+        Some(SlideTie::for_slot(
+            workspace.layout,
+            workspace.master_position,
+            index,
+            count,
+        ))
     }
 
     pub(crate) fn output_name_for_view(&self, id: ViewId) -> Option<&str> {

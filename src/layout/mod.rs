@@ -328,7 +328,12 @@ pub(crate) enum SlideTie {
 }
 
 impl SlideTie {
-    pub(crate) fn for_layout(layout: LayoutKind, master_position: MasterPosition) -> Self {
+    pub(crate) fn for_slot(
+        layout: LayoutKind,
+        master_position: MasterPosition,
+        index: usize,
+        count: usize,
+    ) -> Self {
         match layout {
             LayoutKind::Tile | LayoutKind::Centered | LayoutKind::Deck | LayoutKind::Columns => {
                 if master_position.horizontal_split() {
@@ -337,9 +342,23 @@ impl SlideTie {
                     Self::Horizontal
                 }
             }
-            LayoutKind::Grid | LayoutKind::Dwindle | LayoutKind::Monocle => Self::Horizontal,
+            LayoutKind::Dwindle => {
+                let side = dwindle_split_side(master_position, dwindle_split_for(index, count));
+                if side.horizontal_split() {
+                    Self::Horizontal
+                } else {
+                    Self::Vertical
+                }
+            }
+            LayoutKind::Grid | LayoutKind::Monocle => Self::Horizontal,
         }
     }
+}
+
+/// The dwindle split that put the slot at `index` beside a sibling
+const fn dwindle_split_for(index: usize, count: usize) -> usize {
+    let last = count.saturating_sub(2);
+    if index < last { index } else { last }
 }
 
 fn rounded_div(numerator: i64, denominator: i64) -> i64 {
@@ -369,21 +388,21 @@ mod tests {
         ] {
             for position in [MasterPosition::Left, MasterPosition::Right] {
                 assert_eq!(
-                    SlideTie::for_layout(layout, position),
+                    SlideTie::for_slot(layout, position, 2, 4),
                     SlideTie::Vertical,
                     "{layout:?} with the master on the {position:?}"
                 );
             }
             for position in [MasterPosition::Top, MasterPosition::Bottom] {
                 assert_eq!(
-                    SlideTie::for_layout(layout, position),
+                    SlideTie::for_slot(layout, position, 2, 4),
                     SlideTie::Horizontal,
                     "{layout:?} with the master on the {position:?}"
                 );
             }
         }
 
-        for layout in [LayoutKind::Grid, LayoutKind::Dwindle, LayoutKind::Monocle] {
+        for layout in [LayoutKind::Grid, LayoutKind::Monocle] {
             for position in [
                 MasterPosition::Left,
                 MasterPosition::Right,
@@ -391,12 +410,37 @@ mod tests {
                 MasterPosition::Bottom,
             ] {
                 assert_eq!(
-                    SlideTie::for_layout(layout, position),
+                    SlideTie::for_slot(layout, position, 2, 4),
                     SlideTie::Horizontal,
                     "{layout:?} with the master on the {position:?}"
                 );
             }
         }
+    }
+
+    /// Dwindle is the one layout whose answer changes down the tree, because
+    /// its split axis alternates with depth
+    #[test]
+    fn a_dwindle_slot_ties_a_corner_to_the_split_that_carved_it() {
+        let tie = |index, count| {
+            SlideTie::for_slot(LayoutKind::Dwindle, MasterPosition::Left, index, count)
+        };
+        assert_eq!(tie(0, 4), SlideTie::Horizontal);
+        assert_eq!(tie(1, 4), SlideTie::Vertical);
+        assert_eq!(tie(2, 4), SlideTie::Horizontal);
+
+        // The last slot is what the final split left over rather than a split
+        // of its own, so it shares the axis of the slot before it
+        assert_eq!(tie(3, 4), SlideTie::Horizontal);
+        assert_eq!(tie(2, 3), SlideTie::Vertical);
+        assert_eq!(tie(1, 2), SlideTie::Horizontal);
+
+        let rotated = |index, count| {
+            SlideTie::for_slot(LayoutKind::Dwindle, MasterPosition::Top, index, count)
+        };
+        assert_eq!(rotated(0, 4), SlideTie::Vertical);
+        assert_eq!(rotated(1, 4), SlideTie::Horizontal);
+        assert_eq!(rotated(2, 4), SlideTie::Vertical);
     }
 
     #[test]
