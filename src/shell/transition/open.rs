@@ -325,6 +325,10 @@ impl ShellState {
         started == added.len()
     }
 
+    fn opening_is_still_drawn(&self, id: ViewId) -> bool {
+        self.desktop.is_visible(id) || self.retained_background_geometry(id).is_some()
+    }
+
     pub(crate) fn prepare_window_open_frame(
         &mut self,
         output_name: &str,
@@ -338,12 +342,12 @@ impl ShellState {
                 if open.output_name() != output_name {
                     return None;
                 }
-                let visible = self.desktop.is_visible(view.id());
+                let drawn = self.opening_is_still_drawn(view.id());
                 let desktop_output = self.desktop.output_name_for_view(view.id());
                 let presented = self.presented_target(view.id());
                 let expected = Some((open.outer(), open.content()));
                 let invalid =
-                    !visible || desktop_output != Some(output_name) || presented != expected;
+                    !drawn || desktop_output != Some(output_name) || presented != expected;
                 invalid.then_some(view.id())
             })
             .collect::<Vec<_>>();
@@ -360,6 +364,7 @@ impl ShellState {
             tracing::debug!(
                 ?id,
                 output_name,
+                drawn = self.opening_is_still_drawn(id),
                 ?desktop_output,
                 ?presented,
                 ?expected,
