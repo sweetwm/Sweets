@@ -422,6 +422,23 @@ impl ShellState {
             self.finish_resize_transactions();
             return None;
         }
+        if let Some(resolved) = fade_spec {
+            let spec = resolved.spec();
+            // A resolved direction cannot say where it came from, and a report
+            // is usually about a window leaving toward an edge nobody named
+            tracing::debug!(
+                id = ?view_id,
+                output = output_name,
+                generation = generation.get(),
+                effect = spec.effect().name(),
+                slide_fades = spec.slide_fades(),
+                direction = resolved.direction().name(),
+                origin = resolved.resolution().name("slot"),
+                distance = resolved.distance().value(),
+                distance_origin = spec.distance().kind(),
+                "started a window closing"
+            );
+        }
 
         let client = block_commit.then(|| surface.client()).flatten();
         let begin_transaction = !self.presentation.is_active();
