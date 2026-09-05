@@ -36,11 +36,6 @@ impl LayerAnimationRefusal {
     }
 }
 
-/// The edge an anchor puts a surface against, if it puts it against one
-///
-/// The anchor is only how a *layer surface* names its edges; what those edges
-/// then mean is [`crate::shell::transition::motion::edge_direction`], which a
-/// window reaches from its slot instead
 pub(super) fn anchor_direction(anchor: Anchor) -> Option<WindowAnimationDirection> {
     use crate::shell::transition::motion::edges;
     const NAMED: [(Anchor, u8); 4] = [
@@ -53,7 +48,7 @@ pub(super) fn anchor_direction(anchor: Anchor) -> Option<WindowAnimationDirectio
         .iter()
         .filter(|(edge, _)| anchor.contains(*edge))
         .fold(0, |mask, (_, bit)| mask | bit);
-    crate::shell::transition::motion::edge_direction(against)
+    crate::shell::transition::motion::edge_direction(against, crate::layout::SlideTie::Horizontal)
 }
 
 /// How a layer slide's origin resolved, which is what the admission log has to

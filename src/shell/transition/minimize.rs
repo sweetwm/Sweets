@@ -108,7 +108,7 @@ impl ShellState {
         {
             return false;
         }
-        let resolved = self.resolve_visibility(spec, opening.outer, &output_name);
+        let resolved = self.resolve_visibility(spec, opening.outer, &output_name, id);
         let generation = self.next_generation();
         self.presentation.outgoing.push(OutgoingPresentation::new(
             id,
@@ -304,6 +304,7 @@ mod tests {
                         LayoutRect::new((10, 20), (100, 80)),
                         LayoutRect::new((0, 0), (1920, 1080)),
                         LayoutRect::new((0, 0), (1920, 1080)),
+                        crate::layout::SlideTie::Horizontal,
                     ),
                 ),
             ),

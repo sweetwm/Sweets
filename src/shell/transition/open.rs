@@ -293,6 +293,7 @@ impl ShellState {
                 if restoring { restore_spec } else { open_spec },
                 outer,
                 &output_name,
+                *id,
             );
             let generation = self.next_generation();
             let spec = resolved.spec();
@@ -587,7 +588,13 @@ mod tests {
     /// These specs all write their distance, so the measurement is inert and
     /// the object stands in for its own output
     fn resolved(spec: sweets_config::WindowAnimationSpec) -> ResolvedVisibility {
-        ResolvedVisibility::measured(spec, outer(), outer(), outer())
+        ResolvedVisibility::measured(
+            spec,
+            outer(),
+            outer(),
+            outer(),
+            crate::layout::SlideTie::Horizontal,
+        )
     }
 
     fn opening(spec: sweets_config::WindowAnimationSpec) -> OpeningPresentation {

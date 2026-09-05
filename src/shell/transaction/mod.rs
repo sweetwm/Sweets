@@ -415,7 +415,7 @@ impl ShellState {
         let close_spec = self.animations.window_close();
         let fade_spec =
             (self.animations.enabled() && close_spec.enabled() && !close_spec.duration().is_zero())
-                .then(|| self.resolve_visibility(close_spec, outer, &output_name));
+                .then(|| self.resolve_visibility(close_spec, outer, &output_name, view_id));
         let generation = self.next_generation();
 
         if !self.desktop.begin_close_reflow(view_id) {

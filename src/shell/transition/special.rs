@@ -262,6 +262,9 @@ impl SpecialWorkspaceTransition {
                     intent.output_bounds,
                     intent.output_bounds,
                     intent.output_bounds,
+                    // The overlay lies along all four edges, so it derives
+                    // nothing and no corner is ever tied
+                    crate::layout::SlideTie::Horizontal,
                 ),
                 from,
                 direction,

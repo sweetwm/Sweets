@@ -12,7 +12,8 @@ use smithay::backend::renderer::{element::Id, utils::CommitCounter};
 
 use crate::{
     animation::{AnimationFrameSample, Timeline, TransitionGeneration},
-    layout::LayoutRect,
+    desktop::ViewId,
+    layout::{LayoutRect, SlideTie},
 };
 
 use crate::shell::hit_test::SceneDamage;
@@ -110,17 +111,21 @@ impl ResolvedVisibility {
     /// The order matters - the distance is measured along the direction - and
     /// the two rectangles differ on purpose. A slot lies along the *work area*,
     /// which is the frame a layout places it in; it has to clear the *output*,
-    /// because a slide travels behind a bar rather than stopping at it
+    /// because a slide travels behind a bar rather than stopping at it.
+    ///
+    /// `tie` is the stack axis of the layout that placed the slot, which is
+    /// what a slot lying along a corner resolves along
     pub(in crate::shell) fn measured(
         spec: sweets_config::WindowAnimationSpec,
         object: LayoutRect,
         work_area: LayoutRect,
         output: LayoutRect,
+        tie: SlideTie,
     ) -> Self {
         let mut derived = false;
         let (direction, distance) = spec.resolve(
             || {
-                let edge = super::motion::slot_direction(object, work_area);
+                let edge = super::motion::slot_direction(object, work_area, tie);
                 derived = edge.is_some();
                 edge
             },
@@ -545,16 +550,23 @@ impl crate::shell::ShellState {
     ///
     /// An unknown output measures the object against itself, which carries it
     /// exactly out of its own footprint. That is bounded and visible, unlike a
-    /// zero travel, which would draw `slide` as a transition that never moves
+    /// zero travel, which would draw `slide` as a transition that never moves.
+    ///
+    /// The corner tie comes from the layout that placed `view`, because it is
+    /// the layout's own stack axis. A floating view is in no stack and takes
+    /// the default: its rectangle is wherever the user left it rather than a
+    /// slot, so no layout answers for it
     pub(in crate::shell) fn resolve_visibility(
         &self,
         spec: sweets_config::WindowAnimationSpec,
         outer: LayoutRect,
         output_name: &str,
+        view: ViewId,
     ) -> ResolvedVisibility {
         let output = self.desktop.output_bounds(output_name).unwrap_or(outer);
         let work_area = self.desktop.output_work_area(output_name).unwrap_or(output);
-        ResolvedVisibility::measured(spec, outer, work_area, output)
+        let tie = self.desktop.slide_tie_for_view(view).unwrap_or_default();
+        ResolvedVisibility::measured(spec, outer, work_area, output, tie)
     }
 }
 
@@ -626,7 +638,13 @@ mod tests {
     /// These specs all write their distance, so the measurement is inert and
     /// the object stands in for its own output
     fn resolved(spec: sweets_config::WindowAnimationSpec) -> super::ResolvedVisibility {
-        super::ResolvedVisibility::measured(spec, outer(), outer(), outer())
+        super::ResolvedVisibility::measured(
+            spec,
+            outer(),
+            outer(),
+            outer(),
+            crate::layout::SlideTie::Horizontal,
+        )
     }
 
     fn fade(spec: sweets_config::WindowAnimationSpec) -> WindowVisibilityFade {

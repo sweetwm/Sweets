@@ -318,6 +318,30 @@ impl MasterPosition {
     }
 }
 
+/// Which axis a corner resolves along when a slide direction is derived from a
+/// slot
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum SlideTie {
+    #[default]
+    Horizontal,
+    Vertical,
+}
+
+impl SlideTie {
+    pub(crate) fn for_layout(layout: LayoutKind, master_position: MasterPosition) -> Self {
+        match layout {
+            LayoutKind::Tile | LayoutKind::Centered | LayoutKind::Deck | LayoutKind::Columns => {
+                if master_position.horizontal_split() {
+                    Self::Vertical
+                } else {
+                    Self::Horizontal
+                }
+            }
+            LayoutKind::Grid | LayoutKind::Dwindle | LayoutKind::Monocle => Self::Horizontal,
+        }
+    }
+}
+
 fn rounded_div(numerator: i64, denominator: i64) -> i64 {
     let denominator = denominator.max(1);
     if numerator.is_negative() {
@@ -330,10 +354,50 @@ fn rounded_div(numerator: i64, denominator: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        LayoutGaps, LayoutRect, MasterPosition, MasterRatio, centered, centered_weighted, columns,
-        columns_weighted, deck, dwindle, dwindle_weighted, grid, grid_weighted, master_stack,
-        monocle,
+        LayoutGaps, LayoutKind, LayoutRect, MasterPosition, MasterRatio, SlideTie, centered,
+        centered_weighted, columns, columns_weighted, deck, dwindle, dwindle_weighted, grid,
+        grid_weighted, master_stack, monocle,
     };
+
+    #[test]
+    fn a_master_stack_layout_ties_a_corner_to_its_own_stack_axis() {
+        for layout in [
+            LayoutKind::Tile,
+            LayoutKind::Centered,
+            LayoutKind::Deck,
+            LayoutKind::Columns,
+        ] {
+            for position in [MasterPosition::Left, MasterPosition::Right] {
+                assert_eq!(
+                    SlideTie::for_layout(layout, position),
+                    SlideTie::Vertical,
+                    "{layout:?} with the master on the {position:?}"
+                );
+            }
+            for position in [MasterPosition::Top, MasterPosition::Bottom] {
+                assert_eq!(
+                    SlideTie::for_layout(layout, position),
+                    SlideTie::Horizontal,
+                    "{layout:?} with the master on the {position:?}"
+                );
+            }
+        }
+
+        for layout in [LayoutKind::Grid, LayoutKind::Dwindle, LayoutKind::Monocle] {
+            for position in [
+                MasterPosition::Left,
+                MasterPosition::Right,
+                MasterPosition::Top,
+                MasterPosition::Bottom,
+            ] {
+                assert_eq!(
+                    SlideTie::for_layout(layout, position),
+                    SlideTie::Horizontal,
+                    "{layout:?} with the master on the {position:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn new_master_owns_left_half_and_stack_partitions_the_right() {
