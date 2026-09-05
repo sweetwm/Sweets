@@ -649,6 +649,7 @@ impl ShellState {
                                 mode: appearance.blur_mode(),
                                 strength: appearance.blur_strength(),
                                 noise: appearance.blur_noise(),
+                                alpha: appearance.backdrop_attenuation(),
                             },
                             &output_name,
                             special,
@@ -948,6 +949,7 @@ impl ShellState {
                 mode: appearance.blur_mode(),
                 strength: appearance.blur_strength(),
                 noise: appearance.blur_noise(),
+                alpha: appearance.backdrop_attenuation(),
             },
             output_name,
             special,
@@ -962,7 +964,10 @@ impl ShellState {
             mode: appearance.blur_mode(),
             strength: appearance.blur_strength(),
             noise: appearance.blur_noise(),
-            alpha: backdrop_blur_alpha(appearance.opacity_value()),
+            alpha: backdrop_blur_alpha(
+                appearance.opacity_value(),
+                appearance.backdrop_attenuation(),
+            ),
             radius: Default::default(),
             visual_epoch: appearance.visual_epoch(),
         })
@@ -978,7 +983,10 @@ impl ShellState {
                 mode: appearance.popup_blur_mode(),
                 strength: appearance.blur_strength(),
                 noise: appearance.blur_noise(),
-                alpha: backdrop_blur_alpha(appearance.popup_opacity_value()),
+                alpha: backdrop_blur_alpha(
+                    appearance.popup_opacity_value(),
+                    appearance.backdrop_attenuation(),
+                ),
                 radius: appearance.popup_corner_radius(),
                 visual_epoch: appearance.visual_epoch(),
             })

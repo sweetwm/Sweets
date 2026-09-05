@@ -79,6 +79,11 @@ impl OpacityState {
     pub const fn new(focused: bool, dragged: bool) -> Self {
         Self { focused, dragged }
     }
+
+    /// Whether this state holds focus, independently of the drag
+    pub const fn focused(self) -> bool {
+        self.focused
+    }
 }
 
 /// Effective compositor appearance for XDG popups owned by one matched root

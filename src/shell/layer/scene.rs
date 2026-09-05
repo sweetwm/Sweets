@@ -317,7 +317,10 @@ fn layer_popup_protocol_blur(
         return None;
     }
     global_blur.map(|mut blur| {
-        blur.alpha = backdrop_blur_alpha(record.appearance.popups().opacity());
+        blur.alpha = backdrop_blur_alpha(
+            record.appearance.popups().opacity(),
+            sweets_config::ViewOpacity::OPAQUE,
+        );
         blur.radius = record
             .appearance
             .popups()
@@ -351,7 +354,10 @@ fn layer_protocol_blur(
         return None;
     }
     global_blur.map(|mut blur| {
-        blur.alpha = backdrop_blur_alpha(record.appearance.opacity());
+        blur.alpha = backdrop_blur_alpha(
+            record.appearance.opacity(),
+            sweets_config::ViewOpacity::OPAQUE,
+        );
         if let Some(mode) = record.appearance.blur_mode() {
             blur.mode = mode;
         }
@@ -413,7 +419,7 @@ fn layer_blur_element(
         mode: parameters.mode,
         strength: parameters.strength,
         noise: parameters.noise,
-        alpha: backdrop_blur_alpha(parameters.opacity),
+        alpha: backdrop_blur_alpha(parameters.opacity, sweets_config::ViewOpacity::OPAQUE),
         alpha_mask,
         output_name: output.name(),
         exclusive_output: false,
