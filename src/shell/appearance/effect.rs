@@ -16,12 +16,11 @@ use smithay::{
 use crate::layout::LayoutRect;
 use crate::shell::{SceneBlur, SceneProtocolBlur, SceneSurface};
 
-/// The alpha a backdrop effect is drawn at, given its owner's configured
-/// content opacity
-pub(in crate::shell) const fn backdrop_blur_alpha(
+pub(in crate::shell) fn backdrop_blur_alpha(
     _content_opacity: sweets_config::ViewOpacity,
+    drag: sweets_config::ViewOpacity,
 ) -> f32 {
-    1.0
+    drag.value()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -375,10 +374,16 @@ mod tests {
     use crate::layout::LayoutRect;
 
     #[test]
-    fn content_opacity_does_not_attenuate_backdrop_blur() {
-        for opacity in [0.0, 0.8, 1.0] {
-            let opacity = sweets_config::ViewOpacity::new(opacity).expect("valid opacity");
-            assert_eq!(backdrop_blur_alpha(opacity), 1.0);
+    fn only_a_drag_attenuates_backdrop_blur() {
+        let opacity = |value| sweets_config::ViewOpacity::new(value).expect("valid opacity");
+        for content in [0.0, 0.8, 1.0] {
+            assert_eq!(
+                backdrop_blur_alpha(opacity(content), sweets_config::ViewOpacity::OPAQUE),
+                1.0
+            );
+        }
+        for content in [0.0, 0.8, 1.0] {
+            assert_eq!(backdrop_blur_alpha(opacity(content), opacity(0.7)), 0.7);
         }
     }
 

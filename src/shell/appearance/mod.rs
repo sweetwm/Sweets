@@ -57,6 +57,9 @@ pub(super) struct PresentedAppearance {
     corner_radius: sweets_config::CornerRadius,
     /// The whole-content opacity this appearance is presented with
     opacity: sweets_config::ViewOpacity,
+    /// The factor a drag attenuates this appearance's backdrop effect by, and
+    /// `OPAQUE` whenever no drag is carrying the view
+    backdrop: sweets_config::ViewOpacity,
 }
 
 impl PresentedAppearance {
@@ -73,12 +76,14 @@ impl PresentedAppearance {
             blur_epoch,
             corner_radius,
             opacity,
+            backdrop: sweets_config::ViewOpacity::OPAQUE,
         }
     }
 
-    /// The same appearance presented at a different opacity
-    pub(super) fn with_opacity(mut self, opacity: sweets_config::ViewOpacity) -> Self {
-        self.opacity = opacity;
+    /// The same appearance presented at a different drawn opacity
+    pub(super) fn with_opacity(mut self, drawn: opacity::DrawnOpacity) -> Self {
+        self.opacity = drawn.content;
+        self.backdrop = drawn.backdrop;
         self
     }
 
@@ -104,6 +109,11 @@ impl PresentedAppearance {
     /// The presented opacity as its validated type, for the backdrop rule
     pub(super) fn opacity_value(self) -> sweets_config::ViewOpacity {
         self.opacity
+    }
+
+    /// The drag attenuation this appearance's backdrop effects are drawn with
+    pub(super) fn backdrop_attenuation(self) -> sweets_config::ViewOpacity {
+        self.backdrop
     }
 
     pub(super) fn popup_opacity(self) -> f32 {

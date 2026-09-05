@@ -31,6 +31,9 @@ pub(in crate::shell) struct ViewBlurParameters {
     pub(in crate::shell) mode: sweets_config::BlurMode,
     pub(in crate::shell) strength: sweets_config::BlurStrength,
     pub(in crate::shell) noise: sweets_config::BlurNoise,
+    /// The drag attenuation, which is part of the parameters so that a change
+    /// increments the commit counter and damages the effect
+    pub(in crate::shell) alpha: sweets_config::ViewOpacity,
 }
 
 struct BorderStrip {
@@ -149,7 +152,7 @@ impl ViewVisual {
             mode: parameters.mode,
             strength: parameters.strength,
             noise: parameters.noise,
-            alpha: 1.0,
+            alpha: parameters.alpha.value(),
             alpha_mask: None,
             output_name: output_name.to_owned(),
             exclusive_output: false,
@@ -330,6 +333,7 @@ mod tests {
             mode: sweets_config::BlurMode::Scene,
             strength,
             noise,
+            alpha: sweets_config::ViewOpacity::OPAQUE,
         };
 
         let first = visual.blur_element(geometry, scene, "test", false);

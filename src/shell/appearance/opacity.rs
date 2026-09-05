@@ -6,18 +6,45 @@ use crate::{animation::Timeline, desktop::ViewId};
 
 use crate::shell::{ShellState, View};
 
-/// One view's drawn whole-content opacity, and the crossfade carrying it to a
-/// new one
+/// What one view is drawn with: its whole-content opacity, and the factor a
+/// drag attenuates its backdrop effect by
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::shell) struct DrawnOpacity {
+    pub(in crate::shell) content: ViewOpacity,
+    pub(in crate::shell) backdrop: ViewOpacity,
+}
+
+impl DrawnOpacity {
+    /// One content opacity with no drag attenuating its backdrop
+    pub(in crate::shell) const fn settled(content: ViewOpacity) -> Self {
+        Self {
+            content,
+            backdrop: ViewOpacity::OPAQUE,
+        }
+    }
+
+    fn interpolate(from: Self, to: Self, progress: f32) -> Self {
+        let axis = |from: ViewOpacity, to: ViewOpacity| {
+            ViewOpacity::clamped(from.value() + (to.value() - from.value()) * progress)
+        };
+        Self {
+            content: axis(from.content, to.content),
+            backdrop: axis(from.backdrop, to.backdrop),
+        }
+    }
+}
+
+/// One view's drawn opacity, and the crossfade carrying it to a new one
 #[derive(Debug, Default)]
 pub(in crate::shell) struct OpacityFade {
-    sample: Option<ViewOpacity>,
+    sample: Option<DrawnOpacity>,
     live: Option<LiveFade>,
 }
 
 #[derive(Debug)]
 struct LiveFade {
-    from: f32,
-    to: ViewOpacity,
+    from: DrawnOpacity,
+    to: DrawnOpacity,
     timeline: Timeline,
 }
 
@@ -25,7 +52,7 @@ impl OpacityFade {
     /// Advances to `sampled_at`, starting or retargeting toward `target`
     pub(in crate::shell) fn prepare(
         &mut self,
-        target: ViewOpacity,
+        target: DrawnOpacity,
         sampled_at: Duration,
         master_enabled: bool,
         spec: sweets_config::AnimationSpec,
@@ -36,7 +63,9 @@ impl OpacityFade {
         };
         if self.live.as_ref().is_none_or(|live| live.to != target) {
             // A reversal resumes from the opacity on screen rather than from a
-            // fresh endpoint, so focus moving away and back does not jump
+            // fresh endpoint, so focus moving away and back does not jump. The
+            // content and the backdrop share one timeline because they are two
+            // axes of one step, never two transitions.
             self.live = (sample != target)
                 .then(|| Timeline::from_config(master_enabled, 0.0, 1.0, sampled_at, spec))
                 .transpose()
@@ -44,7 +73,7 @@ impl OpacityFade {
                 .flatten()
                 .flatten()
                 .map(|timeline| LiveFade {
-                    from: sample.value(),
+                    from: sample,
                     to: target,
                     timeline,
                 });
@@ -59,10 +88,7 @@ impl OpacityFade {
             return false;
         }
         let progress = live.timeline.bounded_progress(sampled_at) as f32;
-        let to = live.to.value();
-        self.sample = Some(ViewOpacity::clamped(
-            live.from + (to - live.from) * progress,
-        ));
+        self.sample = Some(DrawnOpacity::interpolate(live.from, live.to, progress));
         true
     }
 
@@ -85,9 +111,21 @@ impl OpacityFade {
         *self = Self::default();
     }
 
-    fn opacity(&self, resolved: ViewOpacity) -> ViewOpacity {
+    fn opacity(&self, resolved: DrawnOpacity) -> DrawnOpacity {
         self.sample.unwrap_or(resolved)
     }
+}
+
+/// The opacity pair one view's appearance resolves in a given state
+fn drawn_target(decision: super::AppearanceDecision, state: OpacityState) -> DrawnOpacity {
+    let content = decision.opacity_value(state);
+    let settled = decision.opacity_value(OpacityState::new(state.focused(), false));
+    let backdrop = if settled.value() > 0.0 {
+        ViewOpacity::clamped(content.value() / settled.value())
+    } else {
+        ViewOpacity::OPAQUE
+    };
+    DrawnOpacity { content, backdrop }
 }
 
 impl ShellState {
@@ -115,11 +153,11 @@ impl ShellState {
     }
 
     /// The opacity this view is drawn with right now
-    pub(in crate::shell) fn drawn_opacity(&self, view: &View) -> ViewOpacity {
-        view.opacity_fade.opacity(
+    pub(in crate::shell) fn drawn_opacity(&self, view: &View) -> DrawnOpacity {
+        view.opacity_fade.opacity(DrawnOpacity::settled(
             view.appearance_decision()
                 .opacity_value(OpacityState::FOCUSED),
-        )
+        ))
     }
 
     /// Advances every live opacity crossfade, once per compositor turn
@@ -134,7 +172,7 @@ impl ShellState {
                 visually_focused == Some(view.id()),
                 dragged == Some(view.id()),
             );
-            let target = view.appearance_decision().opacity_value(state);
+            let target = drawn_target(view.appearance_decision(), state);
             live |= view
                 .opacity_fade
                 .prepare(target, sampled_at, master_enabled, spec);
@@ -157,11 +195,25 @@ impl ShellState {
 mod tests {
     use std::time::Duration;
 
-    use super::OpacityFade;
+    use super::{DrawnOpacity, OpacityFade};
     use sweets_config::ViewOpacity;
 
     fn opacity(value: f64) -> ViewOpacity {
         ViewOpacity::new(value).expect("the test opacity is inside the validated range")
+    }
+
+    fn settled(value: f64) -> DrawnOpacity {
+        DrawnOpacity::settled(opacity(value))
+    }
+
+    /// A drag step: the content at its dragged opacity, and the backdrop at
+    /// that step expressed as a fraction of the opacity the view would
+    /// otherwise have
+    fn dragged(content: f64, backdrop: f64) -> DrawnOpacity {
+        DrawnOpacity {
+            content: opacity(content),
+            backdrop: opacity(backdrop),
+        }
     }
 
     fn spec(milliseconds: u16) -> sweets_config::AnimationSpec {
@@ -178,88 +230,109 @@ mod tests {
     #[test]
     fn the_first_observation_takes_its_opacity_whole() {
         let mut fade = OpacityFade::default();
-        assert!(!fade.prepare(opacity(0.8), Duration::ZERO, true, spec(160)));
+        assert!(!fade.prepare(settled(0.8), Duration::ZERO, true, spec(160)));
         assert!(!fade.is_live());
-        assert_eq!(fade.sample, Some(opacity(0.8)));
+        assert_eq!(fade.sample, Some(settled(0.8)));
     }
 
     #[test]
     fn a_changed_target_crossfades_and_then_stops() {
         let mut fade = OpacityFade::default();
-        fade.prepare(ViewOpacity::OPAQUE, Duration::ZERO, true, spec(160));
+        fade.prepare(settled(1.0), Duration::ZERO, true, spec(160));
 
-        assert!(fade.prepare(opacity(0.5), Duration::ZERO, true, spec(160)));
+        assert!(fade.prepare(settled(0.5), Duration::ZERO, true, spec(160)));
         assert!(fade.is_live());
         let midpoint = fade
-            .prepare(opacity(0.5), Duration::from_millis(80), true, spec(160))
+            .prepare(settled(0.5), Duration::from_millis(80), true, spec(160))
             .then(|| fade.sample.expect("a live fade has a sample"))
             .expect("the fade is still running at its midpoint")
+            .content
             .value();
         assert!(midpoint > 0.5 && midpoint < 1.0, "{midpoint}");
 
-        assert!(!fade.prepare(opacity(0.5), Duration::from_millis(160), true, spec(160)));
+        assert!(!fade.prepare(settled(0.5), Duration::from_millis(160), true, spec(160)));
         assert!(!fade.is_live());
-        assert_eq!(fade.sample, Some(opacity(0.5)));
+        assert_eq!(fade.sample, Some(settled(0.5)));
+    }
+
+    #[test]
+    fn the_backdrop_follows_the_drag_step_and_not_the_focus_step() {
+        let mut fade = OpacityFade::default();
+        fade.prepare(settled(1.0), Duration::ZERO, true, spec(160));
+        // The first call with a new target starts the timeline; the second
+        // samples it part-way
+        fade.prepare(settled(0.5), Duration::ZERO, true, spec(160));
+        fade.prepare(settled(0.5), Duration::from_millis(80), true, spec(160));
+        let focus_step = fade.sample.expect("a live fade has a sample");
+        assert!(focus_step.content.value() < 1.0);
+        assert_eq!(focus_step.backdrop, ViewOpacity::OPAQUE);
+
+        let mut fade = OpacityFade::default();
+        fade.prepare(settled(1.0), Duration::ZERO, true, spec(160));
+        assert!(fade.prepare(dragged(0.6, 0.6), Duration::ZERO, true, spec(160)));
+        let drag_step = fade
+            .prepare(
+                dragged(0.6, 0.6),
+                Duration::from_millis(80),
+                true,
+                spec(160),
+            )
+            .then(|| fade.sample.expect("a live fade has a sample"))
+            .expect("the drag fade is still running at its midpoint");
+        assert!(drag_step.backdrop.value() > 0.6 && drag_step.backdrop.value() < 1.0);
+
+        assert!(!fade.prepare(
+            dragged(0.6, 0.6),
+            Duration::from_millis(160),
+            true,
+            spec(160)
+        ));
+        assert_eq!(fade.sample, Some(dragged(0.6, 0.6)));
     }
 
     #[test]
     fn a_reversal_resumes_from_the_drawn_opacity() {
         let mut fade = OpacityFade::default();
-        fade.prepare(ViewOpacity::OPAQUE, Duration::ZERO, true, spec(160));
-        fade.prepare(opacity(0.5), Duration::ZERO, true, spec(160));
-        fade.prepare(opacity(0.5), Duration::from_millis(80), true, spec(160));
+        fade.prepare(settled(1.0), Duration::ZERO, true, spec(160));
+        fade.prepare(settled(0.5), Duration::ZERO, true, spec(160));
+        fade.prepare(settled(0.5), Duration::from_millis(80), true, spec(160));
         let reversed_from = fade.sample.expect("a live fade has a sample");
 
-        assert!(fade.prepare(
-            ViewOpacity::OPAQUE,
-            Duration::from_millis(80),
-            true,
-            spec(160)
-        ));
+        assert!(fade.prepare(settled(1.0), Duration::from_millis(80), true, spec(160)));
         assert_eq!(fade.sample, Some(reversed_from));
-        assert!(!fade.prepare(
-            ViewOpacity::OPAQUE,
-            Duration::from_millis(240),
-            true,
-            spec(160)
-        ));
-        assert_eq!(fade.sample, Some(ViewOpacity::OPAQUE));
+        assert!(!fade.prepare(settled(1.0), Duration::from_millis(240), true, spec(160)));
+        assert_eq!(fade.sample, Some(settled(1.0)));
     }
 
     #[test]
     fn a_disabled_family_changes_opacity_without_a_fade() {
         for (master, milliseconds) in [(false, 160), (true, 0)] {
             let mut fade = OpacityFade::default();
-            fade.prepare(
-                ViewOpacity::OPAQUE,
+            fade.prepare(settled(1.0), Duration::ZERO, master, spec(milliseconds));
+            assert!(!fade.prepare(
+                dragged(0.5, 0.5),
                 Duration::ZERO,
                 master,
-                spec(milliseconds),
-            );
-            assert!(!fade.prepare(opacity(0.5), Duration::ZERO, master, spec(milliseconds)));
+                spec(milliseconds)
+            ));
             assert!(!fade.is_live());
-            assert_eq!(fade.sample, Some(opacity(0.5)));
+            assert_eq!(fade.sample, Some(dragged(0.5, 0.5)));
         }
     }
 
     #[test]
     fn settling_reaches_the_target_and_forgetting_drops_the_observation() {
         let mut fade = OpacityFade::default();
-        fade.prepare(ViewOpacity::OPAQUE, Duration::ZERO, true, spec(160));
-        fade.prepare(opacity(0.5), Duration::ZERO, true, spec(160));
+        fade.prepare(settled(1.0), Duration::ZERO, true, spec(160));
+        fade.prepare(settled(0.5), Duration::ZERO, true, spec(160));
         assert!(fade.settle());
         assert!(!fade.is_live());
-        assert_eq!(fade.sample, Some(opacity(0.5)));
+        assert_eq!(fade.sample, Some(settled(0.5)));
         assert!(!fade.settle());
 
         fade.forget();
         assert_eq!(fade.sample, None);
-        assert!(!fade.prepare(
-            ViewOpacity::OPAQUE,
-            Duration::from_millis(300),
-            true,
-            spec(160)
-        ));
-        assert_eq!(fade.sample, Some(ViewOpacity::OPAQUE));
+        assert!(!fade.prepare(settled(1.0), Duration::from_millis(300), true, spec(160)));
+        assert_eq!(fade.sample, Some(settled(1.0)));
     }
 }
