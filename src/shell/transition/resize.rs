@@ -560,6 +560,11 @@ impl WindowResize {
     /// Where the renderer last drew this view: the slot this resize had
     /// interpolated when its last frame was accepted, carrying whatever
     /// residual transform still stood between that slot and the pose.
+    /// The endpoint this resize is travelling to, which is what it settles at
+    pub(in crate::shell) const fn target_presentation(&self) -> (LayoutRect, LayoutRect) {
+        (self.target.outer, self.target.content)
+    }
+
     pub(in crate::shell) fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
         let drawn = self.drawn_at(self.accepted, self.accepted_progress);
         (drawn.outer, drawn.content)
@@ -762,6 +767,15 @@ impl ShellState {
             .map(crate::shell::view::View::id)
             .filter_map(|id| Some((id, self.resize_accepted_drawn(id)?)))
             .collect::<Vec<_>>();
+        let endpoints = self
+            .views
+            .iter()
+            .filter_map(|view| {
+                let motion = view.motion.as_ref()?;
+                motion.as_resize()?;
+                Some((view.id(), motion.target_presentation()))
+            })
+            .collect::<Vec<_>>();
         let mut changed = false;
         for view in &mut self.views {
             if view
@@ -772,6 +786,9 @@ impl ShellState {
                 view.motion = None;
                 changed = true;
             }
+        }
+        for (id, (outer, content)) in endpoints {
+            self.record_motion_endpoint(id, outer, content);
         }
         for (id, drawn) in drawn {
             self.record_presented_drawn(id, drawn);

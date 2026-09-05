@@ -168,6 +168,11 @@ impl WindowMovement {
 
     /// Where the renderer last drew this view, which a slide moves away from
     /// its slot for the whole of its travel.
+    /// The endpoint this movement is travelling to, which it settles at
+    pub(in crate::shell) const fn target_presentation(&self) -> (LayoutRect, LayoutRect) {
+        (self.target.outer, self.target.content)
+    }
+
     pub(in crate::shell) const fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
         (self.accepted.outer, self.accepted.content)
     }
@@ -374,6 +379,16 @@ impl ShellState {
         // A window a pointer grab is dragging keeps its own, for the reason
         // `ShellState::motion_owned_by_pointer_grab` states.
         let dragged = self.motion_owned_by_pointer_grab();
+        let endpoints = self
+            .views
+            .iter()
+            .filter(|view| Some(view.id()) != dragged)
+            .filter_map(|view| {
+                let motion = view.motion.as_ref()?;
+                motion.as_move()?;
+                Some((view.id(), motion.target_presentation()))
+            })
+            .collect::<Vec<_>>();
         let mut changed = false;
         for view in &mut self.views {
             if Some(view.id()) != dragged
@@ -385,6 +400,9 @@ impl ShellState {
                 view.motion = None;
                 changed = true;
             }
+        }
+        for (id, (outer, content)) in endpoints {
+            self.record_motion_endpoint(id, outer, content);
         }
         self.prune_relayout_batch();
         changed

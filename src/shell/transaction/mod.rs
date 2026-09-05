@@ -780,6 +780,33 @@ impl ShellState {
 
     /// Records where a transformed transition last drew this view, before that
     /// transition is retired and the rectangle is lost with it
+    pub(super) fn record_motion_endpoint(
+        &mut self,
+        view_id: ViewId,
+        outer: LayoutRect,
+        content: LayoutRect,
+    ) {
+        let Some(output_name) = self
+            .presented_output_name(view_id)
+            .or_else(|| self.desktop.output_name_for_view(view_id))
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        let Some(appearance) = self.current_presented_appearance(view_id, outer) else {
+            return;
+        };
+        let output_exclusive = self.motion_owns_output_presentation(view_id);
+        self.presentation.presented.set_view(
+            view_id,
+            outer,
+            content,
+            output_name,
+            output_exclusive,
+            appearance,
+        );
+    }
+
     pub(super) fn record_presented_drawn(
         &mut self,
         view_id: ViewId,
