@@ -102,8 +102,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut adaptive_sync = None;
     let mut stacking = None;
     let mut corner_radius = None;
-    let mut opacity = None;
-    let mut unfocused_opacity = None;
+    let mut opacity = crate::OpacityStates::default();
     let mut blur = None;
     let mut blur_mode = None;
     let mut popup_policy = PopupAppearancePolicy::default();
@@ -176,12 +175,10 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
             }
             "opacity" if api.accepts_appearance() => {
                 appearance_property = true;
-                let (focused, unfocused) = crate::appearance::lua::parse_opacity_pair(
+                opacity = crate::appearance::lua::parse_opacity_states(
                     value,
                     &format!("{} opacity", api.context()),
                 )?;
-                opacity = focused;
-                unfocused_opacity = unfocused;
                 Ok(())
             }
             "blur" if api.accepts_appearance() => {
@@ -240,7 +237,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;
-    let appearance_policy = AppearancePolicy::new(opacity, unfocused_opacity, blur, blur_mode);
+    let appearance_policy = AppearancePolicy::new(opacity, blur, blur_mode);
     debug_assert_eq!(
         appearance_property,
         !appearance_policy.is_empty() || !popup_policy.is_empty()

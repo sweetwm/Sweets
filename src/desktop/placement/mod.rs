@@ -4,6 +4,14 @@ use crate::layout::LayoutRect;
 mod drop;
 mod entry;
 
+/// The window one pointer move grab is carrying, and whether that grab has
+/// travelled yet
+#[derive(Clone, Copy)]
+pub(super) struct MoveOverlay {
+    view_id: ViewId,
+    moved: bool,
+}
+
 // A tiled drag needs a free-moving render target while the authoritative
 // layout temporarily assigns its slot to the remaining tiled views.
 #[derive(Clone, Copy)]
@@ -40,19 +48,44 @@ impl TiledMove {
 
 impl DesktopState {
     pub(crate) fn move_overlay(&self) -> Option<ViewId> {
+        self.move_overlay.map(|overlay| overlay.view_id)
+    }
+
+    /// The view a pointer move grab is actually dragging, which is the view
+    /// whose appearance resolves through its dragged state
+    pub(crate) fn dragged_view(&self) -> Option<ViewId> {
         self.move_overlay
+            .filter(|overlay| overlay.moved)
+            .map(|overlay| overlay.view_id)
     }
 
     pub(crate) fn begin_move_overlay(&mut self, id: ViewId) -> bool {
         if !self.is_focusable(id) || self.move_overlay.is_some() {
             return false;
         }
-        self.move_overlay = Some(id);
+        self.move_overlay = Some(MoveOverlay {
+            view_id: id,
+            moved: false,
+        });
+        true
+    }
+
+    /// Records that this grab has travelled, which is what admits its dragged
+    /// appearance. Reports whether that was the grab's first motion
+    pub(crate) fn mark_move_overlay_moved(&mut self, id: ViewId) -> bool {
+        let Some(overlay) = self
+            .move_overlay
+            .as_mut()
+            .filter(|overlay| overlay.view_id == id && !overlay.moved)
+        else {
+            return false;
+        };
+        overlay.moved = true;
         true
     }
 
     pub(crate) fn clear_move_overlay(&mut self, id: ViewId) -> bool {
-        if self.move_overlay != Some(id) {
+        if self.move_overlay() != Some(id) {
             return false;
         }
         self.move_overlay = None;

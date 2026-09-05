@@ -8,6 +8,7 @@ pub struct WindowConfig {
     corner_radius: CornerRadius,
     opacity: ViewOpacity,
     unfocused_opacity: ViewOpacity,
+    dragged_opacity: Option<ViewOpacity>,
 }
 
 /// Four logical-pixel corner radii in CSS order.
@@ -81,16 +82,21 @@ impl WindowConfig {
         self.corner_radius = radius;
     }
 
-    pub(crate) fn set_opacity(
-        &mut self,
-        focused: Option<ViewOpacity>,
-        unfocused: Option<ViewOpacity>,
-    ) {
-        if let Some(focused) = focused {
+    /// Whole-content opacity every managed window uses while a pointer move
+    /// grab carries it, absent until a configuration names one
+    pub const fn dragged_opacity(self) -> Option<ViewOpacity> {
+        self.dragged_opacity
+    }
+
+    pub(crate) fn set_opacity(&mut self, states: crate::OpacityStates) {
+        if let Some(focused) = states.focused {
             self.opacity = focused;
         }
-        if let Some(unfocused) = unfocused {
+        if let Some(unfocused) = states.unfocused {
             self.unfocused_opacity = unfocused;
+        }
+        if let Some(dragged) = states.dragged {
+            self.dragged_opacity = Some(dragged);
         }
     }
 }

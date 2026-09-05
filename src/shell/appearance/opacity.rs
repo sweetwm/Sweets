@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use sweets_config::ViewOpacity;
+use sweets_config::{OpacityState, ViewOpacity};
 
 use crate::{animation::Timeline, desktop::ViewId};
 
@@ -91,33 +91,50 @@ impl OpacityFade {
 }
 
 impl ShellState {
+    /// The focus and drag state one view's configured opacity resolves through
+    pub(in crate::shell) fn opacity_state_for(
+        &self,
+        view_id: ViewId,
+        visually_focused: Option<ViewId>,
+    ) -> OpacityState {
+        OpacityState::new(
+            visually_focused == Some(view_id),
+            self.desktop.dragged_view() == Some(view_id),
+        )
+    }
+
     /// The opacity this view's configuration resolves for its current focus
-    /// state, before any crossfade
+    /// and drag state, before any crossfade
     pub(in crate::shell) fn view_opacity_target(
         &self,
         view: &View,
         visually_focused: Option<ViewId>,
     ) -> ViewOpacity {
         view.appearance_decision()
-            .opacity_value(visually_focused == Some(view.id()))
+            .opacity_value(self.opacity_state_for(view.id(), visually_focused))
     }
 
     /// The opacity this view is drawn with right now
     pub(in crate::shell) fn drawn_opacity(&self, view: &View) -> ViewOpacity {
-        view.opacity_fade
-            .opacity(view.appearance_decision().opacity_value(true))
+        view.opacity_fade.opacity(
+            view.appearance_decision()
+                .opacity_value(OpacityState::FOCUSED),
+        )
     }
 
     /// Advances every live opacity crossfade, once per compositor turn
     pub(crate) fn prepare_opacity_frame(&mut self, sampled_at: Duration) -> bool {
         let visually_focused = self.visually_focused_view();
+        let dragged = self.desktop.dragged_view();
         let master_enabled = self.animations.enabled();
         let spec = self.animations.window_opacity();
         let mut live = false;
         for view in &mut self.views {
-            let target = view
-                .appearance_decision()
-                .opacity_value(visually_focused == Some(view.id()));
+            let state = OpacityState::new(
+                visually_focused == Some(view.id()),
+                dragged == Some(view.id()),
+            );
+            let target = view.appearance_decision().opacity_value(state);
             live |= view
                 .opacity_fade
                 .prepare(target, sampled_at, master_enabled, spec);

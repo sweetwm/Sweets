@@ -33,9 +33,8 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             Ok(())
         }
         "opacity" => {
-            let (focused, unfocused) =
-                crate::appearance::lua::parse_opacity_pair(value, "window.opacity")?;
-            config.window_mut().set_opacity(focused, unfocused);
+            let states = crate::appearance::lua::parse_opacity_states(value, "window.opacity")?;
+            config.window_mut().set_opacity(states);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown window field `{key}`"))),

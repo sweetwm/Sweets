@@ -389,7 +389,7 @@ pub(crate) struct DesktopState {
     special_output: Option<OutputId>,
     minimized_order: Vec<ViewId>,
     tiled_move_visual: Option<placement::TiledMoveVisual>,
-    move_overlay: Option<ViewId>,
+    move_overlay: Option<placement::MoveOverlay>,
     next_view_id: u64,
     next_output_id: u64,
 }

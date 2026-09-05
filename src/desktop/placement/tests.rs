@@ -645,3 +645,30 @@ fn an_arrival_across_a_full_width_master_joins_the_stack() {
             .is_some_and(|rect| rect.size.0 < 1_000 && rect.location.0 == 800)
     );
 }
+
+#[test]
+fn a_move_grab_is_dragging_only_once_it_has_travelled() {
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![OutputDescriptor::test(
+        "test",
+        LayoutRect::new((0, 0), (1000, 600)),
+    )]);
+    let view = desktop.create_view(false).expect("view");
+    assert!(desktop.map_view(view));
+
+    assert!(desktop.begin_move_overlay(view));
+    assert_eq!(desktop.move_overlay(), Some(view));
+    assert_eq!(desktop.dragged_view(), None);
+
+    assert!(desktop.mark_move_overlay_moved(view));
+    assert_eq!(desktop.dragged_view(), Some(view));
+    // Only the first motion is the transition; later ones change nothing
+    assert!(!desktop.mark_move_overlay_moved(view));
+    assert_eq!(desktop.dragged_view(), Some(view));
+
+    assert!(desktop.clear_move_overlay(view));
+    assert_eq!(desktop.dragged_view(), None);
+    // A grab that has ended cannot be marked back into dragging
+    assert!(!desktop.mark_move_overlay_moved(view));
+    assert_eq!(desktop.dragged_view(), None);
+}
