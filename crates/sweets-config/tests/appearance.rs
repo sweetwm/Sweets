@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use sweets_config::{
-    BlurMode, ConfigErrorKind, ViewAppearance, ViewIdentity, ViewOpacity,
+    BlurMode, ConfigErrorKind, OpacityState, ViewAppearance, ViewIdentity, ViewOpacity,
     WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_LIMIT, load_source,
 };
 
@@ -85,8 +85,8 @@ fn window_opacity_layers_the_focus_pair_from_the_global_through_the_rules()
     let foot = config.resolve_view_appearance(&foot);
     assert_eq!(foot.opacity(), opacity(0.5));
     assert_eq!(foot.unfocused_opacity(), opacity(0.5));
-    assert_eq!(foot.opacity_for(true), opacity(0.5));
-    assert_eq!(foot.opacity_for(false), opacity(0.5));
+    assert_eq!(foot.opacity_for(OpacityState::FOCUSED), opacity(0.5));
+    assert_eq!(foot.opacity_for(OpacityState::UNFOCUSED), opacity(0.5));
 
     // One named field overlays alone and leaves the other inherited
     let mpv = ViewIdentity::xdg(Some("mpv".to_owned()), None, false, false);
@@ -99,17 +99,57 @@ fn window_opacity_layers_the_focus_pair_from_the_global_through_the_rules()
 /// A table naming neither state contributes nothing, which would leave a rule
 /// claiming an appearance property it does not have
 #[test]
-fn an_opacity_table_must_name_a_focus_state() {
+fn an_opacity_table_must_name_a_state() {
     for source_text in [
         b"sweets.window({ opacity = {} })".as_slice(),
         b"sweets.window_rule({ app_id = \"foot\", opacity = {} })".as_slice(),
         b"sweets.window({ opacity = { focussed = 0.5 } })".as_slice(),
         b"sweets.window({ opacity = { focused = 1.5 } })".as_slice(),
+        b"sweets.window({ opacity = { draged = 0.5 } })".as_slice(),
+        b"sweets.window({ opacity = { dragged = -0.1 } })".as_slice(),
     ] {
         let error = load_source(source(), source_text)
-            .expect_err("an opacity table that names no valid focus state must be rejected");
+            .expect_err("an opacity table that names no valid state must be rejected");
         assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{error}");
     }
+}
+
+#[test]
+fn dragged_opacity_falls_back_to_the_focus_state_until_a_layer_names_it()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window({ opacity = { focused = 0.95, unfocused = 0.7 } })
+            sweets.window_rule({ app_id = "foot", opacity = { dragged = 0.5 } })
+            sweets.window_rule({ app_id = "mpv", opacity = 1.0 })
+        "#,
+    )?;
+
+    let opacity = |value| ViewOpacity::new(value).expect("test opacity is valid");
+    let dragged = |focused| OpacityState::new(focused, true);
+
+    // Nothing names a dragged opacity, so each focus state keeps its own
+    let other = ViewIdentity::xdg(Some("org.example.App".to_owned()), None, false, false);
+    let other = config.resolve_view_appearance(&other);
+    assert_eq!(other.dragged_opacity(), None);
+    assert_eq!(other.opacity_for(dragged(true)), opacity(0.95));
+    assert_eq!(other.opacity_for(dragged(false)), opacity(0.7));
+
+    // One named dragged value overlays alone and applies in both focus states
+    let foot = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
+    let foot = config.resolve_view_appearance(&foot);
+    assert_eq!(foot.opacity_for(OpacityState::FOCUSED), opacity(0.95));
+    assert_eq!(foot.opacity_for(dragged(true)), opacity(0.5));
+    assert_eq!(foot.opacity_for(dragged(false)), opacity(0.5));
+
+    // A scalar writes all three, which is how one window opts out of a drag
+    // step the global set for everything else
+    let mpv = ViewIdentity::xdg(Some("mpv".to_owned()), None, false, false);
+    let mpv = config.resolve_view_appearance(&mpv);
+    assert_eq!(mpv.dragged_opacity(), Some(ViewOpacity::OPAQUE));
+    assert_eq!(mpv.opacity_for(dragged(true)), ViewOpacity::OPAQUE);
+    Ok(())
 }
 
 #[test]

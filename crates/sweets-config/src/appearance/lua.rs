@@ -1,41 +1,45 @@
 use mlua::Value;
 
 use crate::{
-    BlurMode, PopupAppearancePolicy, ViewOpacity,
+    BlurMode, OpacityStates, PopupAppearancePolicy, ViewOpacity,
     lua::{boolean_value, for_each_field, number_value, schema_error, string_value},
     rule::lua::table_value,
     window::lua::parse_corner_radius,
 };
 
-/// Parses `opacity`, which is either one number for both focus states or a
-/// table naming them
-pub(crate) fn parse_opacity_pair(
-    value: Value,
-    field: &str,
-) -> mlua::Result<(Option<ViewOpacity>, Option<ViewOpacity>)> {
+/// Parses `opacity`, which is either one number for every state or a table
+/// naming them
+pub(crate) fn parse_opacity_states(value: Value, field: &str) -> mlua::Result<OpacityStates> {
     let Value::Table(table) = value else {
         let opacity = parse_opacity(value, field)?;
-        return Ok((Some(opacity), Some(opacity)));
+        return Ok(OpacityStates {
+            focused: Some(opacity),
+            unfocused: Some(opacity),
+            dragged: Some(opacity),
+        });
     };
-    let mut focused = None;
-    let mut unfocused = None;
+    let mut states = OpacityStates::default();
     for_each_field(table, field, |key, value| match key.as_str() {
         "focused" => {
-            focused = Some(parse_opacity(value, &format!("{field}.focused"))?);
+            states.focused = Some(parse_opacity(value, &format!("{field}.focused"))?);
             Ok(())
         }
         "unfocused" => {
-            unfocused = Some(parse_opacity(value, &format!("{field}.unfocused"))?);
+            states.unfocused = Some(parse_opacity(value, &format!("{field}.unfocused"))?);
+            Ok(())
+        }
+        "dragged" => {
+            states.dragged = Some(parse_opacity(value, &format!("{field}.dragged"))?);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown {field} field `{key}`"))),
     })?;
-    if focused.is_none() && unfocused.is_none() {
+    if states.is_empty() {
         return Err(schema_error(format!(
-            "{field} requires a focused or unfocused field"
+            "{field} requires a focused, unfocused, or dragged field"
         )));
     }
-    Ok((focused, unfocused))
+    Ok(states)
 }
 
 fn parse_opacity(value: Value, field: &str) -> mlua::Result<ViewOpacity> {

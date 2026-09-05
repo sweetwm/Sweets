@@ -180,6 +180,12 @@ impl ShellState {
         if !changed {
             return false;
         }
+        if kind == GrabKind::Move {
+            // A move grab admits its dragged appearance only once it has
+            // travelled, so a client titlebar press that never moves cannot
+            // start a crossfade it immediately reverses
+            self.desktop.mark_move_overlay_moved(grab.view_id());
+        }
         self.reconfigure_popups_for_output();
         true
     }

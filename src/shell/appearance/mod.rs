@@ -6,7 +6,9 @@ pub(super) mod window;
 
 use std::sync::Arc;
 
-use sweets_config::{ViewAppearance, ViewIdentity, WindowRule, resolve_view_appearance};
+use sweets_config::{
+    OpacityState, ViewAppearance, ViewIdentity, ViewOpacity, WindowRule, resolve_view_appearance,
+};
 use tracing::debug;
 
 use super::{ShellState, View};
@@ -183,9 +185,19 @@ impl AppearanceDecision {
         self.appearance.opacity().value()
     }
 
-    /// The configured opacity for one focus state, before any crossfade
-    pub(super) fn opacity_value(self, focused: bool) -> sweets_config::ViewOpacity {
-        self.appearance.opacity_for(focused)
+    /// The configured opacity for one focus and drag state, before any
+    /// crossfade
+    pub(super) fn opacity_value(
+        self,
+        state: sweets_config::OpacityState,
+    ) -> sweets_config::ViewOpacity {
+        self.appearance.opacity_for(state)
+    }
+
+    /// The configured opacity while a pointer move grab carries this view,
+    /// absent when no configuration layer named one
+    pub(super) fn dragged_opacity(self) -> Option<sweets_config::ViewOpacity> {
+        self.appearance.dragged_opacity()
     }
 
     pub(super) fn blur(self) -> Option<bool> {
@@ -337,7 +349,8 @@ impl ShellState {
                     view = ?view.id(),
                     appearance_generation = decision.generation,
                     opacity = decision.opacity(),
-                    unfocused_opacity = decision.opacity_value(false).value(),
+                    unfocused_opacity = decision.opacity_value(OpacityState::UNFOCUSED).value(),
+                    dragged_opacity = ?decision.dragged_opacity().map(ViewOpacity::value),
                     popup_opacity = decision.popup_opacity(),
                     popup_blur = ?decision.popup_blur(),
                     popup_blur_mode = ?decision.popup_blur_mode(),
@@ -348,8 +361,15 @@ impl ShellState {
             // A reload is not a focus change. Drifting every window toward a
             // new configured opacity at once reads as a glitch, so the fade is
             // dropped and the next turn adopts the new value whole
-            if view.appearance_decision().opacity_value(true) != decision.opacity_value(true)
-                || view.appearance_decision().opacity_value(false) != decision.opacity_value(false)
+            if view
+                .appearance_decision()
+                .opacity_value(OpacityState::FOCUSED)
+                != decision.opacity_value(OpacityState::FOCUSED)
+                || view
+                    .appearance_decision()
+                    .opacity_value(OpacityState::UNFOCUSED)
+                    != decision.opacity_value(OpacityState::UNFOCUSED)
+                || view.appearance_decision().dragged_opacity() != decision.dragged_opacity()
             {
                 view.opacity_fade.forget();
             }
@@ -358,7 +378,7 @@ impl ShellState {
         }
         let visually_focused = self.visually_focused_view();
         for (view_id, decision) in updated {
-            let opacity = decision.opacity_value(visually_focused == Some(view_id));
+            let opacity = decision.opacity_value(self.opacity_state_for(view_id, visually_focused));
             self.replace_presented_appearance_decision(view_id, decision, opacity);
         }
         update
@@ -465,7 +485,10 @@ mod tests {
 
         let replaced = AppearanceRuleSet::new(2, replacement.window(), replacement.window_rules())
             .resolve(&identity);
-        held.replace_decision(replaced, replaced.opacity_value(true));
+        held.replace_decision(
+            replaced,
+            replaced.opacity_value(sweets_config::OpacityState::FOCUSED),
+        );
         held.replace_blur(replacement.blur(), 5);
 
         assert_eq!(held.opacity(), 0.5);

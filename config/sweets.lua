@@ -119,12 +119,18 @@ sweets.border({
 -- Managed window corner radius in logical pixels.
 -- Fullscreen and smart-gap single windows stay square.
 --
--- `opacity` is one number for every state, or a table naming the two focus
--- states. A window rule overrides it for one window. Borders and popups keep
--- their own opacity. See animations.window_opacity to crossfade the step.
+-- `opacity` is one number for every state, or a table naming `focused`,
+-- `unfocused` and `dragged`. A window rule overrides it for one window.
+-- Borders and popups keep their own opacity. See animations.window_opacity to
+-- crossfade the step.
+--
+-- `dragged` applies while a pointer move grab is carrying the window, which is
+-- what makes it easy to see where a window is being placed. It is absent by
+-- default, and an absent value is the focus state's own opacity, so nothing
+-- changes until one is written.
 sweets.window({
     corner_radius = 12,
- -- opacity = { focused = 1.0, unfocused = 0.92 },
+ -- opacity = { focused = 1.0, unfocused = 0.92, dragged = 0.7 },
 })
 
 -- Dim color behind the special workspace overlay.
@@ -272,8 +278,9 @@ sweets.animations({
         enabled = true,
         duration = 160,
     },
-    -- Crossfades a window between its focused and unfocused opacity. Does
-    -- nothing until sweets.window or a window rule sets the two apart
+    -- Crossfades a window between the opacity its focus and drag states
+    -- resolve. Does nothing until sweets.window or a window rule sets them
+    -- apart. Set enabled = false, or duration = 0, for an instant step
     window_opacity = {
         enabled = true,
         duration = 160,
@@ -416,13 +423,14 @@ sweets.animations({
 -- })
 -- sweets.window_rule({
 --     app_id = "mpv",
---     -- Keep one window opaque whichever window holds focus.
+--     -- Keep one window opaque in every state, dragging included, whichever
+--     -- window holds focus.
 --     opacity = 1.0,
 -- })
 -- sweets.window_rule({
 --     app_id = "zen",
---     -- Or set the two states apart for one window only.
---     opacity = { focused = 0.95, unfocused = 0.8 },
+--     -- Or set the states apart for one window only.
+--     opacity = { focused = 0.95, unfocused = 0.8, dragged = 0.6 },
 -- })
 -- sweets.window_rule({
 --     app_id = "org.gnome.Nautilus",

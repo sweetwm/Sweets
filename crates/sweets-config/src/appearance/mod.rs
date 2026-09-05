@@ -37,7 +37,51 @@ impl Default for ViewOpacity {
     }
 }
 
-/// Effective compositor appearance for XDG popups owned by one matched root.
+/// The opacity values one `opacity` field contributes, each absent unless the
+/// field named it
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct OpacityStates {
+    /// Opacity while the view holds focus
+    pub focused: Option<ViewOpacity>,
+    /// Opacity while another view holds focus
+    pub unfocused: Option<ViewOpacity>,
+    /// Opacity while a pointer move grab is carrying the view
+    pub dragged: Option<ViewOpacity>,
+}
+
+impl OpacityStates {
+    /// Whether this field named no state at all
+    pub const fn is_empty(self) -> bool {
+        self.focused.is_none() && self.unfocused.is_none() && self.dragged.is_none()
+    }
+}
+
+/// The focus and drag state one view's configured opacity resolves through
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct OpacityState {
+    focused: bool,
+    dragged: bool,
+}
+
+impl OpacityState {
+    /// A view holding focus that no pointer move grab is carrying
+    pub const FOCUSED: Self = Self {
+        focused: true,
+        dragged: false,
+    };
+    /// A view another view holds focus over, and no pointer grab is carrying
+    pub const UNFOCUSED: Self = Self {
+        focused: false,
+        dragged: false,
+    };
+
+    /// The state resolved from the two facts that decide it
+    pub const fn new(focused: bool, dragged: bool) -> Self {
+        Self { focused, dragged }
+    }
+}
+
+/// Effective compositor appearance for XDG popups owned by one matched root
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PopupAppearance {
     opacity: ViewOpacity,
@@ -47,22 +91,22 @@ pub struct PopupAppearance {
 }
 
 impl PopupAppearance {
-    /// Whole-popup surface-tree opacity, independent from the owning root.
+    /// Whole-popup surface-tree opacity, independent from the owning root
     pub fn opacity(self) -> ViewOpacity {
         self.opacity
     }
 
-    /// Optional compositor force or veto selected for XDG popups.
+    /// Optional compositor force or veto selected for XDG popups
     pub fn blur(self) -> Option<bool> {
         self.blur
     }
 
-    /// Optional popup-specific blur mode override.
+    /// Optional popup-specific blur mode override
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
     }
 
-    /// Optional corner radius used to clip popup backdrop effects.
+    /// Optional corner radius used to clip popup backdrop effects
     pub fn corner_radius(self) -> Option<CornerRadius> {
         self.corner_radius
     }
@@ -140,6 +184,7 @@ impl PopupAppearancePolicy {
 pub struct ViewAppearance {
     opacity: ViewOpacity,
     unfocused_opacity: ViewOpacity,
+    dragged_opacity: Option<ViewOpacity>,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
     popups: PopupAppearance,
@@ -157,16 +202,27 @@ impl ViewAppearance {
         self.unfocused_opacity
     }
 
-    /// The opacity this view is drawn with in one focus state
-    pub fn opacity_for(self, focused: bool) -> ViewOpacity {
-        if focused {
+    /// Whole-content opacity applied while a pointer move grab carries the
+    /// view, absent when no layer named one
+    pub fn dragged_opacity(self) -> Option<ViewOpacity> {
+        self.dragged_opacity
+    }
+
+    /// The opacity this view is drawn with in one focus and drag state
+    pub fn opacity_for(self, state: OpacityState) -> ViewOpacity {
+        let focus_state = if state.focused {
             self.opacity
         } else {
             self.unfocused_opacity
+        };
+        if state.dragged {
+            self.dragged_opacity.unwrap_or(focus_state)
+        } else {
+            focus_state
         }
     }
 
-    /// Optional compositor force/veto selected by matching rules.
+    /// Optional compositor force/veto selected by matching rules
     pub fn blur(self) -> Option<bool> {
         self.blur
     }
@@ -176,31 +232,32 @@ impl ViewAppearance {
         self.blur_mode
     }
 
-    /// Effective appearance inherited by this view's XDG popups.
+    /// Effective appearance inherited by this view's XDG popups
     pub fn popups(self) -> PopupAppearance {
         self.popups
     }
 }
 
-/// Properties contributed by one matching live appearance rule.
+/// Properties contributed by one matching live appearance rule
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AppearancePolicy {
     opacity: Option<ViewOpacity>,
     unfocused_opacity: Option<ViewOpacity>,
+    dragged_opacity: Option<ViewOpacity>,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
 }
 
 impl AppearancePolicy {
     pub(crate) fn new(
-        opacity: Option<ViewOpacity>,
-        unfocused_opacity: Option<ViewOpacity>,
+        opacity: OpacityStates,
         blur: Option<bool>,
         blur_mode: Option<BlurMode>,
     ) -> Self {
         Self {
-            opacity,
-            unfocused_opacity,
+            opacity: opacity.focused,
+            unfocused_opacity: opacity.unfocused,
+            dragged_opacity: opacity.dragged,
             blur,
             blur_mode,
         }
@@ -216,6 +273,11 @@ impl AppearancePolicy {
         self.unfocused_opacity
     }
 
+    /// Optional dragged whole-content opacity contributed by this rule
+    pub fn dragged_opacity(self) -> Option<ViewOpacity> {
+        self.dragged_opacity
+    }
+
     /// Optional compositor force/veto contributed by this rule
     pub fn blur(self) -> Option<bool> {
         self.blur
@@ -229,12 +291,13 @@ impl AppearancePolicy {
     pub(crate) fn is_empty(self) -> bool {
         self.opacity.is_none()
             && self.unfocused_opacity.is_none()
+            && self.dragged_opacity.is_none()
             && self.blur.is_none()
             && self.blur_mode.is_none()
     }
 }
 
-/// Resolves effective appearance from ordered validated rules.
+/// Resolves effective appearance from ordered validated rules
 pub fn resolve_view_appearance(
     window: WindowConfig,
     rules: &[WindowRule],
@@ -243,6 +306,7 @@ pub fn resolve_view_appearance(
     let mut resolved = ViewAppearance {
         opacity: window.opacity(),
         unfocused_opacity: window.unfocused_opacity(),
+        dragged_opacity: window.dragged_opacity(),
         ..ViewAppearance::default()
     };
     for rule in rules {
@@ -253,6 +317,9 @@ pub fn resolve_view_appearance(
             }
             if let Some(opacity) = policy.unfocused_opacity {
                 resolved.unfocused_opacity = opacity;
+            }
+            if let Some(opacity) = policy.dragged_opacity {
+                resolved.dragged_opacity = Some(opacity);
             }
             if let Some(blur) = policy.blur {
                 resolved.blur = Some(blur);

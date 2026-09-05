@@ -84,11 +84,11 @@ impl ShellState {
             let appearance = self.appearance_rules.resolve(decision.identity());
             self.views[index].set_opening_decision(decision);
             self.views[index].set_appearance_decision(appearance);
-            let focused = self.visually_focused_view() == Some(id);
+            let state = self.opacity_state_for(id, self.visually_focused_view());
             self.replace_presented_appearance_decision(
                 id,
                 appearance,
-                appearance.opacity_value(focused),
+                appearance.opacity_value(state),
             );
         }
         if !was_mapped {
