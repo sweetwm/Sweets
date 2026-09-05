@@ -329,7 +329,6 @@ impl ShellState {
             return false;
         };
         let handoff = super::transition::open::OpenCloseHandoff {
-            interrupted_opening: false,
             alpha: 1.0,
             outer,
             content,
@@ -401,12 +400,7 @@ impl ShellState {
         {
             return None;
         }
-        if opening.interrupted_opening {
-            self.settle_window_relayout();
-        }
         self.capture_resize_presentation();
-        self.settle_window_movements();
-        self.settle_window_resizes();
         let source_rank = self
             .presentation_order()
             .position(|candidate| candidate == view_id)?;

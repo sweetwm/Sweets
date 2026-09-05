@@ -67,7 +67,6 @@ pub(in crate::shell) struct OpenAcceptedPresentation {
 
 #[derive(Clone, Copy, Debug)]
 pub(in crate::shell) struct OpenCloseHandoff {
-    pub(in crate::shell) interrupted_opening: bool,
     pub(in crate::shell) alpha: f32,
     pub(in crate::shell) outer: LayoutRect,
     pub(in crate::shell) content: LayoutRect,
@@ -182,7 +181,6 @@ impl OpeningPresentation {
     fn accepted_handoff(&self) -> OpenCloseHandoff {
         let accepted = self.fade.accepted_sample();
         OpenCloseHandoff {
-            interrupted_opening: true,
             alpha: accepted.alpha,
             outer: accepted.geometry_outer,
             content: self.content,
@@ -541,7 +539,6 @@ impl ShellState {
             )
         });
         let fallback = OpenCloseHandoff {
-            interrupted_opening: false,
             alpha: 1.0,
             outer,
             content,
@@ -802,7 +799,6 @@ mod tests {
         );
         assert!(!open.accept());
         let interrupted = open.accepted_handoff();
-        assert!(interrupted.interrupted_opening);
         assert_eq!(interrupted.outer, midpoint.geometry_outer);
         assert_eq!(interrupted.offset, midpoint.offset);
 
