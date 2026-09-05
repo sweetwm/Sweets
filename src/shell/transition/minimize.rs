@@ -87,8 +87,6 @@ impl ShellState {
 
         let opening = self.take_open_fade_for_close(id);
         self.capture_resize_presentation();
-        self.settle_window_movements();
-        self.settle_window_resizes();
         let Some(source_rank) = self
             .presentation_order()
             .position(|candidate| candidate == id)
