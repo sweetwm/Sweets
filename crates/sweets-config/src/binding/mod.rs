@@ -183,6 +183,7 @@ pub enum BindingAction {
 pub struct KeyBinding {
     sequence: Arc<[BindingKey]>,
     action: BindingAction,
+    allow_when_locked: bool,
 }
 
 impl KeyBinding {
@@ -190,21 +191,24 @@ impl KeyBinding {
         Self {
             sequence: Arc::from([key]),
             action,
+            allow_when_locked: false,
         }
     }
 
-    fn from_sequence(sequence: Vec<BindingKey>, action: BindingAction) -> Self {
+    fn from_sequence(
+        sequence: Vec<BindingKey>,
+        action: BindingAction,
+        allow_when_locked: bool,
+    ) -> Self {
         debug_assert!(!sequence.is_empty());
         Self {
             sequence: sequence.into(),
             action,
+            allow_when_locked,
         }
     }
 
     /// First canonical modifier/keysym lookup key
-    ///
-    /// This is the complete key for a single-step binding and the prefix key
-    /// for a multi-step sequence. Use [`Self::sequence`] when matching.
     pub fn key(&self) -> BindingKey {
         // Construction and parsing both enforce a non-empty sequence.
         self.sequence[0]
@@ -219,10 +223,18 @@ impl KeyBinding {
     pub fn action(&self) -> &BindingAction {
         &self.action
     }
+
+    /// Whether this binding may run while the session is locked
+    pub fn allows_when_locked(&self) -> bool {
+        self.allow_when_locked
+    }
 }
 
 enum PendingKind {
-    Bind(BindingAction),
+    Bind {
+        action: BindingAction,
+        allow_when_locked: bool,
+    },
     Unbind,
 }
 
@@ -240,8 +252,19 @@ pub(crate) struct BindingBuilder {
 }
 
 impl BindingBuilder {
-    pub(crate) fn bind(&mut self, spec: String, action: BindingAction) -> Result<(), String> {
-        self.push(spec, PendingKind::Bind(action))
+    pub(crate) fn bind(
+        &mut self,
+        spec: String,
+        action: BindingAction,
+        allow_when_locked: bool,
+    ) -> Result<(), String> {
+        self.push(
+            spec,
+            PendingKind::Bind {
+                action,
+                allow_when_locked,
+            },
+        )
     }
 
     pub(crate) fn unbind(&mut self, spec: String) -> Result<(), String> {
@@ -301,16 +324,56 @@ impl BindingBuilder {
                 ));
             }
 
+            if let PendingKind::Bind {
+                action,
+                allow_when_locked: true,
+            } = &pending.kind
+            {
+                if !matches!(action, BindingAction::Spawn(_)) {
+                    return Err((
+                        pending.layer,
+                        format!(
+                            "binding declaration {} `{}` may not set allow_when_locked \
+                             because only a spawn binding may run while the session is locked",
+                            index + 1,
+                            pending.spec
+                        ),
+                    ));
+                }
+                if sequence.len() != 1 {
+                    return Err((
+                        pending.layer,
+                        format!(
+                            "binding declaration {} `{}` may not set allow_when_locked \
+                             because a key sequence cannot run while the session is locked",
+                            index + 1,
+                            pending.spec
+                        ),
+                    ));
+                }
+            }
+
             let existing = bindings
                 .iter()
                 .position(|binding| binding.sequence() == sequence);
             match (pending.kind, existing) {
-                (PendingKind::Bind(action), Some(existing)) => {
-                    // `existing` came from this vector and no mutation occurs
-                    // between the position lookup and replacement.
+                (
+                    PendingKind::Bind {
+                        action,
+                        allow_when_locked,
+                    },
+                    Some(existing),
+                ) => {
                     bindings[existing].action = action;
+                    bindings[existing].allow_when_locked = allow_when_locked;
                 }
-                (PendingKind::Bind(action), None) if bindings.len() < BINDING_LIMIT => {
+                (
+                    PendingKind::Bind {
+                        action,
+                        allow_when_locked,
+                    },
+                    None,
+                ) if bindings.len() < BINDING_LIMIT => {
                     if bindings
                         .iter()
                         .any(|binding| sequences_are_ambiguous(binding.sequence(), &sequence))
@@ -324,16 +387,20 @@ impl BindingBuilder {
                             ),
                         ));
                     }
-                    bindings.push(KeyBinding::from_sequence(sequence, action));
+                    bindings.push(KeyBinding::from_sequence(
+                        sequence,
+                        action,
+                        allow_when_locked,
+                    ));
                 }
-                (PendingKind::Bind(_), None) => {
+                (PendingKind::Bind { .. }, None) => {
                     return Err((
                         pending.layer,
                         format!("binding count exceeds {BINDING_LIMIT}"),
                     ));
                 }
                 (PendingKind::Unbind, Some(existing)) => {
-                    // `existing` has the same position-derived invariant.
+                    // `existing` has the same position-derived invariant
                     bindings.swap_remove(existing);
                 }
                 (PendingKind::Unbind, None) => {

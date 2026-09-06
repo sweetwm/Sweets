@@ -24,8 +24,8 @@ use crate::protocol::State;
 mod bindings;
 mod cursor;
 
-pub(crate) use bindings::Action;
 use bindings::ShortcutState;
+pub(crate) use bindings::{Action, DispatchedAction, LockAuthority};
 use cursor::{CursorHidePolicies, CursorInactivity, CursorVisibility};
 pub(crate) use cursor::{CursorInactivityDeadline, CursorInactivityTimerUpdate};
 
@@ -230,9 +230,10 @@ impl InputState {
         keysym: smithay::input::keyboard::KeysymHandle<'_>,
         locked: bool,
         shortcuts_inhibited: bool,
-    ) -> FilterResult<Option<Action>> {
+    ) -> FilterResult<Option<DispatchedAction>> {
         if locked {
-            self.shortcuts.filter_locked(keycode, key_state, keysym)
+            self.shortcuts
+                .filter_locked(keycode, key_state, modifiers, keysym)
         } else {
             self.shortcuts
                 .filter(keycode, key_state, modifiers, keysym, shortcuts_inhibited)
@@ -243,7 +244,7 @@ impl InputState {
 pub(crate) fn handle_event<I: InputBackend>(
     state: &mut State,
     event: InputEvent<I>,
-) -> Option<Action> {
+) -> Option<DispatchedAction> {
     handle_event_with_transform(state, event, None)
 }
 
@@ -251,7 +252,7 @@ pub(crate) fn handle_nested_event<I: InputBackend>(
     state: &mut State,
     event: InputEvent<I>,
     transform: smithay::utils::Transform,
-) -> Option<Action> {
+) -> Option<DispatchedAction> {
     handle_event_with_transform(state, event, Some(transform))
 }
 
@@ -259,7 +260,7 @@ fn handle_event_with_transform<I: InputBackend>(
     state: &mut State,
     event: InputEvent<I>,
     transform: Option<smithay::utils::Transform>,
-) -> Option<Action> {
+) -> Option<DispatchedAction> {
     if matches!(
         &event,
         InputEvent::Keyboard { .. }
@@ -397,7 +398,7 @@ fn axis_frame<I: InputBackend>(event: &I::PointerAxisEvent) -> AxisFrame {
 fn handle_keyboard_event<I: InputBackend>(
     state: &mut State,
     event: I::KeyboardKeyEvent,
-) -> Option<Action> {
+) -> Option<DispatchedAction> {
     state.restore_physical_keyboard_after_virtual("physical-input");
     let keycode = event.key_code();
     let key_state = event.state();
@@ -441,8 +442,8 @@ fn handle_keyboard_event<I: InputBackend>(
             },
         )
         .flatten();
-    if let Some(action) = &action {
-        info!(action = action.log_name(), "shortcut matched");
+    if let Some(dispatched) = &action {
+        info!(action = dispatched.action.log_name(), "shortcut matched");
     }
     action
 }
@@ -471,7 +472,7 @@ mod tests {
             let transformed = transformed_absolute_point(point, output_size, transform);
             // Reflections are self-inverse in coordinate space. Smithay's
             // `invert()` swaps their angle labels for buffer-transform
-            // composition, which is not the inverse needed by this point test.
+            // composition, which is not the inverse needed by this point test
             let inverse = match transform {
                 Transform::_90 => Transform::_270,
                 Transform::_270 => Transform::_90,
