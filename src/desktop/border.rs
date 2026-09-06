@@ -115,7 +115,7 @@ impl DesktopState {
     }
 
     pub(crate) fn is_urgent(&self, id: ViewId) -> bool {
-        self.view(id).is_some_and(|view| view.urgent)
+        self.view(id).is_some_and(|view| view.urgent.is_some())
     }
 
     pub(crate) fn set_urgent(&mut self, id: ViewId) -> bool {
@@ -126,14 +126,20 @@ impl DesktopState {
         if urgent && self.focused() == Some(id) {
             return false;
         }
-        let Some(view) = self
+        // The index comes from this same vector and nothing mutates it before
+        // the write, so the assignment cannot be out of bounds
+        let Some(index) = self
             .views
-            .iter_mut()
-            .find(|view| view.id == id && view.urgent != urgent)
+            .iter()
+            .position(|view| view.id == id && view.urgent.is_some() != urgent)
         else {
             return false;
         };
-        view.urgent = urgent;
+        self.views[index].urgent = urgent.then(|| {
+            let mark = super::UrgencyMark(self.next_urgency_mark);
+            self.next_urgency_mark = self.next_urgency_mark.saturating_add(1);
+            mark
+        });
         true
     }
 

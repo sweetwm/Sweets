@@ -114,6 +114,38 @@ impl DesktopState {
         self.set_floating(id, geometry)
     }
 
+    /// Centers the focused floating window in its work area at its own size
+    pub(crate) fn center_focused_floating(&mut self) -> bool {
+        let Some(id) = self.focused() else {
+            return false;
+        };
+        // A move grab owns global transient geometry until it is released, so
+        // the drag is authoritative for as long as it holds the window
+        if !self.is_floating(id) || self.is_covering(id) || self.move_overlay() == Some(id) {
+            return false;
+        }
+        let Some(bounds) = self.bounds_for_view(id) else {
+            return false;
+        };
+        let Some(index) = self.views.iter().position(|view| view.id == id) else {
+            return false;
+        };
+        let Some(target) = self.views[index].target else {
+            return false;
+        };
+        let geometry = clamp_recoverable(
+            LayoutRect::new(centered_location(bounds, target.size), target.size),
+            bounds,
+        );
+        if target == geometry {
+            return false;
+        }
+        let view = &mut self.views[index];
+        view.target = Some(geometry);
+        view.floating_geometry = Some(geometry);
+        true
+    }
+
     pub(crate) fn begin_floating_grab(&mut self, id: ViewId) -> Option<LayoutRect> {
         if !self.is_focusable(id) || self.is_covering(id) {
             return None;
@@ -335,18 +367,20 @@ fn centered_geometry(bounds: LayoutRect, preferred_size: (i32, i32)) -> LayoutRe
         .1
         .max(MINIMUM_SIZE.1.min(bounds.size.1))
         .min(bounds.size.1.max(1));
-    LayoutRect::new(
-        (
-            bounds
-                .location
-                .0
-                .saturating_add((bounds.size.0 - width) / 2),
-            bounds
-                .location
-                .1
-                .saturating_add((bounds.size.1 - height) / 2),
-        ),
-        (width, height),
+    LayoutRect::new(centered_location(bounds, (width, height)), (width, height))
+}
+
+/// The location that centers `size` in `bounds`
+fn centered_location(bounds: LayoutRect, size: (i32, i32)) -> (i32, i32) {
+    (
+        bounds
+            .location
+            .0
+            .saturating_add(bounds.size.0.saturating_sub(size.0) / 2),
+        bounds
+            .location
+            .1
+            .saturating_add(bounds.size.1.saturating_sub(size.1) / 2),
     )
 }
 
@@ -467,6 +501,51 @@ mod tests {
         assert!(!desktop.is_floating(floating));
         assert!(desktop.toggle_focused_floating((1, 1)));
         assert_eq!(desktop.target(floating), Some(moved));
+    }
+
+    #[test]
+    fn centering_a_floating_window_keeps_its_size_inside_a_strutted_work_area() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let work_area = LayoutRect::new((40, 60), (900, 700));
+        assert!(desktop.set_output_work_areas(&[("test".to_owned(), work_area)]));
+        let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(tiled));
+
+        // A tiled window has no floating geometry to move
+        assert!(!desktop.center_focused_floating());
+
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(floating));
+        let origin = desktop.target(floating).unwrap_or(work_area);
+        assert!(desktop.update_floating_grab(
+            floating,
+            origin,
+            GrabKind::Move,
+            (10_000, 10_000),
+            (999.0, 799.0),
+        ));
+
+        assert!(desktop.center_focused_floating());
+        let centered = LayoutRect::new(
+            (
+                work_area.location.0 + (work_area.size.0 - origin.size.0) / 2,
+                work_area.location.1 + (work_area.size.1 - origin.size.1) / 2,
+            ),
+            origin.size,
+        );
+        assert_eq!(desktop.target(floating), Some(centered));
+
+        // A centered window is already centered
+        assert!(!desktop.center_focused_floating());
+
+        // The move is remembered, so a float out and back restores it
+        assert!(desktop.set_view_floating(floating, false, (1, 1)));
+        assert!(desktop.set_view_floating(floating, true, (1, 1)));
+        assert_eq!(desktop.target(floating), Some(centered));
     }
 
     #[test]

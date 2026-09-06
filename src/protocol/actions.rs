@@ -57,6 +57,57 @@ impl State {
         }
     }
 
+    pub(crate) fn focus_last(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.focus_last();
+        let focus_changed = change.is_some();
+        self.apply_keyboard_focus(change);
+        self.repair_pointer();
+        if focus_changed {
+            self.follow_focused_toplevel();
+        }
+    }
+
+    /// Focuses the urgent window that has waited longest
+    pub(crate) fn focus_urgent(&mut self) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        let Some(target) = self.shell.urgent_focus_target() else {
+            return false;
+        };
+        self.focus_view(target)
+    }
+
+    pub(crate) fn swap_with_master(&mut self) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.swap_with_master();
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    pub(crate) fn center_focused_window(&mut self) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.center_focused_floating();
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
     pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) -> bool {
         if self.is_session_locked() {
             return false;

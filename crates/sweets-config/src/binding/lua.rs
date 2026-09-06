@@ -167,6 +167,14 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
         BindingAction::FocusCycle(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("focus_prev") {
         BindingAction::FocusCycle(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("focus_last") {
+        BindingAction::FocusLast
+    } else if name.eq_ignore_ascii_case("focus_urgent") {
+        BindingAction::FocusUrgent
+    } else if name.eq_ignore_ascii_case("swap_with_master") {
+        BindingAction::SwapWithMaster
+    } else if name.eq_ignore_ascii_case("center_window") {
+        BindingAction::CenterWindow
     } else if name.eq_ignore_ascii_case("cycle_layout") {
         BindingAction::CycleLayout(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_layout_reverse") {

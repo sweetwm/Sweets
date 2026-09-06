@@ -165,6 +165,42 @@ fn workspace_previous_binds_without_an_argument() -> Result<(), sweets_config::C
 }
 
 #[test]
+fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_config::ConfigError>
+{
+    for (name, expected) in [
+        ("focus_last", BindingAction::FocusLast),
+        (
+            "focus_prev",
+            BindingAction::FocusCycle(CycleDirection::Previous),
+        ),
+        ("focus_urgent", BindingAction::FocusUrgent),
+        ("swap_with_master", BindingAction::SwapWithMaster),
+        ("center_window", BindingAction::CenterWindow),
+    ] {
+        let source_text = format!(r#"sweets.bind("MOD+Tab", "{name}")"#);
+        let loaded = load_source(source(), source_text.as_bytes())?;
+        assert!(
+            loaded
+                .bindings()
+                .iter()
+                .any(|binding| binding.action() == &expected),
+            "`{name}` must bind to its own action"
+        );
+    }
+
+    for invalid in [
+        br#"sweets.bind("MOD+Tab", "focus_latest")"#.as_slice(),
+        br#"sweets.bind("MOD+Tab", "focus_last", 1)"#.as_slice(),
+        br#"sweets.bind("MOD+Tab", "center_window", "yes")"#.as_slice(),
+    ] {
+        let error = load_source(source(), invalid)
+            .expect_err("an unknown action name or a stray argument must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
+}
+
+#[test]
 fn config_error_bar_style_is_typed_and_layered() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(
         source(),
@@ -505,7 +541,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 90);
+    assert_eq!(loaded.bindings().len(), 94);
     assert!(loaded.switch_bindings().is_empty());
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);

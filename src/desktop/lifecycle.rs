@@ -51,7 +51,7 @@ impl DesktopState {
             floating_geometry,
             stack_weight: super::resize::DEFAULT_STACK_WEIGHT,
             grid_weight: super::resize::DEFAULT_STACK_WEIGHT,
-            urgent: false,
+            urgent: None,
             borderless: false,
             size_hints: super::WindowSizeHints::default(),
             stacking: super::StackingClass::Normal,
@@ -144,7 +144,7 @@ impl DesktopState {
         }
         view.lifecycle = ViewLifecycle::Unmapped;
         view.closing = false;
-        view.urgent = false;
+        view.urgent = None;
         if view.mode == ViewMode::Floating
             && view.presentation == ViewPresentation::Normal
             && !view.minimized
@@ -214,7 +214,7 @@ impl DesktopState {
                 workspace.focused = Some(cover);
             }
             if let Some(view) = self.views.iter_mut().find(|view| view.id == cover) {
-                view.urgent = false;
+                view.urgent = None;
             }
             return;
         }
@@ -245,7 +245,7 @@ impl DesktopState {
         if let Some(candidate) = candidate
             && let Some(view) = self.views.iter_mut().find(|view| view.id == candidate)
         {
-            view.urgent = false;
+            view.urgent = None;
         }
     }
 

@@ -610,6 +610,49 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
+    pub(crate) fn focus_last(&mut self) -> Option<KeyboardFocusChange> {
+        let shared_slot = self
+            .desktop
+            .focused()
+            .is_some_and(|id| focus_changes_presentation(self.desktop.layout_for_view(id)));
+        if shared_slot {
+            self.capture_resize_presentation();
+        }
+        if self.desktop.focus_last() {
+            if shared_slot {
+                self.stage_resize_transaction();
+            }
+            self.sync_toplevel_configures();
+        } else if shared_slot {
+            self.finish_resize_transactions();
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    /// The urgent window that has waited longest, for the caller to activate
+    pub(crate) fn urgent_focus_target(&self) -> Option<ViewId> {
+        self.desktop.urgent_focus_target()
+    }
+
+    pub(crate) fn swap_with_master(&mut self) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.swap_with_master() {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
+    /// Centers the focused floating window
+    pub(crate) fn center_focused_floating(&mut self) -> bool {
+        if !self.desktop.center_focused_floating() {
+            return false;
+        }
+        self.reconfigure_popups_for_output();
+        true
+    }
+
     pub(crate) fn focus_direction(&mut self, direction: Direction) -> Option<KeyboardFocusChange> {
         let geometry = self.committed_tiled_geometry();
         let shared_slot = self
@@ -716,7 +759,7 @@ impl ShellState {
             .then(|| self.desktop.output_name_for_view(id) != Some(output_name))
     }
 
-    /// Whether the shell needs a frame that no other path will ask for.
+    /// Whether the shell needs a frame that no other path will ask for
     pub(crate) const fn take_presentation_redraw(&mut self) -> bool {
         std::mem::replace(&mut self.presentation_redraw, false)
     }

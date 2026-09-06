@@ -279,21 +279,20 @@ struct ViewRecord {
     floating_geometry: Option<LayoutRect>,
     stack_weight: u32,
     grid_weight: u32,
-    urgent: bool,
+    urgent: Option<UrgencyMark>,
     borderless: bool,
     size_hints: WindowSizeHints,
     stacking: StackingClass,
     auto_focus_on_map: bool,
-    /// The tiled slot this view left, so a move back can restore it.
+    /// The tiled slot this view left, so a move back can restore it
     slot_memory: Option<SlotMemory>,
 }
 
-/// The tiled slot a view occupied in the workspace it was moved out of.
-///
-/// The slot is held as the view that preceded it rather than as an index, so
-/// the order may change while it is away without the memory going stale. A
-/// `None` anchor means it was the first tile. View IDs are never reused, so an
-/// anchor that has since been destroyed simply stops matching.
+/// The order in which a view was marked urgent
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct UrgencyMark(u64);
+
+/// The tiled slot a view occupied in the workspace it was moved out of
 #[derive(Clone, Copy)]
 struct SlotMemory {
     workspace: WorkspaceRef,
@@ -396,6 +395,7 @@ pub(crate) struct DesktopState {
     move_overlay: Option<placement::MoveOverlay>,
     next_view_id: u64,
     next_output_id: u64,
+    next_urgency_mark: u64,
 }
 
 impl Default for DesktopState {
@@ -464,6 +464,7 @@ impl DesktopState {
             move_overlay: None,
             next_view_id: 1,
             next_output_id: 1,
+            next_urgency_mark: 1,
         }
     }
 
@@ -615,31 +616,13 @@ impl DesktopState {
             .map(|view| view.id)
     }
 
-    /// True when this view is the only tiled view its layout presents.
-    ///
-    /// Its siblings stay mapped and configured behind it, which is the same
-    /// relationship a maximized window has to the rest of its workspace - and
-    /// the reason both take the same covering transition, retaining those
-    /// siblings underneath while the cover grows.
-    ///
-    /// Deck deliberately does not qualify. It presents two slots, so no single
-    /// view covers the workspace and there is nothing for one to grow over.
-    /// Named for the property rather than for monocle, so a later layout that
-    /// presents exactly one of what it holds answers here without being added
-    /// to a list.
+    /// True when this view is the only tiled view its layout presents
     pub(crate) fn is_layout_cover(&self, id: ViewId) -> bool {
         self.view(id)
             .is_some_and(|view| self.monocle_tiled_top(view.workspace) == Some(id))
     }
 
-    /// True while this view is still mapped on a workspace an output shows.
-    ///
-    /// The complement of [`Self::is_visible`] over the same population: a view
-    /// this answers for but that one does not is absent from the presentation
-    /// because something covers it, not because it left the desktop. A layout
-    /// presenting fewer views than it holds - monocle, deck - is what puts a
-    /// view in that state, and the relayout topology classification is what
-    /// asks. Deliberately says nothing about which layout or what covers it.
+    /// True while this view is still mapped on a workspace an output shows
     pub(crate) fn is_mapped_on_visible_workspace(&self, id: ViewId) -> bool {
         self.view(id).is_some_and(|view| {
             view.lifecycle == ViewLifecycle::Mapped
@@ -1099,7 +1082,7 @@ impl DesktopState {
             workspace.focused = Some(id);
         }
         if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
-            view.urgent = false;
+            view.urgent = None;
         }
     }
 
