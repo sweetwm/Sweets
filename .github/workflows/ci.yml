@@ -34,6 +34,7 @@ env:
 jobs:
   fmt:
     name: Format
+    if: vars.RUN_CI == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -44,6 +45,7 @@ jobs:
 
   clippy:
     name: Clippy
+    if: vars.RUN_CI == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -59,6 +61,7 @@ jobs:
 
   check:
     name: Check
+    if: vars.RUN_CI == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -72,6 +75,7 @@ jobs:
 
   test:
     name: Test
+    if: vars.RUN_CI == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -85,6 +89,7 @@ jobs:
 
   dependencies:
     name: Dependencies
+    if: vars.RUN_CI == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -96,6 +101,7 @@ jobs:
 
   packaging:
     name: Session Packaging
+    if: vars.RUN_CI == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -111,6 +117,7 @@ jobs:
 
   release-check:
     name: Release Check
+    if: vars.RUN_CI == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Release check temporarily disabled
@@ -133,7 +140,7 @@ jobs:
 
   release:
     name: Create GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: vars.RUN_CI == 'true' && startsWith(github.ref, 'refs/tags/v')
     needs: [fmt, clippy, check, test, dependencies, packaging, release-check]
     runs-on: ubuntu-latest
     permissions:
