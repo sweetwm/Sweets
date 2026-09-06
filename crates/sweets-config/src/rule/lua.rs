@@ -3,8 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    AppearancePolicy, BlurMode, OpeningPolicy, PopupAppearancePolicy, RuleLength, RuleMatcher,
-    RulePosition, RuleSize, ViewBackend, WindowAnchor, WindowRule, WindowStacking,
+    AppearancePolicy, BlurMode, OnActivate, OpeningPolicy, PopupAppearancePolicy, RuleLength,
+    RuleMatcher, RulePosition, RuleSize, ViewBackend, WindowAnchor, WindowRule, WindowStacking,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
     window::lua::parse_corner_radius,
 };
@@ -102,6 +102,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut adaptive_sync = None;
     let mut stacking = None;
     let mut corner_radius = None;
+    let mut on_activate = None;
     let mut opacity = crate::OpacityStates::default();
     let mut blur = None;
     let mut blur_mode = None;
@@ -173,6 +174,14 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 corner_radius = Some(parse_corner_radius(value, "window rule corner_radius")?);
                 Ok(())
             }
+            "on_xdg_activate" if api.accepts_opening() => {
+                opening_property = true;
+                let value = string_value(value, "window rule on_xdg_activate")?;
+                on_activate = Some(OnActivate::parse(&value).ok_or_else(|| {
+                    schema_error("window rule on_xdg_activate must be ignore, set_urgent, or focus")
+                })?);
+                Ok(())
+            }
             "opacity" if api.accepts_appearance() => {
                 appearance_property = true;
                 opacity = crate::appearance::lua::parse_opacity_states(
@@ -234,6 +243,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
         adaptive_sync,
         stacking,
         corner_radius,
+        on_activate,
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;

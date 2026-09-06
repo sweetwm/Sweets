@@ -7,6 +7,7 @@ use smithay::{
         XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
     },
 };
+use sweets_config::OnActivate;
 use tracing::debug;
 
 use super::State;
@@ -15,6 +16,35 @@ const TOKEN_MAX_AGE: Duration = Duration::from_secs(10);
 const TOKEN_LIMIT: usize = 64;
 
 struct UrgentOnlyMarker;
+
+/// What one accepted activation request does to its target window
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::protocol) enum ActivationOutcome {
+    /// Drop the request without touching focus or urgency
+    Ignore,
+    /// Mark the target urgent
+    Urgency,
+    /// Focus the target
+    Focus,
+}
+
+impl ActivationOutcome {
+    /// Resolve one request against the target's retained window rule
+    pub(in crate::protocol) fn resolve(rule: Option<OnActivate>, authorized: bool) -> Self {
+        match rule {
+            Some(OnActivate::Ignore) => Self::Ignore,
+            Some(OnActivate::SetUrgent) => Self::Urgency,
+            Some(OnActivate::Focus) => Self::Focus,
+            None if authorized => Self::Focus,
+            None => Self::Urgency,
+        }
+    }
+
+    /// Whether a rule changed this request's outcome, for diagnostics
+    pub(in crate::protocol) fn overrode(self, authorized: bool) -> bool {
+        self != Self::resolve(None, authorized)
+    }
+}
 
 impl State {
     pub(in crate::protocol) fn consume_x11_startup_activation(
@@ -88,31 +118,80 @@ impl XdgActivationHandler for State {
             debug!(surface = ?surface.id(), "ignored stale XDG activation request");
             return;
         }
-        if token_data.user_data.get::<UrgentOnlyMarker>().is_some() {
-            let (managed, changed) = self.shell.mark_toplevel_urgent(&surface);
-            if !managed {
-                debug!(
-                    surface = ?surface.id(),
-                    "ignored urgency request for an unmanaged surface"
-                );
-                return;
-            }
-            self.redraw_requested |= changed;
-            return;
-        }
-        let (managed, change) = self.shell.activate_toplevel(&surface);
-        if !managed {
+        let rule = self.shell.activation_policy(&surface);
+        let authorized = token_data.user_data.get::<UrgentOnlyMarker>().is_none();
+        let outcome = ActivationOutcome::resolve(rule, authorized);
+        if outcome.overrode(authorized) {
             debug!(
                 surface = ?surface.id(),
-                "ignored XDG activation for an unmanaged surface"
+                rule = rule.map(OnActivate::as_str),
+                authorized,
+                "window rule overrode the XDG activation outcome"
             );
-            return;
         }
-        self.cancel_window_grab();
-        self.layers.clear_on_demand_focus();
-        self.apply_keyboard_focus(change);
-        self.sync_surface_output_membership();
-        self.repair_pointer();
-        self.redraw_requested = true;
+        match outcome {
+            ActivationOutcome::Ignore => {}
+            ActivationOutcome::Urgency => {
+                let (managed, changed) = self.shell.mark_toplevel_urgent(&surface);
+                if !managed {
+                    debug!(
+                        surface = ?surface.id(),
+                        "ignored urgency request for an unmanaged surface"
+                    );
+                    return;
+                }
+                self.redraw_requested |= changed;
+            }
+            ActivationOutcome::Focus => {
+                let (managed, change) = self.shell.activate_toplevel(&surface);
+                if !managed {
+                    debug!(
+                        surface = ?surface.id(),
+                        "ignored XDG activation for an unmanaged surface"
+                    );
+                    return;
+                }
+                self.cancel_window_grab();
+                self.layers.clear_on_demand_focus();
+                self.apply_keyboard_focus(change);
+                self.sync_surface_output_membership();
+                self.repair_pointer();
+                self.redraw_requested = true;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sweets_config::OnActivate;
+
+    use super::ActivationOutcome;
+
+    #[test]
+    fn a_rule_replaces_only_the_request_derived_choice() {
+        // No rule keeps today's behavior: a recognized seat serial focuses,
+        // and a request without one degrades to urgency
+        for authorized in [false, true] {
+            let expected = if authorized {
+                ActivationOutcome::Focus
+            } else {
+                ActivationOutcome::Urgency
+            };
+            assert_eq!(ActivationOutcome::resolve(None, authorized), expected);
+            assert!(!ActivationOutcome::resolve(None, authorized).overrode(authorized));
+
+            // Each rule is authoritative against both kinds of request, and
+            // reports an override exactly when it changed the outcome
+            for (rule, outcome) in [
+                (OnActivate::Ignore, ActivationOutcome::Ignore),
+                (OnActivate::SetUrgent, ActivationOutcome::Urgency),
+                (OnActivate::Focus, ActivationOutcome::Focus),
+            ] {
+                let resolved = ActivationOutcome::resolve(Some(rule), authorized);
+                assert_eq!(resolved, outcome, "{rule:?} with authorized={authorized}");
+                assert_eq!(resolved.overrode(authorized), resolved != expected);
+            }
+        }
     }
 }

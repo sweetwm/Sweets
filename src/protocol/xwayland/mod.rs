@@ -16,7 +16,7 @@ use tracing::debug;
 
 use crate::shell::SurfaceTransition;
 
-use super::State;
+use super::{State, desktop::activation::ActivationOutcome};
 
 mod output;
 
@@ -212,24 +212,39 @@ impl State {
         }
         let already_focused = self.shell.focused_x11_window() == Some(window);
         let startup_id = self.shell.x11_startup_id(window);
+        // Always consume the token, whatever a rule then decides, so `ignore`
+        // cannot leak the bounded activation pool
         let token_authorized = self.consume_x11_startup_activation(startup_id);
         let same_client_handoff = currently_active
             .filter(|current| self.shell.focused_x11_window() == Some(*current))
             .and_then(|current| self.shell.x11_pid(current))
             .zip(self.shell.x11_pid(window))
             .is_some_and(|(current, requested)| current == requested);
-        if already_focused || token_authorized || same_client_handoff {
-            self.x11_focus_window(window);
-            return;
+        let authorized = already_focused || token_authorized || same_client_handoff;
+        let rule = self.shell.x11_activation_policy(window);
+        let outcome = ActivationOutcome::resolve(rule, authorized);
+        if outcome.overrode(authorized) {
+            tracing::debug!(
+                window,
+                rule = rule.map(sweets_config::OnActivate::as_str),
+                authorized,
+                "window rule overrode the X11 activation outcome"
+            );
         }
-        let changed = self.shell.set_x11_attention(window, true);
-        self.redraw_requested |= changed;
-        tracing::debug!(
-            window,
-            timestamp,
-            ?currently_active,
-            "converted unauthorized X11 activation request to urgency"
-        );
+        match outcome {
+            ActivationOutcome::Ignore => {}
+            ActivationOutcome::Focus => self.x11_focus_window(window),
+            ActivationOutcome::Urgency => {
+                let changed = self.shell.set_x11_attention(window, true);
+                self.redraw_requested |= changed;
+                tracing::debug!(
+                    window,
+                    timestamp,
+                    ?currently_active,
+                    "converted unauthorized X11 activation request to urgency"
+                );
+            }
+        }
     }
 
     pub(crate) fn set_x11_window_icon(

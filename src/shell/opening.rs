@@ -1,6 +1,8 @@
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use std::sync::Arc;
 use sweets_config::{
-    OpeningPolicy, RuleResolutionError, ViewIdentity, WindowRule, resolve_opening_policy,
+    OnActivate, OpeningPolicy, RuleResolutionError, ViewIdentity, WindowRule,
+    resolve_opening_policy,
 };
 use tracing::{debug, warn};
 
@@ -143,6 +145,27 @@ impl ShellState {
             monitor_missing: decision.monitor_missing(),
             geometry_deferred: decision.geometry_deferred(),
         })
+    }
+
+    /// Retained `xdg-activation` policy for the managed view owning `surface`
+    pub(crate) fn activation_policy(&self, surface: &WlSurface) -> Option<OnActivate> {
+        self.view_activation_policy(|view| view.root_surface() == surface)
+    }
+
+    /// Retained `xdg-activation` policy for the managed view owning an X11 window
+    pub(crate) fn x11_activation_policy(&self, window: u32) -> Option<OnActivate> {
+        self.view_activation_policy(|view| view.x11_window_id() == Some(window))
+    }
+
+    fn view_activation_policy(
+        &self,
+        matches: impl Fn(&crate::shell::view::View) -> bool,
+    ) -> Option<OnActivate> {
+        self.views
+            .iter()
+            .find(|view| matches(view))
+            .and_then(|view| view.opening_decision())
+            .and_then(|decision| decision.policy().on_activate())
     }
 
     pub(super) fn apply_opening_decision(
