@@ -591,43 +591,25 @@ sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 --   brightness  -> brightnessctl
 --   playback    -> playerctl
 -- Volume changes by 5% and is capped at 100%.
-sweets.bind("XF86AudioRaiseVolume", "spawn", {
-    "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+",
-})
-sweets.bind("XF86AudioLowerVolume", "spawn", {
-    "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-",
-})
-sweets.bind("XF86AudioMute", "spawn", {
-    "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle",
-})
-sweets.bind("XF86AudioMicMute", "spawn", {
-    "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle",
-})
+--
+-- The lock screen ignores every binding unless it sets allow_when_locked. Only
+-- a single-key spawn may set it, so nothing here can be used to get past the
+-- lock. Remove it from a key you would rather not have working while locked.
+sweets.bind("XF86AudioRaiseVolume", "spawn", { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+", }, { allow_when_locked = true })
+sweets.bind("XF86AudioLowerVolume", "spawn", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-", }, { allow_when_locked = true })
+sweets.bind("XF86AudioMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle", }, { allow_when_locked = true })
+sweets.bind("XF86AudioMicMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle", }, { allow_when_locked = true })
 
 -- Backlight brightness: step 5%.
-sweets.bind("XF86MonBrightnessUp", "spawn", {
-    "brightnessctl", "set", "5%+",
-})
-sweets.bind("XF86MonBrightnessDown", "spawn", {
-    "brightnessctl", "set", "5%-",
-})
+sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+", }, { allow_when_locked = true })
+sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-", }, { allow_when_locked = true })
 
 -- Media playback control.
-sweets.bind("XF86AudioPlay", "spawn", {
-    "playerctl", "play-pause",
-})
-sweets.bind("XF86AudioPause", "spawn", {
-    "playerctl", "play-pause",
-})
-sweets.bind("XF86AudioNext", "spawn", {
-    "playerctl", "next",
-})
-sweets.bind("XF86AudioPrev", "spawn", {
-    "playerctl", "previous",
-})
-sweets.bind("XF86AudioStop", "spawn", {
-    "playerctl", "stop",
-})
+sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause", }, { allow_when_locked = true })
+sweets.bind("XF86AudioPause", "spawn", { "playerctl", "play-pause", }, { allow_when_locked = true })
+sweets.bind("XF86AudioNext", "spawn", { "playerctl", "next", }, { allow_when_locked = true })
+sweets.bind("XF86AudioPrev", "spawn", { "playerctl", "previous", }, { allow_when_locked = true })
+sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { allow_when_locked = true })
 
 -- Optional examples
 

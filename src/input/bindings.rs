@@ -83,6 +83,36 @@ impl Action {
     }
 }
 
+/// Whether a dispatched action may run while the session is locked
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LockAuthority {
+    Deny,
+    Allow,
+}
+
+/// One matched action together with the authority it was matched under
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct DispatchedAction {
+    pub(crate) action: Action,
+    pub(crate) lock_authority: LockAuthority,
+}
+
+impl DispatchedAction {
+    fn denied(action: Action) -> Self {
+        Self {
+            action,
+            lock_authority: LockAuthority::Deny,
+        }
+    }
+
+    fn allowed(action: Action) -> Self {
+        Self {
+            action,
+            lock_authority: LockAuthority::Allow,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct VirtualTerminal(i32);
 
@@ -109,6 +139,7 @@ struct ShortcutNode {
     children: HashMap<BindingKey, usize>,
     action: Option<Action>,
     allows_inhibited: bool,
+    allows_when_locked: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -123,6 +154,7 @@ struct ShortcutEvent {
     modifiers: Option<BindingModifiers>,
     keysym: Option<u32>,
     virtual_terminal: Option<VirtualTerminal>,
+    locked: bool,
 }
 
 const KEY_SEQUENCE_TIMEOUT: Duration = Duration::from_secs(1);
@@ -148,6 +180,7 @@ impl ShortcutState {
                 continue;
             };
             let allows_inhibited = matches!(action, Action::ToggleShortcutsInhibit);
+            let allows_when_locked = binding.allows_when_locked();
             let mut node = 0;
             let mut path = vec![0];
             for key in binding.sequence() {
@@ -170,6 +203,8 @@ impl ShortcutState {
                     self.nodes[node].allows_inhibited = true;
                 }
             }
+            // Only the leaf is marked
+            self.nodes[node].allows_when_locked = allows_when_locked;
         }
     }
 
@@ -189,7 +224,7 @@ impl ShortcutState {
         modifiers: &ModifiersState,
         keysym: KeysymHandle<'_>,
         inhibited: bool,
-    ) -> FilterResult<Option<Action>> {
+    ) -> FilterResult<Option<DispatchedAction>> {
         let virtual_terminal = VirtualTerminal::from_keysym(keysym.modified_sym().raw());
         let active_modifiers =
             (!modifiers.iso_level3_shift && !modifiers.iso_level5_shift).then(|| {
@@ -209,26 +244,41 @@ impl ShortcutState {
                     .raw_latin_sym_or_raw_current_sym()
                     .map(|keysym| keysym.raw()),
                 virtual_terminal,
+                locked: false,
             },
             inhibited,
             Instant::now(),
         )
     }
 
+    /// Resolves one key press against the bindings the lock screen permits
     pub(super) fn filter_locked(
         &mut self,
         keycode: Keycode,
         key_state: KeyState,
+        modifiers: &ModifiersState,
         keysym: KeysymHandle<'_>,
-    ) -> FilterResult<Option<Action>> {
+    ) -> FilterResult<Option<DispatchedAction>> {
         self.pending = None;
+        let active_modifiers =
+            (!modifiers.iso_level3_shift && !modifiers.iso_level5_shift).then(|| {
+                BindingModifiers::new(
+                    modifiers.ctrl,
+                    modifiers.shift,
+                    modifiers.alt,
+                    modifiers.logo,
+                )
+            });
         self.filter_key(
             ShortcutEvent {
                 keycode,
                 state: key_state,
-                modifiers: None,
-                keysym: None,
+                modifiers: active_modifiers,
+                keysym: keysym
+                    .raw_latin_sym_or_raw_current_sym()
+                    .map(|keysym| keysym.raw()),
                 virtual_terminal: VirtualTerminal::from_keysym(keysym.modified_sym().raw()),
+                locked: true,
             },
             false,
             Instant::now(),
@@ -240,7 +290,7 @@ impl ShortcutState {
         event: ShortcutEvent,
         inhibited: bool,
         now: Instant,
-    ) -> FilterResult<Option<Action>> {
+    ) -> FilterResult<Option<DispatchedAction>> {
         if event.state == KeyState::Released && self.suppressed_keys.remove(&event.keycode) {
             return FilterResult::Intercept(None);
         }
@@ -250,7 +300,9 @@ impl ShortcutState {
         if let Some(virtual_terminal) = event.virtual_terminal {
             self.pending = None;
             self.suppressed_keys.insert(event.keycode);
-            return FilterResult::Intercept(Some(Action::ChangeVt(virtual_terminal)));
+            return FilterResult::Intercept(Some(DispatchedAction::allowed(Action::ChangeVt(
+                virtual_terminal,
+            ))));
         }
 
         if self.pending.is_some_and(|pending| now >= pending.deadline) {
@@ -278,11 +330,19 @@ impl ShortcutState {
         if inhibited && !self.nodes[child].allows_inhibited {
             return self.consume_mismatch(event.keycode, starting_node);
         }
+        if event.locked && !self.nodes[child].allows_when_locked {
+            return self.consume_mismatch(event.keycode, starting_node);
+        }
 
         if let Some(action) = self.nodes[child].action.clone() {
             self.pending = None;
             self.suppressed_keys.insert(event.keycode);
-            return FilterResult::Intercept(Some(action));
+            let dispatched = if event.locked {
+                DispatchedAction::allowed(action)
+            } else {
+                DispatchedAction::denied(action)
+            };
+            return FilterResult::Intercept(Some(dispatched));
         }
         if self.nodes[child].children.is_empty() {
             error!("discarding an internally incomplete configured key sequence");
@@ -301,7 +361,7 @@ impl ShortcutState {
         &mut self,
         keycode: Keycode,
         starting_node: usize,
-    ) -> FilterResult<Option<Action>> {
+    ) -> FilterResult<Option<DispatchedAction>> {
         self.pending = None;
         if starting_node == 0 {
             return FilterResult::Forward;
@@ -395,7 +455,10 @@ mod tests {
     };
     use sweets_config::BindingModifiers;
 
-    use super::{Action, KEY_SEQUENCE_TIMEOUT, ShortcutEvent, ShortcutState, VirtualTerminal};
+    use super::{
+        Action, DispatchedAction, KEY_SEQUENCE_TIMEOUT, LockAuthority, ShortcutEvent,
+        ShortcutState, VirtualTerminal,
+    };
 
     fn chord_config() -> sweets_config::Config {
         sweets_config::load_source(
@@ -420,6 +483,36 @@ mod tests {
         inhibited: bool,
         now: Instant,
     ) -> FilterResult<Option<Action>> {
+        match dispatch_at(
+            shortcuts,
+            keycode,
+            key_state,
+            modifiers,
+            keysym,
+            virtual_terminal,
+            inhibited,
+            false,
+            now,
+        ) {
+            FilterResult::Forward => FilterResult::Forward,
+            FilterResult::Intercept(dispatched) => {
+                FilterResult::Intercept(dispatched.map(|dispatched| dispatched.action))
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn dispatch_at(
+        shortcuts: &mut ShortcutState,
+        keycode: Keycode,
+        key_state: KeyState,
+        modifiers: Option<BindingModifiers>,
+        keysym: Option<u32>,
+        virtual_terminal: Option<VirtualTerminal>,
+        inhibited: bool,
+        locked: bool,
+        now: Instant,
+    ) -> FilterResult<Option<DispatchedAction>> {
         shortcuts.filter_key(
             ShortcutEvent {
                 keycode,
@@ -427,6 +520,7 @@ mod tests {
                 modifiers,
                 keysym,
                 virtual_terminal,
+                locked,
             },
             inhibited,
             now,
@@ -564,16 +658,38 @@ mod tests {
         let mut shortcuts = ShortcutState::new(&sweets_config::Config::default());
         let keycode = Keycode::new(24);
         let now = Instant::now();
+        let no_modifiers = BindingModifiers::new(false, false, false, false);
+        let mod_only = BindingModifiers::new(false, false, false, true);
 
+        // An emergency binding is not opted in, so the lock client still
+        // receives the key rather than the compositor consuming it
         assert!(matches!(
-            filter_at(
+            dispatch_at(
                 &mut shortcuts,
                 keycode,
                 KeyState::Pressed,
-                None,
-                None,
+                Some(mod_only),
+                Some(key::KEY_q),
                 None,
                 false,
+                true,
+                now,
+            ),
+            FilterResult::Forward
+        ));
+
+        // An unbound key is forwarded for the same reason: a password must
+        // reach the lock screen
+        assert!(matches!(
+            dispatch_at(
+                &mut shortcuts,
+                keycode,
+                KeyState::Pressed,
+                Some(no_modifiers),
+                Some(key::KEY_a),
+                None,
+                false,
+                true,
                 now,
             ),
             FilterResult::Forward
@@ -582,26 +698,154 @@ mod tests {
         let virtual_terminal =
             VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_2).expect("bounded test keysym");
         assert!(matches!(
-            filter_at(
+            dispatch_at(
                 &mut shortcuts,
                 keycode,
                 KeyState::Pressed,
-                None,
+                Some(no_modifiers),
                 None,
                 Some(virtual_terminal),
                 false,
+                true,
                 now,
             ),
-            FilterResult::Intercept(Some(Action::ChangeVt(vt))) if vt.number() == 2
+            FilterResult::Intercept(Some(DispatchedAction {
+                action: Action::ChangeVt(vt),
+                lock_authority: LockAuthority::Allow,
+            })) if vt.number() == 2
         ));
         assert!(matches!(
-            filter_at(
+            dispatch_at(
                 &mut shortcuts,
                 keycode,
                 KeyState::Released,
+                Some(no_modifiers),
                 None,
                 None,
+                false,
+                true,
+                now,
+            ),
+            FilterResult::Intercept(None)
+        ));
+    }
+
+    #[test]
+    fn only_an_opted_in_binding_runs_while_the_session_is_locked() {
+        let config = sweets_config::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"
+                sweets.bind("F1", "spawn", { "allowed" }, { allow_when_locked = true })
+                sweets.bind("F2", "spawn", { "denied" })
+            "#,
+        )
+        .expect("test locked configuration should load");
+        let mut shortcuts = ShortcutState::new(&config);
+        let allowed_key = Keycode::new(67);
+        let denied_key = Keycode::new(68);
+        let now = Instant::now();
+        let no_modifiers = BindingModifiers::new(false, false, false, false);
+
+        let FilterResult::Intercept(Some(dispatched)) = dispatch_at(
+            &mut shortcuts,
+            allowed_key,
+            KeyState::Pressed,
+            Some(no_modifiers),
+            Some(key::KEY_F1),
+            None,
+            false,
+            true,
+            now,
+        ) else {
+            panic!("an opted-in binding should run while locked");
+        };
+        assert_eq!(dispatched.lock_authority, LockAuthority::Allow);
+        let Action::Spawn(command) = &dispatched.action else {
+            panic!("the opted-in binding should be its spawn");
+        };
+        assert_eq!(command.argv(), ["allowed"]);
+
+        assert!(matches!(
+            dispatch_at(
+                &mut shortcuts,
+                allowed_key,
+                KeyState::Released,
+                Some(no_modifiers),
+                Some(key::KEY_F1),
                 None,
+                false,
+                true,
+                now,
+            ),
+            FilterResult::Intercept(None)
+        ));
+
+        assert!(matches!(
+            dispatch_at(
+                &mut shortcuts,
+                denied_key,
+                KeyState::Pressed,
+                Some(no_modifiers),
+                Some(key::KEY_F2),
+                None,
+                false,
+                true,
+                now,
+            ),
+            FilterResult::Forward
+        ));
+
+        let FilterResult::Intercept(Some(dispatched)) = dispatch_at(
+            &mut shortcuts,
+            allowed_key,
+            KeyState::Pressed,
+            Some(no_modifiers),
+            Some(key::KEY_F1),
+            None,
+            false,
+            false,
+            now,
+        ) else {
+            panic!("the binding should still match while unlocked");
+        };
+        assert_eq!(dispatched.lock_authority, LockAuthority::Deny);
+    }
+
+    #[test]
+    fn a_locked_press_balances_its_release_after_unlocking() {
+        let config = sweets_config::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"sweets.bind("F1", "spawn", { "allowed" }, { allow_when_locked = true })"#,
+        )
+        .expect("test locked configuration should load");
+        let mut shortcuts = ShortcutState::new(&config);
+        let keycode = Keycode::new(67);
+        let now = Instant::now();
+        let no_modifiers = BindingModifiers::new(false, false, false, false);
+
+        assert!(matches!(
+            dispatch_at(
+                &mut shortcuts,
+                keycode,
+                KeyState::Pressed,
+                Some(no_modifiers),
+                Some(key::KEY_F1),
+                None,
+                false,
+                true,
+                now,
+            ),
+            FilterResult::Intercept(Some(_))
+        ));
+        assert!(matches!(
+            dispatch_at(
+                &mut shortcuts,
+                keycode,
+                KeyState::Released,
+                Some(no_modifiers),
+                Some(key::KEY_F1),
+                None,
+                false,
                 false,
                 now,
             ),

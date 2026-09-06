@@ -296,15 +296,19 @@ impl State {
 
     fn process_pending_actions(&mut self) {
         while let Some(queued) = self.pending_actions.pop_front() {
-            if self.is_session_locked()
-                && !queued.from_hardware_switch
-                && !matches!(queued.action, input::Action::ChangeVt(_))
-            {
-                debug!(
+            if self.is_session_locked() {
+                if queued.lock_authority == input::LockAuthority::Deny {
+                    debug!(
+                        action = queued.action.log_name(),
+                        "suppressed compositor action while the session is locked"
+                    );
+                    continue;
+                }
+                // Widening the lock boundary is worth a durable record.
+                info!(
                     action = queued.action.log_name(),
-                    "suppressed compositor action while the session is locked"
+                    "ran an authorized compositor action while the session is locked"
                 );
-                continue;
             }
             match queued.action {
                 input::Action::ChangeVt(vt) => {
@@ -426,11 +430,11 @@ impl State {
         }
     }
 
-    fn queue_action(&mut self, action: input::Action) {
+    fn queue_action(&mut self, dispatched: input::DispatchedAction) {
         self.pending_actions.push_back(QueuedAction {
-            action,
+            action: dispatched.action,
             requested_at: Instant::now(),
-            from_hardware_switch: false,
+            lock_authority: dispatched.lock_authority,
         });
     }
 
@@ -438,7 +442,7 @@ impl State {
         self.pending_actions.push_back(QueuedAction {
             action: input::Action::Spawn(command),
             requested_at: Instant::now(),
-            from_hardware_switch: true,
+            lock_authority: input::LockAuthority::Allow,
         });
     }
 
@@ -1373,7 +1377,7 @@ fn animation_fallback_count(resize: bool, opening: bool, closing: bool) -> u64 {
 struct QueuedAction {
     action: input::Action,
     requested_at: Instant,
-    from_hardware_switch: bool,
+    lock_authority: input::LockAuthority,
 }
 
 #[derive(Debug)]

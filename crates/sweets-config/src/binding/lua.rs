@@ -5,11 +5,20 @@ use mlua::{Lua, MultiValue, Table, Value};
 use crate::{
     BindingAction, CycleDirection, DirectCommand, Direction, LayoutKind, LayoutResetScope,
     ResizeAxis, ResizeDirection,
-    lua::{Candidate, integer_value, schema_error, string_value},
+    lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
 
 const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
+
+/// Actions whose Lua form consumes a third positional argument
+const ACTIONS_WITH_ARGUMENT: [&str; 4] = ["spawn", "workspace", "workspace_move", "layout"];
+
+/// Optional per-binding behavior declared after the action.
+#[derive(Clone, Copy, Debug, Default)]
+struct BindingOptions {
+    allow_when_locked: bool,
+}
 
 pub(crate) fn install(
     lua: &Lua,
@@ -20,11 +29,11 @@ pub(crate) fn install(
     sweets.set(
         "bind",
         lua.create_function(move |_, arguments: MultiValue| {
-            let (spec, action) = parse_bind(arguments)?;
+            let (spec, action, options) = parse_bind(arguments)?;
             bind_candidate
                 .borrow_mut()
                 .binding_builder_mut()
-                .bind(spec, action)
+                .bind(spec, action, options.allow_when_locked)
                 .map_err(schema_error)
         })?,
     )?;
@@ -48,10 +57,10 @@ pub(crate) fn install(
     )
 }
 
-fn parse_bind(mut arguments: MultiValue) -> mlua::Result<(String, BindingAction)> {
-    if !(2..=3).contains(&arguments.len()) {
+fn parse_bind(mut arguments: MultiValue) -> mlua::Result<(String, BindingAction, BindingOptions)> {
+    if !(2..=4).contains(&arguments.len()) {
         return Err(schema_error(
-            "sweets.bind expects a key, action, and optional argument",
+            "sweets.bind expects a key, action, optional argument, and optional options table",
         ));
     }
     let Some(spec) = arguments.pop_front() else {
@@ -60,10 +69,49 @@ fn parse_bind(mut arguments: MultiValue) -> mlua::Result<(String, BindingAction)
     let Some(action) = arguments.pop_front() else {
         return Err(schema_error("sweets.bind requires an action"));
     };
-    let argument = arguments.pop_front().unwrap_or(Value::Nil);
     let spec = string_value(spec, "binding key specification")?;
     let action = string_value(action, "binding action")?;
-    Ok((spec, parse_action(&action, argument)?))
+
+    // An action that takes no argument would otherwise need a `nil` placeholder
+    // before its options, which this configuration deliberately avoids
+    let takes_argument = ACTIONS_WITH_ARGUMENT
+        .iter()
+        .any(|name| action.eq_ignore_ascii_case(name));
+    let argument = if takes_argument {
+        arguments.pop_front().unwrap_or(Value::Nil)
+    } else {
+        match arguments.front() {
+            // A table here is the options; anything else stays the argument so
+            // `reject_argument` reports it against the action that refused it
+            Some(Value::Table(_)) => Value::Nil,
+            _ => arguments.pop_front().unwrap_or(Value::Nil),
+        }
+    };
+    let options = match arguments.pop_front() {
+        Some(value) => parse_options(value)?,
+        None => BindingOptions::default(),
+    };
+    if !arguments.is_empty() {
+        return Err(schema_error("sweets.bind received too many arguments"));
+    }
+    Ok((spec, parse_action(&action, argument)?, options))
+}
+
+fn parse_options(value: Value) -> mlua::Result<BindingOptions> {
+    let Value::Table(table) = value else {
+        return Err(schema_error(
+            "sweets.bind options must be a table, for example { allow_when_locked = true }",
+        ));
+    };
+    let mut options = BindingOptions::default();
+    for_each_field(table, "binding options", |key, value| match key.as_str() {
+        "allow_when_locked" => {
+            options.allow_when_locked = boolean_value(value, "binding option allow_when_locked")?;
+            Ok(())
+        }
+        _ => Err(schema_error(format!("unknown binding option `{key}`"))),
+    })?;
+    Ok(options)
 }
 
 fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {

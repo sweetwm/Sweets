@@ -1373,3 +1373,116 @@ fn sandbox_and_resource_limits_fail_closed() {
     };
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
 }
+
+#[test]
+fn allow_when_locked_is_opt_in_per_binding() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind("XF86AudioMute", "spawn", { "wpctl", "set-mute", "x" }, {
+                allow_when_locked = true,
+            })
+            sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause" })
+        "#,
+    )?;
+
+    let locked = BindingKey::new(
+        BindingModifiers::new(false, false, false, false),
+        0x1008_ff12,
+    );
+    let unlocked = BindingKey::new(
+        BindingModifiers::new(false, false, false, false),
+        0x1008_ff14,
+    );
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| { binding.key() == locked && binding.allows_when_locked() })
+    );
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| { binding.key() == unlocked && !binding.allows_when_locked() })
+    );
+
+    // Every emergency binding stays denied, including the terminal spawn
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .filter(|binding| binding.key() != locked)
+            .all(|binding| !binding.allows_when_locked())
+    );
+
+    let overridden = load_source(
+        source(),
+        br#"sweets.bind("MOD+Return", "spawn", { "foot" }, { allow_when_locked = true })"#,
+    )?;
+    let mod_return = BindingKey::new(
+        BindingModifiers::new(false, false, false, true),
+        key::KEY_Return,
+    );
+    assert!(
+        overridden
+            .bindings()
+            .iter()
+            .any(|binding| { binding.key() == mod_return && binding.allows_when_locked() })
+    );
+    Ok(())
+}
+
+#[test]
+fn allow_when_locked_is_rejected_outside_a_single_key_spawn() {
+    let cases: &[&[u8]] = &[
+        br#"sweets.bind("MOD+q", "close", { allow_when_locked = true })"#,
+        br#"sweets.bind("MOD+Shift+q", "quit", { allow_when_locked = true })"#,
+        br#"sweets.bind("MOD+1", "workspace", 1, { allow_when_locked = true })"#,
+        br#"sweets.bind("MOD+b f", "spawn", { "foot" }, { allow_when_locked = true })"#,
+        br#"sweets.bind("MOD+q", "spawn", { "foot" }, { allow_while_locked = true })"#,
+        br#"sweets.bind("MOD+q", "spawn", { "foot" }, true)"#,
+        br#"sweets.bind("MOD+q", "spawn", { "foot" }, { allow_when_locked = 1 })"#,
+    ];
+
+    for case in cases {
+        let Err(error) = load_source(source(), case) else {
+            panic!("an invalid allow_when_locked binding unexpectedly passed");
+        };
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+}
+
+#[test]
+fn binding_options_follow_an_argument_and_replace_a_missing_one()
+-> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind("MOD+n", "close", { allow_when_locked = false })
+            sweets.bind("MOD+m", "spawn", { "foot" }, { allow_when_locked = true })
+        "#,
+    )?;
+    let close = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_n);
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| { binding.key() == close && binding.action() == &BindingAction::Close })
+    );
+
+    // An argument-taking action still reports its own argument error rather
+    // than mistaking one for options
+    let error = load_source(
+        source(),
+        br#"sweets.bind("MOD+m", "spawn", { allow_when_locked = true })"#,
+    )
+    .expect_err("an options table must not be accepted as spawn argv");
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+
+    // An action that takes no argument still refuses a non-table third value
+    let error = load_source(source(), br#"sweets.bind("MOD+n", "close", "extra")"#)
+        .expect_err("close must still refuse an argument");
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    Ok(())
+}

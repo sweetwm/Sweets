@@ -533,6 +533,54 @@ mod tests {
     }
 
     #[test]
+    fn a_user_layer_clears_an_installed_allow_when_locked() {
+        let directory = test_directory();
+        let user_path = directory.join("locked-user.lua");
+        let system_path = directory.join("locked-system.lua");
+        std::fs::write(
+            &system_path,
+            br#"
+                sweets.bind("XF86AudioMute", "spawn", { "a" }, { allow_when_locked = true })
+                sweets.bind("XF86AudioPlay", "spawn", { "c" }, { allow_when_locked = true })
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("failed to write system config: {error}"));
+        std::fs::write(
+            &user_path,
+            br#"sweets.bind("XF86AudioMute", "spawn", { "b" })"#,
+        )
+        .unwrap_or_else(|error| panic!("failed to write user config: {error}"));
+
+        let loaded = load_paths(user_path, Some(system_path))
+            .unwrap_or_else(|error| panic!("layered config should load: {error}"));
+        let config = loaded.config();
+        let key = |keysym| {
+            crate::BindingKey::new(
+                crate::BindingModifiers::new(false, false, false, false),
+                keysym,
+            )
+        };
+        let mute = config
+            .bindings()
+            .iter()
+            .find(|binding| binding.key() == key(0x1008_ff12))
+            .unwrap_or_else(|| panic!("the mute binding should be present"));
+        assert!(!mute.allows_when_locked());
+        let crate::BindingAction::Spawn(command) = mute.action() else {
+            panic!("the overridden mute binding should still be a spawn");
+        };
+        assert_eq!(command.argv(), ["b"]);
+
+        // An untouched installed binding keeps the authority it declared
+        let play = config
+            .bindings()
+            .iter()
+            .find(|binding| binding.key() == key(0x1008_ff14))
+            .unwrap_or_else(|| panic!("the play binding should be present"));
+        assert!(play.allows_when_locked());
+    }
+
+    #[test]
     fn user_config_overrides_the_installed_layer() {
         let directory = test_directory();
         let user_path = directory.join("user.lua");
