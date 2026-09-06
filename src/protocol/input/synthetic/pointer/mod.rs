@@ -78,14 +78,23 @@ impl State {
         if !self.accept_virtual_input() {
             return;
         }
-        self.pointer_button(button, state, time, InputOrigin::VirtualPointer);
+        // A virtual pointer has always been able to start the interactive
+        // grabs, so a binding it matches is queued rather than discarded. The
+        // protocol is already restricted to unrestricted clients
+        if let Some(dispatched) =
+            self.pointer_button(button, state, time, InputOrigin::VirtualPointer)
+        {
+            self.queue_action(dispatched);
+        }
     }
 
     fn virtual_pointer_axis(&mut self, frame: AxisFrame) {
         if !self.accept_virtual_input() {
             return;
         }
-        self.pointer_axis(frame, InputOrigin::VirtualPointer);
+        if let Some(dispatched) = self.pointer_axis(frame, InputOrigin::VirtualPointer) {
+            self.queue_action(dispatched);
+        }
     }
 
     fn accept_virtual_input(&mut self) -> bool {

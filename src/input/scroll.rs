@@ -1,0 +1,136 @@
+use smithay::{backend::input::Axis, input::pointer::AxisFrame};
+use sweets_config::ScrollDirection;
+
+/// Value of one wheel detent in the `v120` units libinput reports
+const DETENT: i32 = 120;
+
+/// Accumulated fraction of a detent, so a high-resolution wheel that reports
+/// many small steps per notch still fires a binding once per notch
+#[derive(Default)]
+pub(super) struct ScrollTicks {
+    horizontal: i32,
+    vertical: i32,
+}
+
+impl ScrollTicks {
+    /// Discards a partial detent, so a gesture the compositor did not consume
+    /// cannot complete one later
+    pub(super) fn reset(&mut self) {
+        self.horizontal = 0;
+        self.vertical = 0;
+    }
+
+    /// Returns the direction of the detent this frame completed, if any
+    pub(super) fn accumulate(&mut self, frame: &AxisFrame) -> Option<ScrollDirection> {
+        // Only a wheel is discretized. A touchpad reports a continuous
+        // distance, which this file deliberately does not translate
+        if !matches!(
+            frame.source,
+            Some(smithay::backend::input::AxisSource::Wheel)
+                | Some(smithay::backend::input::AxisSource::WheelTilt)
+        ) {
+            self.reset();
+            return None;
+        }
+        self.step(Axis::Vertical, frame)
+            .or_else(|| self.step(Axis::Horizontal, frame))
+    }
+
+    fn step(&mut self, axis: Axis, frame: &AxisFrame) -> Option<ScrollDirection> {
+        let delta = discrete_delta(axis, frame);
+        if delta == 0 {
+            return None;
+        }
+        let accumulated = match axis {
+            Axis::Horizontal => &mut self.horizontal,
+            Axis::Vertical => &mut self.vertical,
+        };
+        // A reversal abandons whatever the previous direction had gathered
+        if accumulated.signum() != delta.signum() {
+            *accumulated = 0;
+        }
+        *accumulated = accumulated.saturating_add(delta);
+        if accumulated.abs() < DETENT {
+            return None;
+        }
+        let direction = match (axis, *accumulated > 0) {
+            (Axis::Vertical, true) => ScrollDirection::Down,
+            (Axis::Vertical, false) => ScrollDirection::Up,
+            (Axis::Horizontal, true) => ScrollDirection::Right,
+            (Axis::Horizontal, false) => ScrollDirection::Left,
+        };
+        *accumulated %= DETENT;
+        Some(direction)
+    }
+}
+
+/// One frame's travel along an axis, in `v120` units
+fn discrete_delta(axis: Axis, frame: &AxisFrame) -> i32 {
+    let index = match axis {
+        Axis::Horizontal => 0,
+        Axis::Vertical => 1,
+    };
+    if let Some(v120) = frame.v120 {
+        return match index {
+            0 => v120.0,
+            _ => v120.1,
+        };
+    }
+    let amount = match index {
+        0 => frame.axis.0,
+        _ => frame.axis.1,
+    };
+    (amount * f64::from(DETENT) / 15.0) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::{
+        backend::input::{Axis, AxisSource},
+        input::pointer::AxisFrame,
+    };
+    use sweets_config::ScrollDirection;
+
+    use super::ScrollTicks;
+
+    fn wheel(v120: i32) -> AxisFrame {
+        AxisFrame::new(0)
+            .source(AxisSource::Wheel)
+            .v120(Axis::Vertical, v120)
+            .value(Axis::Vertical, f64::from(v120) * 15.0 / 120.0)
+    }
+
+    #[test]
+    fn a_high_resolution_wheel_fires_once_per_detent() {
+        let mut ticks = ScrollTicks::default();
+        assert_eq!(ticks.accumulate(&wheel(40)), None);
+        assert_eq!(ticks.accumulate(&wheel(40)), None);
+        assert_eq!(
+            ticks.accumulate(&wheel(40)),
+            Some(ScrollDirection::Down),
+            "three eighth-turns complete exactly one detent"
+        );
+        assert_eq!(ticks.accumulate(&wheel(40)), None);
+    }
+
+    #[test]
+    fn a_reversal_abandons_the_partial_detent() {
+        let mut ticks = ScrollTicks::default();
+        assert_eq!(ticks.accumulate(&wheel(80)), None);
+        assert_eq!(ticks.accumulate(&wheel(-80)), None);
+        assert_eq!(
+            ticks.accumulate(&wheel(-40)),
+            Some(ScrollDirection::Up),
+            "the reversed direction starts from zero rather than from -160"
+        );
+    }
+
+    #[test]
+    fn a_touchpad_distance_is_not_discretized() {
+        let mut ticks = ScrollTicks::default();
+        let frame = AxisFrame::new(0)
+            .source(AxisSource::Finger)
+            .value(Axis::Vertical, 240.0);
+        assert_eq!(ticks.accumulate(&frame), None);
+    }
+}

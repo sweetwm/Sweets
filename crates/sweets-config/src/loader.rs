@@ -342,8 +342,8 @@ mod tests {
     };
 
     use crate::{
-        BindingAction, BindingKey, BindingModifiers, Direction, Edges, LayoutKind, ModKey,
-        NewWindowPlacement,
+        BindingAction, BindingKey, BindingModifiers, BindingTrigger, Direction, Edges, LayoutKind,
+        ModKey, NewWindowPlacement,
     };
     use xkbcommon::xkb::keysyms as key;
 
@@ -555,15 +555,15 @@ mod tests {
             .unwrap_or_else(|error| panic!("layered config should load: {error}"));
         let config = loaded.config();
         let key = |keysym| {
-            crate::BindingKey::new(
+            crate::BindingTrigger::Key(crate::BindingKey::new(
                 crate::BindingModifiers::new(false, false, false, false),
                 keysym,
-            )
+            ))
         };
         let mute = config
             .bindings()
             .iter()
-            .find(|binding| binding.key() == key(0x1008_ff12))
+            .find(|binding| binding.sequence() == [key(0x1008_ff12)])
             .unwrap_or_else(|| panic!("the mute binding should be present"));
         assert!(!mute.allows_when_locked());
         let crate::BindingAction::Spawn(command) = mute.action() else {
@@ -575,7 +575,7 @@ mod tests {
         let play = config
             .bindings()
             .iter()
-            .find(|binding| binding.key() == key(0x1008_ff14))
+            .find(|binding| binding.sequence() == [key(0x1008_ff14)])
             .unwrap_or_else(|| panic!("the play binding should be present"));
         assert!(play.allows_when_locked());
     }
@@ -688,29 +688,42 @@ mod tests {
             Some([9; 4])
         );
 
-        let alt_h = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_h);
+        let alt_h = BindingTrigger::Key(BindingKey::new(
+            BindingModifiers::new(false, false, true, false),
+            key::KEY_h,
+        ));
         assert!(config.bindings().iter().any(|binding| {
-            binding.key() == alt_h && binding.action() == &BindingAction::Close
+            binding.sequence() == [alt_h] && binding.action() == &BindingAction::Close
         }));
-        let alt_one = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_1);
+        let alt_one = BindingTrigger::Key(BindingKey::new(
+            BindingModifiers::new(false, false, true, false),
+            key::KEY_1,
+        ));
         assert!(
             config
                 .bindings()
                 .iter()
-                .all(|binding| binding.key() != alt_one)
+                .all(|binding| binding.sequence() != [alt_one])
         );
-        let alt_two = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_2);
+        let alt_two = BindingTrigger::Key(BindingKey::new(
+            BindingModifiers::new(false, false, true, false),
+            key::KEY_2,
+        ));
         assert!(config.bindings().iter().any(|binding| {
-            binding.key() == alt_two && binding.action() == &BindingAction::SwitchWorkspace(2)
+            binding.sequence() == [alt_two]
+                && binding.action() == &BindingAction::SwitchWorkspace(2)
         }));
         assert!(config.bindings().iter().any(|binding| {
             binding.sequence()
                 == [
-                    BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_b),
-                    BindingKey::new(
+                    BindingTrigger::Key(BindingKey::new(
+                        BindingModifiers::new(false, false, true, false),
+                        key::KEY_b,
+                    )),
+                    BindingTrigger::Key(BindingKey::new(
                         BindingModifiers::new(false, false, false, false),
                         key::KEY_c,
-                    ),
+                    )),
                 ]
                 && matches!(
                     binding.action(),
@@ -725,7 +738,7 @@ mod tests {
         }));
         assert!(config.bindings().iter().all(|binding| {
             binding.action() != &BindingAction::FocusDirection(Direction::Left)
-                || binding.key() != alt_h
+                || binding.sequence() != [alt_h]
         }));
 
         assert_eq!(config.environment().len(), 1);

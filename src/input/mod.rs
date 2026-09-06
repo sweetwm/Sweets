@@ -23,11 +23,13 @@ use crate::protocol::State;
 
 mod bindings;
 mod cursor;
+mod scroll;
 
-use bindings::ShortcutState;
-pub(crate) use bindings::{Action, DispatchedAction, LockAuthority};
+pub(crate) use bindings::{Action, ButtonMatch, DispatchedAction, GrabRequest, LockAuthority};
+use bindings::{ShortcutState, binding_modifiers};
 use cursor::{CursorHidePolicies, CursorInactivity, CursorVisibility};
 pub(crate) use cursor::{CursorInactivityDeadline, CursorInactivityTimerUpdate};
+use scroll::ScrollTicks;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum InputOrigin {
@@ -38,6 +40,7 @@ pub(crate) enum InputOrigin {
 
 pub(crate) struct InputState {
     shortcuts: ShortcutState,
+    scroll_ticks: ScrollTicks,
     pointer_config: sweets_config::PointerConfig,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     pressed_pointer_buttons: Vec<u32>,
@@ -59,6 +62,7 @@ impl InputState {
     pub(crate) fn new(config: &sweets_config::Config) -> Self {
         let mut state = Self {
             shortcuts: ShortcutState::new(config),
+            scroll_ticks: ScrollTicks::default(),
             pointer_config: config.pointer(),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pressed_pointer_buttons: Vec::new(),
@@ -214,8 +218,56 @@ impl InputState {
         true
     }
 
-    pub(crate) fn clear_suppressed_keys(&mut self) {
-        self.shortcuts.clear_suppressed_keys();
+    pub(crate) fn clear_suppressed_input(&mut self) {
+        self.shortcuts.clear_suppressed_input();
+        self.scroll_ticks.reset();
+    }
+
+    /// Resolves one pointer-button press against the configured bindings
+    pub(crate) fn match_pointer_button(
+        &mut self,
+        button: u32,
+        modifiers: &smithay::input::keyboard::ModifiersState,
+        locked: bool,
+    ) -> Option<ButtonMatch> {
+        self.shortcuts
+            .match_button(button, binding_modifiers(modifiers), locked)
+    }
+
+    /// Whether this release completes a press a binding already consumed
+    pub(crate) fn release_suppressed_button(&mut self, button: u32) -> bool {
+        self.shortcuts.release_suppressed_button(button)
+    }
+
+    /// Whether scrolling under the active modifiers belongs to Sweets
+    pub(crate) fn scroll_is_bound(
+        &self,
+        modifiers: &smithay::input::keyboard::ModifiersState,
+        locked: bool,
+    ) -> bool {
+        self.shortcuts
+            .scroll_is_bound(binding_modifiers(modifiers), locked)
+    }
+
+    /// Resolves the detent, if any, that a consumed axis frame completed
+    pub(crate) fn match_scroll(
+        &mut self,
+        frame: &AxisFrame,
+        modifiers: &smithay::input::keyboard::ModifiersState,
+        locked: bool,
+    ) -> Option<DispatchedAction> {
+        let direction = self.scroll_ticks.accumulate(frame)?;
+        self.shortcuts.match_scroll(
+            direction,
+            binding_modifiers(modifiers),
+            locked,
+            Instant::now(),
+        )
+    }
+
+    /// Abandons a partial detent gathered under modifiers that no longer bind
+    pub(crate) fn forget_scroll_ticks(&mut self) {
+        self.scroll_ticks.reset();
     }
 
     pub(crate) fn cancel_pending_shortcut_sequence(&mut self) {
@@ -307,18 +359,14 @@ fn handle_event_with_transform<I: InputBackend>(
             }
             None
         }
-        InputEvent::PointerButton { event } => {
-            state.pointer_button(
-                event.button_code(),
-                event.state(),
-                event.time_msec(),
-                InputOrigin::Physical,
-            );
-            None
-        }
+        InputEvent::PointerButton { event } => state.pointer_button(
+            event.button_code(),
+            event.state(),
+            event.time_msec(),
+            InputOrigin::Physical,
+        ),
         InputEvent::PointerAxis { event } => {
-            state.pointer_axis(axis_frame::<I>(&event), InputOrigin::Physical);
-            None
+            state.pointer_axis(axis_frame::<I>(&event), InputOrigin::Physical)
         }
         InputEvent::GestureSwipeBegin { event } => {
             state.pointer_gesture_swipe_begin(event.fingers(), event.time_msec());

@@ -10,6 +10,7 @@ use tracing::debug;
 
 use crate::{
     desktop::{GrabKind, ResizeEdge},
+    input::GrabRequest,
     shell::{PointerTarget, WindowGrabSource, WindowGrabStart},
 };
 
@@ -33,19 +34,18 @@ pub(in crate::protocol) struct WindowGrab {
 }
 
 impl State {
+    /// Starts the interactive grab a mouse binding asked for
     pub(in crate::protocol) fn try_compositor_window_grab(
         &mut self,
         target: &PointerTarget,
+        request: GrabRequest,
         button: u32,
         serial: Serial,
     ) -> bool {
-        if self.is_session_locked()
-            || self.pointer.is_grabbed()
-            || !self.keyboard.modifier_state().logo
-        {
+        if self.is_session_locked() || self.pointer.is_grabbed() {
             return false;
         }
-        let Some(kind) = self.compositor_grab_kind(target, button) else {
+        let Some(kind) = self.compositor_grab_kind(target, request) else {
             return false;
         };
         let change = self.shell.focus_toplevel(&target.focus_surface);
@@ -186,17 +186,20 @@ impl State {
         }
     }
 
-    fn compositor_grab_kind(&self, target: &PointerTarget, button: u32) -> Option<GrabKind> {
-        match button {
-            BTN_LEFT => Some(GrabKind::Move),
-            BTN_RIGHT => {
+    fn compositor_grab_kind(
+        &self,
+        target: &PointerTarget,
+        request: GrabRequest,
+    ) -> Option<GrabKind> {
+        match request {
+            GrabRequest::Move => Some(GrabKind::Move),
+            GrabRequest::Resize => {
                 let geometry = self.shell.target_for_surface(&target.focus_surface)?;
                 Some(GrabKind::Resize(ResizeEdge::from_quadrant(
                     geometry,
                     (self.input.pointer_location.x, self.input.pointer_location.y),
                 )))
             }
-            _ => None,
         }
     }
 }
