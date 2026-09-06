@@ -878,6 +878,11 @@ impl ShellState {
         }
     }
 
+    /// The workspace the selected output showed before its last switch
+    pub(crate) fn previous_workspace(&self) -> Option<WorkspaceId> {
+        self.desktop.previous_workspace_of_selected_output()
+    }
+
     /// Redirect a switch that would do nothing to the output's previous workspace
     fn back_and_forth_target(&self, workspace: WorkspaceId) -> WorkspaceId {
         if !self.workspace_back_and_forth || !self.desktop.selected_output_shows(workspace) {

@@ -143,6 +143,28 @@ fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config
 }
 
 #[test]
+fn workspace_previous_binds_without_an_argument() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"sweets.bind("MOD+Tab", "workspace_previous")"#.as_slice(),
+    )?;
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| { binding.action() == &BindingAction::SwitchToPreviousWorkspace })
+    );
+
+    let error = load_source(
+        source(),
+        br#"sweets.bind("MOD+Tab", "workspace_prev")"#.as_slice(),
+    )
+    .expect_err("an unknown action name must be rejected");
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    Ok(())
+}
+
+#[test]
 fn config_error_bar_style_is_typed_and_layered() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(
         source(),

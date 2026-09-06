@@ -156,6 +156,7 @@ pub enum BindingAction {
     ToggleFloating,
     ToggleSpecialWorkspace,
     MoveToSpecialWorkspace,
+    SwitchToPreviousWorkspace,
     ToggleFullscreen,
     ToggleMaximize,
     Minimize,

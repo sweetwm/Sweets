@@ -101,6 +101,8 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
         BindingAction::ToggleShortcutsInhibit
     } else if name.eq_ignore_ascii_case("toggle_floating") {
         BindingAction::ToggleFloating
+    } else if name.eq_ignore_ascii_case("workspace_previous") {
+        BindingAction::SwitchToPreviousWorkspace
     } else if name.eq_ignore_ascii_case("special_toggle") {
         BindingAction::ToggleSpecialWorkspace
     } else if name.eq_ignore_ascii_case("special_move") {
