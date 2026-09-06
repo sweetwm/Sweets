@@ -371,10 +371,19 @@ sweets.animations({
 
 -- Window rules
 
--- Match exact opening metadata in declaration order.
+-- Match opening metadata in declaration order.
 -- Opening properties affect future windows. Appearance updates live.
 -- Inspect matches with `sweets msg windows` and
 -- `sweets msg window-rule WINDOW_ID`.
+--
+-- app_id and title take a bare string, which matches exactly, or a table
+-- naming one of exact | prefix | suffix | contains, plus optional ignore_case.
+--
+-- sweets.window_rule({ app_id = { prefix = "org.mozilla." }, opacity = 0.95 })
+-- sweets.window_rule({
+--     title = { contains = "Picture-in-Picture" },
+--     floating = true,
+-- })
 --
 -- sweets.window_rule({
 --     backend = "xdg",
@@ -462,10 +471,16 @@ sweets.animations({
 
 -- Layer rules
 
--- Match exact, case-sensitive namespaces and layers.
+-- Match namespaces and layers. A bare namespace string matches exactly and
+-- case-sensitively; it also takes the same pattern table window rules accept.
 -- Appearance updates live. Opacity covers roots and regular subsurfaces.
 -- Blur also requires sweets.blur({ enabled = true }).
 -- Use `popups` to style owned XDG popups separately.
+--
+-- sweets.layer_rule({
+--     namespace = { suffix = "-notifications" },
+--     animation_distance = 60,
+-- })
 --
 -- sweets.layer_rule({
 --     namespace = "rofi",

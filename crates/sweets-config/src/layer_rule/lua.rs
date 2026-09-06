@@ -8,6 +8,7 @@ use crate::{
     layer_rule::LayerAnimationPolicy,
     lua::{Candidate, boolean_value, for_each_field, number_value, schema_error, string_value},
     rule::lua::table_value,
+    string_match::string_match_value,
 };
 
 pub(crate) fn install(
@@ -53,11 +54,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
 
     for_each_field(table, "layer rule", |key, value| match key.as_str() {
         "namespace" => {
-            let value = string_value(value, "layer rule namespace")?;
-            if value.is_empty() {
-                return Err(schema_error("layer rule namespace must not be empty"));
-            }
-            namespace = Some(value);
+            namespace = Some(string_match_value(value, "layer rule namespace")?);
             Ok(())
         }
         "layer" => {

@@ -14,6 +14,9 @@ pub(crate) struct OpeningRuleSnapshot {
     pub(crate) generation: u64,
     pub(crate) identity: ViewIdentity,
     pub(crate) policy: OpeningPolicy,
+    /// The rule set that resolved this decision, retained so a diagnostic
+    /// reports the rules the view actually saw rather than the live set
+    pub(crate) rules: Arc<[WindowRule]>,
     pub(crate) resolution_error: Option<RuleResolutionError>,
     pub(crate) monitor_missing: bool,
     pub(crate) geometry_deferred: bool,
@@ -37,7 +40,7 @@ impl OpeningRuleSet {
         &self,
         identity: ViewIdentity,
     ) -> (OpeningDecision, Option<RuleResolutionError>) {
-        OpeningDecision::resolve(self.generation, &self.rules, identity)
+        OpeningDecision::resolve(self.generation, Arc::clone(&self.rules), identity)
     }
 }
 
@@ -46,6 +49,7 @@ pub(super) struct OpeningDecision {
     generation: u64,
     identity: ViewIdentity,
     policy: OpeningPolicy,
+    rules: Arc<[WindowRule]>,
     allow_transient_reassignment: bool,
     resolution_error: Option<RuleResolutionError>,
     monitor_missing: bool,
@@ -55,7 +59,7 @@ pub(super) struct OpeningDecision {
 impl OpeningDecision {
     pub(super) fn resolve(
         generation: u64,
-        rules: &[WindowRule],
+        rules: Arc<[WindowRule]>,
         identity: ViewIdentity,
     ) -> (Self, Option<RuleResolutionError>) {
         let allow_transient_reassignment = rules
@@ -68,12 +72,13 @@ impl OpeningDecision {
             .is_some_and(|rule| {
                 rule.matcher().dialog().is_some() || rule.matcher().transient().is_some()
             });
-        match resolve_opening_policy(rules, &identity) {
+        match resolve_opening_policy(&rules, &identity) {
             Ok(policy) => (
                 Self {
                     generation,
                     identity,
                     policy,
+                    rules,
                     allow_transient_reassignment,
                     resolution_error: None,
                     monitor_missing: false,
@@ -86,6 +91,7 @@ impl OpeningDecision {
                     generation,
                     identity,
                     policy: OpeningPolicy::default(),
+                    rules,
                     allow_transient_reassignment,
                     resolution_error: Some(error),
                     monitor_missing: false,
@@ -102,6 +108,11 @@ impl OpeningDecision {
 
     pub(super) fn identity(&self) -> &ViewIdentity {
         &self.identity
+    }
+
+    /// The rule set this decision was resolved from
+    pub(super) fn rules(&self) -> &Arc<[WindowRule]> {
+        &self.rules
     }
 
     pub(super) fn policy(&self) -> &OpeningPolicy {
@@ -141,6 +152,7 @@ impl ShellState {
             generation: decision.generation(),
             identity: decision.identity().clone(),
             policy: decision.policy().clone(),
+            rules: Arc::clone(decision.rules()),
             resolution_error: decision.resolution_error(),
             monitor_missing: decision.monitor_missing(),
             geometry_deferred: decision.geometry_deferred(),
@@ -235,7 +247,7 @@ mod tests {
         )
         .unwrap_or_else(|error| panic!("generic rule should load: {error}"));
         let (generic, error) =
-            OpeningDecision::resolve(0, generic.window_rules(), identity.clone());
+            OpeningDecision::resolve(0, generic.window_rules().into(), identity.clone());
         assert!(error.is_none());
         assert!(!generic.allows_workspace_reassignment());
 
@@ -244,7 +256,8 @@ mod tests {
             br#"sweets.window_rule({ transient = true, workspace = 2 })"#,
         )
         .unwrap_or_else(|error| panic!("explicit transient rule should load: {error}"));
-        let (explicit, error) = OpeningDecision::resolve(0, explicit.window_rules(), identity);
+        let (explicit, error) =
+            OpeningDecision::resolve(0, explicit.window_rules().into(), identity);
         assert!(error.is_none());
         assert!(explicit.allows_workspace_reassignment());
     }

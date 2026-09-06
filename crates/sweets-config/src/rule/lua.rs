@@ -4,8 +4,10 @@ use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
     AppearancePolicy, BlurMode, OnActivate, OpeningPolicy, PopupAppearancePolicy, RuleLength,
-    RuleMatcher, RulePosition, RuleSize, ViewBackend, WindowAnchor, WindowRule, WindowStacking,
+    RuleMatcher, RulePosition, RuleSize, StringMatch, ViewBackend, WindowAnchor, WindowRule,
+    WindowStacking,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
+    string_match::string_match_value,
     window::lua::parse_corner_radius,
 };
 
@@ -274,8 +276,8 @@ fn parse_backend(value: Value, context: &str) -> mlua::Result<ViewBackend> {
 #[derive(Default)]
 pub(crate) struct MatcherBuilder {
     backend: Option<ViewBackend>,
-    app_id: Option<String>,
-    title: Option<String>,
+    app_id: Option<StringMatch>,
+    title: Option<StringMatch>,
     dialog: Option<bool>,
     transient: Option<bool>,
 }
@@ -290,13 +292,16 @@ impl MatcherBuilder {
         match key {
             "backend" => self.backend = Some(parse_backend(value.clone(), context)?),
             "app_id" => {
-                self.app_id = Some(nonempty_string(
+                self.app_id = Some(string_match_value(
                     value.clone(),
                     &format!("{context} app_id"),
                 )?)
             }
             "title" => {
-                self.title = Some(nonempty_string(value.clone(), &format!("{context} title"))?)
+                self.title = Some(string_match_value(
+                    value.clone(),
+                    &format!("{context} title"),
+                )?)
             }
             "dialog" => {
                 self.dialog = Some(boolean_value(value.clone(), &format!("{context} dialog"))?)

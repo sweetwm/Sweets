@@ -19,12 +19,12 @@ pub use snapshot::{
     CornerRadiusSnapshot, ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities,
     InputSettings, InputSnapshot, LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy,
     LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot,
-    ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
-    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
-    RuleSizeSnapshot, RuleStacking, SpecialWorkspaceSnapshot, SwitchKind, SwitchSnapshot,
-    SwitchState, Transform, WindowIconBufferSnapshot, WindowIconPixelFormat,
-    WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind, WindowRuleSnapshot, WindowSnapshot,
-    WorkspaceSnapshot,
+    MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor,
+    RuleBackend, RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit,
+    RuleMatcherSnapshot, RulePositionSnapshot, RuleSizeSnapshot, RuleStacking, RuleStringPredicate,
+    SpecialWorkspaceSnapshot, StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState,
+    Transform, WindowIconBufferSnapshot, WindowIconPixelFormat, WindowIconPixelsSnapshot,
+    WindowIconSnapshot, WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,

@@ -24,6 +24,7 @@ mod rule;
 mod session;
 mod source;
 mod special;
+mod string_match;
 mod switch;
 mod window;
 
@@ -86,5 +87,6 @@ pub use source::{
     ConfigSource, ConfigSourceGraph,
 };
 pub use special::SpecialConfig;
+pub use string_match::{StringMatch, StringPredicate};
 pub use switch::{SwitchBinding, SwitchTrigger};
 pub use window::{CornerRadius, WindowConfig};

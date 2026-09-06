@@ -4,27 +4,27 @@ use std::sync::Arc;
 
 use crate::{
     AppearancePolicy, BlurMode, PopupAppearance, PopupAppearancePolicy, SlideDistance, SlideOrigin,
-    ViewOpacity,
+    StringMatch, ViewOpacity,
 };
 
 const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
 
-/// Maximum number of layer rules retained by one resolved configuration.
+/// Maximum number of layer rules retained by one resolved configuration
 pub const LAYER_RULE_LIMIT: usize = 128;
-/// Maximum total UTF-8 bytes retained by one layer-rule set.
+/// Maximum total UTF-8 bytes retained by one layer-rule set
 pub const LAYER_RULE_AGGREGATE_BYTES: usize = 32 * 1024;
 
-/// Client-alpha threshold below which forced layer blur is suppressed.
+/// Client-alpha threshold below which forced layer blur is suppressed
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlurIgnoreAlpha(f32);
 
 impl BlurIgnoreAlpha {
-    /// Validates a finite value in the inclusive `0.0..=1.0` range.
+    /// Validates a finite value in the inclusive `0.0..=1.0` range
     pub fn new(value: f64) -> Option<Self> {
         (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(Self(value as f32))
     }
 
-    /// Renderer threshold compared with the client-composited alpha mask.
+    /// Renderer threshold compared with the client-composited alpha mask
     pub fn value(self) -> f32 {
         self.0
     }
@@ -33,21 +33,21 @@ impl BlurIgnoreAlpha {
 // BlurIgnoreAlpha can contain only finite values, so its equality is reflexive.
 impl Eq for BlurIgnoreAlpha {}
 
-/// Stable layer-shell layer used by matching and diagnostics.
+/// Stable layer-shell layer used by matching and diagnostics
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LayerKind {
-    /// Desktop background layer.
+    /// Desktop background layer
     Background,
-    /// Content below ordinary windows.
+    /// Content below ordinary windows
     Bottom,
-    /// Content above ordinary windows.
+    /// Content above ordinary windows
     Top,
-    /// Highest ordinary layer-shell layer.
+    /// Highest ordinary layer-shell layer
     Overlay,
 }
 
 impl LayerKind {
-    /// Stable Lua-facing spelling.
+    /// Stable Lua-facing spelling
     pub const fn name(self) -> &'static str {
         match self {
             Self::Background => "background",
@@ -68,7 +68,7 @@ impl LayerKind {
     }
 }
 
-/// Bounded layer-shell identity used for live rule resolution.
+/// Bounded layer-shell identity used for live rule resolution
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LayerIdentity {
     namespace: String,
@@ -76,7 +76,7 @@ pub struct LayerIdentity {
 }
 
 impl LayerIdentity {
-    /// Builds a bounded identity from client-provided namespace and current layer.
+    /// Builds a bounded identity from client-provided namespace and current layer
     pub fn new(mut namespace: String, layer: LayerKind) -> Self {
         if namespace.len() > LAYER_IDENTITY_NAMESPACE_BYTES {
             let mut end = LAYER_IDENTITY_NAMESPACE_BYTES;
@@ -88,61 +88,64 @@ impl LayerIdentity {
         Self { namespace, layer }
     }
 
-    /// Retained layer-shell namespace.
+    /// Retained layer-shell namespace
     pub fn namespace(&self) -> &str {
         &self.namespace
     }
 
-    /// Current committed layer.
+    /// Current committed layer
     pub fn layer(&self) -> LayerKind {
         self.layer
     }
 
-    /// Replaces only the current layer while retaining the immutable namespace.
+    /// Replaces only the current layer while retaining the immutable namespace
     pub fn set_layer(&mut self, layer: LayerKind) {
         self.layer = layer;
     }
 }
 
-/// Exact predicates for one layer-shell rule.
+/// Bounded predicates for one layer-shell rule
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LayerRuleMatcher {
-    namespace: Option<String>,
+    namespace: Option<StringMatch>,
     layer: Option<LayerKind>,
 }
 
 impl LayerRuleMatcher {
-    pub(crate) fn new(namespace: Option<String>, layer: Option<LayerKind>) -> Result<Self, String> {
+    pub(crate) fn new(
+        namespace: Option<StringMatch>,
+        layer: Option<LayerKind>,
+    ) -> Result<Self, String> {
         if namespace.is_none() && layer.is_none() {
             return Err("layer rule requires at least one matcher".to_owned());
         }
         Ok(Self { namespace, layer })
     }
 
-    /// Required exact namespace, or any namespace when omitted.
-    pub fn namespace(&self) -> Option<&str> {
-        self.namespace.as_deref()
+    /// Required predicate over the namespace, or any namespace when omitted
+    pub fn namespace(&self) -> Option<&StringMatch> {
+        self.namespace.as_ref()
     }
 
-    /// Required current layer, or any layer when omitted.
+    /// Required current layer, or any layer when omitted
     pub fn layer(&self) -> Option<LayerKind> {
         self.layer
     }
 
-    /// Whether this exact matcher accepts the layer identity.
+    /// Whether this bounded matcher accepts the layer identity
     pub fn matches(&self, identity: &LayerIdentity) -> bool {
         self.namespace
-            .as_deref()
-            .is_none_or(|namespace| namespace == identity.namespace())
+            .as_ref()
+            .is_none_or(|namespace| namespace.matches(identity.namespace()))
             && self.layer.is_none_or(|layer| layer == identity.layer())
     }
 
     fn owned_bytes(&self) -> usize {
-        self.namespace.as_ref().map_or(0, String::len)
+        self.namespace.as_ref().map_or(0, StringMatch::owned_bytes)
     }
 }
 
-/// Effective live compositor appearance for one layer-shell root.
+/// Effective live compositor appearance for one layer-shell root
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LayerAppearance {
     opacity: ViewOpacity,
@@ -156,12 +159,12 @@ pub struct LayerAppearance {
 }
 
 impl LayerAppearance {
-    /// Whole-root opacity applied to the layer root and ordinary subsurfaces.
+    /// Whole-root opacity applied to the layer root and ordinary subsurfaces
     pub fn opacity(self) -> ViewOpacity {
         self.opacity
     }
 
-    /// Optional compositor force or veto selected by matching rules.
+    /// Optional compositor force or veto selected by matching rules
     pub fn blur(self) -> Option<bool> {
         self.blur
     }

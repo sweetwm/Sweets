@@ -1,8 +1,9 @@
 use std::path::Path;
 
 use sweets_config::{
-    BlurMode, ConfigErrorKind, OnActivate, RulePosition, RuleResolutionError, ViewBackend,
-    ViewIdentity, WINDOW_RULE_LIMIT, WindowAnchor, WindowStacking, load_source,
+    BlurMode, ConfigErrorKind, OnActivate, RulePosition, RuleResolutionError, StringMatch,
+    StringPredicate, ViewBackend, ViewIdentity, WINDOW_RULE_LIMIT, WindowAnchor, WindowStacking,
+    load_source,
 };
 
 fn source() -> &'static Path {
@@ -260,6 +261,22 @@ fn parser_rejects_invalid_and_unbounded_rules() {
     let error = load_source(source(), excessive_bytes.as_bytes())
         .expect_err("aggregate retained rule bytes must be bounded");
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+
+    // A pattern retains exactly the bytes a bare string does, so the aggregate
+    // cap must still stop the same rule set written as patterns
+    let excessive_patterns = (0..WINDOW_RULE_LIMIT)
+        .map(|index| {
+            format!(
+                "sweets.window_rule({{ app_id = {{ prefix = {:?} }}, monitor = {:?} }})",
+                format!("{index:03}{}", "a".repeat(253)),
+                "m".repeat(256)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let error = load_source(source(), excessive_patterns.as_bytes())
+        .expect_err("pattern matchers must be counted against the same aggregate cap");
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
 }
 
 #[test]
@@ -396,4 +413,100 @@ fn on_xdg_activate_is_an_overlaid_opening_property() -> Result<(), sweets_config
     // An unmatched window keeps the serial-derived default
     assert_eq!(resolve("foot", None), None);
     Ok(())
+}
+
+#[test]
+fn a_bare_matcher_string_still_means_exact() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"sweets.window_rule({ app_id = "firefox", title = "Downloads", opacity = 0.5 })"#,
+    )?;
+    let matcher = config.window_rules()[0].matcher();
+    let app_id = matcher
+        .app_id()
+        .unwrap_or_else(|| panic!("app_id predicate should be retained"));
+    assert_eq!(app_id.predicate(), StringPredicate::Exact);
+    assert_eq!(app_id.pattern(), "firefox");
+    assert!(!app_id.ignore_case());
+    assert_eq!(
+        matcher.title().map(StringMatch::predicate),
+        Some(StringPredicate::Exact)
+    );
+
+    assert!(matcher.matches(&ViewIdentity::xdg(
+        Some("firefox".to_owned()),
+        Some("Downloads".to_owned()),
+        false,
+        false,
+    )));
+    assert!(!matcher.matches(&ViewIdentity::xdg(
+        Some("firefox".to_owned()),
+        Some("Downloads (2)".to_owned()),
+        false,
+        false,
+    )));
+    Ok(())
+}
+
+#[test]
+fn pattern_matchers_resolve_against_the_opening_identity() -> Result<(), sweets_config::ConfigError>
+{
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ app_id = { prefix = "org.mozilla." }, opacity = 0.95 })
+            sweets.window_rule({ title = { contains = "Picture-in-Picture" }, floating = true })
+            sweets.window_rule({
+                app_id = { suffix = ".Devtools", ignore_case = true },
+                workspace = 3,
+            })
+        "#,
+    )?;
+    let rules = config.window_rules();
+    assert_eq!(rules.len(), 3);
+
+    let firefox = ViewIdentity::xdg(
+        Some("org.mozilla.firefox".to_owned()),
+        Some("Firefox - Picture-in-Picture".to_owned()),
+        false,
+        false,
+    );
+    assert!(rules[0].matcher().matches(&firefox));
+    assert!(rules[1].matcher().matches(&firefox));
+    assert!(!rules[2].matcher().matches(&firefox));
+
+    assert!(rules[2].matcher().matches(&ViewIdentity::xdg(
+        Some("com.example.DEVTOOLS".to_owned()),
+        None,
+        false,
+        false,
+    )));
+
+    // A predicate over a field the identity does not carry never matches
+    assert!(!rules[0].matcher().matches(&ViewIdentity::xdg(
+        None,
+        Some("Picture-in-Picture".to_owned()),
+        false,
+        false,
+    )));
+    Ok(())
+}
+
+#[test]
+fn invalid_matcher_patterns_are_rejected() {
+    for invalid in [
+        r#"sweets.window_rule({ app_id = { prefix = "" }, focus = true })"#,
+        r#"sweets.window_rule({ app_id = "", focus = true })"#,
+        r#"sweets.window_rule({ app_id = { regex = "fire.*" }, focus = true })"#,
+        r#"sweets.window_rule({ app_id = { prefix = "a", suffix = "b" }, focus = true })"#,
+        r#"sweets.window_rule({ app_id = { ignore_case = true }, focus = true })"#,
+        r#"sweets.window_rule({ app_id = { prefix = 4 }, focus = true })"#,
+        r#"sweets.window_rule({ app_id = { prefix = "a", ignore_case = "yes" }, focus = true })"#,
+        r#"sweets.window_rule({ app_id = 4, focus = true })"#,
+        r#"sweets.window_rule({ title = { contains = "" }, focus = true })"#,
+    ] {
+        let error = load_source(source(), invalid.as_bytes())
+            .expect_err("invalid pattern must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
+    }
 }
