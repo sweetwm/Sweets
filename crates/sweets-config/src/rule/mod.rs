@@ -8,7 +8,7 @@ use crate::{AppearancePolicy, PopupAppearancePolicy};
 
 pub use identity::{ViewBackend, ViewIdentity};
 pub use policy::{
-    OpeningPolicy, RuleLength, RulePosition, RuleResolutionError, RuleSize,
+    OnActivate, OpeningPolicy, RuleLength, RulePosition, RuleResolutionError, RuleSize,
     WINDOW_RULE_GEOMETRY_MAX, WindowAnchor, WindowStacking,
 };
 

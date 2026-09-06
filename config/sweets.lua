@@ -388,6 +388,10 @@ sweets.animations({
 --     size = { 960, 540 },
 --     position = "top-right",
 --     stacking = "above",
+--     -- What an activation request from this window does.
+--     -- ignore | set_urgent | focus. Omitted: focus when the request carries a
+--     -- recognized seat serial, otherwise mark urgent.
+--     on_xdg_activate = "set_urgent",
 --     -- Override individual corners for this future window.
 --     corner_radius = {
 --         top_left = 18,

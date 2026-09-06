@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use sweets_config::{
-    BlurMode, ConfigErrorKind, RulePosition, RuleResolutionError, ViewBackend, ViewIdentity,
-    WINDOW_RULE_LIMIT, WindowAnchor, WindowStacking, load_source,
+    BlurMode, ConfigErrorKind, OnActivate, RulePosition, RuleResolutionError, ViewBackend,
+    ViewIdentity, WINDOW_RULE_LIMIT, WindowAnchor, WindowStacking, load_source,
 };
 
 fn source() -> &'static Path {
@@ -215,6 +215,10 @@ fn parser_rejects_invalid_and_unbounded_rules() {
         r#"sweets.window_rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 4, typo = 5 } })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", corner_radius = { 1, 2, 3, 4 } })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 1025 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", on_xdg_activate = "urgent" })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", on_xdg_activate = "Focus" })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", on_xdg_activate = true })"#.to_owned(),
+        r#"sweets.appearance_rule({ app_id = "mpv", on_xdg_activate = "focus" })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", popups = true })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", popups = {} })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", popups = { opacity = -0.01 } })"#.to_owned(),
@@ -356,4 +360,40 @@ fn identity_strings_are_bounded_without_splitting_utf8() {
     assert_eq!(identity.title().map(str::len), Some(512));
     assert!(identity.is_dialog());
     assert!(identity.is_transient());
+}
+
+#[test]
+fn on_xdg_activate_is_an_overlaid_opening_property() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ app_id = "firefox", on_xdg_activate = "focus" })
+            sweets.window_rule({ title = "Picture-in-Picture", on_xdg_activate = "set_urgent" })
+            sweets.window_rule({ app_id = "mpv", on_xdg_activate = "ignore" })
+        "#,
+    )?;
+
+    let resolve = |app_id: &str, title: Option<&str>| {
+        config
+            .resolve_opening_policy(&ViewIdentity::xdg(
+                Some(app_id.to_owned()),
+                title.map(str::to_owned),
+                false,
+                false,
+            ))
+            .unwrap_or_else(|error| panic!("rule should resolve: {error}"))
+            .on_activate()
+    };
+
+    // A later matching rule overlays an earlier one, exactly like every other
+    // opening property
+    assert_eq!(resolve("firefox", None), Some(OnActivate::Focus));
+    assert_eq!(
+        resolve("firefox", Some("Picture-in-Picture")),
+        Some(OnActivate::SetUrgent)
+    );
+    assert_eq!(resolve("mpv", None), Some(OnActivate::Ignore));
+    // An unmatched window keeps the serial-derived default
+    assert_eq!(resolve("foot", None), None);
+    Ok(())
 }

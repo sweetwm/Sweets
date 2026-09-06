@@ -76,8 +76,8 @@ pub use output::{
 };
 pub use pointer::{FollowFocusBehavior, PointerConfig};
 pub use rule::{
-    OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleResolutionError, RuleSize,
-    ViewBackend, ViewIdentity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_GEOMETRY_MAX,
+    OnActivate, OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleResolutionError,
+    RuleSize, ViewBackend, ViewIdentity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_GEOMETRY_MAX,
     WINDOW_RULE_LIMIT, WindowAnchor, WindowRule, WindowStacking, resolve_opening_policy,
 };
 pub use session::EnvironmentVariable;

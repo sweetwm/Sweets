@@ -94,18 +94,50 @@ pub enum RulePosition {
     Coordinates(RuleLength, RuleLength),
 }
 
-/// Requested stacking class for an opening view.
+/// Requested stacking class for an opening view
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WindowStacking {
-    /// Ordinary managed stacking.
+    /// Ordinary managed stacking
     Normal,
-    /// Persistent above class.
+    /// Persistent above class
     Above,
-    /// Persistent below class.
+    /// Persistent below class
     Below,
 }
 
-/// Optional opening properties resolved from all matching rules.
+/// What an `xdg-activation` request does for one window
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OnActivate {
+    /// Drop the request without focusing or marking the window urgent
+    Ignore,
+    /// Mark the window urgent regardless of the request's seat serial
+    SetUrgent,
+    /// Focus the window regardless of the request's seat serial
+    Focus,
+}
+
+impl OnActivate {
+    /// Parse one configured value.
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "ignore" => Some(Self::Ignore),
+            "set_urgent" => Some(Self::SetUrgent),
+            "focus" => Some(Self::Focus),
+            _ => None,
+        }
+    }
+
+    /// Stable diagnostic name
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ignore => "ignore",
+            Self::SetUrgent => "set_urgent",
+            Self::Focus => "focus",
+        }
+    }
+}
+
+/// Optional opening properties resolved from all matching rules
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct OpeningPolicy {
     pub(crate) workspace: Option<u8>,
@@ -119,62 +151,68 @@ pub struct OpeningPolicy {
     pub(crate) adaptive_sync: Option<bool>,
     pub(crate) stacking: Option<WindowStacking>,
     pub(crate) corner_radius: Option<CornerRadius>,
+    pub(crate) on_activate: Option<OnActivate>,
 }
 
 impl OpeningPolicy {
-    /// Requested numbered workspace.
+    /// Requested numbered workspace
     pub fn workspace(&self) -> Option<u8> {
         self.workspace
     }
 
-    /// Requested output connector name.
+    /// Requested output connector name
     pub fn monitor(&self) -> Option<&str> {
         self.monitor.as_deref()
     }
 
-    /// Requested floating state.
+    /// Requested floating state
     pub fn floating(&self) -> Option<bool> {
         self.floating
     }
 
-    /// Requested initial-focus participation.
+    /// Requested initial-focus participation
     pub fn focus(&self) -> Option<bool> {
         self.focus
     }
 
-    /// Requested floating content size.
+    /// Requested floating content size
     pub fn size(&self) -> Option<RuleSize> {
         self.size
     }
 
-    /// Requested floating position.
+    /// Requested floating position
     pub fn position(&self) -> Option<RulePosition> {
         self.position
     }
 
-    /// Requested maximized state.
+    /// Requested maximized state
     pub fn maximized(&self) -> Option<bool> {
         self.maximized
     }
 
-    /// Requested fullscreen state.
+    /// Requested fullscreen state
     pub fn fullscreen(&self) -> Option<bool> {
         self.fullscreen
     }
 
-    /// Whether this view may activate an on-demand adaptive-sync output.
+    /// Whether this view may activate an on-demand adaptive-sync output
     pub fn adaptive_sync(&self) -> Option<bool> {
         self.adaptive_sync
     }
 
-    /// Requested stacking class.
+    /// Requested stacking class
     pub fn stacking(&self) -> Option<WindowStacking> {
         self.stacking
     }
 
-    /// Managed-window corner radius override.
+    /// Managed-window corner radius override
     pub fn corner_radius(&self) -> Option<CornerRadius> {
         self.corner_radius
+    }
+
+    /// Requested `xdg-activation` outcome for this window
+    pub fn on_activate(&self) -> Option<OnActivate> {
+        self.on_activate
     }
 
     pub(crate) fn validated(self) -> Result<Self, RuleResolutionError> {
@@ -216,6 +254,9 @@ impl OpeningPolicy {
         if later.corner_radius.is_some() {
             self.corner_radius = later.corner_radius;
         }
+        if later.on_activate.is_some() {
+            self.on_activate = later.on_activate;
+        }
     }
 
     fn validate(&self) -> Result<(), RuleResolutionError> {
@@ -244,14 +285,14 @@ impl OpeningPolicy {
     }
 }
 
-/// Invalid effective combination produced by one or more matching rules.
+/// Invalid effective combination produced by one or more matching rules
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RuleResolutionError {
-    /// Workspace and monitor placement cannot both be selected.
+    /// Workspace and monitor placement cannot both be selected
     WorkspaceMonitorConflict,
-    /// Floating-only geometry cannot be combined with tiled placement.
+    /// Floating-only geometry cannot be combined with tiled placement
     TiledGeometryConflict,
-    /// A view cannot open both maximized and fullscreen.
+    /// A view cannot open both maximized and fullscreen
     MaximizedFullscreenConflict,
 }
 
