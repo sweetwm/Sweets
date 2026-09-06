@@ -1,4 +1,6 @@
-use crate::input::InputOrigin;
+use std::time::{Duration, Instant};
+
+use crate::input::{CursorInactivityDeadline, CursorInactivityTimerUpdate, InputOrigin};
 
 use super::State;
 
@@ -15,6 +17,25 @@ impl State {
     pub(crate) fn hide_cursor_after_key_press(&mut self) {
         let changed = self.input.hide_cursor_after_key_press();
         self.finish_cursor_visibility_change(changed);
+    }
+
+    pub(crate) fn take_cursor_inactivity_timer_update(&mut self) -> CursorInactivityTimerUpdate {
+        self.input.take_cursor_inactivity_timer_update()
+    }
+
+    pub(crate) fn handle_cursor_inactivity_timeout(&mut self, revision: u64) -> Option<Duration> {
+        match self
+            .input
+            .handle_cursor_inactivity_timeout(revision, Instant::now())
+        {
+            CursorInactivityDeadline::Pending(remaining) => Some(remaining),
+            CursorInactivityDeadline::Stale => None,
+            CursorInactivityDeadline::Expired => {
+                let changed = self.input.hide_cursor_after_inactivity();
+                self.finish_cursor_visibility_change(changed);
+                None
+            }
+        }
     }
 
     pub(super) fn apply_follow_cursor_visibility(&mut self) {
