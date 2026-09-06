@@ -38,6 +38,7 @@ mod x11;
 
 pub(crate) use appearance::border::BorderFill;
 pub(crate) use capture::ViewCaptureScene;
+pub(crate) use config::LayoutConfigUpdate;
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
     PointerTarget, SceneBlur, SceneBlurAlphaMask, SceneBorder, SceneCloseFade, SceneElement,
@@ -208,6 +209,9 @@ impl ShellState {
             crate::layout::LayoutBorder::from_config(&border),
             config.general().workspace_mode(),
         );
+        desktop.replace_struts(crate::layout::LayoutEdges::from_config(
+            config.layout().struts(),
+        ));
         desktop.replace_new_window(config.layout().new_window());
         desktop.replace_reorder_ratio(config.layout().reorder_ratio());
         desktop.replace_layout_cycle(config.layout().cycle());

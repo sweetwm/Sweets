@@ -1,6 +1,6 @@
 use crate::layout::{
-    self, LayoutBorder, LayoutGaps, LayoutKind, LayoutRect, LayoutStyleOverrides, MasterPosition,
-    MasterRatio, SlideTie,
+    self, LayoutBorder, LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, LayoutStyleOverrides,
+    MasterPosition, MasterRatio, SlideTie,
 };
 
 mod arrange;
@@ -350,6 +350,8 @@ struct OutputRecord {
     identity: OutputIdentity,
     name: String,
     bounds: LayoutRect,
+    /// Work area reported by the layer scene, before struts are removed
+    work_area_source: LayoutRect,
     work_area: LayoutRect,
     workspace: Option<WorkspaceId>,
     previous_workspace: Option<WorkspaceId>,
@@ -384,6 +386,7 @@ pub(crate) struct DesktopState {
     output_memory: Vec<OutputMemory>,
     workspace_pins: Vec<WorkspacePin>,
     gaps: LayoutGaps,
+    struts: LayoutEdges,
     border: LayoutBorder,
     layout_styles: LayoutStyleOverrides,
     selected_output: Option<OutputId>,
@@ -451,6 +454,7 @@ impl DesktopState {
             output_memory: Vec::new(),
             workspace_pins: Vec::new(),
             gaps,
+            struts: LayoutEdges::default(),
             border,
             layout_styles: LayoutStyleOverrides::default(),
             selected_output: None,

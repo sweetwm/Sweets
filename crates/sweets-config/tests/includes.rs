@@ -7,7 +7,7 @@ use std::{
 };
 
 use sweets_config::{
-    CONFIG_INCLUDE_DEPTH_LIMIT, CONFIG_SOURCE_FILE_LIMIT, ConfigErrorKind, load_explicit,
+    CONFIG_INCLUDE_DEPTH_LIMIT, CONFIG_SOURCE_FILE_LIMIT, ConfigErrorKind, Edges, load_explicit,
     load_explicit_attempt,
 };
 
@@ -132,7 +132,7 @@ fn missing_and_symlinked_sources_stay_inside_the_root() -> Result<(), Box<dyn Er
         load_explicit(fixture.path("inside-root.lua"))?
             .gaps()
             .outer(),
-        23
+        Edges::uniform(23)
     );
 
     let outside = fixture.root.parent().unwrap_or(&fixture.root).join(format!(

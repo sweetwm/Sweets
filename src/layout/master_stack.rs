@@ -23,17 +23,7 @@ pub(crate) fn arrange_weighted(
     if view_count == 0 || width == 0 || height == 0 {
         return Vec::new();
     }
-    let outer = effective_outer_gap(gaps, view_count, width, height);
-    let tiled_bounds = LayoutRect::new(
-        (
-            bounds.location.0.saturating_add(outer),
-            bounds.location.1.saturating_add(outer),
-        ),
-        (
-            width.saturating_sub(outer.saturating_mul(2)),
-            height.saturating_sub(outer.saturating_mul(2)),
-        ),
-    );
+    let tiled_bounds = outer_gap_bounds(bounds, gaps, view_count);
     if view_count == 1 {
         return vec![tiled_bounds];
     }
@@ -182,17 +172,20 @@ pub(super) fn weighted_sizes(total: i64, count: usize, weights: &[u32]) -> Vec<i
     sizes
 }
 
-pub(super) fn effective_outer_gap(
+/// The tiled area of `bounds` once the per-edge outer gap is removed
+pub(super) fn outer_gap_bounds(
+    bounds: LayoutRect,
     gaps: LayoutGaps,
     view_count: usize,
-    width: i32,
-    height: i32,
-) -> i32 {
+) -> LayoutRect {
+    let normalized = LayoutRect::new(
+        bounds.location,
+        (bounds.size.0.max(0), bounds.size.1.max(0)),
+    );
     if gaps.suppresses_outer_gap(view_count) {
-        return 0;
+        return normalized;
     }
-    let shortest = width.min(height);
-    gaps.outer.min(shortest.saturating_sub(1) / 2)
+    gaps.outer.inset(normalized)
 }
 
 pub(super) fn bounded_inner_gap(span: i32, partition_count: usize, requested: i32) -> i32 {

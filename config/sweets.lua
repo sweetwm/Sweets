@@ -92,6 +92,9 @@ sweets.layout({
     reorder_ratio = 0.3, -- 0.1 through 0.9
     -- Layout cycle order. Entries must be unique.
     cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle" },
+    -- Margin no window may claim, taken after layer-shell exclusive zones.
+    -- One number applies to all four edges, an omitted side in a table is 0.
+    -- struts = { top = 0, bottom = 0, left = 0, right = 0 },
 })
 
 -- === Appearance ===
@@ -99,6 +102,8 @@ sweets.layout({
 -- Active defaults
 
 -- Gaps use logical pixels. Smart gaps hide outer gaps for one tiled window.
+-- The outer margin takes one number for all four edges, or a table naming any
+-- of top, bottom, left, and right; an omitted side is 0.
 sweets.gaps({
     inner = 8,
     outer = 8,

@@ -342,7 +342,7 @@ mod tests {
     };
 
     use crate::{
-        BindingAction, BindingKey, BindingModifiers, Direction, LayoutKind, ModKey,
+        BindingAction, BindingKey, BindingModifiers, Direction, Edges, LayoutKind, ModKey,
         NewWindowPlacement,
     };
     use xkbcommon::xkb::keysyms as key;
@@ -665,7 +665,7 @@ mod tests {
         assert!(!config.general().focus_cross_monitor());
         assert!(!config.general().move_cross_monitor());
         assert_eq!(config.gaps().inner(), 30);
-        assert_eq!(config.gaps().outer(), 20);
+        assert_eq!(config.gaps().outer(), Edges::uniform(20));
         assert_eq!(
             config
                 .layout_styles()
@@ -676,7 +676,7 @@ mod tests {
         );
         let tile_gaps = config.layout_styles().get(crate::LayoutKind::Tile).gaps();
         assert_eq!(tile_gaps.inner(), Some(31));
-        assert_eq!(tile_gaps.outer(), Some(21));
+        assert_eq!(tile_gaps.outer(), Some(Edges::uniform(21)));
         assert_eq!(tile_gaps.smart(), Some(true));
         assert_eq!(
             config

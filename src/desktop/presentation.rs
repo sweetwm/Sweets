@@ -168,7 +168,7 @@ mod tests {
             LayoutKind::default(),
             MasterRatio::default(),
             crate::layout::MasterPosition::default(),
-            LayoutGaps::new(8, 8, false),
+            LayoutGaps::uniform(8, 8, false),
             LayoutBorder::default(),
             sweets_config::WorkspaceMode::default(),
         );

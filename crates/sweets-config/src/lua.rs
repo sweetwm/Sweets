@@ -532,6 +532,11 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.layout_mut().set_cycle(cycle);
             Ok(())
         }
+        "struts" => {
+            let struts = crate::edges::edges_value(value, "layout.struts")?;
+            config.layout_mut().set_struts(struts);
+            Ok(())
+        }
         _ => Err(unknown_field("layout", &key)),
     })
 }

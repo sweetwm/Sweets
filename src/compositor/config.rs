@@ -150,6 +150,7 @@ impl State {
             layout_cycle_changed = report.layout_cycle_changed,
             layout_styles_changed = report.layout_styles_changed,
             gaps_changed = report.gaps_changed,
+            struts_changed = report.struts_changed,
             border_changed = report.border_changed,
             window_changed = report.window_changed,
             blur_changed = report.blur_changed,
@@ -215,6 +216,7 @@ impl State {
         let layout_cycle_changed = candidate.layout().cycle() != previous.layout().cycle();
         let layout_styles_changed = candidate.layout_styles() != previous.layout_styles();
         let gaps_changed = candidate.gaps() != previous.gaps();
+        let struts_changed = candidate.layout().struts() != previous.layout().struts();
         let border_changed = candidate.border() != previous.border();
         let window_changed = candidate.window() != previous.window();
         let blur_changed = candidate.blur() != previous.blur();
@@ -350,15 +352,18 @@ impl State {
             || master_position_default_changed
             || layout_styles_changed
             || gaps_changed
+            || struts_changed
             || border_changed)
-            && self.update_layout_config(
-                default_layout_changed.then(|| candidate.layout().default_layout()),
-                master_default_changed.then(|| candidate.layout().master_percent()),
-                master_position_default_changed.then(|| candidate.layout().master_position()),
-                gaps_changed.then(|| candidate.gaps()),
-                border_changed.then(|| candidate.border()),
-                layout_styles_changed.then(|| candidate.layout_styles()),
-            );
+            && self.update_layout_config(crate::shell::LayoutConfigUpdate {
+                layout: default_layout_changed.then(|| candidate.layout().default_layout()),
+                master_percent: master_default_changed.then(|| candidate.layout().master_percent()),
+                master_position: master_position_default_changed
+                    .then(|| candidate.layout().master_position()),
+                gaps: gaps_changed.then(|| candidate.gaps()),
+                struts: struts_changed.then(|| candidate.layout().struts()),
+                border: border_changed.then(|| candidate.border()),
+                layout_styles: layout_styles_changed.then(|| candidate.layout_styles()),
+            });
         let workspace_placement_changed = if output_positions_changed {
             let display = self.display_handle.clone();
             let outputs = self.backend.outputs();
@@ -426,6 +431,7 @@ impl State {
             layout_cycle_changed,
             layout_styles_changed,
             gaps_changed,
+            struts_changed,
             border_changed,
             window_changed,
             blur_changed,
@@ -478,6 +484,7 @@ struct ConfigApplyReport {
     layout_cycle_changed: bool,
     layout_styles_changed: bool,
     gaps_changed: bool,
+    struts_changed: bool,
     border_changed: bool,
     window_changed: bool,
     blur_changed: bool,
@@ -528,6 +535,7 @@ impl ConfigApplyReport {
             || self.layout_cycle_changed
             || self.layout_styles_changed
             || self.gaps_changed
+            || self.struts_changed
             || self.border_changed
             || self.window_changed
             || self.blur_changed

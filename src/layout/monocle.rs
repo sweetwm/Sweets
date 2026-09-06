@@ -1,6 +1,4 @@
-use super::{
-    LayoutGaps, LayoutRect, MasterPosition, MasterRatio, master_stack::effective_outer_gap,
-};
+use super::{LayoutGaps, LayoutRect, MasterPosition, MasterRatio, master_stack::outer_gap_bounds};
 
 pub(crate) fn arrange(
     bounds: LayoutRect,
@@ -17,16 +15,6 @@ pub(crate) fn arrange(
 
     // Monocle has one visible tiled slot regardless of how many clients are
     // kept configured behind it, so smart gaps resolve against one slot.
-    let outer = effective_outer_gap(gaps, 1, width, height);
-    let target = LayoutRect::new(
-        (
-            bounds.location.0.saturating_add(outer),
-            bounds.location.1.saturating_add(outer),
-        ),
-        (
-            width.saturating_sub(outer.saturating_mul(2)),
-            height.saturating_sub(outer.saturating_mul(2)),
-        ),
-    );
+    let target = outer_gap_bounds(bounds, gaps, 1);
     vec![target; view_count]
 }
