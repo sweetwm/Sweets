@@ -118,6 +118,7 @@ pub(crate) struct ShellState {
     special_dim_id: Id,
     special_dim_commit: CommitCounter,
     workspace_move_follow: bool,
+    workspace_back_and_forth: bool,
     focus_cross_monitor: bool,
     move_cross_monitor: bool,
     drag_center_cursor: bool,
@@ -237,6 +238,7 @@ impl ShellState {
             special_dim_id: Id::new(),
             special_dim_commit: CommitCounter::default(),
             workspace_move_follow: config.general().workspace_move_follow(),
+            workspace_back_and_forth: config.general().workspace_back_and_forth(),
             focus_cross_monitor: config.general().focus_cross_monitor(),
             move_cross_monitor: config.general().move_cross_monitor(),
             drag_center_cursor: config.general().drag_center_cursor(),
@@ -851,6 +853,7 @@ impl ShellState {
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> WorkspaceActionOutcome {
+        let workspace = self.back_and_forth_target(workspace);
         self.prepare_workspace_switch_intent();
         self.capture_workspace_switch_presentation();
         let switched = self.desktop.switch_workspace(workspace);
@@ -873,6 +876,24 @@ impl ShellState {
             focus: self.deliver_keyboard_focus(),
             switched,
         }
+    }
+
+    /// Redirect a switch that would do nothing to the output's previous workspace
+    fn back_and_forth_target(&self, workspace: WorkspaceId) -> WorkspaceId {
+        if !self.workspace_back_and_forth || !self.desktop.selected_output_shows(workspace) {
+            return workspace;
+        }
+        self.desktop
+            .previous_workspace_of_selected_output()
+            .filter(|previous| previous.number() != workspace.number())
+            .inspect(|previous| {
+                info!(
+                    from = workspace.number(),
+                    to = previous.number(),
+                    "workspace back and forth"
+                );
+            })
+            .unwrap_or(workspace)
     }
 
     pub(crate) fn move_focused_to_workspace(

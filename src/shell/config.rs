@@ -21,6 +21,10 @@ impl ShellState {
         self.workspace_move_follow = follow;
     }
 
+    pub(crate) fn replace_workspace_back_and_forth(&mut self, enabled: bool) {
+        self.workspace_back_and_forth = enabled;
+    }
+
     pub(crate) fn replace_focus_cross_monitor(&mut self, enabled: bool) {
         self.focus_cross_monitor = enabled;
     }

@@ -57,6 +57,7 @@ impl DesktopState {
             sweets_config::WorkspaceMode::PerMonitor => self.convert_to_per_monitor_workspaces(),
         }
         self.workspace_mode = mode;
+        self.forget_previous_workspaces();
 
         let selected_workspace = self.selected_numbered_workspace_id();
         let mut outputs = std::mem::take(&mut self.outputs);

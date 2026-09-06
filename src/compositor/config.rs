@@ -162,6 +162,7 @@ impl State {
             workspace_mode_changed = report.workspace_mode_changed,
             workspace_count_changed = report.workspace_count_changed,
             workspace_move_follow_changed = report.workspace_move_follow_changed,
+            workspace_back_and_forth_changed = report.workspace_back_and_forth_changed,
             focus_cross_monitor_changed = report.focus_cross_monitor_changed,
             move_cross_monitor_changed = report.move_cross_monitor_changed,
             drag_center_cursor_changed = report.drag_center_cursor_changed,
@@ -228,6 +229,8 @@ impl State {
             candidate.general().workspace_mode() != previous.general().workspace_mode();
         let workspace_move_follow_changed = candidate.general().workspace_move_follow()
             != previous.general().workspace_move_follow();
+        let workspace_back_and_forth_changed = candidate.general().workspace_back_and_forth()
+            != previous.general().workspace_back_and_forth();
         let focus_cross_monitor_changed =
             candidate.general().focus_cross_monitor() != previous.general().focus_cross_monitor();
         let move_cross_monitor_changed =
@@ -320,6 +323,9 @@ impl State {
         }
         if workspace_move_follow_changed {
             self.replace_workspace_move_follow(candidate.general().workspace_move_follow());
+        }
+        if workspace_back_and_forth_changed {
+            self.replace_workspace_back_and_forth(candidate.general().workspace_back_and_forth());
         }
         if focus_cross_monitor_changed {
             self.replace_focus_cross_monitor(candidate.general().focus_cross_monitor());
@@ -432,6 +438,7 @@ impl State {
             workspace_mode_changed,
             workspace_count_changed,
             workspace_move_follow_changed,
+            workspace_back_and_forth_changed,
             focus_cross_monitor_changed,
             move_cross_monitor_changed,
             drag_center_cursor_changed,
@@ -483,6 +490,7 @@ struct ConfigApplyReport {
     workspace_mode_changed: bool,
     workspace_count_changed: bool,
     workspace_move_follow_changed: bool,
+    workspace_back_and_forth_changed: bool,
     focus_cross_monitor_changed: bool,
     move_cross_monitor_changed: bool,
     drag_center_cursor_changed: bool,
@@ -531,6 +539,7 @@ impl ConfigApplyReport {
             || self.workspace_mode_changed
             || self.workspace_count_changed
             || self.workspace_move_follow_changed
+            || self.workspace_back_and_forth_changed
             || self.focus_cross_monitor_changed
             || self.move_cross_monitor_changed
             || self.drag_center_cursor_changed

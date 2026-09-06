@@ -478,6 +478,10 @@ impl State {
         self.redraw_requested |= outcome.switched;
     }
 
+    pub(crate) fn replace_workspace_back_and_forth(&mut self, enabled: bool) {
+        self.shell.replace_workspace_back_and_forth(enabled);
+    }
+
     pub(crate) fn replace_workspace_move_follow(&mut self, follow: bool) {
         self.shell.replace_workspace_move_follow(follow);
     }
