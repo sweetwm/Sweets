@@ -355,6 +355,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert_eq!(loaded.notify().font(), "Monospace 10");
     assert_eq!(loaded.cursor().theme(), None);
     assert_eq!(loaded.cursor().size(), 24);
+    assert!(!loaded.cursor().hide_on_key_press());
     assert!(!loaded.pointer().follow_focus());
     assert!(!loaded.pointer().hide_when_following());
     assert_eq!(
@@ -678,6 +679,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             sweets.cursor({
                 theme = "Breeze_Snow",
                 size = 32,
+                hide_on_key_press = true,
             })
             sweets.keyboard({
                 rules = "evdev",
@@ -836,6 +838,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     );
     assert_eq!(loaded.cursor().theme(), Some("Breeze_Snow"));
     assert_eq!(loaded.cursor().size(), 32);
+    assert!(loaded.cursor().hide_on_key_press());
     assert_eq!(loaded.keyboard().rules(), "evdev");
     assert_eq!(loaded.keyboard().model(), "pc105");
     assert_eq!(loaded.keyboard().layout(), "us,lv");
@@ -1012,6 +1015,7 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.cursor({ theme = "../Adwaita" })"#,
         br#"sweets.cursor({ size = 7 })"#,
         br#"sweets.cursor({ size = 129 })"#,
+        br#"sweets.cursor({ hide_on_key_press = 1 })"#,
         br#"sweets.cursor({ typo = 24 })"#,
         br#"sweets.cursor({}); sweets.cursor({})"#,
         br#"sweets.keyboard({ layout = "\0" })"#,

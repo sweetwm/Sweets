@@ -165,6 +165,9 @@ sweets.special({
 sweets.cursor({
     size = 24,
     -- theme = "Adwaita",
+    -- Hide the cursor while you type. Moving, clicking or scrolling the mouse
+    -- brings it back. Typing on a virtual keyboard never hides it.
+    hide_on_key_press = false,
 })
 
 -- Follow explicit focus, workspace changes, and newly focused windows.
