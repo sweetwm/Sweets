@@ -2,7 +2,9 @@ use std::{cell::RefCell, rc::Rc};
 
 use mlua::{Lua, Table};
 
-use crate::lua::{Candidate, for_each_field, integer_value, schema_error, string_value};
+use crate::lua::{
+    Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value,
+};
 
 const THEME_LIMIT_BYTES: usize = 128;
 
@@ -35,6 +37,11 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         "size" => {
             let size = integer_value(value, "cursor.size", 8, 128)?;
             config.cursor_mut().set_size(size as u16);
+            Ok(())
+        }
+        "hide_on_key_press" => {
+            let hide = boolean_value(value, "cursor.hide_on_key_press")?;
+            config.cursor_mut().set_hide_on_key_press(hide);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown cursor field `{key}`"))),

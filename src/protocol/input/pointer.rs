@@ -47,7 +47,7 @@ impl State {
     pub(crate) fn cursor_snapshot(&self) -> CursorSnapshot {
         CursorSnapshot {
             location: self.input.pointer_location,
-            image: if self.is_session_locked() || self.input.cursor_hidden_after_follow() {
+            image: if self.is_session_locked() || self.input.cursor_hidden() {
                 CursorImageStatus::Hidden
             } else {
                 self.input.cursor_image.clone()
@@ -60,7 +60,7 @@ impl State {
     }
 
     pub(crate) fn cursor_surface(&self) -> Option<&WlSurface> {
-        if self.input.cursor_hidden_after_follow() {
+        if self.input.cursor_hidden() {
             return None;
         }
         match &self.input.cursor_image {
@@ -554,6 +554,8 @@ impl State {
     }
 
     pub(crate) fn replace_cursor_config(&mut self, config: &sweets_config::CursorConfig) {
+        let cursor_visibility_changed = self.input.replace_cursor_config(config);
+        self.finish_cursor_visibility_change(cursor_visibility_changed);
         self.cursor_theme.replace_config(config);
         self.cursor_theme.request(CursorIcon::Default, 1);
         if self.xwm.is_some() {
@@ -574,7 +576,7 @@ impl State {
     }
 
     fn active_named_cursor(&self) -> Option<(smithay::input::pointer::CursorIcon, i32)> {
-        if self.is_session_locked() || self.input.cursor_hidden_after_follow() {
+        if self.is_session_locked() || self.input.cursor_hidden() {
             return None;
         }
         let CursorImageStatus::Named(icon) = self.input.cursor_image else {

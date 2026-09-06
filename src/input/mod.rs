@@ -46,6 +46,8 @@ pub(crate) struct InputState {
     pub(crate) pointer_target_root: Option<ObjectId>,
     pub(crate) cursor_image: CursorImageStatus,
     cursor_visibility: CursorVisibility,
+    /// `cursor.hide_on_key_press` from the accepted configuration
+    hide_on_key_press: bool,
 }
 
 const RECENT_INPUT_SERIAL_LIMIT: usize = 32;
@@ -64,6 +66,7 @@ impl InputState {
             pointer_target_root: None,
             cursor_image: CursorImageStatus::default_named(),
             cursor_visibility: CursorVisibility::Visible,
+            hide_on_key_press: config.cursor().hide_on_key_press(),
         }
     }
 
@@ -118,14 +121,20 @@ impl InputState {
 
     pub(crate) fn replace_pointer_config(&mut self, config: sweets_config::PointerConfig) -> bool {
         self.pointer_config = config;
-        let visibility = self
-            .cursor_visibility
-            .after_policy_change(config.hide_when_following());
-        self.replace_cursor_visibility(visibility)
+        self.apply_cursor_visibility_policy()
     }
 
-    pub(crate) fn cursor_hidden_after_follow(&self) -> bool {
-        self.cursor_visibility.is_hidden_after_follow()
+    pub(crate) fn replace_cursor_config(&mut self, config: &sweets_config::CursorConfig) -> bool {
+        self.hide_on_key_press = config.hide_on_key_press();
+        self.apply_cursor_visibility_policy()
+    }
+
+    pub(crate) fn cursor_hidden(&self) -> bool {
+        self.cursor_visibility.is_hidden()
+    }
+
+    pub(crate) fn cursor_visibility_log_name(&self) -> &'static str {
+        self.cursor_visibility.log_name()
     }
 
     pub(crate) fn apply_follow_cursor_visibility(&mut self) -> bool {
@@ -135,8 +144,23 @@ impl InputState {
         self.replace_cursor_visibility(visibility)
     }
 
+    pub(crate) fn hide_cursor_after_key_press(&mut self) -> bool {
+        let visibility = self
+            .cursor_visibility
+            .after_key_press(self.hide_on_key_press);
+        self.replace_cursor_visibility(visibility)
+    }
+
     pub(crate) fn reveal_cursor_after_pointer_activity(&mut self, origin: InputOrigin) -> bool {
         let visibility = self.cursor_visibility.after_pointer_activity(origin);
+        self.replace_cursor_visibility(visibility)
+    }
+
+    fn apply_cursor_visibility_policy(&mut self) -> bool {
+        let visibility = self.cursor_visibility.after_policy_change(
+            self.pointer_config.hide_when_following(),
+            self.hide_on_key_press,
+        );
         self.replace_cursor_visibility(visibility)
     }
 
@@ -335,6 +359,9 @@ fn handle_keyboard_event<I: InputBackend>(
     state.restore_physical_keyboard_after_virtual("physical-input");
     let keycode = event.key_code();
     let key_state = event.state();
+    if key_state == KeyState::Pressed {
+        state.hide_cursor_after_key_press();
+    }
     let time = event.time_msec();
     let keyboard = state.keyboard();
     let serial = SERIAL_COUNTER.next_serial();
