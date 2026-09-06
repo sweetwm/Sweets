@@ -39,6 +39,11 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             config.cursor_mut().set_size(size as u16);
             Ok(())
         }
+        "inactive_timeout" => {
+            let seconds = integer_value(value, "cursor.inactive_timeout", 0, 3600)?;
+            config.cursor_mut().set_inactive_timeout(seconds as u16);
+            Ok(())
+        }
         "hide_on_key_press" => {
             let hide = boolean_value(value, "cursor.hide_on_key_press")?;
             config.cursor_mut().set_hide_on_key_press(hide);

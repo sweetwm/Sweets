@@ -28,7 +28,7 @@ use crate::{
     capture::CaptureEngine,
     config::{ActiveConfig, ConfigWatcher, ReloadWorker},
     cursor::{CursorTimerUpdate, CursorWorker},
-    input,
+    input::{self, CursorInactivityTimerUpdate},
     ipc::IpcServer,
     notify::{ConfigErrorBarLoader, ConfigErrorBarWorker},
     protocol::IdleTimerUpdate,
@@ -186,6 +186,7 @@ pub(crate) struct RuntimeData {
     pub(crate) ipc: IpcServer,
     idle_timer: Option<RegistrationToken>,
     cursor_timer: Option<RegistrationToken>,
+    cursor_inactivity_timer: Option<RegistrationToken>,
     resize_transaction_timer: Option<RegistrationToken>,
     frame_timers: HashMap<String, RegistrationToken>,
     commit_timing_timer: Option<(RegistrationToken, std::time::Duration)>,
@@ -966,6 +967,7 @@ impl State {
         self.refresh_cursor_theme();
         self.update_idle_timer(loop_handle)?;
         self.update_cursor_timer(loop_handle)?;
+        self.update_cursor_inactivity_timer(loop_handle)?;
         self.update_resize_transaction_timer(loop_handle)?;
         if let Some((generation, delay)) = self.take_session_lock_deadline() {
             loop_handle
@@ -1204,6 +1206,39 @@ impl State {
                     .map_err(calloop::Error::from)
                     .context("registering animated cursor frame deadline")?;
                 self.cursor_timer = Some(token);
+            }
+        }
+        Ok(())
+    }
+
+    fn update_cursor_inactivity_timer(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, State>,
+    ) -> Result<(), RuntimeError> {
+        match self.take_cursor_inactivity_timer_update() {
+            CursorInactivityTimerUpdate::Unchanged => return Ok(()),
+            CursorInactivityTimerUpdate::Cancel => {
+                if let Some(token) = self.cursor_inactivity_timer.take() {
+                    loop_handle.remove(token);
+                }
+            }
+            CursorInactivityTimerUpdate::Schedule { revision, delay } => {
+                if let Some(token) = self.cursor_inactivity_timer.take() {
+                    loop_handle.remove(token);
+                }
+                let token = loop_handle
+                    .insert_source(Timer::from_duration(delay), move |_, _, state| match state
+                        .handle_cursor_inactivity_timeout(revision)
+                    {
+                        Some(remaining) => TimeoutAction::ToDuration(remaining),
+                        None => {
+                            state.cursor_inactivity_timer = None;
+                            TimeoutAction::Drop
+                        }
+                    })
+                    .map_err(calloop::Error::from)
+                    .context("registering cursor inactivity deadline")?;
+                self.cursor_inactivity_timer = Some(token);
             }
         }
         Ok(())

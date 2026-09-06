@@ -168,6 +168,10 @@ sweets.cursor({
     -- Hide the cursor while you type. Moving, clicking or scrolling the mouse
     -- brings it back. Typing on a virtual keyboard never hides it.
     hide_on_key_press = false,
+    -- Hide the cursor after this many seconds without mouse input. 0 never
+    -- hides it. Typing does not count as mouse input, so the cursor still
+    -- goes away while you write
+    inactive_timeout = 0, -- 0 through 3600 seconds
 })
 
 -- Follow explicit focus, workspace changes, and newly focused windows.

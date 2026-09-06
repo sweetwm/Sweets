@@ -22,11 +22,12 @@ use tracing::{info, trace};
 use crate::protocol::State;
 
 mod bindings;
-mod cursor_visibility;
+mod cursor;
 
 pub(crate) use bindings::Action;
 use bindings::ShortcutState;
-use cursor_visibility::CursorVisibility;
+use cursor::{CursorHidePolicies, CursorInactivity, CursorVisibility};
+pub(crate) use cursor::{CursorInactivityDeadline, CursorInactivityTimerUpdate};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum InputOrigin {
@@ -48,6 +49,7 @@ pub(crate) struct InputState {
     cursor_visibility: CursorVisibility,
     /// `cursor.hide_on_key_press` from the accepted configuration
     hide_on_key_press: bool,
+    inactivity: CursorInactivity,
 }
 
 const RECENT_INPUT_SERIAL_LIMIT: usize = 32;
@@ -55,7 +57,7 @@ const RECENT_INPUT_SERIAL_AGE: Duration = Duration::from_secs(10);
 
 impl InputState {
     pub(crate) fn new(config: &sweets_config::Config) -> Self {
-        Self {
+        let mut state = Self {
             shortcuts: ShortcutState::new(config),
             pointer_config: config.pointer(),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
@@ -67,7 +69,11 @@ impl InputState {
             cursor_image: CursorImageStatus::default_named(),
             cursor_visibility: CursorVisibility::Visible,
             hide_on_key_press: config.cursor().hide_on_key_press(),
-        }
+            inactivity: CursorInactivity::new(config.cursor().inactive_timeout()),
+        };
+        // The cursor starts visible, so a configured timeout is already running
+        state.refresh_cursor_inactivity();
+        state
     }
 
     pub(crate) fn record_serial(&mut self, serial: Serial, focus: ObjectId) {
@@ -126,7 +132,12 @@ impl InputState {
 
     pub(crate) fn replace_cursor_config(&mut self, config: &sweets_config::CursorConfig) -> bool {
         self.hide_on_key_press = config.hide_on_key_press();
-        self.apply_cursor_visibility_policy()
+        self.inactivity.replace_timeout(config.inactive_timeout());
+        let changed = self.apply_cursor_visibility_policy();
+        // A timeout value change alters the registration without changing
+        // visibility, so the refresh cannot ride on that result alone
+        self.refresh_cursor_inactivity();
+        changed
     }
 
     pub(crate) fn cursor_hidden(&self) -> bool {
@@ -151,17 +162,46 @@ impl InputState {
         self.replace_cursor_visibility(visibility)
     }
 
+    pub(crate) fn hide_cursor_after_inactivity(&mut self) -> bool {
+        let visibility = self
+            .cursor_visibility
+            .after_inactivity(self.inactivity.is_enabled());
+        self.replace_cursor_visibility(visibility)
+    }
+
+    pub(crate) fn take_cursor_inactivity_timer_update(&mut self) -> CursorInactivityTimerUpdate {
+        self.inactivity.take_update()
+    }
+
+    pub(crate) fn handle_cursor_inactivity_timeout(
+        &mut self,
+        revision: u64,
+        now: Instant,
+    ) -> CursorInactivityDeadline {
+        self.inactivity.handle_timeout(revision, now)
+    }
+
     pub(crate) fn reveal_cursor_after_pointer_activity(&mut self, origin: InputOrigin) -> bool {
+        if origin == InputOrigin::Physical {
+            self.inactivity.record_activity(Instant::now());
+        }
         let visibility = self.cursor_visibility.after_pointer_activity(origin);
         self.replace_cursor_visibility(visibility)
     }
 
     fn apply_cursor_visibility_policy(&mut self) -> bool {
-        let visibility = self.cursor_visibility.after_policy_change(
-            self.pointer_config.hide_when_following(),
-            self.hide_on_key_press,
-        );
+        let visibility = self
+            .cursor_visibility
+            .after_policy_change(CursorHidePolicies {
+                follow: self.pointer_config.hide_when_following(),
+                key_press: self.hide_on_key_press,
+                inactivity: self.inactivity.is_enabled(),
+            });
         self.replace_cursor_visibility(visibility)
+    }
+
+    fn refresh_cursor_inactivity(&mut self) {
+        self.inactivity.refresh(!self.cursor_visibility.is_hidden());
     }
 
     fn replace_cursor_visibility(&mut self, visibility: CursorVisibility) -> bool {
@@ -169,6 +209,8 @@ impl InputState {
             return false;
         }
         self.cursor_visibility = visibility;
+        // A hidden cursor has nothing left to wait for; a revealed one restarts
+        self.refresh_cursor_inactivity();
         true
     }
 
