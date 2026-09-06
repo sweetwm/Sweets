@@ -176,6 +176,28 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
         ("focus_urgent", BindingAction::FocusUrgent),
         ("swap_with_master", BindingAction::SwapWithMaster),
         ("center_window", BindingAction::CenterWindow),
+        (
+            "move_floating_left",
+            BindingAction::MoveFloating(Direction::Left),
+        ),
+        (
+            "move_floating_down",
+            BindingAction::MoveFloating(Direction::Down),
+        ),
+        (
+            "resize_floating_grow",
+            BindingAction::ResizeFloating {
+                axis: ResizeAxis::Horizontal,
+                direction: ResizeDirection::Grow,
+            },
+        ),
+        (
+            "resize_floating_shrink_vertical",
+            BindingAction::ResizeFloating {
+                axis: ResizeAxis::Vertical,
+                direction: ResizeDirection::Shrink,
+            },
+        ),
     ] {
         let source_text = format!(r#"sweets.bind("MOD+Tab", "{name}")"#);
         let loaded = load_source(source(), source_text.as_bytes())?;
@@ -192,6 +214,11 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
         br#"sweets.bind("MOD+Tab", "focus_latest")"#.as_slice(),
         br#"sweets.bind("MOD+Tab", "focus_last", 1)"#.as_slice(),
         br#"sweets.bind("MOD+Tab", "center_window", "yes")"#.as_slice(),
+        // A floating action must not fall through to the tiled action one
+        // prefix up, and must not accept an argument
+        br#"sweets.bind("MOD+Tab", "move_floating_out")"#.as_slice(),
+        br#"sweets.bind("MOD+Tab", "resize_floating")"#.as_slice(),
+        br#"sweets.bind("MOD+Tab", "resize_floating_grow", 10)"#.as_slice(),
     ] {
         let error = load_source(source(), invalid)
             .expect_err("an unknown action name or a stray argument must be rejected");
@@ -698,6 +725,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 master_position = "right",
                 new_window = "stack",
                 reorder_ratio = 0.6,
+                floating_step = 24,
                 cycle = { "deck", "tile", "centered" },
             })
             sweets.gaps({
@@ -803,6 +831,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.layout().master_position(), MasterPosition::Right);
     assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Stack);
     assert_eq!(loaded.layout().reorder_ratio().value(), 0.6);
+    assert_eq!(loaded.layout().floating_step(), 24);
     assert_eq!(
         loaded.layout().cycle(),
         [
@@ -1007,6 +1036,10 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.layout({ reorder_ratio = 0.09 })"#,
         br#"sweets.layout({ reorder_ratio = 0.91 })"#,
         br#"sweets.layout({ reorder_ratio = 0 / 0 })"#,
+        br#"sweets.layout({ floating_step = 0 })"#,
+        br#"sweets.layout({ floating_step = 1025 })"#,
+        br#"sweets.layout({ floating_step = 24.5 })"#,
+        br#"sweets.layout({ floating_step = "24" })"#,
         br#"sweets.layout({ cycle = "tile" })"#,
         br#"sweets.layout({ cycle = {} })"#,
         br#"sweets.layout({ cycle = { "tile", "tile" } })"#,

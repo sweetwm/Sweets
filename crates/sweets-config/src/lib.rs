@@ -66,9 +66,9 @@ pub use loader::{
     load_user, load_user_attempt, resolve_user_path, resolve_watch_paths,
 };
 pub use model::{
-    Config, DEFAULT_WORKSPACE_COUNT, GeneralConfig, KeyboardConfig, LayoutConfig, LayoutKind,
-    MasterPosition, NewWindowPlacement, ReorderRatio, Rgba, WORKSPACE_COUNT_MAX,
-    WindowRuleDeprecation, WorkspaceMode, XWaylandConfig,
+    Config, DEFAULT_WORKSPACE_COUNT, FLOATING_STEP_MAX, FLOATING_STEP_MIN, GeneralConfig,
+    KeyboardConfig, LayoutConfig, LayoutKind, MasterPosition, NewWindowPlacement, ReorderRatio,
+    Rgba, WORKSPACE_COUNT_MAX, WindowRuleDeprecation, WorkspaceMode, XWaylandConfig,
 };
 pub use notify::NotifyConfig;
 pub use output::{

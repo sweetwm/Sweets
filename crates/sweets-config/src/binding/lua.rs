@@ -193,6 +193,8 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
         BindingAction::FocusOutput(direction)
     } else if let Some(direction) = named_direction(name, "move_output_") {
         BindingAction::MoveToOutput(direction)
+    } else if let Some(direction) = named_direction(name, "move_floating_") {
+        BindingAction::MoveFloating(direction)
     } else if let Some(direction) = named_direction(name, "move_") {
         BindingAction::MoveDirection(direction)
     } else if name.eq_ignore_ascii_case("resize_grow") {
@@ -212,6 +214,26 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
         }
     } else if name.eq_ignore_ascii_case("resize_shrink_vertical") {
         BindingAction::ResizeFocused {
+            axis: ResizeAxis::Vertical,
+            direction: ResizeDirection::Shrink,
+        }
+    } else if name.eq_ignore_ascii_case("resize_floating_grow") {
+        BindingAction::ResizeFloating {
+            axis: ResizeAxis::Horizontal,
+            direction: ResizeDirection::Grow,
+        }
+    } else if name.eq_ignore_ascii_case("resize_floating_shrink") {
+        BindingAction::ResizeFloating {
+            axis: ResizeAxis::Horizontal,
+            direction: ResizeDirection::Shrink,
+        }
+    } else if name.eq_ignore_ascii_case("resize_floating_grow_vertical") {
+        BindingAction::ResizeFloating {
+            axis: ResizeAxis::Vertical,
+            direction: ResizeDirection::Grow,
+        }
+    } else if name.eq_ignore_ascii_case("resize_floating_shrink_vertical") {
+        BindingAction::ResizeFloating {
             axis: ResizeAxis::Vertical,
             direction: ResizeDirection::Shrink,
         }

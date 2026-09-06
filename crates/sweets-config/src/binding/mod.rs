@@ -180,6 +180,11 @@ pub enum BindingAction {
         axis: ResizeAxis,
         direction: ResizeDirection,
     },
+    MoveFloating(Direction),
+    ResizeFloating {
+        axis: ResizeAxis,
+        direction: ResizeDirection,
+    },
 }
 
 /// One canonical key sequence and its typed action

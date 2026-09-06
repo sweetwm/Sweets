@@ -366,6 +366,12 @@ impl State {
                 input::Action::CenterWindow => {
                     self.center_focused_window();
                 }
+                input::Action::MoveFloating(direction) => {
+                    self.move_focused_floating(direction);
+                }
+                input::Action::ResizeFloating(axis, direction) => {
+                    self.resize_focused_floating(axis, direction);
+                }
                 input::Action::CycleLayout(direction) => {
                     self.cycle_layout(direction);
                 }
