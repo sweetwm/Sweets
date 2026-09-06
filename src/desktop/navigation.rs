@@ -40,6 +40,104 @@ impl DesktopState {
         self.focus(next)
     }
 
+    /// Focuses the previously focused window on the selected workspace
+    pub(crate) fn focus_last(&mut self) -> bool {
+        let Some(current) = self.focused() else {
+            return false;
+        };
+        if self.is_covering(current) {
+            return false;
+        }
+        let Some(previous) = self.previous_focus_target(current) else {
+            return false;
+        };
+        self.focus(previous)
+    }
+
+    /// The urgent window that has waited longest, if any
+    pub(crate) fn urgent_focus_target(&self) -> Option<ViewId> {
+        self.views
+            .iter()
+            .filter(|view| view.lifecycle == super::ViewLifecycle::Mapped && !view.closing)
+            .filter_map(|view| view.urgent.map(|mark| (mark, view.id)))
+            .min_by_key(|(mark, _)| *mark)
+            .map(|(_, id)| id)
+    }
+
+    /// Swaps the focused tiled window with the master slot
+    pub(crate) fn swap_with_master(&mut self) -> bool {
+        let Some(current) = self.focused() else {
+            return false;
+        };
+        if self.is_covering(current) || !self.is_normal_tiled_participant(current) {
+            return false;
+        }
+        let Some(workspace_id) = self.workspace_for_view(current) else {
+            return false;
+        };
+        let Some(target) = self.master_swap_target(workspace_id, current) else {
+            return false;
+        };
+        let Some(workspace) = self.workspace_mut(workspace_id) else {
+            return false;
+        };
+        let Some(current_index) = workspace
+            .tiled_order
+            .iter()
+            .position(|view| *view == current)
+        else {
+            return false;
+        };
+        let Some(target_index) = workspace
+            .tiled_order
+            .iter()
+            .position(|view| *view == target)
+        else {
+            return false;
+        };
+        workspace.tiled_order.swap(current_index, target_index);
+        self.retile_workspace(workspace_id);
+        true
+    }
+
+    /// The window the focused tile trades places with, or `None` when it is
+    /// alone in the tiled order
+    fn master_swap_target(
+        &self,
+        workspace_id: super::WorkspaceRef,
+        current: ViewId,
+    ) -> Option<ViewId> {
+        let workspace = self.workspace(workspace_id)?;
+        let master = workspace
+            .tiled_order
+            .iter()
+            .copied()
+            .find(|id| self.is_normal_tiled_participant(*id))?;
+        if master != current {
+            return Some(master);
+        }
+        workspace
+            .focus_history
+            .iter()
+            .rev()
+            .chain(workspace.tiled_order.iter())
+            .copied()
+            .find(|id| *id != current && self.is_normal_tiled_participant(*id))
+    }
+
+    /// The runner-up in the selected workspace's focus history
+    fn previous_focus_target(&self, current: ViewId) -> Option<ViewId> {
+        let workspace = self
+            .selected_workspace_id()
+            .and_then(|id| self.workspace(id))?;
+        workspace
+            .focus_history
+            .iter()
+            .rev()
+            .copied()
+            .find(|id| *id != current && self.is_focusable(*id))
+    }
+
     pub(crate) fn focus_direction(
         &mut self,
         direction: Direction,
@@ -375,9 +473,12 @@ fn center(rect: LayoutRect) -> (i64, i64) {
 mod tests {
     use super::{CycleDirection, Direction};
     use crate::{
-        desktop::{DesktopState, ResizeAxis, ResizeDirection, ViewId},
+        desktop::{
+            DEFAULT_WORKSPACE, DesktopState, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
+        },
         layout::LayoutRect,
     };
+    use sweets_config::LayoutKind;
 
     #[test]
     fn navigation_uses_layout_order_geometry_and_recent_column_focus() {
@@ -769,5 +870,123 @@ mod tests {
             .into_iter()
             .filter_map(|view| desktop.target(view).map(|target| (view, target)))
             .collect()
+    }
+    fn workspace(number: u8) -> WorkspaceId {
+        WorkspaceId::from_number(number).unwrap_or(DEFAULT_WORKSPACE)
+    }
+
+    fn desktop_with_output() -> DesktopState {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        desktop
+    }
+
+    fn mapped(desktop: &mut DesktopState) -> ViewId {
+        let id = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(id));
+        assert_eq!(desktop.focused(), Some(id));
+        id
+    }
+
+    /// Focuses `id` without asserting that focus changed, so a test may name
+    /// the window it wants selected even when it already is
+    fn select(desktop: &mut DesktopState, id: ViewId) {
+        desktop.focus(id);
+        assert_eq!(desktop.focused(), Some(id));
+    }
+
+    #[test]
+    fn focus_last_toggles_and_skips_entries_the_user_cannot_see() {
+        let mut desktop = desktop_with_output();
+        let first = mapped(&mut desktop);
+        let second = mapped(&mut desktop);
+        let third = mapped(&mut desktop);
+        assert_eq!(desktop.focused(), Some(third));
+
+        // A single window has no runner-up, and the toggle must not resolve to
+        // the window already focused
+        assert!(desktop.focus_last());
+        assert_eq!(desktop.focused(), Some(second));
+        assert!(desktop.focus_last());
+        assert_eq!(desktop.focused(), Some(third));
+        assert!(desktop.focus_last());
+        assert_eq!(desktop.focused(), Some(second));
+
+        // The runner-up is minimized, so the walk falls through to the entry
+        // behind it rather than focusing a hidden window
+        select(&mut desktop, first);
+        assert!(desktop.set_minimized(third, true));
+        assert!(desktop.focus_last());
+        assert_eq!(desktop.focused(), Some(second));
+
+        // An unmapped entry stops resolving; view IDs are never reused
+        select(&mut desktop, first);
+        assert!(desktop.unmap_view(second));
+        assert!(!desktop.focus_last());
+        assert_eq!(desktop.focused(), Some(first));
+    }
+
+    #[test]
+    fn urgent_target_is_the_oldest_mark_across_workspaces() {
+        let mut desktop = desktop_with_output();
+        let first = mapped(&mut desktop);
+        let second = mapped(&mut desktop);
+        assert!(desktop.move_focused_to_workspace(workspace(2), false));
+        select(&mut desktop, first);
+        let third = mapped(&mut desktop);
+        select(&mut desktop, first);
+
+        assert_eq!(desktop.urgent_focus_target(), None);
+        assert!(desktop.set_urgent(third));
+        assert!(desktop.set_urgent(second));
+        assert_eq!(desktop.urgent_focus_target(), Some(third));
+
+        // Re-marking must not jump the queue, and the focused window is never
+        // marked at all
+        assert!(!desktop.set_urgent(third));
+        assert!(!desktop.set_urgent(first));
+        assert_eq!(desktop.urgent_focus_target(), Some(third));
+
+        // Focusing clears one mark, the window on the hidden workspace is next
+        select(&mut desktop, third);
+        assert_eq!(desktop.urgent_focus_target(), Some(second));
+        assert!(desktop.unmap_view(second));
+        assert_eq!(desktop.urgent_focus_target(), None);
+    }
+
+    #[test]
+    fn swap_with_master_promotes_a_stack_member_and_demotes_the_master() {
+        for layout in LayoutKind::ALL {
+            let mut desktop = desktop_with_output();
+            // The default layout is already selected, so this reports no change
+            // for one entry of the registry
+            desktop.set_layout(layout);
+            let first = mapped(&mut desktop);
+            // A lone tile has nothing to trade places with.
+            assert!(!desktop.swap_with_master());
+            let second = mapped(&mut desktop);
+            let third = mapped(&mut desktop);
+            // New windows enter at the master slot by default
+            assert_eq!(desktop.tiled_order(), vec![third, second, first]);
+
+            // The focused stack member becomes the master.
+            select(&mut desktop, first);
+            assert!(desktop.swap_with_master());
+            assert_eq!(desktop.tiled_order(), vec![first, second, third]);
+
+            // A focused master trades with the most recently focused stack
+            // member, which makes the action its own inverse
+            assert!(desktop.swap_with_master());
+            assert_eq!(desktop.tiled_order(), vec![third, second, first]);
+
+            // A floating window has no tiled slot to swap
+            select(&mut desktop, second);
+            assert!(desktop.set_view_floating(second, true, (200, 100)));
+            assert!(!desktop.swap_with_master());
+            assert_eq!(desktop.tiled_order(), vec![third, first]);
+        }
     }
 }

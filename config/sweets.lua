@@ -520,6 +520,9 @@ sweets.bind("MOD+Shift+F", "toggle_maximize")
 sweets.bind("MOD+M", "minimize")
 sweets.bind("MOD+Shift+M", "restore_minimized")
 
+-- Recenter the focused floating window. Tiled windows are unaffected.
+-- sweets.bind("MOD+C", "center_window")
+
 -- Focus and movement
 
 -- MOD+J/K are emergency next/previous bindings.
@@ -535,6 +538,12 @@ sweets.bind("MOD+Shift+Left", "move_left")
 sweets.bind("MOD+Shift+Right", "move_right")
 sweets.bind("MOD+Shift+Up", "move_up")
 sweets.bind("MOD+Shift+Down", "move_down")
+
+-- Return to the window focused before this one. Pressing it again comes back.
+-- sweets.bind("MOD+Tab", "focus_last")
+
+-- Focus the window that has been asking for attention the longest.
+-- sweets.bind("MOD+A", "focus_urgent")
 
 -- Outputs and workspaces
 
@@ -589,6 +598,9 @@ sweets.bind("MOD+Shift+W", "cycle_layout_reverse")
 sweets.bind("MOD+U", "reset_layout")
 sweets.bind("MOD+Shift+U", "reset_all_layouts")
 
+-- Promote the focused window to the master slot, or demote it again.
+-- sweets.bind("MOD+Shift+Return", "swap_with_master")
+
 -- Shortcut control
 
 sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
@@ -624,7 +636,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { allow_when_loc
 
 -- Toggle back to the workspace this monitor showed before. Works whether or
 -- not general.workspace_back_and_forth is enabled.
--- sweets.bind("MOD+Tab", "workspace_previous")
+-- sweets.bind("MOD+Grave", "workspace_previous")
 
 -- Select a layout directly.
 -- sweets.bind("MOD+Ctrl+M", "layout", "monocle")

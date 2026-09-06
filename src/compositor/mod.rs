@@ -354,6 +354,18 @@ impl State {
                 input::Action::FocusCycle(direction) => {
                     self.cycle_focus(direction);
                 }
+                input::Action::FocusLast => {
+                    self.focus_last();
+                }
+                input::Action::FocusUrgent => {
+                    self.focus_urgent();
+                }
+                input::Action::SwapWithMaster => {
+                    self.swap_with_master();
+                }
+                input::Action::CenterWindow => {
+                    self.center_focused_window();
+                }
                 input::Action::CycleLayout(direction) => {
                     self.cycle_layout(direction);
                 }
