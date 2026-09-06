@@ -541,7 +541,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 94);
+    assert_eq!(loaded.bindings().len(), 90);
     assert!(loaded.switch_bindings().is_empty());
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);

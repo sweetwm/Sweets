@@ -4,7 +4,7 @@ mod policy;
 
 use std::sync::Arc;
 
-use crate::{AppearancePolicy, PopupAppearancePolicy};
+use crate::{AppearancePolicy, PopupAppearancePolicy, StringMatch};
 
 pub use identity::{ViewBackend, ViewIdentity};
 pub use policy::{
@@ -16,12 +16,12 @@ pub use policy::{
 pub const WINDOW_RULE_LIMIT: usize = 128;
 /// Maximum total UTF-8 bytes retained by one window-rule set.
 pub const WINDOW_RULE_AGGREGATE_BYTES: usize = 32 * 1024;
-/// Exact, case-sensitive predicates for one window rule.
+/// Bounded predicates for one window rule.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RuleMatcher {
     backend: Option<ViewBackend>,
-    app_id: Option<String>,
-    title: Option<String>,
+    app_id: Option<StringMatch>,
+    title: Option<StringMatch>,
     dialog: Option<bool>,
     transient: Option<bool>,
 }
@@ -29,8 +29,8 @@ pub struct RuleMatcher {
 impl RuleMatcher {
     pub(crate) fn new(
         backend: Option<ViewBackend>,
-        app_id: Option<String>,
-        title: Option<String>,
+        app_id: Option<StringMatch>,
+        title: Option<StringMatch>,
         dialog: Option<bool>,
         transient: Option<bool>,
     ) -> Result<Self, String> {
@@ -56,14 +56,14 @@ impl RuleMatcher {
         self.backend
     }
 
-    /// Required exact shared app ID.
-    pub fn app_id(&self) -> Option<&str> {
-        self.app_id.as_deref()
+    /// Required predicate over the shared app ID.
+    pub fn app_id(&self) -> Option<&StringMatch> {
+        self.app_id.as_ref()
     }
 
-    /// Required exact initial title.
-    pub fn title(&self) -> Option<&str> {
-        self.title.as_deref()
+    /// Required predicate over the initial title.
+    pub fn title(&self) -> Option<&StringMatch> {
+        self.title.as_ref()
     }
 
     /// Required dialog fact.
@@ -76,18 +76,20 @@ impl RuleMatcher {
         self.transient
     }
 
-    /// Whether this exact bounded matcher accepts an opening identity.
+    /// Whether this bounded matcher accepts an opening identity.
     pub fn matches(&self, identity: &ViewIdentity) -> bool {
         self.backend
             .is_none_or(|backend| backend == identity.backend())
-            && self
-                .app_id
-                .as_deref()
-                .is_none_or(|app_id| Some(app_id) == identity.app_id())
-            && self
-                .title
-                .as_deref()
-                .is_none_or(|title| Some(title) == identity.title())
+            && self.app_id.as_ref().is_none_or(|app_id| {
+                identity
+                    .app_id()
+                    .is_some_and(|subject| app_id.matches(subject))
+            })
+            && self.title.as_ref().is_none_or(|title| {
+                identity
+                    .title()
+                    .is_some_and(|subject| title.matches(subject))
+            })
             && self.dialog.is_none_or(|dialog| dialog == identity.dialog())
             && self
                 .transient
@@ -95,7 +97,8 @@ impl RuleMatcher {
     }
 
     pub(crate) fn owned_bytes(&self) -> usize {
-        self.app_id.as_ref().map_or(0, String::len) + self.title.as_ref().map_or(0, String::len)
+        self.app_id.as_ref().map_or(0, StringMatch::owned_bytes)
+            + self.title.as_ref().map_or(0, StringMatch::owned_bytes)
     }
 }
 

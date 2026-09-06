@@ -3,10 +3,11 @@ use sweets_ipc::{
     BatchItemData, BatchItemOutcome, BatchItemResult, BatchQuery, BatchQueryItem, BatchResult,
     Capabilities, CornerRadiusSnapshot, ErrorCode, InputId, IpcError, LayerAppearanceSnapshot,
     LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerId, LayerKeyboardInteractivity,
-    LayerKind, LayerSnapshot, LayoutKind, MasterPosition, ModeSnapshot, OpeningPolicySnapshot,
-    OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend, RuleDiagnostic,
-    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
-    RuleSizeSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, WindowIconBufferSnapshot,
+    LayerKind, LayerSnapshot, LayoutKind, MasterPosition, MatchedRuleSnapshot, ModeSnapshot,
+    OpeningPolicySnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend,
+    RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
+    RulePositionSnapshot, RuleSizeSnapshot, RuleStacking, RuleStringPredicate,
+    SpecialWorkspaceSnapshot, StringMatchSnapshot, Transform, WindowIconBufferSnapshot,
     WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconQuery, WindowIconSnapshot, WindowId,
     WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceId, WorkspaceSelector,
     WorkspaceSnapshot,
@@ -226,6 +227,7 @@ impl State {
                 transient: identity.is_transient(),
             },
             policy: opening_policy_snapshot(&snapshot.policy),
+            matched: matched_rule_snapshots(&snapshot.rules, &identity),
             diagnostics,
         })
     }
@@ -562,6 +564,48 @@ fn ipc_master_position(position: crate::layout::MasterPosition) -> MasterPositio
         crate::layout::MasterPosition::Top => MasterPosition::Top,
         crate::layout::MasterPosition::Right => MasterPosition::Right,
         crate::layout::MasterPosition::Bottom => MasterPosition::Bottom,
+    }
+}
+
+/// Describes every rule that accepted `identity`, in declaration order
+fn matched_rule_snapshots(
+    rules: &[sweets_config::WindowRule],
+    identity: &sweets_config::ViewIdentity,
+) -> Vec<MatchedRuleSnapshot> {
+    rules
+        .iter()
+        .enumerate()
+        .filter(|(_, rule)| rule.matcher().matches(identity))
+        .map(|(index, rule)| MatchedRuleSnapshot {
+            index: index as u32,
+            matcher: rule_matcher_snapshot(rule.matcher()),
+        })
+        .collect()
+}
+
+fn rule_matcher_snapshot(matcher: &sweets_config::RuleMatcher) -> RuleMatcherSnapshot {
+    RuleMatcherSnapshot {
+        backend: matcher.backend().map(|backend| match backend {
+            sweets_config::ViewBackend::Xdg => RuleBackend::Xdg,
+            sweets_config::ViewBackend::XWayland => RuleBackend::Xwayland,
+        }),
+        app_id: matcher.app_id().map(string_match_snapshot),
+        title: matcher.title().map(string_match_snapshot),
+        dialog: matcher.dialog(),
+        transient: matcher.transient(),
+    }
+}
+
+fn string_match_snapshot(matcher: &sweets_config::StringMatch) -> StringMatchSnapshot {
+    StringMatchSnapshot {
+        predicate: match matcher.predicate() {
+            sweets_config::StringPredicate::Exact => RuleStringPredicate::Exact,
+            sweets_config::StringPredicate::Prefix => RuleStringPredicate::Prefix,
+            sweets_config::StringPredicate::Suffix => RuleStringPredicate::Suffix,
+            sweets_config::StringPredicate::Contains => RuleStringPredicate::Contains,
+        },
+        pattern: bounded(matcher.pattern()),
+        ignore_case: matcher.ignore_case(),
     }
 }
 

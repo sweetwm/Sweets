@@ -262,7 +262,46 @@ pub struct WindowRuleSnapshot {
     pub generation: u64,
     pub identity: RuleIdentitySnapshot,
     pub policy: OpeningPolicySnapshot,
+    pub matched: Vec<MatchedRuleSnapshot>,
     pub diagnostics: Vec<RuleDiagnostic>,
+}
+
+/// One configured rule that accepted this window's opening identity
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MatchedRuleSnapshot {
+    /// Zero-based declaration order within the generation that resolved it
+    pub index: u32,
+    pub matcher: RuleMatcherSnapshot,
+}
+
+/// Predicates one matched rule declared
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleMatcherSnapshot {
+    pub backend: Option<RuleBackend>,
+    pub app_id: Option<StringMatchSnapshot>,
+    pub title: Option<StringMatchSnapshot>,
+    pub dialog: Option<bool>,
+    pub transient: Option<bool>,
+}
+
+/// One bounded string predicate as it was configured
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StringMatchSnapshot {
+    pub predicate: RuleStringPredicate,
+    pub pattern: String,
+    pub ignore_case: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleStringPredicate {
+    Exact,
+    Prefix,
+    Suffix,
+    Contains,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

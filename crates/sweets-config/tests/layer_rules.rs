@@ -300,3 +300,67 @@ fn layer_rule_animation_distance_overrides_the_resolved_distance()
     );
     Ok(())
 }
+
+#[test]
+fn namespace_patterns_select_layer_roots() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.layer_rule({
+                namespace = { suffix = "-notifications" },
+                animation_distance = 60,
+            })
+            sweets.layer_rule({ namespace = { prefix = "WAYBAR", ignore_case = true }, blur = true })
+        "#,
+    )?;
+    let rules = config.layer_rules();
+
+    let appearance = sweets_config::resolve_layer_appearance(
+        rules,
+        &LayerIdentity::new("mako-notifications".to_owned(), LayerKind::Overlay),
+    );
+    assert_eq!(
+        appearance.animation_distance(),
+        Some(SlideDistance::Fixed(
+            WindowAnimationDistance::new(60).unwrap_or_else(|| panic!("60 is a valid distance"))
+        ))
+    );
+    assert_eq!(appearance.blur(), None);
+
+    let appearance = sweets_config::resolve_layer_appearance(
+        rules,
+        &LayerIdentity::new("waybar-top".to_owned(), LayerKind::Top),
+    );
+    assert_eq!(appearance.blur(), Some(true));
+    assert_eq!(appearance.animation_distance(), None);
+
+    // A bare string keeps its exact meaning, so it must not match a superstring.
+    let config = load_source(
+        source(),
+        br#"sweets.layer_rule({ namespace = "waybar", blur = true })"#,
+    )?;
+    assert!(
+        sweets_config::resolve_layer_appearance(
+            config.layer_rules(),
+            &LayerIdentity::new("waybar-top".to_owned(), LayerKind::Top),
+        )
+        .blur()
+        .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn invalid_namespace_patterns_are_rejected() {
+    for invalid in [
+        r#"sweets.layer_rule({ namespace = "", blur = true })"#,
+        r#"sweets.layer_rule({ namespace = { prefix = "" }, blur = true })"#,
+        r#"sweets.layer_rule({ namespace = { matches = "bar" }, blur = true })"#,
+        r#"sweets.layer_rule({ namespace = { prefix = "a", contains = "b" }, blur = true })"#,
+        r#"sweets.layer_rule({ namespace = { ignore_case = true }, blur = true })"#,
+    ] {
+        let error = load_source(source(), invalid.as_bytes())
+            .expect_err("invalid pattern must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
+    }
+}
