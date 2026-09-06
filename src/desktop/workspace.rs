@@ -56,6 +56,9 @@ impl DesktopState {
         let Some(output) = self.outputs.iter_mut().find(|output| output.id == target) else {
             return false;
         };
+        if output.workspace != Some(workspace) {
+            output.previous_workspace = output.workspace;
+        }
         output.workspace = Some(workspace);
         self.selected_output = Some(target);
         if let Some(bounds) = bounds {
@@ -72,6 +75,35 @@ impl DesktopState {
         self.repair_workspace_focus(workspace.into());
         self.remember_output_assignments_from_active();
         true
+    }
+
+    pub(crate) fn selected_output_shows(&self, workspace: WorkspaceId) -> bool {
+        if !self.workspace_enabled(workspace) {
+            return false;
+        }
+        let Some(resolved) = self.resolve_workspace_request(workspace, self.selected_output) else {
+            return false;
+        };
+        self.selected_output_record()
+            .is_some_and(|output| output.workspace == Some(resolved))
+    }
+
+    /// The workspace the selected output showed before its last explicit switch
+    pub(crate) fn previous_workspace_of_selected_output(&self) -> Option<WorkspaceId> {
+        self.selected_output_record()
+            .and_then(|output| output.previous_workspace)
+    }
+
+    /// Forget every remembered previous workspace
+    pub(crate) fn forget_previous_workspaces(&mut self) {
+        for output in &mut self.outputs {
+            output.previous_workspace = None;
+        }
+    }
+
+    fn selected_output_record(&self) -> Option<&super::OutputRecord> {
+        let selected = self.selected_output?;
+        self.outputs.iter().find(|output| output.id == selected)
     }
 
     fn workspace_retains_home(&self, workspace: WorkspaceId) -> bool {
@@ -748,5 +780,78 @@ mod tests {
             })
         );
         assert_eq!(desktop.workspace_snapshots().len(), 10);
+    }
+
+    fn previous(desktop: &DesktopState) -> Option<u8> {
+        desktop
+            .previous_workspace_of_selected_output()
+            .map(WorkspaceId::number)
+    }
+
+    #[test]
+    fn a_switch_records_the_displaced_workspace_and_toggles_back() {
+        let mut desktop = two_output_desktop();
+        assert_eq!(previous(&desktop), None);
+        assert!(desktop.selected_output_shows(workspace(1)));
+
+        assert!(desktop.switch_workspace(workspace(3)));
+        assert_eq!(previous(&desktop), Some(1));
+        assert!(desktop.selected_output_shows(workspace(3)));
+        assert!(!desktop.selected_output_shows(workspace(1)));
+
+        assert!(desktop.switch_workspace(workspace(1)));
+        assert_eq!(previous(&desktop), Some(3));
+        assert!(desktop.selected_output_shows(workspace(1)));
+    }
+
+    #[test]
+    fn a_workspace_shown_on_another_output_is_not_a_trigger() {
+        let mut desktop = two_output_desktop();
+        assert!(!desktop.selected_output_shows(workspace(2)));
+        assert!(desktop.switch_workspace(workspace(2)));
+        assert!(desktop.selected_output_shows(workspace(2)));
+        assert_eq!(previous(&desktop), None);
+    }
+
+    #[test]
+    fn each_output_remembers_its_own_previous_workspace() {
+        let mut desktop = two_output_desktop();
+        assert!(desktop.switch_workspace(workspace(3)));
+        assert_eq!(previous(&desktop), Some(1));
+
+        assert!(desktop.focus_output(Direction::Right));
+        assert_eq!(previous(&desktop), None);
+        assert!(desktop.switch_workspace(workspace(4)));
+        assert_eq!(previous(&desktop), Some(2));
+
+        assert!(desktop.focus_output(Direction::Left));
+        assert_eq!(previous(&desktop), Some(1));
+    }
+
+    #[test]
+    fn a_disabled_workspace_is_never_shown_by_the_selected_output() {
+        let mut desktop = two_output_desktop();
+        assert!(desktop.switch_workspace(workspace(9)));
+        assert!(desktop.selected_output_shows(workspace(9)));
+        desktop.replace_workspace_count(4);
+        assert!(!desktop.selected_output_shows(workspace(9)));
+    }
+
+    #[test]
+    fn a_workspace_count_change_forgets_the_memory() {
+        let mut desktop = two_output_desktop();
+        assert!(desktop.switch_workspace(workspace(3)));
+        assert_eq!(previous(&desktop), Some(1));
+        desktop.replace_workspace_count(5);
+        assert_eq!(previous(&desktop), None);
+    }
+
+    #[test]
+    fn a_workspace_mode_change_forgets_the_memory() {
+        let mut desktop = two_output_desktop();
+        assert!(desktop.switch_workspace(workspace(3)));
+        assert_eq!(previous(&desktop), Some(1));
+        desktop.replace_workspace_mode(sweets_config::WorkspaceMode::PerMonitor);
+        assert_eq!(previous(&desktop), None);
     }
 }

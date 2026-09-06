@@ -352,6 +352,7 @@ struct OutputRecord {
     bounds: LayoutRect,
     work_area: LayoutRect,
     workspace: Option<WorkspaceId>,
+    previous_workspace: Option<WorkspaceId>,
 }
 
 struct OutputMemory {

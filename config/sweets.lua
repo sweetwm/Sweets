@@ -68,6 +68,8 @@ sweets.general({
     workspace_count = 10,
     -- Follow windows moved to another workspace.
     workspace_move_follow = false,
+    -- Re-pressing the current workspace's key returns to the previous one.
+    workspace_back_and_forth = false,
     -- Continue directional focus onto adjacent monitors.
     focus_cross_monitor = true,
     -- Move windows across monitor edges.

@@ -15,6 +15,7 @@ impl DesktopState {
         if self.workspace_count == count {
             return false;
         }
+        self.forget_previous_workspaces();
         if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
             return self.replace_per_monitor_workspace_count(count);
         }
@@ -255,6 +256,7 @@ impl DesktopState {
                 .map(|output| translated_work_area(output, descriptor.bounds))
                 .unwrap_or(descriptor.bounds),
             workspace: previous_output.and_then(|output| output.workspace),
+            previous_workspace: previous_output.and_then(|output| output.previous_workspace),
         }
     }
 

@@ -371,6 +371,7 @@ pub struct GeneralConfig {
     workspace_mode: WorkspaceMode,
     workspace_count: u8,
     workspace_move_follow: bool,
+    workspace_back_and_forth: bool,
     focus_cross_monitor: bool,
     move_cross_monitor: bool,
     drag_center_cursor: bool,
@@ -400,6 +401,11 @@ impl GeneralConfig {
     /// Whether moving a window to a workspace also selects that workspace
     pub fn workspace_move_follow(&self) -> bool {
         self.workspace_move_follow
+    }
+
+    /// Whether re-selecting the workspace an output already shows returns to its previous one
+    pub fn workspace_back_and_forth(&self) -> bool {
+        self.workspace_back_and_forth
     }
 
     /// Whether directional focus may continue onto an adjacent monitor
@@ -437,6 +443,10 @@ impl GeneralConfig {
         self.workspace_move_follow = follow;
     }
 
+    pub(crate) fn set_workspace_back_and_forth(&mut self, enabled: bool) {
+        self.workspace_back_and_forth = enabled;
+    }
+
     pub(crate) fn set_focus_cross_monitor(&mut self, enabled: bool) {
         self.focus_cross_monitor = enabled;
     }
@@ -458,6 +468,7 @@ impl Default for GeneralConfig {
             workspace_mode: WorkspaceMode::default(),
             workspace_count: DEFAULT_WORKSPACE_COUNT,
             workspace_move_follow: false,
+            workspace_back_and_forth: false,
             focus_cross_monitor: true,
             move_cross_monitor: true,
             drag_center_cursor: true,
