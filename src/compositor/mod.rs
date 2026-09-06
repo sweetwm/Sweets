@@ -395,6 +395,9 @@ impl State {
                 input::Action::SwitchWorkspace(workspace) => {
                     self.switch_workspace(workspace);
                 }
+                input::Action::SwitchToPreviousWorkspace => {
+                    self.switch_to_previous_workspace();
+                }
                 input::Action::ToggleFloating => {
                     self.toggle_focused_floating();
                 }

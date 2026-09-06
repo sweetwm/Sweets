@@ -631,6 +631,10 @@ sweets.bind("XF86AudioStop", "spawn", {
 
 -- Optional examples
 
+-- Toggle back to the workspace this monitor showed before. Works whether or
+-- not general.workspace_back_and_forth is enabled.
+-- sweets.bind("MOD+Tab", "workspace_previous")
+
 -- Select a layout directly.
 -- sweets.bind("MOD+Ctrl+M", "layout", "monocle")
 

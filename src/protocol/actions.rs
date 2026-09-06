@@ -391,6 +391,14 @@ impl State {
         self.redraw_requested = true;
     }
 
+    /// Return the selected output to the workspace it showed before
+    pub(crate) fn switch_to_previous_workspace(&mut self) {
+        let Some(previous) = self.shell.previous_workspace() else {
+            return;
+        };
+        self.switch_workspace(previous);
+    }
+
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) {
         if self.is_session_locked() || !self.shell.workspace_enabled(workspace) {
             return;
