@@ -36,8 +36,8 @@ pub use animation::{
     WorkspaceAnimationDirection, WorkspaceAnimationSpec,
 };
 pub use appearance::{
-    AppearancePolicy, OpacityState, OpacityStates, PopupAppearance, PopupAppearancePolicy,
-    ViewAppearance, ViewOpacity, resolve_view_appearance,
+    AppearancePolicy, IdleInhibitMode, IdleInhibitState, OpacityState, OpacityStates,
+    PopupAppearance, PopupAppearancePolicy, ViewAppearance, ViewOpacity, resolve_view_appearance,
 };
 pub use binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,

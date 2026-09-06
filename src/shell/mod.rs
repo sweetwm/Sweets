@@ -24,6 +24,7 @@ mod dialog;
 mod fullscreen;
 mod grab;
 mod hit_test;
+mod idle;
 mod image;
 mod layer;
 mod lifecycle;
@@ -92,6 +93,8 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) fullscreen: bool,
     pub(crate) floating: bool,
     pub(crate) urgent: bool,
+    /// Whether this view's `idle_inhibit` window rule is currently satisfied
+    pub(crate) idle_inhibit: bool,
     pub(crate) workspace: crate::desktop::WorkspaceRef,
     pub(crate) output_name: Option<String>,
     pub(crate) target: Option<LayoutRect>,
@@ -572,6 +575,7 @@ impl ShellState {
             fullscreen: self.desktop.is_fullscreen(view.id()),
             floating: self.desktop.is_floating(view.id()),
             urgent: self.desktop.is_urgent(view.id()),
+            idle_inhibit: self.view_inhibits_idle(view),
             workspace,
             output_name: (!self.desktop.is_minimized(view.id()))
                 .then(|| {

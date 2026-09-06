@@ -119,7 +119,8 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
 
     let matcher = LayerRuleMatcher::new(namespace, layer).map_err(schema_error)?;
     // A layer surface has no focus state and no pointer move grab, so it
-    // contributes neither an unfocused nor a dragged opacity
+    // contributes neither an unfocused nor a dragged opacity, and it is not a
+    // managed window, so it contributes no idle-inhibition mode either
     let policy = AppearancePolicy::new(
         crate::OpacityStates {
             focused: opacity,
@@ -128,6 +129,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         },
         blur,
         blur_mode,
+        None,
     );
     let animation = LayerAnimationPolicy::new(animation, animation_direction, animation_distance);
     if policy.is_empty()

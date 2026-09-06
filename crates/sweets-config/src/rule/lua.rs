@@ -3,9 +3,9 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    AppearancePolicy, BlurMode, OnActivate, OpeningPolicy, PopupAppearancePolicy, RuleLength,
-    RuleMatcher, RulePosition, RuleSize, StringMatch, ViewBackend, WindowAnchor, WindowRule,
-    WindowStacking,
+    AppearancePolicy, BlurMode, IdleInhibitMode, OnActivate, OpeningPolicy, PopupAppearancePolicy,
+    RuleLength, RuleMatcher, RulePosition, RuleSize, StringMatch, ViewBackend, WindowAnchor,
+    WindowRule, WindowStacking,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
     string_match::string_match_value,
     window::lua::parse_corner_radius,
@@ -108,6 +108,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut opacity = crate::OpacityStates::default();
     let mut blur = None;
     let mut blur_mode = None;
+    let mut idle_inhibit = None;
     let mut popup_policy = PopupAppearancePolicy::default();
     let mut opening_property = false;
     let mut appearance_property = false;
@@ -208,6 +209,17 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 })?);
                 Ok(())
             }
+            "idle_inhibit" if api.accepts_appearance() => {
+                appearance_property = true;
+                let value = string_value(value, &format!("{} idle_inhibit", api.context()))?;
+                idle_inhibit = Some(IdleInhibitMode::parse(&value).ok_or_else(|| {
+                    schema_error(format!(
+                        "{} idle_inhibit must be none, always, focus, or fullscreen",
+                        api.context()
+                    ))
+                })?);
+                Ok(())
+            }
             "popups" if api.accepts_appearance() => {
                 appearance_property = true;
                 popup_policy =
@@ -249,7 +261,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;
-    let appearance_policy = AppearancePolicy::new(opacity, blur, blur_mode);
+    let appearance_policy = AppearancePolicy::new(opacity, blur, blur_mode, idle_inhibit);
     debug_assert_eq!(
         appearance_property,
         !appearance_policy.is_empty() || !popup_policy.is_empty()
