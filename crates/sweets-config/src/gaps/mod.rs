@@ -1,15 +1,17 @@
 pub(crate) mod lua;
 
+use crate::Edges;
+
 /// Logical-pixel spacing around and between tiled windows
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GapsConfig {
     inner: u16,
-    outer: u16,
+    outer: Edges,
     smart: bool,
 }
 
 impl GapsConfig {
-    /// Largest accepted inner or outer gap in logical pixels
+    /// Largest accepted inner gap in logical pixels
     pub const MAX: u16 = 4_096;
 
     /// Gap inserted once between adjacent tiled slots
@@ -17,8 +19,8 @@ impl GapsConfig {
         self.inner
     }
 
-    /// Margin inset from the current output work area
-    pub fn outer(self) -> u16 {
+    /// Per-edge margin inset from the current output work area
+    pub fn outer(self) -> Edges {
         self.outer
     }
 
@@ -31,7 +33,7 @@ impl GapsConfig {
         self.inner = inner;
     }
 
-    pub(crate) fn set_outer(&mut self, outer: u16) {
+    pub(crate) fn set_outer(&mut self, outer: Edges) {
         self.outer = outer;
     }
 
@@ -44,7 +46,7 @@ impl Default for GapsConfig {
     fn default() -> Self {
         Self {
             inner: 8,
-            outer: 8,
+            outer: Edges::uniform(8),
             smart: false,
         }
     }

@@ -153,17 +153,15 @@ fn parse_gaps(table: Table, layout: LayoutKind, config: &mut crate::Config) -> m
                 Ok(())
             }
             "outer" => {
-                let outer = integer_value(
+                let outer = crate::edges::edges_value(
                     value,
                     &format!("layout_style.{}.gaps.outer", layout.name()),
-                    0,
-                    i32::from(GapsConfig::MAX),
                 )?;
                 config
                     .layout_styles_mut()
                     .get_mut(layout)
                     .gaps_mut()
-                    .set_outer(outer as u16);
+                    .set_outer(outer);
                 Ok(())
             }
             "smart" => {

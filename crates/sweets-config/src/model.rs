@@ -507,6 +507,7 @@ pub struct LayoutConfig {
     new_window: NewWindowPlacement,
     reorder_ratio: ReorderRatio,
     cycle: Vec<LayoutKind>,
+    struts: crate::Edges,
 }
 
 impl LayoutConfig {
@@ -540,6 +541,11 @@ impl LayoutConfig {
         &self.cycle
     }
 
+    /// Per-edge margin no window or layer surface may claim
+    pub fn struts(&self) -> crate::Edges {
+        self.struts
+    }
+
     pub(crate) fn set_default(&mut self, default: LayoutKind) {
         self.default = default;
     }
@@ -563,6 +569,10 @@ impl LayoutConfig {
     pub(crate) fn set_cycle(&mut self, cycle: Vec<LayoutKind>) {
         self.cycle = cycle;
     }
+
+    pub(crate) fn set_struts(&mut self, struts: crate::Edges) {
+        self.struts = struts;
+    }
 }
 
 impl Default for LayoutConfig {
@@ -574,6 +584,7 @@ impl Default for LayoutConfig {
             new_window: NewWindowPlacement::default(),
             reorder_ratio: ReorderRatio::default(),
             cycle: LayoutKind::ALL.to_vec(),
+            struts: crate::Edges::default(),
         }
     }
 }

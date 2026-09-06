@@ -154,21 +154,9 @@ impl State {
 
     pub(crate) fn update_layout_config(
         &mut self,
-        layout: Option<sweets_config::LayoutKind>,
-        master_percent: Option<u8>,
-        master_position: Option<sweets_config::MasterPosition>,
-        gaps: Option<&sweets_config::GapsConfig>,
-        border: Option<&sweets_config::BorderConfig>,
-        layout_styles: Option<sweets_config::LayoutStylesConfig>,
+        update: crate::shell::LayoutConfigUpdate<'_>,
     ) -> bool {
-        let changed = self.shell.update_layout_config(
-            layout,
-            master_percent,
-            master_position,
-            gaps,
-            border,
-            layout_styles,
-        );
+        let changed = self.shell.update_layout_config(update);
         self.redraw_requested |= changed;
         changed
     }

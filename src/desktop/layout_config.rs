@@ -161,7 +161,8 @@ mod tests {
     use crate::{
         desktop::{StackingClass, ViewId},
         layout::{
-            LayoutBorder, LayoutGaps, LayoutKind, LayoutRect, LayoutStyleOverrides, MasterPosition,
+            LayoutBorder, LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, LayoutStyleOverrides,
+            MasterPosition,
         },
     };
 
@@ -174,7 +175,7 @@ mod tests {
             None,
             None,
             None,
-            Some(LayoutGaps::new(8, 8, true)),
+            Some(LayoutGaps::uniform(8, 8, true)),
             None,
             None,
         ));
@@ -247,7 +248,7 @@ mod tests {
             Some(LayoutKind::Monocle),
             None,
             None,
-            Some(LayoutGaps::new(8, 8, true)),
+            Some(LayoutGaps::uniform(8, 8, true)),
             None,
             None,
         ));
@@ -378,13 +379,23 @@ mod tests {
         let bounds = LayoutRect::new((0, 0), (1000, 800));
         desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
         let styles = LayoutStyleOverrides::default()
-            .with_gaps(LayoutKind::Tile, Some(0), Some(4), Some(true))
-            .with_gaps(LayoutKind::Monocle, None, Some(16), Some(false));
+            .with_gaps(
+                LayoutKind::Tile,
+                Some(0),
+                Some(LayoutEdges::uniform(4)),
+                Some(true),
+            )
+            .with_gaps(
+                LayoutKind::Monocle,
+                None,
+                Some(LayoutEdges::uniform(16)),
+                Some(false),
+            );
         assert!(desktop.update_layout_config(
             None,
             None,
             None,
-            Some(LayoutGaps::new(8, 8, false)),
+            Some(LayoutGaps::uniform(8, 8, false)),
             None,
             Some(styles),
         ));

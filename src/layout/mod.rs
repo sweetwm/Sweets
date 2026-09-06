@@ -2,6 +2,7 @@ mod centered;
 mod columns;
 mod deck;
 mod dwindle;
+mod edges;
 mod grid;
 mod master_stack;
 mod monocle;
@@ -15,6 +16,7 @@ pub(crate) use dwindle::{
     arrange as dwindle, arrange_weighted as dwindle_weighted, split_side as dwindle_split_side,
     split_span as dwindle_split_span,
 };
+pub(crate) use edges::LayoutEdges;
 pub(crate) use grid::{
     arrange as grid, arrange_weighted as grid_weighted, dimensions as grid_dimensions,
 };
@@ -79,7 +81,7 @@ impl Default for LayoutBorder {
 struct LayoutStyleOverride {
     border_width: Option<i32>,
     gaps_inner: Option<i32>,
-    gaps_outer: Option<i32>,
+    gaps_outer: Option<LayoutEdges>,
     gaps_smart: Option<bool>,
     corner_radius: Option<sweets_config::CornerRadius>,
 }
@@ -97,7 +99,7 @@ impl LayoutStyleOverrides {
                 LayoutStyleOverride {
                     border_width: style.border().width().map(i32::from),
                     gaps_inner: style.gaps().inner().map(i32::from),
-                    gaps_outer: style.gaps().outer().map(i32::from),
+                    gaps_outer: style.gaps().outer().map(LayoutEdges::from_config),
                     gaps_smart: style.gaps().smart(),
                     corner_radius: style.window().corner_radius(),
                 }
@@ -136,12 +138,12 @@ impl LayoutStyleOverrides {
         mut self,
         layout: LayoutKind,
         inner: Option<i32>,
-        outer: Option<i32>,
+        outer: Option<LayoutEdges>,
         smart: Option<bool>,
     ) -> Self {
         let style = &mut self.styles[layout_index(layout)];
         style.gaps_inner = inner.map(|value| value.max(0));
-        style.gaps_outer = outer.map(|value| value.max(0));
+        style.gaps_outer = outer;
         style.gaps_smart = smart;
         self
     }
@@ -172,29 +174,35 @@ const fn layout_index(layout: LayoutKind) -> usize {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct LayoutGaps {
     inner: i32,
-    outer: i32,
+    outer: LayoutEdges,
     smart: bool,
 }
 
 impl LayoutGaps {
-    pub(crate) fn new(inner: i32, outer: i32, smart: bool) -> Self {
+    pub(crate) fn new(inner: i32, outer: LayoutEdges, smart: bool) -> Self {
         Self {
             inner: inner.max(0),
-            outer: outer.max(0),
+            outer,
             smart,
         }
+    }
+
+    /// The same outer margin on all four edges
+    #[cfg(test)]
+    pub(crate) fn uniform(inner: i32, outer: i32, smart: bool) -> Self {
+        Self::new(inner, LayoutEdges::uniform(outer), smart)
     }
 
     pub(crate) fn from_config(config: &sweets_config::GapsConfig) -> Self {
         Self::new(
             i32::from(config.inner()),
-            i32::from(config.outer()),
+            LayoutEdges::from_config(config.outer()),
             config.smart(),
         )
     }
 
     pub(crate) fn maximize_bounds(self, bounds: LayoutRect) -> LayoutRect {
-        bounds.inset(self.outer)
+        self.outer.inset(bounds)
     }
 
     pub(crate) fn suppresses_outer_gap(self, visible_slot_count: usize) -> bool {
@@ -373,10 +381,39 @@ fn rounded_div(numerator: i64, denominator: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        LayoutGaps, LayoutKind, LayoutRect, MasterPosition, MasterRatio, SlideTie, centered,
-        centered_weighted, columns, columns_weighted, deck, dwindle, dwindle_weighted, grid,
-        grid_weighted, master_stack, monocle,
+        LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, MasterPosition, MasterRatio, SlideTie,
+        centered, centered_weighted, columns, columns_weighted, deck, dwindle, dwindle_weighted,
+        grid, grid_weighted, master_stack, monocle,
     };
+
+    #[test]
+    fn a_per_side_outer_gap_reaches_every_layout_and_keeps_its_sides() {
+        let bounds = LayoutRect::new((100, 200), (1000, 800));
+        let gaps = LayoutGaps::new(0, LayoutEdges::new(4, 12, 8, 16), false);
+        let ratio = MasterRatio::new(50);
+        let position = MasterPosition::Left;
+        let tiled = LayoutRect::new((108, 204), (976, 784));
+
+        for slots in [
+            master_stack(bounds, 1, ratio, position, gaps),
+            centered(bounds, 1, ratio, position, gaps),
+            columns(bounds, 1, ratio, position, gaps),
+            grid(bounds, 1, ratio, position, gaps),
+            dwindle(bounds, 1, ratio, position, gaps),
+            deck(bounds, 1, ratio, position, gaps),
+            monocle(bounds, 1, ratio, position, gaps),
+        ] {
+            assert_eq!(slots, vec![tiled]);
+        }
+
+        // Smart gaps hide the whole margin rather than only the sides that
+        // happen to be equal.
+        let smart = LayoutGaps::new(0, LayoutEdges::new(4, 12, 8, 16), true);
+        assert_eq!(
+            master_stack(bounds, 1, ratio, position, smart),
+            vec![bounds]
+        );
+    }
 
     #[test]
     fn a_master_stack_layout_ties_a_corner_to_its_own_stack_axis() {
@@ -429,8 +466,6 @@ mod tests {
         assert_eq!(tie(1, 4), SlideTie::Vertical);
         assert_eq!(tie(2, 4), SlideTie::Horizontal);
 
-        // The last slot is what the final split left over rather than a split
-        // of its own, so it shares the axis of the slot before it
         assert_eq!(tie(3, 4), SlideTie::Horizontal);
         assert_eq!(tie(2, 3), SlideTie::Vertical);
         assert_eq!(tie(1, 2), SlideTie::Horizontal);
@@ -538,7 +573,7 @@ mod tests {
     #[test]
     fn columns_rotate_reverse_and_preserve_per_window_weights() {
         let bounds = LayoutRect::new((10, 20), (800, 600));
-        let gaps = LayoutGaps::new(10, 10, false);
+        let gaps = LayoutGaps::uniform(10, 10, false);
         let expected = [
             (
                 MasterPosition::Left,
@@ -593,7 +628,7 @@ mod tests {
                 1,
                 MasterRatio::new(90),
                 MasterPosition::Left,
-                LayoutGaps::new(10, 10, true),
+                LayoutGaps::uniform(10, 10, true),
             ),
             vec![bounds]
         );
@@ -602,7 +637,7 @@ mod tests {
     #[test]
     fn grid_stretches_the_short_last_row_and_preserves_exact_boundaries() {
         let bounds = LayoutRect::new((10, 20), (1001, 701));
-        let gaps = LayoutGaps::new(10, 10, false);
+        let gaps = LayoutGaps::uniform(10, 10, false);
         assert_eq!(
             grid(
                 bounds,
@@ -662,7 +697,7 @@ mod tests {
                 3,
                 MasterRatio::new(90),
                 MasterPosition::Bottom,
-                LayoutGaps::new(32, 8, false),
+                LayoutGaps::uniform(32, 8, false),
             ),
             vec![target; 3]
         );
@@ -672,7 +707,7 @@ mod tests {
                 3,
                 MasterRatio::default(),
                 MasterPosition::Left,
-                LayoutGaps::new(32, 8, true),
+                LayoutGaps::uniform(32, 8, true),
             ),
             vec![bounds; 3]
         );
@@ -804,7 +839,7 @@ mod tests {
                     0,
                     MasterRatio::default(),
                     MasterPosition::Left,
-                    LayoutGaps::new(8, 8, false)
+                    LayoutGaps::uniform(8, 8, false)
                 )
                 .is_empty()
             );
@@ -814,7 +849,7 @@ mod tests {
                     count,
                     MasterRatio::default(),
                     MasterPosition::Left,
-                    LayoutGaps::new(8, 8, false),
+                    LayoutGaps::uniform(8, 8, false),
                 );
                 assert_eq!(tiles.len(), count);
                 assert!(tiles.iter().all(|tile| within(*tile, bounds)));
@@ -836,7 +871,7 @@ mod tests {
                         count,
                         MasterRatio::default(),
                         position,
-                        LayoutGaps::new(8, 8, false),
+                        LayoutGaps::uniform(8, 8, false),
                     );
                     assert_eq!(tiles.len(), count);
                     assert!(tiles.iter().all(|tile| within(*tile, bounds)));
@@ -898,7 +933,7 @@ mod tests {
     #[test]
     fn gaps_inset_partition_and_distribute_remainders_exactly() {
         let bounds = LayoutRect::new((10, 20), (801, 601));
-        let gaps = LayoutGaps::new(8, 8, false);
+        let gaps = LayoutGaps::uniform(8, 8, false);
         let tiles = master_stack(
             bounds,
             4,
@@ -922,7 +957,7 @@ mod tests {
                 1,
                 MasterRatio::default(),
                 MasterPosition::Left,
-                LayoutGaps::new(8, 8, true)
+                LayoutGaps::uniform(8, 8, true)
             ),
             vec![bounds]
         );

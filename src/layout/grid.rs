@@ -1,6 +1,6 @@
 use super::{
     LayoutGaps, LayoutRect, MasterPosition, MasterRatio,
-    master_stack::{bounded_inner_gap, effective_outer_gap, weighted_sizes},
+    master_stack::{bounded_inner_gap, outer_gap_bounds, weighted_sizes},
 };
 
 const DEFAULT_WEIGHT: u32 = 1_000;
@@ -38,17 +38,7 @@ pub(crate) fn arrange_weighted(
         return Vec::new();
     }
 
-    let outer = effective_outer_gap(gaps, view_count, width, height);
-    let tiled_bounds = LayoutRect::new(
-        (
-            bounds.location.0.saturating_add(outer),
-            bounds.location.1.saturating_add(outer),
-        ),
-        (
-            width.saturating_sub(outer.saturating_mul(2)),
-            height.saturating_sub(outer.saturating_mul(2)),
-        ),
-    );
+    let tiled_bounds = outer_gap_bounds(bounds, gaps, view_count);
     let (columns, rows) = dimensions(view_count);
     let row_gap = bounded_inner_gap(tiled_bounds.size.1, rows, gaps.inner);
     let row_span = i64::from(tiled_bounds.size.1).saturating_sub(

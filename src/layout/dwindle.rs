@@ -1,6 +1,6 @@
 use super::{
     LayoutGaps, LayoutRect, MasterPosition, MasterRatio,
-    master_stack::{bounded_inner_gap, effective_outer_gap},
+    master_stack::{bounded_inner_gap, outer_gap_bounds},
 };
 
 pub(crate) fn arrange(
@@ -83,17 +83,7 @@ fn tiled_bounds(bounds: LayoutRect, view_count: usize, gaps: LayoutGaps) -> Opti
     if view_count == 0 || width == 0 || height == 0 {
         return None;
     }
-    let outer = effective_outer_gap(gaps, view_count, width, height);
-    Some(LayoutRect::new(
-        (
-            bounds.location.0.saturating_add(outer),
-            bounds.location.1.saturating_add(outer),
-        ),
-        (
-            width.saturating_sub(outer.saturating_mul(2)),
-            height.saturating_sub(outer.saturating_mul(2)),
-        ),
-    ))
+    Some(outer_gap_bounds(bounds, gaps, view_count))
 }
 
 fn divide(

@@ -1,5 +1,16 @@
 use super::ShellState;
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct LayoutConfigUpdate<'a> {
+    pub(crate) layout: Option<sweets_config::LayoutKind>,
+    pub(crate) master_percent: Option<u8>,
+    pub(crate) master_position: Option<sweets_config::MasterPosition>,
+    pub(crate) gaps: Option<&'a sweets_config::GapsConfig>,
+    pub(crate) struts: Option<sweets_config::Edges>,
+    pub(crate) border: Option<&'a sweets_config::BorderConfig>,
+    pub(crate) layout_styles: Option<sweets_config::LayoutStylesConfig>,
+}
+
 impl ShellState {
     pub(crate) fn replace_window_config(&mut self, config: sweets_config::WindowConfig) {
         self.window = config;
@@ -63,15 +74,16 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn update_layout_config(
-        &mut self,
-        layout: Option<sweets_config::LayoutKind>,
-        master_percent: Option<u8>,
-        master_position: Option<sweets_config::MasterPosition>,
-        gaps: Option<&sweets_config::GapsConfig>,
-        border: Option<&sweets_config::BorderConfig>,
-        layout_styles: Option<sweets_config::LayoutStylesConfig>,
-    ) -> bool {
+    pub(crate) fn update_layout_config(&mut self, update: LayoutConfigUpdate<'_>) -> bool {
+        let LayoutConfigUpdate {
+            layout,
+            master_percent,
+            master_position,
+            gaps,
+            struts,
+            border,
+            layout_styles,
+        } = update;
         let visible_targets = self
             .views
             .iter()
@@ -96,14 +108,20 @@ impl ShellState {
             self.forget_border_fades();
         }
         self.capture_resize_presentation();
-        if !self.desktop.update_layout_config(
+        let mut desktop_changed = self.desktop.update_layout_config(
             layout,
             master_percent.map(crate::layout::MasterRatio::new),
             master_position.map(crate::layout::MasterPosition::from),
             gaps.map(crate::layout::LayoutGaps::from_config),
             border.map(crate::layout::LayoutBorder::from_config),
             layout_styles.map(crate::layout::LayoutStyleOverrides::from_config),
-        ) {
+        );
+        if let Some(struts) = struts {
+            desktop_changed |= self
+                .desktop
+                .replace_struts(crate::layout::LayoutEdges::from_config(struts));
+        }
+        if !desktop_changed {
             self.finish_resize_transactions();
             return border_changed;
         }

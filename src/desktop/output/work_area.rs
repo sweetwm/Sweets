@@ -1,34 +1,72 @@
+use tracing::debug;
+
 use crate::{
-    desktop::{DesktopState, OutputRecord, ViewMode, WorkspaceRef, floating},
-    layout::LayoutRect,
+    desktop::{DesktopState, OutputId, OutputRecord, ViewMode, WorkspaceRef, floating},
+    layout::{LayoutEdges, LayoutRect},
 };
 
 impl DesktopState {
     pub(crate) fn set_output_work_areas(&mut self, work_areas: &[(String, LayoutRect)]) -> bool {
-        let changes = self
+        let sources = self
             .outputs
             .iter()
-            .filter_map(|output| {
+            .map(|output| {
                 let requested = work_areas
                     .iter()
                     .find_map(|(name, area)| (name == &output.name).then_some(*area))
                     .unwrap_or(output.bounds);
-                let area = contained_work_area(output.bounds, requested);
-                (area != output.work_area).then_some((output.id, output.workspace, area))
+                (output.id, contained_work_area(output.bounds, requested))
             })
             .collect::<Vec<_>>();
+        self.apply_work_area_sources(sources)
+    }
+
+    /// Installs a new reserved margin, re-deriving every output's work area
+    pub(crate) fn replace_struts(&mut self, struts: LayoutEdges) -> bool {
+        if self.struts == struts {
+            return false;
+        }
+        self.struts = struts;
+        let sources = self
+            .outputs
+            .iter()
+            .map(|output| (output.id, output.work_area_source))
+            .collect::<Vec<_>>();
+        self.apply_work_area_sources(sources)
+    }
+
+    /// Applies struts to each output's reported work area and retiles what moved
+    fn apply_work_area_sources(&mut self, sources: Vec<(OutputId, LayoutRect)>) -> bool {
+        let mut changes = Vec::new();
+        for (output_id, source) in sources {
+            let Some(output) = self
+                .outputs
+                .iter_mut()
+                .find(|output| output.id == output_id)
+            else {
+                continue;
+            };
+            let area = self.struts.inset(source);
+            output.work_area_source = source;
+            if area == output.work_area {
+                continue;
+            }
+            if !self.struts.fits(source) {
+                debug!(
+                    output = output.name,
+                    ?source,
+                    ?area,
+                    "clamped struts that the work area cannot hold"
+                );
+            }
+            output.work_area = area;
+            changes.push((output_id, output.workspace, area));
+        }
         if changes.is_empty() {
             return false;
         }
 
         for (output_id, workspace, area) in changes {
-            if let Some(output) = self
-                .outputs
-                .iter_mut()
-                .find(|output| output.id == output_id)
-            {
-                output.work_area = area;
-            }
             let Some(workspace) = workspace else {
                 continue;
             };
@@ -55,25 +93,21 @@ impl DesktopState {
     }
 }
 
+/// Carries an output's pre-strut work area onto its new bounds
 pub(super) fn translated_work_area(output: &OutputRecord, bounds: LayoutRect) -> LayoutRect {
+    let source = output.work_area_source;
     let translated = LayoutRect::new(
         (
-            bounds.location.0.saturating_add(
-                output
-                    .work_area
-                    .location
-                    .0
-                    .saturating_sub(output.bounds.location.0),
-            ),
-            bounds.location.1.saturating_add(
-                output
-                    .work_area
-                    .location
-                    .1
-                    .saturating_sub(output.bounds.location.1),
-            ),
+            bounds
+                .location
+                .0
+                .saturating_add(source.location.0.saturating_sub(output.bounds.location.0)),
+            bounds
+                .location
+                .1
+                .saturating_add(source.location.1.saturating_sub(output.bounds.location.1)),
         ),
-        output.work_area.size,
+        source.size,
     );
     contained_work_area(bounds, translated)
 }

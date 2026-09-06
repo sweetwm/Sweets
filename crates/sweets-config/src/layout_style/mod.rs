@@ -1,6 +1,6 @@
 pub(crate) mod lua;
 
-use crate::{CornerRadius, LayoutKind};
+use crate::{CornerRadius, Edges, LayoutKind};
 
 /// Partial border appearance applied to tiled windows in one layout.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -23,7 +23,7 @@ impl LayoutBorderStyleConfig {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LayoutGapsStyleConfig {
     inner: Option<u16>,
-    outer: Option<u16>,
+    outer: Option<Edges>,
     smart: Option<bool>,
 }
 
@@ -33,8 +33,8 @@ impl LayoutGapsStyleConfig {
         self.inner
     }
 
-    /// Layout-specific outer gap, or `None` to inherit `sweets.gaps.outer`
-    pub fn outer(self) -> Option<u16> {
+    /// Layout-specific per-edge outer gap, or `None` to inherit `sweets.gaps.outer`
+    pub fn outer(self) -> Option<Edges> {
         self.outer
     }
 
@@ -47,7 +47,7 @@ impl LayoutGapsStyleConfig {
         self.inner = Some(inner);
     }
 
-    pub(crate) fn set_outer(&mut self, outer: u16) {
+    pub(crate) fn set_outer(&mut self, outer: Edges) {
         self.outer = Some(outer);
     }
 

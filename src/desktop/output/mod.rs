@@ -668,6 +668,46 @@ mod tests {
     }
 
     #[test]
+    fn struts_shrink_the_reported_work_area_without_compounding() {
+        use crate::layout::LayoutEdges;
+
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![output("panel-output", 0)]);
+        let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(tiled));
+
+        assert!(desktop.replace_struts(LayoutEdges::new(0, 0, 48, 48)));
+        assert_eq!(
+            desktop.target(tiled),
+            Some(LayoutRect::new((48, 0), (704, 600)))
+        );
+        assert!(!desktop.replace_struts(LayoutEdges::new(0, 0, 48, 48)));
+
+        let reserved = LayoutRect::new((0, 40), (800, 560));
+        assert!(desktop.set_output_work_areas(&[("panel-output".to_owned(), reserved)]));
+        assert_eq!(
+            desktop.target(tiled),
+            Some(LayoutRect::new((48, 40), (704, 560)))
+        );
+        assert!(!desktop.set_output_work_areas(&[("panel-output".to_owned(), reserved)]));
+
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "panel-output",
+            LayoutRect::new((0, 0), (1000, 600)),
+        )]);
+        assert_eq!(
+            desktop.target(tiled),
+            Some(LayoutRect::new((48, 40), (704, 560)))
+        );
+
+        assert!(desktop.replace_struts(LayoutEdges::default()));
+        assert_eq!(
+            desktop.target(tiled),
+            Some(LayoutRect::new((0, 40), (800, 560)))
+        );
+    }
+
+    #[test]
     fn workspace_pin_survives_disconnect_and_reclaims_reconnected_monitor() {
         let mut desktop = DesktopState::default();
         desktop.sync_outputs(vec![output("left", 0), output("right", 800)]);

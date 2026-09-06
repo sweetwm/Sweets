@@ -1,6 +1,6 @@
 use super::{
     LayoutGaps, LayoutRect, MasterPosition, MasterRatio,
-    master_stack::{bounded_inner_gap, effective_outer_gap, oriented_rect, weighted_sizes},
+    master_stack::{bounded_inner_gap, oriented_rect, outer_gap_bounds, weighted_sizes},
 };
 
 pub(crate) fn arrange(
@@ -27,17 +27,7 @@ pub(crate) fn arrange_weighted(
         return Vec::new();
     }
 
-    let outer = effective_outer_gap(gaps, view_count, width, height);
-    let tiled_bounds = LayoutRect::new(
-        (
-            bounds.location.0.saturating_add(outer),
-            bounds.location.1.saturating_add(outer),
-        ),
-        (
-            width.saturating_sub(outer.saturating_mul(2)),
-            height.saturating_sub(outer.saturating_mul(2)),
-        ),
-    );
+    let tiled_bounds = outer_gap_bounds(bounds, gaps, view_count);
     let horizontal = master_position.horizontal_split();
     let primary_origin = if horizontal {
         tiled_bounds.location.0

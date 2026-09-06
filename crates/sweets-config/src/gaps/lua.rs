@@ -4,6 +4,7 @@ use mlua::{Lua, Table};
 
 use crate::{
     GapsConfig,
+    edges::edges_value,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error},
 };
 
@@ -33,8 +34,9 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             Ok(())
         }
         "outer" => {
-            let gap = integer_value(value, "gaps.outer", 0, i32::from(GapsConfig::MAX))?;
-            config.gaps_mut().set_outer(gap as u16);
+            config
+                .gaps_mut()
+                .set_outer(edges_value(value, "gaps.outer")?);
             Ok(())
         }
         "smart" => {

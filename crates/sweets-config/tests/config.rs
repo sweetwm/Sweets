@@ -2,9 +2,9 @@ use std::{collections::HashSet, path::Path, time::Duration};
 
 use sweets_config::{
     AccelProfile, AdaptiveSyncMode, BindingAction, BindingKey, BindingModifiers, Config,
-    ConfigErrorKind, CornerRadius, CycleDirection, Direction, FollowFocusBehavior, InputSelector,
-    LayoutKind, LayoutResetScope, MasterPosition, ModKey, MonitorTransform, NewWindowPlacement,
-    ResizeAxis, ResizeDirection, SwitchTrigger, WorkspaceMode, load_source,
+    ConfigErrorKind, CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior,
+    InputSelector, LayoutKind, LayoutResetScope, MasterPosition, ModKey, MonitorTransform,
+    NewWindowPlacement, ResizeAxis, ResizeDirection, SwitchTrigger, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -349,7 +349,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Master);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert_eq!(loaded.gaps().inner(), 8);
-    assert_eq!(loaded.gaps().outer(), 8);
+    assert_eq!(loaded.gaps().outer(), Edges::uniform(8));
     assert!(!loaded.gaps().smart());
     assert_eq!(loaded.border().width(), 2);
     assert!(!loaded.border().smart());
@@ -776,7 +776,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         ]
     );
     assert_eq!(loaded.gaps().inner(), 12);
-    assert_eq!(loaded.gaps().outer(), 20);
+    assert_eq!(loaded.gaps().outer(), Edges::uniform(20));
     assert!(loaded.gaps().smart());
     assert_eq!(loaded.border().width(), 4);
     assert!(loaded.border().smart());
@@ -822,7 +822,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             .get(LayoutKind::Monocle)
             .gaps()
             .outer(),
-        Some(0)
+        Some(Edges::default())
     );
     assert_eq!(
         loaded
@@ -1484,5 +1484,76 @@ fn binding_options_follow_an_argument_and_replace_a_missing_one()
     let error = load_source(source(), br#"sweets.bind("MOD+n", "close", "extra")"#)
         .expect_err("close must still refuse an argument");
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    Ok(())
+}
+
+#[test]
+fn four_sided_lengths_accept_a_scalar_or_a_partial_table() -> Result<(), sweets_config::ConfigError>
+{
+    let scalar = load_source(source(), br#"sweets.gaps({ outer = 12 })"#)?;
+    assert_eq!(scalar.gaps().outer(), Edges::uniform(12));
+
+    let sided = load_source(
+        source(),
+        br#"sweets.gaps({ outer = { top = 4, bottom = 12, left = 8, right = 8 } })"#,
+    )?;
+    let outer = sided.gaps().outer();
+    assert_eq!(
+        (outer.top(), outer.bottom(), outer.left(), outer.right()),
+        (4, 12, 8, 8)
+    );
+
+    let partial = load_source(source(), br#"sweets.gaps({ outer = { top = 6 } })"#)?;
+    let outer = partial.gaps().outer();
+    assert_eq!(
+        (outer.top(), outer.bottom(), outer.left(), outer.right()),
+        (6, 0, 0, 0)
+    );
+
+    let styled = load_source(
+        source(),
+        br#"sweets.layout_style("tile", { gaps = { outer = { left = 48, right = 48 } } })"#,
+    )?;
+    let outer = styled
+        .layout_styles()
+        .get(LayoutKind::Tile)
+        .gaps()
+        .outer()
+        .expect("a layout style that writes an outer gap must carry one");
+    assert_eq!(
+        (outer.top(), outer.bottom(), outer.left(), outer.right()),
+        (0, 0, 48, 48)
+    );
+
+    let struts = load_source(
+        source(),
+        br#"sweets.layout({ struts = { left = 48, right = 48 } })"#,
+    )?;
+    let struts = struts.layout().struts();
+    assert_eq!(
+        (struts.top(), struts.bottom(), struts.left(), struts.right()),
+        (0, 0, 48, 48)
+    );
+    assert_eq!(
+        load_source(source(), br#"sweets.general({})"#)?
+            .layout()
+            .struts(),
+        Edges::default()
+    );
+
+    for invalid in [
+        br#"sweets.gaps({ outer = { middle = 4 } })"#.as_slice(),
+        br#"sweets.gaps({ outer = { top = -1 } })"#.as_slice(),
+        br#"sweets.gaps({ outer = { top = 4097 } })"#.as_slice(),
+        br#"sweets.gaps({ outer = "8" })"#.as_slice(),
+        br#"sweets.gaps({ outer = { top = "4" } })"#.as_slice(),
+        br#"sweets.layout({ struts = -1 })"#.as_slice(),
+        br#"sweets.layout({ struts = { bottom = 4097 } })"#.as_slice(),
+        br#"sweets.layout_style("tile", { gaps = { outer = { middle = 4 } } })"#.as_slice(),
+    ] {
+        let error = load_source(source(), invalid)
+            .expect_err("an invalid four-sided length must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
     Ok(())
 }

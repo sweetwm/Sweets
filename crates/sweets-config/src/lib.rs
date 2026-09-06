@@ -6,6 +6,7 @@ mod binding;
 mod blur;
 mod border;
 mod cursor;
+mod edges;
 mod error;
 mod gaps;
 mod include;
@@ -44,6 +45,7 @@ pub use binding::{
 pub use blur::{BlurConfig, BlurMode, BlurNoise, BlurStrength};
 pub use border::{BorderConfig, BorderPaint};
 pub use cursor::CursorConfig;
+pub use edges::Edges;
 pub use error::{ConfigError, ConfigErrorKind};
 pub use gaps::GapsConfig;
 pub use input::{
