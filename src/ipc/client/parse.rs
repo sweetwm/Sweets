@@ -109,6 +109,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             }))
         }
         ["switch-workspace", number] => action(Action::SwitchWorkspace(parse_workspace(number)?)),
+        ["workspace-previous"] => action(Action::SwitchToPreviousWorkspace),
         ["move-to-workspace", number] => action(Action::MoveToWorkspace(parse_workspace(number)?)),
         ["move-window-to-workspace", window, number] => {
             action(Action::MoveWindowToWorkspace(WindowWorkspace {
@@ -440,7 +441,8 @@ pub(super) fn help() -> &'static str {
        move DIRECTION | move-to-output DIRECTION\n\
        move-window-to-output WINDOW_ID DIRECTION\n\
        move-window-to-output-id WINDOW_ID OUTPUT_ID\n\
-       switch-workspace NUMBER | move-to-workspace NUMBER\n\
+       switch-workspace NUMBER | workspace-previous\n\
+       move-to-workspace NUMBER\n\
        move-window-to-workspace WINDOW_ID NUMBER\n\
        special-toggle | special-move\n\
        toggle-floating | set-window-floating WINDOW_ID on|off\n\
@@ -563,6 +565,16 @@ mod tests {
             toggle.request.request,
             RequestKind::Action(Action::ToggleSpecialWorkspace)
         ));
+        let previous = parse([OsString::from("workspace-previous")].into_iter())
+            .expect("previous workspace action should parse");
+        assert!(matches!(
+            previous.request.request,
+            RequestKind::Action(Action::SwitchToPreviousWorkspace)
+        ));
+        assert!(
+            parse([OsString::from("workspace-previous"), OsString::from("3")].into_iter()).is_err(),
+            "the previous workspace action takes no argument"
+        );
         for removed in [
             ["views", ""],
             ["view", "42"],
