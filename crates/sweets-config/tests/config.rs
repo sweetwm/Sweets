@@ -1,10 +1,11 @@
 use std::{collections::HashSet, path::Path, time::Duration};
 
 use sweets_config::{
-    AccelProfile, AdaptiveSyncMode, BindingAction, BindingKey, BindingModifiers, Config,
-    ConfigErrorKind, CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior,
-    InputSelector, LayoutKind, LayoutResetScope, MasterPosition, ModKey, MonitorTransform,
-    NewWindowPlacement, ResizeAxis, ResizeDirection, SwitchTrigger, WorkspaceMode, load_source,
+    AccelProfile, AdaptiveSyncMode, BindingAction, BindingButton, BindingKey, BindingModifiers,
+    BindingScroll, BindingTrigger, Config, ConfigErrorKind, CornerRadius, CycleDirection,
+    Direction, Edges, FollowFocusBehavior, InputSelector, LayoutKind, LayoutResetScope,
+    MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis, ResizeDirection,
+    ScrollDirection, SwitchTrigger, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -459,11 +460,11 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     let unique = loaded
         .bindings()
         .iter()
-        .map(sweets_config::KeyBinding::key)
+        .map(|binding| binding.sequence().to_vec())
         .collect::<HashSet<_>>();
     assert_eq!(unique.len(), loaded.bindings().len());
     assert!(loaded.window_rules().is_empty());
-    assert_eq!(loaded.bindings().len(), 18);
+    assert_eq!(loaded.bindings().len(), 20);
     let terminal_key = BindingKey::new(
         BindingModifiers::new(false, false, false, true),
         key::KEY_Return,
@@ -471,37 +472,39 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     let terminal = loaded
         .bindings()
         .iter()
-        .find(|binding| binding.key() == terminal_key)
-        .map(sweets_config::KeyBinding::action);
+        .find(|binding| binding.sequence() == [BindingTrigger::Key(terminal_key)])
+        .map(sweets_config::Binding::action);
     let Some(BindingAction::Spawn(command)) = terminal else {
         panic!("emergency terminal binding is missing");
     };
     assert_eq!(command.argv(), ["foot"]);
     let quit_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_q);
-    assert!(
-        loaded.bindings().iter().any(|binding| {
-            binding.key() == quit_key && binding.action() == &BindingAction::Quit
-        })
-    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.sequence() == [BindingTrigger::Key(quit_key)]
+            && binding.action() == &BindingAction::Quit
+    }));
     let reload_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_r);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == reload_key && binding.action() == &BindingAction::ReloadConfig
+        binding.sequence() == [BindingTrigger::Key(reload_key)]
+            && binding.action() == &BindingAction::ReloadConfig
     }));
     let dismiss_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_e);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == dismiss_key && binding.action() == &BindingAction::DismissError
+        binding.sequence() == [BindingTrigger::Key(dismiss_key)]
+            && binding.action() == &BindingAction::DismissError
     }));
     let fullscreen_key =
         BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_f);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == fullscreen_key && binding.action() == &BindingAction::ToggleFullscreen
+        binding.sequence() == [BindingTrigger::Key(fullscreen_key)]
+            && binding.action() == &BindingAction::ToggleFullscreen
     }));
     let maximize_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_f);
     assert!(
         loaded
             .bindings()
             .iter()
-            .all(|binding| binding.key() != maximize_key)
+            .all(|binding| binding.sequence() != [BindingTrigger::Key(maximize_key)])
     );
     let minimize_key =
         BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_m);
@@ -509,27 +512,27 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         loaded
             .bindings()
             .iter()
-            .all(|binding| binding.key() != minimize_key)
+            .all(|binding| binding.sequence() != [BindingTrigger::Key(minimize_key)])
     );
     let restore_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_m);
     assert!(
         loaded
             .bindings()
             .iter()
-            .all(|binding| binding.key() != restore_key)
+            .all(|binding| binding.sequence() != [BindingTrigger::Key(restore_key)])
     );
     let shortcut_escape_key = BindingKey::new(
         BindingModifiers::new(false, false, false, true),
         key::KEY_Escape,
     );
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == shortcut_escape_key
+        binding.sequence() == [BindingTrigger::Key(shortcut_escape_key)]
             && binding.action() == &BindingAction::ToggleShortcutsInhibit
     }));
     let move_left_key =
         BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_h);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == move_left_key
+        binding.sequence() == [BindingTrigger::Key(move_left_key)]
             && binding.action() == &BindingAction::MoveDirection(Direction::Left)
     }));
     let resize_key = BindingKey::new(
@@ -537,7 +540,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         key::KEY_equal,
     );
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == resize_key
+        binding.sequence() == [BindingTrigger::Key(resize_key)]
             && binding.action()
                 == &BindingAction::ResizeFocused {
                     axis: ResizeAxis::Horizontal,
@@ -565,10 +568,10 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     let unique = loaded
         .bindings()
         .iter()
-        .map(sweets_config::KeyBinding::key)
+        .map(|binding| binding.sequence().to_vec())
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 90);
+    assert_eq!(loaded.bindings().len(), 92);
     assert!(loaded.switch_bindings().is_empty());
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
@@ -601,7 +604,8 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     let workspace_ten =
         BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_0);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == workspace_ten && binding.action() == &BindingAction::SwitchWorkspace(10)
+        binding.sequence() == [BindingTrigger::Key(workspace_ten)]
+            && binding.action() == &BindingAction::SwitchWorkspace(10)
     }));
 
     let focus_output_left = BindingKey::new(
@@ -609,7 +613,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         key::KEY_Left,
     );
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == focus_output_left
+        binding.sequence() == [BindingTrigger::Key(focus_output_left)]
             && binding.action() == &BindingAction::FocusOutput(Direction::Left)
     }));
 
@@ -618,7 +622,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         key::KEY_KP_Add,
     );
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == keypad_resize
+        binding.sequence() == [BindingTrigger::Key(keypad_resize)]
             && binding.action()
                 == &BindingAction::ResizeFocused {
                     axis: ResizeAxis::Horizontal,
@@ -630,7 +634,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         key::KEY_equal,
     );
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == vertical_resize
+        binding.sequence() == [BindingTrigger::Key(vertical_resize)]
             && binding.action()
                 == &BindingAction::ResizeFocused {
                     axis: ResizeAxis::Vertical,
@@ -642,7 +646,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         key::KEY_KP_Add,
     );
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == vertical_keypad_resize
+        binding.sequence() == [BindingTrigger::Key(vertical_keypad_resize)]
             && binding.action()
                 == &BindingAction::ResizeFocused {
                     axis: ResizeAxis::Vertical,
@@ -652,51 +656,54 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
 
     let clockwise = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_i);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == clockwise
+        binding.sequence() == [BindingTrigger::Key(clockwise)]
             && binding.action() == &BindingAction::CycleMasterPosition(CycleDirection::Next)
     }));
     let counterclockwise =
         BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_i);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == counterclockwise
+        binding.sequence() == [BindingTrigger::Key(counterclockwise)]
             && binding.action() == &BindingAction::CycleMasterPosition(CycleDirection::Previous)
     }));
     let cycle_layout =
         BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_w);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == cycle_layout
+        binding.sequence() == [BindingTrigger::Key(cycle_layout)]
             && binding.action() == &BindingAction::CycleLayout(CycleDirection::Next)
     }));
     let cycle_layout_reverse =
         BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_w);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == cycle_layout_reverse
+        binding.sequence() == [BindingTrigger::Key(cycle_layout_reverse)]
             && binding.action() == &BindingAction::CycleLayout(CycleDirection::Previous)
     }));
     let reset_layout =
         BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_u);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == reset_layout
+        binding.sequence() == [BindingTrigger::Key(reset_layout)]
             && binding.action() == &BindingAction::ResetLayout(LayoutResetScope::Current)
     }));
     let reset_all_layouts =
         BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_u);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == reset_all_layouts
+        binding.sequence() == [BindingTrigger::Key(reset_all_layouts)]
             && binding.action() == &BindingAction::ResetLayout(LayoutResetScope::All)
     }));
 
     let maximize = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_f);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == maximize && binding.action() == &BindingAction::ToggleMaximize
+        binding.sequence() == [BindingTrigger::Key(maximize)]
+            && binding.action() == &BindingAction::ToggleMaximize
     }));
     let minimize = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_m);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == minimize && binding.action() == &BindingAction::Minimize
+        binding.sequence() == [BindingTrigger::Key(minimize)]
+            && binding.action() == &BindingAction::Minimize
     }));
     let restore = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_m);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == restore && binding.action() == &BindingAction::RestoreMinimized
+        binding.sequence() == [BindingTrigger::Key(restore)]
+            && binding.action() == &BindingAction::RestoreMinimized
     }));
     Ok(())
 }
@@ -1222,34 +1229,35 @@ fn emergency_bindings_can_be_replaced() -> Result<(), sweets_config::ConfigError
         loaded
             .bindings()
             .iter()
-            .all(|binding| binding.key() != alt_return)
+            .all(|binding| binding.sequence() != [BindingTrigger::Key(alt_return)])
     );
 
     let alt_q = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_q);
     let action = loaded
         .bindings()
         .iter()
-        .find(|binding| binding.key() == alt_q)
-        .map(sweets_config::KeyBinding::action);
+        .find(|binding| binding.sequence() == [BindingTrigger::Key(alt_q)])
+        .map(sweets_config::Binding::action);
     let Some(BindingAction::Spawn(command)) = action else {
         panic!("ALT+q should be the configured spawn");
     };
     assert_eq!(command.argv(), ["alacritty", "--class", "daily"]);
 
     let super_q = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_q);
-    assert!(
-        loaded.bindings().iter().any(|binding| {
-            binding.key() == super_q && binding.action() == &BindingAction::Close
-        })
-    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.sequence() == [BindingTrigger::Key(super_q)]
+            && binding.action() == &BindingAction::Close
+    }));
 
     let alt_one = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_1);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == alt_one && binding.action() == &BindingAction::MoveToWorkspace(10)
+        binding.sequence() == [BindingTrigger::Key(alt_one)]
+            && binding.action() == &BindingAction::MoveToWorkspace(10)
     }));
     let alt_i = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_i);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == alt_i && binding.action() == &BindingAction::ToggleShortcutsInhibit
+        binding.sequence() == [BindingTrigger::Key(alt_i)]
+            && binding.action() == &BindingAction::ToggleShortcutsInhibit
     }));
     Ok(())
 }
@@ -1365,11 +1373,14 @@ fn key_sequences_are_typed_bounded_and_prefix_free() -> Result<(), sweets_config
     assert_eq!(
         firefox.sequence(),
         [
-            BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_b,),
-            BindingKey::new(
+            BindingTrigger::Key(BindingKey::new(
+                BindingModifiers::new(false, false, false, true),
+                key::KEY_b,
+            )),
+            BindingTrigger::Key(BindingKey::new(
                 BindingModifiers::new(false, false, false, false),
                 key::KEY_f,
-            ),
+            )),
         ]
     );
 
@@ -1386,10 +1397,10 @@ fn key_sequences_are_typed_bounded_and_prefix_free() -> Result<(), sweets_config
     assert_eq!(chromium.sequence()[0], firefox.sequence()[0]);
     assert_eq!(
         chromium.sequence()[1],
-        BindingKey::new(
+        BindingTrigger::Key(BindingKey::new(
             BindingModifiers::new(false, false, false, false),
             key::KEY_c,
-        )
+        ))
     );
     Ok(())
 }
@@ -1463,25 +1474,19 @@ fn allow_when_locked_is_opt_in_per_binding() -> Result<(), sweets_config::Config
         BindingModifiers::new(false, false, false, false),
         0x1008_ff14,
     );
-    assert!(
-        loaded
-            .bindings()
-            .iter()
-            .any(|binding| { binding.key() == locked && binding.allows_when_locked() })
-    );
-    assert!(
-        loaded
-            .bindings()
-            .iter()
-            .any(|binding| { binding.key() == unlocked && !binding.allows_when_locked() })
-    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.sequence() == [BindingTrigger::Key(locked)] && binding.allows_when_locked()
+    }));
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.sequence() == [BindingTrigger::Key(unlocked)] && !binding.allows_when_locked()
+    }));
 
     // Every emergency binding stays denied, including the terminal spawn
     assert!(
         loaded
             .bindings()
             .iter()
-            .filter(|binding| binding.key() != locked)
+            .filter(|binding| binding.sequence() != [BindingTrigger::Key(locked)])
             .all(|binding| !binding.allows_when_locked())
     );
 
@@ -1493,12 +1498,9 @@ fn allow_when_locked_is_opt_in_per_binding() -> Result<(), sweets_config::Config
         BindingModifiers::new(false, false, false, true),
         key::KEY_Return,
     );
-    assert!(
-        overridden
-            .bindings()
-            .iter()
-            .any(|binding| { binding.key() == mod_return && binding.allows_when_locked() })
-    );
+    assert!(overridden.bindings().iter().any(|binding| {
+        binding.sequence() == [BindingTrigger::Key(mod_return)] && binding.allows_when_locked()
+    }));
     Ok(())
 }
 
@@ -1533,12 +1535,10 @@ fn binding_options_follow_an_argument_and_replace_a_missing_one()
         "#,
     )?;
     let close = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_n);
-    assert!(
-        loaded
-            .bindings()
-            .iter()
-            .any(|binding| { binding.key() == close && binding.action() == &BindingAction::Close })
-    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.sequence() == [BindingTrigger::Key(close)]
+            && binding.action() == &BindingAction::Close
+    }));
 
     // An argument-taking action still reports its own argument error rather
     // than mistaking one for options
@@ -1624,5 +1624,177 @@ fn four_sided_lengths_accept_a_scalar_or_a_partial_table() -> Result<(), sweets_
             .expect_err("an invalid four-sided length must be rejected");
         assert_eq!(error.kind(), ConfigErrorKind::Invalid);
     }
+    Ok(())
+}
+
+/// The built-in interactive grabs, so an unconfigured session still drags and
+/// resizes with the pointer
+#[test]
+fn mouse_bindings_start_from_the_built_in_grabs() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(source(), b"")?;
+    let button = |code| {
+        BindingTrigger::Button(BindingButton::new(
+            BindingModifiers::new(false, false, false, true),
+            code,
+        ))
+    };
+    let action_for = |trigger| {
+        loaded
+            .bindings()
+            .iter()
+            .find(|binding| binding.sequence() == [trigger])
+            .map(sweets_config::Binding::action)
+    };
+    assert_eq!(action_for(button(0x110)), Some(&BindingAction::MoveWindow));
+    assert_eq!(
+        action_for(button(0x111)),
+        Some(&BindingAction::ResizeWindow)
+    );
+
+    // A declaration replaces one of them, and unbind removes the gesture
+    let replaced = load_source(
+        source(),
+        br#"
+            sweets.bind_mouse("MOD+BTN_LEFT", "close")
+            sweets.unbind("MOD+BTN_RIGHT")
+            sweets.bind_mouse("MOD+Shift+BTN_MIDDLE", "resize_window")
+        "#,
+    )?;
+    let of = |trigger| {
+        replaced
+            .bindings()
+            .iter()
+            .find(|binding| binding.sequence() == [trigger])
+            .map(sweets_config::Binding::action)
+    };
+    assert_eq!(of(button(0x110)), Some(&BindingAction::Close));
+    assert_eq!(of(button(0x111)), None);
+    assert_eq!(
+        of(BindingTrigger::Button(BindingButton::new(
+            BindingModifiers::new(false, true, false, true),
+            0x112,
+        ))),
+        Some(&BindingAction::ResizeWindow)
+    );
+    Ok(())
+}
+
+#[test]
+fn scroll_bindings_carry_a_bounded_cooldown() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind_scroll("MOD+ScrollDown", "focus_next", { cooldown = 150 })
+            sweets.bind_scroll("MOD+ScrollUp", "focus_prev")
+            sweets.bind_scroll("MOD+Ctrl+ScrollRight", "workspace", 3)
+        "#,
+    )?;
+    let scroll =
+        |modifiers, direction| BindingTrigger::Scroll(BindingScroll::new(modifiers, direction));
+    let modifier = BindingModifiers::new(false, false, false, true);
+    let binding = |trigger| {
+        loaded
+            .bindings()
+            .iter()
+            .find(|binding| binding.sequence() == [trigger])
+            .unwrap_or_else(|| panic!("the scroll binding should be present"))
+    };
+    let down = binding(scroll(modifier, ScrollDirection::Down));
+    assert_eq!(
+        down.action(),
+        &BindingAction::FocusCycle(CycleDirection::Next)
+    );
+    assert_eq!(down.cooldown().interval(), Duration::from_millis(150));
+    assert_eq!(
+        binding(scroll(modifier, ScrollDirection::Up))
+            .cooldown()
+            .interval(),
+        Duration::ZERO,
+        "an unwritten cooldown does not rate limit"
+    );
+    assert_eq!(
+        binding(scroll(
+            BindingModifiers::new(true, false, false, true),
+            ScrollDirection::Right,
+        ))
+        .action(),
+        &BindingAction::SwitchWorkspace(3)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_trigger_is_bound_only_through_its_own_entry_point() {
+    let cases: &[&[u8]] = &[
+        // A pointer trigger reports the entry point it should have used
+        br#"sweets.bind("MOD+BTN_LEFT", "close")"#,
+        br#"sweets.bind("MOD+ScrollDown", "close")"#,
+        br#"sweets.bind_mouse("MOD+q", "close")"#,
+        br#"sweets.bind_scroll("MOD+BTN_LEFT", "close")"#,
+        br#"sweets.bind_mouse("MOD+BTN_NOPE", "close")"#,
+        br#"sweets.bind_scroll("MOD+ScrollSideways", "close")"#,
+        // A grab holds the button that started it
+        br#"sweets.bind("MOD+q", "move_window")"#,
+        br#"sweets.bind_scroll("MOD+ScrollDown", "resize_window")"#,
+        // Only a scroll binding is rate limited
+        br#"sweets.bind_mouse("MOD+BTN_MIDDLE", "close", { cooldown = 100 })"#,
+        br#"sweets.bind("MOD+q", "close", { cooldown = 100 })"#,
+        br#"sweets.bind_scroll("MOD+ScrollDown", "close", { cooldown = 5001 })"#,
+        // A pointer trigger is one combination, never a sequence
+        br#"sweets.bind_mouse("MOD+b BTN_LEFT", "close")"#,
+        // A duplicate is reported whichever entry point declared it
+        br#"
+            sweets.bind_mouse("MOD+BTN_MIDDLE", "close")
+            sweets.bind_mouse("MOD+BTN_MIDDLE", "quit")
+        "#,
+        br#"sweets.unbind("MOD+BTN_TASK")"#,
+    ];
+
+    for case in cases {
+        let Err(error) = load_source(source(), case) else {
+            panic!(
+                "an invalid pointer binding unexpectedly passed: {}",
+                String::from_utf8_lossy(case)
+            );
+        };
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+}
+
+/// A mouse binding reaches the locked session under exactly the rule a key
+/// binding follows
+#[test]
+fn a_mouse_spawn_may_run_while_locked() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind_mouse("MOD+BTN_SIDE", "spawn", { "foot" }, { allow_when_locked = true })
+            sweets.bind_mouse("MOD+BTN_EXTRA", "close")
+        "#,
+    )?;
+    let button = |code| {
+        BindingTrigger::Button(BindingButton::new(
+            BindingModifiers::new(false, false, false, true),
+            code,
+        ))
+    };
+    let allows = |trigger| {
+        loaded
+            .bindings()
+            .iter()
+            .find(|binding| binding.sequence() == [trigger])
+            .map(sweets_config::Binding::allows_when_locked)
+    };
+    assert_eq!(allows(button(0x113)), Some(true));
+    assert_eq!(allows(button(0x114)), Some(false));
+
+    assert!(
+        load_source(
+            source(),
+            br#"sweets.bind_mouse("MOD+BTN_SIDE", "close", { allow_when_locked = true })"#,
+        )
+        .is_err(),
+        "only a spawn may run while the session is locked"
+    );
     Ok(())
 }

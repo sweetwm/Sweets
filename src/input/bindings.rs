@@ -8,9 +8,10 @@ use smithay::{
     input::keyboard::{FilterResult, KeysymHandle, ModifiersState, keysyms},
 };
 use sweets_config::{
-    BindingAction, BindingKey, BindingModifiers, CycleDirection as ConfigCycleDirection,
-    Direction as ConfigDirection, LayoutResetScope as ConfigLayoutResetScope,
-    ResizeAxis as ConfigResizeAxis, ResizeDirection as ConfigResizeDirection,
+    BindingAction, BindingButton, BindingKey, BindingModifiers, BindingScroll, BindingTrigger,
+    CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
+    LayoutResetScope as ConfigLayoutResetScope, ResizeAxis as ConfigResizeAxis,
+    ResizeDirection as ConfigResizeDirection, ScrollDirection,
 };
 use tracing::error;
 
@@ -140,18 +141,54 @@ impl VirtualTerminal {
     }
 }
 
+/// Interactive grab a mouse binding starts in the pointer path that matched it
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum GrabRequest {
+    Move,
+    Resize,
+}
+
+/// What one binding runs when it matches
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum BoundAction {
+    Queued(Action),
+    Grab(GrabRequest),
+}
+
+/// What a mouse-button binding resolved to
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum ButtonMatch {
+    Grab(GrabRequest),
+    Action(DispatchedAction),
+}
+
 pub(super) struct ShortcutState {
     nodes: Vec<ShortcutNode>,
     pending: Option<PendingSequence>,
     suppressed_keys: HashSet<Keycode>,
+    suppressed_buttons: HashSet<u32>,
+    /// Modifier sets holding at least one scroll binding, so deciding whether
+    /// to consume an axis frame never walks the whole trie
+    scroll_modifiers: Vec<ScrollModifiers>,
+}
+
+/// One modifier set that owns scroll bindings, and whether any of them may run
+/// while the session is locked
+#[derive(Clone, Copy)]
+struct ScrollModifiers {
+    modifiers: BindingModifiers,
+    allows_when_locked: bool,
 }
 
 #[derive(Default)]
 struct ShortcutNode {
-    children: HashMap<BindingKey, usize>,
-    action: Option<Action>,
+    children: HashMap<BindingTrigger, usize>,
+    action: Option<BoundAction>,
     allows_inhibited: bool,
     allows_when_locked: bool,
+    /// Rate limit and last run of a scroll binding; zero for every other kind
+    cooldown: Duration,
+    last_run: Option<Instant>,
 }
 
 #[derive(Clone, Copy)]
@@ -171,12 +208,26 @@ struct ShortcutEvent {
 
 const KEY_SEQUENCE_TIMEOUT: Duration = Duration::from_secs(1);
 
+/// Canonical modifier set a binding is matched against
+pub(super) fn binding_modifiers(modifiers: &ModifiersState) -> Option<BindingModifiers> {
+    (!modifiers.iso_level3_shift && !modifiers.iso_level5_shift).then(|| {
+        BindingModifiers::new(
+            modifiers.ctrl,
+            modifiers.shift,
+            modifiers.alt,
+            modifiers.logo,
+        )
+    })
+}
+
 impl ShortcutState {
     pub(super) fn new(config: &sweets_config::Config) -> Self {
         let mut state = Self {
             nodes: Vec::new(),
             pending: None,
             suppressed_keys: HashSet::new(),
+            suppressed_buttons: HashSet::new(),
+            scroll_modifiers: Vec::new(),
         };
         state.replace_bindings(config);
         state
@@ -185,23 +236,25 @@ impl ShortcutState {
     pub(super) fn replace_bindings(&mut self, config: &sweets_config::Config) {
         self.pending = None;
         self.nodes.clear();
+        self.scroll_modifiers.clear();
         self.nodes.push(ShortcutNode::default());
         for binding in config.bindings() {
-            let Some(action) = runtime_action(binding.action()) else {
+            let Some(action) = bound_action(binding.action()) else {
                 error!("discarding an internally invalid configured action");
                 continue;
             };
-            let allows_inhibited = matches!(action, Action::ToggleShortcutsInhibit);
+            let allows_inhibited =
+                matches!(action, BoundAction::Queued(Action::ToggleShortcutsInhibit));
             let allows_when_locked = binding.allows_when_locked();
             let mut node = 0;
             let mut path = vec![0];
-            for key in binding.sequence() {
-                let child = if let Some(child) = self.nodes[node].children.get(key) {
+            for trigger in binding.sequence() {
+                let child = if let Some(child) = self.nodes[node].children.get(trigger) {
                     *child
                 } else {
                     let child = self.nodes.len();
                     self.nodes.push(ShortcutNode::default());
-                    self.nodes[node].children.insert(*key, child);
+                    self.nodes[node].children.insert(*trigger, child);
                     child
                 };
                 node = child;
@@ -217,12 +270,119 @@ impl ShortcutState {
             }
             // Only the leaf is marked
             self.nodes[node].allows_when_locked = allows_when_locked;
+            self.nodes[node].cooldown = binding.cooldown().interval();
+            if let [BindingTrigger::Scroll(scroll)] = binding.sequence() {
+                self.record_scroll_modifiers(scroll.modifiers(), allows_when_locked);
+            }
         }
     }
 
-    pub(super) fn clear_suppressed_keys(&mut self) {
+    /// Records that one modifier set owns a scroll binding, so an axis frame
+    /// held under it is consumed whichever direction it turns
+    fn record_scroll_modifiers(&mut self, modifiers: BindingModifiers, allows_when_locked: bool) {
+        if let Some(existing) = self
+            .scroll_modifiers
+            .iter_mut()
+            .find(|existing| existing.modifiers == modifiers)
+        {
+            existing.allows_when_locked |= allows_when_locked;
+            return;
+        }
+        self.scroll_modifiers.push(ScrollModifiers {
+            modifiers,
+            allows_when_locked,
+        });
+    }
+
+    /// Whether scrolling under these modifiers belongs to Sweets rather than to
+    /// the focused client. A bound modifier consumes every direction so one
+    /// gesture cannot both switch workspace and scroll a document
+    pub(super) fn scroll_is_bound(
+        &self,
+        modifiers: Option<BindingModifiers>,
+        locked: bool,
+    ) -> bool {
+        let Some(modifiers) = modifiers else {
+            return false;
+        };
+        self.scroll_modifiers.iter().any(|candidate| {
+            candidate.modifiers == modifiers && (!locked || candidate.allows_when_locked)
+        })
+    }
+
+    /// Resolves one discrete scroll detent. A pointer trigger is a complete
+    /// binding on its own, so the lookup starts at the root and leaves any
+    /// pending key sequence untouched
+    pub(super) fn match_scroll(
+        &mut self,
+        direction: ScrollDirection,
+        modifiers: Option<BindingModifiers>,
+        locked: bool,
+        now: Instant,
+    ) -> Option<DispatchedAction> {
+        let modifiers = modifiers?;
+        let trigger = BindingTrigger::Scroll(BindingScroll::new(modifiers, direction));
+        let node = *self.nodes[0].children.get(&trigger)?;
+        if locked && !self.nodes[node].allows_when_locked {
+            return None;
+        }
+        let cooldown = self.nodes[node].cooldown;
+        if self.nodes[node]
+            .last_run
+            .is_some_and(|last| now.duration_since(last) < cooldown)
+        {
+            return None;
+        }
+        let BoundAction::Queued(action) = self.nodes[node].action.clone()? else {
+            // A grab holds the button that started it, and the configuration
+            // boundary refuses one on any other trigger
+            error!("discarding an internally invalid configured scroll binding");
+            return None;
+        };
+        self.nodes[node].last_run = Some(now);
+        Some(self.dispatched(action, locked))
+    }
+
+    /// Resolves one pointer-button press, and records the button so its release
+    /// is swallowed rather than reaching the client as an unmatched press
+    pub(super) fn match_button(
+        &mut self,
+        button: u32,
+        modifiers: Option<BindingModifiers>,
+        locked: bool,
+    ) -> Option<ButtonMatch> {
+        let modifiers = modifiers?;
+        let trigger = BindingTrigger::Button(BindingButton::new(modifiers, button));
+        let node = *self.nodes[0].children.get(&trigger)?;
+        if locked && !self.nodes[node].allows_when_locked {
+            return None;
+        }
+        match self.nodes[node].action.clone()? {
+            BoundAction::Grab(request) => Some(ButtonMatch::Grab(request)),
+            BoundAction::Queued(action) => {
+                self.suppressed_buttons.insert(button);
+                Some(ButtonMatch::Action(self.dispatched(action, locked)))
+            }
+        }
+    }
+
+    /// Whether this release completes a press Sweets already consumed
+    pub(super) fn release_suppressed_button(&mut self, button: u32) -> bool {
+        self.suppressed_buttons.remove(&button)
+    }
+
+    fn dispatched(&self, action: Action, locked: bool) -> DispatchedAction {
+        if locked {
+            DispatchedAction::allowed(action)
+        } else {
+            DispatchedAction::denied(action)
+        }
+    }
+
+    pub(super) fn clear_suppressed_input(&mut self) {
         self.pending = None;
         self.suppressed_keys.clear();
+        self.suppressed_buttons.clear();
     }
 
     pub(super) fn cancel_pending_sequence(&mut self) {
@@ -238,15 +398,7 @@ impl ShortcutState {
         inhibited: bool,
     ) -> FilterResult<Option<DispatchedAction>> {
         let virtual_terminal = VirtualTerminal::from_keysym(keysym.modified_sym().raw());
-        let active_modifiers =
-            (!modifiers.iso_level3_shift && !modifiers.iso_level5_shift).then(|| {
-                BindingModifiers::new(
-                    modifiers.ctrl,
-                    modifiers.shift,
-                    modifiers.alt,
-                    modifiers.logo,
-                )
-            });
+        let active_modifiers = binding_modifiers(modifiers);
         self.filter_key(
             ShortcutEvent {
                 keycode,
@@ -272,15 +424,7 @@ impl ShortcutState {
         keysym: KeysymHandle<'_>,
     ) -> FilterResult<Option<DispatchedAction>> {
         self.pending = None;
-        let active_modifiers =
-            (!modifiers.iso_level3_shift && !modifiers.iso_level5_shift).then(|| {
-                BindingModifiers::new(
-                    modifiers.ctrl,
-                    modifiers.shift,
-                    modifiers.alt,
-                    modifiers.logo,
-                )
-            });
+        let active_modifiers = binding_modifiers(modifiers);
         self.filter_key(
             ShortcutEvent {
                 keycode,
@@ -332,7 +476,7 @@ impl ShortcutState {
         let Some(key) = event
             .modifiers
             .zip(event.keysym)
-            .map(|(modifiers, keysym)| BindingKey::new(modifiers, keysym))
+            .map(|(modifiers, keysym)| BindingTrigger::Key(BindingKey::new(modifiers, keysym)))
         else {
             return self.consume_mismatch(event.keycode, starting_node);
         };
@@ -349,12 +493,13 @@ impl ShortcutState {
         if let Some(action) = self.nodes[child].action.clone() {
             self.pending = None;
             self.suppressed_keys.insert(event.keycode);
-            let dispatched = if event.locked {
-                DispatchedAction::allowed(action)
-            } else {
-                DispatchedAction::denied(action)
+            let BoundAction::Queued(action) = action else {
+                // A grab holds the button that started it, and the
+                // configuration boundary refuses one on a key binding
+                error!("discarding an internally invalid configured key binding");
+                return FilterResult::Intercept(None);
             };
-            return FilterResult::Intercept(Some(dispatched));
+            return FilterResult::Intercept(Some(self.dispatched(action, event.locked)));
         }
         if self.nodes[child].children.is_empty() {
             error!("discarding an internally incomplete configured key sequence");
@@ -397,7 +542,13 @@ fn runtime_resize(direction: ConfigResizeDirection) -> ResizeDirection {
     }
 }
 
-fn runtime_action(action: &BindingAction) -> Option<Action> {
+fn bound_action(action: &BindingAction) -> Option<BoundAction> {
+    if let BindingAction::MoveWindow = action {
+        return Some(BoundAction::Grab(GrabRequest::Move));
+    }
+    if let BindingAction::ResizeWindow = action {
+        return Some(BoundAction::Grab(GrabRequest::Resize));
+    }
     let action = match action {
         BindingAction::Spawn(command) => Action::Spawn(command.clone()),
         BindingAction::Close => Action::Close,
@@ -461,8 +612,10 @@ fn runtime_action(action: &BindingAction) -> Option<Action> {
         BindingAction::ResizeFloating { axis, direction } => {
             Action::ResizeFloating(runtime_axis(*axis), runtime_resize(*direction))
         }
+        // Both are answered above, before any queued action is built
+        BindingAction::MoveWindow | BindingAction::ResizeWindow => return None,
     };
-    Some(action)
+    Some(BoundAction::Queued(action))
 }
 
 fn runtime_direction(direction: ConfigDirection) -> Direction {
@@ -476,7 +629,10 @@ fn runtime_direction(direction: ConfigDirection) -> Direction {
 
 #[cfg(test)]
 mod tests {
-    use std::{path::Path, time::Instant};
+    use std::{
+        path::Path,
+        time::{Duration, Instant},
+    };
 
     use smithay::{
         backend::input::{KeyState, Keycode},
@@ -485,8 +641,8 @@ mod tests {
     use sweets_config::BindingModifiers;
 
     use super::{
-        Action, DispatchedAction, KEY_SEQUENCE_TIMEOUT, LockAuthority, ShortcutEvent,
-        ShortcutState, VirtualTerminal,
+        Action, ButtonMatch, DispatchedAction, GrabRequest, KEY_SEQUENCE_TIMEOUT, LockAuthority,
+        ScrollDirection, ShortcutEvent, ShortcutState, VirtualTerminal,
     };
 
     fn chord_config() -> sweets_config::Config {
@@ -1193,5 +1349,169 @@ mod tests {
             FilterResult::Intercept(Some(Action::ChangeVt(_)))
         ));
         assert!(shortcuts.pending.is_none());
+    }
+
+    fn pointer_config() -> sweets_config::Config {
+        sweets_config::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"
+                sweets.bind_mouse("MOD+BTN_MIDDLE", "close")
+                sweets.bind_mouse("MOD+BTN_SIDE", "spawn", { "foot" }, { allow_when_locked = true })
+                sweets.bind_scroll("MOD+ScrollDown", "focus_next", { cooldown = 200 })
+                sweets.bind_scroll("MOD+ScrollUp", "focus_prev")
+            "#,
+        )
+        .expect("test pointer configuration should load")
+    }
+
+    const SUPER: Option<BindingModifiers> = Some(BindingModifiers::new(false, false, false, true));
+
+    #[test]
+    fn a_mouse_binding_shares_the_trie_with_the_built_in_grabs() {
+        let mut shortcuts = ShortcutState::new(&pointer_config());
+        assert_eq!(
+            shortcuts.match_button(0x110, SUPER, false),
+            Some(ButtonMatch::Grab(GrabRequest::Move)),
+            "the built-in move grab survives an unrelated mouse declaration"
+        );
+        assert_eq!(
+            shortcuts.match_button(0x111, SUPER, false),
+            Some(ButtonMatch::Grab(GrabRequest::Resize))
+        );
+        assert_eq!(
+            shortcuts.match_button(0x112, SUPER, false),
+            Some(ButtonMatch::Action(DispatchedAction::denied(Action::Close)))
+        );
+        assert!(
+            shortcuts.release_suppressed_button(0x112),
+            "a queued action swallows its own release"
+        );
+        assert!(!shortcuts.release_suppressed_button(0x112));
+        assert!(
+            !shortcuts.release_suppressed_button(0x110),
+            "a grab consumes its own release rather than the suppression table"
+        );
+        assert_eq!(shortcuts.match_button(0x112, None, false), None);
+        assert_eq!(
+            shortcuts.match_button(
+                0x112,
+                Some(BindingModifiers::new(true, false, false, false)),
+                false
+            ),
+            None
+        );
+    }
+
+    /// The locked filter treats a mouse binding exactly as it treats a key one
+    #[test]
+    fn only_an_authorized_mouse_binding_runs_while_locked() {
+        let mut shortcuts = ShortcutState::new(&pointer_config());
+        assert_eq!(shortcuts.match_button(0x112, SUPER, true), None);
+        assert_eq!(
+            shortcuts.match_button(0x110, SUPER, true),
+            None,
+            "a grab is never authorized because only a spawn may be"
+        );
+        let Some(ButtonMatch::Action(dispatched)) = shortcuts.match_button(0x113, SUPER, true)
+        else {
+            panic!("an authorized mouse spawn should match while locked");
+        };
+        assert_eq!(dispatched.lock_authority, LockAuthority::Allow);
+        assert!(matches!(dispatched.action, Action::Spawn(_)));
+    }
+
+    #[test]
+    fn a_scroll_cooldown_rate_limits_without_a_timer() {
+        let mut shortcuts = ShortcutState::new(&pointer_config());
+        let start = Instant::now();
+        let fire = |shortcuts: &mut ShortcutState, at| {
+            shortcuts.match_scroll(ScrollDirection::Down, SUPER, false, at)
+        };
+        assert!(fire(&mut shortcuts, start).is_some());
+        assert!(
+            fire(&mut shortcuts, start + Duration::from_millis(199)).is_none(),
+            "a second detent inside the cooldown is dropped"
+        );
+        assert!(fire(&mut shortcuts, start + Duration::from_millis(200)).is_some());
+        assert!(
+            shortcuts
+                .match_scroll(ScrollDirection::Up, SUPER, false, start)
+                .is_some(),
+            "the cooldown belongs to one binding rather than to scrolling"
+        );
+        assert!(
+            shortcuts
+                .match_scroll(ScrollDirection::Left, SUPER, false, start)
+                .is_none()
+        );
+    }
+
+    /// A bound modifier owns every direction, so one gesture cannot both run a
+    /// binding and scroll the focused client
+    #[test]
+    fn a_bound_modifier_consumes_every_scroll_direction() {
+        let shortcuts = ShortcutState::new(&pointer_config());
+        assert!(shortcuts.scroll_is_bound(SUPER, false));
+        assert!(
+            !shortcuts.scroll_is_bound(SUPER, true),
+            "no scroll binding here is authorized while locked"
+        );
+        assert!(!shortcuts.scroll_is_bound(None, false));
+        assert!(
+            !shortcuts
+                .scroll_is_bound(Some(BindingModifiers::new(false, true, false, true)), false)
+        );
+
+        let unbound = ShortcutState::new(&chord_config());
+        assert!(
+            !unbound.scroll_is_bound(SUPER, false),
+            "a session that binds no scroll never consumes one"
+        );
+    }
+
+    /// A pointer trigger is a complete binding, so it neither advances nor
+    /// cancels a key sequence that is still waiting for its next step
+    #[test]
+    fn pointer_input_leaves_a_pending_key_sequence_alone() {
+        let mut shortcuts = ShortcutState::new(&pointer_config());
+        let mixed = sweets_config::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"
+                sweets.bind("MOD+b f", "spawn", { "firefox" })
+                sweets.bind_mouse("MOD+BTN_MIDDLE", "close")
+            "#,
+        )
+        .expect("test mixed configuration should load");
+        shortcuts.replace_bindings(&mixed);
+        let now = Instant::now();
+        let _ = filter_at(
+            &mut shortcuts,
+            Keycode::new(48),
+            KeyState::Pressed,
+            SUPER,
+            Some(key::KEY_b),
+            None,
+            false,
+            now,
+        );
+        assert!(shortcuts.pending.is_some());
+        assert_eq!(
+            shortcuts.match_button(0x112, SUPER, false),
+            Some(ButtonMatch::Action(DispatchedAction::denied(Action::Close)))
+        );
+        assert!(shortcuts.pending.is_some());
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(41),
+                KeyState::Pressed,
+                Some(BindingModifiers::new(false, false, false, false)),
+                Some(key::KEY_f),
+                None,
+                false,
+                now,
+            ),
+            FilterResult::Intercept(Some(Action::Spawn(_)))
+        ));
     }
 }

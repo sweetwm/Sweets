@@ -1,11 +1,16 @@
 use xkbcommon::xkb::keysyms as key;
 
 use crate::binding::{
-    BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
-    KeyBinding, ModKey, ResizeAxis, ResizeDirection, SHIFT,
+    Binding, BindingAction, BindingButton, BindingKey, BindingModifiers, BindingTrigger,
+    CycleDirection, DirectCommand, Direction, ModKey, ResizeAxis, ResizeDirection, SHIFT,
 };
 
-pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<KeyBinding> {
+/// Evdev codes of the two buttons the built-in interactive grabs use
+const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
+
+/// Bindings present before any configuration is applied
+pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<Binding> {
     let mut bindings = Vec::new();
     let base = mod_key.bit();
     push(
@@ -102,6 +107,8 @@ pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<KeyBinding> {
             direction: ResizeDirection::Shrink,
         },
     );
+    push_button(&mut bindings, base, BTN_LEFT, BindingAction::MoveWindow);
+    push_button(&mut bindings, base, BTN_RIGHT, BindingAction::ResizeWindow);
     bindings
 }
 
@@ -114,9 +121,22 @@ fn direction_keys() -> [(u32, Direction); 4] {
     ]
 }
 
-fn push(bindings: &mut Vec<KeyBinding>, modifiers: u8, keysym: u32, action: BindingAction) {
-    bindings.push(KeyBinding::new(
-        BindingKey::new(BindingModifiers::from_bits(modifiers), keysym),
+fn push(bindings: &mut Vec<Binding>, modifiers: u8, keysym: u32, action: BindingAction) {
+    bindings.push(Binding::new(
+        BindingTrigger::Key(BindingKey::new(
+            BindingModifiers::from_bits(modifiers),
+            keysym,
+        )),
+        action,
+    ));
+}
+
+fn push_button(bindings: &mut Vec<Binding>, modifiers: u8, button: u32, action: BindingAction) {
+    bindings.push(Binding::new(
+        BindingTrigger::Button(BindingButton::new(
+            BindingModifiers::from_bits(modifiers),
+            button,
+        )),
         action,
     ));
 }

@@ -1,31 +1,22 @@
 use xkbcommon::xkb::{self, keysyms as key};
 
-use crate::binding::{ALT, BindingKey, BindingModifiers, CTRL, ModKey, SHIFT, SUPER};
+use crate::binding::{BindingKey, BindingTrigger, ModKey, modifier::ModifierTemplate};
 
-const COMPOSITOR: u8 = 1 << 4;
 const KEY_SPEC_LIMIT_BYTES: usize = 128;
 pub(crate) const KEY_SEQUENCE_STEP_LIMIT: usize = 8;
 
 #[derive(Clone, Copy)]
 pub(crate) struct KeyTemplate {
-    modifiers: u8,
+    modifiers: ModifierTemplate,
     keysym: u32,
 }
 
 impl KeyTemplate {
-    pub(crate) fn resolve(self, mod_key: ModKey) -> Result<BindingKey, String> {
-        let mut modifiers = self.modifiers;
-        if modifiers & COMPOSITOR != 0 {
-            modifiers &= !COMPOSITOR;
-            if modifiers & mod_key.bit() != 0 {
-                return Err("MOD duplicates the configured modifier".to_owned());
-            }
-            modifiers |= mod_key.bit();
-        }
-        Ok(BindingKey::new(
-            BindingModifiers::from_bits(modifiers),
+    pub(crate) fn resolve(self, mod_key: ModKey) -> Result<BindingTrigger, String> {
+        Ok(BindingTrigger::Key(BindingKey::new(
+            self.modifiers.resolve(mod_key)?,
             self.keysym,
-        ))
+        )))
     }
 }
 
@@ -60,38 +51,10 @@ fn parse_key(spec: &str) -> Result<KeyTemplate, String> {
         return Err("key specification has an empty key name".to_owned());
     }
 
-    let mut modifiers = 0;
-    for modifier in parts {
-        let bit = modifier_bit(modifier).ok_or_else(|| format!("unknown modifier `{modifier}`"))?;
-        if modifiers & bit != 0 {
-            return Err(format!("duplicate modifier `{modifier}`"));
-        }
-        modifiers |= bit;
-    }
-
+    let modifiers = ModifierTemplate::parse(parts)?;
     let keysym = xkb::keysym_from_name(key_name, xkb::KEYSYM_CASE_INSENSITIVE).raw();
     if keysym == key::KEY_NoSymbol {
         return Err(format!("unknown key `{key_name}`"));
     }
     Ok(KeyTemplate { modifiers, keysym })
-}
-
-fn modifier_bit(name: &str) -> Option<u8> {
-    if name.eq_ignore_ascii_case("mod") {
-        Some(COMPOSITOR)
-    } else if name.eq_ignore_ascii_case("ctrl") || name.eq_ignore_ascii_case("control") {
-        Some(CTRL)
-    } else if name.eq_ignore_ascii_case("shift") {
-        Some(SHIFT)
-    } else if name.eq_ignore_ascii_case("alt") || name.eq_ignore_ascii_case("mod1") {
-        Some(ALT)
-    } else if name.eq_ignore_ascii_case("super")
-        || name.eq_ignore_ascii_case("logo")
-        || name.eq_ignore_ascii_case("mod4")
-        || name.eq_ignore_ascii_case("win")
-    {
-        Some(SUPER)
-    } else {
-        None
-    }
 }

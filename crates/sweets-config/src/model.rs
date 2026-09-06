@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::{
-    AnimationsConfig, BlurConfig, BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable,
-    GapsConfig, InputConfig, KeyBinding, LayerAppearance, LayerIdentity, LayerRule,
+    AnimationsConfig, Binding, BlurConfig, BorderConfig, CursorConfig, DirectCommand,
+    EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance, LayerIdentity, LayerRule,
     LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy, PointerConfig,
     RuleResolutionError, SpecialConfig, SwitchBinding, ViewAppearance, ViewIdentity, WindowConfig,
     WindowRule, WorkspaceRule, binding::emergency::emergency_bindings, resolve_layer_appearance,
@@ -33,7 +33,7 @@ pub struct Config {
     pointer: PointerConfig,
     keyboard: KeyboardConfig,
     input: InputConfig,
-    bindings: Vec<KeyBinding>,
+    bindings: Vec<Binding>,
     switch_bindings: Arc<[SwitchBinding]>,
     environment: Arc<[EnvironmentVariable]>,
     startup_commands: Arc<[DirectCommand]>,
@@ -142,7 +142,7 @@ impl Config {
     }
 
     /// Canonical key bindings and fully typed actions
-    pub fn bindings(&self) -> &[KeyBinding] {
+    pub fn bindings(&self) -> &[Binding] {
         &self.bindings
     }
 
@@ -260,7 +260,7 @@ impl Config {
         &mut self.keyboard
     }
 
-    pub(crate) fn set_bindings(&mut self, bindings: Vec<KeyBinding>) {
+    pub(crate) fn set_bindings(&mut self, bindings: Vec<Binding>) {
         self.bindings = bindings;
     }
 

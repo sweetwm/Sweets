@@ -40,8 +40,9 @@ pub use appearance::{
     PopupAppearance, PopupAppearancePolicy, ViewAppearance, ViewOpacity, resolve_view_appearance,
 };
 pub use binding::{
-    BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
-    KeyBinding, LayoutResetScope, ModKey, ResizeAxis, ResizeDirection,
+    Binding, BindingAction, BindingButton, BindingKey, BindingModifiers, BindingScroll,
+    BindingTrigger, CycleDirection, DirectCommand, Direction, LayoutResetScope, ModKey, ResizeAxis,
+    ResizeDirection, ScrollCooldown, ScrollDirection,
 };
 pub use blur::{BlurConfig, BlurMode, BlurNoise, BlurStrength};
 pub use border::{BorderConfig, BorderPaint};

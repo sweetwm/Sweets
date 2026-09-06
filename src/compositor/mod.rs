@@ -329,7 +329,7 @@ impl State {
                         .change_vt(vt.number());
                     match result {
                         Ok(()) => {
-                            self.input_state().clear_suppressed_keys();
+                            self.input_state().clear_suppressed_input();
                             info!(vt = vt.number(), "requested native VT switch");
                         }
                         Err(error) => {
@@ -448,7 +448,9 @@ impl State {
         }
     }
 
-    fn queue_action(&mut self, dispatched: input::DispatchedAction) {
+    /// Queues an action a protocol dispatch matched, which cannot hand one back
+    /// to the backend event loop the way physical input does
+    pub(crate) fn queue_action(&mut self, dispatched: input::DispatchedAction) {
         self.pending_actions.push_back(QueuedAction {
             action: dispatched.action,
             requested_at: Instant::now(),

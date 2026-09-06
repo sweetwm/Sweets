@@ -8,10 +8,11 @@ use smithay::{
     utils::{IsAlive, Logical, Point, Rectangle, SERIAL_COUNTER, Size},
     wayland::compositor::{SurfaceAttributes, get_parent, with_states},
 };
-use tracing::trace;
+use tracing::{info, trace};
 
 use crate::{
     cursor::{CursorLoadResult, CursorTimerUpdate},
+    input::{ButtonMatch, DispatchedAction},
     rendering::CursorSnapshot,
     shell::PointerTarget,
 };
@@ -132,10 +133,14 @@ impl State {
         state: ButtonState,
         time: u32,
         origin: crate::input::InputOrigin,
-    ) {
+    ) -> Option<DispatchedAction> {
         self.input.record_pointer_time(time);
         self.reveal_cursor_after_pointer_activity(origin);
         self.input.record_pointer_button(button, state);
+        if state == ButtonState::Released && self.input.release_suppressed_button(button) {
+            trace!(button, "consumed the release of a bound pointer button");
+            return None;
+        }
         let settled_transform =
             state == ButtonState::Pressed && self.shell.settle_transformed_presentations();
         if settled_transform {
@@ -149,12 +154,29 @@ impl State {
             self.input.record_serial(serial, surface.id());
         }
         if state == ButtonState::Pressed
-            && target
-                .as_ref()
-                .is_some_and(|target| self.try_compositor_window_grab(target, button, serial))
+            && let Some(matched) = self.match_pointer_button(button)
         {
-            trace!(button, ?state, "consumed pointer button for window grab");
-            return;
+            match matched {
+                ButtonMatch::Grab(request) => {
+                    if let Some(target) = target.as_ref()
+                        && self.try_compositor_window_grab(target, request, button, serial)
+                    {
+                        trace!(button, "consumed pointer button for window grab");
+                        return None;
+                    }
+                }
+                ButtonMatch::Action(dispatched) => {
+                    // A bound button acts on the window it was pressed over,
+                    // exactly as the interactive grab already does
+                    self.focus_toplevel_under_pointer(target.as_ref());
+                    info!(
+                        button,
+                        action = dispatched.action.log_name(),
+                        "shortcut matched"
+                    );
+                    return Some(dispatched);
+                }
+            }
         }
         let pointer = self.pointer();
         pointer.button(
@@ -180,28 +202,53 @@ impl State {
                 self.sync_workspace_protocol();
             }
         }
-        if !self.is_session_locked() && state == ButtonState::Pressed {
-            let change = target.as_ref().and_then(|target| {
-                if self.layers.is_layer_root(&target.focus_surface) {
-                    self.layers.focus_on_click(&target.focus_surface);
-                    None
-                } else {
-                    self.layers.clear_on_demand_focus();
-                    self.shell.focus_toplevel(&target.focus_surface)
-                }
-            });
-            self.apply_keyboard_focus(change);
-            if target.is_some() {
-                self.redraw_requested = true;
-            }
+        if state == ButtonState::Pressed {
+            self.focus_toplevel_under_pointer(target.as_ref());
         }
         trace!(button, ?state, "pointer button");
+        None
     }
 
-    pub(crate) fn pointer_axis(&mut self, frame: AxisFrame, origin: crate::input::InputOrigin) {
+    /// Resolves a pointer button against the configured bindings
+    fn match_pointer_button(&mut self, button: u32) -> Option<ButtonMatch> {
+        if self.pointer.is_grabbed() {
+            return None;
+        }
+        let locked = self.is_session_locked();
+        let modifiers = self.keyboard.modifier_state();
+        self.input.match_pointer_button(button, &modifiers, locked)
+    }
+
+    /// Gives keyboard focus to whatever a press landed on
+    fn focus_toplevel_under_pointer(&mut self, target: Option<&PointerTarget>) {
+        if self.is_session_locked() {
+            return;
+        }
+        let Some(target) = target else {
+            return;
+        };
+        let change = if self.layers.is_layer_root(&target.focus_surface) {
+            self.layers.focus_on_click(&target.focus_surface);
+            None
+        } else {
+            self.layers.clear_on_demand_focus();
+            self.shell.focus_toplevel(&target.focus_surface)
+        };
+        self.apply_keyboard_focus(change);
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn pointer_axis(
+        &mut self,
+        frame: AxisFrame,
+        origin: crate::input::InputOrigin,
+    ) -> Option<DispatchedAction> {
         self.input.record_pointer_time(frame.time);
         self.reveal_cursor_after_pointer_activity(origin);
         self.update_pointer_focus_inner(frame.time, false);
+        if let Some(dispatched) = self.match_pointer_scroll(&frame) {
+            return dispatched;
+        }
         let pointer = self.pointer();
         pointer.axis(self, frame);
         pointer.frame(self);
@@ -211,6 +258,26 @@ impl State {
             vertical = frame.axis.1,
             "pointer axis"
         );
+        None
+    }
+
+    /// Resolves a scroll frame against the configured bindings
+    fn match_pointer_scroll(&mut self, frame: &AxisFrame) -> Option<Option<DispatchedAction>> {
+        if self.pointer.is_grabbed() {
+            self.input.forget_scroll_ticks();
+            return None;
+        }
+        let locked = self.is_session_locked();
+        let modifiers = self.keyboard.modifier_state();
+        if !self.input.scroll_is_bound(&modifiers, locked) {
+            self.input.forget_scroll_ticks();
+            return None;
+        }
+        let dispatched = self.input.match_scroll(frame, &modifiers, locked);
+        if let Some(dispatched) = &dispatched {
+            info!(action = dispatched.action.log_name(), "shortcut matched");
+        }
+        Some(dispatched)
     }
 
     pub(in crate::protocol) fn repair_pointer(&mut self) {

@@ -695,3 +695,23 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { allow_when_loc
 --
 -- Override emergency bindings with sweets.bind or remove them with unbind.
 -- sweets.unbind("MOD+Space")
+
+-- === Mouse and scroll bindings ===
+
+-- MOD+left drag moves a window and MOD+right drag resizes it from the pressed
+-- quadrant. Both are built in; declare them to swap the buttons, or unbind one
+-- to remove that gesture entirely.
+-- sweets.bind_mouse("MOD+BTN_LEFT", "move_window")
+-- sweets.bind_mouse("MOD+BTN_RIGHT", "resize_window")
+-- sweets.bind_mouse("MOD+BTN_MIDDLE", "close")
+
+-- A bound button is swallowed, and acts on the window it was pressed over.
+-- Buttons that are not bound reach the application normally.
+
+-- Scroll bindings read discrete wheel notches; a touchpad is left alone.
+-- cooldown is the smallest gap in milliseconds between two runs.
+--
+-- While a modifier that has any scroll binding is held, no scrolling under it
+-- reaches the application, in any direction.
+-- sweets.bind_scroll("MOD+ScrollDown", "focus_next", { cooldown = 150 })
+-- sweets.bind_scroll("MOD+ScrollUp", "focus_prev", { cooldown = 150 })

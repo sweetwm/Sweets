@@ -4,7 +4,8 @@ use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
     BindingAction, CycleDirection, DirectCommand, Direction, LayoutKind, LayoutResetScope,
-    ResizeAxis, ResizeDirection,
+    ResizeAxis, ResizeDirection, ScrollCooldown,
+    binding::BindOptions,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
 
@@ -14,10 +15,29 @@ const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 /// Actions whose Lua form consumes a third positional argument
 const ACTIONS_WITH_ARGUMENT: [&str; 4] = ["spawn", "workspace", "workspace_move", "layout"];
 
+/// Which entry point declared a binding, and therefore which options it accepts
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum BindEntry {
+    Key,
+    Button,
+    Scroll,
+}
+
+impl BindEntry {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Key => "sweets.bind",
+            Self::Button => "sweets.bind_mouse",
+            Self::Scroll => "sweets.bind_scroll",
+        }
+    }
+}
+
 /// Optional per-binding behavior declared after the action.
 #[derive(Clone, Copy, Debug, Default)]
 struct BindingOptions {
     allow_when_locked: bool,
+    cooldown: ScrollCooldown,
 }
 
 pub(crate) fn install(
@@ -25,18 +45,27 @@ pub(crate) fn install(
     sweets: &Table,
     candidate: Rc<RefCell<Candidate>>,
 ) -> mlua::Result<()> {
-    let bind_candidate = Rc::clone(&candidate);
-    sweets.set(
-        "bind",
-        lua.create_function(move |_, arguments: MultiValue| {
-            let (spec, action, options) = parse_bind(arguments)?;
-            bind_candidate
-                .borrow_mut()
-                .binding_builder_mut()
-                .bind(spec, action, options.allow_when_locked)
+    for (entry, name) in [
+        (BindEntry::Key, "bind"),
+        (BindEntry::Button, "bind_mouse"),
+        (BindEntry::Scroll, "bind_scroll"),
+    ] {
+        let entry_candidate = Rc::clone(&candidate);
+        sweets.set(
+            name,
+            lua.create_function(move |_, arguments: MultiValue| {
+                let (spec, bind) = parse_bind(entry, arguments)?;
+                let mut candidate = entry_candidate.borrow_mut();
+                let builder = candidate.binding_builder_mut();
+                match entry {
+                    BindEntry::Key => builder.bind(spec, bind),
+                    BindEntry::Button => builder.bind_button(spec, bind),
+                    BindEntry::Scroll => builder.bind_scroll(spec, bind),
+                }
                 .map_err(schema_error)
-        })?,
-    )?;
+            })?,
+        )?;
+    }
 
     sweets.set(
         "unbind",
@@ -57,19 +86,20 @@ pub(crate) fn install(
     )
 }
 
-fn parse_bind(mut arguments: MultiValue) -> mlua::Result<(String, BindingAction, BindingOptions)> {
+fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(String, BindOptions)> {
+    let owner = entry.name();
     if !(2..=4).contains(&arguments.len()) {
-        return Err(schema_error(
-            "sweets.bind expects a key, action, optional argument, and optional options table",
-        ));
+        return Err(schema_error(format!(
+            "{owner} expects a trigger, action, optional argument, and optional options table"
+        )));
     }
     let Some(spec) = arguments.pop_front() else {
-        return Err(schema_error("sweets.bind requires a key specification"));
+        return Err(schema_error(format!("{owner} requires a trigger")));
     };
     let Some(action) = arguments.pop_front() else {
-        return Err(schema_error("sweets.bind requires an action"));
+        return Err(schema_error(format!("{owner} requires an action")));
     };
-    let spec = string_value(spec, "binding key specification")?;
+    let spec = string_value(spec, "binding trigger specification")?;
     let action = string_value(action, "binding action")?;
 
     // An action that takes no argument would otherwise need a `nil` placeholder
@@ -88,20 +118,28 @@ fn parse_bind(mut arguments: MultiValue) -> mlua::Result<(String, BindingAction,
         }
     };
     let options = match arguments.pop_front() {
-        Some(value) => parse_options(value)?,
+        Some(value) => parse_options(entry, value)?,
         None => BindingOptions::default(),
     };
     if !arguments.is_empty() {
-        return Err(schema_error("sweets.bind received too many arguments"));
+        return Err(schema_error(format!("{owner} received too many arguments")));
     }
-    Ok((spec, parse_action(&action, argument)?, options))
+    Ok((
+        spec,
+        BindOptions {
+            action: parse_action(&action, argument)?,
+            allow_when_locked: options.allow_when_locked,
+            cooldown: options.cooldown,
+        },
+    ))
 }
 
-fn parse_options(value: Value) -> mlua::Result<BindingOptions> {
+fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<BindingOptions> {
     let Value::Table(table) = value else {
-        return Err(schema_error(
-            "sweets.bind options must be a table, for example { allow_when_locked = true }",
-        ));
+        return Err(schema_error(format!(
+            "{} options must be a table, for example {{ allow_when_locked = true }}",
+            entry.name()
+        )));
     };
     let mut options = BindingOptions::default();
     for_each_field(table, "binding options", |key, value| match key.as_str() {
@@ -109,6 +147,20 @@ fn parse_options(value: Value) -> mlua::Result<BindingOptions> {
             options.allow_when_locked = boolean_value(value, "binding option allow_when_locked")?;
             Ok(())
         }
+        "cooldown" if entry == BindEntry::Scroll => {
+            let millis = integer_value(
+                value,
+                "binding option cooldown",
+                0,
+                ScrollCooldown::MAX_MILLIS,
+            )?;
+            options.cooldown = ScrollCooldown::from_millis(millis as u16);
+            Ok(())
+        }
+        "cooldown" => Err(schema_error(
+            "binding option `cooldown` rate limits a scroll binding and is accepted \
+             only by sweets.bind_scroll",
+        )),
         _ => Err(schema_error(format!("unknown binding option `{key}`"))),
     })?;
     Ok(options)
@@ -175,6 +227,10 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
         BindingAction::SwapWithMaster
     } else if name.eq_ignore_ascii_case("center_window") {
         BindingAction::CenterWindow
+    } else if name.eq_ignore_ascii_case("move_window") {
+        BindingAction::MoveWindow
+    } else if name.eq_ignore_ascii_case("resize_window") {
+        BindingAction::ResizeWindow
     } else if name.eq_ignore_ascii_case("cycle_layout") {
         BindingAction::CycleLayout(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_layout_reverse") {
