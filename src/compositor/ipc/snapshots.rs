@@ -301,6 +301,7 @@ pub(super) fn capabilities() -> Capabilities {
             "move_window_to_output",
             "move_window_to_output_id",
             "switch_workspace",
+            "switch_to_previous_workspace",
             "move_to_workspace",
             "move_window_to_workspace",
             "toggle_special_workspace",

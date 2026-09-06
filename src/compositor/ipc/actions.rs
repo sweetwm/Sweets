@@ -90,6 +90,10 @@ impl State {
                 self.switch_workspace(workspace_id(workspace)?);
                 None
             }
+            Action::SwitchToPreviousWorkspace => {
+                self.switch_to_previous_workspace();
+                None
+            }
             Action::MoveToWorkspace(workspace) => {
                 self.move_focused_to_workspace(workspace_id(workspace)?);
                 None
