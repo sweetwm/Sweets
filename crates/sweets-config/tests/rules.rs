@@ -216,6 +216,12 @@ fn parser_rejects_invalid_and_unbounded_rules() {
         r#"sweets.window_rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 4, typo = 5 } })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", corner_radius = { 1, 2, 3, 4 } })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 1025 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", min_size = { 800, 600 }, max_size = { 400, 600 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", min_size = { 0.6, 0.5 }, max_size = { 0.5, 0.5 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", min_size = { 0, 600 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", max_size = { 16385, 600 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", max_size = 600 })"#.to_owned(),
+        r#"sweets.appearance_rule({ app_id = "mpv", min_size = { 800, 600 } })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", on_xdg_activate = "urgent" })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", on_xdg_activate = "Focus" })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", on_xdg_activate = true })"#.to_owned(),
@@ -412,6 +418,52 @@ fn on_xdg_activate_is_an_overlaid_opening_property() -> Result<(), sweets_config
     assert_eq!(resolve("mpv", None), Some(OnActivate::Ignore));
     // An unmatched window keeps the serial-derived default
     assert_eq!(resolve("foot", None), None);
+    Ok(())
+}
+
+/// `min_size`/`max_size` overlay like every other opening property, and a
+/// mixed fraction/pixel pair is deliberately accepted: only the work area can
+/// order those two, so the clamp resolves them at map time.
+#[test]
+fn rule_size_bounds_overlay_and_accept_a_mixed_pair() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ app_id = "mpv", min_size = { 320, 240 }, max_size = { 0.5, 0.5 } })
+            sweets.window_rule({ title = "Picture-in-Picture", max_size = { 480, 270 } })
+        "#,
+    )?;
+
+    let resolve = |title: Option<&str>| {
+        config
+            .resolve_opening_policy(&ViewIdentity::xdg(
+                Some("mpv".to_owned()),
+                title.map(str::to_owned),
+                false,
+                false,
+            ))
+            .unwrap_or_else(|error| panic!("rule should resolve: {error}"))
+    };
+
+    let plain = resolve(None);
+    let minimum = plain.min_size().expect("min_size resolves");
+    assert_eq!(minimum.width().value(), 320.0);
+    assert!(!minimum.width().is_fraction());
+    let maximum = plain.max_size().expect("max_size resolves");
+    assert_eq!(maximum.height().value(), 0.5);
+    assert!(maximum.height().is_fraction());
+    // A later rule replaces the maximum and leaves the earlier minimum alone
+    let overlaid = resolve(Some("Picture-in-Picture"));
+    assert_eq!(
+        overlaid.max_size().map(|size| size.width().value()),
+        Some(480.0)
+    );
+    assert_eq!(
+        overlaid.min_size().map(|size| size.width().value()),
+        Some(320.0)
+    );
+    // Size bounds are not a floating request, so they must not float a window
+    assert_eq!(plain.floating(), None);
     Ok(())
 }
 

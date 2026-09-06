@@ -98,6 +98,8 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut floating = None;
     let mut focus = None;
     let mut size = None;
+    let mut min_size = None;
+    let mut max_size = None;
     let mut position = None;
     let mut maximized = None;
     let mut fullscreen = None;
@@ -144,7 +146,17 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
             }
             "size" if api.accepts_opening() => {
                 opening_property = true;
-                size = Some(parse_size(value)?);
+                size = Some(parse_size(value, "window rule size")?);
+                Ok(())
+            }
+            "min_size" if api.accepts_opening() => {
+                opening_property = true;
+                min_size = Some(parse_size(value, "window rule min_size")?);
+                Ok(())
+            }
+            "max_size" if api.accepts_opening() => {
+                opening_property = true;
+                max_size = Some(parse_size(value, "window rule max_size")?);
                 Ok(())
             }
             "position" if api.accepts_opening() => {
@@ -251,6 +263,8 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
         floating,
         focus,
         size,
+        min_size,
+        max_size,
         position,
         maximized,
         fullscreen,
@@ -261,6 +275,12 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;
+    if opening_policy.size_bounds_conflict() {
+        return Err(schema_error(format!(
+            "{} min_size must not exceed its max_size",
+            api.context()
+        )));
+    }
     let appearance_policy = AppearancePolicy::new(opacity, blur, blur_mode, idle_inhibit);
     debug_assert_eq!(
         appearance_property,
@@ -341,12 +361,12 @@ impl MatcherBuilder {
     }
 }
 
-fn parse_size(value: Value) -> mlua::Result<RuleSize> {
-    let table = table_value(value, "window rule size")?;
-    validate_pair_shape(&table, "window rule size")?;
+fn parse_size(value: Value, context: &str) -> mlua::Result<RuleSize> {
+    let table = table_value(value, context)?;
+    validate_pair_shape(&table, context)?;
     Ok(RuleSize::new(
-        parse_length(table.raw_get::<Value>(1)?, "window rule size width")?,
-        parse_length(table.raw_get::<Value>(2)?, "window rule size height")?,
+        parse_length(table.raw_get::<Value>(1)?, &format!("{context} width"))?,
+        parse_length(table.raw_get::<Value>(2)?, &format!("{context} height"))?,
     ))
 }
 

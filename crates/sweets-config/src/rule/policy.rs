@@ -145,6 +145,8 @@ pub struct OpeningPolicy {
     pub(crate) floating: Option<bool>,
     pub(crate) focus: Option<bool>,
     pub(crate) size: Option<RuleSize>,
+    pub(crate) min_size: Option<RuleSize>,
+    pub(crate) max_size: Option<RuleSize>,
     pub(crate) position: Option<RulePosition>,
     pub(crate) maximized: Option<bool>,
     pub(crate) fullscreen: Option<bool>,
@@ -178,6 +180,16 @@ impl OpeningPolicy {
     /// Requested floating content size
     pub fn size(&self) -> Option<RuleSize> {
         self.size
+    }
+
+    /// Smallest content size this window may be given
+    pub fn min_size(&self) -> Option<RuleSize> {
+        self.min_size
+    }
+
+    /// Largest content size this window may be given
+    pub fn max_size(&self) -> Option<RuleSize> {
+        self.max_size
     }
 
     /// Requested floating position
@@ -236,6 +248,12 @@ impl OpeningPolicy {
         if later.size.is_some() {
             self.size = later.size;
         }
+        if later.min_size.is_some() {
+            self.min_size = later.min_size;
+        }
+        if later.max_size.is_some() {
+            self.max_size = later.max_size;
+        }
         if later.position.is_some() {
             self.position = later.position;
         }
@@ -272,6 +290,13 @@ impl OpeningPolicy {
         Ok(())
     }
 
+    /// Whether one declaration's `min_size` provably exceeds its `max_size`
+    pub(crate) fn size_bounds_conflict(&self) -> bool {
+        self.min_size.zip(self.max_size).is_some_and(|(min, max)| {
+            exceeds(min.width(), max.width()) || exceeds(min.height(), max.height())
+        })
+    }
+
     pub(super) fn finish(mut self) -> Result<Self, RuleResolutionError> {
         self.validate()?;
         if self.floating.is_none() && (self.size.is_some() || self.position.is_some()) {
@@ -283,6 +308,11 @@ impl OpeningPolicy {
     pub(super) fn owned_bytes(&self) -> usize {
         self.monitor.as_ref().map_or(0, String::len)
     }
+}
+
+/// Whether a minimum length is provably larger than a maximum length
+fn exceeds(minimum: RuleLength, maximum: RuleLength) -> bool {
+    minimum.is_fraction() == maximum.is_fraction() && minimum.value() > maximum.value()
 }
 
 /// Invalid effective combination produced by one or more matching rules

@@ -506,9 +506,18 @@ pub struct LayoutConfig {
     master_position: MasterPosition,
     new_window: NewWindowPlacement,
     reorder_ratio: ReorderRatio,
+    floating_step: u16,
     cycle: Vec<LayoutKind>,
     struts: crate::Edges,
 }
+
+/// Smallest accepted keyboard floating move and resize step, in logical pixels
+pub const FLOATING_STEP_MIN: i32 = 1;
+/// Largest accepted keyboard floating move and resize step, in logical pixels
+pub const FLOATING_STEP_MAX: i32 = 1024;
+
+/// Keyboard floating step used when the configuration names none
+const DEFAULT_FLOATING_STEP: u16 = 50;
 
 impl LayoutConfig {
     /// Layout new workspaces start in
@@ -534,6 +543,11 @@ impl LayoutConfig {
     /// Fraction of a neighboring tile crossed before a drag reorders past it
     pub fn reorder_ratio(&self) -> ReorderRatio {
         self.reorder_ratio
+    }
+
+    /// Logical pixels one keyboard floating move or resize action travels
+    pub fn floating_step(&self) -> u16 {
+        self.floating_step
     }
 
     /// Ordered layouts visited by the layout-cycle actions
@@ -566,6 +580,10 @@ impl LayoutConfig {
         self.reorder_ratio = ratio;
     }
 
+    pub(crate) fn set_floating_step(&mut self, step: u16) {
+        self.floating_step = step;
+    }
+
     pub(crate) fn set_cycle(&mut self, cycle: Vec<LayoutKind>) {
         self.cycle = cycle;
     }
@@ -583,6 +601,7 @@ impl Default for LayoutConfig {
             master_position: MasterPosition::default(),
             new_window: NewWindowPlacement::default(),
             reorder_ratio: ReorderRatio::default(),
+            floating_step: DEFAULT_FLOATING_STEP,
             cycle: LayoutKind::ALL.to_vec(),
             struts: crate::Edges::default(),
         }

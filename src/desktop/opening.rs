@@ -60,6 +60,13 @@ impl DesktopState {
             self.set_unmapped_workspace(id, workspace.into());
         }
 
+        self.set_rule_size_bounds(
+            id,
+            super::RuleSizeBounds {
+                minimum: policy.min_size(),
+                maximum: policy.max_size(),
+            },
+        );
         if let Some(floating) = policy.floating() {
             self.set_unmapped_floating(id, floating);
         }
@@ -94,8 +101,8 @@ impl DesktopState {
         {
             return None;
         }
-        let reason = view
-            .size_hints
+        let reason = self
+            .effective_size_hints(id)
             .floating_reason(self.prospective_tiled_content_size(id))?;
         if !self.set_unmapped_floating(id, true) {
             return None;
@@ -132,7 +139,12 @@ impl DesktopState {
     }
 
     fn set_unmapped_floating(&mut self, id: ViewId, floating: bool) -> bool {
-        let bounds = self.bounds_for_view(id);
+        let geometry = floating
+            .then(|| {
+                self.bounds_for_view(id)
+                    .map(|bounds| self.initial_floating_geometry(id, bounds))
+            })
+            .flatten();
         let Some(view) = self
             .views
             .iter_mut()
@@ -149,9 +161,7 @@ impl DesktopState {
             return false;
         }
         view.mode = mode;
-        view.floating_geometry = floating
-            .then(|| bounds.map(floating::initial_geometry))
-            .flatten();
+        view.floating_geometry = geometry;
         true
     }
 
@@ -194,7 +204,7 @@ impl DesktopState {
     }
 }
 
-fn resolve_length(value: RuleLength, extent: i32) -> i32 {
+pub(super) fn resolve_length(value: RuleLength, extent: i32) -> i32 {
     let value = if value.is_fraction() {
         value.value() * f64::from(extent.max(1))
     } else {

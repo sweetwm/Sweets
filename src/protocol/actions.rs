@@ -108,6 +108,38 @@ impl State {
         changed
     }
 
+    /// Moves the focused floating window one configured step
+    pub(crate) fn move_focused_floating(&mut self, direction: Direction) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.move_focused_floating(direction);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    /// Resizes the focused floating window one configured step
+    pub(crate) fn resize_focused_floating(
+        &mut self,
+        axis: ResizeAxis,
+        direction: ResizeDirection,
+    ) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.resize_focused_floating(axis, direction);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
     pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) -> bool {
         if self.is_session_locked() {
             return false;

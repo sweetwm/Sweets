@@ -147,6 +147,7 @@ impl State {
             master_position_default_changed = report.master_position_default_changed,
             new_window_changed = report.new_window_changed,
             reorder_ratio_changed = report.reorder_ratio_changed,
+            floating_step_changed = report.floating_step_changed,
             layout_cycle_changed = report.layout_cycle_changed,
             layout_styles_changed = report.layout_styles_changed,
             gaps_changed = report.gaps_changed,
@@ -213,6 +214,8 @@ impl State {
         let new_window_changed = candidate.layout().new_window() != previous.layout().new_window();
         let reorder_ratio_changed =
             candidate.layout().reorder_ratio() != previous.layout().reorder_ratio();
+        let floating_step_changed =
+            candidate.layout().floating_step() != previous.layout().floating_step();
         let layout_cycle_changed = candidate.layout().cycle() != previous.layout().cycle();
         let layout_styles_changed = candidate.layout_styles() != previous.layout_styles();
         let gaps_changed = candidate.gaps() != previous.gaps();
@@ -344,6 +347,9 @@ impl State {
         if reorder_ratio_changed {
             self.replace_reorder_ratio(candidate.layout().reorder_ratio());
         }
+        if floating_step_changed {
+            self.replace_floating_step(candidate.layout().floating_step());
+        }
         if layout_cycle_changed {
             self.replace_layout_cycle(candidate.layout().cycle());
         }
@@ -428,6 +434,7 @@ impl State {
             master_position_default_changed,
             new_window_changed,
             reorder_ratio_changed,
+            floating_step_changed,
             layout_cycle_changed,
             layout_styles_changed,
             gaps_changed,
@@ -481,6 +488,7 @@ struct ConfigApplyReport {
     master_position_default_changed: bool,
     new_window_changed: bool,
     reorder_ratio_changed: bool,
+    floating_step_changed: bool,
     layout_cycle_changed: bool,
     layout_styles_changed: bool,
     gaps_changed: bool,
@@ -532,6 +540,7 @@ impl ConfigApplyReport {
             || self.master_position_default_changed
             || self.new_window_changed
             || self.reorder_ratio_changed
+            || self.floating_step_changed
             || self.layout_cycle_changed
             || self.layout_styles_changed
             || self.gaps_changed

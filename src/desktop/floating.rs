@@ -1,4 +1,6 @@
-use super::{DesktopState, ViewId, ViewLifecycle, ViewMode};
+use super::{
+    DesktopState, Direction, ResizeAxis, ResizeDirection, ViewId, ViewLifecycle, ViewMode,
+};
 use crate::layout::LayoutRect;
 
 const DEFAULT_SIZE: (i32, i32) = (640, 480);
@@ -58,9 +60,10 @@ impl DesktopState {
         if view.mode == ViewMode::Floating {
             return false;
         }
-        let geometry = view
-            .target
-            .or_else(|| self.bounds_for_view(id).map(initial_geometry));
+        let geometry = view.target.or_else(|| {
+            self.bounds_for_view(id)
+                .map(|bounds| self.initial_floating_geometry(id, bounds))
+        });
         self.set_floating(id, geometry)
     }
 
@@ -116,27 +119,92 @@ impl DesktopState {
 
     /// Centers the focused floating window in its work area at its own size
     pub(crate) fn center_focused_floating(&mut self) -> bool {
-        let Some(id) = self.focused() else {
-            return false;
-        };
-        // A move grab owns global transient geometry until it is released, so
-        // the drag is authoritative for as long as it holds the window
-        if !self.is_floating(id) || self.is_covering(id) || self.move_overlay() == Some(id) {
-            return false;
-        }
-        let Some(bounds) = self.bounds_for_view(id) else {
-            return false;
-        };
-        let Some(index) = self.views.iter().position(|view| view.id == id) else {
-            return false;
-        };
-        let Some(target) = self.views[index].target else {
+        let Some((index, target, bounds)) = self.focused_floating_target() else {
             return false;
         };
         let geometry = clamp_recoverable(
             LayoutRect::new(centered_location(bounds, target.size), target.size),
             bounds,
         );
+        self.commit_floating_geometry(index, target, geometry)
+    }
+
+    /// Moves the focused floating window one configured step in `direction`
+    pub(crate) fn move_focused_floating(&mut self, direction: Direction) -> bool {
+        let Some((index, target, bounds)) = self.focused_floating_target() else {
+            return false;
+        };
+        let step = i32::from(self.floating_step);
+        let delta = match direction {
+            Direction::Left => (-step, 0),
+            Direction::Right => (step, 0),
+            Direction::Up => (0, -step),
+            Direction::Down => (0, step),
+        };
+        let moved = LayoutRect::new(
+            (
+                target.location.0.saturating_add(delta.0),
+                target.location.1.saturating_add(delta.1),
+            ),
+            target.size,
+        );
+        self.commit_floating_geometry(index, target, clamp_recoverable(moved, bounds))
+    }
+
+    /// Resizes the focused floating window one configured step along `axis`
+    pub(crate) fn resize_focused_floating(
+        &mut self,
+        axis: ResizeAxis,
+        direction: ResizeDirection,
+    ) -> bool {
+        let Some((index, target, bounds)) = self.focused_floating_target() else {
+            return false;
+        };
+        let id = self.views[index].id;
+        let step = match direction {
+            ResizeDirection::Grow => i32::from(self.floating_step),
+            ResizeDirection::Shrink => -i32::from(self.floating_step),
+        };
+        let size = match axis {
+            ResizeAxis::Horizontal => (
+                target.size.0.saturating_add(step).max(MINIMUM_SIZE.0),
+                target.size.1,
+            ),
+            ResizeAxis::Vertical => (
+                target.size.0,
+                target.size.1.saturating_add(step).max(MINIMUM_SIZE.1),
+            ),
+        };
+        // The top-left corner anchors the resize, so only the right and bottom
+        // edges travel and a repeated keypress keeps growing the same way
+        let geometry = self.constrain_floating_geometry(
+            id,
+            LayoutRect::new(target.location, size),
+            ResizeEdge::new(false, true, false, true),
+        );
+        self.commit_floating_geometry(index, target, clamp_recoverable(geometry, bounds))
+    }
+
+    /// The focused floating window's record index, rectangle, and work area
+    fn focused_floating_target(&self) -> Option<(usize, LayoutRect, LayoutRect)> {
+        let id = self.focused()?;
+        // A move grab owns global transient geometry until it is released, so
+        // the drag is authoritative for as long as it holds the window
+        if !self.is_floating(id) || self.is_covering(id) || self.move_overlay() == Some(id) {
+            return None;
+        }
+        let bounds = self.bounds_for_view(id)?;
+        let index = self.views.iter().position(|view| view.id == id)?;
+        let target = self.views[index].target?;
+        Some((index, target, bounds))
+    }
+
+    fn commit_floating_geometry(
+        &mut self,
+        index: usize,
+        target: LayoutRect,
+        geometry: LayoutRect,
+    ) -> bool {
         if target == geometry {
             return false;
         }
@@ -210,13 +278,7 @@ impl DesktopState {
             return false;
         };
         let border = self.border_width(id).saturating_mul(2);
-        let hints = self
-            .views
-            .iter()
-            .find(|view| view.id == id)
-            .map(|view| view.size_hints)
-            .unwrap_or_default();
-        let content = hints.constrain(size);
+        let content = self.effective_size_hints(id).constrain(size);
         let geometry = centered_geometry(
             bounds,
             (
@@ -227,17 +289,36 @@ impl DesktopState {
         self.set_floating(id, Some(geometry))
     }
 
+    /// The centered opening rectangle for a floating view, already reduced to
+    /// what its effective size hints allow
+    pub(super) fn initial_floating_geometry(&self, id: ViewId, bounds: LayoutRect) -> LayoutRect {
+        let border = self.border_width(id).saturating_mul(2);
+        let content = self.effective_size_hints(id).constrain((
+            DEFAULT_SIZE.0.saturating_sub(border),
+            DEFAULT_SIZE.1.saturating_sub(border),
+        ));
+        centered_geometry(
+            bounds,
+            (
+                content.0.saturating_add(border),
+                content.1.saturating_add(border),
+            ),
+        )
+    }
+
+    /// `geometry` reduced to what this view's effective size hints allow
+    pub(super) fn bounded_floating_geometry(&self, id: ViewId, geometry: LayoutRect) -> LayoutRect {
+        self.constrain_floating_geometry(id, geometry, ResizeEdge::new(false, true, false, true))
+    }
+
     fn constrain_floating_geometry(
         &self,
         id: ViewId,
         geometry: LayoutRect,
         edges: ResizeEdge,
     ) -> LayoutRect {
-        let Some(view) = self.views.iter().find(|view| view.id == id) else {
-            return geometry;
-        };
         let border = self.border_width(id).saturating_mul(2);
-        let content = view.size_hints.constrain((
+        let content = self.effective_size_hints(id).constrain((
             geometry.size.0.saturating_sub(border),
             geometry.size.1.saturating_sub(border),
         ));
@@ -336,10 +417,13 @@ impl DesktopState {
         };
         let workspace_id = self.views[index].workspace;
         let bounds = self.bounds_for_view(id);
+        let geometry = geometry
+            .map(|geometry| self.bounded_floating_geometry(id, geometry))
+            .or_else(|| bounds.map(|bounds| self.initial_floating_geometry(id, bounds)));
         self.remember_slot(id);
         let view = &mut self.views[index];
         view.mode = ViewMode::Floating;
-        view.floating_geometry = geometry.or_else(|| bounds.map(initial_geometry));
+        view.floating_geometry = geometry;
         let mapped = view.lifecycle == ViewLifecycle::Mapped;
         if mapped {
             view.target = view.floating_geometry;
@@ -444,7 +528,7 @@ pub(super) fn clamp_recoverable(geometry: LayoutRect, bounds: LayoutRect) -> Lay
 
 #[cfg(test)]
 mod tests {
-    use super::{GrabKind, ResizeEdge};
+    use super::{Direction, GrabKind, ResizeAxis, ResizeDirection, ResizeEdge};
     use crate::{
         desktop::{CycleDirection, DEFAULT_WORKSPACE, DesktopState, ViewId, WorkspaceId},
         layout::LayoutRect,
@@ -622,6 +706,152 @@ mod tests {
         assert!(desktop.set_view_floating(target, false, (400, 300)));
         assert!(!desktop.is_floating(target));
         assert_eq!(desktop.focused(), Some(focused));
+    }
+
+    #[test]
+    fn keyboard_floating_move_steps_inside_the_work_area_and_clamps_at_every_edge() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let work_area = LayoutRect::new((40, 60), (900, 700));
+        assert!(desktop.set_output_work_areas(&[("test".to_owned(), work_area)]));
+        let view = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(view));
+        let origin = desktop
+            .target(view)
+            .unwrap_or(LayoutRect::new((0, 0), (1, 1)));
+        assert_eq!(origin, LayoutRect::new((170, 170), (640, 480)));
+
+        assert!(desktop.move_focused_floating(Direction::Left));
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((120, 170), (640, 480)))
+        );
+        assert!(desktop.move_focused_floating(Direction::Down));
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((120, 220), (640, 480)))
+        );
+
+        // Every step keeps a recoverable strip on screen, and a window already
+        // against an edge reports no change rather than drifting further
+        for _ in 0..20 {
+            desktop.move_focused_floating(Direction::Left);
+            desktop.move_focused_floating(Direction::Up);
+        }
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((-568, -388), (640, 480)))
+        );
+        assert!(!desktop.move_focused_floating(Direction::Left));
+        assert!(!desktop.move_focused_floating(Direction::Up));
+
+        for _ in 0..40 {
+            desktop.move_focused_floating(Direction::Right);
+            desktop.move_focused_floating(Direction::Down);
+        }
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((908, 728), (640, 480)))
+        );
+        assert!(!desktop.move_focused_floating(Direction::Right));
+        assert!(!desktop.move_focused_floating(Direction::Down));
+
+        // The move is remembered, so a float out and back restores it
+        let moved = desktop.target(view);
+        assert!(desktop.set_view_floating(view, false, (1, 1)));
+        assert!(desktop.set_view_floating(view, true, (1, 1)));
+        assert_eq!(desktop.target(view), moved);
+    }
+
+    /// A keyboard resize anchors the top-left corner and is bounded by one
+    /// clamp holding the rule bounds overlaid onto the client's own hints
+    #[test]
+    fn keyboard_floating_resize_anchors_the_top_left_within_one_clamp() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let view = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(view));
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((180, 160), (640, 480)))
+        );
+
+        assert!(desktop.resize_focused_floating(ResizeAxis::Horizontal, ResizeDirection::Grow));
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((180, 160), (690, 480)))
+        );
+        assert!(desktop.resize_focused_floating(ResizeAxis::Vertical, ResizeDirection::Shrink));
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((180, 160), (690, 430)))
+        );
+
+        // A client maximum bounds the compositor's request. Border width is on
+        // both sides of the content, so a 500 content maximum is a 504 outer
+        assert!(desktop.set_size_hints(
+            view,
+            crate::desktop::WindowSizeHints {
+                minimum: Some((600, 200)),
+                maximum: Some((500, 400)),
+                aspect: None,
+            },
+        ));
+        assert!(desktop.resize_focused_floating(ResizeAxis::Horizontal, ResizeDirection::Grow));
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((180, 160), (504, 404)))
+        );
+    }
+
+    #[test]
+    fn a_rule_size_bound_overrides_the_client_hint_from_the_first_frame() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/floating.lua"),
+            br#"sweets.window_rule({ app_id = "fixed", floating = true, max_size = { 300, 200 } })"#,
+        )
+        .unwrap_or_else(|error| panic!("rule should load: {error}"));
+        let policy = config
+            .resolve_opening_policy(&sweets_config::ViewIdentity::xdg(
+                Some("fixed".to_owned()),
+                None,
+                false,
+                false,
+            ))
+            .unwrap_or_else(|error| panic!("rule should resolve: {error}"));
+
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let view = desktop.create_view(false).unwrap_or(ViewId(0));
+        // A client reporting one fixed size the rule then overrides
+        assert!(desktop.set_size_hints(
+            view,
+            crate::desktop::WindowSizeHints {
+                minimum: Some((900, 700)),
+                maximum: Some((900, 700)),
+                aspect: None,
+            },
+        ));
+        desktop.apply_opening_policy(view, &policy, true);
+        assert!(desktop.map_view(view));
+
+        // 300x200 content plus a border on both sides, centered in the output
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((348, 298), (304, 204)))
+        );
+        // The bound holds against a grow, and the client minimum it replaced
+        // can no longer push the window back past it
+        assert!(!desktop.resize_focused_floating(ResizeAxis::Horizontal, ResizeDirection::Grow));
     }
 
     #[test]

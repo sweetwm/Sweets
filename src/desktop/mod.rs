@@ -200,6 +200,47 @@ pub(crate) struct WindowSizeHints {
     pub(crate) aspect: Option<((i32, i32), (i32, i32))>,
 }
 
+/// Content-size bounds an immutable opening rule placed on one view
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct RuleSizeBounds {
+    pub(crate) minimum: Option<sweets_config::RuleSize>,
+    pub(crate) maximum: Option<sweets_config::RuleSize>,
+}
+
+impl RuleSizeBounds {
+    fn is_empty(self) -> bool {
+        self.minimum.is_none() && self.maximum.is_none()
+    }
+
+    /// Overlays these bounds onto the client's own hints for one work area
+    fn overlay(self, hints: WindowSizeHints, bounds: Option<LayoutRect>) -> WindowSizeHints {
+        if self.is_empty() {
+            return hints;
+        }
+        let Some(area) = bounds else {
+            return hints;
+        };
+        WindowSizeHints {
+            minimum: self
+                .minimum
+                .map(|size| resolve_rule_size(size, area))
+                .or(hints.minimum),
+            maximum: self
+                .maximum
+                .map(|size| resolve_rule_size(size, area))
+                .or(hints.maximum),
+            aspect: hints.aspect,
+        }
+    }
+}
+
+fn resolve_rule_size(size: sweets_config::RuleSize, bounds: LayoutRect) -> (i32, i32) {
+    (
+        opening::resolve_length(size.width(), bounds.size.0),
+        opening::resolve_length(size.height(), bounds.size.1),
+    )
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SizeHintFloatingReason {
     FixedAxis,
@@ -282,6 +323,7 @@ struct ViewRecord {
     urgent: Option<UrgencyMark>,
     borderless: bool,
     size_hints: WindowSizeHints,
+    rule_size_bounds: RuleSizeBounds,
     stacking: StackingClass,
     auto_focus_on_map: bool,
     /// The tiled slot this view left, so a move back can restore it
@@ -380,6 +422,7 @@ pub(crate) struct DesktopState {
     default_master_position: MasterPosition,
     new_window: sweets_config::NewWindowPlacement,
     reorder_ratio: sweets_config::ReorderRatio,
+    floating_step: u16,
     layout_cycle: Vec<LayoutKind>,
     outputs: Vec<OutputRecord>,
     output_memory: Vec<OutputMemory>,
@@ -449,6 +492,7 @@ impl DesktopState {
             default_master_position: master_position,
             new_window: sweets_config::NewWindowPlacement::default(),
             reorder_ratio: sweets_config::ReorderRatio::default(),
+            floating_step: sweets_config::LayoutConfig::default().floating_step(),
             layout_cycle: LayoutKind::ALL.to_vec(),
             outputs: Vec::new(),
             output_memory: Vec::new(),
@@ -484,6 +528,35 @@ impl DesktopState {
             return false;
         }
         self.reorder_ratio = ratio;
+        true
+    }
+
+    /// Client size hints for `id` with its immutable rule bounds applied
+    pub(crate) fn effective_size_hints(&self, id: ViewId) -> WindowSizeHints {
+        let Some(view) = self.view(id) else {
+            return WindowSizeHints::default();
+        };
+        view.rule_size_bounds
+            .overlay(view.size_hints, self.bounds_for_view(id))
+    }
+
+    /// Records the immutable rule size bounds resolved for one opening view
+    pub(crate) fn set_rule_size_bounds(&mut self, id: ViewId, bounds: RuleSizeBounds) -> bool {
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.rule_size_bounds == bounds {
+            return false;
+        }
+        view.rule_size_bounds = bounds;
+        true
+    }
+
+    pub(crate) fn replace_floating_step(&mut self, step: u16) -> bool {
+        if self.floating_step == step {
+            return false;
+        }
+        self.floating_step = step;
         true
     }
 

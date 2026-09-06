@@ -28,6 +28,8 @@ pub(crate) enum Action {
     FocusUrgent,
     SwapWithMaster,
     CenterWindow,
+    MoveFloating(Direction),
+    ResizeFloating(ResizeAxis, ResizeDirection),
     CycleLayout(CycleDirection),
     ResetLayout(LayoutResetScope),
     CycleMasterPosition(CycleDirection),
@@ -64,6 +66,8 @@ impl Action {
             Self::FocusUrgent => "focus-urgent",
             Self::SwapWithMaster => "swap-with-master",
             Self::CenterWindow => "center-window",
+            Self::MoveFloating(_) => "move-floating",
+            Self::ResizeFloating(_, _) => "resize-floating",
             Self::CycleLayout(_) => "cycle-layout",
             Self::ResetLayout(_) => "reset-layout",
             Self::CycleMasterPosition(_) => "cycle-master-position",
@@ -379,6 +383,20 @@ impl ShortcutState {
     }
 }
 
+fn runtime_axis(axis: ConfigResizeAxis) -> ResizeAxis {
+    match axis {
+        ConfigResizeAxis::Horizontal => ResizeAxis::Horizontal,
+        ConfigResizeAxis::Vertical => ResizeAxis::Vertical,
+    }
+}
+
+fn runtime_resize(direction: ConfigResizeDirection) -> ResizeDirection {
+    match direction {
+        ConfigResizeDirection::Grow => ResizeDirection::Grow,
+        ConfigResizeDirection::Shrink => ResizeDirection::Shrink,
+    }
+}
+
 fn runtime_action(action: &BindingAction) -> Option<Action> {
     let action = match action {
         BindingAction::Spawn(command) => Action::Spawn(command.clone()),
@@ -434,16 +452,15 @@ fn runtime_action(action: &BindingAction) -> Option<Action> {
         BindingAction::MoveToWorkspace(number) => {
             Action::MoveToWorkspace(WorkspaceId::from_number(*number)?)
         }
-        BindingAction::ResizeFocused { axis, direction } => Action::ResizeFocused(
-            match axis {
-                ConfigResizeAxis::Horizontal => ResizeAxis::Horizontal,
-                ConfigResizeAxis::Vertical => ResizeAxis::Vertical,
-            },
-            match direction {
-                ConfigResizeDirection::Grow => ResizeDirection::Grow,
-                ConfigResizeDirection::Shrink => ResizeDirection::Shrink,
-            },
-        ),
+        BindingAction::ResizeFocused { axis, direction } => {
+            Action::ResizeFocused(runtime_axis(*axis), runtime_resize(*direction))
+        }
+        BindingAction::MoveFloating(direction) => {
+            Action::MoveFloating(runtime_direction(*direction))
+        }
+        BindingAction::ResizeFloating { axis, direction } => {
+            Action::ResizeFloating(runtime_axis(*axis), runtime_resize(*direction))
+        }
     };
     Some(action)
 }

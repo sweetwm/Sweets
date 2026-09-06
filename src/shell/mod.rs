@@ -217,6 +217,7 @@ impl ShellState {
         ));
         desktop.replace_new_window(config.layout().new_window());
         desktop.replace_reorder_ratio(config.layout().reorder_ratio());
+        desktop.replace_floating_step(config.layout().floating_step());
         desktop.replace_layout_cycle(config.layout().cycle());
         desktop.replace_layout_styles(crate::layout::LayoutStyleOverrides::from_config(
             config.layout_styles(),
@@ -653,6 +654,34 @@ impl ShellState {
         if !self.desktop.center_focused_floating() {
             return false;
         }
+        self.reconfigure_popups_for_output();
+        true
+    }
+
+    /// Moves the focused floating window one configured step
+    pub(crate) fn move_focused_floating(&mut self, direction: Direction) -> bool {
+        if !self.desktop.move_focused_floating(direction) {
+            return false;
+        }
+        self.reconfigure_popups_for_output();
+        true
+    }
+
+    /// Resizes the focused floating window one configured step
+    pub(crate) fn resize_focused_floating(
+        &mut self,
+        axis: ResizeAxis,
+        direction: ResizeDirection,
+    ) -> bool {
+        if self.tiled_resize.is_some() || self.floating_resize.is_some() {
+            return false;
+        }
+        self.capture_resize_presentation();
+        if !self.desktop.resize_focused_floating(axis, direction) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
         self.reconfigure_popups_for_output();
         true
     }

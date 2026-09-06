@@ -90,6 +90,8 @@ sweets.layout({
     new_window = "master",
     -- Drag threshold for reordering. Lower values reorder sooner.
     reorder_ratio = 0.3, -- 0.1 through 0.9
+    -- Logical pixels one keyboard floating move or resize action travels.
+    floating_step = 50, -- 1 through 1024
     -- Layout cycle order. Entries must be unique.
     cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle" },
     -- Margin no window may claim, taken after layer-shell exclusive zones.
@@ -548,6 +550,17 @@ sweets.bind("MOD+Shift+M", "restore_minimized")
 
 -- Recenter the focused floating window. Tiled windows are unaffected.
 -- sweets.bind("MOD+C", "center_window")
+
+-- Move and resize the focused floating window by layout.floating_step. A move
+-- stays on the window's own output; move_output_* crosses to another monitor.
+-- sweets.bind("MOD+Ctrl+Left", "move_floating_left")
+-- sweets.bind("MOD+Ctrl+Right", "move_floating_right")
+-- sweets.bind("MOD+Ctrl+Up", "move_floating_up")
+-- sweets.bind("MOD+Ctrl+Down", "move_floating_down")
+-- sweets.bind("MOD+Ctrl+equal", "resize_floating_grow")
+-- sweets.bind("MOD+Ctrl+minus", "resize_floating_shrink")
+-- sweets.bind("MOD+Ctrl+Shift+equal", "resize_floating_grow_vertical")
+-- sweets.bind("MOD+Ctrl+Shift+minus", "resize_floating_shrink_vertical")
 
 -- Focus and movement
 
