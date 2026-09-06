@@ -135,6 +135,7 @@ pub struct WindowSnapshot {
     pub minimized: bool,
     pub fullscreen: bool,
     pub urgent: bool,
+    pub idle_inhibit: bool,
     pub icon: Option<WindowIconSnapshot>,
 }
 

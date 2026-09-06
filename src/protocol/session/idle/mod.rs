@@ -14,7 +14,7 @@ use smithay::{
     },
     wayland::idle_inhibit::IdleInhibitManagerState,
 };
-use tracing::warn;
+use tracing::{debug, warn};
 
 use super::State;
 use crate::input::InputOrigin;
@@ -33,9 +33,25 @@ pub(in crate::protocol) struct IdleState {
     _inhibit_manager: IdleInhibitManagerState,
     notifications: Vec<IdleNotification>,
     inhibitors: Vec<WlSurface>,
+    sources: IdleInhibitSources,
     inhibited: bool,
     timer_revision: u64,
     timer_dirty: bool,
+}
+
+/// The live sources currently holding the session's idle timers off
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct IdleInhibitSources {
+    /// A live, visible `idle-inhibit-unstable-v1` inhibitor surface
+    clients: bool,
+    /// A mapped view whose `idle_inhibit` window rule is satisfied
+    rules: bool,
+}
+
+impl IdleInhibitSources {
+    fn inhibited(self) -> bool {
+        self.clients || self.rules
+    }
 }
 
 struct IdleNotification {
@@ -55,6 +71,7 @@ impl IdleState {
             _inhibit_manager: IdleInhibitManagerState::new::<State>(display),
             notifications: Vec::new(),
             inhibitors: Vec::new(),
+            sources: IdleInhibitSources::default(),
             inhibited: false,
             timer_revision: 0,
             timer_dirty: false,
@@ -107,6 +124,18 @@ impl IdleState {
         if changed {
             self.mark_timer_dirty();
         }
+    }
+
+    fn set_sources(&mut self, sources: IdleInhibitSources, now: Instant) {
+        if self.sources != sources {
+            debug!(
+                clients = sources.clients,
+                rules = sources.rules,
+                "idle inhibition sources changed"
+            );
+            self.sources = sources;
+        }
+        self.set_inhibited(sources.inhibited(), now);
     }
 
     fn set_inhibited(&mut self, inhibited: bool, now: Instant) {
@@ -182,13 +211,20 @@ impl State {
         self.idle.notify_activity(Instant::now());
     }
 
+    /// Recomputes idle inhibition from live state. Both sources are folds, so
+    /// every path that can end inhibition - a client crash, an unmap, a
+    /// workspace switch, a focus change, a session lock, a reload - converges
+    /// here without a cleanup path of its own
     pub(crate) fn refresh_idle_inhibition(&mut self) {
         self.idle.inhibitors.retain(Resource::is_alive);
         let inhibitors = self.idle.inhibitors.clone();
-        let inhibited = inhibitors.iter().any(|surface| {
+        let clients = inhibitors.iter().any(|surface| {
             inhibitor_is_effective(surface.is_alive(), self.surface_is_visible(surface))
         });
-        self.idle.set_inhibited(inhibited, Instant::now());
+        // A locked session shows no window, so no window rule may keep it awake.
+        let rules = !self.is_session_locked() && self.shell.rule_idle_inhibition();
+        self.idle
+            .set_sources(IdleInhibitSources { clients, rules }, Instant::now());
     }
 
     pub(crate) fn take_idle_timer_update(&mut self) -> IdleTimerUpdate {
@@ -210,12 +246,31 @@ fn inhibitor_is_effective(alive: bool, visible: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::inhibitor_is_effective;
+    use super::{IdleInhibitSources, inhibitor_is_effective};
 
     #[test]
     fn only_live_visible_surfaces_inhibit_idle() {
         assert!(inhibitor_is_effective(true, true));
         assert!(!inhibitor_is_effective(true, false));
         assert!(!inhibitor_is_effective(false, true));
+    }
+
+    #[test]
+    fn either_source_alone_holds_idle_inhibition() {
+        assert!(!IdleInhibitSources::default().inhibited());
+        assert!(
+            IdleInhibitSources {
+                clients: true,
+                rules: false,
+            }
+            .inhibited()
+        );
+        assert!(
+            IdleInhibitSources {
+                clients: false,
+                rules: true,
+            }
+            .inhibited()
+        );
     }
 }

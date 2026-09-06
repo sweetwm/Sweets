@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use sweets_config::{
-    BlurMode, ConfigErrorKind, OpacityState, ViewAppearance, ViewIdentity, ViewOpacity,
-    WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_LIMIT, load_source,
+    BlurMode, ConfigErrorKind, IdleInhibitMode, IdleInhibitState, OpacityState, ViewAppearance,
+    ViewIdentity, ViewOpacity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_LIMIT, load_source,
 };
 
 fn source() -> &'static Path {
@@ -239,4 +239,115 @@ fn appearance_only_window_rules_share_the_window_rule_storage_bound() {
         .expect_err("appearance matcher storage must be bounded");
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
     assert!(error.to_string().contains("window rules exceed"));
+}
+
+#[test]
+fn idle_inhibit_modes_resolve_against_live_state() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ app_id = "always", idle_inhibit = "always" })
+            sweets.window_rule({ app_id = "focus", idle_inhibit = "focus" })
+            sweets.window_rule({ app_id = "film", idle_inhibit = "fullscreen" })
+        "#,
+    )?;
+    let mode = |app_id: &str| {
+        config
+            .resolve_view_appearance(&ViewIdentity::xdg(
+                Some(app_id.to_owned()),
+                None,
+                false,
+                false,
+            ))
+            .idle_inhibit()
+    };
+
+    // Drawn, unfocused, not fullscreen.
+    let drawn = IdleInhibitState::new(true, false, false);
+    assert!(mode("always").satisfied(drawn));
+    assert!(!mode("focus").satisfied(drawn));
+    assert!(!mode("film").satisfied(drawn));
+
+    let focused = IdleInhibitState::new(true, true, false);
+    assert!(mode("focus").satisfied(focused));
+    assert!(!mode("film").satisfied(focused));
+
+    let fullscreen = IdleInhibitState::new(true, false, true);
+    assert!(mode("film").satisfied(fullscreen));
+    assert!(mode("always").satisfied(fullscreen));
+
+    // Minimized, on a hidden workspace, or occluded: nothing is drawn, so no
+    // mode contributes, whatever the other two facts say
+    let hidden = IdleInhibitState::new(false, true, true);
+    assert!(!mode("always").satisfied(hidden));
+    assert!(!mode("focus").satisfied(hidden));
+    assert!(!mode("film").satisfied(hidden));
+
+    // An unmatched window resolves the default and never contributes
+    assert_eq!(mode("other"), IdleInhibitMode::None);
+    assert!(!mode("other").satisfied(fullscreen));
+    Ok(())
+}
+
+#[test]
+fn a_later_idle_inhibit_rule_overrides_an_earlier_one() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ backend = "xdg", idle_inhibit = "always" })
+            sweets.window_rule({ app_id = "chat", idle_inhibit = "none" })
+        "#,
+    )?;
+    let resolve = |app_id: &str| {
+        config.resolve_view_appearance(&ViewIdentity::xdg(
+            Some(app_id.to_owned()),
+            None,
+            false,
+            false,
+        ))
+    };
+    let drawn = IdleInhibitState::new(true, true, true);
+
+    assert!(resolve("mpv").idle_inhibit().satisfied(drawn));
+    assert_eq!(resolve("chat").idle_inhibit(), IdleInhibitMode::None);
+    assert!(!resolve("chat").idle_inhibit().satisfied(drawn));
+    Ok(())
+}
+
+#[test]
+fn an_idle_inhibit_change_alone_is_not_a_visual_change() -> Result<(), sweets_config::ConfigError> {
+    let identity = ViewIdentity::xdg(Some("mpv".to_owned()), None, false, false);
+    let before = load_source(
+        source(),
+        br#"sweets.window_rule({ app_id = "mpv", opacity = 0.9, idle_inhibit = "always" })"#,
+    )?
+    .resolve_view_appearance(&identity);
+    let after = load_source(
+        source(),
+        br#"sweets.window_rule({ app_id = "mpv", opacity = 0.9 })"#,
+    )?
+    .resolve_view_appearance(&identity);
+    let restyled = load_source(
+        source(),
+        br#"sweets.window_rule({ app_id = "mpv", opacity = 0.5, idle_inhibit = "always" })"#,
+    )?
+    .resolve_view_appearance(&identity);
+
+    assert_ne!(before, after, "the reload must be adopted");
+    assert!(
+        before.draws_identically(after),
+        "removing the rule must not invalidate captures or schedule a redraw"
+    );
+    assert!(!before.draws_identically(restyled));
+    Ok(())
+}
+
+#[test]
+fn idle_inhibit_rejects_an_unknown_mode() {
+    let error = load_source(
+        source(),
+        br#"sweets.window_rule({ app_id = "mpv", idle_inhibit = "sometimes" })"#,
+    )
+    .expect_err("an unknown idle_inhibit mode must be rejected");
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
 }

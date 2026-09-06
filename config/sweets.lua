@@ -469,6 +469,17 @@ sweets.animations({
 --     },
 -- })
 
+-- Keeping the screen awake
+
+-- idle_inhibit holds the idle timers off while its mode is satisfied, for X11
+-- clients, which cannot inhibit at all, and for players that inhibit
+-- unreliably. none | always | focus | fullscreen. Every mode needs the window
+-- on screen, so minimizing it or hiding its workspace releases it. This adds
+-- inhibition and never removes a client's own; a locked session never inhibits.
+-- A well-behaved Wayland player already inhibits by itself and needs no rule.
+--
+-- sweets.window_rule({ backend = "xwayland", app_id = "vlc", idle_inhibit = "fullscreen" })
+
 -- Layer rules
 
 -- Match namespaces and layers. A bare namespace string matches exactly and

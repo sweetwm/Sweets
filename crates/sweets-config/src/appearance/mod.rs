@@ -86,6 +86,78 @@ impl OpacityState {
     }
 }
 
+/// When one window's rule holds the session's idle timers off.
+///
+/// This is an additional inhibition source beside `idle-inhibit-unstable-v1`
+/// it never vetoes a client's own inhibitor
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum IdleInhibitMode {
+    /// Contribute nothing, and override an earlier rule that contributed
+    #[default]
+    None,
+    /// Inhibit for as long as the window is drawn
+    Always,
+    /// Inhibit while the window is drawn and holds keyboard focus
+    Focus,
+    /// Inhibit while the window is drawn and fullscreen
+    Fullscreen,
+}
+
+impl IdleInhibitMode {
+    /// Parses one configured value
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "none" => Some(Self::None),
+            "always" => Some(Self::Always),
+            "focus" => Some(Self::Focus),
+            "fullscreen" => Some(Self::Fullscreen),
+            _ => None,
+        }
+    }
+
+    /// Stable diagnostic name
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Always => "always",
+            Self::Focus => "focus",
+            Self::Fullscreen => "fullscreen",
+        }
+    }
+
+    /// Whether this mode holds inhibition for a view in one live state
+    pub fn satisfied(self, state: IdleInhibitState) -> bool {
+        // Every mode requires the view to be drawn, which is the same
+        // visibility question a client inhibitor already passes
+        state.visible
+            && match self {
+                Self::None => false,
+                Self::Always => true,
+                Self::Focus => state.focused,
+                Self::Fullscreen => state.fullscreen,
+            }
+    }
+}
+
+/// The live facts one view's `idle_inhibit` mode resolves through
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct IdleInhibitState {
+    visible: bool,
+    focused: bool,
+    fullscreen: bool,
+}
+
+impl IdleInhibitState {
+    /// The state resolved from the three facts that decide it
+    pub const fn new(visible: bool, focused: bool, fullscreen: bool) -> Self {
+        Self {
+            visible,
+            focused,
+            fullscreen,
+        }
+    }
+}
+
 /// Effective compositor appearance for XDG popups owned by one matched root
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PopupAppearance {
@@ -192,6 +264,7 @@ pub struct ViewAppearance {
     dragged_opacity: Option<ViewOpacity>,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
+    idle_inhibit: IdleInhibitMode,
     popups: PopupAppearance,
 }
 
@@ -237,6 +310,20 @@ impl ViewAppearance {
         self.blur_mode
     }
 
+    /// Whether two resolved appearances draw identically
+    pub fn draws_identically(self, other: Self) -> bool {
+        let visual = |appearance: Self| Self {
+            idle_inhibit: IdleInhibitMode::None,
+            ..appearance
+        };
+        visual(self) == visual(other)
+    }
+
+    /// Effective idle-inhibition mode selected by matching rules
+    pub fn idle_inhibit(self) -> IdleInhibitMode {
+        self.idle_inhibit
+    }
+
     /// Effective appearance inherited by this view's XDG popups
     pub fn popups(self) -> PopupAppearance {
         self.popups
@@ -251,6 +338,7 @@ pub struct AppearancePolicy {
     dragged_opacity: Option<ViewOpacity>,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
+    idle_inhibit: Option<IdleInhibitMode>,
 }
 
 impl AppearancePolicy {
@@ -258,6 +346,7 @@ impl AppearancePolicy {
         opacity: OpacityStates,
         blur: Option<bool>,
         blur_mode: Option<BlurMode>,
+        idle_inhibit: Option<IdleInhibitMode>,
     ) -> Self {
         Self {
             opacity: opacity.focused,
@@ -265,6 +354,7 @@ impl AppearancePolicy {
             dragged_opacity: opacity.dragged,
             blur,
             blur_mode,
+            idle_inhibit,
         }
     }
 
@@ -293,12 +383,18 @@ impl AppearancePolicy {
         self.blur_mode
     }
 
+    /// Optional idle-inhibition mode contributed by this rule
+    pub fn idle_inhibit(self) -> Option<IdleInhibitMode> {
+        self.idle_inhibit
+    }
+
     pub(crate) fn is_empty(self) -> bool {
         self.opacity.is_none()
             && self.unfocused_opacity.is_none()
             && self.dragged_opacity.is_none()
             && self.blur.is_none()
             && self.blur_mode.is_none()
+            && self.idle_inhibit.is_none()
     }
 }
 
@@ -331,6 +427,9 @@ pub fn resolve_view_appearance(
             }
             if let Some(mode) = policy.blur_mode {
                 resolved.blur_mode = Some(mode);
+            }
+            if let Some(mode) = policy.idle_inhibit {
+                resolved.idle_inhibit = mode;
             }
             resolved.popups.overlay(rule.popup_policy);
         }

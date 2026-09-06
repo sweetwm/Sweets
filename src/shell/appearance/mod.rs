@@ -218,6 +218,11 @@ impl AppearanceDecision {
         self.appearance.blur_mode()
     }
 
+    /// The idle-inhibition mode this view's rules resolve
+    pub(super) fn idle_inhibit(self) -> sweets_config::IdleInhibitMode {
+        self.appearance.idle_inhibit()
+    }
+
     pub(super) fn popup_opacity(self) -> f32 {
         self.popup_opacity_value().value()
     }
@@ -240,6 +245,13 @@ impl AppearanceDecision {
 
     fn same_effective_appearance(self, other: Self) -> bool {
         self.appearance == other.appearance
+    }
+
+    /// Whether the two decisions draw identically, which is a narrower question
+    /// than equality: `idle_inhibit` changes what the idle timers observe and
+    /// nothing the renderer draws
+    fn draws_identically(self, other: Self) -> bool {
+        self.appearance.draws_identically(other.appearance)
     }
 }
 
@@ -340,7 +352,7 @@ impl ShellState {
         for (index, decision) in &resolved {
             if self.views[*index]
                 .appearance_decision()
-                .same_effective_appearance(*decision)
+                .draws_identically(*decision)
             {
                 continue;
             }
@@ -365,6 +377,7 @@ impl ShellState {
                     popup_blur = ?decision.popup_blur(),
                     popup_blur_mode = ?decision.popup_blur_mode(),
                     popup_corner_radius = ?decision.popup_corner_radius(),
+                    idle_inhibit = decision.idle_inhibit().as_str(),
                     "updated live view appearance"
                 );
             }

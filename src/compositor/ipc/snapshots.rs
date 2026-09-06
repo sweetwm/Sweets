@@ -408,6 +408,7 @@ fn window_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> WindowSnapshot {
         minimized: snapshot.minimized,
         fullscreen: snapshot.fullscreen,
         urgent: snapshot.urgent,
+        idle_inhibit: snapshot.idle_inhibit,
         icon: snapshot.icon.as_ref().map(window_icon_snapshot),
     }
 }
