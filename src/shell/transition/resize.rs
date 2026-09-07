@@ -1222,6 +1222,7 @@ mod tests {
             0,
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
+            sweets_config::ViewDim::NONE,
         );
         let mut resize = WindowResize::new(
             TransitionGeneration::FIRST,
@@ -1255,6 +1256,7 @@ mod tests {
             0,
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
+            sweets_config::ViewDim::NONE,
         );
         let end = |geometry| ResizeEnd {
             geometry,
@@ -1297,6 +1299,7 @@ mod tests {
             0,
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
+            sweets_config::ViewDim::NONE,
         );
         let residual = ResizeResidual::new(0.5, (0, 0));
         let mut resize = WindowResize::new(
@@ -1350,6 +1353,7 @@ mod tests {
             0,
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
+            sweets_config::ViewDim::NONE,
         );
         let mut resize = WindowResize::new(
             TransitionGeneration::FIRST,
@@ -1382,6 +1386,7 @@ mod tests {
             0,
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
+            sweets_config::ViewDim::NONE,
         );
         let mut resize = WindowResize::new(
             TransitionGeneration::FIRST,
@@ -1414,6 +1419,7 @@ mod tests {
             0,
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
+            sweets_config::ViewDim::NONE,
         );
         let mut resize = WindowResize::new(
             TransitionGeneration::FIRST,
@@ -1601,6 +1607,7 @@ mod tests {
             0,
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
+            sweets_config::ViewDim::NONE,
         );
         let visual = appearance.into();
         let generation = TransitionGeneration::FIRST;

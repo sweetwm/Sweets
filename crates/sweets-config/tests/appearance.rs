@@ -1,8 +1,9 @@
 use std::path::Path;
 
 use sweets_config::{
-    BlurMode, ConfigErrorKind, IdleInhibitMode, IdleInhibitState, OpacityState, ViewAppearance,
-    ViewIdentity, ViewOpacity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_LIMIT, load_source,
+    BlurMode, ConfigErrorKind, DimState, IdleInhibitMode, IdleInhibitState, OpacityState,
+    ViewAppearance, ViewDim, ViewIdentity, ViewOpacity, WINDOW_RULE_AGGREGATE_BYTES,
+    WINDOW_RULE_LIMIT, load_source,
 };
 
 fn source() -> &'static Path {
@@ -350,4 +351,93 @@ fn idle_inhibit_rejects_an_unknown_mode() {
     )
     .expect_err("an unknown idle_inhibit mode must be rejected");
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+}
+
+#[test]
+fn dim_inactive_resolves_from_focus_and_is_overridden_by_a_rule()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window({ dim_inactive = 0.2 })
+            sweets.window_rule({ app_id = "mpv", dim_inactive = 0.0 })
+            sweets.window_rule({ app_id = "foot", dim_inactive = 0.45 })
+        "#,
+    )?;
+
+    let dim = |value| ViewDim::new(value).expect("test dim is valid");
+    let resolved = |app_id: &str| {
+        config.resolve_view_appearance(&ViewIdentity::xdg(
+            Some(app_id.to_owned()),
+            None,
+            false,
+            false,
+        ))
+    };
+
+    // The global value reaches a window no rule names
+    let other = resolved("org.example.App");
+    assert_eq!(other.dim_inactive(), dim(0.2));
+    assert_eq!(other.dim_for(DimState::new(false, false)), dim(0.2));
+
+    // A focused window is never dimmed, whatever it configured
+    assert_eq!(
+        other.dim_for(DimState::new(true, false)),
+        ViewDim::NONE,
+        "a focused window resolves no dim"
+    );
+
+    // Neither is a fullscreen one: it is presented alone on its output, so
+    // darkening it has nothing left beside it to contrast against
+    assert_eq!(
+        other.dim_for(DimState::new(false, true)),
+        ViewDim::NONE,
+        "a fullscreen window resolves no dim"
+    );
+
+    // A rule overlays the global value in both directions
+    assert_eq!(
+        resolved("foot").dim_for(DimState::new(false, false)),
+        dim(0.45)
+    );
+    let mpv = resolved("mpv");
+    assert_eq!(mpv.dim_inactive(), ViewDim::NONE);
+    assert!(
+        mpv.dim_for(DimState::new(false, false)).is_none(),
+        "an explicit 0.0 must produce no render term rather than a transparent one"
+    );
+    Ok(())
+}
+
+/// A dim is a live appearance property, so a reload that changes only it must
+/// still be seen as a visual change and reach the held presentation
+#[test]
+fn a_dim_change_alone_is_a_visual_change() -> Result<(), sweets_config::ConfigError> {
+    let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
+    let before = load_source(source(), b"sweets.window({ dim_inactive = 0.1 })")?
+        .resolve_view_appearance(&identity);
+    let after = load_source(source(), b"sweets.window({ dim_inactive = 0.3 })")?
+        .resolve_view_appearance(&identity);
+
+    assert_ne!(before, after);
+    assert!(!before.draws_identically(after));
+    Ok(())
+}
+
+#[test]
+fn dim_inactive_rejects_values_outside_its_range() {
+    for source_text in [
+        b"sweets.window({ dim_inactive = -0.01 })".as_slice(),
+        b"sweets.window({ dim_inactive = 1.01 })".as_slice(),
+        b"sweets.window({ dim_inactive = 0/0 })".as_slice(),
+        b"sweets.window({ dim_inactive = \"half\" })".as_slice(),
+        b"sweets.window({ dim_inactive = {} })".as_slice(),
+        b"sweets.window_rule({ app_id = \"foot\", dim_inactive = 2 })".as_slice(),
+        // A layer surface has no focus state to resolve a dim from
+        b"sweets.layer_rule({ namespace = \"bar\", dim_inactive = 0.2 })".as_slice(),
+    ] {
+        let error = load_source(source(), source_text)
+            .expect_err("an out-of-range or misplaced dim must reject the candidate");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{error}");
+    }
 }

@@ -140,6 +140,7 @@ sweets.border({
 sweets.window({
     corner_radius = 12,
  -- opacity = { focused = 1.0, unfocused = 0.92, dragged = 0.7 },
+ -- dim_inactive = 0.15,
 })
 
 -- Dim color behind the special workspace overlay.

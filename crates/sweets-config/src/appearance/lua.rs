@@ -1,7 +1,7 @@
 use mlua::Value;
 
 use crate::{
-    BlurMode, OpacityStates, PopupAppearancePolicy, ViewOpacity,
+    BlurMode, OpacityStates, PopupAppearancePolicy, ViewDim, ViewOpacity,
     lua::{boolean_value, for_each_field, number_value, schema_error, string_value},
     rule::lua::table_value,
     window::lua::parse_corner_radius,
@@ -45,6 +45,14 @@ pub(crate) fn parse_opacity_states(value: Value, field: &str) -> mlua::Result<Op
 fn parse_opacity(value: Value, field: &str) -> mlua::Result<ViewOpacity> {
     let value = number_value(value, field)?;
     ViewOpacity::new(value)
+        .ok_or_else(|| schema_error(format!("{field} must be finite and between 0.0 and 1.0")))
+}
+
+/// Parses `dim_inactive`, which is one number in the inclusive `0.0..=1.0`
+/// range where `0.0` disables the effect entirely
+pub(crate) fn parse_dim(value: Value, field: &str) -> mlua::Result<ViewDim> {
+    let value = number_value(value, field)?;
+    ViewDim::new(value)
         .ok_or_else(|| schema_error(format!("{field} must be finite and between 0.0 and 1.0")))
 }
 

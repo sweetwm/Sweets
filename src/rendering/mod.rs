@@ -142,11 +142,11 @@ enum BorderPreparationRole {
 }
 
 fn border_preparation_role(
-    has_rounded_content: bool,
+    has_rounded_ring: bool,
     primary: bool,
     primary_shader_available: bool,
 ) -> BorderPreparationRole {
-    if !has_rounded_content || !primary_shader_available {
+    if !has_rounded_ring || !primary_shader_available {
         BorderPreparationRole::Ordinary
     } else if primary {
         BorderPreparationRole::PrimaryRing
@@ -179,7 +179,7 @@ fn prepare_border_element(
     );
     let (_, color_shader, border_shader) = shaders(renderer);
     match border_preparation_role(
-        !border.content_radius.is_zero(),
+        !border.content_radius.is_zero() && border.kind == crate::shell::SceneFillKind::Ring,
         border.primary,
         border_shader.is_some(),
     ) {
@@ -271,6 +271,37 @@ fn prepare_border_element(
         outer_radius,
         ring: None,
     }))
+}
+
+/// Draws one shaped fill above whatever a transition has already submitted
+fn push_dim_element(
+    elements: &mut Vec<SceneRenderElement>,
+    renderer: &mut GlesRenderer,
+    white: &MemoryRenderBuffer,
+    dim: Option<&SceneBorder>,
+    output: SceneOutput<'_>,
+    snapshot: (
+        &mut snapshot::SnapshotRefresh,
+        &snapshot::SnapshotOutputSpace,
+    ),
+) {
+    let Some(dim) = dim else {
+        return;
+    };
+    let Ok(Some(prepared)) = prepare_border_element(renderer, white, dim, output) else {
+        return;
+    };
+    let (refresh, space) = snapshot;
+    refresh.cache_border(
+        dim.snapshot_owner,
+        dim.clone(),
+        space,
+        prepared.geometry,
+        prepared.shape,
+        prepared.outer_radius,
+        prepared.ring,
+    );
+    elements.push(prepared.element);
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -440,6 +471,16 @@ impl CursorRenderer {
                         })
                         .and_then(|(_, _, rendered)| rendered.take());
                     let succeeded = rendered.is_some() && !animation_batch_failed;
+                    if succeeded {
+                        push_dim_element(
+                            &mut elements,
+                            renderer,
+                            &self.white,
+                            open.dim.as_ref(),
+                            output,
+                            (&mut snapshot_refresh, &snapshot_space),
+                        );
+                    }
                     if succeeded && let Some(rendered) = rendered {
                         elements.push(rendered);
                     }
@@ -454,7 +495,15 @@ impl CursorRenderer {
                     } else {
                         let mut destination = open.destination.clone();
                         destination.image = SceneViewImage::Refresh(open.view_id.into());
-                        let mut fallback = vec![SceneElement::Surface(destination)];
+                        // The fallback paints the destination surface, so its
+                        // dim goes above that surface rather than under it
+                        let mut fallback = open
+                            .fallback_dim
+                            .iter()
+                            .cloned()
+                            .map(SceneElement::Border)
+                            .collect::<Vec<_>>();
+                        fallback.push(SceneElement::Surface(destination));
                         if let Some(blur) = open.fallback_blur.clone() {
                             fallback.push(SceneElement::Blur(blur));
                         }
@@ -494,6 +543,16 @@ impl CursorRenderer {
                     }
                     let rendered = outcome.and_then(ResizeRenderOutcome::element);
                     let succeeded = rendered.is_some() && !animation_batch_failed;
+                    if succeeded {
+                        push_dim_element(
+                            &mut elements,
+                            renderer,
+                            &self.white,
+                            resize.dim.as_ref(),
+                            output,
+                            (&mut snapshot_refresh, &snapshot_space),
+                        );
+                    }
                     if succeeded && let Some(rendered) = rendered {
                         elements.push(rendered);
                     }
@@ -509,7 +568,15 @@ impl CursorRenderer {
                     } else {
                         let mut destination = resize.destination.clone();
                         destination.image = SceneViewImage::Refresh(resize.view_id.into());
-                        let mut fallback = vec![SceneElement::Surface(destination)];
+                        // The fallback paints the destination surface, so its
+                        // dim goes above that surface rather than under it
+                        let mut fallback = resize
+                            .fallback_dim
+                            .iter()
+                            .cloned()
+                            .map(SceneElement::Border)
+                            .collect::<Vec<_>>();
+                        fallback.push(SceneElement::Surface(destination));
                         if let Some(mut blur) = resize.blur.clone() {
                             blur.geometry = Rectangle::new(
                                 resize.target_content.location.into(),

@@ -365,6 +365,18 @@ impl View {
             .elements(outer, content, fill, output_name, radius)
     }
 
+    pub(super) fn dim_element(
+        &mut self,
+        content: LayoutRect,
+        dim: sweets_config::ViewDim,
+        output_name: &str,
+        radius: sweets_config::CornerRadius,
+        special: bool,
+    ) -> Option<SceneBorder> {
+        self.visual
+            .dim_element(content, dim, output_name, radius, special)
+    }
+
     pub(super) fn rounding_damage(
         &mut self,
         radius: sweets_config::CornerRadius,
