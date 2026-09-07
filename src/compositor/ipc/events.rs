@@ -122,6 +122,7 @@ fn observed_window(view: &ToplevelSnapshot) -> ObservedWindow {
             .as_deref()
             .map(|name| sweets_ipc::OutputId(super::bounded(name))),
         floating: view.floating,
+        pinned: view.pinned,
         maximized: view.maximized,
         minimized: view.minimized,
         fullscreen: view.fullscreen,

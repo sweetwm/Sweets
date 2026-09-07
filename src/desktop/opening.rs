@@ -74,6 +74,16 @@ impl DesktopState {
             report.geometry_deferred =
                 !self.set_opening_floating_geometry(id, policy.size(), policy.position());
         }
+        if policy.pinned() == Some(true) {
+            let outcome = self.set_view_pinned(id, true);
+            if !outcome.changed() {
+                tracing::debug!(
+                    ?id,
+                    reason = outcome.as_str(),
+                    "opening rule did not pin this window"
+                );
+            }
+        }
         if policy.focus() == Some(false) {
             self.set_auto_focus_on_map(id, false);
         }

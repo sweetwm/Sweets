@@ -57,6 +57,7 @@ impl DesktopState {
             rule_size_bounds: super::RuleSizeBounds::default(),
             stacking: super::StackingClass::Normal,
             auto_focus_on_map: true,
+            pinned: None,
             slot_memory: None,
         });
         Some(id)

@@ -96,6 +96,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut workspace = None;
     let mut monitor = None;
     let mut floating = None;
+    let mut pinned = None;
     let mut focus = None;
     let mut size = None;
     let mut min_size = None;
@@ -139,6 +140,11 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
             "floating" if api.accepts_opening() => {
                 opening_property = true;
                 floating = Some(boolean_value(value, "window rule floating")?);
+                Ok(())
+            }
+            "pin" if api.accepts_opening() => {
+                opening_property = true;
+                pinned = Some(boolean_value(value, "window rule pin")?);
                 Ok(())
             }
             "focus" if api.accepts_opening() => {
@@ -279,6 +285,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
         workspace,
         monitor,
         floating,
+        pinned,
         focus,
         size,
         min_size,
@@ -293,6 +300,12 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;
+    if let Some(conflict) = opening_policy.pinned_conflict() {
+        return Err(schema_error(format!(
+            "{} pin requires an ordinary floating window, not {conflict}",
+            api.context()
+        )));
+    }
     if opening_policy.size_bounds_conflict() {
         return Err(schema_error(format!(
             "{} min_size must not exceed its max_size",

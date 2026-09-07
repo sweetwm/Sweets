@@ -131,6 +131,9 @@ pub struct WindowSnapshot {
     pub output: Option<OutputId>,
     pub active: bool,
     pub floating: bool,
+    /// Whether this floating window is carried onto every numbered workspace
+    /// its output shows. `workspace` reports the one it is currently on
+    pub pinned: bool,
     pub maximized: bool,
     pub minimized: bool,
     pub fullscreen: bool,

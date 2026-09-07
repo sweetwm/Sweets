@@ -13,6 +13,7 @@ mod lifecycle;
 mod navigation;
 mod opening;
 mod output;
+mod pin;
 mod placement;
 mod presentation;
 mod reset;
@@ -327,6 +328,7 @@ struct ViewRecord {
     rule_size_bounds: RuleSizeBounds,
     stacking: StackingClass,
     auto_focus_on_map: bool,
+    pinned: Option<OutputId>,
     /// The tiled slot this view left, so a move back can restore it
     slot_memory: Option<SlotMemory>,
 }

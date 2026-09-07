@@ -425,6 +425,9 @@ impl State {
                 input::Action::ToggleFloating => {
                     self.toggle_focused_floating();
                 }
+                input::Action::TogglePin => {
+                    self.toggle_focused_pin();
+                }
                 input::Action::ToggleSpecialWorkspace => {
                     self.toggle_special_workspace();
                 }
