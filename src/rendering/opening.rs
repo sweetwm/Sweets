@@ -167,6 +167,7 @@ impl OpeningRenderCache {
                 .fallback_borders
                 .iter()
                 .map(|border| border.commit)
+                .chain(open.fallback_dim.iter().map(|dim| dim.commit))
                 .collect(),
         };
         let rebuild = self
@@ -184,7 +185,18 @@ impl OpeningRenderCache {
                 output,
             )
             .ok_or(OpeningRenderError::Shader)?;
-            let mut elements = vec![content_element];
+            // The dim is composited above the content and the border beside
+            // it, so it leads the list a whole-object opening renders into its
+            // own texture
+            let mut elements = Vec::new();
+            if let Some(dim) = &open.fallback_dim {
+                match prepare_border_element(renderer, white, dim, output) {
+                    Ok(Some(prepared)) => elements.push(prepared.element),
+                    Ok(None) => {}
+                    Err(()) => return Err(OpeningRenderError::Border),
+                }
+            }
+            elements.push(content_element);
             for border in &open.fallback_borders {
                 match prepare_border_element(renderer, white, border, output) {
                     Ok(Some(prepared)) => elements.push(prepared.element),

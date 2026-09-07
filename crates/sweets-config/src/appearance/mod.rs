@@ -2,17 +2,17 @@ pub(crate) mod lua;
 
 use crate::{BlurMode, CornerRadius, ViewIdentity, WindowConfig, WindowRule};
 
-/// Finite whole-content opacity selected by Sweets policy.
+/// Finite whole-content opacity selected by Sweets policy
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewOpacity(f32);
 
 impl ViewOpacity {
-    /// Fully transparent content.
+    /// Fully transparent content
     pub const TRANSPARENT: Self = Self(0.0);
-    /// Fully opaque compositor policy.
+    /// Fully opaque compositor policy
     pub const OPAQUE: Self = Self(1.0);
 
-    /// Validates a finite value in the inclusive `0.0..=1.0` range.
+    /// Validates a finite value in the inclusive `0.0..=1.0` range
     pub fn new(value: f64) -> Option<Self> {
         (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(Self(value as f32))
     }
@@ -34,6 +34,62 @@ impl Eq for ViewOpacity {}
 impl Default for ViewOpacity {
     fn default() -> Self {
         Self::OPAQUE
+    }
+}
+
+/// How far an unfocused window's own content is darkened, `0.0` disabling it
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewDim(f32);
+
+impl ViewDim {
+    /// No darkening at all, which is also what a focused window resolves
+    pub const NONE: Self = Self(0.0);
+
+    /// Validates a finite value in the inclusive `0.0..=1.0` range
+    pub fn new(value: f64) -> Option<Self> {
+        (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(Self(value as f32))
+    }
+
+    /// Renderer overlay alpha
+    pub fn value(self) -> f32 {
+        self.0
+    }
+
+    /// Whether this dim draws nothing, so the render path emits no term at all
+    /// rather than compositing a fully transparent one every frame
+    pub fn is_none(self) -> bool {
+        self.0 <= 0.0
+    }
+
+    /// Clamps a computed renderer alpha into the validated range
+    pub fn clamped(value: f32) -> Self {
+        Self::new(f64::from(value.clamp(0.0, 1.0))).unwrap_or(Self::NONE)
+    }
+}
+
+// ViewDim can contain only finite values, so its equality is reflexive
+impl Eq for ViewDim {}
+
+impl Default for ViewDim {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
+/// The live facts one view's `dim_inactive` resolves through
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DimState {
+    focused: bool,
+    fullscreen: bool,
+}
+
+impl DimState {
+    /// The state resolved from the two facts that decide it
+    pub const fn new(focused: bool, fullscreen: bool) -> Self {
+        Self {
+            focused,
+            fullscreen,
+        }
     }
 }
 
@@ -228,22 +284,22 @@ impl PopupAppearancePolicy {
         }
     }
 
-    /// Optional whole-popup opacity contributed by this rule.
+    /// Optional whole-popup opacity contributed by this rule
     pub fn opacity(self) -> Option<ViewOpacity> {
         self.opacity
     }
 
-    /// Optional popup blur force or veto contributed by this rule.
+    /// Optional popup blur force or veto contributed by this rule
     pub fn blur(self) -> Option<bool> {
         self.blur
     }
 
-    /// Optional popup blur mode contributed by this rule.
+    /// Optional popup blur mode contributed by this rule
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
     }
 
-    /// Optional popup backdrop-effect corner radius contributed by this rule.
+    /// Optional popup backdrop-effect corner radius contributed by this rule
     pub fn corner_radius(self) -> Option<CornerRadius> {
         self.corner_radius
     }
@@ -256,12 +312,13 @@ impl PopupAppearancePolicy {
     }
 }
 
-/// Effective live compositor appearance for one managed view.
+/// Effective live compositor appearance for one managed view
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ViewAppearance {
     opacity: ViewOpacity,
     unfocused_opacity: ViewOpacity,
     dragged_opacity: Option<ViewOpacity>,
+    dim_inactive: ViewDim,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
     idle_inhibit: IdleInhibitMode,
@@ -300,6 +357,19 @@ impl ViewAppearance {
         }
     }
 
+    /// Configured darkening applied while another view holds focus
+    pub fn dim_inactive(self) -> ViewDim {
+        self.dim_inactive
+    }
+
+    /// The darkening this view is drawn with in one focus and cover state
+    pub fn dim_for(self, state: DimState) -> ViewDim {
+        if state.focused || state.fullscreen {
+            return ViewDim::NONE;
+        }
+        self.dim_inactive
+    }
+
     /// Optional compositor force/veto selected by matching rules
     pub fn blur(self) -> Option<bool> {
         self.blur
@@ -336,6 +406,7 @@ pub struct AppearancePolicy {
     opacity: Option<ViewOpacity>,
     unfocused_opacity: Option<ViewOpacity>,
     dragged_opacity: Option<ViewOpacity>,
+    dim_inactive: Option<ViewDim>,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
     idle_inhibit: Option<IdleInhibitMode>,
@@ -344,6 +415,7 @@ pub struct AppearancePolicy {
 impl AppearancePolicy {
     pub(crate) fn new(
         opacity: OpacityStates,
+        dim_inactive: Option<ViewDim>,
         blur: Option<bool>,
         blur_mode: Option<BlurMode>,
         idle_inhibit: Option<IdleInhibitMode>,
@@ -352,6 +424,7 @@ impl AppearancePolicy {
             opacity: opacity.focused,
             unfocused_opacity: opacity.unfocused,
             dragged_opacity: opacity.dragged,
+            dim_inactive,
             blur,
             blur_mode,
             idle_inhibit,
@@ -373,12 +446,17 @@ impl AppearancePolicy {
         self.dragged_opacity
     }
 
+    /// Optional unfocused darkening contributed by this rule
+    pub fn dim_inactive(self) -> Option<ViewDim> {
+        self.dim_inactive
+    }
+
     /// Optional compositor force/veto contributed by this rule
     pub fn blur(self) -> Option<bool> {
         self.blur
     }
 
-    /// Optional per-view blur mode contributed by this rule.
+    /// Optional per-view blur mode contributed by this rule
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
     }
@@ -392,6 +470,7 @@ impl AppearancePolicy {
         self.opacity.is_none()
             && self.unfocused_opacity.is_none()
             && self.dragged_opacity.is_none()
+            && self.dim_inactive.is_none()
             && self.blur.is_none()
             && self.blur_mode.is_none()
             && self.idle_inhibit.is_none()
@@ -408,6 +487,7 @@ pub fn resolve_view_appearance(
         opacity: window.opacity(),
         unfocused_opacity: window.unfocused_opacity(),
         dragged_opacity: window.dragged_opacity(),
+        dim_inactive: window.dim_inactive(),
         ..ViewAppearance::default()
     };
     for rule in rules {
@@ -421,6 +501,9 @@ pub fn resolve_view_appearance(
             }
             if let Some(opacity) = policy.dragged_opacity {
                 resolved.dragged_opacity = Some(opacity);
+            }
+            if let Some(dim) = policy.dim_inactive {
+                resolved.dim_inactive = dim;
             }
             if let Some(blur) = policy.blur {
                 resolved.blur = Some(blur);

@@ -1,6 +1,6 @@
 pub(crate) mod lua;
 
-use crate::ViewOpacity;
+use crate::{ViewDim, ViewOpacity};
 
 /// Per-window compositor appearance.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -9,6 +9,7 @@ pub struct WindowConfig {
     opacity: ViewOpacity,
     unfocused_opacity: ViewOpacity,
     dragged_opacity: Option<ViewOpacity>,
+    dim_inactive: ViewDim,
 }
 
 /// Four logical-pixel corner radii in CSS order.
@@ -86,6 +87,16 @@ impl WindowConfig {
     /// grab carries it, absent until a configuration names one
     pub const fn dragged_opacity(self) -> Option<ViewOpacity> {
         self.dragged_opacity
+    }
+
+    /// Darkening every managed window applies while another window holds
+    /// focus, disabled until a configuration names one
+    pub const fn dim_inactive(self) -> ViewDim {
+        self.dim_inactive
+    }
+
+    pub(crate) fn set_dim_inactive(&mut self, dim: ViewDim) {
+        self.dim_inactive = dim;
     }
 
     pub(crate) fn set_opacity(&mut self, states: crate::OpacityStates) {

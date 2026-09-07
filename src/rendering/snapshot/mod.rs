@@ -21,7 +21,7 @@ use smithay::{
 
 use crate::{
     desktop::ViewId,
-    shell::{BorderFill, ImageId, SceneBorder},
+    shell::{BorderFill, ImageId, SceneBorder, SceneFillKind},
 };
 
 mod space;
@@ -151,12 +151,18 @@ impl CachedSnapshot {
             })
     }
 
-    /// Replaces the cached borders, keeping the content element first so the
-    /// border still draws over it.
-    fn replace_borders(&mut self, borders: Vec<CachedRenderElement>) {
+    /// Replaces the cached shaped fills, keeping each on the side of the
+    /// content it belongs on
+    fn replace_fills(&mut self, fills: Vec<CachedRenderElement>) {
         self.elements
             .retain(|element| !matches!(element, CachedRenderElement::Border { .. }));
-        self.elements.extend(borders);
+        let (over, beside): (Vec<_>, Vec<_>) = fills.into_iter().partition(|element| {
+            matches!(element, CachedRenderElement::Border { kind, .. } if kind.covers_content())
+        });
+        let mut ordered = over;
+        ordered.append(&mut self.elements);
+        ordered.extend(beside);
+        self.elements = ordered;
     }
 }
 
@@ -174,6 +180,7 @@ enum CachedRenderElement {
     Border {
         id: Id,
         commit: CommitCounter,
+        kind: SceneFillKind,
         fill: BorderFill,
         geometry: Rectangle<i32, Physical>,
         logical_size: Size<i32, Logical>,
@@ -271,7 +278,7 @@ impl ViewImageCache {
                     .as_ref()
                     .is_some_and(|held| held.owns(space.name()))
             {
-                existing.replace_borders(snapshot.elements);
+                existing.replace_fills(snapshot.elements);
             }
         }
         snapshots.retain(|owner, snapshot| {
@@ -581,6 +588,7 @@ impl SnapshotRefresh {
         entry.elements.push(CachedRenderElement::Border {
             id: border.id,
             commit: border.commit,
+            kind: border.kind,
             fill: border.fill,
             geometry,
             logical_size,
@@ -666,6 +674,7 @@ impl CachedRenderElement {
             Self::Border {
                 id,
                 commit,
+                kind,
                 fill,
                 geometry,
                 logical_size,
@@ -675,6 +684,7 @@ impl CachedRenderElement {
             } => Self::Border {
                 id: id.clone(),
                 commit: *commit,
+                kind: *kind,
                 fill: *fill,
                 geometry: source.relocate_rect(target, *geometry),
                 logical_size: *logical_size,
@@ -855,6 +865,7 @@ impl CachedRenderElement {
             Self::Border {
                 id,
                 commit,
+                kind: _,
                 fill,
                 geometry,
                 logical_size,

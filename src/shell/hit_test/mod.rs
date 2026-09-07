@@ -207,10 +207,26 @@ impl ResizeOutputOwnership {
     }
 }
 
+/// What one shaped fill covers
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SceneFillKind {
+    /// The ring between `shape` and the `content` rectangle it encloses
+    Ring,
+    /// The whole of `shape`, rounded by `content_radius`
+    Whole,
+}
+
+impl SceneFillKind {
+    pub(crate) const fn covers_content(self) -> bool {
+        matches!(self, Self::Whole)
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct SceneBorder {
     pub(crate) id: Id,
     pub(crate) commit: CommitCounter,
+    pub(crate) kind: SceneFillKind,
     pub(crate) fill: BorderFill,
     pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) shape: Rectangle<i32, Logical>,
@@ -297,6 +313,12 @@ pub(crate) struct SceneResize {
     pub(crate) content_revision: u64,
     pub(crate) protocol_blurs: Vec<SceneBlur>,
     pub(crate) blur: Option<SceneBlur>,
+    /// The dim drawn over the interpolated content, at the rectangle the
+    /// renderer is actually drawing
+    pub(crate) dim: Option<SceneBorder>,
+    /// The dim a degraded fallback draws, at the target rectangle that
+    /// fallback paints
+    pub(crate) fallback_dim: Option<SceneBorder>,
     pub(crate) borders: Vec<SceneBorder>,
     pub(crate) fallback_borders: Vec<SceneBorder>,
     pub(crate) special: bool,
@@ -319,6 +341,12 @@ pub(crate) struct SceneOpenFade {
     pub(crate) protocol_blurs: Vec<SceneBlur>,
     pub(crate) blur: Option<SceneBlur>,
     pub(crate) fallback_blur: Option<SceneBlur>,
+    /// The dim drawn over a fading opening, absent for a whole-object one that
+    /// composites its own into its texture instead
+    pub(crate) dim: Option<SceneBorder>,
+    /// The unscaled dim, which is what a whole-object opening bakes in and
+    /// what a degraded fallback draws
+    pub(crate) fallback_dim: Option<SceneBorder>,
     pub(crate) borders: Vec<SceneBorder>,
     pub(crate) fallback_borders: Vec<SceneBorder>,
     pub(crate) special: bool,
@@ -367,7 +395,10 @@ impl SceneElement {
                 if border.exclusive_output && border.output_name != output_name {
                     return false;
                 }
-                let geometry = if border.primary && !border.content_radius.is_zero() {
+                let geometry = if border.kind == SceneFillKind::Ring
+                    && border.primary
+                    && !border.content_radius.is_zero()
+                {
                     border.shape
                 } else {
                     border.geometry
@@ -480,6 +511,7 @@ impl ShellState {
         Some(SceneElement::Border(SceneBorder {
             id: self.special_dim_id.clone(),
             commit: self.special_dim_commit,
+            kind: SceneFillKind::Whole,
             fill: BorderFill::solid(self.special_dim * visibility),
             geometry: Rectangle::new(bounds.location.into(), bounds.size.into()),
             output_name: output_name.to_owned(),
@@ -658,6 +690,18 @@ impl ShellState {
                         self.views[index].disable_blur();
                         None
                     };
+                let dim = self.views[index]
+                    .dim_element(
+                        sample.drawn.content,
+                        appearance.dim(),
+                        &output_name,
+                        sample.radius,
+                        special,
+                    )
+                    .map(|mut dim| {
+                        dim.snapshot_owner = snapshot_owner;
+                        dim
+                    });
                 elements.push(SceneElement::Resize(Box::new(SceneResize {
                     view_id: id,
                     generation: sample.generation,
@@ -679,6 +723,14 @@ impl ShellState {
                     content_revision: self.views[index].content_revision(),
                     protocol_blurs,
                     blur,
+                    dim,
+                    fallback_dim: fallback_dim_element(
+                        sample.target.content,
+                        appearance.dim(),
+                        &output_name,
+                        appearance.corner_radius(),
+                        special,
+                    ),
                     borders,
                     fallback_borders: resize_fallback_borders(
                         sample.target.outer,
@@ -732,6 +784,23 @@ impl ShellState {
                     project_window_blur(&mut blur, sample.outer, sample.scale, sample.offset);
                     blur
                 });
+                // A whole-object opening composites its dim into its own
+                // texture beside its border, so only a fade carries one as a
+                // separate scene element - the same split the borders above
+                // already make
+                let fallback_dim = self.views[index]
+                    .dim_element(content, appearance.dim(), &output_name, radius, special)
+                    .map(|mut dim| {
+                        dim.snapshot_owner = snapshot_owner;
+                        dim
+                    });
+                let dim = fallback_dim
+                    .clone()
+                    .filter(|_| sample.effect == sweets_config::WindowAnimationType::Fade)
+                    .map(|mut dim| {
+                        dim.fill = dim.fill.scaled(sample.visibility);
+                        dim
+                    });
                 elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
                     view_id: id,
                     generation: sample.generation,
@@ -748,6 +817,8 @@ impl ShellState {
                     protocol_blurs,
                     blur,
                     fallback_blur,
+                    dim,
+                    fallback_dim,
                     borders,
                     fallback_borders,
                     special,
@@ -795,6 +866,23 @@ impl ShellState {
                     project_window_blur(&mut blur, sample.outer, sample.scale, sample.offset);
                     blur
                 });
+                // A whole-object opening composites its dim into its own
+                // texture beside its border, so only a fade carries one as a
+                // separate scene element - the same split the borders above
+                // already make
+                let fallback_dim = self.views[index]
+                    .dim_element(content, appearance.dim(), &output_name, radius, special)
+                    .map(|mut dim| {
+                        dim.snapshot_owner = snapshot_owner;
+                        dim
+                    });
+                let dim = fallback_dim
+                    .clone()
+                    .filter(|_| sample.effect == sweets_config::WindowAnimationType::Fade)
+                    .map(|mut dim| {
+                        dim.fill = dim.fill.scaled(sample.fade);
+                        dim
+                    });
                 elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
                     view_id: id,
                     generation: sample.generation,
@@ -811,6 +899,8 @@ impl ShellState {
                     protocol_blurs,
                     blur,
                     fallback_blur,
+                    dim,
+                    fallback_dim,
                     borders,
                     fallback_borders,
                     special,
@@ -877,9 +967,20 @@ impl ShellState {
                     }
                 }
             }
-            elements.push(SceneElement::Surface(
-                frame.root_scene_surface(self.protocol_blur_for_appearance(appearance)),
-            ));
+            let root_surface =
+                frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
+            if let Some(mut dim) = self.views[index].dim_element(
+                content,
+                appearance.dim(),
+                &output_name,
+                radius,
+                special,
+            ) {
+                dim.snapshot_owner = snapshot_owner;
+                dim.exclusive_output = exclusive_output;
+                elements.push(SceneElement::Border(dim));
+            }
+            elements.push(SceneElement::Surface(root_surface));
             if let Some(mut blur) =
                 self.scene_blur_for_view(index, content, appearance, &output_name)
             {
@@ -1200,6 +1301,7 @@ fn resize_fallback_borders(
         .map(|(index, geometry)| SceneBorder {
             id: Id::new(),
             commit: CommitCounter::default(),
+            kind: SceneFillKind::Ring,
             fill,
             geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
             shape: Rectangle::new(outer.location.into(), outer.size.into()),
@@ -1213,6 +1315,41 @@ fn resize_fallback_borders(
             special,
         })
         .collect()
+}
+
+/// The dim a degraded fallback draws, with a scene identity of its own
+fn fallback_dim_element(
+    content: LayoutRect,
+    dim: sweets_config::ViewDim,
+    output_name: &str,
+    radius: sweets_config::CornerRadius,
+    special: bool,
+) -> Option<SceneBorder> {
+    if dim.is_none() {
+        return None;
+    }
+    let rectangle = Rectangle::new(content.location.into(), content.size.into());
+    Some(SceneBorder {
+        id: Id::new(),
+        commit: CommitCounter::default(),
+        kind: SceneFillKind::Whole,
+        fill: BorderFill::solid(smithay::backend::renderer::Color32F::new(
+            0.0,
+            0.0,
+            0.0,
+            dim.value(),
+        )),
+        geometry: rectangle,
+        shape: rectangle,
+        content: rectangle,
+        content_radius: radius,
+        width: 0,
+        primary: true,
+        output_name: output_name.to_owned(),
+        exclusive_output: false,
+        snapshot_owner: None,
+        special,
+    })
 }
 
 fn resolved_corner_radius(
@@ -1233,8 +1370,8 @@ fn resolved_corner_radius(
 mod tests {
     use super::{
         BorderFill, ResizeOutputOwnership, SceneBlur, SceneBorder, SceneDamage, SceneElement,
-        SceneRounding, output_owned_animation_visible, project_opening_blur, project_window_blur,
-        resolved_corner_radius,
+        SceneFillKind, SceneRounding, output_owned_animation_visible, project_opening_blur,
+        project_window_blur, resolved_corner_radius,
     };
     use crate::layout::LayoutRect;
     use smithay::{backend::renderer::element::Id, utils::Rectangle};
@@ -1288,6 +1425,7 @@ mod tests {
             SceneElement::Border(SceneBorder {
                 id: Id::new(),
                 commit: Default::default(),
+                kind: SceneFillKind::Ring,
                 fill: BorderFill::solid([1.0, 1.0, 1.0, 1.0].into()),
                 geometry,
                 shape: geometry,

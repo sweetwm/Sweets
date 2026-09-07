@@ -7,12 +7,13 @@ use crate::{
     layout::LayoutRect,
     shell::{
         appearance::border::BorderFill,
-        hit_test::{SceneBlur, SceneBorder, SceneDamage},
+        hit_test::{SceneBlur, SceneBorder, SceneDamage, SceneFillKind},
     },
 };
 
 pub(in crate::shell) struct ViewVisual {
     strips: [BorderStrip; 4],
+    dim: DimFill,
     rounding_radius: sweets_config::CornerRadius,
     rounding_id: Id,
     rounding_commit: CommitCounter,
@@ -44,6 +45,13 @@ struct BorderStrip {
     radius: sweets_config::CornerRadius,
 }
 
+/// The overlay one view is darkened under while another view holds focus
+struct DimFill {
+    id: Id,
+    commit: CommitCounter,
+    parameters: Option<(sweets_config::ViewDim, sweets_config::CornerRadius)>,
+}
+
 impl ViewVisual {
     pub(in crate::shell) fn new() -> Self {
         Self {
@@ -54,6 +62,11 @@ impl ViewVisual {
                 width: 0,
                 radius: sweets_config::CornerRadius::default(),
             }),
+            dim: DimFill {
+                id: Id::new(),
+                commit: CommitCounter::default(),
+                parameters: None,
+            },
             rounding_radius: sweets_config::CornerRadius::default(),
             rounding_id: Id::new(),
             rounding_commit: CommitCounter::default(),
@@ -91,6 +104,7 @@ impl ViewVisual {
                 SceneBorder {
                     id: strip.id.clone(),
                     commit: strip.commit,
+                    kind: SceneFillKind::Ring,
                     fill: strip.fill,
                     geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
                     shape: Rectangle::new(outer.location.into(), outer.size.into()),
@@ -105,6 +119,42 @@ impl ViewVisual {
                 }
             })
             .collect()
+    }
+
+    /// The dim drawn over one view's content, absent when it resolves nothing
+    pub(in crate::shell) fn dim_element(
+        &mut self,
+        content: LayoutRect,
+        dim: sweets_config::ViewDim,
+        output_name: &str,
+        radius: sweets_config::CornerRadius,
+        special: bool,
+    ) -> Option<SceneBorder> {
+        let parameters = (dim, radius);
+        if self.dim.parameters != Some(parameters) {
+            self.dim.parameters = Some(parameters);
+            self.dim.commit.increment();
+        }
+        if dim.is_none() {
+            return None;
+        }
+        let rectangle = Rectangle::new(content.location.into(), content.size.into());
+        Some(SceneBorder {
+            id: self.dim.id.clone(),
+            commit: self.dim.commit,
+            kind: SceneFillKind::Whole,
+            fill: BorderFill::solid(Color32F::new(0.0, 0.0, 0.0, dim.value())),
+            geometry: rectangle,
+            shape: rectangle,
+            content: rectangle,
+            content_radius: radius,
+            width: 0,
+            primary: true,
+            output_name: output_name.to_owned(),
+            exclusive_output: false,
+            snapshot_owner: None,
+            special,
+        })
     }
 
     pub(in crate::shell) fn rounding_damage(

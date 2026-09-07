@@ -37,6 +37,11 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             config.window_mut().set_opacity(states);
             Ok(())
         }
+        "dim_inactive" => {
+            let dim = crate::appearance::lua::parse_dim(value, "window.dim_inactive")?;
+            config.window_mut().set_dim_inactive(dim);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown window field `{key}`"))),
     })
 }

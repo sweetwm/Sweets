@@ -108,6 +108,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut corner_radius = None;
     let mut on_activate = None;
     let mut opacity = crate::OpacityStates::default();
+    let mut dim_inactive = None;
     let mut blur = None;
     let mut blur_mode = None;
     let mut idle_inhibit = None;
@@ -205,6 +206,14 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 )?;
                 Ok(())
             }
+            "dim_inactive" if api.accepts_appearance() => {
+                appearance_property = true;
+                dim_inactive = Some(crate::appearance::lua::parse_dim(
+                    value,
+                    &format!("{} dim_inactive", api.context()),
+                )?);
+                Ok(())
+            }
             "blur" if api.accepts_appearance() => {
                 appearance_property = true;
                 blur = Some(boolean_value(value, &format!("{} blur", api.context()))?);
@@ -281,7 +290,8 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
             api.context()
         )));
     }
-    let appearance_policy = AppearancePolicy::new(opacity, blur, blur_mode, idle_inhibit);
+    let appearance_policy =
+        AppearancePolicy::new(opacity, dim_inactive, blur, blur_mode, idle_inhibit);
     debug_assert_eq!(
         appearance_property,
         !appearance_policy.is_empty() || !popup_policy.is_empty()

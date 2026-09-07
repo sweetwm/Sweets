@@ -7,7 +7,8 @@ pub(super) mod window;
 use std::sync::Arc;
 
 use sweets_config::{
-    OpacityState, ViewAppearance, ViewIdentity, ViewOpacity, WindowRule, resolve_view_appearance,
+    DimState, OpacityState, ViewAppearance, ViewDim, ViewIdentity, ViewOpacity, WindowRule,
+    resolve_view_appearance,
 };
 use tracing::debug;
 
@@ -60,6 +61,11 @@ pub(super) struct PresentedAppearance {
     /// The factor a drag attenuates this appearance's backdrop effect by, and
     /// `OPAQUE` whenever no drag is carrying the view
     backdrop: sweets_config::ViewOpacity,
+    /// How far this appearance's content is darkened, `NONE` while it holds
+    /// focus. The backdrop effect's own alpha is never attenuated by this: the
+    /// dim is one layer above the effect, so nothing reintroduces the sharp
+    /// scene the effect replaced
+    dim: sweets_config::ViewDim,
 }
 
 impl PresentedAppearance {
@@ -69,6 +75,7 @@ impl PresentedAppearance {
         blur_epoch: u64,
         corner_radius: sweets_config::CornerRadius,
         opacity: sweets_config::ViewOpacity,
+        dim: sweets_config::ViewDim,
     ) -> Self {
         Self {
             decision,
@@ -77,6 +84,7 @@ impl PresentedAppearance {
             corner_radius,
             opacity,
             backdrop: sweets_config::ViewOpacity::OPAQUE,
+            dim,
         }
     }
 
@@ -84,17 +92,20 @@ impl PresentedAppearance {
     pub(super) fn with_opacity(mut self, drawn: opacity::DrawnOpacity) -> Self {
         self.opacity = drawn.content;
         self.backdrop = drawn.backdrop;
+        self.dim = drawn.dim;
         self
     }
 
-    /// Adopts a reloaded decision, and the opacity it now resolves
+    /// Adopts a reloaded decision, and the opacity and dim it now resolves
     pub(super) fn replace_decision(
         &mut self,
         decision: AppearanceDecision,
         opacity: sweets_config::ViewOpacity,
+        dim: sweets_config::ViewDim,
     ) {
         self.decision = decision;
         self.opacity = opacity;
+        self.dim = dim;
     }
 
     pub(super) fn replace_blur(&mut self, blur: sweets_config::BlurConfig, blur_epoch: u64) {
@@ -114,6 +125,11 @@ impl PresentedAppearance {
     /// The drag attenuation this appearance's backdrop effects are drawn with
     pub(super) fn backdrop_attenuation(self) -> sweets_config::ViewOpacity {
         self.backdrop
+    }
+
+    /// The darkening this appearance's content is drawn under
+    pub(super) fn dim(self) -> sweets_config::ViewDim {
+        self.dim
     }
 
     pub(super) fn popup_opacity(self) -> f32 {
@@ -210,6 +226,17 @@ impl AppearanceDecision {
         self.appearance.dragged_opacity()
     }
 
+    /// The configured darkening while another view holds focus
+    pub(super) fn dim_inactive(self) -> ViewDim {
+        self.appearance.dim_inactive()
+    }
+
+    /// The configured darkening for one focus and cover state, before any
+    /// crossfade
+    pub(super) fn dim_value(self, state: DimState) -> ViewDim {
+        self.appearance.dim_for(state)
+    }
+
     pub(super) fn blur(self) -> Option<bool> {
         self.appearance.blur()
     }
@@ -276,6 +303,7 @@ impl ShellState {
             self.blur_epoch,
             self.effective_corner_radius(view_id, outer),
             self.view_opacity_target(view, visually_focused),
+            self.view_dim_target(view, visually_focused),
         ))
     }
 
@@ -293,6 +321,7 @@ impl ShellState {
                     self.blur_epoch,
                     radius,
                     sweets_config::ViewOpacity::OPAQUE,
+                    sweets_config::ViewDim::NONE,
                 )
             })
             .with_opacity(self.drawn_opacity(view))
@@ -373,6 +402,7 @@ impl ShellState {
                     opacity = decision.opacity(),
                     unfocused_opacity = decision.opacity_value(OpacityState::UNFOCUSED).value(),
                     dragged_opacity = ?decision.dragged_opacity().map(ViewOpacity::value),
+                    dim_inactive = decision.dim_inactive().value(),
                     popup_opacity = decision.popup_opacity(),
                     popup_blur = ?decision.popup_blur(),
                     popup_blur_mode = ?decision.popup_blur_mode(),
@@ -393,6 +423,7 @@ impl ShellState {
                     .opacity_value(OpacityState::UNFOCUSED)
                     != decision.opacity_value(OpacityState::UNFOCUSED)
                 || view.appearance_decision().dragged_opacity() != decision.dragged_opacity()
+                || view.appearance_decision().dim_inactive() != decision.dim_inactive()
             {
                 view.opacity_fade.forget();
             }
@@ -402,7 +433,8 @@ impl ShellState {
         let visually_focused = self.visually_focused_view();
         for (view_id, decision) in updated {
             let opacity = decision.opacity_value(self.opacity_state_for(view_id, visually_focused));
-            self.replace_presented_appearance_decision(view_id, decision, opacity);
+            let dim = decision.dim_value(self.dim_state_for(view_id, visually_focused));
+            self.replace_presented_appearance_decision(view_id, decision, opacity, dim);
         }
         update
     }
@@ -504,6 +536,7 @@ mod tests {
             4,
             sweets_config::CornerRadius::uniform(12),
             sweets_config::ViewOpacity::OPAQUE,
+            sweets_config::ViewDim::NONE,
         );
 
         let replaced = AppearanceRuleSet::new(2, replacement.window(), replacement.window_rules())
@@ -511,6 +544,7 @@ mod tests {
         held.replace_decision(
             replaced,
             replaced.opacity_value(sweets_config::OpacityState::FOCUSED),
+            replaced.dim_value(sweets_config::DimState::default()),
         );
         held.replace_blur(replacement.blur(), 5);
 
@@ -553,6 +587,7 @@ mod tests {
             1,
             Default::default(),
             sweets_config::ViewOpacity::OPAQUE,
+            sweets_config::ViewDim::NONE,
         );
 
         assert!(appearance.blur_vetoed());
@@ -579,6 +614,7 @@ mod tests {
             1,
             Default::default(),
             sweets_config::ViewOpacity::OPAQUE,
+            sweets_config::ViewDim::NONE,
         );
 
         assert!(!appearance.popup_protocol_blur_enabled());

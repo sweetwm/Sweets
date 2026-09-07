@@ -1,25 +1,27 @@
 use std::time::Duration;
 
-use sweets_config::{OpacityState, ViewOpacity};
+use sweets_config::{DimState, OpacityState, ViewDim, ViewOpacity};
 
 use crate::{animation::Timeline, desktop::ViewId};
 
 use crate::shell::{ShellState, View};
 
-/// What one view is drawn with: its whole-content opacity, and the factor a
-/// drag attenuates its backdrop effect by
+/// What one view is drawn with: its whole-content opacity, the factor a drag
+/// attenuates its backdrop effect by, and how far its content is darkened
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) struct DrawnOpacity {
     pub(in crate::shell) content: ViewOpacity,
     pub(in crate::shell) backdrop: ViewOpacity,
+    pub(in crate::shell) dim: ViewDim,
 }
 
 impl DrawnOpacity {
-    /// One content opacity with no drag attenuating its backdrop
+    /// One content opacity with no drag attenuating its backdrop and no dim
     pub(in crate::shell) const fn settled(content: ViewOpacity) -> Self {
         Self {
             content,
             backdrop: ViewOpacity::OPAQUE,
+            dim: ViewDim::NONE,
         }
     }
 
@@ -30,6 +32,9 @@ impl DrawnOpacity {
         Self {
             content: axis(from.content, to.content),
             backdrop: axis(from.backdrop, to.backdrop),
+            dim: ViewDim::clamped(
+                from.dim.value() + (to.dim.value() - from.dim.value()) * progress,
+            ),
         }
     }
 }
@@ -116,8 +121,12 @@ impl OpacityFade {
     }
 }
 
-/// The opacity pair one view's appearance resolves in a given state
-fn drawn_target(decision: super::AppearanceDecision, state: OpacityState) -> DrawnOpacity {
+/// The opacity pair and the dim one view's appearance resolves in a given state
+fn drawn_target(
+    decision: super::AppearanceDecision,
+    state: OpacityState,
+    dim_state: DimState,
+) -> DrawnOpacity {
     let content = decision.opacity_value(state);
     let settled = decision.opacity_value(OpacityState::new(state.focused(), false));
     let backdrop = if settled.value() > 0.0 {
@@ -125,7 +134,11 @@ fn drawn_target(decision: super::AppearanceDecision, state: OpacityState) -> Dra
     } else {
         ViewOpacity::OPAQUE
     };
-    DrawnOpacity { content, backdrop }
+    DrawnOpacity {
+        content,
+        backdrop,
+        dim: decision.dim_value(dim_state),
+    }
 }
 
 impl ShellState {
@@ -141,6 +154,18 @@ impl ShellState {
         )
     }
 
+    /// The focus and cover state one view's configured dim resolves through
+    pub(in crate::shell) fn dim_state_for(
+        &self,
+        view_id: ViewId,
+        visually_focused: Option<ViewId>,
+    ) -> DimState {
+        DimState::new(
+            visually_focused == Some(view_id),
+            self.desktop.is_fullscreen(view_id),
+        )
+    }
+
     /// The opacity this view's configuration resolves for its current focus
     /// and drag state, before any crossfade
     pub(in crate::shell) fn view_opacity_target(
@@ -150,6 +175,17 @@ impl ShellState {
     ) -> ViewOpacity {
         view.appearance_decision()
             .opacity_value(self.opacity_state_for(view.id(), visually_focused))
+    }
+
+    /// The dim this view's configuration resolves for its current focus and
+    /// cover state, before any crossfade
+    pub(in crate::shell) fn view_dim_target(
+        &self,
+        view: &View,
+        visually_focused: Option<ViewId>,
+    ) -> ViewDim {
+        view.appearance_decision()
+            .dim_value(self.dim_state_for(view.id(), visually_focused))
     }
 
     /// The opacity this view is drawn with right now
@@ -166,13 +202,25 @@ impl ShellState {
         let dragged = self.desktop.dragged_view();
         let master_enabled = self.animations.enabled();
         let spec = self.animations.window_opacity();
+        // The desktop is borrowed for the fullscreen fact before the views are
+        // borrowed mutably, so the loop below asks nothing of it
+        let fullscreen = self
+            .views
+            .iter()
+            .filter(|view| self.desktop.is_fullscreen(view.id()))
+            .map(View::id)
+            .collect::<std::collections::HashSet<_>>();
         let mut live = false;
         for view in &mut self.views {
             let state = OpacityState::new(
                 visually_focused == Some(view.id()),
                 dragged == Some(view.id()),
             );
-            let target = drawn_target(view.appearance_decision(), state);
+            let dim_state = DimState::new(
+                visually_focused == Some(view.id()),
+                fullscreen.contains(&view.id()),
+            );
+            let target = drawn_target(view.appearance_decision(), state, dim_state);
             live |= view
                 .opacity_fade
                 .prepare(target, sampled_at, master_enabled, spec);
@@ -196,7 +244,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{DrawnOpacity, OpacityFade};
-    use sweets_config::ViewOpacity;
+    use sweets_config::{ViewDim, ViewOpacity};
 
     fn opacity(value: f64) -> ViewOpacity {
         ViewOpacity::new(value).expect("the test opacity is inside the validated range")
@@ -213,6 +261,7 @@ mod tests {
         DrawnOpacity {
             content: opacity(content),
             backdrop: opacity(backdrop),
+            dim: ViewDim::NONE,
         }
     }
 
@@ -288,6 +337,31 @@ mod tests {
             spec(160)
         ));
         assert_eq!(fade.sample, Some(dragged(0.6, 0.6)));
+    }
+
+    #[test]
+    fn the_dim_rides_the_same_timeline_as_the_content_opacity() {
+        let unfocused = DrawnOpacity {
+            content: opacity(0.7),
+            backdrop: ViewOpacity::OPAQUE,
+            dim: ViewDim::new(0.4).expect("the test dim is inside the validated range"),
+        };
+        let mut fade = OpacityFade::default();
+        fade.prepare(settled(1.0), Duration::ZERO, true, spec(160));
+        assert!(fade.prepare(unfocused, Duration::ZERO, true, spec(160)));
+
+        let midpoint = fade
+            .prepare(unfocused, Duration::from_millis(80), true, spec(160))
+            .then(|| fade.sample.expect("a live fade has a sample"))
+            .expect("the fade is still running at its midpoint");
+        assert!(midpoint.content.value() > 0.7 && midpoint.content.value() < 1.0);
+        assert!(
+            midpoint.dim.value() > 0.0 && midpoint.dim.value() < 0.4,
+            "{midpoint:?}"
+        );
+
+        assert!(!fade.prepare(unfocused, Duration::from_millis(160), true, spec(160)));
+        assert_eq!(fade.sample, Some(unfocused));
     }
 
     #[test]
