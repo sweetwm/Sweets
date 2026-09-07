@@ -121,7 +121,8 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     // A layer surface has no focus state and no pointer move grab, so it
     // contributes neither an unfocused nor a dragged opacity, and no unfocused
     // darkening either, and it is not a managed window, so it contributes no
-    // idle-inhibition mode
+    // idle-inhibition mode. It is drawn from its own live surface tree whenever
+    // its output is drawn at all, so it never opts into hidden-surface pacing
     let policy = AppearancePolicy::new(
         crate::OpacityStates {
             focused: opacity,
@@ -131,6 +132,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         None,
         blur,
         blur_mode,
+        None,
         None,
     );
     let animation = LayerAnimationPolicy::new(animation, animation_direction, animation_distance);

@@ -250,6 +250,11 @@ impl AppearanceDecision {
         self.appearance.idle_inhibit()
     }
 
+    /// Whether this view's rules keep it paced while it is drawn nowhere
+    pub(super) fn render_unfocused(self) -> bool {
+        self.appearance.render_unfocused()
+    }
+
     pub(super) fn popup_opacity(self) -> f32 {
         self.popup_opacity_value().value()
     }
@@ -408,6 +413,7 @@ impl ShellState {
                     popup_blur_mode = ?decision.popup_blur_mode(),
                     popup_corner_radius = ?decision.popup_corner_radius(),
                     idle_inhibit = decision.idle_inhibit().as_str(),
+                    render_unfocused = decision.render_unfocused(),
                     "updated live view appearance"
                 );
             }

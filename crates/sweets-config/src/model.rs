@@ -376,6 +376,7 @@ pub struct GeneralConfig {
     move_cross_monitor: bool,
     drag_center_cursor: bool,
     snap: SnapConfig,
+    render_unfocused_fps: RenderUnfocusedFps,
 }
 
 impl GeneralConfig {
@@ -429,6 +430,11 @@ impl GeneralConfig {
         self.snap
     }
 
+    /// Enforced pacing cap for windows whose `render_unfocused` rule is set
+    pub fn render_unfocused_fps(&self) -> RenderUnfocusedFps {
+        self.render_unfocused_fps
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
     }
@@ -468,6 +474,10 @@ impl GeneralConfig {
     pub(crate) fn set_snap(&mut self, snap: SnapConfig) {
         self.snap = snap;
     }
+
+    pub(crate) fn set_render_unfocused_fps(&mut self, fps: RenderUnfocusedFps) {
+        self.render_unfocused_fps = fps;
+    }
 }
 
 impl Default for GeneralConfig {
@@ -483,6 +493,7 @@ impl Default for GeneralConfig {
             move_cross_monitor: true,
             drag_center_cursor: true,
             snap: SnapConfig::default(),
+            render_unfocused_fps: RenderUnfocusedFps::default(),
         }
     }
 }
@@ -646,6 +657,41 @@ impl Eq for ReorderRatio {}
 impl Default for ReorderRatio {
     fn default() -> Self {
         Self(0.3)
+    }
+}
+
+/// Enforced cap on how often a `render_unfocused` window that is drawn nowhere
+/// is given a frame callback
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RenderUnfocusedFps(u8);
+
+impl RenderUnfocusedFps {
+    /// Slowest accepted pacing rate
+    pub const MIN: u8 = 1;
+    /// Fastest accepted pacing rate
+    pub const MAX: u8 = 60;
+
+    /// Validates a configured rate in frames per second
+    pub fn new(value: u8) -> Option<Self> {
+        (Self::MIN..=Self::MAX)
+            .contains(&value)
+            .then_some(Self(value))
+    }
+
+    /// Returns the validated rate in frames per second
+    pub fn value(self) -> u8 {
+        self.0
+    }
+
+    /// The interval one paced surface waits between frame callbacks
+    pub fn interval(self) -> std::time::Duration {
+        std::time::Duration::from_nanos(1_000_000_000 / u64::from(self.0.max(Self::MIN)))
+    }
+}
+
+impl Default for RenderUnfocusedFps {
+    fn default() -> Self {
+        Self(15)
     }
 }
 

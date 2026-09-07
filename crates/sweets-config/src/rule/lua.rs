@@ -112,6 +112,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut blur = None;
     let mut blur_mode = None;
     let mut idle_inhibit = None;
+    let mut render_unfocused = None;
     let mut popup_policy = PopupAppearancePolicy::default();
     let mut opening_property = false;
     let mut appearance_property = false;
@@ -241,6 +242,14 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 })?);
                 Ok(())
             }
+            "render_unfocused" if api.accepts_appearance() => {
+                appearance_property = true;
+                render_unfocused = Some(boolean_value(
+                    value,
+                    &format!("{} render_unfocused", api.context()),
+                )?);
+                Ok(())
+            }
             "popups" if api.accepts_appearance() => {
                 appearance_property = true;
                 popup_policy =
@@ -290,8 +299,14 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
             api.context()
         )));
     }
-    let appearance_policy =
-        AppearancePolicy::new(opacity, dim_inactive, blur, blur_mode, idle_inhibit);
+    let appearance_policy = AppearancePolicy::new(
+        opacity,
+        dim_inactive,
+        blur,
+        blur_mode,
+        idle_inhibit,
+        render_unfocused,
+    );
     debug_assert_eq!(
         appearance_property,
         !appearance_policy.is_empty() || !popup_policy.is_empty()

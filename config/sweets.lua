@@ -86,6 +86,9 @@ sweets.general({
         -- Land a gap short of flush, where a tiled window would sit.
         respect_gaps = false,
     },
+    -- Frame rate for windows kept drawing by the render_unfocused window rule
+    -- below. A cap from 1 to 60; nothing is paced unless a rule asks for it.
+    render_unfocused_fps = 15,
 })
 
 -- === Layout ===
@@ -492,6 +495,22 @@ sweets.animations({
 -- A well-behaved Wayland player already inhibits by itself and needs no rule.
 --
 -- sweets.window_rule({ backend = "xwayland", app_id = "vlc", idle_inhibit = "fullscreen" })
+
+-- Keeping a hidden window drawing
+
+-- A window that is on screen nowhere gets no frame callbacks, so a client that
+-- draws only when told a frame is due freezes there - which is what a shared
+-- window does the moment you switch workspaces. render_unfocused keeps it
+-- drawing at general.render_unfocused_fps. It is still composited on no
+-- output. Minimized windows are never paced.
+--
+-- Set it on the window being captured, not the tool capturing it: a rule on
+-- OBS keeps OBS's own window drawing and does nothing for its sources. Each
+-- one keeps a client rendering that would otherwise be idle, so name the
+-- windows you actually share rather than a broad match. On more than one
+-- monitor, a window is hidden only once its own monitor switches away.
+--
+-- sweets.window_rule({ app_id = "org.mozilla.firefox", render_unfocused = true })
 
 -- Layer rules
 

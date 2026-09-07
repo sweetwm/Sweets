@@ -32,6 +32,7 @@ use crate::{
     ipc::IpcServer,
     notify::{ConfigErrorBarLoader, ConfigErrorBarWorker},
     protocol::IdleTimerUpdate,
+    protocol::RenderUnfocusedTimerUpdate,
     session::{ProcessLauncher, SessionManager},
 };
 
@@ -187,6 +188,7 @@ pub(crate) struct RuntimeData {
     idle_timer: Option<RegistrationToken>,
     cursor_timer: Option<RegistrationToken>,
     cursor_inactivity_timer: Option<RegistrationToken>,
+    render_unfocused_timer: Option<RegistrationToken>,
     resize_transaction_timer: Option<RegistrationToken>,
     frame_timers: HashMap<String, RegistrationToken>,
     commit_timing_timer: Option<(RegistrationToken, std::time::Duration)>,
@@ -988,6 +990,7 @@ impl State {
         self.enforce_input_method_suspension();
         self.repair_x11_keyboard_grab();
         self.refresh_idle_inhibition();
+        self.refresh_render_unfocused_pacing(self.backend.rendering_active());
         self.process_output_power_requests();
         self.process_output_management_requests();
         self.process_gamma_requests();
@@ -995,6 +998,7 @@ impl State {
         self.update_idle_timer(loop_handle)?;
         self.update_cursor_timer(loop_handle)?;
         self.update_cursor_inactivity_timer(loop_handle)?;
+        self.update_render_unfocused_timer(loop_handle)?;
         self.update_resize_transaction_timer(loop_handle)?;
         if let Some((generation, delay)) = self.take_session_lock_deadline() {
             loop_handle
@@ -1266,6 +1270,42 @@ impl State {
                     .map_err(calloop::Error::from)
                     .context("registering cursor inactivity deadline")?;
                 self.cursor_inactivity_timer = Some(token);
+            }
+        }
+        Ok(())
+    }
+
+    /// Registers the capped `render_unfocused` pacing tick
+    fn update_render_unfocused_timer(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, State>,
+    ) -> Result<(), RuntimeError> {
+        match self.take_render_unfocused_timer_update() {
+            RenderUnfocusedTimerUpdate::Unchanged => return Ok(()),
+            RenderUnfocusedTimerUpdate::Cancel => {
+                if let Some(token) = self.render_unfocused_timer.take() {
+                    loop_handle.remove(token);
+                }
+            }
+            RenderUnfocusedTimerUpdate::Schedule { revision, delay } => {
+                if let Some(token) = self.render_unfocused_timer.take() {
+                    loop_handle.remove(token);
+                }
+                let token = loop_handle
+                    .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                        let time = state.backend.elapsed();
+                        let presenting = state.backend.rendering_active();
+                        match state.handle_render_unfocused_tick(revision, time, presenting) {
+                            Some(delay) => TimeoutAction::ToDuration(delay),
+                            None => {
+                                state.render_unfocused_timer = None;
+                                TimeoutAction::Drop
+                            }
+                        }
+                    })
+                    .map_err(calloop::Error::from)
+                    .context("registering render_unfocused pacing tick")?;
+                self.render_unfocused_timer = Some(token);
             }
         }
         Ok(())

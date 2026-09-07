@@ -16,6 +16,33 @@ use super::super::State;
 
 const FRAME_CALLBACK_OVERDUE: Duration = Duration::from_millis(995);
 
+/// Why one surface tree is being given frame callbacks this round
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum PacedFrame {
+    /// A surface drawn on this output in the scene just submitted
+    Scene { cycle: u64 },
+    /// A configured-but-unready transaction participant, paced on its held
+    /// presentation's output even though scanout attribution has moved
+    Transaction { cycle: u64 },
+    /// A surface the `render_unfocused` rule paces while it is drawn nowhere
+    Unfocused,
+}
+
+impl PacedFrame {
+    /// Whether a stale scanout attribution may veto this send
+    fn overrides_scanout_attribution(self) -> bool {
+        matches!(self, Self::Transaction { .. } | Self::Unfocused)
+    }
+
+    /// The output frame cycle this send is deduplicated within, if any
+    fn cycle(self) -> Option<u64> {
+        match self {
+            Self::Scene { cycle } | Self::Transaction { cycle } => Some(cycle),
+            Self::Unfocused => None,
+        }
+    }
+}
+
 #[derive(Default)]
 struct SurfaceFrameCycle {
     last_sent: RefCell<Option<(WeakOutput, u64)>>,
@@ -23,7 +50,7 @@ struct SurfaceFrameCycle {
 
 impl State {
     pub(crate) fn send_frame_callbacks(&mut self, output: &Output, time: Duration) {
-        let Some((output_geometry, sequence)) = self
+        let Some((output_geometry, cycle)) = self
             .outputs
             .iter()
             .find(|registered| registered.output == *output)
@@ -47,15 +74,20 @@ impl State {
             .into_iter()
             .filter(|surface| surface.visible_on_output(&output_name, output_geometry))
         {
-            let callbacks =
-                send_paced_surface_tree(&surface.surface, output, time, sequence, false);
+            let callbacks = send_paced_surface_tree(
+                &surface.surface,
+                output,
+                time,
+                PacedFrame::Scene { cycle },
+            );
             self.frame_diagnostics
                 .record_callbacks(&surface.surface, callbacks);
             sent = sent.saturating_add(callbacks);
         }
 
         for surface in &transaction_surfaces {
-            let callbacks = send_paced_surface_tree(surface, output, time, sequence, true);
+            let callbacks =
+                send_paced_surface_tree(surface, output, time, PacedFrame::Transaction { cycle });
             self.frame_diagnostics.record_callbacks(surface, callbacks);
             sent = sent.saturating_add(callbacks);
         }
@@ -65,14 +97,16 @@ impl State {
             .contains(self.input.pointer_location)
             && let Some(surface) = self.cursor_surface().cloned()
         {
-            let callbacks = send_paced_surface_tree(&surface, output, time, sequence, false);
+            let callbacks =
+                send_paced_surface_tree(&surface, output, time, PacedFrame::Scene { cycle });
             self.frame_diagnostics.record_callbacks(&surface, callbacks);
             sent = sent.saturating_add(callbacks);
         }
         if self.dnd_icon_on_output(output_geometry)
             && let Some(surface) = self.dnd_icon_surface().cloned()
         {
-            let callbacks = send_paced_surface_tree(&surface, output, time, sequence, false);
+            let callbacks =
+                send_paced_surface_tree(&surface, output, time, PacedFrame::Scene { cycle });
             self.frame_diagnostics.record_callbacks(&surface, callbacks);
             sent = sent.saturating_add(callbacks);
         }
@@ -118,12 +152,11 @@ impl State {
     }
 }
 
-fn send_paced_surface_tree(
+pub(super) fn send_paced_surface_tree(
     root: &WlSurface,
     output: &Output,
     time: Duration,
-    sequence: u64,
-    transaction_participant: bool,
+    kind: PacedFrame,
 ) -> u64 {
     let mut sent = 0_u64;
     send_frames_surface_tree(
@@ -131,16 +164,7 @@ fn send_paced_surface_tree(
         output,
         time,
         Some(FRAME_CALLBACK_OVERDUE),
-        |surface, states| {
-            paced_primary_output(
-                surface,
-                states,
-                output,
-                sequence,
-                transaction_participant,
-                &mut sent,
-            )
-        },
+        |surface, states| paced_primary_output(surface, states, output, kind, &mut sent),
     );
     sent
 }
@@ -149,13 +173,12 @@ fn paced_primary_output(
     surface: &WlSurface,
     states: &SurfaceData,
     output: &Output,
-    sequence: u64,
-    transaction_participant: bool,
+    kind: PacedFrame,
     sent: &mut u64,
 ) -> Option<Output> {
     let primary_matches =
         surface_primary_scanout_output(surface, states).map(|primary| primary == *output);
-    if !frame_output_is_eligible(transaction_participant, primary_matches) {
+    if !frame_output_is_eligible(kind, primary_matches) {
         return None;
     }
 
@@ -169,23 +192,23 @@ fn paced_primary_output(
         return Some(output.clone());
     }
 
-    let cycle = states.data_map.get_or_insert(SurfaceFrameCycle::default);
-    let mut last_sent = cycle.last_sent.borrow_mut();
-    if last_sent
-        .as_ref()
-        .is_some_and(|(last_output, last_sequence)| {
-            last_output == output && *last_sequence == sequence
-        })
-    {
-        return None;
+    if let Some(cycle) = kind.cycle() {
+        let state = states.data_map.get_or_insert(SurfaceFrameCycle::default);
+        let mut last_sent = state.last_sent.borrow_mut();
+        if last_sent
+            .as_ref()
+            .is_some_and(|(last_output, last_cycle)| last_output == output && *last_cycle == cycle)
+        {
+            return None;
+        }
+        *last_sent = Some((output.downgrade(), cycle));
     }
-    *last_sent = Some((output.downgrade(), sequence));
     *sent = sent.saturating_add(pending);
     Some(output.clone())
 }
 
-fn frame_output_is_eligible(transaction_participant: bool, primary_matches: Option<bool>) -> bool {
-    transaction_participant || primary_matches != Some(false)
+fn frame_output_is_eligible(kind: PacedFrame, primary_matches: Option<bool>) -> bool {
+    kind.overrides_scanout_attribution() || primary_matches != Some(false)
 }
 
 fn surface_tree_has_callbacks(root: &WlSurface) -> bool {
@@ -214,7 +237,7 @@ fn surface_tree_has_callbacks(root: &WlSurface) -> bool {
 mod tests {
     use smithay::output::{Output, PhysicalProperties, Subpixel};
 
-    use super::{SurfaceFrameCycle, frame_output_is_eligible};
+    use super::{PacedFrame, SurfaceFrameCycle, frame_output_is_eligible};
 
     #[test]
     fn frame_pacing_does_not_keep_a_retired_output_alive() {
@@ -240,10 +263,21 @@ mod tests {
 
     #[test]
     fn held_transaction_output_overrides_stale_primary_attribution() {
-        assert!(frame_output_is_eligible(true, Some(false)));
-        assert!(frame_output_is_eligible(true, Some(true)));
-        assert!(!frame_output_is_eligible(false, Some(false)));
-        assert!(frame_output_is_eligible(false, Some(true)));
-        assert!(frame_output_is_eligible(false, None));
+        let scene = PacedFrame::Scene { cycle: 7 };
+        let transaction = PacedFrame::Transaction { cycle: 7 };
+        assert!(frame_output_is_eligible(transaction, Some(false)));
+        assert!(frame_output_is_eligible(transaction, Some(true)));
+        assert!(!frame_output_is_eligible(scene, Some(false)));
+        assert!(frame_output_is_eligible(scene, Some(true)));
+        assert!(frame_output_is_eligible(scene, None));
+    }
+
+    #[test]
+    fn hidden_pacing_ignores_attribution_and_the_output_frame_cycle() {
+        assert!(frame_output_is_eligible(PacedFrame::Unfocused, Some(false)));
+        assert!(frame_output_is_eligible(PacedFrame::Unfocused, None));
+        assert!(PacedFrame::Unfocused.cycle().is_none());
+        assert_eq!(PacedFrame::Scene { cycle: 3 }.cycle(), Some(3));
+        assert_eq!(PacedFrame::Transaction { cycle: 3 }.cycle(), Some(3));
     }
 }
