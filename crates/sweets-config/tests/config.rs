@@ -407,6 +407,10 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert!(!loaded.general().workspace_move_follow());
     assert!(!loaded.general().workspace_back_and_forth());
     assert!(loaded.general().drag_center_cursor());
+    assert!(!loaded.general().snap().enabled());
+    assert_eq!(loaded.general().snap().monitor_gap(), 10);
+    assert_eq!(loaded.general().snap().window_gap(), 10);
+    assert!(!loaded.general().snap().respect_gaps());
     assert!(loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.layout().master_position(), MasterPosition::Left);
@@ -726,6 +730,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 workspace_move_follow = true,
                 drag_center_cursor = false,
                 workspace_back_and_forth = true,
+                snap = { enabled = true, monitor_gap = 24, respect_gaps = true },
             })
             sweets.layout({
                 master = master,
@@ -834,6 +839,12 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.general().workspace_move_follow());
     assert!(!loaded.general().drag_center_cursor());
     assert!(loaded.general().workspace_back_and_forth());
+    assert!(loaded.general().snap().enabled());
+    assert_eq!(loaded.general().snap().monitor_gap(), 24);
+    // An omitted field keeps its authoritative default rather than collapsing
+    // to zero: these are independent switches, not the sides of one margin
+    assert_eq!(loaded.general().snap().window_gap(), 10);
+    assert!(loaded.general().snap().respect_gaps());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.layout().master_position(), MasterPosition::Right);
     assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Stack);
@@ -1032,6 +1043,13 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ workspace_count = 5.5 })"#,
         br#"sweets.general({ workspace_move_follow = 1 })"#,
         br#"sweets.general({ drag_center_cursor = 1 })"#,
+        br#"sweets.general({ snap = true })"#,
+        br#"sweets.general({ snap = { enabled = 1 } })"#,
+        br#"sweets.general({ snap = { monitor_gap = -1 } })"#,
+        br#"sweets.general({ snap = { window_gap = 257 } })"#,
+        br#"sweets.general({ snap = { window_gap = 10.5 } })"#,
+        br#"sweets.general({ snap = { respect_gaps = "yes" } })"#,
+        br#"sweets.general({ snap = { enable = true } })"#,
         br#"sweets.general({ workspace_back_and_forth = 1 })"#,
         br#"sweets.layout({ master = "50" })"#,
         br#"sweets.layout({ master = 91 })"#,

@@ -17,6 +17,7 @@ mod placement;
 mod presentation;
 mod reset;
 mod resize;
+mod snap;
 mod special;
 mod workspace;
 
@@ -436,6 +437,8 @@ pub(crate) struct DesktopState {
     minimized_order: Vec<ViewId>,
     tiled_move_visual: Option<placement::TiledMoveVisual>,
     move_overlay: Option<placement::MoveOverlay>,
+    snap: sweets_config::SnapConfig,
+    floating_snap: Option<snap::FloatingSnap>,
     next_view_id: u64,
     next_output_id: u64,
     next_urgency_mark: u64,
@@ -493,6 +496,8 @@ impl DesktopState {
             new_window: sweets_config::NewWindowPlacement::default(),
             reorder_ratio: sweets_config::ReorderRatio::default(),
             floating_step: sweets_config::LayoutConfig::default().floating_step(),
+            snap: sweets_config::SnapConfig::default(),
+            floating_snap: None,
             layout_cycle: LayoutKind::ALL.to_vec(),
             outputs: Vec::new(),
             output_memory: Vec::new(),
@@ -549,6 +554,15 @@ impl DesktopState {
             return false;
         }
         view.rule_size_bounds = bounds;
+        true
+    }
+
+    pub(crate) fn replace_snap(&mut self, snap: sweets_config::SnapConfig) -> bool {
+        if self.snap == snap {
+            return false;
+        }
+        // An active grab keeps the policy it sampled at its start
+        self.snap = snap;
         true
     }
 

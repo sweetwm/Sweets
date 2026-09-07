@@ -4,9 +4,9 @@ use crate::{
     AnimationsConfig, Binding, BlurConfig, BorderConfig, CursorConfig, DirectCommand,
     EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance, LayerIdentity, LayerRule,
     LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy, PointerConfig,
-    RuleResolutionError, SpecialConfig, SwitchBinding, ViewAppearance, ViewIdentity, WindowConfig,
-    WindowRule, WorkspaceRule, binding::emergency::emergency_bindings, resolve_layer_appearance,
-    resolve_view_appearance, rule::resolve_opening_policy,
+    RuleResolutionError, SnapConfig, SpecialConfig, SwitchBinding, ViewAppearance, ViewIdentity,
+    WindowConfig, WindowRule, WorkspaceRule, binding::emergency::emergency_bindings,
+    resolve_layer_appearance, resolve_view_appearance, rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols
@@ -375,6 +375,7 @@ pub struct GeneralConfig {
     focus_cross_monitor: bool,
     move_cross_monitor: bool,
     drag_center_cursor: bool,
+    snap: SnapConfig,
 }
 
 impl GeneralConfig {
@@ -423,6 +424,11 @@ impl GeneralConfig {
         self.drag_center_cursor
     }
 
+    /// Edge snapping applied to a floating window's pointer grab
+    pub fn snap(&self) -> SnapConfig {
+        self.snap
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
     }
@@ -458,6 +464,10 @@ impl GeneralConfig {
     pub(crate) fn set_drag_center_cursor(&mut self, enabled: bool) {
         self.drag_center_cursor = enabled;
     }
+
+    pub(crate) fn set_snap(&mut self, snap: SnapConfig) {
+        self.snap = snap;
+    }
 }
 
 impl Default for GeneralConfig {
@@ -472,6 +482,7 @@ impl Default for GeneralConfig {
             focus_cross_monitor: true,
             move_cross_monitor: true,
             drag_center_cursor: true,
+            snap: SnapConfig::default(),
         }
     }
 }

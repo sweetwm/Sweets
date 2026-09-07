@@ -1,5 +1,6 @@
 use super::{
     DesktopState, Direction, ResizeAxis, ResizeDirection, ViewId, ViewLifecycle, ViewMode,
+    snap::SnapEdges,
 };
 use crate::layout::LayoutRect;
 
@@ -223,6 +224,7 @@ impl DesktopState {
             self.set_floating(id, Some(geometry));
         }
         self.focus(id);
+        self.begin_floating_snap(id);
         self.target(id)
     }
 
@@ -237,6 +239,14 @@ impl DesktopState {
         if !self.is_focusable(id) || !self.is_floating(id) || self.is_covering(id) {
             return false;
         }
+        // A move belongs to whichever output the pointer is over; a resize
+        // cannot change output, so it keeps the view's own
+        let output = match kind {
+            GrabKind::Move => self
+                .output_workspace_at(pointer)
+                .map(|(output, _, _)| output),
+            GrabKind::Resize(_) => None,
+        };
         let bounds = match kind {
             GrabKind::Move => self
                 .output_workspace_at(pointer)
@@ -257,6 +267,11 @@ impl DesktopState {
             ),
             GrabKind::Resize(edges) => resized_geometry(origin, edges, delta),
         };
+        // Snapping transforms the rectangle the pointer asked for, before
+        // anything downstream sees it, so a snapped grab is indistinguishable
+        // from a freehand one that happened to land on the same coordinate
+        let output = output.or_else(|| self.output_for_view(id));
+        let geometry = self.snap_floating_geometry(id, geometry, snap_edges(kind), output);
         let geometry = match kind {
             GrabKind::Move => geometry,
             GrabKind::Resize(edges) => self.constrain_floating_geometry(id, geometry, edges),
@@ -492,6 +507,25 @@ fn resized_geometry(origin: LayoutRect, edges: ResizeEdge, delta: (i32, i32)) ->
         size.1 = origin.size.1.saturating_add(delta.1).max(MINIMUM_SIZE.1);
     }
     LayoutRect::new(location, size)
+}
+
+/// Which edge of each axis this grab is allowed to snap
+fn snap_edges(kind: GrabKind) -> (SnapEdges, SnapEdges) {
+    let GrabKind::Resize(edges) = kind else {
+        return (SnapEdges::Both, SnapEdges::Both);
+    };
+    (
+        axis_snap_edges(edges.left, edges.right),
+        axis_snap_edges(edges.top, edges.bottom),
+    )
+}
+
+fn axis_snap_edges(near: bool, far: bool) -> SnapEdges {
+    match (near, far) {
+        (true, false) => SnapEdges::Near,
+        (false, true) => SnapEdges::Far,
+        _ => SnapEdges::Fixed,
+    }
 }
 
 pub(super) fn clamp_recoverable(geometry: LayoutRect, bounds: LayoutRect) -> LayoutRect {

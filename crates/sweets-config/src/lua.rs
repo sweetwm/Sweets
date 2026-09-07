@@ -483,6 +483,11 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_drag_center_cursor(enabled);
             Ok(())
         }
+        "snap" => {
+            let snap = crate::snap::lua::snap_value(value, "general.snap")?;
+            config.general_mut().set_snap(snap);
+            Ok(())
+        }
         _ => Err(unknown_field("general", &key)),
     })
 }

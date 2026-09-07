@@ -205,6 +205,11 @@ impl LayoutGaps {
         self.outer.inset(bounds)
     }
 
+    /// The gap inserted once between two adjacent slots
+    pub(crate) fn inner(self) -> i32 {
+        self.inner
+    }
+
     pub(crate) fn suppresses_outer_gap(self, visible_slot_count: usize) -> bool {
         self.smart && visible_slot_count == 1
     }

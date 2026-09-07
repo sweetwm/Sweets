@@ -251,6 +251,7 @@ impl ShellState {
             self.sync_toplevel_configure(view_id);
             self.reconfigure_popups_for_output();
         }
+        self.desktop.clear_floating_snap();
         super::WindowGrabFinish {
             focus: self.deliver_keyboard_focus(),
             topology_changed,
@@ -278,6 +279,7 @@ impl ShellState {
             self.sync_toplevel_configure(view_id);
             self.reconfigure_popups_for_output();
         }
+        self.desktop.clear_floating_snap();
     }
 
     pub(super) fn cancel_floating_resize(&mut self, view_id: ViewId) -> bool {

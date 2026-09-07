@@ -76,6 +76,16 @@ sweets.general({
     move_cross_monitor = true,
     -- Center tiled windows when a MOD+left drag starts.
     drag_center_cursor = true,
+    -- Snap a dragged or resized floating window to the work area and to the
+    -- other floating windows on its output.
+    snap = {
+        enabled = false,
+        -- Capture distances, in logical pixels.
+        monitor_gap = 10,
+        window_gap = 10,
+        -- Land a gap short of flush, where a tiled window would sit.
+        respect_gaps = false,
+    },
 })
 
 -- === Layout ===
