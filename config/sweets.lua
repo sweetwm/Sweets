@@ -512,6 +512,24 @@ sweets.animations({
 --
 -- sweets.window_rule({ app_id = "org.mozilla.firefox", render_unfocused = true })
 
+-- Pinned windows
+
+-- A pinned window stays on its monitor across every workspace - the answer for
+-- a Picture-in-Picture video, a notes window, or a chat window. pin implies
+-- floating, so size and position are the only other fields worth writing. It
+-- is not the special workspace: nothing is dimmed and nothing else changes.
+--
+-- Only an ordinary floating window can be pinned. pin = true beside
+-- floating = false, maximized or fullscreen in one rule is a config error, and
+-- maximizing, fullscreening or tiling a pinned window later drops the pin.
+--
+-- sweets.window_rule({
+--     title = "Picture-in-Picture",
+--     pin = true,
+--     size = { 480, 270 },
+--     position = "bottom-right",
+-- })
+
 -- Layer rules
 
 -- Match namespaces and layers. A bare namespace string matches exactly and
@@ -580,6 +598,11 @@ sweets.bind("MOD+Shift+M", "restore_minimized")
 
 -- Recenter the focused floating window. Tiled windows are unaffected.
 -- sweets.bind("MOD+C", "center_window")
+
+-- Pin the focused floating window to its monitor: it then stays visible on
+-- whichever workspace that monitor shows. Tiled, maximized and fullscreen
+-- windows refuse; maximizing or tiling a pinned window drops the pin.
+-- sweets.bind("MOD+P", "toggle_pin")
 
 -- Move and resize the focused floating window by layout.floating_step. A move
 -- stays on the window's own output; move_output_* crosses to another monitor.

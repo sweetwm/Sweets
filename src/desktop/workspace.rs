@@ -72,6 +72,7 @@ impl DesktopState {
             self.retile_workspace(displaced.into());
         }
         self.retile_workspace(workspace.into());
+        self.carry_pinned_views();
         self.repair_workspace_focus(workspace.into());
         self.remember_output_assignments_from_active();
         true
@@ -371,6 +372,7 @@ impl DesktopState {
         if let Some(output) = follow_output {
             self.selected_output = Some(output);
         }
+        self.rehome_pin(view_id, target, target_output);
         self.repair_workspace_focus(source);
         self.retile_workspace(source);
         self.retile_workspace(target);

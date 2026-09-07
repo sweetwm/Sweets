@@ -143,6 +143,7 @@ pub struct OpeningPolicy {
     pub(crate) workspace: Option<u8>,
     pub(crate) monitor: Option<String>,
     pub(crate) floating: Option<bool>,
+    pub(crate) pinned: Option<bool>,
     pub(crate) focus: Option<bool>,
     pub(crate) size: Option<RuleSize>,
     pub(crate) min_size: Option<RuleSize>,
@@ -170,6 +171,12 @@ impl OpeningPolicy {
     /// Requested floating state
     pub fn floating(&self) -> Option<bool> {
         self.floating
+    }
+
+    /// Requested pinned state, which keeps a floating view on its output
+    /// across every numbered workspace that output shows
+    pub fn pinned(&self) -> Option<bool> {
+        self.pinned
     }
 
     /// Requested initial-focus participation
@@ -242,6 +249,9 @@ impl OpeningPolicy {
         if later.floating.is_some() {
             self.floating = later.floating;
         }
+        if later.pinned.is_some() {
+            self.pinned = later.pinned;
+        }
         if later.focus.is_some() {
             self.focus = later.focus;
         }
@@ -290,6 +300,23 @@ impl OpeningPolicy {
         Ok(())
     }
 
+    /// The field one declaration pins against, if any
+    pub(crate) fn pinned_conflict(&self) -> Option<&'static str> {
+        if self.pinned != Some(true) {
+            return None;
+        }
+        if self.floating == Some(false) {
+            return Some("floating = false");
+        }
+        if self.maximized == Some(true) {
+            return Some("maximized");
+        }
+        if self.fullscreen == Some(true) {
+            return Some("fullscreen");
+        }
+        None
+    }
+
     /// Whether one declaration's `min_size` provably exceeds its `max_size`
     pub(crate) fn size_bounds_conflict(&self) -> bool {
         self.min_size.zip(self.max_size).is_some_and(|(min, max)| {
@@ -299,7 +326,9 @@ impl OpeningPolicy {
 
     pub(super) fn finish(mut self) -> Result<Self, RuleResolutionError> {
         self.validate()?;
-        if self.floating.is_none() && (self.size.is_some() || self.position.is_some()) {
+        if self.floating.is_none()
+            && (self.size.is_some() || self.position.is_some() || self.pinned == Some(true))
+        {
             self.floating = Some(true);
         }
         Ok(self)

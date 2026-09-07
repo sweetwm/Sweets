@@ -132,6 +132,7 @@ impl ShellState {
         order
             .iter()
             .copied()
+            .filter(|id| !self.desktop.is_pinned(*id))
             .filter(|id| self.desktop.workspace_for_view(*id) == Some(workspace.into()))
             .filter_map(|id| {
                 let (outer, content) = self.presented_target(id)?;
@@ -205,7 +206,17 @@ impl ShellState {
 
     pub(in crate::shell) fn visual_presentation_order(&self) -> Vec<ViewId> {
         let ready = self.presentation_order().collect::<Vec<_>>();
+        let hoisted = if self.presentation.workspaces.is_empty() {
+            Vec::new()
+        } else {
+            ready
+                .iter()
+                .copied()
+                .filter(|id| self.desktop.is_pinned(*id))
+                .collect::<Vec<_>>()
+        };
         self.special_workspace_transition_order()
+            .chain(hoisted.iter().copied())
             .chain(
                 self.presentation
                     .workspaces
@@ -213,7 +224,8 @@ impl ShellState {
                     .flat_map(WorkspaceTransition::order),
             )
             .chain(ready.into_iter().filter(|id| {
-                !self.special_workspace_transition_contains(*id)
+                !hoisted.contains(id)
+                    && !self.special_workspace_transition_contains(*id)
                     && !self
                         .presentation
                         .workspaces

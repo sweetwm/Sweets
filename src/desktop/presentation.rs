@@ -93,12 +93,16 @@ impl DesktopState {
         }
 
         let workspace = self.views[index].workspace;
-        if presentation != ViewPresentation::Normal
-            && self.views[index].lifecycle == ViewLifecycle::Mapped
-            && !self.views[index].minimized
-        {
-            self.normalize_other_covers(workspace, id);
-            self.remember_focus(workspace, id);
+        if presentation != ViewPresentation::Normal {
+            if self.views[index].pinned.is_some() {
+                tracing::debug!(?id, "pin cleared: the view now covers its workspace");
+                self.views[index].pinned = None;
+            }
+            if self.views[index].lifecycle == ViewLifecycle::Mapped && !self.views[index].minimized
+            {
+                self.normalize_other_covers(workspace, id);
+                self.remember_focus(workspace, id);
+            }
         }
         self.views[index].presentation = presentation;
         self.retile_workspace(workspace);

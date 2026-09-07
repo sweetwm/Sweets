@@ -128,6 +128,7 @@ pub enum BindingAction {
     DismissError,
     ToggleShortcutsInhibit,
     ToggleFloating,
+    TogglePin,
     ToggleSpecialWorkspace,
     MoveToSpecialWorkspace,
     SwitchToPreviousWorkspace,

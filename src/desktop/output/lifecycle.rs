@@ -406,6 +406,7 @@ impl DesktopState {
         }
         self.remember_output_assignments_from_active();
         self.retile_all();
+        self.carry_pinned_views();
         self.repair_focus();
     }
 

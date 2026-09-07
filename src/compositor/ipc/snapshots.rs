@@ -404,6 +404,7 @@ fn window_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> WindowSnapshot {
         output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
         active: snapshot.active,
         floating: snapshot.floating,
+        pinned: snapshot.pinned,
         maximized: snapshot.maximized,
         minimized: snapshot.minimized,
         fullscreen: snapshot.fullscreen,

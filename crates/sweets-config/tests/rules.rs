@@ -562,3 +562,55 @@ fn invalid_matcher_patterns_are_rejected() {
         assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
     }
 }
+
+#[test]
+fn a_pin_rule_implies_floating_and_rejects_the_states_it_cannot_describe()
+-> Result<(), sweets_config::ConfigError> {
+    let identity = ViewIdentity::xdg(Some("mpv".to_owned()), None, false, false);
+    let config = load_source(
+        source(),
+        br#"sweets.window_rule({ app_id = "mpv", pin = true })"#,
+    )?;
+    let resolved = config
+        .resolve_opening_policy(&identity)
+        .expect("a pin alone resolves");
+    assert_eq!(resolved.pinned(), Some(true));
+    assert_eq!(resolved.floating(), Some(true));
+
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ app_id = "mpv", pin = true })
+            sweets.window_rule({ app_id = "mpv", floating = false })
+        "#,
+    )?;
+    let resolved = config
+        .resolve_opening_policy(&identity)
+        .expect("an overlaid pin and floating = false still resolve");
+    assert_eq!(resolved.pinned(), Some(true));
+    assert_eq!(resolved.floating(), Some(false));
+
+    for invalid in [
+        r#"sweets.window_rule({ app_id = "mpv", pin = true, floating = false })"#,
+        r#"sweets.window_rule({ app_id = "mpv", pin = true, maximized = true })"#,
+        r#"sweets.window_rule({ app_id = "mpv", pin = true, fullscreen = true })"#,
+        r#"sweets.window_rule({ app_id = "mpv", pin = 1 })"#,
+        r#"sweets.appearance_rule({ app_id = "mpv", pin = true })"#,
+    ] {
+        let error = load_source(source(), invalid.as_bytes())
+            .expect_err("invalid pin rule must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
+    }
+
+    // `pin = false` is an ordinary opening property and implies nothing
+    let config = load_source(
+        source(),
+        br#"sweets.window_rule({ app_id = "mpv", pin = false })"#,
+    )?;
+    let resolved = config
+        .resolve_opening_policy(&identity)
+        .expect("an unset pin resolves");
+    assert_eq!(resolved.pinned(), Some(false));
+    assert_eq!(resolved.floating(), None);
+    Ok(())
+}

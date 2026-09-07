@@ -263,6 +263,14 @@ impl State {
         }
     }
 
+    /// Toggles the focused view's pin
+    pub(crate) fn toggle_focused_pin(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.shell.toggle_focused_pin();
+    }
+
     pub(crate) fn set_view_floating(&mut self, id: ViewId, floating: bool) -> bool {
         if self.is_session_locked() {
             return false;

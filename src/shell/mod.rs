@@ -5,7 +5,7 @@ use smithay::{
     wayland::compositor::Barrier,
     xwayland::X11Surface,
 };
-use tracing::info;
+use tracing::{debug, info};
 
 use crate::{
     desktop::{
@@ -93,6 +93,8 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) minimized: bool,
     pub(crate) fullscreen: bool,
     pub(crate) floating: bool,
+    /// Whether this view is carried onto every numbered workspace its output shows
+    pub(crate) pinned: bool,
     pub(crate) urgent: bool,
     /// Whether this view's `idle_inhibit` window rule is currently satisfied
     pub(crate) idle_inhibit: bool,
@@ -577,6 +579,7 @@ impl ShellState {
             minimized: self.desktop.is_minimized(view.id()),
             fullscreen: self.desktop.is_fullscreen(view.id()),
             floating: self.desktop.is_floating(view.id()),
+            pinned: self.desktop.is_pinned(view.id()),
             urgent: self.desktop.is_urgent(view.id()),
             idle_inhibit: self.view_inhibits_idle(view),
             workspace,
@@ -887,6 +890,21 @@ impl ShellState {
         }
         self.stage_resize_transaction();
         true
+    }
+
+    /// Toggles the focused view's pin, naming every refusal in the log
+    pub(crate) fn toggle_focused_pin(&mut self) -> bool {
+        let Some(focused) = self.desktop.focused() else {
+            debug!("toggle pin: nothing is focused");
+            return false;
+        };
+        let outcome = self.desktop.toggle_view_pinned(focused);
+        if outcome.changed() {
+            info!(?focused, outcome = outcome.as_str(), "toggled window pin");
+        } else {
+            debug!(?focused, reason = outcome.as_str(), "window pin unchanged");
+        }
+        outcome.changed()
     }
 
     pub(crate) fn toggle_focused_floating(&mut self) -> bool {
