@@ -36,6 +36,10 @@ impl State {
         self.shell.replace_layout_cycle(cycle);
     }
 
+    pub(crate) fn replace_snap(&mut self, snap: sweets_config::SnapConfig) {
+        self.shell.replace_snap(snap);
+    }
+
     pub(crate) fn apply_keyboard_config(
         &mut self,
         config: &sweets_config::KeyboardConfig,

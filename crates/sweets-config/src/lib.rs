@@ -22,6 +22,7 @@ mod output;
 mod pointer;
 mod rule;
 mod session;
+mod snap;
 mod source;
 mod special;
 mod string_match;
@@ -84,6 +85,7 @@ pub use rule::{
     WINDOW_RULE_LIMIT, WindowAnchor, WindowRule, WindowStacking, resolve_opening_policy,
 };
 pub use session::EnvironmentVariable;
+pub use snap::SnapConfig;
 pub use source::{
     CONFIG_INCLUDE_DEPTH_LIMIT, CONFIG_SOURCE_AGGREGATE_BYTES, CONFIG_SOURCE_FILE_LIMIT,
     ConfigSource, ConfigSourceGraph,

@@ -52,6 +52,10 @@ impl ShellState {
         self.drag_center_cursor = enabled;
     }
 
+    pub(crate) fn replace_snap(&mut self, snap: sweets_config::SnapConfig) {
+        self.desktop.replace_snap(snap);
+    }
+
     pub(crate) fn replace_workspace_mode(&mut self, mode: sweets_config::WorkspaceMode) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.replace_workspace_mode(mode) {

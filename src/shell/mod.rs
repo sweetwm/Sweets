@@ -218,6 +218,7 @@ impl ShellState {
         desktop.replace_new_window(config.layout().new_window());
         desktop.replace_reorder_ratio(config.layout().reorder_ratio());
         desktop.replace_floating_step(config.layout().floating_step());
+        desktop.replace_snap(config.general().snap());
         desktop.replace_layout_cycle(config.layout().cycle());
         desktop.replace_layout_styles(crate::layout::LayoutStyleOverrides::from_config(
             config.layout_styles(),
