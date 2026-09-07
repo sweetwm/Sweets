@@ -52,9 +52,9 @@ use crate::{
 };
 
 use super::{
-    State, capture, dnd, foreign_toplevel, gamma_control, idle, input_method, output_management,
-    output_power, pointer_extensions, security, session_lock, virtual_keyboard, virtual_pointer,
-    workspace, xdg_foreign::XdgForeignState,
+    State, capture, dnd, foreign_toplevel, gamma_control, idle, input_method, output_frame,
+    output_management, output_power, pointer_extensions, security, session_lock, virtual_keyboard,
+    virtual_pointer, workspace, xdg_foreign::XdgForeignState,
 };
 
 /// The close animation a session can actually run, or `None` when none can
@@ -292,6 +292,9 @@ impl State {
             retired_output_globals: Vec::new(),
             timing_surfaces: Vec::new(),
             frame_diagnostics: crate::frame::FrameDiagnostics::new(),
+            render_unfocused: output_frame::RenderUnfocusedPacing::new(
+                config.general().render_unfocused_fps(),
+            ),
             deferred_commits: None,
             animation_profiler: crate::animation::AnimationProfiler::new(),
             config_error_bars: crate::notify::ConfigErrorBars::new(config.notify().clone()),

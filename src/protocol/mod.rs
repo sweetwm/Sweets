@@ -67,7 +67,7 @@ pub(crate) mod surface;
 mod xwayland;
 
 pub(crate) use desktop::icon::{CommittedToplevelIcon, committed_toplevel_icon};
-pub(crate) use output::frame::FrameTimerUpdate;
+pub(crate) use output::frame::{FrameTimerUpdate, RenderUnfocusedTimerUpdate};
 pub(crate) use session::IdleTimerUpdate;
 pub(crate) use surface::background_effect::{
     committed_blur_region_for_render, surface_tree_has_blur,
@@ -80,8 +80,8 @@ use self::{
         synthetic::{keyboard as virtual_keyboard, pointer as virtual_pointer},
     },
     output::{
-        gamma as gamma_control, lifecycle as output_lifecycle, management as output_management,
-        power as output_power,
+        frame as output_frame, gamma as gamma_control, lifecycle as output_lifecycle,
+        management as output_management, power as output_power,
     },
     session::{idle, lock as session_lock, security},
     shell::foreign as xdg_foreign,
@@ -162,6 +162,7 @@ pub(crate) struct State {
     retired_output_globals: Vec<GlobalId>,
     timing_surfaces: Vec<Weak<WlSurface>>,
     frame_diagnostics: crate::frame::FrameDiagnostics,
+    render_unfocused: output_frame::RenderUnfocusedPacing,
     /// Test-only explicit-sync emulation; `None` in every real session.
     pub(crate) deferred_commits: Option<surface::deferred_commit::DeferredCommits>,
     animation_profiler: crate::animation::AnimationProfiler,

@@ -488,6 +488,26 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_snap(snap);
             Ok(())
         }
+        "render_unfocused_fps" => {
+            let fps = integer_value(
+                value,
+                "general.render_unfocused_fps",
+                i32::from(crate::RenderUnfocusedFps::MIN),
+                i32::from(crate::RenderUnfocusedFps::MAX),
+            )?;
+            let fps = u8::try_from(fps)
+                .ok()
+                .and_then(crate::RenderUnfocusedFps::new)
+                .ok_or_else(|| {
+                    schema_error(format!(
+                        "general.render_unfocused_fps must be between {} and {}",
+                        crate::RenderUnfocusedFps::MIN,
+                        crate::RenderUnfocusedFps::MAX
+                    ))
+                })?;
+            config.general_mut().set_render_unfocused_fps(fps);
+            Ok(())
+        }
         _ => Err(unknown_field("general", &key)),
     })
 }

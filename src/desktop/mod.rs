@@ -800,6 +800,23 @@ impl DesktopState {
             .map(|output| output.name.as_str())
     }
 
+    /// The output a view that is drawn nowhere is paced against
+    pub(crate) fn pacing_output_name_for_view(&self, id: ViewId) -> Option<&str> {
+        let output = match self.view(id)?.workspace {
+            WorkspaceRef::Special => self.special_output,
+            WorkspaceRef::Numbered(workspace) => self
+                .outputs
+                .iter()
+                .find(|output| output.workspace == Some(workspace))
+                .map(|output| output.id)
+                .or_else(|| workspace.output()),
+        }?;
+        self.outputs
+            .iter()
+            .find(|record| record.id == output)
+            .map(|record| record.name.as_str())
+    }
+
     pub(crate) fn workspace_snapshots(&self) -> Vec<WorkspaceSnapshot> {
         self.workspaces
             .iter()

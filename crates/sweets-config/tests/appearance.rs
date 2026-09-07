@@ -344,6 +344,55 @@ fn an_idle_inhibit_change_alone_is_not_a_visual_change() -> Result<(), sweets_co
 }
 
 #[test]
+fn render_unfocused_overrides_and_is_not_a_visual_change() -> Result<(), sweets_config::ConfigError>
+{
+    let identity = ViewIdentity::xdg(Some("obs".to_owned()), None, false, false);
+    let resolve = |source_text: &[u8]| {
+        load_source(source(), source_text).map(|config| config.resolve_view_appearance(&identity))
+    };
+
+    let paced = resolve(br#"sweets.window_rule({ app_id = "obs", render_unfocused = true })"#)?;
+    assert!(paced.render_unfocused());
+
+    // A later rule overrides an earlier one, so a narrow rule can opt one
+    // window back out of a broad opt-in
+    let overridden = resolve(
+        br#"
+            sweets.window_rule({ backend = "xdg", render_unfocused = true })
+            sweets.window_rule({ app_id = "obs", render_unfocused = false })
+        "#,
+    )?;
+    assert!(!overridden.render_unfocused());
+
+    // An unmatched window resolves the default, which never paces anything
+    assert!(
+        !resolve(br#"sweets.window_rule({ app_id = "other", render_unfocused = true })"#)?
+            .render_unfocused()
+    );
+
+    let before = resolve(
+        br#"sweets.window_rule({ app_id = "obs", opacity = 0.9, render_unfocused = true })"#,
+    )?;
+    let after = resolve(br#"sweets.window_rule({ app_id = "obs", opacity = 0.9 })"#)?;
+    assert_ne!(before, after, "the reload must be adopted");
+    assert!(
+        before.draws_identically(after),
+        "a pacing change must not invalidate captures or schedule a redraw"
+    );
+    Ok(())
+}
+
+#[test]
+fn render_unfocused_rejects_a_non_boolean() {
+    let error = load_source(
+        source(),
+        br#"sweets.window_rule({ app_id = "obs", render_unfocused = "yes" })"#,
+    )
+    .expect_err("render_unfocused must be a boolean");
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+}
+
+#[test]
 fn idle_inhibit_rejects_an_unknown_mode() {
     let error = load_source(
         source(),

@@ -322,6 +322,7 @@ pub struct ViewAppearance {
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
     idle_inhibit: IdleInhibitMode,
+    render_unfocused: bool,
     popups: PopupAppearance,
 }
 
@@ -384,6 +385,7 @@ impl ViewAppearance {
     pub fn draws_identically(self, other: Self) -> bool {
         let visual = |appearance: Self| Self {
             idle_inhibit: IdleInhibitMode::None,
+            render_unfocused: false,
             ..appearance
         };
         visual(self) == visual(other)
@@ -392,6 +394,12 @@ impl ViewAppearance {
     /// Effective idle-inhibition mode selected by matching rules
     pub fn idle_inhibit(self) -> IdleInhibitMode {
         self.idle_inhibit
+    }
+
+    /// Whether this view keeps receiving frame callbacks while it is drawn
+    /// nowhere, at the configured cap
+    pub fn render_unfocused(self) -> bool {
+        self.render_unfocused
     }
 
     /// Effective appearance inherited by this view's XDG popups
@@ -410,6 +418,7 @@ pub struct AppearancePolicy {
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
     idle_inhibit: Option<IdleInhibitMode>,
+    render_unfocused: Option<bool>,
 }
 
 impl AppearancePolicy {
@@ -419,6 +428,7 @@ impl AppearancePolicy {
         blur: Option<bool>,
         blur_mode: Option<BlurMode>,
         idle_inhibit: Option<IdleInhibitMode>,
+        render_unfocused: Option<bool>,
     ) -> Self {
         Self {
             opacity: opacity.focused,
@@ -428,6 +438,7 @@ impl AppearancePolicy {
             blur,
             blur_mode,
             idle_inhibit,
+            render_unfocused,
         }
     }
 
@@ -466,6 +477,11 @@ impl AppearancePolicy {
         self.idle_inhibit
     }
 
+    /// Optional hidden-surface pacing opt-in contributed by this rule
+    pub fn render_unfocused(self) -> Option<bool> {
+        self.render_unfocused
+    }
+
     pub(crate) fn is_empty(self) -> bool {
         self.opacity.is_none()
             && self.unfocused_opacity.is_none()
@@ -474,6 +490,7 @@ impl AppearancePolicy {
             && self.blur.is_none()
             && self.blur_mode.is_none()
             && self.idle_inhibit.is_none()
+            && self.render_unfocused.is_none()
     }
 }
 
@@ -513,6 +530,9 @@ pub fn resolve_view_appearance(
             }
             if let Some(mode) = policy.idle_inhibit {
                 resolved.idle_inhibit = mode;
+            }
+            if let Some(render_unfocused) = policy.render_unfocused {
+                resolved.render_unfocused = render_unfocused;
             }
             resolved.popups.overlay(rule.popup_policy);
         }

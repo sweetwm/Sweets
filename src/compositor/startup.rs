@@ -384,6 +384,7 @@ impl Runtime {
             idle_timer: None,
             cursor_timer: None,
             cursor_inactivity_timer: None,
+            render_unfocused_timer: None,
             resize_transaction_timer: None,
             frame_timers: HashMap::new(),
             commit_timing_timer: None,

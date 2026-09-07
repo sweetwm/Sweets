@@ -7,6 +7,10 @@ use super::State;
 use crate::frame::{FrameClock, FrameCycleKind};
 
 mod callbacks;
+mod unfocused;
+
+pub(in crate::protocol) use unfocused::RenderUnfocusedPacing;
+pub(crate) use unfocused::RenderUnfocusedTimerUpdate;
 
 #[derive(Clone, Debug)]
 pub(crate) enum FrameTimerUpdate {
