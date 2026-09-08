@@ -75,7 +75,7 @@ impl DesktopState {
         self.repair_workspace_focus(view.workspace);
         self.retile_workspace(view.workspace);
         if view.workspace.is_special() {
-            self.hide_empty_special_workspace();
+            self.retire_empty_special_workspaces();
         }
         view.lifecycle == ViewLifecycle::Mapped
     }
@@ -163,7 +163,7 @@ impl DesktopState {
         self.repair_workspace_focus(workspace);
         self.retile_workspace(workspace);
         if workspace.is_special() {
-            self.hide_empty_special_workspace();
+            self.retire_empty_special_workspaces();
         }
         true
     }

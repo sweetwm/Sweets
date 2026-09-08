@@ -99,6 +99,8 @@ pub(crate) struct ToplevelSnapshot {
     /// Whether this view's `idle_inhibit` window rule is currently satisfied
     pub(crate) idle_inhibit: bool,
     pub(crate) workspace: crate::desktop::WorkspaceRef,
+    /// Name of the special workspace holding this view, when it is in one
+    pub(crate) special_name: Option<sweets_config::SpecialName>,
     pub(crate) output_name: Option<String>,
     pub(crate) target: Option<LayoutRect>,
 }
@@ -233,6 +235,7 @@ impl ShellState {
             config.layout_styles(),
         ));
         desktop.replace_workspace_count(config.general().workspace_count());
+        desktop.replace_special_names(&config.special_names());
         desktop.set_workspace_rules(config.workspace_rules());
         Self {
             desktop,
@@ -284,8 +287,19 @@ impl ShellState {
         self.desktop.special_workspace_output_name()
     }
 
-    pub(crate) fn special_workspace_views(&self) -> Vec<crate::desktop::ViewId> {
-        self.desktop.special_workspace_views()
+    pub(crate) fn special_workspaces(
+        &self,
+    ) -> Vec<(
+        sweets_config::SpecialName,
+        Option<&str>,
+        Vec<crate::desktop::ViewId>,
+    )> {
+        self.desktop.special_workspaces()
+    }
+
+    /// Applies the special workspace names the accepted configuration addresses
+    pub(crate) fn replace_special_names(&mut self, names: &[sweets_config::SpecialName]) {
+        self.desktop.replace_special_names(names);
     }
 
     pub(crate) fn replace_special_config(&mut self, config: sweets_config::SpecialConfig) {
@@ -451,7 +465,7 @@ impl ShellState {
         let switched = if let Some(workspace) = workspace.numbered() {
             self.desktop.switch_workspace(workspace)
         } else {
-            self.desktop.show_special_workspace()
+            self.desktop.reveal_special_workspace(workspace)
         };
         if switched {
             self.settle_window_close_fades();
@@ -590,12 +604,13 @@ impl ShellState {
             urgent: self.desktop.is_urgent(view.id()),
             idle_inhibit: self.view_inhibits_idle(view),
             workspace,
+            special_name: self.desktop.special_name_for_view(view.id()).cloned(),
             output_name: (!self.desktop.is_minimized(view.id()))
                 .then(|| {
                     workspace.numbered().map_or_else(
                         || {
                             self.desktop
-                                .special_workspace_output_name()
+                                .output_name_for_view(view.id())
                                 .map(str::to_owned)
                         },
                         |workspace| self.desktop.workspace_group_output_name(workspace),
@@ -1063,10 +1078,15 @@ impl ShellState {
         (true, self.deliver_keyboard_focus())
     }
 
-    pub(crate) fn toggle_special_workspace(&mut self) -> WorkspaceActionOutcome {
-        let showing = !self.desktop.special_workspace_visible();
+    pub(crate) fn toggle_special_workspace(
+        &mut self,
+        name: &sweets_config::SpecialName,
+    ) -> WorkspaceActionOutcome {
         self.capture_special_workspace_presentation();
-        let switched = self.desktop.toggle_special_workspace();
+        let switched = self.desktop.toggle_special_workspace(name);
+        // Read after the desktop has answered: showing a second name hides the
+        // first, so the request is a reveal even though one was already up
+        let showing = self.desktop.special_workspace_visible();
         if switched {
             self.queue_special_workspace_transition(showing);
             self.settle_window_close_fades();
@@ -1076,7 +1096,8 @@ impl ShellState {
                 self.reconfigure_popups_for_output();
             }
             info!(
-                visible = self.desktop.special_workspace_visible(),
+                name = %name,
+                visible = showing,
                 "toggled special workspace"
             );
         } else {
@@ -1088,13 +1109,16 @@ impl ShellState {
         }
     }
 
-    pub(crate) fn move_focused_to_special_workspace(&mut self) -> WorkspaceActionOutcome {
+    pub(crate) fn move_focused_to_special_workspace(
+        &mut self,
+        name: &sweets_config::SpecialName,
+    ) -> WorkspaceActionOutcome {
         self.capture_resize_presentation();
-        let switched = self.desktop.move_focused_to_special_workspace();
+        let switched = self.desktop.move_focused_to_special_workspace(name);
         if switched {
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
-            info!("moved focused toplevel to special workspace");
+            info!(name = %name, "moved focused toplevel to special workspace");
         } else {
             self.finish_resize_transactions();
         }

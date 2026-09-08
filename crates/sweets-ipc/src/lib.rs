@@ -33,7 +33,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 29;
+pub const PROTOCOL_VERSION: u16 = 30;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -154,8 +154,10 @@ pub enum Action {
     SwitchToPreviousWorkspace,
     MoveToWorkspace(WorkspaceId),
     MoveWindowToWorkspace(WindowWorkspace),
-    ToggleSpecialWorkspace,
-    MoveToSpecialWorkspace,
+    /// Shows or hides one special workspace. `None` is the default name
+    ToggleSpecialWorkspace(Option<String>),
+    /// Moves the focused window into one special workspace
+    MoveToSpecialWorkspace(Option<String>),
     ToggleFloating,
     SetWindowFloating(WindowFloating),
     SetWindowMinimized(WindowMinimized),
@@ -349,7 +351,7 @@ pub enum ResponseData {
     Batch(BatchResult),
     ReplayedEvents(EventReplay),
     Resumed(EventResumeAck),
-    SpecialWorkspace(SpecialWorkspaceSnapshot),
+    SpecialWorkspace(Vec<SpecialWorkspaceSnapshot>),
     Windows(Vec<WindowSnapshot>),
     Layers(Vec<LayerSnapshot>),
     Window(WindowSnapshot),
@@ -517,11 +519,12 @@ pub struct InputId(pub String);
 #[serde(transparent)]
 pub struct WorkspaceId(pub u8);
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceLocation {
     Numbered(WorkspaceId),
-    Special,
+    /// A special workspace, named so a consumer can tell two scratchpads apart
+    Special(String),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]

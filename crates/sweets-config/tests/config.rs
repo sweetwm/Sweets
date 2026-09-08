@@ -5,7 +5,7 @@ use sweets_config::{
     BindingScroll, BindingTrigger, Config, ConfigErrorKind, CornerRadius, CycleDirection,
     Direction, Edges, FollowFocusBehavior, InputSelector, LayoutKind, LayoutResetScope,
     MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis, ResizeDirection,
-    ScrollDirection, SwitchTrigger, WorkspaceMode, load_source,
+    ScrollDirection, SpecialName, SwitchTrigger, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -173,18 +173,12 @@ fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config
         "##,
     )?;
     assert_eq!(loaded.special().dim().channels(), [0x12, 0x34, 0x56, 0x78]);
-    assert!(
-        loaded
-            .bindings()
-            .iter()
-            .any(|binding| { binding.action() == &BindingAction::ToggleSpecialWorkspace })
-    );
-    assert!(
-        loaded
-            .bindings()
-            .iter()
-            .any(|binding| { binding.action() == &BindingAction::MoveToSpecialWorkspace })
-    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.action() == &BindingAction::ToggleSpecialWorkspace(SpecialName::default())
+    }));
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.action() == &BindingAction::MoveToSpecialWorkspace(SpecialName::default())
+    }));
 
     for invalid in [
         br##"sweets.special({ dim = "123456" })"##.as_slice(),
@@ -638,18 +632,12 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert_eq!(loaded.layout().reorder_ratio().value(), 0.3);
     assert_eq!(loaded.window().corner_radius().corners(), [12; 4]);
     assert_eq!(loaded.special().dim().channels(), [0, 0, 0, 0xa6]);
-    assert!(
-        loaded
-            .bindings()
-            .iter()
-            .any(|binding| { binding.action() == &BindingAction::ToggleSpecialWorkspace })
-    );
-    assert!(
-        loaded
-            .bindings()
-            .iter()
-            .any(|binding| { binding.action() == &BindingAction::MoveToSpecialWorkspace })
-    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.action() == &BindingAction::ToggleSpecialWorkspace(SpecialName::default())
+    }));
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.action() == &BindingAction::MoveToSpecialWorkspace(SpecialName::default())
+    }));
     assert!(loaded.pointer().follow_focus());
     assert!(loaded.pointer().follow_workspace());
     assert!(loaded.pointer().follow_new_window());

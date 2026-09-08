@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use crate::{
-    AnimationsConfig, Binding, BindingModeSet, BlurConfig, BorderConfig, CursorConfig,
-    DirectCommand, EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance, LayerIdentity,
-    LayerRule, LayoutStylesConfig, ModKey, ModeIndicatorConfig, MonitorRule, NotifyConfig,
-    OpeningPolicy, PointerConfig, RuleResolutionError, ShadowConfig, SnapConfig, SpecialConfig,
-    SwitchBinding, ViewAppearance, ViewIdentity, WindowConfig, WindowRule, WorkspaceRule,
-    binding::emergency::emergency_bindings, resolve_layer_appearance, resolve_view_appearance,
-    rule::resolve_opening_policy,
+    AnimationsConfig, Binding, BindingAction, BindingModeSet, BlurConfig, BorderConfig,
+    CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance,
+    LayerIdentity, LayerRule, LayoutStylesConfig, ModKey, ModeIndicatorConfig, MonitorRule,
+    NotifyConfig, OpeningPolicy, PointerConfig, RuleResolutionError, ShadowConfig, SnapConfig,
+    SpecialConfig, SpecialName, SwitchBinding, ViewAppearance, ViewIdentity, WindowConfig,
+    WindowRule, WorkspaceRule, binding::emergency::emergency_bindings, resolve_layer_appearance,
+    resolve_view_appearance, rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols
@@ -163,6 +163,25 @@ impl Config {
     /// Named binding sets, each replacing [`Self::bindings`] while it is active
     pub fn binding_modes(&self) -> &[BindingModeSet] {
         &self.binding_modes
+    }
+
+    /// Every special workspace name this configuration addresses, in first-seen
+    /// order and without duplicates
+    pub fn special_names(&self) -> Vec<SpecialName> {
+        let mut names: Vec<SpecialName> = Vec::new();
+        let sets = std::iter::once(self.bindings())
+            .chain(self.binding_modes().iter().map(BindingModeSet::bindings));
+        for binding in sets.flatten() {
+            let name = match binding.action() {
+                BindingAction::ToggleSpecialWorkspace(name)
+                | BindingAction::MoveToSpecialWorkspace(name) => name,
+                _ => continue,
+            };
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+        names
     }
 
     /// Ordered hardware-switch bindings evaluated for later real transitions.

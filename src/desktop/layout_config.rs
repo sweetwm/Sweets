@@ -26,10 +26,11 @@ impl DesktopState {
                 retile.push(workspace.id);
                 changed = true;
             }
-            if !self.special_workspace.layout_overridden && self.special_workspace.layout != layout
-            {
-                self.special_workspace.layout = layout;
-                retile.push(super::WorkspaceRef::Special);
+            for special in self.specials.iter_mut().filter(|special| {
+                !special.workspace.layout_overridden && special.workspace.layout != layout
+            }) {
+                special.workspace.layout = layout;
+                retile.push(special.workspace.id);
                 changed = true;
             }
         }
@@ -42,11 +43,12 @@ impl DesktopState {
                 retile.push(workspace.id);
                 changed = true;
             }
-            if !self.special_workspace.master_ratio_overridden
-                && self.special_workspace.master_ratio != master_ratio
-            {
-                self.special_workspace.master_ratio = master_ratio;
-                retile.push(super::WorkspaceRef::Special);
+            for special in self.specials.iter_mut().filter(|special| {
+                !special.workspace.master_ratio_overridden
+                    && special.workspace.master_ratio != master_ratio
+            }) {
+                special.workspace.master_ratio = master_ratio;
+                retile.push(special.workspace.id);
                 changed = true;
             }
         }
@@ -66,15 +68,16 @@ impl DesktopState {
                 }
                 changed = true;
             }
-            if !self.special_workspace.master_position_overridden
-                && self.special_workspace.master_position != master_position
-            {
-                self.special_workspace.master_position = master_position;
+            for special in self.specials.iter_mut().filter(|special| {
+                !special.workspace.master_position_overridden
+                    && special.workspace.master_position != master_position
+            }) {
+                special.workspace.master_position = master_position;
                 if !matches!(
-                    self.special_workspace.layout,
+                    special.workspace.layout,
                     LayoutKind::Monocle | LayoutKind::Grid
                 ) {
-                    retile.push(super::WorkspaceRef::Special);
+                    retile.push(special.workspace.id);
                 }
                 changed = true;
             }
@@ -89,7 +92,10 @@ impl DesktopState {
                     .iter()
                     .filter_map(|output| output.workspace.map(super::WorkspaceRef::from)),
             );
-            retile.extend(self.special_output.map(|_| super::WorkspaceRef::Special));
+            retile.extend(
+                self.visible_special
+                    .map(|visible| super::WorkspaceRef::Special(visible.id)),
+            );
             changed = true;
         }
 
@@ -102,7 +108,10 @@ impl DesktopState {
                     .iter()
                     .filter_map(|output| output.workspace.map(super::WorkspaceRef::from)),
             );
-            retile.extend(self.special_output.map(|_| super::WorkspaceRef::Special));
+            retile.extend(
+                self.visible_special
+                    .map(|visible| super::WorkspaceRef::Special(visible.id)),
+            );
             changed = true;
         }
 
@@ -115,11 +124,19 @@ impl DesktopState {
                     .iter()
                     .filter_map(|output| output.workspace.map(super::WorkspaceRef::from)),
             );
-            retile.extend(self.special_output.map(|_| super::WorkspaceRef::Special));
+            retile.extend(
+                self.visible_special
+                    .map(|visible| super::WorkspaceRef::Special(visible.id)),
+            );
             changed = true;
         }
 
-        retile.sort_by_key(|workspace| workspace.numbered().map_or(0, |id| id.number()));
+        retile.sort_by_key(|workspace| {
+            (
+                workspace.numbered().map_or(0, |id| id.number()),
+                workspace.special().map_or(0, super::SpecialId::number),
+            )
+        });
         retile.dedup();
         for workspace in retile {
             self.retile_workspace(workspace);

@@ -95,7 +95,7 @@ pub use source::{
     CONFIG_INCLUDE_DEPTH_LIMIT, CONFIG_SOURCE_AGGREGATE_BYTES, CONFIG_SOURCE_FILE_LIMIT,
     ConfigSource, ConfigSourceGraph,
 };
-pub use special::SpecialConfig;
+pub use special::{MAX_SPECIAL_WORKSPACES, SpecialConfig, SpecialName};
 pub use string_match::{StringMatch, StringPredicate};
 pub use switch::{SwitchBinding, SwitchTrigger};
 pub use window::{CornerRadius, WindowConfig};

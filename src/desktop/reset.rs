@@ -37,7 +37,7 @@ impl DesktopState {
                             .is_some_and(|id| id.number() <= self.workspace_count)
                 })
                 .map(|workspace| workspace.id)
-                .chain(std::iter::once(WorkspaceRef::Special))
+                .chain(self.special_refs())
                 .collect(),
         };
         let mut changed = false;

@@ -103,12 +103,14 @@ impl State {
                 let changed = self.move_view_to_workspace(view, workspace_id(workspace)?);
                 Some((changed, action_message(changed)))
             }
-            Action::ToggleSpecialWorkspace => {
-                self.toggle_special_workspace();
+            Action::ToggleSpecialWorkspace(name) => {
+                let name = special_name(name.as_deref())?;
+                self.toggle_special_workspace(&name);
                 None
             }
-            Action::MoveToSpecialWorkspace => {
-                self.move_focused_to_special_workspace();
+            Action::MoveToSpecialWorkspace(name) => {
+                let name = special_name(name.as_deref())?;
+                self.move_focused_to_special_workspace(&name);
                 None
             }
             Action::ToggleFloating => {
@@ -227,7 +229,7 @@ impl State {
                     id: view.id.number(),
                     workspace: match view.workspace {
                         WorkspaceRef::Numbered(workspace) => Some(workspace.number()),
-                        WorkspaceRef::Special => None,
+                        WorkspaceRef::Special(_) => None,
                     },
                     output: view.output_name,
                     target: view.target,
@@ -342,6 +344,19 @@ fn workspace_id(workspace: WorkspaceId) -> Result<DesktopWorkspaceId, IpcError> 
         IpcError::new(
             ErrorCode::InvalidRequest,
             "workspace must be between 1 and 10",
+        )
+    })
+}
+
+/// The special workspace an action addresses; an omitted name is the default
+fn special_name(name: Option<&str>) -> Result<sweets_config::SpecialName, IpcError> {
+    let Some(name) = name else {
+        return Ok(sweets_config::SpecialName::default());
+    };
+    sweets_config::SpecialName::parse(name).ok_or_else(|| {
+        IpcError::new(
+            ErrorCode::InvalidRequest,
+            "special workspace name must be 1..=32 characters of ASCII letters, digits, `_` or `-`",
         )
     })
 }

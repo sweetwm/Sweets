@@ -576,7 +576,11 @@ mod tests {
         let mut shell = shell(
             "sweets.animations({ enabled = true, special_workspace = { type = 'fade', duration = 100, curve = { 0, 0, 1, 1 } } })",
         );
-        assert!(shell.toggle_special_workspace().switched);
+        assert!(
+            shell
+                .toggle_special_workspace(&sweets_config::SpecialName::default())
+                .switched
+        );
         assert!(shell.special_workspace_visible());
         assert!(shell.workspace_transition_paces_output("test"));
         assert_eq!(
@@ -593,7 +597,11 @@ mod tests {
             Some(0.5)
         );
 
-        assert!(shell.toggle_special_workspace().switched);
+        assert!(
+            shell
+                .toggle_special_workspace(&sweets_config::SpecialName::default())
+                .switched
+        );
         assert!(!shell.special_workspace_visible());
         assert_eq!(
             shell.special_workspace_transition_visibility(false),
@@ -611,7 +619,11 @@ mod tests {
         let mut shell = shell(
             "sweets.animations({ enabled = true, window_move = { duration = 220 }, special_workspace = { duration = 100 } })",
         );
-        assert!(shell.toggle_special_workspace().switched);
+        assert!(
+            shell
+                .toggle_special_workspace(&sweets_config::SpecialName::default())
+                .switched
+        );
         assert!(shell.workspace_transition_paces_output("test"));
 
         let unrelated = sweets_config::load_source(
@@ -641,7 +653,11 @@ mod tests {
             "sweets.animations({ enabled = true, special_workspace = { duration = 0 } })",
         ] {
             let mut shell = shell(source);
-            assert!(shell.toggle_special_workspace().switched);
+            assert!(
+                shell
+                    .toggle_special_workspace(&sweets_config::SpecialName::default())
+                    .switched
+            );
             assert!(shell.special_workspace_visible());
             assert!(!shell.workspace_transition_paces_output("test"));
             assert_eq!(shell.special_workspace_transition_visibility(false), None);
