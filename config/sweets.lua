@@ -156,6 +156,35 @@ sweets.window({
  -- dim_inactive = 0.15,
 })
 
+-- Drop shadow behind managed windows
+--
+-- `range` is how far the falloff reaches in logical pixels and `render_power`
+-- how fast it decays. `offset` moves the shadow, `scale` grows or shrinks it,
+-- and `sharp` replaces the falloff with a hard edge. `color` accepts one color
+-- or a gradient, and its alpha is the shadow's strength; `color_inactive`
+-- applies while another window holds focus and defaults to `color`.
+--
+-- The shadow is drawn around the window, never through it, so a translucent
+-- window still shows the desktop rather than its own shadow. A `scale` below
+-- 1 with no offset is therefore hidden behind its own window.
+--
+-- Fullscreen, maximized and smart-gap single windows draw none, the way they
+-- stay square. Two adjacent tiled windows cast into the same gap, so at small
+-- gaps set `floating_only` and keep shadows for the windows lifted off the
+-- desktop. A window rule overrides both.
+--
+-- sweets.shadow({
+--     enabled = true,
+--     range = 20,
+--     render_power = 3, -- 1 through 4
+--     offset = { 0, 6 },
+--     scale = 1.0, -- 0.05 through 2.0
+--     sharp = false,
+--     floating_only = false,
+--     color = "#000000B0",
+--     color_inactive = "#00000060",
+-- })
+
 -- Dim color behind the special workspace overlay.
 sweets.special({
     dim = colors.dim,
@@ -474,6 +503,11 @@ sweets.animations({
 --     app_id = "zen",
 --     -- Or set the states apart for one window only.
 --     opacity = { focused = 0.95, unfocused = 0.8, dragged = 0.6 },
+-- })
+-- sweets.window_rule({
+--     app_id = "foot",
+--     -- Overrides sweets.shadow for this window, floating_only included.
+--     shadow = false,
 -- })
 -- sweets.window_rule({
 --     app_id = "org.gnome.Nautilus",

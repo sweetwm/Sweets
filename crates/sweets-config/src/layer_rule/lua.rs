@@ -130,7 +130,9 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     // contributes neither an unfocused nor a dragged opacity, and no unfocused
     // darkening either, and it is not a managed window, so it contributes no
     // idle-inhibition mode. It is drawn from its own live surface tree whenever
-    // its output is drawn at all, so it never opts into hidden-surface pacing
+    // its output is drawn at all, so it never opts into hidden-surface pacing.
+    // Layer roots have no compositor corner radius of their own, so they carry
+    // no shadow either
     let policy = AppearancePolicy::new(
         crate::OpacityStates {
             focused: opacity,
@@ -140,6 +142,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         None,
         blur,
         blur_mode,
+        None,
         None,
         None,
         block_out_from,

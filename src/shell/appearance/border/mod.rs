@@ -118,41 +118,71 @@ impl ShellState {
             .map_or(resolved, |view| view.border_fade.fill(resolved))
     }
 
-    /// Advances every live border crossfade, once per compositor turn
+    /// The paint to draw this view's shadow with right now
+    pub(in crate::shell) fn shadow_fill(
+        &self,
+        id: ViewId,
+        visually_focused: Option<ViewId>,
+    ) -> BorderFill {
+        let resolved = BorderFill::from_config(self.shadow.paint_for(visually_focused == Some(id)));
+        self.views
+            .iter()
+            .find(|view| view.id() == id)
+            .map_or(resolved, |view| view.shadow_fade.fill(resolved))
+    }
+
+    /// Advances every live border and shadow crossfade, once per compositor
+    /// turn. The two are one focus change on one timeline, so a second clock
+    /// over the same change could only ever disagree with the first
     pub(crate) fn prepare_border_frame(&mut self, sampled_at: Duration) -> bool {
         let visually_focused = self.visually_focused_view();
         let master_enabled = self.animations.enabled();
         let spec = self.animations.border();
         let border = self.border;
+        let shadow = self.shadow;
         let Self { views, desktop, .. } = self;
         let mut live = false;
         for view in views.iter_mut() {
             let id = view.id();
+            let focused = visually_focused == Some(id);
             let target = BorderFill::from_config(resolved_border_paint(
                 border,
-                visually_focused == Some(id),
+                focused,
                 desktop.is_urgent(id),
             ));
             live |= view
                 .border_fade
                 .prepare(target, sampled_at, master_enabled, spec);
+            if shadow.draws_nothing() {
+                view.shadow_fade.forget();
+            } else {
+                live |= view.shadow_fade.prepare(
+                    BorderFill::from_config(shadow.paint_for(focused)),
+                    sampled_at,
+                    master_enabled,
+                    spec,
+                );
+            }
         }
         live
     }
 
     pub(crate) fn accept_border_frame(&self) -> bool {
-        self.views.iter().any(|view| view.border_fade.is_live())
+        self.views
+            .iter()
+            .any(|view| view.border_fade.is_live() || view.shadow_fade.is_live())
     }
 
     pub(crate) fn settle_border_fades(&mut self) -> bool {
-        self.views
-            .iter_mut()
-            .fold(false, |settled, view| settled | view.border_fade.settle())
+        self.views.iter_mut().fold(false, |settled, view| {
+            settled | view.border_fade.settle() | view.shadow_fade.settle()
+        })
     }
 
     pub(in crate::shell) fn forget_border_fades(&mut self) {
         for view in &mut self.views {
             view.border_fade.forget();
+            view.shadow_fade.forget();
         }
     }
 }

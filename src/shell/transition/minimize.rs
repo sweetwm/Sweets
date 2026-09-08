@@ -97,7 +97,7 @@ impl ShellState {
             return false;
         };
         let special = self.presented_is_special(id);
-        let Some(effects) = self.capture_closing_visuals(id, &output_name, &opening) else {
+        let Some(captured) = self.capture_closing_visuals(id, &output_name, &opening) else {
             return false;
         };
         if self
@@ -117,7 +117,8 @@ impl ShellState {
             None,
             source_rank,
             special,
-            effects,
+            captured.effects,
+            captured.shadow,
             WindowVisibilityFade::new(generation, opening.outer, Some(resolved)),
             self.view_block_out_from(id),
             smithay::backend::renderer::element::Id::new(),
@@ -296,6 +297,7 @@ mod tests {
             0,
             false,
             Vec::new(),
+            None,
             WindowVisibilityFade::new(
                 TransitionGeneration::FIRST,
                 LayoutRect::new((10, 20), (100, 80)),

@@ -56,6 +56,7 @@ pub(super) struct View {
     /// The view's border colour and the crossfade carrying it, if one is
     /// running. See [`BorderFade`] for why it is derived rather than pushed.
     pub(super) border_fade: BorderFade,
+    pub(super) shadow_fade: BorderFade,
     /// The view's whole-content opacity and the crossfade carrying it, the
     /// other half of the same focus change. See [`OpacityFade`]
     pub(super) opacity_fade: OpacityFade,
@@ -84,6 +85,7 @@ impl View {
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
             border_fade: BorderFade::default(),
+            shadow_fade: BorderFade::default(),
             opacity_fade: OpacityFade::default(),
             motion: None,
             open: None,
@@ -114,6 +116,7 @@ impl View {
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
             border_fade: BorderFade::default(),
+            shadow_fade: BorderFade::default(),
             opacity_fade: OpacityFade::default(),
             motion: None,
             open: None,
@@ -375,6 +378,18 @@ impl View {
     ) -> Option<SceneBorder> {
         self.visual
             .dim_element(content, dim, output_name, radius, special)
+    }
+
+    pub(super) fn shadow_element(
+        &mut self,
+        geometry: Option<crate::shell::appearance::shadow::ShadowGeometry>,
+        power: u8,
+        fill: BorderFill,
+        output_name: &str,
+        special: bool,
+    ) -> Option<SceneBorder> {
+        self.visual
+            .shadow_element(geometry, power, fill, output_name, special)
     }
 
     /// The opaque rectangle that replaces this view in a blocked capture

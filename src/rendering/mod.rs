@@ -47,6 +47,7 @@ mod opening;
 mod optimized_source;
 mod resize;
 mod rounding;
+mod shadow;
 mod snapshot;
 mod surface_tree;
 
@@ -71,6 +72,7 @@ use rounding::{
     RoundedSurfaceRenderElement, RoundedTextureRenderElement, expanded_radius, fitted_radius,
     shaders, will_clip,
 };
+use shadow::ShadowRenderElement;
 use snapshot::{SnapshotOutputSpace, SnapshotRefresh, SnapshotSurfacePresentation};
 
 pub(crate) use snapshot::ViewImageCache;
@@ -90,6 +92,7 @@ render_elements! {
     RoundedSnapshotTexture=RoundedTextureRenderElement,
     RoundedColor=RoundedColorRenderElement,
     RoundedBorder=RoundedBorderRenderElement,
+    Shadow=ShadowRenderElement,
     Damage=ExtraDamage,
     RescaledCursor=ScaledXwaylandCursor,
     SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
@@ -177,6 +180,28 @@ fn prepare_border_element(
         (border.content.loc - output.geometry.loc).to_f64(),
         content_size,
     );
+    if let crate::shell::SceneFillKind::Shadow {
+        reach,
+        power,
+        radius: shape_radius,
+    } = border.kind
+    {
+        // Both radii arrive resolved: the shape's is the owner's outer radius
+        // scaled, which no expansion by a width could produce, and the hole's
+        // is that outer radius itself
+        return prepare_shadow_element(
+            renderer,
+            white,
+            border,
+            output,
+            shape,
+            fitted_radius(shape_radius, shape.size),
+            inner_shape,
+            radius,
+            reach,
+            power,
+        );
+    }
     let (_, color_shader, border_shader) = shaders(renderer);
     match border_preparation_role(
         !border.content_radius.is_zero() && border.kind == crate::shell::SceneFillKind::Ring,
@@ -270,6 +295,64 @@ fn prepare_border_element(
         shape,
         outer_radius,
         ring: None,
+    }))
+}
+
+/// Prepares the falloff behind one owner
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one shaped fill needs its buffer, its shape, its falloff and its output"
+)]
+fn prepare_shadow_element(
+    renderer: &mut GlesRenderer,
+    white: &MemoryRenderBuffer,
+    border: &SceneBorder,
+    output: SceneOutput<'_>,
+    shape: Rectangle<f64, Logical>,
+    radius: [f32; 4],
+    hole: Rectangle<f64, Logical>,
+    hole_radius: [f32; 4],
+    reach: i32,
+    power: u8,
+) -> Result<Option<PreparedBorder>, ()> {
+    let Some(program) = rounding::shadow_shader(renderer) else {
+        return Ok(None);
+    };
+    let geometry = physical_rect_from_rounded_edges(border.geometry, output.geometry, output.scale);
+    let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        geometry.loc.to_f64(),
+        white,
+        None,
+        Some(Rectangle::from_size((1.0, 1.0).into())),
+        Some(border.geometry.size),
+        Kind::Unspecified,
+    ) else {
+        return Err(());
+    };
+    Ok(Some(PreparedBorder {
+        element: ShadowRenderElement::new(
+            inner,
+            border.id.clone(),
+            border.commit,
+            border.fill,
+            geometry,
+            shape,
+            radius,
+            hole,
+            hole_radius,
+            reach as f32,
+            f32::from(power),
+            output.scale,
+            program,
+        )
+        .into(),
+        geometry,
+        shape,
+        outer_radius: radius,
+        // The snapshot cache stores a shadow's hole where it stores a ring's
+        // content, both being an inner shape the fill is not drawn inside
+        ring: Some((hole, hole_radius)),
     }))
 }
 
@@ -491,6 +574,7 @@ impl CursorRenderer {
                             .map(SceneElement::Blur)
                             .chain(open.blur.iter().cloned().map(SceneElement::Blur))
                             .chain(open.borders.iter().cloned().map(SceneElement::Border))
+                            .chain(open.shadow.iter().cloned().map(SceneElement::Border))
                             .collect::<Vec<_>>()
                     } else {
                         let mut destination = open.destination.clone();
@@ -511,7 +595,13 @@ impl CursorRenderer {
                             open.fallback_borders
                                 .iter()
                                 .cloned()
-                                .map(SceneElement::Border),
+                                .map(SceneElement::Border)
+                                .chain(
+                                    open.fallback_shadow
+                                        .iter()
+                                        .cloned()
+                                        .map(SceneElement::Border),
+                                ),
                         );
                         fallback
                     };
@@ -564,6 +654,7 @@ impl CursorRenderer {
                             .map(SceneElement::Blur)
                             .chain(resize.blur.iter().cloned().map(SceneElement::Blur))
                             .chain(resize.borders.iter().cloned().map(SceneElement::Border))
+                            .chain(resize.shadow.iter().cloned().map(SceneElement::Border))
                             .collect::<Vec<_>>()
                     } else {
                         let mut destination = resize.destination.clone();
@@ -594,7 +685,14 @@ impl CursorRenderer {
                                 .fallback_borders
                                 .iter()
                                 .cloned()
-                                .map(SceneElement::Border),
+                                .map(SceneElement::Border)
+                                .chain(
+                                    resize
+                                        .fallback_shadow
+                                        .iter()
+                                        .cloned()
+                                        .map(SceneElement::Border),
+                                ),
                         );
                         fallback
                     };

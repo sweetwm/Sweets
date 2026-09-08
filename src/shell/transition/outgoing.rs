@@ -37,6 +37,7 @@ impl OutgoingPresentation {
         source_rank: usize,
         special: bool,
         effects: Vec<crate::shell::SceneBlur>,
+        shadow: Option<crate::shell::SceneBorder>,
         fade: super::visibility::WindowVisibilityFade,
         block_out_from: sweets_config::BlockOutFrom,
         block_out_id: smithay::backend::renderer::element::Id,
@@ -49,6 +50,7 @@ impl OutgoingPresentation {
             source_rank,
             special,
             effects,
+            shadow,
             fade,
             block_out_from,
             block_out_id,
@@ -345,6 +347,17 @@ impl ShellState {
                 alpha: sample.alpha,
                 effect: sample.effect,
                 effects,
+                // The shadow itself is already in the image; only how far it
+                // reaches is still the scene's business
+                shadow_bounds: presentation.shadow.clone().map(|mut shadow| {
+                    crate::shell::hit_test::project_window_shadow(
+                        &mut shadow,
+                        sample.outer,
+                        sample.scale,
+                        sample.offset,
+                    );
+                    shadow.geometry
+                }),
                 special: presentation.special(),
                 failure_is_fatal: fatal,
             },
@@ -374,6 +387,7 @@ mod tests {
             source_rank: 0,
             special: false,
             effects: Vec::new(),
+            shadow: None,
             block_out_from: sweets_config::BlockOutFrom::None,
             block_out_id: smithay::backend::renderer::element::Id::new(),
             fade: WindowVisibilityFade::new(

@@ -1223,6 +1223,7 @@ mod tests {
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
             sweets_config::ViewDim::NONE,
+            None,
         );
         let mut resize = WindowResize::new(
             TransitionGeneration::FIRST,
@@ -1257,6 +1258,7 @@ mod tests {
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
             sweets_config::ViewDim::NONE,
+            None,
         );
         let end = |geometry| ResizeEnd {
             geometry,
@@ -1300,6 +1302,7 @@ mod tests {
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
             sweets_config::ViewDim::NONE,
+            None,
         );
         let residual = ResizeResidual::new(0.5, (0, 0));
         let mut resize = WindowResize::new(
@@ -1354,6 +1357,7 @@ mod tests {
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
             sweets_config::ViewDim::NONE,
+            None,
         );
         let mut resize = WindowResize::new(
             TransitionGeneration::FIRST,
@@ -1387,6 +1391,7 @@ mod tests {
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
             sweets_config::ViewDim::NONE,
+            None,
         );
         let mut resize = WindowResize::new(
             TransitionGeneration::FIRST,
@@ -1420,6 +1425,7 @@ mod tests {
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
             sweets_config::ViewDim::NONE,
+            None,
         );
         let mut resize = WindowResize::new(
             TransitionGeneration::FIRST,
@@ -1608,6 +1614,7 @@ mod tests {
             sweets_config::CornerRadius::uniform(24),
             sweets_config::ViewOpacity::OPAQUE,
             sweets_config::ViewDim::NONE,
+            None,
         );
         let visual = appearance.into();
         let generation = TransitionGeneration::FIRST;
