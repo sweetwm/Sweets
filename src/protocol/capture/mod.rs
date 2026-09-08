@@ -51,6 +51,8 @@ impl WlrStreamReferences {
 pub(crate) struct CaptureScene {
     pub(crate) elements: Vec<crate::shell::SceneElement>,
     pub(crate) cursor_offset: smithay::utils::Point<f64, smithay::utils::Logical>,
+    /// Whether a block-out rule changed this scene from the displayed one
+    pub(crate) blocked: bool,
 }
 
 pub(in crate::protocol) struct CaptureProtocolState {
@@ -210,6 +212,7 @@ pub(crate) struct CaptureRequest {
     pub(crate) target: CaptureTarget,
     pub(crate) buffer: CaptureBuffer,
     pub(crate) mode: CaptureMode,
+    pub(crate) kind: sweets_config::CaptureKind,
     completion: Option<CaptureCompletion>,
 }
 
@@ -219,6 +222,7 @@ impl CaptureRequest {
             target,
             buffer,
             mode: CaptureMode::Immediate,
+            kind: sweets_config::CaptureKind::Stream,
             completion: Some(CaptureCompletion::Modern(frame)),
         }
     }
@@ -232,6 +236,12 @@ impl CaptureRequest {
         Self {
             target,
             buffer,
+            // `copy_with_damage` is how a recorder and the portal ask for a
+            // stream; a plain `copy` is one screenshot
+            kind: match mode {
+                CaptureMode::Damage(_) => sweets_config::CaptureKind::Stream,
+                CaptureMode::Immediate => sweets_config::CaptureKind::OneShot,
+            },
             mode,
             completion: Some(CaptureCompletion::Wlr(completion)),
         }

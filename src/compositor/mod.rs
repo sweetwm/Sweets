@@ -551,7 +551,7 @@ impl State {
         self.prepare_window_close_frame(&name, target);
         self.prepare_workspace_transition_frame(&name, target);
         self.prepare_layer_frame(&name, target);
-        let surfaces = self.scene_elements();
+        let surfaces = self.scene_elements(crate::capture::ScenePurpose::Display);
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
         let Backend::Headless(backend) = &mut self.backend else {
@@ -658,7 +658,7 @@ impl State {
         self.prepare_window_close_frame(&output.name(), target);
         self.prepare_workspace_transition_frame(&output.name(), target);
         self.prepare_layer_frame(&output.name(), target);
-        let surfaces = self.scene_elements();
+        let surfaces = self.scene_elements(crate::capture::ScenePurpose::Display);
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
         let backend = self
@@ -798,7 +798,7 @@ impl State {
             self.prepare_workspace_transition_frame(&output.name(), *target);
             self.prepare_layer_frame(&output.name(), *target);
         }
-        let surfaces = self.scene_elements();
+        let surfaces = self.scene_elements(crate::capture::ScenePurpose::Display);
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
         let fullscreen_outputs = self.primary_scanout_candidate_outputs();

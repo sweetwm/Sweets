@@ -37,9 +37,9 @@ pub use animation::{
     WorkspaceAnimationDirection, WorkspaceAnimationSpec,
 };
 pub use appearance::{
-    AppearancePolicy, DimState, IdleInhibitMode, IdleInhibitState, OpacityState, OpacityStates,
-    PopupAppearance, PopupAppearancePolicy, ViewAppearance, ViewDim, ViewOpacity,
-    resolve_view_appearance,
+    AppearancePolicy, BlockOutFrom, CaptureKind, DimState, IdleInhibitMode, IdleInhibitState,
+    OpacityState, OpacityStates, PopupAppearance, PopupAppearancePolicy, ViewAppearance, ViewDim,
+    ViewOpacity, resolve_view_appearance,
 };
 pub use binding::{
     Binding, BindingAction, BindingButton, BindingKey, BindingModifiers, BindingScroll,

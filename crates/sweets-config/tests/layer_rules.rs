@@ -364,3 +364,49 @@ fn invalid_namespace_patterns_are_rejected() {
         assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
     }
 }
+
+#[test]
+fn layer_rules_resolve_block_out_and_a_later_none_releases_an_earlier_one()
+-> Result<(), sweets_config::ConfigError> {
+    use sweets_config::BlockOutFrom;
+
+    let config = load_source(
+        source(),
+        br#"
+            sweets.layer_rule({ layer = "overlay", block_out_from = "screen_capture" })
+            sweets.layer_rule({ namespace = "notifications", block_out_from = "screencast" })
+            sweets.layer_rule({ namespace = "waybar", block_out_from = "none" })
+        "#,
+    )?;
+    let resolve = |namespace: &str, layer| {
+        config
+            .resolve_layer_appearance(&LayerIdentity::new(namespace.to_owned(), layer))
+            .block_out_from()
+    };
+
+    assert_eq!(
+        resolve("lockscreen", LayerKind::Overlay),
+        BlockOutFrom::ScreenCapture
+    );
+    assert_eq!(
+        resolve("notifications", LayerKind::Overlay),
+        BlockOutFrom::Screencast
+    );
+    assert_eq!(resolve("waybar", LayerKind::Overlay), BlockOutFrom::None);
+    // A namespace the overlay rule cannot reach on another layer
+    assert_eq!(
+        resolve("wallpaper", LayerKind::Background),
+        BlockOutFrom::None
+    );
+    Ok(())
+}
+
+#[test]
+fn a_block_out_only_layer_rule_is_valid() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"sweets.layer_rule({ namespace = "notifications", block_out_from = "screencast" })"#,
+    )?;
+    assert_eq!(config.layer_rules().len(), 1);
+    Ok(())
+}

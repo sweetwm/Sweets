@@ -6,6 +6,7 @@ use smithay::{
 use tracing::debug;
 
 use super::input::KeyboardFocusTarget;
+use crate::capture::ScenePurpose;
 use crate::shell::{
     KeyboardFocusChange, PointerTarget, SceneElement, SceneSurface, SurfaceOutputAssignment,
 };
@@ -54,7 +55,8 @@ impl State {
             .collect()
     }
 
-    pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
+    /// The scene for one purpose
+    pub(crate) fn scene_elements(&mut self, purpose: ScenePurpose) -> Vec<SceneElement> {
         if self.is_session_locked() {
             self.settle_visual_presentation();
             return self.session_lock_scene_elements();
@@ -72,12 +74,12 @@ impl State {
         };
         let (special, shell): (Vec<_>, Vec<_>) = self
             .shell
-            .scene_elements()
+            .scene_elements(purpose)
             .into_iter()
             .partition(SceneElement::is_special);
         let mut elements = self.config_error_bars.scene_elements();
         elements.extend(self.input_method_scene_elements());
-        elements.extend(self.layer_scene_elements(&[Layer::Overlay]));
+        elements.extend(self.layer_scene_elements(&[Layer::Overlay], purpose));
         elements.extend(special);
         elements.extend(self.shell.special_dim_element());
         elements.extend(
@@ -87,7 +89,7 @@ impl State {
                 .cloned(),
         );
         elements.extend(
-            self.layer_scene_elements(&[Layer::Top])
+            self.layer_scene_elements(&[Layer::Top], purpose)
                 .into_iter()
                 .filter(|element| !on_fullscreen_output(element)),
         );
@@ -97,7 +99,7 @@ impl State {
                 .filter(|element| !on_fullscreen_output(element)),
         );
         elements.extend(
-            self.layer_scene_elements(&[Layer::Bottom, Layer::Background])
+            self.layer_scene_elements(&[Layer::Bottom, Layer::Background], purpose)
                 .into_iter()
                 .filter(|element| !on_fullscreen_output(element)),
         );
@@ -151,9 +153,13 @@ impl State {
         self.layers.scene_surfaces(layers, blur)
     }
 
-    fn layer_scene_elements(&mut self, layers: &[Layer]) -> Vec<SceneElement> {
+    fn layer_scene_elements(
+        &mut self,
+        layers: &[Layer],
+        purpose: ScenePurpose,
+    ) -> Vec<SceneElement> {
         let blur = self.shell.global_protocol_blur();
-        self.layers.scene_elements(layers, blur)
+        self.layers.scene_elements(layers, blur, purpose)
     }
 
     pub(in crate::protocol) fn repair_keyboard_focus(&mut self) {

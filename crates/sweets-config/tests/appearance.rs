@@ -490,3 +490,109 @@ fn dim_inactive_rejects_values_outside_its_range() {
         assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{error}");
     }
 }
+
+#[test]
+fn block_out_replaces_a_window_in_exactly_the_capture_kinds_it_names() {
+    use sweets_config::{BlockOutFrom, CaptureKind};
+
+    assert!(!BlockOutFrom::None.blocks(CaptureKind::Stream));
+    assert!(!BlockOutFrom::None.blocks(CaptureKind::OneShot));
+
+    assert!(BlockOutFrom::Screencast.blocks(CaptureKind::Stream));
+    assert!(!BlockOutFrom::Screencast.blocks(CaptureKind::OneShot));
+
+    assert!(BlockOutFrom::ScreenCapture.blocks(CaptureKind::Stream));
+    assert!(BlockOutFrom::ScreenCapture.blocks(CaptureKind::OneShot));
+}
+
+#[test]
+fn block_out_rules_overlay_in_order_and_a_later_none_releases_an_earlier_one()
+-> Result<(), sweets_config::ConfigError> {
+    use sweets_config::BlockOutFrom;
+
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ backend = "xdg", block_out_from = "screencast" })
+            sweets.window_rule({ app_id = "org.keepassxc.KeePassXC", block_out_from = "screen_capture" })
+            sweets.window_rule({ app_id = "foot", block_out_from = "none" })
+        "#,
+    )?;
+    let resolve = |app_id: &str| {
+        config
+            .resolve_view_appearance(&ViewIdentity::xdg(
+                Some(app_id.to_owned()),
+                None,
+                false,
+                false,
+            ))
+            .block_out_from()
+    };
+
+    assert_eq!(resolve("mpv"), BlockOutFrom::Screencast);
+    assert_eq!(
+        resolve("org.keepassxc.KeePassXC"),
+        BlockOutFrom::ScreenCapture
+    );
+    assert_eq!(resolve("foot"), BlockOutFrom::None);
+    // An XWayland window the broad `backend = "xdg"` rule never matched
+    assert_eq!(
+        config
+            .resolve_view_appearance(&ViewIdentity::xwayland(
+                Some("XTerm".to_owned()),
+                None,
+                None,
+                false,
+                false,
+            ))
+            .block_out_from(),
+        BlockOutFrom::None
+    );
+    Ok(())
+}
+
+#[test]
+fn a_block_out_change_alone_is_a_capture_change_and_not_a_visual_one()
+-> Result<(), sweets_config::ConfigError> {
+    let identity = ViewIdentity::xdg(
+        Some("org.keepassxc.KeePassXC".to_owned()),
+        None,
+        false,
+        false,
+    );
+    let resolve = |source_text: &[u8]| -> Result<ViewAppearance, sweets_config::ConfigError> {
+        Ok(load_source(source(), source_text)?.resolve_view_appearance(&identity))
+    };
+
+    let before =
+        resolve(br#"sweets.window_rule({ app_id = "org.keepassxc.KeePassXC", opacity = 0.9 })"#)?;
+    let after = resolve(
+        br#"sweets.window_rule({ app_id = "org.keepassxc.KeePassXC", opacity = 0.9, block_out_from = "screencast" })"#,
+    )?;
+
+    assert_ne!(before, after);
+    assert!(before.draws_identically(after));
+    assert!(!before.captures_identically(after));
+
+    let dimmer =
+        resolve(br#"sweets.window_rule({ app_id = "org.keepassxc.KeePassXC", opacity = 0.5 })"#)?;
+    assert!(!before.draws_identically(dimmer));
+    assert!(before.captures_identically(dimmer));
+    Ok(())
+}
+
+#[test]
+fn block_out_rejects_an_unknown_mode() {
+    let error = load_source(
+        source(),
+        br#"sweets.window_rule({ app_id = "foot", block_out_from = "screenshot" })"#,
+    )
+    .expect_err("an unknown block-out mode must be rejected at the configuration boundary");
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    assert!(
+        error
+            .to_string()
+            .contains("must be none, screencast, or screen_capture"),
+        "{error}"
+    );
+}

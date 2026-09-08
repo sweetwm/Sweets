@@ -1,7 +1,7 @@
 use mlua::Value;
 
 use crate::{
-    BlurMode, OpacityStates, PopupAppearancePolicy, ViewDim, ViewOpacity,
+    BlockOutFrom, BlurMode, OpacityStates, PopupAppearancePolicy, ViewDim, ViewOpacity,
     lua::{boolean_value, for_each_field, number_value, schema_error, string_value},
     rule::lua::table_value,
     window::lua::parse_corner_radius,
@@ -54,6 +54,17 @@ pub(crate) fn parse_dim(value: Value, field: &str) -> mlua::Result<ViewDim> {
     let value = number_value(value, field)?;
     ViewDim::new(value)
         .ok_or_else(|| schema_error(format!("{field} must be finite and between 0.0 and 1.0")))
+}
+
+/// Parses `block_out_from`, the capture paths a window or layer surface is
+/// replaced by a solid rectangle in
+pub(crate) fn parse_block_out_from(value: Value, field: &str) -> mlua::Result<BlockOutFrom> {
+    let value = string_value(value, field)?;
+    BlockOutFrom::parse(&value).ok_or_else(|| {
+        schema_error(format!(
+            "{field} must be none, screencast, or screen_capture"
+        ))
+    })
 }
 
 pub(crate) fn parse_popup_policy(

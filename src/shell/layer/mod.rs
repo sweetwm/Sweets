@@ -46,7 +46,6 @@ struct LayerRecord {
     mapped: bool,
     layer: Layer,
     keyboard_interactivity: KeyboardInteractivity,
-    /// The anchor the surface last mapped with
     anchor: Anchor,
     geometry: Option<Rectangle<i32, Logical>>,
     identity: LayerIdentity,
@@ -55,9 +54,8 @@ struct LayerRecord {
     blur_id: Id,
     blur_commit: CommitCounter,
     blur_parameters: Option<LayerBlurParameters>,
-    /// The open transition this record is travelling through, if any
+    block_out_id: Id,
     open: Option<transition::LayerOpenTransition>,
-    /// The backdrop effect the last presented frame drew for this record
     presented_blur: Option<SceneBlur>,
 }
 
@@ -79,9 +77,9 @@ pub(crate) struct LayerScene {
     on_demand_focus: Option<LayerId>,
     rules: Arc<[LayerRule]>,
     /// Closes in flight. They outlive their records, which is the whole reason
-    /// they are held here rather than on one.
+    /// they are held here rather than on one
     closing: Vec<transition::LayerCloseTransition>,
-    /// Closes captured this turn and not yet armed with a generation.
+    /// Closes captured this turn and not yet armed with a generation
     pending_closes: Vec<transition::PendingLayerClose>,
     close_spec: Option<sweets_config::LayerAnimationSpec>,
 }
@@ -172,6 +170,7 @@ impl LayerScene {
                 popup_blur = ?appearance.popups().blur(),
                 popup_blur_mode = ?appearance.popups().blur_mode(),
                 popup_corner_radius = ?appearance.popups().corner_radius(),
+                block_out_from = appearance.block_out_from().as_str(),
                 blur = ?appearance.blur(),
                 blur_mode = ?appearance.blur_mode(),
                 blur_ignore_alpha = ?appearance.blur_ignore_alpha().map(|value| value.value()),

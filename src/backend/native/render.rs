@@ -221,6 +221,7 @@ impl NativeBackend {
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
         mut damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+        reuse_display_frame: bool,
     ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
         for device in self.devices.values_mut() {
             if !device
@@ -229,7 +230,14 @@ impl NativeBackend {
             {
                 continue;
             }
-            let result = device.capture(scene, cursor, target, buffer, damage_tracker.take())?;
+            let result = device.capture(
+                scene,
+                cursor,
+                target,
+                buffer,
+                damage_tracker.take(),
+                reuse_display_frame,
+            )?;
             if result.is_some() {
                 return Ok(result);
             }

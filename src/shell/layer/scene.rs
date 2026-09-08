@@ -14,6 +14,7 @@ use smithay::{
 
 use super::{LayerRecord, LayerScene, lifecycle::surface_is_mapped};
 use crate::{
+    capture::ScenePurpose,
     layout::LayoutRect,
     shell::{
         PointerTarget, PopupConstraint, SceneBlur, SceneBlurAlphaMask, SceneElement,
@@ -103,10 +104,12 @@ impl LayerScene {
         &mut self,
         layers: &[Layer],
         global_blur: Option<SceneProtocolBlur>,
+        purpose: ScenePurpose,
     ) -> Vec<SceneElement> {
         let surfaces = self.scene_surfaces(layers, global_blur);
         let mut elements = Vec::with_capacity(surfaces.len());
         let mut animating = Vec::new();
+        let mut blocked_roots = Vec::new();
         for mut surface in surfaces {
             let root_index = self.records.iter().position(|record| {
                 record.mapped && record.surface.wl_surface() == &surface.surface
@@ -116,6 +119,17 @@ impl LayerScene {
                 .then(|| self.record_index_for_surface(&surface.surface))
                 .flatten()
                 .filter(|index| xdg_popup_matches(&self.records[*index], &surface.surface));
+            // A root and its popups are one object here too, so a blocked root
+            // takes its popups and its backdrop effect with it and one opaque
+            // rectangle stands in for the whole of it
+            if let Some(index) = root_index.or(popup_index)
+                && purpose.blocks(self.records[index].appearance.block_out_from())
+            {
+                if root_index.is_some() {
+                    blocked_roots.push(index);
+                }
+                continue;
+            }
             // A root and its popups are one object, so both ride the owning
             // record's sample. A popup left at the settled origin while its
             // root slides is the artifact this prevents
@@ -191,7 +205,25 @@ impl LayerScene {
                 .filter_map(|index| self.open_damage(index))
                 .map(SceneElement::Damage),
         );
-        elements.extend(self.close_scene_elements_for(layers));
+        // Placed after the live roots for the same reason the fill replacing a
+        // window is placed where its run was: it stands exactly where the root
+        // it replaces was drawn
+        elements.extend(blocked_roots.into_iter().filter_map(|index| {
+            let record = &self.records[index];
+            let outer = Self::outer_of(record.geometry)?;
+            let output_name = record.resolved_output.as_ref()?.name();
+            Some(SceneElement::Border(
+                crate::shell::appearance::visual::block_out_fill(
+                    record.block_out_id.clone(),
+                    Default::default(),
+                    Rectangle::new(outer.location.into(), outer.size.into()),
+                    &output_name,
+                    false,
+                    false,
+                ),
+            ))
+        }));
+        elements.extend(self.close_scene_elements_for(layers, purpose));
         elements
     }
 
@@ -237,6 +269,18 @@ impl LayerScene {
             (geometry.loc.x, geometry.loc.y),
             (geometry.size.w, geometry.size.h),
         ))
+    }
+
+    /// Whether any layer root drawn on one output is replaced in this scene
+    pub(crate) fn output_has_block_out(&self, output_name: &str, purpose: ScenePurpose) -> bool {
+        self.records.iter().any(|record| {
+            record.mapped
+                && record
+                    .resolved_output
+                    .as_ref()
+                    .is_some_and(|output| output.name() == output_name)
+                && purpose.blocks(record.appearance.block_out_from())
+        }) || self.closing_blocks(output_name, purpose)
     }
 
     pub(crate) fn surface_is_visible(&self, surface: &WlSurface) -> bool {

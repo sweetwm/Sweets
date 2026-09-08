@@ -3,8 +3,8 @@ pub(crate) mod lua;
 use std::sync::Arc;
 
 use crate::{
-    AppearancePolicy, BlurMode, PopupAppearance, PopupAppearancePolicy, SlideDistance, SlideOrigin,
-    StringMatch, ViewOpacity,
+    AppearancePolicy, BlockOutFrom, BlurMode, PopupAppearance, PopupAppearancePolicy,
+    SlideDistance, SlideOrigin, StringMatch, ViewOpacity,
 };
 
 const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
@@ -155,6 +155,7 @@ pub struct LayerAppearance {
     animation: Option<bool>,
     animation_direction: Option<SlideOrigin>,
     animation_distance: Option<SlideDistance>,
+    block_out_from: BlockOutFrom,
     popups: PopupAppearance,
 }
 
@@ -194,6 +195,11 @@ impl LayerAppearance {
         self.animation_distance
     }
 
+    /// Which capture paths replace this layer root with a solid rectangle
+    pub fn block_out_from(self) -> BlockOutFrom {
+        self.block_out_from
+    }
+
     /// Effective appearance inherited by this layer root's XDG popups
     pub fn popups(self) -> PopupAppearance {
         self.popups
@@ -210,6 +216,7 @@ impl Default for LayerAppearance {
             animation: None,
             animation_direction: None,
             animation_distance: None,
+            block_out_from: BlockOutFrom::None,
             popups: PopupAppearance::default(),
         }
     }
@@ -346,6 +353,9 @@ pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -
         }
         if let Some(distance) = rule.animation.distance {
             resolved.animation_distance = Some(distance);
+        }
+        if let Some(block_out_from) = policy.block_out_from() {
+            resolved.block_out_from = block_out_from;
         }
         resolved.popups.overlay(rule.popup_policy);
     }

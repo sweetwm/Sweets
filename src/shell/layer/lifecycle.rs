@@ -58,6 +58,7 @@ impl LayerScene {
             appearance,
             appearance_epoch: 0,
             blur_id: smithay::backend::renderer::element::Id::new(),
+            block_out_id: smithay::backend::renderer::element::Id::new(),
             blur_commit: Default::default(),
             blur_parameters: None,
             open: None,

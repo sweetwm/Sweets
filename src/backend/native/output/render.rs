@@ -222,7 +222,7 @@ impl NativeOutput {
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "one capture needs the renderer and its images, the scene, the cursor, and its own target, buffer and damage"
+        reason = "one capture needs the renderer and its images, the scene, the cursor, its own target, buffer and damage, and whether a block-out rule lets it reuse the composited display frame"
     )]
     pub(in crate::backend::native) fn capture(
         &mut self,
@@ -233,8 +233,10 @@ impl NativeOutput {
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
         damage_tracker: Option<&mut OutputDamageTracker>,
+        reuse_display_frame: bool,
     ) -> Result<CaptureOutcome, CaptureRenderError> {
-        if let Some(display_frame) = &mut self.display_frame_capture
+        if reuse_display_frame
+            && let Some(display_frame) = &mut self.display_frame_capture
             && let Some(outcome) = capture_display_frame(
                 renderer,
                 &mut display_frame.buffer,

@@ -194,7 +194,8 @@ impl State {
                 self.requeue_capture(request);
                 continue;
             }
-            let Some(scene) = self.capture_scene_for_target(&request.target) else {
+            let purpose = crate::capture::ScenePurpose::Capture(request.kind);
+            let Some(scene) = self.capture_scene_for_target(&request.target, purpose) else {
                 request.fail(true);
                 continue;
             };
@@ -204,6 +205,9 @@ impl State {
                 icon.location += scene.cursor_offset;
             }
 
+            // A blocked scene is not the displayed one, so the reusable
+            // displayed frame must not serve it
+            let reuse_display = !scene.blocked;
             let outcome = match request.mode {
                 CaptureMode::Immediate => self.backend.capture(
                     &scene.elements,
@@ -211,6 +215,7 @@ impl State {
                     &request.target,
                     &request.buffer,
                     None,
+                    reuse_display,
                 ),
                 CaptureMode::Damage(stream) => {
                     let runtime = &mut **self;
@@ -221,6 +226,7 @@ impl State {
                         &request.target,
                         &request.buffer,
                         Some(tracker),
+                        reuse_display,
                     )
                 }
             };
