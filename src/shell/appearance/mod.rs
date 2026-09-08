@@ -439,6 +439,11 @@ impl ShellState {
 
     /// Adopts a reloaded shadow policy, reporting whether any presented view's
     /// shadow changed on screen
+    /// The global drop-shadow policy, for owners that resolve their own rule
+    pub(crate) fn global_shadow(&self) -> sweets_config::ShadowConfig {
+        self.shadow
+    }
+
     pub(crate) fn replace_shadow_config(&mut self, config: sweets_config::ShadowConfig) -> bool {
         if self.shadow == config {
             return false;

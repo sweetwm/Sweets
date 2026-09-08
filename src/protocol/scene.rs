@@ -159,7 +159,8 @@ impl State {
         purpose: ScenePurpose,
     ) -> Vec<SceneElement> {
         let blur = self.shell.global_protocol_blur();
-        self.layers.scene_elements(layers, blur, purpose)
+        let shadow = self.shell.global_shadow();
+        self.layers.scene_elements(layers, blur, shadow, purpose)
     }
 
     pub(in crate::protocol) fn repair_keyboard_focus(&mut self) {

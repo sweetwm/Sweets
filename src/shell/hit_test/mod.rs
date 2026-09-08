@@ -252,6 +252,7 @@ pub(crate) struct SceneCloseFade {
     pub(crate) alpha: f32,
     pub(crate) effect: sweets_config::WindowAnimationType,
     pub(crate) effects: Vec<SceneBlur>,
+    pub(crate) shadow: Option<SceneBorder>,
     pub(crate) shadow_bounds: Option<Rectangle<i32, Logical>>,
     pub(crate) special: bool,
     pub(crate) failure_is_fatal: bool,

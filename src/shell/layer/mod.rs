@@ -54,9 +54,13 @@ struct LayerRecord {
     blur_id: Id,
     blur_commit: CommitCounter,
     blur_parameters: Option<LayerBlurParameters>,
+    shadow_id: Id,
+    shadow_commit: CommitCounter,
+    shadow_parameters: Option<LayerShadowParameters>,
     block_out_id: Id,
     open: Option<transition::LayerOpenTransition>,
     presented_blur: Option<SceneBlur>,
+    presented_shadow: Option<crate::shell::SceneBorder>,
 }
 
 impl LayerRecord {
@@ -91,6 +95,18 @@ struct LayerBlurParameters {
     noise: sweets_config::BlurNoise,
     opacity: sweets_config::ViewOpacity,
     blur_ignore_alpha: Option<sweets_config::BlurIgnoreAlpha>,
+    radius: sweets_config::CornerRadius,
+}
+
+/// Everything about a layer shadow that changes how it is painted. Where it is
+/// drawn is the element's own geometry, which the damage tracker follows
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LayerShadowParameters {
+    radius: sweets_config::CornerRadius,
+    hole_radius: sweets_config::CornerRadius,
+    reach: i32,
+    power: u8,
+    fill: crate::shell::BorderFill,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

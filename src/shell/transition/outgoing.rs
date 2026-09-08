@@ -349,6 +349,9 @@ impl ShellState {
                 effects,
                 // The shadow itself is already in the image; only how far it
                 // reaches is still the scene's business
+                // A window's shadow is already in the image; only how far it
+                // reaches is still the scene's business
+                shadow: None,
                 shadow_bounds: presentation.shadow.clone().map(|mut shadow| {
                     crate::shell::hit_test::project_window_shadow(
                         &mut shadow,
