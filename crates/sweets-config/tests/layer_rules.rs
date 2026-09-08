@@ -31,6 +31,22 @@ fn popup_only_layer_rule_is_valid() -> Result<(), sweets_config::ConfigError> {
 }
 
 #[test]
+fn a_layer_rule_rounds_the_corners_it_names() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"sweets.layer_rule({ namespace = "waybar", shadow = true, corner_radius = { bottom_right = 12, bottom_left = 12 } })"#,
+    )?;
+    let identity = LayerIdentity::new("waybar".to_owned(), LayerKind::Top);
+    let appearance = config.resolve_layer_appearance(&identity);
+    assert_eq!(appearance.shadow(), Some(true));
+    assert_eq!(
+        appearance.corner_radius().map(|radius| radius.corners()),
+        Some([0, 0, 12, 12])
+    );
+    Ok(())
+}
+
+#[test]
 fn layer_rules_match_exact_identity_and_overlay_in_order() -> Result<(), sweets_config::ConfigError>
 {
     let config = load_source(
@@ -126,8 +142,6 @@ fn layer_rule_rejects_invalid_shapes_and_values() {
         r#"sweets.layer_rule({ layer = "top", popups = { blur_mode = "fast" } })"#,
         r#"sweets.layer_rule({ layer = "top", popups = { corner_radius = -1 } })"#,
         r#"sweets.layer_rule({ layer = "top", popups = { corner_radius = 1025 } })"#,
-        r#"sweets.layer_rule({ layer = "top", popups = { corner_radius = {} } })"#,
-        r#"sweets.layer_rule({ layer = "top", popups = { corner_radius = { top_left = 1, top_right = 2, bottom_right = 3 } } })"#,
     ] {
         let error = load_source(source(), invalid.as_bytes())
             .expect_err("invalid layer rule must reject the complete candidate");

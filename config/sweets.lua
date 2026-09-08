@@ -191,9 +191,15 @@ sweets.window({
 -- the shape Sweets assumes; it rounds the shadow and any blur Sweets draws for
 -- that surface, and never clips the client's own pixels or its input region.
 --
--- A table names all four corners, for a bar whose top edge is square.
+-- One number rounds every corner; a table names the corners that are round and
+-- leaves the rest square, for a bar whose top edge sits against the screen.
 --
 -- sweets.layer_rule({ namespace = "waybar", shadow = true, corner_radius = 12 })
+-- sweets.layer_rule({
+--     namespace = "waybar",
+--     shadow = true,
+--     corner_radius = { bottom_right = 14, bottom_left = 14 },
+-- })
 
 -- Dim color behind the special workspace overlay.
 sweets.special({
@@ -456,7 +462,8 @@ sweets.animations({
 --     -- ignore | set_urgent | focus. Omitted: focus when the request carries a
 --     -- recognized seat serial, otherwise mark urgent.
 --     on_xdg_activate = "set_urgent",
---     -- Override individual corners for this future window.
+--     -- Override individual corners for this future window. An omitted corner
+--     -- is square.
 --     corner_radius = {
 --         top_left = 18,
 --         top_right = 18,

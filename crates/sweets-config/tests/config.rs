@@ -9,6 +9,61 @@ use sweets_config::{
 };
 use xkbcommon::xkb::keysyms as key;
 
+#[test]
+fn corner_radii_accept_a_scalar_or_a_partial_table() -> Result<(), sweets_config::ConfigError> {
+    let scalar = load_source(source(), br#"sweets.window({ corner_radius = 12 })"#)?;
+    assert_eq!(
+        scalar.window().corner_radius(),
+        CornerRadius::from_corners([12; 4])
+    );
+
+    let bar = load_source(
+        source(),
+        br#"sweets.window({ corner_radius = { bottom_right = 14, bottom_left = 14 } })"#,
+    )?;
+    assert_eq!(
+        bar.window().corner_radius().corners(),
+        [0, 0, 14, 14],
+        "an omitted corner is square"
+    );
+
+    let empty = load_source(source(), br#"sweets.window({ corner_radius = {} })"#)?;
+    assert_eq!(empty.window().corner_radius(), CornerRadius::default());
+
+    let styled = load_source(
+        source(),
+        br#"sweets.layout_style("tile", { window = { corner_radius = { top_left = 6 } } })"#,
+    )?;
+    assert_eq!(
+        styled
+            .layout_styles()
+            .get(LayoutKind::Tile)
+            .window()
+            .corner_radius()
+            .map(|radius| radius.corners()),
+        Some([6, 0, 0, 0])
+    );
+
+    for invalid in [
+        br#"sweets.window({ corner_radius = { middle = 4 } })"#.as_slice(),
+        br#"sweets.window({ corner_radius = { top_left = -1 } })"#.as_slice(),
+        br#"sweets.window({ corner_radius = { top_left = 1025 } })"#.as_slice(),
+        br#"sweets.window({ corner_radius = { top_left = 1.5 } })"#.as_slice(),
+        br#"sweets.window({ corner_radius = { 1, 2, 3, 4 } })"#.as_slice(),
+    ] {
+        let error = load_source(source(), invalid)
+            .expect_err("an invalid corner must reject the complete candidate");
+        assert_eq!(
+            error.kind(),
+            ConfigErrorKind::Invalid,
+            "{}",
+            String::from_utf8_lossy(invalid)
+        );
+    }
+
+    Ok(())
+}
+
 /// A border paint's stops as raw channels, which is what these assertions
 /// compare against
 fn stops(paint: sweets_config::BorderPaint) -> Vec<[u8; 4]> {
@@ -1107,8 +1162,6 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.layout_style("tile", { window = { corner_radius = -1 } })"#,
         br#"sweets.layout_style("tile", { window = { corner_radius = 1025 } })"#,
         br#"sweets.layout_style("tile", { window = { corner_radius = 1.5 } })"#,
-        br#"sweets.layout_style("tile", { window = { corner_radius = {} } })"#,
-        br#"sweets.layout_style("tile", { window = { corner_radius = { top_left = 1, top_right = 2, bottom_right = 3 } } })"#,
         br#"sweets.layout_style("tile", { window = { corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 4, middle = 5 } } })"#,
         br#"sweets.layout_style("tile", { window = { corner_radius = { 1, 2, 3, 4 } } })"#,
         br#"sweets.layout_style("tile", { window = { typo = 1 } })"#,
@@ -1137,8 +1190,6 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.window({ corner_radius = -1 })"#,
         br#"sweets.window({ corner_radius = 1025 })"#,
         br#"sweets.window({ corner_radius = 1.5 })"#,
-        br#"sweets.window({ corner_radius = {} })"#,
-        br#"sweets.window({ corner_radius = { top_left = 1, top_right = 2, bottom_right = 3 } })"#,
         br#"sweets.window({ corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 4, middle = 5 } })"#,
         br#"sweets.window({ corner_radius = { 1, 2, 3, 4 } })"#,
         br#"sweets.window({ corner_radius = { top_left = -1, top_right = 2, bottom_right = 3, bottom_left = 4 } })"#,
