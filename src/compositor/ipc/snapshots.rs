@@ -167,23 +167,28 @@ impl State {
         }
     }
 
-    pub(super) fn ipc_special_workspace(&self) -> Result<SpecialWorkspaceSnapshot, IpcError> {
-        let views = self.special_workspace_views();
-        bounded_count(
-            views.len(),
-            sweets_ipc::MAX_WINDOWS,
-            "special workspace windows",
-        )?;
-        Ok(SpecialWorkspaceSnapshot {
-            visible: self.special_workspace_visible(),
-            output: self
-                .special_workspace_output_name()
-                .map(|name| OutputId(bounded(name))),
-            windows: views
-                .into_iter()
-                .map(|view| WindowId(view.number()))
-                .collect(),
-        })
+    /// Every live special workspace, so one round trip answers which
+    /// scratchpads exist and what each holds
+    pub(super) fn ipc_special_workspaces(&self) -> Result<Vec<SpecialWorkspaceSnapshot>, IpcError> {
+        self.special_workspaces()
+            .into_iter()
+            .map(|(name, output, views)| {
+                bounded_count(
+                    views.len(),
+                    sweets_ipc::MAX_WINDOWS,
+                    "special workspace windows",
+                )?;
+                Ok(SpecialWorkspaceSnapshot {
+                    name: name.to_string(),
+                    visible: output.is_some(),
+                    output: output.map(|name| OutputId(bounded(name))),
+                    windows: views
+                        .into_iter()
+                        .map(|view| WindowId(view.number()))
+                        .collect(),
+                })
+            })
+            .collect()
     }
 
     pub(super) fn ipc_window_rule(&self, window: WindowId) -> Result<WindowRuleSnapshot, IpcError> {
@@ -400,7 +405,10 @@ fn window_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> WindowSnapshot {
         app_id: snapshot.app_id.as_deref().map(bounded),
         class: snapshot.class.as_deref().map(bounded),
         instance: snapshot.instance.as_deref().map(bounded),
-        workspace: super::ipc_workspace_location(snapshot.workspace),
+        workspace: super::ipc_workspace_location(
+            snapshot.workspace,
+            snapshot.special_name.as_ref(),
+        ),
         output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
         active: snapshot.active,
         floating: snapshot.floating,

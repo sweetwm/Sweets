@@ -1,3 +1,5 @@
+use sweets_config::SpecialName;
+
 use crate::layout::{
     self, LayoutBorder, LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, LayoutStyleOverrides,
     MasterPosition, MasterRatio, SlideTie,
@@ -46,7 +48,31 @@ pub(crate) struct WorkspaceId {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum WorkspaceRef {
     Numbered(WorkspaceId),
-    Special,
+    Special(SpecialId),
+}
+
+/// Handle identifying one named special workspace for the length of its record
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct SpecialId(u16);
+
+impl SpecialId {
+    fn number(self) -> u16 {
+        self.0
+    }
+}
+
+/// One named special workspace and the desktop state it owns
+struct SpecialWorkspace {
+    id: SpecialId,
+    name: SpecialName,
+    workspace: WorkspaceRecord,
+}
+
+/// The special workspace currently shown, and the output hosting it
+#[derive(Clone, Copy)]
+struct VisibleSpecial {
+    id: SpecialId,
+    output: OutputId,
 }
 
 impl ViewId {
@@ -94,12 +120,19 @@ impl WorkspaceRef {
     pub(crate) fn numbered(self) -> Option<WorkspaceId> {
         match self {
             Self::Numbered(workspace) => Some(workspace),
-            Self::Special => None,
+            Self::Special(_) => None,
         }
     }
 
     pub(crate) fn is_special(self) -> bool {
-        matches!(self, Self::Special)
+        matches!(self, Self::Special(_))
+    }
+
+    fn special(self) -> Option<SpecialId> {
+        match self {
+            Self::Special(id) => Some(id),
+            Self::Numbered(_) => None,
+        }
     }
 }
 
@@ -417,7 +450,11 @@ struct WorkspacePin {
 pub(crate) struct DesktopState {
     views: Vec<ViewRecord>,
     workspaces: Vec<WorkspaceRecord>,
-    special_workspace: WorkspaceRecord,
+    specials: Vec<SpecialWorkspace>,
+    /// Names the accepted configuration addresses; a record outside this set
+    /// survives only while it holds windows or is shown
+    configured_names: Vec<SpecialName>,
+    next_special_id: u16,
     workspace_count: u8,
     workspace_mode: sweets_config::WorkspaceMode,
     default_layout: LayoutKind,
@@ -435,7 +472,7 @@ pub(crate) struct DesktopState {
     border: LayoutBorder,
     layout_styles: LayoutStyleOverrides,
     selected_output: Option<OutputId>,
-    special_output: Option<OutputId>,
+    visible_special: Option<VisibleSpecial>,
     minimized_order: Vec<ViewId>,
     tiled_move_visual: Option<placement::TiledMoveVisual>,
     move_overlay: Option<placement::MoveOverlay>,
@@ -484,12 +521,9 @@ impl DesktopState {
             } else {
                 Vec::new()
             },
-            special_workspace: WorkspaceRecord::new(
-                WorkspaceRef::Special,
-                layout,
-                master_ratio,
-                master_position,
-            ),
+            specials: Vec::new(),
+            configured_names: Vec::new(),
+            next_special_id: 1,
             workspace_count: WORKSPACE_COUNT,
             workspace_mode,
             default_layout: layout,
@@ -509,7 +543,7 @@ impl DesktopState {
             border,
             layout_styles: LayoutStyleOverrides::default(),
             selected_output: None,
-            special_output: None,
+            visible_special: None,
             minimized_order: Vec::new(),
             tiled_move_visual: None,
             move_overlay: None,
@@ -791,21 +825,19 @@ impl DesktopState {
     }
 
     pub(crate) fn output_name_for_view(&self, id: ViewId) -> Option<&str> {
-        let workspace = self.view(id)?.workspace;
-        if workspace.is_special() {
-            return self.special_workspace_output_name();
-        }
-        let workspace = workspace.numbered()?;
+        let output = self.output_id_for_workspace(self.view(id)?.workspace)?;
         self.outputs
             .iter()
-            .find(|output| output.workspace == Some(workspace))
-            .map(|output| output.name.as_str())
+            .find(|record| record.id == output)
+            .map(|record| record.name.as_str())
     }
 
     /// The output a view that is drawn nowhere is paced against
     pub(crate) fn pacing_output_name_for_view(&self, id: ViewId) -> Option<&str> {
         let output = match self.view(id)?.workspace {
-            WorkspaceRef::Special => self.special_output,
+            // A hidden workspace is drawn nowhere, so this output is a liveness
+            // token rather than a destination: any live one will do
+            WorkspaceRef::Special(_) => self.special_output(),
             WorkspaceRef::Numbered(workspace) => self
                 .outputs
                 .iter()
@@ -935,8 +967,8 @@ impl DesktopState {
     pub(crate) fn stacking_top_to_bottom(&self) -> impl Iterator<Item = ViewId> + '_ {
         let mut ordered = Vec::new();
         let visible_workspaces = self
-            .special_output
-            .map(|_| WorkspaceRef::Special)
+            .visible_special
+            .map(|visible| WorkspaceRef::Special(visible.id))
             .into_iter()
             .chain(
                 self.outputs
@@ -1042,7 +1074,9 @@ impl DesktopState {
 
     fn selected_workspace_id(&self) -> Option<WorkspaceRef> {
         if self.special_workspace_active() {
-            return Some(WorkspaceRef::Special);
+            return self
+                .visible_special
+                .map(|visible| WorkspaceRef::Special(visible.id));
         }
         let selected = self.selected_output?;
         self.outputs
@@ -1065,8 +1099,12 @@ impl DesktopState {
     }
 
     fn workspace(&self, id: WorkspaceRef) -> Option<&WorkspaceRecord> {
-        if id.is_special() {
-            return Some(&self.special_workspace);
+        if let Some(special) = id.special() {
+            return self
+                .specials
+                .iter()
+                .find(|candidate| candidate.id == special)
+                .map(|special| &special.workspace);
         }
         self.workspaces.iter().find(|workspace| workspace.id == id)
     }
@@ -1076,8 +1114,12 @@ impl DesktopState {
     }
 
     fn workspace_mut(&mut self, id: WorkspaceRef) -> Option<&mut WorkspaceRecord> {
-        if id.is_special() {
-            return Some(&mut self.special_workspace);
+        if let Some(special) = id.special() {
+            return self
+                .specials
+                .iter_mut()
+                .find(|candidate| candidate.id == special)
+                .map(|special| &mut special.workspace);
         }
         self.workspaces
             .iter_mut()
@@ -1085,20 +1127,8 @@ impl DesktopState {
     }
 
     fn bounds_for_workspace(&self, id: WorkspaceRef) -> Option<LayoutRect> {
-        if id.is_special() {
-            return self
-                .special_output
-                .and_then(|special| self.outputs.iter().find(|output| output.id == special))
-                .map(|output| output.work_area)
-                .or_else(|| {
-                    self.workspace(id)
-                        .and_then(|workspace| workspace.last_bounds)
-                });
-        }
-        let numbered = id.numbered()?;
-        self.outputs
-            .iter()
-            .find(|output| output.workspace == Some(numbered))
+        self.output_id_for_workspace(id)
+            .and_then(|output| self.outputs.iter().find(|record| record.id == output))
             .map(|output| output.work_area)
             .or_else(|| {
                 self.workspace(id)
@@ -1107,11 +1137,7 @@ impl DesktopState {
     }
 
     fn full_bounds_for_workspace(&self, id: WorkspaceRef) -> Option<LayoutRect> {
-        let output = if id.is_special() {
-            self.special_output
-        } else {
-            self.output_id_for_workspace(id)
-        }?;
+        let output = self.output_id_for_workspace(id)?;
         self.outputs
             .iter()
             .find(|candidate| candidate.id == output)
@@ -1172,7 +1198,12 @@ impl DesktopState {
 
     fn output_id_for_workspace(&self, id: WorkspaceRef) -> Option<OutputId> {
         if id.is_special() {
-            return self.special_output;
+            // Only the special workspace that is shown is on an output. Asking
+            // `special_output()` alone would put every hidden one on the shown
+            // one's host, which reads back as visible
+            return (self.visible_special_ref() == Some(id))
+                .then(|| self.special_output())
+                .flatten();
         }
         let numbered = id.numbered()?;
         self.outputs

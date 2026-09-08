@@ -399,8 +399,8 @@ impl super::DesktopState {
 
     fn snap_workspace_for_output(&self, output: Option<OutputId>) -> Option<super::WorkspaceRef> {
         let output = output?;
-        if self.special_output == Some(output) {
-            return Some(super::WorkspaceRef::Special);
+        if self.special_output() == Some(output) {
+            return self.visible_special_ref();
         }
         self.outputs
             .iter()

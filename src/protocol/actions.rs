@@ -545,14 +545,14 @@ impl State {
         changed
     }
 
-    pub(crate) fn toggle_special_workspace(&mut self) {
+    pub(crate) fn toggle_special_workspace(&mut self, name: &sweets_config::SpecialName) {
         if self.is_session_locked() {
             return;
         }
         self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
-        let outcome = self.shell.toggle_special_workspace();
+        let outcome = self.shell.toggle_special_workspace(name);
         self.apply_keyboard_focus(outcome.focus);
         self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();
@@ -561,14 +561,14 @@ impl State {
         self.redraw_requested |= outcome.switched;
     }
 
-    pub(crate) fn move_focused_to_special_workspace(&mut self) {
+    pub(crate) fn move_focused_to_special_workspace(&mut self, name: &sweets_config::SpecialName) {
         if self.is_session_locked() {
             return;
         }
         self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
-        let outcome = self.shell.move_focused_to_special_workspace();
+        let outcome = self.shell.move_focused_to_special_workspace(name);
         self.apply_keyboard_focus(outcome.focus);
         self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();

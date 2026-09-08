@@ -323,6 +323,10 @@ impl State {
         if special_changed {
             self.replace_special_config(candidate.special());
         }
+        // Unconditional: the name set is derived from every binding set, so a
+        // comparison term of its own would be a second thing to keep in step
+        // with the accessor list. Applying it is idempotent
+        self.replace_special_names(&candidate.special_names());
         if window_changed {
             self.replace_window_config(candidate.window());
             self.capture_engine.invalidate();

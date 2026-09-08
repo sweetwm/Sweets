@@ -22,8 +22,14 @@ impl State {
         self.shell.special_workspace_output_name()
     }
 
-    pub(crate) fn special_workspace_views(&self) -> Vec<crate::desktop::ViewId> {
-        self.shell.special_workspace_views()
+    pub(crate) fn special_workspaces(
+        &self,
+    ) -> Vec<(
+        sweets_config::SpecialName,
+        Option<&str>,
+        Vec<crate::desktop::ViewId>,
+    )> {
+        self.shell.special_workspaces()
     }
 
     pub(crate) fn primary_scanout_candidate_outputs(&self) -> Vec<String> {

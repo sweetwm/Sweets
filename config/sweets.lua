@@ -746,9 +746,14 @@ end
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
 
--- Toggle the special workspace or move the focused window into it.
+-- Toggle the special workspace or move the focused window into it. Both take an
+-- optional name, so several separate scratchpads can be bound; omitting it
+-- addresses the built-in "default" one. Only one is shown at a time, so
+-- toggling a second hides the first.
 sweets.bind("MOD+S", "special_toggle")
 sweets.bind("MOD+Shift+S", "special_move")
+-- sweets.bind("MOD+M", "special_toggle", "music")
+-- sweets.bind("MOD+Shift+M", "special_move", "music")
 
 -- Layout
 

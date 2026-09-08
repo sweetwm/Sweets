@@ -128,8 +128,11 @@ impl DesktopState {
         let Some(output) = self.adjacent_output(direction) else {
             return false;
         };
-        if self.special_workspace_active() {
-            self.show_special_workspace_on(output)
+        if let Some(visible) = self
+            .visible_special
+            .filter(|_| self.special_workspace_active())
+        {
+            self.show_special_workspace_on(visible.id, output)
         } else {
             self.select_output(output)
         }
@@ -259,8 +262,11 @@ impl DesktopState {
             return false;
         }
         self.selected_output = Some(output);
-        if self.special_output == Some(output) {
-            self.repair_workspace_focus(super::WorkspaceRef::Special);
+        if let Some(special) = self
+            .visible_special_ref()
+            .filter(|_| self.special_output() == Some(output))
+        {
+            self.repair_workspace_focus(special);
             return true;
         }
         if let Some(workspace) = self

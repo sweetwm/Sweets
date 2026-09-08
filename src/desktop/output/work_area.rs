@@ -84,9 +84,13 @@ impl DesktopState {
                 record.last_bounds = Some(area);
             }
             self.retile_workspace(workspace.into());
-            if self.special_output == Some(output_id) {
-                self.special_workspace.last_bounds = Some(area);
-                self.retile_workspace(WorkspaceRef::Special);
+            if self.special_output() == Some(output_id)
+                && let Some(special) = self.visible_special_ref()
+            {
+                if let Some(workspace) = self.workspace_mut(special) {
+                    workspace.last_bounds = Some(area);
+                }
+                self.retile_workspace(special);
             }
         }
         true

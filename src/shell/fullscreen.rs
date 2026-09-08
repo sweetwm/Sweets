@@ -221,7 +221,7 @@ impl ShellState {
                     self.settle_window_close_fades();
                 }
             } else {
-                if self.desktop.show_special_workspace() {
+                if self.desktop.reveal_special_workspace(workspace) {
                     self.settle_window_close_fades();
                 }
             }

@@ -19,12 +19,18 @@ use super::State;
 
 fn ipc_workspace_location(
     workspace: crate::desktop::WorkspaceRef,
+    special_name: Option<&sweets_config::SpecialName>,
 ) -> sweets_ipc::WorkspaceLocation {
     match workspace.numbered() {
         Some(workspace) => {
             sweets_ipc::WorkspaceLocation::Numbered(sweets_ipc::WorkspaceId(workspace.number()))
         }
-        None => sweets_ipc::WorkspaceLocation::Special,
+        // A view whose workspace is special always resolves a name; the default
+        // stands in only if a record were pruned under a live view
+        None => sweets_ipc::WorkspaceLocation::Special(special_name.map_or_else(
+            || sweets_config::SpecialName::default().to_string(),
+            sweets_config::SpecialName::to_string,
+        )),
     }
 }
 
@@ -222,7 +228,7 @@ impl State {
                 "event resume request could not be established",
             )),
             RequestKind::SpecialWorkspace => self
-                .ipc_special_workspace()
+                .ipc_special_workspaces()
                 .map(ResponseData::SpecialWorkspace),
             RequestKind::Windows => self.ipc_windows().map(ResponseData::Windows),
             RequestKind::Layers => self.ipc_layers().map(ResponseData::Layers),

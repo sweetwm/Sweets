@@ -431,11 +431,11 @@ impl State {
                 input::Action::TogglePin => {
                     self.toggle_focused_pin();
                 }
-                input::Action::ToggleSpecialWorkspace => {
-                    self.toggle_special_workspace();
+                input::Action::ToggleSpecialWorkspace(name) => {
+                    self.toggle_special_workspace(&name);
                 }
-                input::Action::MoveToSpecialWorkspace => {
-                    self.move_focused_to_special_workspace();
+                input::Action::MoveToSpecialWorkspace(name) => {
+                    self.move_focused_to_special_workspace(&name);
                 }
                 input::Action::ToggleFullscreen => {
                     self.toggle_focused_fullscreen();

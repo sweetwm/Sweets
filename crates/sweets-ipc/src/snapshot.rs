@@ -113,6 +113,8 @@ pub struct WorkspaceSnapshot {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpecialWorkspaceSnapshot {
+    /// Name this special workspace is addressed by
+    pub name: String,
     pub visible: bool,
     pub output: Option<OutputId>,
     pub windows: Vec<WindowId>,

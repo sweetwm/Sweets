@@ -381,7 +381,7 @@ mod tests {
         let view = floating_view(&mut desktop);
         assert_eq!(desktop.set_view_pinned(view, true), PinOutcome::Pinned);
 
-        assert!(desktop.move_focused_to_special_workspace());
+        assert!(desktop.move_focused_to_special_workspace(&sweets_config::SpecialName::default()));
         assert!(desktop.special_workspace_contains(view));
         assert!(!desktop.is_pinned(view));
 

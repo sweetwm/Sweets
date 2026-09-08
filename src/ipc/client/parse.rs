@@ -117,8 +117,12 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
                 workspace: parse_workspace(number)?,
             }))
         }
-        ["special-toggle"] => action(Action::ToggleSpecialWorkspace),
-        ["special-move"] => action(Action::MoveToSpecialWorkspace),
+        ["special-toggle"] => action(Action::ToggleSpecialWorkspace(None)),
+        ["special-toggle", name] => {
+            action(Action::ToggleSpecialWorkspace(Some((*name).to_owned())))
+        }
+        ["special-move"] => action(Action::MoveToSpecialWorkspace(None)),
+        ["special-move", name] => action(Action::MoveToSpecialWorkspace(Some((*name).to_owned()))),
         ["toggle-floating"] => action(Action::ToggleFloating),
         ["set-window-floating", window, floating] => {
             action(Action::SetWindowFloating(WindowFloating {
@@ -445,7 +449,7 @@ pub(super) fn help() -> &'static str {
        switch-workspace NUMBER | workspace-previous\n\
        move-to-workspace NUMBER\n\
        move-window-to-workspace WINDOW_ID NUMBER\n\
-       special-toggle | special-move\n\
+       special-toggle [NAME] | special-move [NAME]\n\
        toggle-floating | set-window-floating WINDOW_ID on|off\n\
        set-window-minimized WINDOW_ID on|off\n\
        set-window-maximized WINDOW_ID on|off\n\
@@ -565,7 +569,7 @@ mod tests {
             .expect("special toggle action should parse");
         assert!(matches!(
             toggle.request.request,
-            RequestKind::Action(Action::ToggleSpecialWorkspace)
+            RequestKind::Action(Action::ToggleSpecialWorkspace(None))
         ));
         let previous = parse([OsString::from("workspace-previous")].into_iter())
             .expect("previous workspace action should parse");

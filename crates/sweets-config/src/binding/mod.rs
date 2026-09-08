@@ -9,7 +9,7 @@ mod trigger;
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
-use crate::LayoutKind;
+use crate::{LayoutKind, SpecialName};
 
 pub use self::{
     indicator::{ModeIndicatorConfig, ModeIndicatorPosition},
@@ -139,8 +139,8 @@ pub enum BindingAction {
     ToggleShortcutsInhibit,
     ToggleFloating,
     TogglePin,
-    ToggleSpecialWorkspace,
-    MoveToSpecialWorkspace,
+    ToggleSpecialWorkspace(SpecialName),
+    MoveToSpecialWorkspace(SpecialName),
     SwitchToPreviousWorkspace,
     ToggleFullscreen,
     ToggleMaximize,

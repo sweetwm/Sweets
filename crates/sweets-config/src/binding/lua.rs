@@ -4,7 +4,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
     BindingAction, CycleDirection, DirectCommand, Direction, LayoutKind, LayoutResetScope,
-    ResizeAxis, ResizeDirection, ScrollCooldown,
+    ResizeAxis, ResizeDirection, ScrollCooldown, SpecialName,
     binding::{BindOptions, DeclaredAction},
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -221,6 +221,16 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
             workspace(argument)?,
         )));
     }
+    if name.eq_ignore_ascii_case("special_toggle") {
+        return Ok(DeclaredAction::Action(
+            BindingAction::ToggleSpecialWorkspace(special_name(argument, "special_toggle")?),
+        ));
+    }
+    if name.eq_ignore_ascii_case("special_move") {
+        return Ok(DeclaredAction::Action(
+            BindingAction::MoveToSpecialWorkspace(special_name(argument, "special_move")?),
+        ));
+    }
     if name.eq_ignore_ascii_case("layout") {
         let name = string_value(argument, "layout binding argument")?;
         let layout = LayoutKind::parse(&name).ok_or_else(|| {
@@ -248,10 +258,6 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
         BindingAction::TogglePin
     } else if name.eq_ignore_ascii_case("workspace_previous") {
         BindingAction::SwitchToPreviousWorkspace
-    } else if name.eq_ignore_ascii_case("special_toggle") {
-        BindingAction::ToggleSpecialWorkspace
-    } else if name.eq_ignore_ascii_case("special_move") {
-        BindingAction::MoveToSpecialWorkspace
     } else if name.eq_ignore_ascii_case("toggle_fullscreen") {
         BindingAction::ToggleFullscreen
     } else if name.eq_ignore_ascii_case("toggle_maximize") {
@@ -368,6 +374,19 @@ fn named_direction(name: &str, prefix: &str) -> Option<Direction> {
 fn workspace(value: Value) -> mlua::Result<u8> {
     let number = integer_value(value, "workspace binding argument", 1, 10)?;
     Ok(number as u8)
+}
+
+/// The special workspace one binding addresses
+fn special_name(argument: Value, action: &'static str) -> mlua::Result<SpecialName> {
+    if argument.is_nil() {
+        return Ok(SpecialName::default());
+    }
+    let name = string_value(argument, "special workspace binding argument")?;
+    SpecialName::parse(&name).ok_or_else(|| {
+        schema_error(format!(
+            "`{action}` name must be 1..=32 characters of ASCII letters, digits, `_` or `-`"
+        ))
+    })
 }
 
 fn reject_argument(action: &str, argument: Value) -> mlua::Result<()> {

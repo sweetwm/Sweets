@@ -311,7 +311,12 @@ impl DesktopState {
             .or(self.selected_output);
         let target_output = follow_output
             .or_else(|| self.output_id_for_workspace(target))
-            .or_else(|| target.is_special().then_some(self.special_output).flatten())
+            .or_else(|| {
+                target
+                    .is_special()
+                    .then_some(self.special_output())
+                    .flatten()
+            })
             .or_else(|| (!target_retains_home).then_some(source_output).flatten());
         self.exit_cover(target);
         self.views[index].presentation = super::ViewPresentation::Normal;
@@ -377,7 +382,7 @@ impl DesktopState {
         self.retile_workspace(source);
         self.retile_workspace(target);
         if source.is_special() {
-            self.hide_empty_special_workspace();
+            self.retire_empty_special_workspaces();
         }
         true
     }

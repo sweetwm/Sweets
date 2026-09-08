@@ -116,7 +116,7 @@ impl State {
 fn observed_window(view: &ToplevelSnapshot) -> ObservedWindow {
     ObservedWindow {
         id: sweets_ipc::WindowId(view.id.number()),
-        workspace: super::ipc_workspace_location(view.workspace),
+        workspace: super::ipc_workspace_location(view.workspace, view.special_name.as_ref()),
         output: view
             .output_name
             .as_deref()
