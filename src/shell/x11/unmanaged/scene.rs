@@ -61,9 +61,18 @@ impl ShellState {
     }
 
     pub(crate) fn unmanaged_x11_scene_surfaces(&self) -> Vec<SceneSurface> {
+        self.unmanaged_x11_scene_surfaces_for(crate::capture::ScenePurpose::Display)
+    }
+
+    /// Override-redirect surfaces for one scene purpose
+    pub(crate) fn unmanaged_x11_scene_surfaces_for(
+        &self,
+        purpose: crate::capture::ScenePurpose,
+    ) -> Vec<SceneSurface> {
         self.unmanaged_x11
             .iter()
             .filter(|window| self.unmanaged_x11_visible(window.id, 0))
+            .filter(|window| !purpose.blocks(self.unmanaged_x11_block_out_from(window.id, 0)))
             .filter_map(|window| self.unmanaged_scene_surface(window))
             .collect()
     }
@@ -123,6 +132,41 @@ impl ShellState {
             exclusive_output: false,
             special: false,
         })
+    }
+
+    /// Whether any override-redirect window is blocked in this scene
+    pub(crate) fn any_unmanaged_x11_blocked(&self, purpose: crate::capture::ScenePurpose) -> bool {
+        purpose.may_block()
+            && self.unmanaged_x11.iter().any(|window| {
+                self.unmanaged_x11_visible(window.id, 0)
+                    && purpose.blocks(self.unmanaged_x11_block_out_from(window.id, 0))
+            })
+    }
+
+    /// Which capture paths replace one override-redirect window, resolved from
+    /// the managed window it ultimately belongs to
+    pub(crate) fn unmanaged_x11_block_out_from(
+        &self,
+        id: X11WindowId,
+        depth: usize,
+    ) -> sweets_config::BlockOutFrom {
+        if depth >= MAX_UNMANAGED_X11_WINDOWS {
+            return sweets_config::BlockOutFrom::None;
+        }
+        let Some(window) = self.unmanaged_x11.iter().find(|window| window.id == id) else {
+            return sweets_config::BlockOutFrom::None;
+        };
+        let Some(parent) = window.surface.is_transient_for().map(X11WindowId::new) else {
+            return sweets_config::BlockOutFrom::None;
+        };
+        if let Some(view) = self
+            .views
+            .iter()
+            .find(|view| view.x11_window_id() == Some(parent.raw()))
+        {
+            return self.view_block_out_from(view.id());
+        }
+        self.unmanaged_x11_block_out_from(parent, depth + 1)
     }
 
     fn unmanaged_x11_visible(&self, id: X11WindowId, depth: usize) -> bool {

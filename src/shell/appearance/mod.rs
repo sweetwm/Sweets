@@ -196,6 +196,10 @@ impl PresentedAppearance {
             .wrapping_add(self.decision.generation().rotate_left(32))
     }
 
+    pub(super) fn block_out_from(self) -> sweets_config::BlockOutFrom {
+        self.decision.block_out_from()
+    }
+
     pub(super) fn corner_radius(self) -> sweets_config::CornerRadius {
         self.corner_radius
     }
@@ -255,6 +259,12 @@ impl AppearanceDecision {
         self.appearance.render_unfocused()
     }
 
+    /// Which capture paths this view's rules replace it with a solid rectangle
+    /// in
+    pub(super) fn block_out_from(self) -> sweets_config::BlockOutFrom {
+        self.appearance.block_out_from()
+    }
+
     pub(super) fn popup_opacity(self) -> f32 {
         self.popup_opacity_value().value()
     }
@@ -279,11 +289,14 @@ impl AppearanceDecision {
         self.appearance == other.appearance
     }
 
-    /// Whether the two decisions draw identically, which is a narrower question
-    /// than equality: `idle_inhibit` changes what the idle timers observe and
-    /// nothing the renderer draws
     fn draws_identically(self, other: Self) -> bool {
         self.appearance.draws_identically(other.appearance)
+    }
+
+    /// Whether the two decisions hand a capture the same content, which
+    /// `draws_identically` deliberately normalizes away
+    fn captures_identically(self, other: Self) -> bool {
+        self.appearance.captures_identically(other.appearance)
     }
 }
 
@@ -291,6 +304,7 @@ impl AppearanceDecision {
 pub(crate) struct AppearanceUpdate {
     pub(crate) effective_changed: bool,
     pub(crate) visible_changed: bool,
+    pub(crate) capture_changed: bool,
 }
 
 impl ShellState {
@@ -310,6 +324,19 @@ impl ShellState {
             self.view_opacity_target(view, visually_focused),
             self.view_dim_target(view, visually_focused),
         ))
+    }
+
+    /// Which capture paths replace one view with a solid rectangle
+    pub(super) fn view_block_out_from(&self, view_id: ViewId) -> sweets_config::BlockOutFrom {
+        self.views
+            .iter()
+            .find(|view| view.id() == view_id)
+            .map(|view| view.appearance_decision().block_out_from())
+            .or_else(|| {
+                self.presented_appearance_for(view_id)
+                    .map(PresentedAppearance::block_out_from)
+            })
+            .unwrap_or_default()
     }
 
     pub(super) fn presented_appearance(&self, view: &View) -> PresentedAppearance {
@@ -384,10 +411,9 @@ impl ShellState {
         let mut update = AppearanceUpdate::default();
         let mut updated = Vec::new();
         for (index, decision) in &resolved {
-            if self.views[*index]
-                .appearance_decision()
-                .draws_identically(*decision)
-            {
+            let current = self.views[*index].appearance_decision();
+            update.capture_changed |= !current.captures_identically(*decision);
+            if current.draws_identically(*decision) {
                 continue;
             }
             update.effective_changed = true;
@@ -414,6 +440,7 @@ impl ShellState {
                     popup_corner_radius = ?decision.popup_corner_radius(),
                     idle_inhibit = decision.idle_inhibit().as_str(),
                     render_unfocused = decision.render_unfocused(),
+                    block_out_from = decision.block_out_from().as_str(),
                     "updated live view appearance"
                 );
             }

@@ -14,6 +14,7 @@ use crate::{
 pub(in crate::shell) struct ViewVisual {
     strips: [BorderStrip; 4],
     dim: DimFill,
+    block_out: BlockOutFill,
     rounding_radius: sweets_config::CornerRadius,
     rounding_id: Id,
     rounding_commit: CommitCounter,
@@ -32,8 +33,6 @@ pub(in crate::shell) struct ViewBlurParameters {
     pub(in crate::shell) mode: sweets_config::BlurMode,
     pub(in crate::shell) strength: sweets_config::BlurStrength,
     pub(in crate::shell) noise: sweets_config::BlurNoise,
-    /// The drag attenuation, which is part of the parameters so that a change
-    /// increments the commit counter and damages the effect
     pub(in crate::shell) alpha: sweets_config::ViewOpacity,
 }
 
@@ -43,6 +42,12 @@ struct BorderStrip {
     fill: BorderFill,
     width: i32,
     radius: sweets_config::CornerRadius,
+}
+
+/// The opaque rectangle this view is replaced by in a blocked capture
+struct BlockOutFill {
+    id: Id,
+    commit: CommitCounter,
 }
 
 /// The overlay one view is darkened under while another view holds focus
@@ -66,6 +71,10 @@ impl ViewVisual {
                 id: Id::new(),
                 commit: CommitCounter::default(),
                 parameters: None,
+            },
+            block_out: BlockOutFill {
+                id: Id::new(),
+                commit: CommitCounter::default(),
             },
             rounding_radius: sweets_config::CornerRadius::default(),
             rounding_id: Id::new(),
@@ -155,6 +164,32 @@ impl ViewVisual {
             snapshot_owner: None,
             special,
         })
+    }
+
+    /// The opaque rectangle that replaces this view in a blocked capture.
+    ///
+    /// Square and over the outer geometry rather than fitted to the view's
+    /// corner radius: this is a redaction, not a decoration, and a rectangle
+    /// that covers at least the whole window cannot leave a sliver of it at a
+    /// corner. Nothing else of the view reaches a blocked scene - its popups,
+    /// borders, dim and backdrop effect are removed rather than covered - so
+    /// the rectangle only has to hide the desktop the view was hiding.
+    pub(in crate::shell) fn block_out_element(
+        &mut self,
+        outer: LayoutRect,
+        output_name: &str,
+        exclusive_output: bool,
+        special: bool,
+    ) -> SceneBorder {
+        let rectangle = Rectangle::new(outer.location.into(), outer.size.into());
+        block_out_fill(
+            self.block_out.id.clone(),
+            self.block_out.commit,
+            rectangle,
+            output_name,
+            exclusive_output,
+            special,
+        )
     }
 
     pub(in crate::shell) fn rounding_damage(
@@ -254,6 +289,34 @@ pub(in crate::shell) fn strip_geometries(
             (span(content_right, outer_right), content.size.1),
         ),
     ]
+}
+
+/// One opaque redaction rectangle, shared by every owner a block-out rule can
+/// name so that the shape and colour have a single definition
+pub(in crate::shell) fn block_out_fill(
+    id: Id,
+    commit: CommitCounter,
+    rectangle: Rectangle<i32, smithay::utils::Logical>,
+    output_name: &str,
+    exclusive_output: bool,
+    special: bool,
+) -> SceneBorder {
+    SceneBorder {
+        id,
+        commit,
+        kind: SceneFillKind::Whole,
+        fill: BorderFill::solid(Color32F::BLACK),
+        geometry: rectangle,
+        shape: rectangle,
+        content: rectangle,
+        content_radius: sweets_config::CornerRadius::default(),
+        width: 0,
+        primary: true,
+        output_name: output_name.to_owned(),
+        exclusive_output,
+        snapshot_owner: None,
+        special,
+    }
 }
 
 #[cfg(test)]

@@ -161,6 +161,7 @@ impl NativeDrmDevice {
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
         damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+        reuse_display_frame: bool,
     ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
         let Some(output) = self
             .outputs
@@ -179,6 +180,7 @@ impl NativeDrmDevice {
                 target,
                 buffer,
                 damage_tracker,
+                reuse_display_frame,
             )
             .map(Some)
     }

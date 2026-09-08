@@ -17,6 +17,27 @@ pub(crate) const MAX_CAPTURE_AREA: u64 = 33_554_432;
 pub(crate) const MAX_PENDING_CAPTURE_BYTES: u64 = 268_435_456;
 pub(crate) const MAX_PENDING_CAPTURES: usize = 8;
 
+/// What a scene is being assembled for
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ScenePurpose {
+    Display,
+    Capture(sweets_config::CaptureKind),
+}
+
+impl ScenePurpose {
+    /// Whether one resolved block-out rule replaces its owner in this scene
+    pub(crate) fn blocks(self, rule: sweets_config::BlockOutFrom) -> bool {
+        match self {
+            Self::Display => false,
+            Self::Capture(kind) => rule.blocks(kind),
+        }
+    }
+
+    pub(crate) const fn may_block(self) -> bool {
+        matches!(self, Self::Capture(_))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CaptureMode {
     Immediate,
@@ -175,6 +196,33 @@ mod tests {
         CaptureEngine, CaptureTarget, MAX_PENDING_CAPTURE_BYTES, MAX_PENDING_CAPTURES,
         capture_queue_fits,
     };
+
+    #[test]
+    fn the_display_scene_is_never_blocked_and_a_capture_scene_follows_its_rule() {
+        use sweets_config::BlockOutFrom;
+
+        use super::ScenePurpose;
+
+        const STREAM: ScenePurpose = ScenePurpose::Capture(sweets_config::CaptureKind::Stream);
+        const ONE_SHOT: ScenePurpose = ScenePurpose::Capture(sweets_config::CaptureKind::OneShot);
+
+        for rule in [
+            BlockOutFrom::None,
+            BlockOutFrom::Screencast,
+            BlockOutFrom::ScreenCapture,
+        ] {
+            assert!(!ScenePurpose::Display.blocks(rule));
+        }
+        assert!(!ScenePurpose::Display.may_block());
+
+        assert!(STREAM.blocks(BlockOutFrom::Screencast));
+        assert!(!ONE_SHOT.blocks(BlockOutFrom::Screencast));
+        assert!(ONE_SHOT.blocks(BlockOutFrom::ScreenCapture));
+        assert!(!STREAM.blocks(BlockOutFrom::None));
+
+        assert!(STREAM.may_block());
+        assert!(ONE_SHOT.may_block());
+    }
 
     #[test]
     fn capture_queue_bounds_count_bytes_and_overflow() {

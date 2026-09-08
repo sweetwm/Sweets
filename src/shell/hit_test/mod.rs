@@ -20,7 +20,7 @@ use super::{
         visual::ViewBlurParameters,
     },
 };
-use crate::{desktop::ViewId, layout::LayoutRect};
+use crate::{capture::ScenePurpose, desktop::ViewId, layout::LayoutRect};
 
 mod output;
 pub(crate) use output::SurfaceOutputAssignment;
@@ -32,37 +32,17 @@ pub(crate) enum SurfaceDamagePolicy {
     FullOnFractionalScale,
 }
 
-/// What this frame does for the renderer's cached image of a view.
-///
-/// The image is normally produced by drawing the view from its live surface,
-/// so an ordinary root both owns the image and replaces it every frame. Two
-/// other states are real: a surface that is nobody's view root has no bearing
-/// on any image, and a view drawn from a frame that is not a usable
-/// replacement still needs the image it already has.
+/// What this frame does for the renderer's cached image of a view
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum SceneViewImage {
-    /// Neither owns nor needs a view image.
     #[default]
     Unrelated,
-    /// Replace this view's image with the frame drawn here.
     Refresh(super::ImageId),
-    /// Keep this view's image; this frame must not replace it.
-    ///
-    /// The precedent is the transition elements, which retain the image they
-    /// are animating out of while nothing draws the view live. A window a
-    /// pointer is dragging is the same case seen earlier: it is still drawn
-    /// from its live surface, but its slot is covered and its rectangle
-    /// commonly hangs over an output edge, so this frame cannot own the image
-    /// while the drop that follows still needs one to resize out of.
     Retain(super::ImageId),
 }
 
 impl SceneViewImage {
-    /// The view whose image this frame replaces, if any.
-    ///
-    /// Cached borders follow their content: a ring cached beside a frame that
-    /// must not replace the image would install itself around pixels it never
-    /// enclosed.
+    /// The view whose image this frame replaces, if any
     pub(crate) const fn refreshed(self) -> Option<super::ImageId> {
         match self {
             Self::Refresh(image) => Some(image),
@@ -70,7 +50,7 @@ impl SceneViewImage {
         }
     }
 
-    /// The view whose image must survive this frame, however it was produced.
+    /// The view whose image must survive this frame, however it was produced
     pub(crate) const fn retained(self) -> Option<super::ImageId> {
         match self {
             Self::Refresh(image) | Self::Retain(image) => Some(image),
@@ -158,7 +138,7 @@ impl SceneSurface {
     }
 }
 
-/// Which outputs one resize transition belongs to while it runs.
+/// Which outputs one resize transition belongs to while it runs
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ResizeOutputOwnership {
     /// The output pacing the transition.
@@ -167,7 +147,7 @@ pub(crate) struct ResizeOutputOwnership {
 }
 
 impl ResizeOutputOwnership {
-    /// A resize that stays on the output pacing it.
+    /// A resize that stays on the output pacing it
     pub(crate) fn confined(source: String) -> Self {
         Self {
             source,
@@ -182,16 +162,11 @@ impl ResizeOutputOwnership {
         }
     }
 
-    /// True while this resize may only be drawn on the output pacing it.
+    /// True while this resize may only be drawn on the output pacing it
     pub(crate) const fn is_confined(&self) -> bool {
         self.outputs.is_confined()
     }
 
-    /// A confined resize is drawn only where the output pacing it reaches. A
-    /// crossing one belongs to both of its outputs for its whole run, so each
-    /// prepares it from the same client frame rather than joining whenever the
-    /// travelling rectangle happens to arrive. An unconfined one is drawn
-    /// wherever it reaches and names no second output.
     fn visible_on(
         &self,
         drawn: Rectangle<i32, Logical>,
@@ -210,9 +185,7 @@ impl ResizeOutputOwnership {
 /// What one shaped fill covers
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SceneFillKind {
-    /// The ring between `shape` and the `content` rectangle it encloses
     Ring,
-    /// The whole of `shape`, rounded by `content_radius`
     Whole,
 }
 
@@ -230,10 +203,6 @@ pub(crate) struct SceneBorder {
     pub(crate) fill: BorderFill,
     pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) shape: Rectangle<i32, Logical>,
-    /// The rectangle this ring encloses. Carried rather than derived from
-    /// `shape` and `width`, because a whole-object scale rounds the two
-    /// rectangles independently and the inset is then not the same on both
-    /// axes.
     pub(crate) content: Rectangle<i32, Logical>,
     pub(crate) content_radius: sweets_config::CornerRadius,
     pub(crate) width: i32,
@@ -290,34 +259,18 @@ pub(crate) struct SceneResize {
     pub(crate) source_content: LayoutRect,
     pub(crate) target_outer: LayoutRect,
     pub(crate) target_content: LayoutRect,
-    /// Where the crop is drawn. Equal to `crop_content`'s outer/content pair
-    /// unless a residual opening transform is still decaying.
     pub(crate) geometry_outer: LayoutRect,
     pub(crate) geometry_content: LayoutRect,
-    /// The slot the frozen frame is cropped to, which is what the containment
-    /// rule is about. Keeping it separate from the drawn rectangle is what
-    /// lets a whole object be scaled without cropping its content instead.
     pub(crate) crop_content: LayoutRect,
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) frozen_content: super::transition::resize::FrozenResizeContent,
-    /// The outputs this resize owns while it runs.
-    ///
-    /// A confined resize owns only the one pacing it. A seam-crossing one owns
-    /// the pair, and both prepare it for its whole run rather than from the
-    /// frame its rectangle happens to reach them. The pair comes from the
-    /// motion rather than from the presented sample, which every capture
-    /// rewrites from the source output.
     pub(crate) outputs: ResizeOutputOwnership,
     pub(crate) destination: SceneSurface,
     pub(crate) content_revision: u64,
     pub(crate) protocol_blurs: Vec<SceneBlur>,
     pub(crate) blur: Option<SceneBlur>,
-    /// The dim drawn over the interpolated content, at the rectangle the
-    /// renderer is actually drawing
     pub(crate) dim: Option<SceneBorder>,
-    /// The dim a degraded fallback draws, at the target rectangle that
-    /// fallback paints
     pub(crate) fallback_dim: Option<SceneBorder>,
     pub(crate) borders: Vec<SceneBorder>,
     pub(crate) fallback_borders: Vec<SceneBorder>,
@@ -341,11 +294,7 @@ pub(crate) struct SceneOpenFade {
     pub(crate) protocol_blurs: Vec<SceneBlur>,
     pub(crate) blur: Option<SceneBlur>,
     pub(crate) fallback_blur: Option<SceneBlur>,
-    /// The dim drawn over a fading opening, absent for a whole-object one that
-    /// composites its own into its texture instead
     pub(crate) dim: Option<SceneBorder>,
-    /// The unscaled dim, which is what a whole-object opening bakes in and
-    /// what a degraded fallback draws
     pub(crate) fallback_dim: Option<SceneBorder>,
     pub(crate) borders: Vec<SceneBorder>,
     pub(crate) fallback_borders: Vec<SceneBorder>,
@@ -419,20 +368,6 @@ impl SceneElement {
                 open.geometry_outer,
                 output_geometry,
             ),
-            // A resize is normally display-owned by the output pacing it. The
-            // one that crosses the seam is not: the keyboard output move and
-            // the motion continuing a pointer drop are both drawn on both
-            // sides, and confining the drop to its destination made the half on
-            // the source output vanish the instant the button came up.
-            //
-            // Such a transition is also prepared on both of the outputs it owns
-            // for its whole run, not from the frame its rectangle first reaches
-            // one of them. Each output holds the window's pixels at its own
-            // density, and a late joiner would take its image from a different
-            // client frame than its neighbour is already drawing - so the two
-            // halves would disagree across the seam, and the joining output
-            // would have to find a covering commit at whatever moment it
-            // happened to arrive.
             Self::Resize(resize) => resize.outputs.visible_on(
                 Rectangle::new(
                     resize.geometry_outer.location.into(),
@@ -568,7 +503,7 @@ impl ShellState {
                         frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
                     // The callback/output scene has historically identified
                     // every live managed root, independently of close-cache
-                    // eligibility in the display scene.
+                    // eligibility in the display scene
                     root.image = SceneViewImage::Refresh(id.into());
                     surfaces.push(root);
                     Some(surfaces)
@@ -579,30 +514,44 @@ impl ShellState {
         scene
     }
 
-    pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
+    /// The rectangle that replaces one outgoing image in a blocked scene, and
+    /// `None` when this scene is not blocked for it
+    fn blocked_outgoing_element(
+        &self,
+        presentation: &super::OutgoingPresentation,
+        purpose: ScenePurpose,
+    ) -> Option<SceneElement> {
+        purpose
+            .blocks(presentation.block_out_from())
+            .then(|| SceneElement::Border(presentation.block_out_element()))
+    }
+
+    /// Assembles the scene for one purpose
+    pub(crate) fn scene_elements(&mut self, purpose: ScenePurpose) -> Vec<SceneElement> {
         let ids = self.visual_presentation_order();
         let visually_focused = self.visually_focused_view();
         // Off in an ordinary session; see `audit::CoverageProbe`.
         let probing = self.drawn_coverage_probe_is_enabled();
         let mut drawn = Vec::new();
         let mut elements = self
-            .unmanaged_x11_scene_surfaces()
+            .unmanaged_x11_scene_surfaces_for(purpose)
             .into_iter()
             .map(SceneElement::Surface)
             .collect::<Vec<_>>();
         // Detached images keep the order they had in the source scene, so a
-        // closing window never jumps above a sibling it was drawn under.
+        // closing window never jumps above a sibling it was drawn under
         let mut detached = self
             .outgoing_of(super::OutgoingKind::is_detached)
             .collect::<Vec<_>>();
         detached.sort_by_key(|presentation| presentation.source_rank());
         for presentation in detached {
+            if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
+                elements.push(replacement);
+                continue;
+            }
             elements.extend(self.outgoing_scene_elements(presentation, true));
         }
         for id in ids {
-            // The blocked NULL-buffer commit leaves the closing surface's last buffer live.
-            // Its renderer-owned snapshot replaces that buffer during the hold; drawing both
-            // would composite translucent clients twice in the same slot.
             if self
                 .outgoing_of(super::OutgoingKind::is_detached)
                 .any(|presentation| presentation.view_id() == id)
@@ -625,55 +574,55 @@ impl ShellState {
             let exclusive_output = frame.output_clip().is_some();
             let root = frame.root().clone();
             let special = frame.special();
-            if let Some(sample) = self.resize_scene_sample(id) {
-                let mut destination =
-                    frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
-                // The held presentation can be rewritten to the last accepted
-                // mixed geometry as soon as a newer action arrives. The live
-                // client buffer still belongs to this transition's immutable
-                // target, so qualify and place its destination snapshot from
-                // that target rather than from the mutable presentation hold.
-                destination.location = self.views[index].surface_location(sample.target.content);
-                destination.clip = Some(Rectangle::new(
-                    sample.target.content.location.into(),
-                    sample.target.content.size.into(),
-                ));
-                destination.image = SceneViewImage::Unrelated;
-                let protocol_blurs = self.views[index]
-                    .motion
-                    .as_ref()
-                    .and_then(crate::shell::transition::motion::GeometryMotion::as_resize)
-                    .map(|resize| {
-                        resize.retained_protocol_blurs(destination.retained_protocol_blurs())
-                    })
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter_map(|effect| {
-                        effect.projected_resize(
-                            sample.target.content,
+            let blocked = purpose.blocks(appearance.block_out_from());
+            let run_start = elements.len();
+            'view: {
+                if let Some(sample) = self.resize_scene_sample(id) {
+                    let mut destination =
+                        frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
+                    destination.location =
+                        self.views[index].surface_location(sample.target.content);
+                    destination.clip = Some(Rectangle::new(
+                        sample.target.content.location.into(),
+                        sample.target.content.size.into(),
+                    ));
+                    destination.image = SceneViewImage::Unrelated;
+                    let protocol_blurs = self.views[index]
+                        .motion
+                        .as_ref()
+                        .and_then(crate::shell::transition::motion::GeometryMotion::as_resize)
+                        .map(|resize| {
+                            resize.retained_protocol_blurs(destination.retained_protocol_blurs())
+                        })
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter_map(|effect| {
+                            effect.projected_resize(
+                                sample.target.content,
+                                sample.drawn.content,
+                                sample.radius,
+                            )
+                        })
+                        .collect();
+                    let fill = self.border_fill(id, visually_focused);
+                    let borders = self.views[index]
+                        .border_elements(
+                            sample.drawn.outer,
                             sample.drawn.content,
+                            fill,
+                            &output_name,
                             sample.radius,
                         )
-                    })
-                    .collect();
-                let fill = self.border_fill(id, visually_focused);
-                let borders = self.views[index]
-                    .border_elements(
-                        sample.drawn.outer,
-                        sample.drawn.content,
-                        fill,
-                        &output_name,
-                        sample.radius,
-                    )
-                    .into_iter()
-                    .map(|mut border| {
-                        border.snapshot_owner = snapshot_owner;
-                        border.special = special;
-                        border
-                    })
-                    .collect();
-                let blur =
-                    if appearance.forced_blur() && !crate::protocol::surface_tree_has_blur(&root) {
+                        .into_iter()
+                        .map(|mut border| {
+                            border.snapshot_owner = snapshot_owner;
+                            border.special = special;
+                            border
+                        })
+                        .collect();
+                    let blur = if appearance.forced_blur()
+                        && !crate::protocol::surface_tree_has_blur(&root)
+                    {
                         Some(self.views[index].blur_element(
                             sample.drawn.content,
                             ViewBlurParameters {
@@ -690,331 +639,331 @@ impl ShellState {
                         self.views[index].disable_blur();
                         None
                     };
-                let dim = self.views[index]
-                    .dim_element(
-                        sample.drawn.content,
-                        appearance.dim(),
-                        &output_name,
-                        sample.radius,
+                    let dim = self.views[index]
+                        .dim_element(
+                            sample.drawn.content,
+                            appearance.dim(),
+                            &output_name,
+                            sample.radius,
+                            special,
+                        )
+                        .map(|mut dim| {
+                            dim.snapshot_owner = snapshot_owner;
+                            dim
+                        });
+                    elements.push(SceneElement::Resize(Box::new(SceneResize {
+                        view_id: id,
+                        generation: sample.generation,
+                        source_outer: sample.source.outer,
+                        source_content: sample.source.content,
+                        target_outer: sample.target.outer,
+                        target_content: sample.target.content,
+                        geometry_outer: sample.drawn.outer,
+                        geometry_content: sample.drawn.content,
+                        crop_content: sample.geometry.content,
+                        opacity: sample.opacity,
+                        radius: sample.radius,
+                        frozen_content: sample.frozen_content,
+                        outputs: self.views[index].motion.as_ref().map_or_else(
+                            || ResizeOutputOwnership::confined(output_name.clone()),
+                            ResizeOutputOwnership::of_motion,
+                        ),
+                        destination,
+                        content_revision: self.views[index].content_revision(),
+                        protocol_blurs,
+                        blur,
+                        dim,
+                        fallback_dim: fallback_dim_element(
+                            sample.target.content,
+                            appearance.dim(),
+                            &output_name,
+                            appearance.corner_radius(),
+                            special,
+                        ),
+                        borders,
+                        fallback_borders: resize_fallback_borders(
+                            sample.target.outer,
+                            sample.target.content,
+                            fill,
+                            &output_name,
+                            appearance.corner_radius(),
+                            special,
+                        ),
                         special,
-                    )
-                    .map(|mut dim| {
-                        dim.snapshot_owner = snapshot_owner;
-                        dim
-                    });
-                elements.push(SceneElement::Resize(Box::new(SceneResize {
-                    view_id: id,
-                    generation: sample.generation,
-                    source_outer: sample.source.outer,
-                    source_content: sample.source.content,
-                    target_outer: sample.target.outer,
-                    target_content: sample.target.content,
-                    geometry_outer: sample.drawn.outer,
-                    geometry_content: sample.drawn.content,
-                    crop_content: sample.geometry.content,
-                    opacity: sample.opacity,
-                    radius: sample.radius,
-                    frozen_content: sample.frozen_content,
-                    outputs: self.views[index].motion.as_ref().map_or_else(
-                        || ResizeOutputOwnership::confined(output_name.clone()),
-                        ResizeOutputOwnership::of_motion,
-                    ),
-                    destination,
-                    content_revision: self.views[index].content_revision(),
-                    protocol_blurs,
-                    blur,
-                    dim,
-                    fallback_dim: fallback_dim_element(
-                        sample.target.content,
-                        appearance.dim(),
-                        &output_name,
-                        appearance.corner_radius(),
-                        special,
-                    ),
-                    borders,
-                    fallback_borders: resize_fallback_borders(
-                        sample.target.outer,
-                        sample.target.content,
-                        fill,
-                        &output_name,
-                        appearance.corner_radius(),
-                        special,
-                    ),
-                    special,
-                })));
-                if let Some(damage) = self.resize_damage(id) {
-                    elements.push(SceneElement::Damage(damage));
+                    })));
+                    if let Some(damage) = self.resize_damage(id) {
+                        elements.push(SceneElement::Damage(damage));
+                    }
+                    break 'view;
                 }
-                continue;
-            }
-            if let Some(sample) = self.special_workspace_scene_sample(id) {
-                let destination =
-                    frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
-                let mut protocol_blurs = destination.retained_protocol_blurs();
-                for effect in &mut protocol_blurs {
-                    effect.alpha *= sample.visibility;
-                    project_window_blur(effect, sample.outer, sample.scale, sample.offset);
-                }
-                let fill = self.border_fill(id, visually_focused);
-                let fallback_borders = self.views[index]
-                    .border_elements(outer, content, fill, &output_name, radius)
-                    .into_iter()
-                    .map(|mut border| {
-                        border.snapshot_owner = snapshot_owner;
-                        border.special = special;
-                        border
-                    })
-                    .collect::<Vec<_>>();
-                let borders = if sample.effect == sweets_config::WindowAnimationType::Fade {
-                    fallback_borders
-                        .iter()
-                        .cloned()
+                if let Some(sample) = self.special_workspace_scene_sample(id) {
+                    let destination =
+                        frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
+                    let mut protocol_blurs = destination.retained_protocol_blurs();
+                    for effect in &mut protocol_blurs {
+                        effect.alpha *= sample.visibility;
+                        project_window_blur(effect, sample.outer, sample.scale, sample.offset);
+                    }
+                    let fill = self.border_fill(id, visually_focused);
+                    let fallback_borders = self.views[index]
+                        .border_elements(outer, content, fill, &output_name, radius)
+                        .into_iter()
                         .map(|mut border| {
-                            border.fill = border.fill.scaled(sample.visibility);
+                            border.snapshot_owner = snapshot_owner;
+                            border.special = special;
                             border
                         })
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                let fallback_blur =
-                    self.scene_blur_for_view(index, content, appearance, &output_name);
-                let blur = fallback_blur.clone().map(|mut blur| {
-                    blur.alpha *= sample.visibility;
-                    project_window_blur(&mut blur, sample.outer, sample.scale, sample.offset);
-                    blur
-                });
-                // A whole-object opening composites its dim into its own
-                // texture beside its border, so only a fade carries one as a
-                // separate scene element - the same split the borders above
-                // already make
-                let fallback_dim = self.views[index]
-                    .dim_element(content, appearance.dim(), &output_name, radius, special)
-                    .map(|mut dim| {
-                        dim.snapshot_owner = snapshot_owner;
-                        dim
+                        .collect::<Vec<_>>();
+                    let borders = if sample.effect == sweets_config::WindowAnimationType::Fade {
+                        fallback_borders
+                            .iter()
+                            .cloned()
+                            .map(|mut border| {
+                                border.fill = border.fill.scaled(sample.visibility);
+                                border
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    let fallback_blur =
+                        self.scene_blur_for_view(index, content, appearance, &output_name);
+                    let blur = fallback_blur.clone().map(|mut blur| {
+                        blur.alpha *= sample.visibility;
+                        project_window_blur(&mut blur, sample.outer, sample.scale, sample.offset);
+                        blur
                     });
-                let dim = fallback_dim
-                    .clone()
-                    .filter(|_| sample.effect == sweets_config::WindowAnimationType::Fade)
-                    .map(|mut dim| {
-                        dim.fill = dim.fill.scaled(sample.visibility);
-                        dim
-                    });
-                elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
-                    view_id: id,
-                    generation: sample.generation,
-                    outer: sample.outer,
-                    content: sample.content,
-                    geometry_outer: sample.geometry_outer,
-                    opacity: appearance.opacity(),
-                    radius,
-                    fade: sample.visibility,
-                    effect: sample.effect,
-                    destination,
-                    content_revision: self.views[index].content_revision(),
-                    visual_epoch: appearance.visual_epoch(),
-                    protocol_blurs,
-                    blur,
-                    fallback_blur,
-                    dim,
-                    fallback_dim,
-                    borders,
-                    fallback_borders,
-                    special,
-                })));
-                continue;
-            }
-            if let Some(sample) = self.open_fade_scene_sample(id) {
-                let destination =
-                    frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
-                let mut protocol_blurs = self.views[index]
-                    .open
-                    .as_ref()
-                    .map(|open| open.retained_protocol_blurs(destination.retained_protocol_blurs()))
-                    .unwrap_or_default();
-                for effect in &mut protocol_blurs {
-                    effect.alpha *= sample.fade;
-                    project_window_blur(effect, sample.outer, sample.scale, sample.offset);
+                    let fallback_dim = self.views[index]
+                        .dim_element(content, appearance.dim(), &output_name, radius, special)
+                        .map(|mut dim| {
+                            dim.snapshot_owner = snapshot_owner;
+                            dim
+                        });
+                    let dim = fallback_dim
+                        .clone()
+                        .filter(|_| sample.effect == sweets_config::WindowAnimationType::Fade)
+                        .map(|mut dim| {
+                            dim.fill = dim.fill.scaled(sample.visibility);
+                            dim
+                        });
+                    elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
+                        view_id: id,
+                        generation: sample.generation,
+                        outer: sample.outer,
+                        content: sample.content,
+                        geometry_outer: sample.geometry_outer,
+                        opacity: appearance.opacity(),
+                        radius,
+                        fade: sample.visibility,
+                        effect: sample.effect,
+                        destination,
+                        content_revision: self.views[index].content_revision(),
+                        visual_epoch: appearance.visual_epoch(),
+                        protocol_blurs,
+                        blur,
+                        fallback_blur,
+                        dim,
+                        fallback_dim,
+                        borders,
+                        fallback_borders,
+                        special,
+                    })));
+                    break 'view;
                 }
-                let fill = self.border_fill(id, visually_focused);
-                let fallback_borders = self.views[index]
-                    .border_elements(outer, content, fill, &output_name, radius)
-                    .into_iter()
-                    .map(|mut border| {
-                        border.snapshot_owner = snapshot_owner;
-                        border.special = special;
-                        border
-                    })
-                    .collect::<Vec<_>>();
-                let borders = if sample.effect == sweets_config::WindowAnimationType::Fade {
-                    fallback_borders
-                        .iter()
-                        .cloned()
+                if let Some(sample) = self.open_fade_scene_sample(id) {
+                    let destination =
+                        frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
+                    let mut protocol_blurs = self.views[index]
+                        .open
+                        .as_ref()
+                        .map(|open| {
+                            open.retained_protocol_blurs(destination.retained_protocol_blurs())
+                        })
+                        .unwrap_or_default();
+                    for effect in &mut protocol_blurs {
+                        effect.alpha *= sample.fade;
+                        project_window_blur(effect, sample.outer, sample.scale, sample.offset);
+                    }
+                    let fill = self.border_fill(id, visually_focused);
+                    let fallback_borders = self.views[index]
+                        .border_elements(outer, content, fill, &output_name, radius)
+                        .into_iter()
                         .map(|mut border| {
-                            border.fill = border.fill.scaled(sample.fade);
+                            border.snapshot_owner = snapshot_owner;
+                            border.special = special;
                             border
                         })
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                let fallback_blur =
-                    self.scene_blur_for_view(index, content, appearance, &output_name);
-                let blur = fallback_blur.clone().map(|mut blur| {
-                    blur.alpha *= sample.fade;
-                    project_window_blur(&mut blur, sample.outer, sample.scale, sample.offset);
-                    blur
-                });
-                // A whole-object opening composites its dim into its own
-                // texture beside its border, so only a fade carries one as a
-                // separate scene element - the same split the borders above
-                // already make
-                let fallback_dim = self.views[index]
-                    .dim_element(content, appearance.dim(), &output_name, radius, special)
-                    .map(|mut dim| {
-                        dim.snapshot_owner = snapshot_owner;
-                        dim
+                        .collect::<Vec<_>>();
+                    let borders = if sample.effect == sweets_config::WindowAnimationType::Fade {
+                        fallback_borders
+                            .iter()
+                            .cloned()
+                            .map(|mut border| {
+                                border.fill = border.fill.scaled(sample.fade);
+                                border
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    let fallback_blur =
+                        self.scene_blur_for_view(index, content, appearance, &output_name);
+                    let blur = fallback_blur.clone().map(|mut blur| {
+                        blur.alpha *= sample.fade;
+                        project_window_blur(&mut blur, sample.outer, sample.scale, sample.offset);
+                        blur
                     });
-                let dim = fallback_dim
-                    .clone()
-                    .filter(|_| sample.effect == sweets_config::WindowAnimationType::Fade)
-                    .map(|mut dim| {
-                        dim.fill = dim.fill.scaled(sample.fade);
-                        dim
-                    });
-                elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
-                    view_id: id,
-                    generation: sample.generation,
-                    outer: sample.outer,
-                    content: sample.content,
-                    geometry_outer: sample.geometry_outer,
-                    opacity: appearance.opacity(),
-                    radius,
-                    fade: sample.fade,
-                    effect: sample.effect,
-                    destination,
-                    content_revision: self.views[index].content_revision(),
-                    visual_epoch: appearance.visual_epoch(),
-                    protocol_blurs,
-                    blur,
-                    fallback_blur,
-                    dim,
-                    fallback_dim,
-                    borders,
-                    fallback_borders,
-                    special,
-                })));
-                if let Some(damage) = self.open_fade_damage(id) {
-                    elements.push(SceneElement::Damage(damage));
-                }
-                continue;
-            }
-            // Only this path draws the view from its live surface. Every branch
-            // above submits a renderer-owned image whose size is the transition's
-            // own, so comparing those against the client's current commit would
-            // report a resize animation as a defect.
-            if probing {
-                drawn.push(super::audit::DrawnSample {
-                    view_id: id,
-                    drawn_size: content.size,
-                    committed_size: self.views[index].committed_size(),
-                });
-            }
-            for (popup, offset) in PopupManager::popups_for_surface(&root)
-                .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
-            {
-                let is_xdg = matches!(&popup, PopupKind::Xdg(_));
-                let (opacity, protocol_blur) = if is_xdg {
-                    (
-                        appearance.popup_opacity(),
-                        self.protocol_blur_for_popup(appearance),
-                    )
-                } else {
-                    (1.0, self.protocol_blur_for_appearance(appearance))
-                };
-                let projection = frame.geometry().popup_projection(offset, popup.geometry());
-                elements.push(SceneElement::Surface(SceneSurface {
-                    surface: popup.wl_surface().clone(),
-                    location: projection.surface_location,
-                    clip: frame.output_clip(),
-                    visibility: Some(projection.visibility),
-                    output_name: output_name.clone(),
-                    image: SceneViewImage::Unrelated,
-                    damage_policy: SurfaceDamagePolicy::Tracked,
-                    rounding: None,
-                    opacity,
-                    protocol_blur,
-                    optimized_blur_source: false,
-                    exclusive_output,
-                    special,
-                }));
-                if is_xdg {
-                    let forced = appearance.forced_popup_blur()
-                        && !crate::protocol::surface_tree_has_blur(popup.wl_surface());
-                    let blur = popup_blur_element(
-                        popup.wl_surface(),
-                        forced
-                            .then(|| self.protocol_blur_for_popup(appearance))
-                            .flatten(),
-                        projection.visibility,
-                        &output_name,
+                    let fallback_dim = self.views[index]
+                        .dim_element(content, appearance.dim(), &output_name, radius, special)
+                        .map(|mut dim| {
+                            dim.snapshot_owner = snapshot_owner;
+                            dim
+                        });
+                    let dim = fallback_dim
+                        .clone()
+                        .filter(|_| sample.effect == sweets_config::WindowAnimationType::Fade)
+                        .map(|mut dim| {
+                            dim.fill = dim.fill.scaled(sample.fade);
+                            dim
+                        });
+                    elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
+                        view_id: id,
+                        generation: sample.generation,
+                        outer: sample.outer,
+                        content: sample.content,
+                        geometry_outer: sample.geometry_outer,
+                        opacity: appearance.opacity(),
+                        radius,
+                        fade: sample.fade,
+                        effect: sample.effect,
+                        destination,
+                        content_revision: self.views[index].content_revision(),
+                        visual_epoch: appearance.visual_epoch(),
+                        protocol_blurs,
+                        blur,
+                        fallback_blur,
+                        dim,
+                        fallback_dim,
+                        borders,
+                        fallback_borders,
                         special,
-                    );
-                    if let Some(mut blur) = blur {
-                        blur.exclusive_output = exclusive_output;
-                        elements.push(SceneElement::Blur(blur));
+                    })));
+                    if let Some(damage) = self.open_fade_damage(id) {
+                        elements.push(SceneElement::Damage(damage));
+                    }
+                    break 'view;
+                }
+                if probing {
+                    drawn.push(super::audit::DrawnSample {
+                        view_id: id,
+                        drawn_size: content.size,
+                        committed_size: self.views[index].committed_size(),
+                    });
+                }
+                for (popup, offset) in PopupManager::popups_for_surface(&root)
+                    .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
+                {
+                    let is_xdg = matches!(&popup, PopupKind::Xdg(_));
+                    let (opacity, protocol_blur) = if is_xdg {
+                        (
+                            appearance.popup_opacity(),
+                            self.protocol_blur_for_popup(appearance),
+                        )
+                    } else {
+                        (1.0, self.protocol_blur_for_appearance(appearance))
+                    };
+                    let projection = frame.geometry().popup_projection(offset, popup.geometry());
+                    elements.push(SceneElement::Surface(SceneSurface {
+                        surface: popup.wl_surface().clone(),
+                        location: projection.surface_location,
+                        clip: frame.output_clip(),
+                        visibility: Some(projection.visibility),
+                        output_name: output_name.clone(),
+                        image: SceneViewImage::Unrelated,
+                        damage_policy: SurfaceDamagePolicy::Tracked,
+                        rounding: None,
+                        opacity,
+                        protocol_blur,
+                        optimized_blur_source: false,
+                        exclusive_output,
+                        special,
+                    }));
+                    if is_xdg {
+                        let forced = appearance.forced_popup_blur()
+                            && !crate::protocol::surface_tree_has_blur(popup.wl_surface());
+                        let blur = popup_blur_element(
+                            popup.wl_surface(),
+                            forced
+                                .then(|| self.protocol_blur_for_popup(appearance))
+                                .flatten(),
+                            projection.visibility,
+                            &output_name,
+                            special,
+                        );
+                        if let Some(mut blur) = blur {
+                            blur.exclusive_output = exclusive_output;
+                            elements.push(SceneElement::Blur(blur));
+                        }
                     }
                 }
+                let root_surface =
+                    frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
+                if let Some(mut dim) = self.views[index].dim_element(
+                    content,
+                    appearance.dim(),
+                    &output_name,
+                    radius,
+                    special,
+                ) {
+                    dim.snapshot_owner = snapshot_owner;
+                    dim.exclusive_output = exclusive_output;
+                    elements.push(SceneElement::Border(dim));
+                }
+                elements.push(SceneElement::Surface(root_surface));
+                if let Some(mut blur) =
+                    self.scene_blur_for_view(index, content, appearance, &output_name)
+                {
+                    blur.exclusive_output = exclusive_output;
+                    elements.push(SceneElement::Blur(blur));
+                }
+                let fill = self.border_fill(id, visually_focused);
+                elements.extend(
+                    self.views[index]
+                        .border_elements(outer, content, fill, &output_name, radius)
+                        .into_iter()
+                        .map(|mut border| {
+                            border.snapshot_owner = snapshot_owner;
+                            border.exclusive_output = exclusive_output;
+                            border.special = special;
+                            border
+                        })
+                        .map(SceneElement::Border),
+                );
+                if let Some(mut damage) =
+                    self.views[index].rounding_damage(radius, outer, &output_name, special)
+                {
+                    damage.exclusive_output = exclusive_output;
+                    elements.push(SceneElement::Damage(damage));
+                }
+                if let Some(damage) = self.movement_damage(id) {
+                    elements.push(SceneElement::Damage(damage));
+                }
             }
-            let root_surface =
-                frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
-            if let Some(mut dim) = self.views[index].dim_element(
-                content,
-                appearance.dim(),
-                &output_name,
-                radius,
-                special,
-            ) {
-                dim.snapshot_owner = snapshot_owner;
-                dim.exclusive_output = exclusive_output;
-                elements.push(SceneElement::Border(dim));
-            }
-            elements.push(SceneElement::Surface(root_surface));
-            if let Some(mut blur) =
-                self.scene_blur_for_view(index, content, appearance, &output_name)
-            {
-                blur.exclusive_output = exclusive_output;
-                elements.push(SceneElement::Blur(blur));
-            }
-            let fill = self.border_fill(id, visually_focused);
-            elements.extend(
-                self.views[index]
-                    .border_elements(outer, content, fill, &output_name, radius)
-                    .into_iter()
-                    .map(|mut border| {
-                        border.snapshot_owner = snapshot_owner;
-                        border.exclusive_output = exclusive_output;
-                        border.special = special;
-                        border
-                    })
-                    .map(SceneElement::Border),
-            );
-            if let Some(mut damage) =
-                self.views[index].rounding_damage(radius, outer, &output_name, special)
-            {
-                damage.exclusive_output = exclusive_output;
-                elements.push(SceneElement::Damage(damage));
-            }
-            if let Some(damage) = self.movement_damage(id) {
-                elements.push(SceneElement::Damage(damage));
+            if blocked {
+                elements.truncate(run_start);
+                elements.push(SceneElement::Border(self.views[index].block_out_element(
+                    outer,
+                    &output_name,
+                    exclusive_output,
+                    special,
+                )));
             }
         }
-        // A tiled interactive move renders its live root above every ordinary
-        // window. Keep the frozen source-slot cover below live roots so the
-        // configure wait cannot expose wallpaper and the dragged object never
-        // appears beneath its own retained copy.
         for presentation in self.outgoing_of(super::OutgoingKind::is_vacated_slot) {
+            if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
+                elements.push(replacement);
+                continue;
+            }
             elements.extend(self.outgoing_scene_elements(presentation, false));
         }
         elements.extend(
@@ -1466,11 +1415,6 @@ mod tests {
         }
     }
 
-    /// A window carried across the seam is drawn on both monitors, and both
-    /// prepare it for the whole transition rather than from the frame its
-    /// rectangle happens to reach them: each holds its pixels at its own
-    /// density, and a late joiner would take its image from a different client
-    /// frame than its neighbour is already drawing.
     #[test]
     fn a_seam_crossing_resize_is_owned_by_both_of_its_outputs_for_its_whole_run() {
         let left = Rectangle::new((0, 0).into(), (100, 100).into());
@@ -1484,11 +1428,9 @@ mod tests {
         };
         assert!(crossing.visible_on(drawn, "left", left));
         assert!(crossing.visible_on(drawn, "right", right));
-        // A third monitor the transition does not own never sees it.
+        // A third monitor the transition does not own never sees it
         assert!(!crossing.visible_on(drawn, "far", far));
 
-        // An ordinary layout resize stays display-owned by the output pacing
-        // it, and is drawn only where its rectangle actually reaches.
         let confined = ResizeOutputOwnership::confined("left".to_owned());
         assert!(confined.is_confined());
         assert!(confined.visible_on(drawn, "left", left));

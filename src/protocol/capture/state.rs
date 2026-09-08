@@ -99,28 +99,46 @@ impl State {
     pub(crate) fn capture_scene_for_target(
         &mut self,
         target: &CaptureTarget,
+        purpose: crate::capture::ScenePurpose,
     ) -> Option<CaptureScene> {
         let Some(view_id) = target.view_id() else {
+            let blocked = self.output_scene_is_blocked(&target.output_name, purpose);
             return Some(CaptureScene {
-                elements: self.scene_elements(),
+                elements: self.scene_elements(purpose),
                 cursor_offset: (0.0, 0.0).into(),
+                blocked,
             });
         };
-        let scene = self.shell.view_capture_scene(view_id)?;
+        let scene = self.shell.view_capture_scene(view_id, purpose)?;
         let mut current = self.capture_target_for_view_scene(&scene)?;
         current.include_cursor = target.include_cursor;
         (current == *target).then_some(CaptureScene {
+            blocked: scene.blocked,
             elements: scene.elements,
             cursor_offset: scene.cursor_offset,
         })
+    }
+
+    /// Whether a block-out rule replaces anything drawn on one output in this
+    /// scene
+    fn output_scene_is_blocked(
+        &self,
+        output_name: &str,
+        purpose: crate::capture::ScenePurpose,
+    ) -> bool {
+        purpose.may_block()
+            && (self.shell.output_has_block_out(output_name, purpose)
+                || self.layers.output_has_block_out(output_name, purpose))
     }
 
     pub(crate) fn capture_target_available(&self, target: &CaptureTarget) -> bool {
         let Some(view_id) = target.view_id() else {
             return self.has_capture_output_name(&target.output_name);
         };
+        // Geometry only: a block-out replaces a view's content, never its
+        // rectangle, and a blocked window is still a live capture source.
         self.shell
-            .view_capture_scene(view_id)
+            .view_capture_scene(view_id, crate::capture::ScenePurpose::Display)
             .and_then(|scene| {
                 let mut current = self.capture_target_for_view_scene(&scene)?;
                 current.include_cursor = target.include_cursor;
@@ -163,7 +181,10 @@ impl State {
         &self,
         view_id: crate::desktop::ViewId,
     ) -> Option<CaptureTarget> {
-        let scene = self.shell.view_capture_scene(view_id)?;
+        // Geometry only, for the reason `capture_target_available` records
+        let scene = self
+            .shell
+            .view_capture_scene(view_id, crate::capture::ScenePurpose::Display)?;
         self.capture_target_for_view_scene(&scene)
     }
 

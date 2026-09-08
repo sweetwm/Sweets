@@ -119,6 +119,8 @@ impl ShellState {
             special,
             effects,
             WindowVisibilityFade::new(generation, opening.outer, Some(resolved)),
+            self.view_block_out_from(id),
+            smithay::backend::renderer::element::Id::new(),
         ));
         true
     }
@@ -309,6 +311,8 @@ mod tests {
                     ),
                 ),
             ),
+            sweets_config::BlockOutFrom::None,
+            smithay::backend::renderer::element::Id::new(),
         )
     }
 

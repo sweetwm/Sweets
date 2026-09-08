@@ -377,6 +377,18 @@ impl View {
             .dim_element(content, dim, output_name, radius, special)
     }
 
+    /// The opaque rectangle that replaces this view in a blocked capture
+    pub(super) fn block_out_element(
+        &mut self,
+        outer: LayoutRect,
+        output_name: &str,
+        exclusive_output: bool,
+        special: bool,
+    ) -> SceneBorder {
+        self.visual
+            .block_out_element(outer, output_name, exclusive_output, special)
+    }
+
     pub(super) fn rounding_damage(
         &mut self,
         radius: sweets_config::CornerRadius,

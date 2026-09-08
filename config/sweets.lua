@@ -512,6 +512,37 @@ sweets.animations({
 --
 -- sweets.window_rule({ app_id = "org.mozilla.firefox", render_unfocused = true })
 
+-- Capture privacy
+
+-- block_out_from replaces a window with a solid black rectangle in screen
+-- captures. The screen itself is unchanged, and the window's popups, border
+-- and blur go with it.
+--
+-- This reduces accidental exposure. It is not a confidentiality guarantee: it
+-- controls only what Sweets hands to a capture request.
+--
+-- screencast     blocks screen sharing, calls and recorders
+-- screen_capture blocks every capture, screenshots included
+-- none           blocks nothing, and releases an earlier matching rule
+--
+-- Sweets cannot tell a screen share from a screenshot tool - both ask over the
+-- same interfaces - so what the modes select is whether a request is part of a
+-- continuing stream or a single copy. Screenshot tools that ask the newer way,
+-- grim among them, count as a stream, so screencast blocks those too. Use
+-- screen_capture when the answer is "never captured".
+--
+-- Match on app_id rather than a live title: a rule always uses the identity
+-- the window had when it opened.
+--
+-- sweets.window_rule({
+--     app_id = "org.keepassxc.KeePassXC",
+--     block_out_from = "screencast",
+-- })
+--
+-- The same field, and the same three values, on a layer-shell surface.
+--
+-- sweets.layer_rule({ namespace = "notifications", block_out_from = "screencast" })
+
 -- Pinned windows
 
 -- A pinned window stays on its monitor across every workspace - the answer for

@@ -38,6 +38,8 @@ impl OutgoingPresentation {
         special: bool,
         effects: Vec<crate::shell::SceneBlur>,
         fade: super::visibility::WindowVisibilityFade,
+        block_out_from: sweets_config::BlockOutFrom,
+        block_out_id: smithay::backend::renderer::element::Id,
     ) -> Self {
         Self {
             view_id,
@@ -48,7 +50,28 @@ impl OutgoingPresentation {
             special,
             effects,
             fade,
+            block_out_from,
+            block_out_id,
         }
+    }
+
+    /// The block-out this image was captured under
+    pub(in crate::shell) const fn block_out_from(&self) -> sweets_config::BlockOutFrom {
+        self.block_out_from
+    }
+
+    /// The rectangle that replaces this image in a blocked capture, at the
+    /// rectangle the image is currently composited into
+    pub(in crate::shell) fn block_out_element(&self) -> crate::shell::SceneBorder {
+        let outer = self.scene_sample().geometry_outer;
+        crate::shell::appearance::visual::block_out_fill(
+            self.block_out_id.clone(),
+            smithay::backend::renderer::utils::CommitCounter::default(),
+            smithay::utils::Rectangle::new(outer.location.into(), outer.size.into()),
+            &self.output_name,
+            false,
+            self.special,
+        )
     }
 
     pub(in crate::shell) const fn view_id(&self) -> ViewId {
@@ -351,6 +374,8 @@ mod tests {
             source_rank: 0,
             special: false,
             effects: Vec::new(),
+            block_out_from: sweets_config::BlockOutFrom::None,
+            block_out_id: smithay::backend::renderer::element::Id::new(),
             fade: WindowVisibilityFade::new(
                 TransitionGeneration::FIRST,
                 LayoutRect::new((10, 20), (100, 80)),

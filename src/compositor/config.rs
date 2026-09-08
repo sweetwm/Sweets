@@ -414,6 +414,7 @@ impl State {
         };
         let visible_blur_changed = blur_changed && self.replace_blur_config(candidate.blur());
         if appearance_update.effective_changed
+            || appearance_update.capture_changed
             || layer_appearance_update.effective_changed
             || visible_blur_changed
         {

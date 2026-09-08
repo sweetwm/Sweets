@@ -142,20 +142,60 @@ impl OpacityState {
     }
 }
 
-/// When one window's rule holds the session's idle timers off.
-///
-/// This is an additional inhibition source beside `idle-inhibit-unstable-v1`
-/// it never vetoes a client's own inhibitor
+/// Which capture paths a window or layer surface is replaced by a solid
+/// rectangle in
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum IdleInhibitMode {
-    /// Contribute nothing, and override an earlier rule that contributed
+pub enum BlockOutFrom {
     #[default]
     None,
-    /// Inhibit for as long as the window is drawn
+    Screencast,
+    ScreenCapture,
+}
+
+impl BlockOutFrom {
+    /// Parses one configured value
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "none" => Some(Self::None),
+            "screencast" => Some(Self::Screencast),
+            "screen_capture" => Some(Self::ScreenCapture),
+            _ => None,
+        }
+    }
+
+    /// Stable diagnostic name
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Screencast => "screencast",
+            Self::ScreenCapture => "screen_capture",
+        }
+    }
+
+    /// Whether this mode blocks a capture of the given kind
+    pub fn blocks(self, capture: CaptureKind) -> bool {
+        match self {
+            Self::None => false,
+            Self::Screencast => capture == CaptureKind::Stream,
+            Self::ScreenCapture => true,
+        }
+    }
+}
+
+/// What one capture request is, as far as a block-out rule can observe
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CaptureKind {
+    Stream,
+    OneShot,
+}
+
+/// When one window's rule holds the session's idle timers off
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum IdleInhibitMode {
+    #[default]
+    None,
     Always,
-    /// Inhibit while the window is drawn and holds keyboard focus
     Focus,
-    /// Inhibit while the window is drawn and fullscreen
     Fullscreen,
 }
 
@@ -323,6 +363,7 @@ pub struct ViewAppearance {
     blur_mode: Option<BlurMode>,
     idle_inhibit: IdleInhibitMode,
     render_unfocused: bool,
+    block_out_from: BlockOutFrom,
     popups: PopupAppearance,
 }
 
@@ -381,14 +422,25 @@ impl ViewAppearance {
         self.blur_mode
     }
 
-    /// Whether two resolved appearances draw identically
+    /// Which capture paths replace this view with a solid rectangle
+    pub fn block_out_from(self) -> BlockOutFrom {
+        self.block_out_from
+    }
+
+    /// Whether two resolved appearances draw identically on the display
     pub fn draws_identically(self, other: Self) -> bool {
         let visual = |appearance: Self| Self {
             idle_inhibit: IdleInhibitMode::None,
             render_unfocused: false,
+            block_out_from: BlockOutFrom::None,
             ..appearance
         };
         visual(self) == visual(other)
+    }
+
+    /// Whether two resolved appearances hand a capture the same content
+    pub fn captures_identically(self, other: Self) -> bool {
+        self.block_out_from == other.block_out_from
     }
 
     /// Effective idle-inhibition mode selected by matching rules
@@ -419,6 +471,7 @@ pub struct AppearancePolicy {
     blur_mode: Option<BlurMode>,
     idle_inhibit: Option<IdleInhibitMode>,
     render_unfocused: Option<bool>,
+    block_out_from: Option<BlockOutFrom>,
 }
 
 impl AppearancePolicy {
@@ -429,6 +482,7 @@ impl AppearancePolicy {
         blur_mode: Option<BlurMode>,
         idle_inhibit: Option<IdleInhibitMode>,
         render_unfocused: Option<bool>,
+        block_out_from: Option<BlockOutFrom>,
     ) -> Self {
         Self {
             opacity: opacity.focused,
@@ -439,6 +493,7 @@ impl AppearancePolicy {
             blur_mode,
             idle_inhibit,
             render_unfocused,
+            block_out_from,
         }
     }
 
@@ -472,6 +527,11 @@ impl AppearancePolicy {
         self.blur_mode
     }
 
+    /// Optional capture block-out contributed by this rule
+    pub fn block_out_from(self) -> Option<BlockOutFrom> {
+        self.block_out_from
+    }
+
     /// Optional idle-inhibition mode contributed by this rule
     pub fn idle_inhibit(self) -> Option<IdleInhibitMode> {
         self.idle_inhibit
@@ -491,6 +551,7 @@ impl AppearancePolicy {
             && self.blur_mode.is_none()
             && self.idle_inhibit.is_none()
             && self.render_unfocused.is_none()
+            && self.block_out_from.is_none()
     }
 }
 
@@ -533,6 +594,9 @@ pub fn resolve_view_appearance(
             }
             if let Some(render_unfocused) = policy.render_unfocused {
                 resolved.render_unfocused = render_unfocused;
+            }
+            if let Some(block_out_from) = policy.block_out_from {
+                resolved.block_out_from = block_out_from;
             }
             resolved.popups.overlay(rule.popup_policy);
         }

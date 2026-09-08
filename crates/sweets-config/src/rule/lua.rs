@@ -114,6 +114,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut blur_mode = None;
     let mut idle_inhibit = None;
     let mut render_unfocused = None;
+    let mut block_out_from = None;
     let mut popup_policy = PopupAppearancePolicy::default();
     let mut opening_property = false;
     let mut appearance_property = false;
@@ -256,6 +257,14 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 )?);
                 Ok(())
             }
+            "block_out_from" if api.accepts_appearance() => {
+                appearance_property = true;
+                block_out_from = Some(crate::appearance::lua::parse_block_out_from(
+                    value,
+                    &format!("{} block_out_from", api.context()),
+                )?);
+                Ok(())
+            }
             "popups" if api.accepts_appearance() => {
                 appearance_property = true;
                 popup_policy =
@@ -319,6 +328,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
         blur_mode,
         idle_inhibit,
         render_unfocused,
+        block_out_from,
     );
     debug_assert_eq!(
         appearance_property,

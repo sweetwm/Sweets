@@ -428,6 +428,7 @@ impl Backend {
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
         damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+        reuse_display_frame: bool,
     ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
         match self {
             Self::Headless(backend) => backend
@@ -437,7 +438,14 @@ impl Backend {
                 .capture(scene, cursor, target, buffer, damage_tracker)
                 .map(Some),
             Self::Nested(_) => Ok(None),
-            Self::Native(backend) => backend.capture(scene, cursor, target, buffer, damage_tracker),
+            Self::Native(backend) => backend.capture(
+                scene,
+                cursor,
+                target,
+                buffer,
+                damage_tracker,
+                reuse_display_frame,
+            ),
         }
     }
 

@@ -160,6 +160,8 @@ pub(super) struct OutgoingPresentation {
     special: bool,
     effects: Vec<SceneBlur>,
     fade: transition::visibility::WindowVisibilityFade,
+    block_out_from: sweets_config::BlockOutFrom,
+    block_out_id: smithay::backend::renderer::element::Id,
 }
 
 /// Which policy owns an outgoing presentation, and the state only it needs.

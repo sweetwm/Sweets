@@ -45,6 +45,9 @@ pub(crate) struct PendingLayerClose {
     rule_direction: Option<&'static str>,
     rule_distance: Option<&'static str>,
     interrupted_open: bool,
+    /// Read while the record is still alive, for the reason its anchor and its
+    /// frozen geometry are
+    block_out_from: sweets_config::BlockOutFrom,
 }
 
 impl PendingLayerClose {
@@ -61,6 +64,9 @@ pub(in crate::shell::layer) struct LayerCloseTransition {
     /// The backdrop the surface had on its last presented frame
     effects: Vec<SceneBlur>,
     fade: WindowVisibilityFade,
+    /// The block-out this image was captured under, retained for the reason a
+    /// closing window's is: the record is gone, so nothing can re-resolve it
+    block_out_from: sweets_config::BlockOutFrom,
 }
 
 impl LayerCloseTransition {
@@ -185,6 +191,7 @@ impl LayerScene {
             rule_direction: rule.origin.map(SlideOrigin::name),
             rule_distance: rule.distance.map(SlideDistance::kind),
             interrupted_open: offset.is_some(),
+            block_out_from: record.appearance.block_out_from(),
         });
     }
 
@@ -259,6 +266,7 @@ impl LayerScene {
                 1.0,
                 VisibilityDirection::Out,
             ),
+            block_out_from: pending.block_out_from,
         });
         true
     }
@@ -338,14 +346,28 @@ impl LayerScene {
 
     /// The scene elements every live close on one layer set contributes, with
     /// one damage element per transition after the content it sweeps
+    /// Whether a close in flight on one output is replaced in this scene
+    pub(in crate::shell::layer) fn closing_blocks(
+        &self,
+        output_name: &str,
+        purpose: crate::capture::ScenePurpose,
+    ) -> bool {
+        self.closing
+            .iter()
+            .any(|close| close.output_name() == output_name && purpose.blocks(close.block_out_from))
+    }
+
+    /// A closing layer surface's own elements, for one scene purpose
     pub(in crate::shell::layer) fn close_scene_elements_for(
         &self,
         layers: &[Layer],
+        purpose: crate::capture::ScenePurpose,
     ) -> Vec<SceneElement> {
-        let closing = || {
+        let closing = move || {
             self.closing
                 .iter()
                 .filter(|close| layers.contains(&close.layer()))
+                .filter(move |close| !purpose.blocks(close.block_out_from))
         };
         let mut elements = closing()
             .map(LayerCloseTransition::scene_element)

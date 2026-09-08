@@ -357,6 +357,8 @@ impl ShellState {
                 special,
                 effects,
                 super::transition::visibility::WindowVisibilityFade::new(generation, outer, None),
+                self.view_block_out_from(view_id),
+                smithay::backend::renderer::element::Id::new(),
             ));
         true
     }
@@ -411,6 +413,7 @@ impl ShellState {
             .unwrap_or_else(|| self.desktop.focused())
             == Some(view_id);
         let special = self.presented_is_special(view_id);
+        let block_out_from = self.view_block_out_from(view_id);
         let effects = self.capture_closing_visuals(view_id, &output_name, &opening)?;
         let close_spec = self.animations.window_close();
         let fade_spec =
@@ -456,6 +459,8 @@ impl ShellState {
                 super::transition::visibility::WindowVisibilityFade::new(
                     generation, outer, fade_spec,
                 ),
+                block_out_from,
+                smithay::backend::renderer::element::Id::new(),
             ));
         if begin_transaction {
             self.begin_resize_transaction();
