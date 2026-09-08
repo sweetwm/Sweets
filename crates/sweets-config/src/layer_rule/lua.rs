@@ -47,6 +47,8 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     let mut blur = None;
     let mut blur_mode = None;
     let mut blur_ignore_alpha = None;
+    let mut shadow = None;
+    let mut corner_radius = None;
     let mut animation = None;
     let mut animation_direction = None;
     let mut animation_distance = None;
@@ -91,6 +93,17 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
             })?);
             Ok(())
         }
+        "shadow" => {
+            shadow = Some(boolean_value(value, "layer rule shadow")?);
+            Ok(())
+        }
+        "corner_radius" => {
+            corner_radius = Some(crate::window::lua::parse_corner_radius(
+                value,
+                "layer rule corner_radius",
+            )?);
+            Ok(())
+        }
         "animation" => {
             animation = Some(boolean_value(value, "layer rule animation")?);
             Ok(())
@@ -131,8 +144,8 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     // darkening either, and it is not a managed window, so it contributes no
     // idle-inhibition mode. It is drawn from its own live surface tree whenever
     // its output is drawn at all, so it never opts into hidden-surface pacing.
-    // Layer roots have no compositor corner radius of their own, so they carry
-    // no shadow either
+    // It does carry a shadow, but only where a rule names one: its rectangle is
+    // not its visual shape, so nothing may be assumed for every layer surface
     let policy = AppearancePolicy::new(
         crate::OpacityStates {
             focused: opacity,
@@ -142,7 +155,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         None,
         blur,
         blur_mode,
-        None,
+        shadow,
         None,
         None,
         block_out_from,
@@ -150,6 +163,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     let animation = LayerAnimationPolicy::new(animation, animation_direction, animation_distance);
     if policy.is_empty()
         && blur_ignore_alpha.is_none()
+        && corner_radius.is_none()
         && animation.is_empty()
         && popup_policy.is_empty()
     {
@@ -161,6 +175,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         matcher,
         policy,
         blur_ignore_alpha,
+        corner_radius,
         animation,
         popup_policy,
     ))

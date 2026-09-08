@@ -35,6 +35,7 @@ pub(crate) struct PendingLayerClose {
     output_name: String,
     outer: LayoutRect,
     effects: Vec<SceneBlur>,
+    shadow: Option<crate::shell::SceneBorder>,
     spec: WindowAnimationSpec,
     /// `spec`'s origin resolved against this surface's anchor.
     direction: WindowAnimationDirection,
@@ -63,6 +64,7 @@ pub(in crate::shell::layer) struct LayerCloseTransition {
     output_name: String,
     /// The backdrop the surface had on its last presented frame
     effects: Vec<SceneBlur>,
+    shadow: Option<crate::shell::SceneBorder>,
     fade: WindowVisibilityFade,
     /// The block-out this image was captured under, retained for the reason a
     /// closing window's is: the record is gone, so nothing can re-resolve it
@@ -111,6 +113,18 @@ impl LayerCloseTransition {
                 effect
             })
             .collect();
+        // The image holds no shaped fill of its own, so the shadow travels
+        // beside it exactly as the backdrop does
+        let shadow = self.shadow.clone().map(|mut shadow| {
+            shadow.fill = shadow.fill.scaled(alpha);
+            crate::shell::hit_test::project_window_shadow(
+                &mut shadow,
+                sample.outer,
+                sample.scale,
+                sample.offset,
+            );
+            shadow
+        });
         SceneElement::CloseFade(Box::new(SceneCloseFade {
             image: ImageId::Layer(self.id),
             generation: sample.generation,
@@ -120,9 +134,8 @@ impl LayerCloseTransition {
             alpha,
             effect: sample.effect,
             effects,
-            // A layer root has no compositor corner radius of its own, so
-            // nothing casts a shadow behind one
-            shadow_bounds: None,
+            shadow_bounds: shadow.as_ref().map(|shadow| shadow.geometry),
+            shadow,
             special: false,
             failure_is_fatal: true,
         }))
@@ -186,6 +199,7 @@ impl LayerScene {
             output_name: output.name(),
             outer,
             effects: record.presented_blur.take().into_iter().collect(),
+            shadow: record.presented_shadow.take(),
             spec: resolved.spec,
             direction: resolved.direction,
             travel: resolved.travel,
@@ -262,6 +276,7 @@ impl LayerScene {
             layer: pending.layer,
             output_name: pending.output_name,
             effects: pending.effects,
+            shadow: pending.shadow,
             fade: WindowVisibilityFade::travelling(
                 generation,
                 pending.outer,

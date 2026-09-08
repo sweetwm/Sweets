@@ -104,6 +104,7 @@ impl LayerScene {
         &mut self,
         layers: &[Layer],
         global_blur: Option<SceneProtocolBlur>,
+        shadow: sweets_config::ShadowConfig,
         purpose: ScenePurpose,
     ) -> Vec<SceneElement> {
         let surfaces = self.scene_surfaces(layers, global_blur);
@@ -168,6 +169,22 @@ impl LayerScene {
                         blur.alpha *= sample.alpha;
                     }
                     elements.push(SceneElement::Blur(blur));
+                }
+                // Below the surface and below its backdrop, so nothing a root
+                // casts is drawn over the root casting it
+                if let Some(mut cast) = layer_shadow_element(&mut self.records[index], shadow) {
+                    // Retained at settled strength for the reason the backdrop
+                    // is: the close re-derives its own alpha from 1.0, and a
+                    // faded value here would attenuate twice
+                    self.records[index].presented_shadow = Some(cast.clone());
+                    if let Some(sample) = sample {
+                        let offset = Point::from(sample.offset);
+                        cast.geometry.loc += offset;
+                        cast.shape.loc += offset;
+                        cast.content.loc += offset;
+                        cast.fill = cast.fill.scaled(sample.alpha);
+                    }
+                    elements.push(SceneElement::Border(cast));
                 }
             } else if let Some(index) = popup_index {
                 let record = &self.records[index];
@@ -434,10 +451,14 @@ fn layer_blur_element(
     if let Some(mode) = record.appearance.blur_mode() {
         blur.mode = mode;
     }
+    // The assumed radius shapes what the compositor itself draws behind this
+    // surface, so a rounded shadow is not left standing around a square blur
+    let radius = record.appearance.corner_radius().unwrap_or_default();
     let parameters = super::LayerBlurParameters {
         mode: blur.mode,
         strength: blur.strength,
         noise: blur.noise,
+        radius,
         opacity: record.appearance.opacity(),
         blur_ignore_alpha: record.appearance.blur_ignore_alpha(),
     };
@@ -457,7 +478,7 @@ fn layer_blur_element(
         id: record.blur_id.clone(),
         commit: record.blur_commit,
         geometry,
-        radius: Default::default(),
+        radius,
         regions: None,
         clip: None,
         mode: parameters.mode,
@@ -469,6 +490,51 @@ fn layer_blur_element(
         exclusive_output: false,
         special: false,
     })
+}
+
+/// The falloff cast behind one layer root, absent unless a rule asked for one
+fn layer_shadow_element(
+    record: &mut LayerRecord,
+    shadow: sweets_config::ShadowConfig,
+) -> Option<crate::shell::SceneBorder> {
+    let enabled = !shadow.draws_nothing() && record.appearance.shadow() == Some(true);
+    if !enabled {
+        if record.shadow_parameters.take().is_some() {
+            record.shadow_commit.increment();
+        }
+        return None;
+    }
+    let geometry = record.geometry?;
+    let output = record.resolved_output.as_ref()?;
+    let outer = crate::layout::LayoutRect::new(
+        (geometry.loc.x, geometry.loc.y),
+        (geometry.size.w, geometry.size.h),
+    );
+    let radius = record.appearance.corner_radius().unwrap_or_default();
+    // A layer root has no border, so its outer and content rectangles are the
+    // same and the assumed radius needs no expansion
+    let resolved = crate::shell::appearance::shadow::geometry(outer, outer, radius, shadow);
+    let fill = crate::shell::BorderFill::from_config(shadow.paint_for(false));
+    let parameters = super::LayerShadowParameters {
+        radius: resolved.radius,
+        hole_radius: resolved.hole_radius,
+        reach: resolved.reach,
+        power: shadow.power().value(),
+        fill,
+    };
+    if record.shadow_parameters != Some(parameters) {
+        record.shadow_parameters = Some(parameters);
+        record.shadow_commit.increment();
+    }
+    Some(crate::shell::appearance::visual::shadow_fill(
+        record.shadow_id.clone(),
+        record.shadow_commit,
+        resolved,
+        parameters.power,
+        fill,
+        &output.name(),
+        false,
+    ))
 }
 
 fn layer_root_location(

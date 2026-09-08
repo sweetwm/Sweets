@@ -3,7 +3,7 @@ pub(crate) mod lua;
 use std::sync::Arc;
 
 use crate::{
-    AppearancePolicy, BlockOutFrom, BlurMode, PopupAppearance, PopupAppearancePolicy,
+    AppearancePolicy, BlockOutFrom, BlurMode, CornerRadius, PopupAppearance, PopupAppearancePolicy,
     SlideDistance, SlideOrigin, StringMatch, ViewOpacity,
 };
 
@@ -152,6 +152,8 @@ pub struct LayerAppearance {
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+    shadow: Option<bool>,
+    corner_radius: Option<CornerRadius>,
     animation: Option<bool>,
     animation_direction: Option<SlideOrigin>,
     animation_distance: Option<SlideDistance>,
@@ -178,6 +180,16 @@ impl LayerAppearance {
     /// Optional client-alpha threshold for forced blur
     pub fn blur_ignore_alpha(self) -> Option<BlurIgnoreAlpha> {
         self.blur_ignore_alpha
+    }
+
+    /// Whether matching rules asked this surface to cast a drop shadow
+    pub fn shadow(self) -> Option<bool> {
+        self.shadow
+    }
+
+    /// The visual corner radius matching rules assume for this surface
+    pub fn corner_radius(self) -> Option<CornerRadius> {
+        self.corner_radius
     }
 
     /// Whether matching rules turned this surface's own animation off
@@ -213,6 +225,8 @@ impl Default for LayerAppearance {
             blur: None,
             blur_mode: None,
             blur_ignore_alpha: None,
+            shadow: None,
+            corner_radius: None,
             animation: None,
             animation_direction: None,
             animation_distance: None,
@@ -254,6 +268,7 @@ pub struct LayerRule {
     matcher: LayerRuleMatcher,
     policy: AppearancePolicy,
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+    corner_radius: Option<CornerRadius>,
     animation: LayerAnimationPolicy,
     popup_policy: PopupAppearancePolicy,
 }
@@ -263,6 +278,7 @@ impl LayerRule {
         matcher: LayerRuleMatcher,
         policy: AppearancePolicy,
         blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+        corner_radius: Option<CornerRadius>,
         animation: LayerAnimationPolicy,
         popup_policy: PopupAppearancePolicy,
     ) -> Self {
@@ -270,6 +286,7 @@ impl LayerRule {
             matcher,
             policy,
             blur_ignore_alpha,
+            corner_radius,
             animation,
             popup_policy,
         }
@@ -344,6 +361,12 @@ pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -
         }
         if let Some(threshold) = rule.blur_ignore_alpha {
             resolved.blur_ignore_alpha = Some(threshold);
+        }
+        if let Some(shadow) = policy.shadow() {
+            resolved.shadow = Some(shadow);
+        }
+        if let Some(radius) = rule.corner_radius {
+            resolved.corner_radius = Some(radius);
         }
         if let Some(animation) = rule.animation.enabled {
             resolved.animation = Some(animation);

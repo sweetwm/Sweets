@@ -185,6 +185,16 @@ sweets.window({
 --     color_inactive = "#00000060",
 -- })
 
+-- A layer-shell surface casts one only where a rule asks, because its
+-- rectangle is not always its visual shape: a notification daemon often owns a
+-- full-output surface and draws one small toast inside it. `corner_radius` is
+-- the shape Sweets assumes; it rounds the shadow and any blur Sweets draws for
+-- that surface, and never clips the client's own pixels or its input region.
+--
+-- A table names all four corners, for a bar whose top edge is square.
+--
+-- sweets.layer_rule({ namespace = "waybar", shadow = true, corner_radius = 12 })
+
 -- Dim color behind the special workspace overlay.
 sweets.special({
     dim = colors.dim,

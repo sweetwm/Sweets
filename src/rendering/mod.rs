@@ -539,8 +539,20 @@ impl CursorRenderer {
                     );
                     if let Some(rendered) = rendered {
                         elements.extend(rendered);
-                        for effect in close.effects.iter().rev() {
-                            queue.push_front(SceneElement::Blur(effect.clone()));
+                        // Below the image and below the effects captured
+                        // with it, so nothing a close carries is drawn over
+                        // the image casting it
+                        for element in close
+                            .effects
+                            .iter()
+                            .cloned()
+                            .map(SceneElement::Blur)
+                            .chain(close.shadow.iter().cloned().map(SceneElement::Border))
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                            .rev()
+                        {
+                            queue.push_front(element);
                         }
                     } else if close.failure_is_fatal && output.target == RenderTarget::Display {
                         self.closing_failed.set(true);

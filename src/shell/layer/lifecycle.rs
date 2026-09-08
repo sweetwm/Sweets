@@ -61,8 +61,12 @@ impl LayerScene {
             block_out_id: smithay::backend::renderer::element::Id::new(),
             blur_commit: Default::default(),
             blur_parameters: None,
+            shadow_id: smithay::backend::renderer::element::Id::new(),
+            shadow_commit: Default::default(),
+            shadow_parameters: None,
             open: None,
             presented_blur: None,
+            presented_shadow: None,
         });
     }
 
