@@ -46,42 +46,24 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
     })
 }
 
+/// Parses one radius for every corner, or a table naming any subset of them
 pub(crate) fn parse_corner_radius(value: Value, field: &str) -> mlua::Result<CornerRadius> {
     let Value::Table(table) = value else {
         return parse_corner(value, field).map(CornerRadius::uniform);
     };
-    let mut top_left = None;
-    let mut top_right = None;
-    let mut bottom_right = None;
-    let mut bottom_left = None;
-    for_each_field(table, field, |key, value| match key.as_str() {
-        "top_left" => {
-            top_left = Some(parse_corner(value, &format!("{field}.top_left"))?);
-            Ok(())
-        }
-        "top_right" => {
-            top_right = Some(parse_corner(value, &format!("{field}.top_right"))?);
-            Ok(())
-        }
-        "bottom_right" => {
-            bottom_right = Some(parse_corner(value, &format!("{field}.bottom_right"))?);
-            Ok(())
-        }
-        "bottom_left" => {
-            bottom_left = Some(parse_corner(value, &format!("{field}.bottom_left"))?);
-            Ok(())
-        }
-        _ => Err(schema_error(format!("unknown {field} field `{key}`"))),
+    let mut radius = CornerRadius::default();
+    for_each_field(table, field, |key, value| {
+        let corner = match key.as_str() {
+            "top_left" => &mut radius.top_left,
+            "top_right" => &mut radius.top_right,
+            "bottom_right" => &mut radius.bottom_right,
+            "bottom_left" => &mut radius.bottom_left,
+            _ => return Err(schema_error(format!("unknown {field} field `{key}`"))),
+        };
+        *corner = parse_corner(value, &format!("{field}.{key}"))?;
+        Ok(())
     })?;
-    let require = |value: Option<u16>, name: &str| {
-        value.ok_or_else(|| schema_error(format!("{field} requires a {name} field")))
-    };
-    Ok(CornerRadius::from_corners([
-        require(top_left, "top_left")?,
-        require(top_right, "top_right")?,
-        require(bottom_right, "bottom_right")?,
-        require(bottom_left, "bottom_left")?,
-    ]))
+    Ok(radius)
 }
 
 fn parse_corner(value: Value, field: &str) -> mlua::Result<u16> {
