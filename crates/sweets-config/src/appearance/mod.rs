@@ -361,6 +361,7 @@ pub struct ViewAppearance {
     dim_inactive: ViewDim,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
+    shadow: Option<bool>,
     idle_inhibit: IdleInhibitMode,
     render_unfocused: bool,
     block_out_from: BlockOutFrom,
@@ -422,6 +423,11 @@ impl ViewAppearance {
         self.blur_mode
     }
 
+    /// Optional compositor force/veto of this view's drop shadow
+    pub fn shadow(self) -> Option<bool> {
+        self.shadow
+    }
+
     /// Which capture paths replace this view with a solid rectangle
     pub fn block_out_from(self) -> BlockOutFrom {
         self.block_out_from
@@ -469,17 +475,23 @@ pub struct AppearancePolicy {
     dim_inactive: Option<ViewDim>,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
+    shadow: Option<bool>,
     idle_inhibit: Option<IdleInhibitMode>,
     render_unfocused: Option<bool>,
     block_out_from: Option<BlockOutFrom>,
 }
 
 impl AppearancePolicy {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one rule contributes every live appearance property independently"
+    )]
     pub(crate) fn new(
         opacity: OpacityStates,
         dim_inactive: Option<ViewDim>,
         blur: Option<bool>,
         blur_mode: Option<BlurMode>,
+        shadow: Option<bool>,
         idle_inhibit: Option<IdleInhibitMode>,
         render_unfocused: Option<bool>,
         block_out_from: Option<BlockOutFrom>,
@@ -491,6 +503,7 @@ impl AppearancePolicy {
             dim_inactive,
             blur,
             blur_mode,
+            shadow,
             idle_inhibit,
             render_unfocused,
             block_out_from,
@@ -527,6 +540,11 @@ impl AppearancePolicy {
         self.blur_mode
     }
 
+    /// Optional drop-shadow force/veto contributed by this rule
+    pub fn shadow(self) -> Option<bool> {
+        self.shadow
+    }
+
     /// Optional capture block-out contributed by this rule
     pub fn block_out_from(self) -> Option<BlockOutFrom> {
         self.block_out_from
@@ -549,6 +567,7 @@ impl AppearancePolicy {
             && self.dim_inactive.is_none()
             && self.blur.is_none()
             && self.blur_mode.is_none()
+            && self.shadow.is_none()
             && self.idle_inhibit.is_none()
             && self.render_unfocused.is_none()
             && self.block_out_from.is_none()
@@ -588,6 +607,9 @@ pub fn resolve_view_appearance(
             }
             if let Some(mode) = policy.blur_mode {
                 resolved.blur_mode = Some(mode);
+            }
+            if let Some(shadow) = policy.shadow {
+                resolved.shadow = Some(shadow);
             }
             if let Some(mode) = policy.idle_inhibit {
                 resolved.idle_inhibit = mode;

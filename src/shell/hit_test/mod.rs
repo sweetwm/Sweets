@@ -187,6 +187,11 @@ impl ResizeOutputOwnership {
 pub(crate) enum SceneFillKind {
     Ring,
     Whole,
+    Shadow {
+        reach: i32,
+        power: u8,
+        radius: sweets_config::CornerRadius,
+    },
 }
 
 impl SceneFillKind {
@@ -247,6 +252,7 @@ pub(crate) struct SceneCloseFade {
     pub(crate) alpha: f32,
     pub(crate) effect: sweets_config::WindowAnimationType,
     pub(crate) effects: Vec<SceneBlur>,
+    pub(crate) shadow_bounds: Option<Rectangle<i32, Logical>>,
     pub(crate) special: bool,
     pub(crate) failure_is_fatal: bool,
 }
@@ -274,6 +280,8 @@ pub(crate) struct SceneResize {
     pub(crate) fallback_dim: Option<SceneBorder>,
     pub(crate) borders: Vec<SceneBorder>,
     pub(crate) fallback_borders: Vec<SceneBorder>,
+    pub(crate) shadow: Option<SceneBorder>,
+    pub(crate) fallback_shadow: Option<SceneBorder>,
     pub(crate) special: bool,
 }
 
@@ -298,6 +306,8 @@ pub(crate) struct SceneOpenFade {
     pub(crate) fallback_dim: Option<SceneBorder>,
     pub(crate) borders: Vec<SceneBorder>,
     pub(crate) fallback_borders: Vec<SceneBorder>,
+    pub(crate) shadow: Option<SceneBorder>,
+    pub(crate) fallback_shadow: Option<SceneBorder>,
     pub(crate) special: bool,
 }
 
@@ -360,19 +370,18 @@ impl SceneElement {
                 &close.output_name,
                 output_name,
                 close.geometry_outer,
+                close.shadow_bounds,
                 output_geometry,
             ),
             Self::OpenFade(open) => output_owned_animation_visible(
                 &open.destination.output_name,
                 output_name,
                 open.geometry_outer,
+                open.shadow.as_ref().map(|shadow| shadow.geometry),
                 output_geometry,
             ),
             Self::Resize(resize) => resize.outputs.visible_on(
-                Rectangle::new(
-                    resize.geometry_outer.location.into(),
-                    resize.geometry_outer.size.into(),
-                ),
+                shadow_grown(resize.geometry_outer, resize.shadow.as_ref()),
                 output_name,
                 output_geometry,
             ),
@@ -651,6 +660,27 @@ impl ShellState {
                             dim.snapshot_owner = snapshot_owner;
                             dim
                         });
+                    // The shadow follows the rectangle the renderer is drawing
+                    // rather than the slot, so a window travelling to a new
+                    // size carries it instead of leaving one behind
+                    let shadow = self.scene_shadow_for_view(
+                        index,
+                        sample.drawn.outer,
+                        sample.drawn.content,
+                        sample.radius,
+                        appearance,
+                        &output_name,
+                        visually_focused,
+                    );
+                    let fallback_shadow = fallback_shadow_element(
+                        sample.target.outer,
+                        sample.target.content,
+                        appearance.corner_radius(),
+                        appearance.shadow(),
+                        self.shadow_fill(id, visually_focused),
+                        &output_name,
+                        special,
+                    );
                     elements.push(SceneElement::Resize(Box::new(SceneResize {
                         view_id: id,
                         generation: sample.generation,
@@ -689,6 +719,8 @@ impl ShellState {
                             appearance.corner_radius(),
                             special,
                         ),
+                        shadow,
+                        fallback_shadow,
                         special,
                     })));
                     if let Some(damage) = self.resize_damage(id) {
@@ -746,6 +778,29 @@ impl ShellState {
                             dim.fill = dim.fill.scaled(sample.visibility);
                             dim
                         });
+                    // A shadow is never baked into a whole-object texture:
+                    // that texture is bounded by the outer rectangle and the
+                    // falloff reaches outside it. It is projected through the
+                    // same transform instead, exactly as the backdrop is
+                    let fallback_shadow = self.scene_shadow_for_view(
+                        index,
+                        outer,
+                        content,
+                        radius,
+                        appearance,
+                        &output_name,
+                        visually_focused,
+                    );
+                    let shadow = fallback_shadow.clone().map(|mut shadow| {
+                        shadow.fill = shadow.fill.scaled(sample.visibility);
+                        project_window_shadow(
+                            &mut shadow,
+                            sample.outer,
+                            sample.scale,
+                            sample.offset,
+                        );
+                        shadow
+                    });
                     elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
                         view_id: id,
                         generation: sample.generation,
@@ -766,6 +821,8 @@ impl ShellState {
                         fallback_dim,
                         borders,
                         fallback_borders,
+                        shadow,
+                        fallback_shadow,
                         special,
                     })));
                     break 'view;
@@ -826,6 +883,29 @@ impl ShellState {
                             dim.fill = dim.fill.scaled(sample.fade);
                             dim
                         });
+                    // A shadow is never baked into a whole-object texture:
+                    // that texture is bounded by the outer rectangle and the
+                    // falloff reaches outside it. It is projected through the
+                    // same transform instead, exactly as the backdrop is
+                    let fallback_shadow = self.scene_shadow_for_view(
+                        index,
+                        outer,
+                        content,
+                        radius,
+                        appearance,
+                        &output_name,
+                        visually_focused,
+                    );
+                    let shadow = fallback_shadow.clone().map(|mut shadow| {
+                        shadow.fill = shadow.fill.scaled(sample.fade);
+                        project_window_shadow(
+                            &mut shadow,
+                            sample.outer,
+                            sample.scale,
+                            sample.offset,
+                        );
+                        shadow
+                    });
                     elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
                         view_id: id,
                         generation: sample.generation,
@@ -846,6 +926,8 @@ impl ShellState {
                         fallback_dim,
                         borders,
                         fallback_borders,
+                        shadow,
+                        fallback_shadow,
                         special,
                     })));
                     if let Some(damage) = self.open_fade_damage(id) {
@@ -939,6 +1021,22 @@ impl ShellState {
                         })
                         .map(SceneElement::Border),
                 );
+                // Bottom-most of the view's own run: below its ring, below
+                // its backdrop effect and below its content, so nothing it
+                // casts is drawn over the window casting it
+                if let Some(mut shadow) = self.scene_shadow_for_view(
+                    index,
+                    outer,
+                    content,
+                    radius,
+                    appearance,
+                    &output_name,
+                    visually_focused,
+                ) {
+                    shadow.snapshot_owner = snapshot_owner;
+                    shadow.exclusive_output = exclusive_output;
+                    elements.push(SceneElement::Border(shadow));
+                }
                 if let Some(mut damage) =
                     self.views[index].rounding_damage(radius, outer, &output_name, special)
                 {
@@ -1004,6 +1102,37 @@ impl ShellState {
             output_name,
             special,
         ))
+    }
+
+    /// The shadow one view is drawn with, at its settled geometry
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one shaped fill needs its view, its two rectangles, its radius \
+                  and its scene placement"
+    )]
+    pub(super) fn scene_shadow_for_view(
+        &mut self,
+        index: usize,
+        outer: LayoutRect,
+        content: LayoutRect,
+        radius: sweets_config::CornerRadius,
+        appearance: PresentedAppearance,
+        output_name: &str,
+        visually_focused: Option<ViewId>,
+    ) -> Option<SceneBorder> {
+        let id = self.views.get(index)?.id();
+        let fill = self.shadow_fill(id, visually_focused);
+        let special = self.presented_is_special(id);
+        let config = appearance.shadow();
+        let geometry = config
+            .map(|config| super::appearance::shadow::geometry(outer, content, radius, config));
+        self.views[index].shadow_element(
+            geometry,
+            config.map_or(0, |config| config.power().value()),
+            fill,
+            output_name,
+            special,
+        )
     }
 
     pub(super) fn protocol_blur_for_appearance(
@@ -1160,14 +1289,34 @@ pub(super) fn project_opening_blur(effect: &mut SceneBlur, anchor: LayoutRect, s
     project_window_blur(effect, anchor, scale, (0, 0));
 }
 
+/// The drawn rectangle of one transition grown by the shadow it carries
+fn shadow_grown(geometry: LayoutRect, shadow: Option<&SceneBorder>) -> Rectangle<i32, Logical> {
+    let drawn = Rectangle::new(geometry.location.into(), geometry.size.into());
+    shadow.map_or(drawn, |shadow| {
+        let grown = super::appearance::shadow::union(
+            geometry,
+            LayoutRect::new(
+                (shadow.geometry.loc.x, shadow.geometry.loc.y),
+                (shadow.geometry.size.w, shadow.geometry.size.h),
+            ),
+        );
+        Rectangle::new(grown.location.into(), grown.size.into())
+    })
+}
+
+/// Whether one output-owned transition is drawn on `output_name`
 fn output_owned_animation_visible(
     owner: &str,
     output_name: &str,
     geometry: LayoutRect,
+    shadow: Option<Rectangle<i32, Logical>>,
     output_geometry: Rectangle<i32, Logical>,
 ) -> bool {
-    owner == output_name
-        && Rectangle::new(geometry.location.into(), geometry.size.into()).overlaps(output_geometry)
+    if owner != output_name {
+        return false;
+    }
+    let drawn = Rectangle::new(geometry.location.into(), geometry.size.into());
+    drawn.overlaps(output_geometry) || shadow.is_some_and(|shadow| shadow.overlaps(output_geometry))
 }
 
 pub(super) fn project_window_blur(
@@ -1221,6 +1370,51 @@ pub(super) fn project_window_blur(
     }
 }
 
+/// Projects one view's shadow through the same whole-object transform its
+/// content takes, so a scaled or displaced window carries its shadow with it
+/// rather than leaving a settled one behind at the slot
+pub(super) fn project_window_shadow(
+    shadow: &mut SceneBorder,
+    anchor: LayoutRect,
+    scale: f64,
+    offset: (i32, i32),
+) {
+    if (scale - 1.0).abs() < f64::EPSILON && offset == (0, 0) {
+        return;
+    }
+    let project = |geometry: Rectangle<i32, Logical>| {
+        super::transition::motion::transform_layout_rect(
+            LayoutRect::new(
+                (geometry.loc.x, geometry.loc.y),
+                (geometry.size.w, geometry.size.h),
+            ),
+            anchor,
+            scale,
+            offset,
+        )
+        .map(|geometry| Rectangle::new(geometry.location.into(), geometry.size.into()))
+    };
+    for rectangle in [&mut shadow.geometry, &mut shadow.shape, &mut shadow.content] {
+        if let Some(projected) = project(*rectangle) {
+            *rectangle = projected;
+        }
+    }
+    shadow.content_radius = scaled_corner_radius(shadow.content_radius, scale);
+    shadow.width = ((f64::from(shadow.width) * scale).round() as i32).max(0);
+    if let SceneFillKind::Shadow {
+        reach,
+        power,
+        radius,
+    } = shadow.kind
+    {
+        shadow.kind = SceneFillKind::Shadow {
+            reach: ((f64::from(reach) * scale).round() as i32).max(0),
+            power,
+            radius: scaled_corner_radius(radius, scale),
+        };
+    }
+}
+
 fn scaled_corner_radius(
     radius: sweets_config::CornerRadius,
     scale: f64,
@@ -1264,6 +1458,28 @@ fn resize_fallback_borders(
             special,
         })
         .collect()
+}
+
+/// The shadow a degraded fallback draws, with a scene identity of its own
+fn fallback_shadow_element(
+    outer: LayoutRect,
+    content: LayoutRect,
+    radius: sweets_config::CornerRadius,
+    config: Option<sweets_config::ShadowConfig>,
+    fill: BorderFill,
+    output_name: &str,
+    special: bool,
+) -> Option<SceneBorder> {
+    let config = config?;
+    Some(super::appearance::visual::shadow_fill(
+        Id::new(),
+        CommitCounter::default(),
+        super::appearance::shadow::geometry(outer, content, radius, config),
+        config.power().value(),
+        fill,
+        output_name,
+        special,
+    ))
 }
 
 /// The dim a degraded fallback draws, with a scene identity of its own
@@ -1443,10 +1659,10 @@ mod tests {
         let left = Rectangle::new((0, 0).into(), (100, 100).into());
         let right = Rectangle::new((100, 0).into(), (100, 100).into());
         assert!(output_owned_animation_visible(
-            "left", "left", translated, left
+            "left", "left", translated, None, left
         ));
         assert!(!output_owned_animation_visible(
-            "left", "right", translated, right
+            "left", "right", translated, None, right
         ));
     }
 

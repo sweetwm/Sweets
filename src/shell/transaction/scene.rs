@@ -297,6 +297,16 @@ impl PresentedScene {
         }
     }
 
+    pub(super) fn replace_appearance_shadow(
+        &mut self,
+        view_id: ViewId,
+        shadow: Option<sweets_config::ShadowConfig>,
+    ) {
+        if let Some(view) = self.views.get_mut(&view_id) {
+            view.appearance.replace_shadow(shadow);
+        }
+    }
+
     /// Removes one view from the sample, keeping every part consistent.
     ///
     /// A destroyed view must leave membership, cover, special membership,
@@ -350,6 +360,7 @@ mod tests {
                     sweets_config::CornerRadius::default(),
                     sweets_config::ViewOpacity::OPAQUE,
                     sweets_config::ViewDim::NONE,
+                    None,
                 ),
             );
         }

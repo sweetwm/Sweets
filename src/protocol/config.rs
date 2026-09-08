@@ -20,6 +20,10 @@ impl State {
             || visible_layer_forced_blur
     }
 
+    pub(crate) fn replace_shadow_config(&mut self, config: sweets_config::ShadowConfig) -> bool {
+        self.shell.replace_shadow_config(config)
+    }
+
     pub(crate) fn replace_new_window(&mut self, placement: sweets_config::NewWindowPlacement) {
         self.shell.replace_new_window(placement);
     }

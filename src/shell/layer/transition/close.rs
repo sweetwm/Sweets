@@ -120,6 +120,9 @@ impl LayerCloseTransition {
             alpha,
             effect: sample.effect,
             effects,
+            // A layer root has no compositor corner radius of its own, so
+            // nothing casts a shadow behind one
+            shadow_bounds: None,
             special: false,
             failure_is_fatal: true,
         }))

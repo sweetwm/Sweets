@@ -1,6 +1,7 @@
 pub(super) mod border;
 pub(super) mod effect;
 pub(super) mod opacity;
+pub(crate) mod shadow;
 pub(super) mod visual;
 pub(super) mod window;
 
@@ -55,6 +56,7 @@ pub(super) struct PresentedAppearance {
     decision: AppearanceDecision,
     blur: sweets_config::BlurConfig,
     blur_epoch: u64,
+    shadow: Option<sweets_config::ShadowConfig>,
     corner_radius: sweets_config::CornerRadius,
     /// The whole-content opacity this appearance is presented with
     opacity: sweets_config::ViewOpacity,
@@ -76,11 +78,13 @@ impl PresentedAppearance {
         corner_radius: sweets_config::CornerRadius,
         opacity: sweets_config::ViewOpacity,
         dim: sweets_config::ViewDim,
+        shadow: Option<sweets_config::ShadowConfig>,
     ) -> Self {
         Self {
             decision,
             blur,
             blur_epoch,
+            shadow,
             corner_radius,
             opacity,
             backdrop: sweets_config::ViewOpacity::OPAQUE,
@@ -111,6 +115,17 @@ impl PresentedAppearance {
     pub(super) fn replace_blur(&mut self, blur: sweets_config::BlurConfig, blur_epoch: u64) {
         self.blur = blur;
         self.blur_epoch = blur_epoch;
+    }
+
+    /// Adopts a reloaded shadow policy, which a held view takes at its source
+    /// geometry without restarting the topology transaction
+    pub(super) fn replace_shadow(&mut self, shadow: Option<sweets_config::ShadowConfig>) {
+        self.shadow = shadow;
+    }
+
+    /// The shadow this appearance is presented with, absent when it casts none
+    pub(super) fn shadow(self) -> Option<sweets_config::ShadowConfig> {
+        self.shadow
     }
 
     pub(super) fn opacity(self) -> f32 {
@@ -249,6 +264,11 @@ impl AppearanceDecision {
         self.appearance.blur_mode()
     }
 
+    /// The drop-shadow force or veto this view's rules resolve
+    pub(super) fn shadow(self) -> Option<bool> {
+        self.appearance.shadow()
+    }
+
     /// The idle-inhibition mode this view's rules resolve
     pub(super) fn idle_inhibit(self) -> sweets_config::IdleInhibitMode {
         self.appearance.idle_inhibit()
@@ -323,7 +343,29 @@ impl ShellState {
             self.effective_corner_radius(view_id, outer),
             self.view_opacity_target(view, visually_focused),
             self.view_dim_target(view, visually_focused),
+            self.view_shadow(view_id, outer),
         ))
+    }
+
+    /// The shadow policy one view is drawn with, absent when it casts none
+    pub(super) fn view_shadow(
+        &self,
+        view_id: ViewId,
+        presented_outer: LayoutRect,
+    ) -> Option<sweets_config::ShadowConfig> {
+        if self.desktop.is_covering(view_id)
+            || self
+                .desktop
+                .smart_gaps_suppress_corner_radius(view_id, presented_outer)
+        {
+            return None;
+        }
+        let rule = self
+            .views
+            .iter()
+            .find(|view| view.id() == view_id)
+            .and_then(|view| view.appearance_decision().shadow());
+        shadow::draws(self.shadow, rule, self.desktop.is_floating(view_id)).then_some(self.shadow)
     }
 
     /// Which capture paths replace one view with a solid rectangle
@@ -354,6 +396,9 @@ impl ShellState {
                     radius,
                     sweets_config::ViewOpacity::OPAQUE,
                     sweets_config::ViewDim::NONE,
+                    self.desktop
+                        .target(view.id())
+                        .and_then(|outer| self.view_shadow(view.id(), outer)),
                 )
             })
             .with_opacity(self.drawn_opacity(view))
@@ -390,6 +435,31 @@ impl ShellState {
             self.replace_presented_appearance_blur(id, config, epoch);
         }
         visible_changed
+    }
+
+    /// Adopts a reloaded shadow policy, reporting whether any presented view's
+    /// shadow changed on screen
+    pub(crate) fn replace_shadow_config(&mut self, config: sweets_config::ShadowConfig) -> bool {
+        if self.shadow == config {
+            return false;
+        }
+        let resolved = |state: &Self| {
+            state
+                .views
+                .iter()
+                .filter_map(|view| {
+                    let (outer, _) = state.presented_target(view.id())?;
+                    Some((view.id(), state.view_shadow(view.id(), outer)))
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = resolved(self);
+        self.shadow = config;
+        let after = resolved(self);
+        for (view_id, shadow) in &after {
+            self.replace_presented_appearance_shadow(*view_id, *shadow);
+        }
+        before != after
     }
 
     pub(crate) fn replace_appearance_rules(
@@ -570,6 +640,7 @@ mod tests {
             sweets_config::CornerRadius::uniform(12),
             sweets_config::ViewOpacity::OPAQUE,
             sweets_config::ViewDim::NONE,
+            None,
         );
 
         let replaced = AppearanceRuleSet::new(2, replacement.window(), replacement.window_rules())
@@ -621,6 +692,7 @@ mod tests {
             Default::default(),
             sweets_config::ViewOpacity::OPAQUE,
             sweets_config::ViewDim::NONE,
+            None,
         );
 
         assert!(appearance.blur_vetoed());
@@ -648,6 +720,7 @@ mod tests {
             Default::default(),
             sweets_config::ViewOpacity::OPAQUE,
             sweets_config::ViewDim::NONE,
+            None,
         );
 
         assert!(!appearance.popup_protocol_blur_enabled());

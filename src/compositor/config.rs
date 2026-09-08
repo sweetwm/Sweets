@@ -155,6 +155,7 @@ impl State {
             border_changed = report.border_changed,
             window_changed = report.window_changed,
             blur_changed = report.blur_changed,
+            shadow_changed = report.shadow_changed,
             animations_changed = report.animations_changed,
             visible_animation_changed = report.visible_animation_changed,
             notify_changed = report.notify_changed,
@@ -225,6 +226,7 @@ impl State {
         let border_changed = candidate.border() != previous.border();
         let window_changed = candidate.window() != previous.window();
         let blur_changed = candidate.blur() != previous.blur();
+        let shadow_changed = candidate.shadow() != previous.shadow();
         let animations_changed = candidate.animations() != previous.animations();
         let notify_changed = candidate.notify() != previous.notify();
         let special_changed = candidate.special() != previous.special();
@@ -413,16 +415,20 @@ impl State {
             Default::default()
         };
         let visible_blur_changed = blur_changed && self.replace_blur_config(candidate.blur());
+        let visible_shadow_changed =
+            shadow_changed && self.replace_shadow_config(candidate.shadow());
         if appearance_update.effective_changed
             || appearance_update.capture_changed
             || layer_appearance_update.effective_changed
             || visible_blur_changed
+            || visible_shadow_changed
         {
             self.capture_engine.invalidate();
         }
         if appearance_update.visible_changed
             || layer_appearance_update.visible_changed
             || visible_blur_changed
+            || visible_shadow_changed
         {
             self.request_redraw();
         }
@@ -454,6 +460,7 @@ impl State {
             border_changed,
             window_changed,
             blur_changed,
+            shadow_changed,
             animations_changed,
             visible_animation_changed,
             notify_changed,
@@ -481,6 +488,7 @@ impl State {
             layer_appearance_effect_changed: layer_appearance_update.effective_changed,
             visible_layer_appearance_changed: layer_appearance_update.visible_changed,
             visible_blur_changed,
+            visible_shadow_changed,
             environment_changed,
             startup_changed,
             xwayland_restart_required,
@@ -510,6 +518,7 @@ struct ConfigApplyReport {
     border_changed: bool,
     window_changed: bool,
     blur_changed: bool,
+    shadow_changed: bool,
     animations_changed: bool,
     visible_animation_changed: bool,
     notify_changed: bool,
@@ -537,6 +546,7 @@ struct ConfigApplyReport {
     layer_appearance_effect_changed: bool,
     visible_layer_appearance_changed: bool,
     visible_blur_changed: bool,
+    visible_shadow_changed: bool,
     environment_changed: bool,
     startup_changed: bool,
     xwayland_restart_required: bool,
@@ -564,6 +574,7 @@ impl ConfigApplyReport {
             || self.border_changed
             || self.window_changed
             || self.blur_changed
+            || self.shadow_changed
             || self.animations_changed
             || self.notify_changed
             || self.special_changed
@@ -599,6 +610,7 @@ impl ConfigApplyReport {
             || self.visible_appearance_changed
             || self.visible_layer_appearance_changed
             || self.visible_blur_changed
+            || self.visible_shadow_changed
             || self.visible_animation_changed
     }
 }

@@ -112,6 +112,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut dim_inactive = None;
     let mut blur = None;
     let mut blur_mode = None;
+    let mut shadow = None;
     let mut idle_inhibit = None;
     let mut render_unfocused = None;
     let mut block_out_from = None;
@@ -227,6 +228,11 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 blur = Some(boolean_value(value, &format!("{} blur", api.context()))?);
                 Ok(())
             }
+            "shadow" if api.accepts_appearance() => {
+                appearance_property = true;
+                shadow = Some(boolean_value(value, &format!("{} shadow", api.context()))?);
+                Ok(())
+            }
             "blur_mode" if api.accepts_appearance() => {
                 appearance_property = true;
                 let value = string_value(value, &format!("{} blur_mode", api.context()))?;
@@ -326,6 +332,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
         dim_inactive,
         blur,
         blur_mode,
+        shadow,
         idle_inhibit,
         render_unfocused,
         block_out_from,

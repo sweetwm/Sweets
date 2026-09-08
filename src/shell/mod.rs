@@ -120,6 +120,7 @@ pub(crate) struct ShellState {
     window: sweets_config::WindowConfig,
     blur: sweets_config::BlurConfig,
     blur_epoch: u64,
+    shadow: sweets_config::ShadowConfig,
     animations: sweets_config::AnimationsConfig,
     special_dim: Color32F,
     special_dim_id: Id,
@@ -159,6 +160,9 @@ pub(super) struct OutgoingPresentation {
     source_rank: usize,
     special: bool,
     effects: Vec<SceneBlur>,
+    /// The shadow captured with the image, at the geometry it was frozen at.
+    /// Its owner may already be gone, so nothing can re-resolve it
+    shadow: Option<SceneBorder>,
     fade: transition::visibility::WindowVisibilityFade,
     block_out_from: sweets_config::BlockOutFrom,
     block_out_id: smithay::backend::renderer::element::Id,
@@ -247,6 +251,7 @@ impl ShellState {
             window: config.window(),
             blur: config.blur(),
             blur_epoch: 0,
+            shadow: config.shadow(),
             animations: config.animations(),
             special_dim: config.special().dim().as_f32().into(),
             special_dim_id: Id::new(),

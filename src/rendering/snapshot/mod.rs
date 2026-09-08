@@ -32,8 +32,9 @@ use super::{
     SceneRenderElement,
     rounding::{
         RoundedBorderRenderElement, RoundedColorRenderElement, RoundedTextureRenderElement,
-        TextureRoundingMapping, fitted_radius, shaders, will_clip,
+        TextureRoundingMapping, fitted_radius, shaders, shadow_shader, will_clip,
     },
+    shadow::ShadowRenderElement,
 };
 
 /// One renderer's image of each managed view, as the last frame drew it.
@@ -577,10 +578,11 @@ impl SnapshotRefresh {
         let Some(owner) = owner.filter(|_| self.enabled) else {
             return;
         };
-        let logical_size = if ring.is_some() {
-            border.shape.size
-        } else {
-            border.geometry.size
+        // Only a ring draws through a buffer sized to its outer shape; every
+        // other fill, the shadow included, draws through its own element
+        let logical_size = match border.kind {
+            SceneFillKind::Ring if ring.is_some() => border.shape.size,
+            _ => border.geometry.size,
         };
         self.retained.insert(owner);
         let entry = self.entries.entry(owner).or_default();
@@ -865,7 +867,7 @@ impl CachedRenderElement {
             Self::Border {
                 id,
                 commit,
-                kind: _,
+                kind,
                 fill,
                 geometry,
                 logical_size,
@@ -873,6 +875,49 @@ impl CachedRenderElement {
                 radius,
                 ring,
             } => {
+                // A held image and the fills around it are one object, so the
+                // shadow behind a closing window is re-rendered beside it
+                // rather than baked into the texture
+                if let SceneFillKind::Shadow {
+                    reach,
+                    power,
+                    radius: shape_radius,
+                } = kind
+                {
+                    // A shadow stores its hole where a ring stores its content
+                    let (hole, hole_radius) = ring.unwrap_or_default();
+                    return shadow_shader(renderer)
+                        .zip(
+                            smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
+                                renderer,
+                                geometry.loc.to_f64(),
+                                white,
+                                None,
+                                Some(Rectangle::from_size((1.0, 1.0).into())),
+                                Some(*logical_size),
+                                Kind::Unspecified,
+                            )
+                            .ok(),
+                        )
+                        .map(|(shader, inner)| {
+                            ShadowRenderElement::new(
+                                inner,
+                                id.clone(),
+                                *commit,
+                                fill.scaled(fade),
+                                *geometry,
+                                *shape,
+                                fitted_radius(*shape_radius, shape.size),
+                                hole,
+                                hole_radius,
+                                *reach as f32,
+                                f32::from(*power),
+                                output_scale,
+                                shader,
+                            )
+                            .into()
+                        });
+                }
                 if let Some((inner_shape, inner_radius)) = ring
                     && radius.iter().any(|radius| *radius > 0.0)
                     && let (_, _, Some(shader)) = shaders(renderer)

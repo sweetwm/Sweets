@@ -4,8 +4,8 @@ use crate::{
     AnimationsConfig, Binding, BlurConfig, BorderConfig, CursorConfig, DirectCommand,
     EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance, LayerIdentity, LayerRule,
     LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy, PointerConfig,
-    RuleResolutionError, SnapConfig, SpecialConfig, SwitchBinding, ViewAppearance, ViewIdentity,
-    WindowConfig, WindowRule, WorkspaceRule, binding::emergency::emergency_bindings,
+    RuleResolutionError, ShadowConfig, SnapConfig, SpecialConfig, SwitchBinding, ViewAppearance,
+    ViewIdentity, WindowConfig, WindowRule, WorkspaceRule, binding::emergency::emergency_bindings,
     resolve_layer_appearance, resolve_view_appearance, rule::resolve_opening_policy,
 };
 
@@ -25,6 +25,7 @@ pub struct Config {
     gaps: GapsConfig,
     border: BorderConfig,
     blur: BlurConfig,
+    shadow: ShadowConfig,
     animations: AnimationsConfig,
     window: WindowConfig,
     notify: NotifyConfig,
@@ -99,6 +100,11 @@ impl Config {
     /// Global backdrop-blur policy.
     pub fn blur(&self) -> BlurConfig {
         self.blur
+    }
+
+    /// Global drop-shadow policy
+    pub fn shadow(&self) -> ShadowConfig {
+        self.shadow
     }
 
     /// Typed animation policy. Slice 1 has no runtime presentation consumer
@@ -232,6 +238,10 @@ impl Config {
         &mut self.blur
     }
 
+    pub(crate) fn shadow_mut(&mut self) -> &mut ShadowConfig {
+        &mut self.shadow
+    }
+
     pub(crate) fn animations_mut(&mut self) -> &mut AnimationsConfig {
         &mut self.animations
     }
@@ -319,6 +329,7 @@ impl Default for Config {
             gaps: GapsConfig::default(),
             border: BorderConfig::default(),
             blur: BlurConfig::default(),
+            shadow: ShadowConfig::default(),
             animations: AnimationsConfig::default(),
             window: WindowConfig::default(),
             notify: NotifyConfig::default(),

@@ -1,0 +1,162 @@
+//! The drop-shadow render element
+
+use smithay::{
+    backend::renderer::{
+        element::{
+            Element, Id, Kind, RenderElement, UnderlyingStorage,
+            memory::MemoryRenderBufferRenderElement,
+        },
+        gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform},
+        utils::{CommitCounter, DamageSet, OpaqueRegions},
+    },
+    utils::{Buffer, Logical, Physical, Rectangle, Scale, Transform, user_data::UserDataMap},
+};
+
+use super::{geometry::physical_rect_from_precise_rounded_edges, rounding::fill_uniforms};
+use crate::shell::BorderFill;
+
+#[derive(Debug)]
+pub(super) struct ShadowRenderElement {
+    inner: MemoryRenderBufferRenderElement<GlesRenderer>,
+    id: Id,
+    commit: CommitCounter,
+    fill: BorderFill,
+    geometry: Rectangle<i32, Physical>,
+    shape: Rectangle<f64, Logical>,
+    radius: [f32; 4],
+    hole: Rectangle<f64, Logical>,
+    hole_radius: [f32; 4],
+    reach: f32,
+    power: f32,
+    scale: f32,
+    program: GlesTexProgram,
+}
+
+impl ShadowRenderElement {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new(
+        inner: MemoryRenderBufferRenderElement<GlesRenderer>,
+        id: Id,
+        commit: CommitCounter,
+        fill: BorderFill,
+        geometry: Rectangle<i32, Physical>,
+        shape: Rectangle<f64, Logical>,
+        radius: [f32; 4],
+        hole: Rectangle<f64, Logical>,
+        hole_radius: [f32; 4],
+        reach: f32,
+        power: f32,
+        scale: f64,
+        program: GlesTexProgram,
+    ) -> Self {
+        Self {
+            inner,
+            id,
+            commit,
+            fill,
+            geometry,
+            shape,
+            radius,
+            hole,
+            hole_radius,
+            reach,
+            power,
+            scale: scale as f32,
+            program,
+        }
+    }
+}
+
+impl Element for ShadowRenderElement {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+    fn current_commit(&self) -> CommitCounter {
+        self.commit
+    }
+    fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        // The backing buffer's physical origin plus logical size would lose the
+        // original fractional-scale phase and can move the far edge by a pixel
+        self.geometry
+    }
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        self.inner.src()
+    }
+    fn transform(&self) -> Transform {
+        self.inner.transform()
+    }
+    fn damage_since(
+        &self,
+        scale: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
+        if commit == Some(self.commit) {
+            DamageSet::default()
+        } else {
+            DamageSet::from_slice(&[Rectangle::from_size(self.geometry(scale).size)])
+        }
+    }
+    fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        OpaqueRegions::default()
+    }
+    fn alpha(&self) -> f32 {
+        self.fill.alpha()
+    }
+    fn kind(&self) -> Kind {
+        self.inner.kind()
+    }
+}
+
+impl RenderElement<GlesRenderer> for ShadowRenderElement {
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+        cache: Option<&UserDataMap>,
+    ) -> Result<(), GlesError> {
+        let shape = physical_rect_from_precise_rounded_edges(self.shape, f64::from(self.scale));
+        let hole = physical_rect_from_precise_rounded_edges(self.hole, f64::from(self.scale));
+        let element = self.geometry;
+        let offset = element.loc - shape.loc;
+        let hole_offset = hole.loc - shape.loc;
+        frame.override_default_tex_program(
+            self.program.clone(),
+            vec![
+                Uniform::new("sweets_scale", 1.0_f32),
+                Uniform::new(
+                    "element_size",
+                    (element.size.w as f32, element.size.h as f32),
+                ),
+                Uniform::new("shape_offset", (offset.x as f32, offset.y as f32)),
+                Uniform::new("shape_size", (shape.size.w as f32, shape.size.h as f32)),
+                Uniform::new(
+                    "corner_radius",
+                    self.radius.map(|radius| radius * self.scale),
+                ),
+                Uniform::new("hole_offset", (hole_offset.x as f32, hole_offset.y as f32)),
+                Uniform::new("hole_size", (hole.size.w as f32, hole.size.h as f32)),
+                Uniform::new(
+                    "hole_radius",
+                    self.hole_radius.map(|radius| radius * self.scale),
+                ),
+                Uniform::new("reach", self.reach * self.scale),
+                Uniform::new("power", self.power),
+            ]
+            .into_iter()
+            .chain(fill_uniforms(self.fill))
+            .collect(),
+        );
+        let result = self
+            .inner
+            .draw(frame, src, dst, damage, opaque_regions, cache);
+        frame.clear_tex_program_override();
+        result
+    }
+
+    fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
+        None
+    }
+}

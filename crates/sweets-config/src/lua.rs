@@ -21,6 +21,7 @@ pub(crate) struct Candidate {
     pub(crate) gaps_seen: bool,
     pub(crate) border_seen: bool,
     pub(crate) blur_seen: bool,
+    pub(crate) shadow_seen: bool,
     pub(crate) animations_seen: bool,
     pub(crate) curves: crate::animation::curve::CurveRegistry,
     pub(crate) window_seen: bool,
@@ -97,6 +98,7 @@ impl Candidate {
         self.gaps_seen = false;
         self.border_seen = false;
         self.blur_seen = false;
+        self.shadow_seen = false;
         self.animations_seen = false;
         // The registry is not cleared: an installed layer may ship a palette a
         // user layer draws on, and a redeclaration overlays it.
@@ -357,6 +359,7 @@ fn install_api(
     crate::gaps::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::border::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::blur::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::shadow::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::animation::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::layout_style::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::window::lua::install(lua, &sweets, Rc::clone(&candidate))?;

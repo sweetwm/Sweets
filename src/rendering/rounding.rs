@@ -84,6 +84,7 @@ struct RoundingShaders {
     surface: Option<GlesTexProgram>,
     color: Option<GlesTexProgram>,
     border: Option<GlesTexProgram>,
+    shadow: Option<GlesTexProgram>,
 }
 
 impl TextureRoundingMapping {
@@ -540,7 +541,7 @@ fn fill_uniform_names() -> impl Iterator<Item = UniformName<'static>> {
 /// Only the stops the fill actually has are written. A stale value left in a
 /// higher element by an earlier draw is never read, because `fill_count`
 /// bounds the shader's loop
-fn fill_uniforms(fill: BorderFill) -> impl Iterator<Item = Uniform<'static>> {
+pub(super) fn fill_uniforms(fill: BorderFill) -> impl Iterator<Item = Uniform<'static>> {
     let count = fill.stops().len();
     let [x, y] = fill.axis();
     let mut stops = [[0.0_f32; 4]; BorderFill::MAX_STOPS];
@@ -634,11 +635,38 @@ pub(super) fn shaders(
             |error| tracing::warn!(%error, "failed to compile the rounded-window border shader"),
         )
         .ok();
+    let shadow = renderer
+        .compile_custom_texture_shader(
+            concat!(
+                include_str!("shadow.frag"),
+                include_str!("shadow_distance.frag"),
+                include_str!("rounding_alpha.frag"),
+                include_str!("border_fill.frag")
+            ),
+            &[
+                UniformName::new("sweets_scale", UniformType::_1f),
+                UniformName::new("element_size", UniformType::_2f),
+                UniformName::new("shape_offset", UniformType::_2f),
+                UniformName::new("shape_size", UniformType::_2f),
+                UniformName::new("corner_radius", UniformType::_4f),
+                UniformName::new("hole_offset", UniformType::_2f),
+                UniformName::new("hole_size", UniformType::_2f),
+                UniformName::new("hole_radius", UniformType::_4f),
+                UniformName::new("reach", UniformType::_1f),
+                UniformName::new("power", UniformType::_1f),
+            ]
+            .into_iter()
+            .chain(fill_uniform_names())
+            .collect::<Vec<_>>(),
+        )
+        .map_err(|error| tracing::warn!(%error, "failed to compile the window shadow shader"))
+        .ok();
     let data = renderer.egl_context().user_data();
     data.insert_if_missing(|| RoundingShaders {
         surface,
         color,
         border,
+        shadow,
     });
     data.get::<RoundingShaders>()
         .map(|shaders| {
@@ -649,6 +677,16 @@ pub(super) fn shaders(
             )
         })
         .unwrap_or_default()
+}
+
+/// The shadow falloff program, compiled with the rest of the shaped fills
+pub(super) fn shadow_shader(renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
+    let _ = shaders(renderer);
+    renderer
+        .egl_context()
+        .user_data()
+        .get::<RoundingShaders>()
+        .and_then(|shaders| shaders.shadow.clone())
 }
 
 pub(super) fn fitted_radius(

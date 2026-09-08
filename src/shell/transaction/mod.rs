@@ -28,6 +28,12 @@ pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
 
+/// What one outgoing image retains beside its pixels
+pub(super) struct CapturedVisuals {
+    pub(super) effects: Vec<super::SceneBlur>,
+    pub(super) shadow: Option<super::SceneBorder>,
+}
+
 impl ShellState {
     #[cfg(test)]
     pub(super) fn install_empty_held_presentation_for_test(&mut self) {
@@ -336,11 +342,11 @@ impl ShellState {
             scale: 1.0,
             offset: (0, 0),
         };
-        let Some(mut effects) = self.capture_closing_visuals(view_id, &output_name, &handoff)
+        let Some(mut captured) = self.capture_closing_visuals(view_id, &output_name, &handoff)
         else {
             return false;
         };
-        for effect in &mut effects {
+        for effect in &mut captured.effects {
             effect.id = smithay::backend::renderer::element::Id::new();
         }
         let special = self.presented_is_special(view_id);
@@ -355,7 +361,8 @@ impl ShellState {
                 Some(barrier),
                 0,
                 special,
-                effects,
+                captured.effects,
+                captured.shadow,
                 super::transition::visibility::WindowVisibilityFade::new(generation, outer, None),
                 self.view_block_out_from(view_id),
                 smithay::backend::renderer::element::Id::new(),
@@ -414,7 +421,7 @@ impl ShellState {
             == Some(view_id);
         let special = self.presented_is_special(view_id);
         let block_out_from = self.view_block_out_from(view_id);
-        let effects = self.capture_closing_visuals(view_id, &output_name, &opening)?;
+        let captured = self.capture_closing_visuals(view_id, &output_name, &opening)?;
         let close_spec = self.animations.window_close();
         let fade_spec =
             (self.animations.enabled() && close_spec.enabled() && !close_spec.duration().is_zero())
@@ -455,7 +462,8 @@ impl ShellState {
                 Some(barrier.clone()),
                 source_rank,
                 special,
-                effects,
+                captured.effects,
+                captured.shadow,
                 super::transition::visibility::WindowVisibilityFade::new(
                     generation, outer, fade_spec,
                 ),
@@ -485,9 +493,10 @@ impl ShellState {
         view_id: ViewId,
         output_name: &str,
         opening: &super::transition::open::OpenCloseHandoff,
-    ) -> Option<Vec<super::SceneBlur>> {
+    ) -> Option<CapturedVisuals> {
         let index = self.views.iter().position(|view| view.id() == view_id)?;
         let appearance = self.presented_appearance(&self.views[index]);
+        let visually_focused = self.visually_focused_view();
         let root_scene = SceneSurface {
             surface: self.views[index].root_surface().clone(),
             location: self.views[index].surface_location(opening.content),
@@ -526,7 +535,32 @@ impl ShellState {
                 opening.offset,
             );
         }
-        Some(effects)
+        // The image and the shadow behind it are one object, so the shadow is
+        // captured here with everything else the outgoing image retains. Its
+        // owner may be gone before the first frame is drawn, so nothing can
+        // re-resolve it afterwards
+        let shadow = self
+            .scene_shadow_for_view(
+                index,
+                opening.outer,
+                opening.content,
+                appearance.corner_radius(),
+                appearance,
+                output_name,
+                visually_focused,
+            )
+            .map(|mut shadow| {
+                shadow.id = smithay::backend::renderer::element::Id::new();
+                shadow.fill = shadow.fill.scaled(opening.alpha);
+                super::hit_test::project_window_shadow(
+                    &mut shadow,
+                    opening.anchor,
+                    opening.scale,
+                    opening.offset,
+                );
+                shadow
+            });
+        Some(CapturedVisuals { effects, shadow })
     }
 
     pub(super) fn finish_resize_transactions(&mut self) {
@@ -916,6 +950,16 @@ impl ShellState {
         self.presentation
             .presented
             .replace_appearance_blur(view_id, blur, blur_epoch);
+    }
+
+    pub(super) fn replace_presented_appearance_shadow(
+        &mut self,
+        view_id: ViewId,
+        shadow: Option<sweets_config::ShadowConfig>,
+    ) {
+        self.presentation
+            .presented
+            .replace_appearance_shadow(view_id, shadow);
     }
 
     /// The held geometry for one view, without the live fallbacks that

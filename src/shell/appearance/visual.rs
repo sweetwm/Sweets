@@ -6,13 +6,14 @@ use smithay::{
 use crate::{
     layout::LayoutRect,
     shell::{
-        appearance::border::BorderFill,
+        appearance::{border::BorderFill, shadow},
         hit_test::{SceneBlur, SceneBorder, SceneDamage, SceneFillKind},
     },
 };
 
 pub(in crate::shell) struct ViewVisual {
     strips: [BorderStrip; 4],
+    shadow: ShadowFill,
     dim: DimFill,
     block_out: BlockOutFill,
     rounding_radius: sweets_config::CornerRadius,
@@ -44,6 +45,22 @@ struct BorderStrip {
     radius: sweets_config::CornerRadius,
 }
 
+/// The falloff cast behind this view, and what it was last drawn with
+struct ShadowFill {
+    id: Id,
+    commit: CommitCounter,
+    parameters: Option<ShadowFillParameters>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ShadowFillParameters {
+    radius: sweets_config::CornerRadius,
+    hole_radius: sweets_config::CornerRadius,
+    reach: i32,
+    power: u8,
+    fill: BorderFill,
+}
+
 /// The opaque rectangle this view is replaced by in a blocked capture
 struct BlockOutFill {
     id: Id,
@@ -67,6 +84,11 @@ impl ViewVisual {
                 width: 0,
                 radius: sweets_config::CornerRadius::default(),
             }),
+            shadow: ShadowFill {
+                id: Id::new(),
+                commit: CommitCounter::default(),
+                parameters: None,
+            },
             dim: DimFill {
                 id: Id::new(),
                 commit: CommitCounter::default(),
@@ -128,6 +150,49 @@ impl ViewVisual {
                 }
             })
             .collect()
+    }
+
+    /// The falloff drawn behind one view, absent when no policy casts one
+    pub(in crate::shell) fn shadow_element(
+        &mut self,
+        geometry: Option<shadow::ShadowGeometry>,
+        power: u8,
+        fill: BorderFill,
+        output_name: &str,
+        special: bool,
+    ) -> Option<SceneBorder> {
+        let Some(geometry) = geometry else {
+            self.disable_shadow();
+            return None;
+        };
+        let parameters = ShadowFillParameters {
+            radius: geometry.radius,
+            hole_radius: geometry.hole_radius,
+            reach: geometry.reach,
+            power,
+            fill,
+        };
+        if self.shadow.parameters != Some(parameters) {
+            self.shadow.parameters = Some(parameters);
+            self.shadow.commit.increment();
+        }
+        Some(shadow_fill(
+            self.shadow.id.clone(),
+            self.shadow.commit,
+            geometry,
+            power,
+            fill,
+            output_name,
+            special,
+        ))
+    }
+
+    /// Forgets the observed shadow so a policy that starts casting one again
+    /// is adopted whole rather than blended from a stale paint
+    pub(in crate::shell) fn disable_shadow(&mut self) {
+        if self.shadow.parameters.take().is_some() {
+            self.shadow.commit.increment();
+        }
     }
 
     /// The dim drawn over one view's content, absent when it resolves nothing
@@ -289,6 +354,40 @@ pub(in crate::shell) fn strip_geometries(
             (span(content_right, outer_right), content.size.1),
         ),
     ]
+}
+
+/// One shadow rectangle, shared by the live element and the degraded fallback
+/// so that the shape has a single definition
+pub(in crate::shell) fn shadow_fill(
+    id: Id,
+    commit: CommitCounter,
+    geometry: shadow::ShadowGeometry,
+    power: u8,
+    fill: BorderFill,
+    output_name: &str,
+    special: bool,
+) -> SceneBorder {
+    let support = geometry.support();
+    SceneBorder {
+        id,
+        commit,
+        kind: SceneFillKind::Shadow {
+            reach: geometry.reach,
+            power,
+            radius: geometry.radius,
+        },
+        fill,
+        geometry: Rectangle::new(support.location.into(), support.size.into()),
+        shape: Rectangle::new(geometry.shape.location.into(), geometry.shape.size.into()),
+        content: Rectangle::new(geometry.hole.location.into(), geometry.hole.size.into()),
+        content_radius: geometry.hole_radius,
+        width: 0,
+        primary: true,
+        output_name: output_name.to_owned(),
+        exclusive_output: false,
+        snapshot_owner: None,
+        special,
+    }
 }
 
 /// One opaque redaction rectangle, shared by every owner a block-out rule can
