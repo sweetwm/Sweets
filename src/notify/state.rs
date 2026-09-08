@@ -18,6 +18,7 @@ pub(crate) struct ConfigErrorBars {
 struct Bar {
     output_name: String,
     location: Point<i32, Logical>,
+    logical_height: i32,
     buffer: MemoryRenderBuffer,
 }
 
@@ -109,6 +110,10 @@ impl ConfigErrorBars {
             .map(|bar| Bar {
                 output_name: bar.output_name,
                 location: bar.location,
+                logical_height: crate::notify::render::logical_extent(
+                    bar.pixel_size.h,
+                    bar.buffer_scale,
+                ),
                 buffer: MemoryRenderBuffer::from_slice(
                     &bar.pixels,
                     Fourcc::Argb8888,
@@ -120,6 +125,19 @@ impl ConfigErrorBars {
             })
             .collect();
         !self.bars.is_empty()
+    }
+
+    /// Logical height this bar occupies on one output. A bar is anchored at
+    /// its output's own origin, so the mode indicator clears it by starting
+    /// this far down rather than by knowing where either of them sits
+    pub(crate) fn height_on(&self, output_name: &str) -> i32 {
+        if self.dismissed || self.content.is_none() {
+            return 0;
+        }
+        self.bars
+            .iter()
+            .find(|bar| bar.output_name == output_name)
+            .map_or(0, |bar| bar.logical_height)
     }
 
     pub(crate) fn scene_elements(&self) -> Vec<SceneElement> {

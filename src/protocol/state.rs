@@ -298,6 +298,7 @@ impl State {
             deferred_commits: None,
             animation_profiler: crate::animation::AnimationProfiler::new(),
             config_error_bars: crate::notify::ConfigErrorBars::new(config.notify().clone()),
+            mode_indicator: crate::notify::ModeIndicator::new(config.mode_indicator().clone()),
             redraw_requested: false,
             xwayland_shell: config.xwayland().enabled().then(|| {
                 smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(display)

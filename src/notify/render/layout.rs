@@ -6,6 +6,8 @@ use pangocairo::{
 use crate::notify::ConfigErrorBarContent;
 
 pub(super) const PADDING: i32 = 12;
+pub(super) const MIN_FONT_PIXELS: f64 = 6.0;
+pub(super) const MAX_FONT_PIXELS: f64 = 72.0;
 pub(super) const ACCENT_WIDTH: i32 = 4;
 pub(super) const ROW_GAP: i32 = 6;
 const TITLE_HINT_GAP: i32 = 18;
@@ -15,8 +17,6 @@ pub(super) const PANEL_PADDING: i32 = 8;
 pub(super) const BADGE_HORIZONTAL_PADDING: i32 = 7;
 const BADGE_VERTICAL_PADDING: i32 = 3;
 const MAX_MESSAGE_LINES: i32 = 5;
-const MIN_FONT_PIXELS: f64 = 6.0;
-const MAX_FONT_PIXELS: f64 = 72.0;
 
 pub(super) struct MeasuredBar {
     pub(super) pixel_height: i32,
@@ -194,7 +194,7 @@ fn text_layout(context: &Context, text: &str, font: &FontDescription, width: i32
     layout
 }
 
-fn single_line_layout(
+pub(super) fn single_line_layout(
     context: &Context,
     text: &str,
     font: &FontDescription,
@@ -208,7 +208,7 @@ fn single_line_layout(
     layout
 }
 
-fn scaled_font(description: &str, raster_scale: i32) -> FontDescription {
+pub(super) fn scaled_font(description: &str, raster_scale: i32) -> FontDescription {
     let mut font = FontDescription::from_string(description);
     let logical_size = if font.size() > 0 {
         f64::from(font.size()) / f64::from(pango::SCALE)
@@ -220,7 +220,11 @@ fn scaled_font(description: &str, raster_scale: i32) -> FontDescription {
     font
 }
 
-fn weighted_resized_font(font: &FontDescription, weight: Weight, factor: f64) -> FontDescription {
+pub(super) fn weighted_resized_font(
+    font: &FontDescription,
+    weight: Weight,
+    factor: f64,
+) -> FontDescription {
     let mut resized = font.clone();
     resized.set_weight(weight);
     resized.set_absolute_size(f64::from(font.size()) * factor);

@@ -1,11 +1,11 @@
 use std::{cell::RefCell, rc::Rc};
 
-use mlua::{Lua, MultiValue, Table, Value};
+use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
     BindingAction, CycleDirection, DirectCommand, Direction, LayoutKind, LayoutResetScope,
     ResizeAxis, ResizeDirection, ScrollCooldown,
-    binding::BindOptions,
+    binding::{BindOptions, DeclaredAction},
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
 
@@ -13,7 +13,7 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// Actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 4] = ["spawn", "workspace", "workspace_move", "layout"];
+const ACTIONS_WITH_ARGUMENT: [&str; 5] = ["spawn", "workspace", "workspace_move", "layout", "mode"];
 
 /// Which entry point declared a binding, and therefore which options it accepts
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -66,6 +66,37 @@ pub(crate) fn install(
             })?,
         )?;
     }
+
+    let mode_candidate = Rc::clone(&candidate);
+    sweets.set(
+        "mode",
+        lua.create_function(move |_, mut arguments: MultiValue| {
+            if arguments.len() != 2 {
+                return Err(schema_error(
+                    "sweets.mode expects a mode name and a function declaring its bindings",
+                ));
+            }
+            let Some(name) = arguments.pop_front() else {
+                return Err(schema_error("sweets.mode requires a mode name"));
+            };
+            let name = string_value(name, "mode name")?;
+            let Some(Value::Function(body)) = arguments.pop_front() else {
+                return Err(schema_error(
+                    "sweets.mode requires a function declaring the mode's bindings",
+                ));
+            };
+            mode_candidate
+                .borrow_mut()
+                .binding_builder_mut()
+                .begin_mode(&name)
+                .map_err(schema_error)?;
+            // The body declares through the same borrow, so it runs with none
+            // held, and the mode is closed whether or not the body succeeded
+            let outcome = Function::call::<()>(&body, ());
+            mode_candidate.borrow_mut().binding_builder_mut().end_mode();
+            outcome
+        })?,
+    )?;
 
     sweets.set(
         "unbind",
@@ -166,17 +197,29 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<BindingOptions>
     Ok(options)
 }
 
-fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
-    if name.eq_ignore_ascii_case("spawn") {
-        return Ok(BindingAction::Spawn(parse_direct_command(
-            argument, "spawn",
+fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
+    if name.eq_ignore_ascii_case("mode") {
+        // The named set may be declared by a later line or a later source, so
+        // the reference is resolved once the whole configuration is known
+        return Ok(DeclaredAction::Mode(string_value(
+            argument,
+            "mode binding argument",
         )?));
     }
+    if name.eq_ignore_ascii_case("spawn") {
+        return Ok(DeclaredAction::Action(BindingAction::Spawn(
+            parse_direct_command(argument, "spawn")?,
+        )));
+    }
     if name.eq_ignore_ascii_case("workspace") {
-        return Ok(BindingAction::SwitchWorkspace(workspace(argument)?));
+        return Ok(DeclaredAction::Action(BindingAction::SwitchWorkspace(
+            workspace(argument)?,
+        )));
     }
     if name.eq_ignore_ascii_case("workspace_move") {
-        return Ok(BindingAction::MoveToWorkspace(workspace(argument)?));
+        return Ok(DeclaredAction::Action(BindingAction::MoveToWorkspace(
+            workspace(argument)?,
+        )));
     }
     if name.eq_ignore_ascii_case("layout") {
         let name = string_value(argument, "layout binding argument")?;
@@ -185,7 +228,7 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
                 "layout binding argument must be tile, monocle, centered, grid, columns, deck, or dwindle",
             )
         })?;
-        return Ok(BindingAction::SetLayout(layout));
+        return Ok(DeclaredAction::Action(BindingAction::SetLayout(layout)));
     }
     reject_argument(name, argument)?;
 
@@ -298,7 +341,7 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
     } else {
         return Err(schema_error(format!("unknown binding action `{name}`")));
     };
-    Ok(action)
+    Ok(DeclaredAction::Action(action))
 }
 
 fn named_direction(name: &str, prefix: &str) -> Option<Direction> {

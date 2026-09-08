@@ -6,6 +6,7 @@ use crate::{
     backend::BackendOutputConfigError,
     config::{ConfigWatchEvent, ReloadDecision, ReloadResult},
     notify::ConfigErrorBarContent,
+    protocol::binding_mode::BindingModeReset,
 };
 
 use super::State;
@@ -159,6 +160,7 @@ impl State {
             animations_changed = report.animations_changed,
             visible_animation_changed = report.visible_animation_changed,
             notify_changed = report.notify_changed,
+            mode_indicator_changed = report.mode_indicator_changed,
             special_changed = report.special_changed,
             cursor_changed = report.cursor_changed,
             pointer_changed = report.pointer_changed,
@@ -195,10 +197,11 @@ impl State {
                 self.replace_appearance_rules(generation, candidate.window_rules());
             debug_assert!(!appearance_update.effective_changed);
             self.cancel_pending_shortcut_sequence();
+            self.reset_binding_mode(BindingModeReset::ConfigReload);
             return Ok(ConfigApplyReport::default());
         }
 
-        let bindings_changed = candidate.bindings() != previous.bindings();
+        let bindings_changed = bindings_differ(candidate, &previous);
         let switch_bindings_changed = candidate.switch_bindings() != previous.switch_bindings();
         let background_changed =
             candidate.general().background() != previous.general().background();
@@ -229,6 +232,7 @@ impl State {
         let shadow_changed = candidate.shadow() != previous.shadow();
         let animations_changed = candidate.animations() != previous.animations();
         let notify_changed = candidate.notify() != previous.notify();
+        let mode_indicator_changed = candidate.mode_indicator() != previous.mode_indicator();
         let special_changed = candidate.special() != previous.special();
         let cursor_changed = candidate.cursor() != previous.cursor();
         let pointer_changed = candidate.pointer() != previous.pointer();
@@ -299,8 +303,12 @@ impl State {
             self.backend.update_keyboard_leds(leds);
         }
 
+        self.reset_binding_mode(BindingModeReset::ConfigReload);
         if bindings_changed || keymap_changed {
             self.replace_bindings(candidate);
+        }
+        if mode_indicator_changed {
+            self.replace_mode_indicator_config(candidate.mode_indicator());
         }
         if environment_changed {
             self.processes.replace_environment(candidate.environment());
@@ -464,6 +472,7 @@ impl State {
             animations_changed,
             visible_animation_changed,
             notify_changed,
+            mode_indicator_changed,
             special_changed,
             cursor_changed,
             pointer_changed,
@@ -522,6 +531,7 @@ struct ConfigApplyReport {
     animations_changed: bool,
     visible_animation_changed: bool,
     notify_changed: bool,
+    mode_indicator_changed: bool,
     special_changed: bool,
     cursor_changed: bool,
     pointer_changed: bool,
@@ -577,6 +587,7 @@ impl ConfigApplyReport {
             || self.shadow_changed
             || self.animations_changed
             || self.notify_changed
+            || self.mode_indicator_changed
             || self.special_changed
             || self.cursor_changed
             || self.pointer_changed
@@ -662,4 +673,57 @@ fn keyboard_keymap_changed(
         || next.layout() != previous.layout()
         || next.variant() != previous.variant()
         || next.options() != previous.options()
+}
+
+/// Whether the binding configuration changed and the shortcut tries therefore
+/// owe a rebuild
+fn bindings_differ(candidate: &sweets_config::Config, previous: &sweets_config::Config) -> bool {
+    candidate.bindings() != previous.bindings()
+        || candidate.binding_modes() != previous.binding_modes()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::bindings_differ;
+
+    fn config(source: &str) -> sweets_config::Config {
+        sweets_config::load_source(Path::new("/test/sweets.lua"), source.as_bytes())
+            .expect("test configuration should load")
+    }
+
+    #[test]
+    fn editing_only_a_mode_body_still_rebuilds_the_bindings() {
+        const ENTER: &str = r#"sweets.bind("MOD+r", "mode", "resize")"#;
+        let before = config(&format!(
+            r#"
+                {ENTER}
+                sweets.mode("resize", function()
+                    sweets.bind("Left", "resize_shrink")
+                    sweets.bind("Escape", "mode", "default")
+                end)
+            "#
+        ));
+        let after = config(&format!(
+            r#"
+                {ENTER}
+                sweets.mode("resize", function()
+                    sweets.bind_scroll("ScrollDown", "resize_shrink")
+                    sweets.bind("Escape", "mode", "default")
+                end)
+            "#
+        ));
+
+        assert_eq!(
+            before.bindings(),
+            after.bindings(),
+            "the default set is identical, which is exactly what hides the edit"
+        );
+        assert!(
+            bindings_differ(&after, &before),
+            "a mode-only edit must still rebuild the tries"
+        );
+        assert!(!bindings_differ(&before, &before));
+    }
 }

@@ -176,6 +176,18 @@ impl State {
                 self.request_config_reload();
                 Some((true, "configuration reload queued"))
             }
+            Action::ResetBindingMode => {
+                let changed = self
+                    .reset_binding_mode(crate::protocol::binding_mode::BindingModeReset::Control);
+                Some((
+                    changed,
+                    if changed {
+                        "returned to the default binding set"
+                    } else {
+                        "the default binding set was already active"
+                    },
+                ))
+            }
             Action::Quit => {
                 self.shutdown_requested = true;
                 Some((true, "clean shutdown requested"))

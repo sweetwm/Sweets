@@ -11,19 +11,75 @@ use calloop::channel;
 use smithay::utils::{Logical, Point, Size};
 use tracing::{debug, info, warn};
 
-use super::{ConfigErrorBarContent, render};
+use super::{ConfigErrorBarContent, ModeIndicatorContent, render};
 
-const REQUEST_CAPACITY: usize = 1;
-const RESULT_CAPACITY: usize = 1;
+/// One slot per overlay kind, so a mode-indicator render can never displace a
+/// config-error render waiting behind it
+const NOTIFY_KINDS: usize = 2;
+const REQUEST_CAPACITY: usize = NOTIFY_KINDS;
+const RESULT_CAPACITY: usize = NOTIFY_KINDS * 2;
 
-pub(crate) struct ConfigErrorBarWorker {
-    requests: Arc<Mutex<Option<SyncSender<ConfigErrorBarRequest>>>>,
+pub(crate) struct NotifyWorker {
+    requests: Arc<Mutex<Option<SyncSender<NotifyRequest>>>>,
     thread: Option<JoinHandle<()>>,
 }
 
 #[derive(Clone)]
-pub(crate) struct ConfigErrorBarLoader {
-    requests: Arc<Mutex<Option<SyncSender<ConfigErrorBarRequest>>>>,
+pub(crate) struct NotifyLoader {
+    requests: Arc<Mutex<Option<SyncSender<NotifyRequest>>>>,
+}
+
+/// One compositor-owned overlay to rasterize off the event loop
+pub(crate) enum NotifyRequest {
+    ConfigError(ConfigErrorBarRequest),
+    ModeIndicator(ModeIndicatorRequest),
+}
+
+impl NotifyRequest {
+    fn kind(&self) -> usize {
+        match self {
+            Self::ConfigError(_) => 0,
+            Self::ModeIndicator(_) => 1,
+        }
+    }
+
+    fn revision(&self) -> u64 {
+        match self {
+            Self::ConfigError(request) => request.revision,
+            Self::ModeIndicator(request) => request.revision,
+        }
+    }
+
+    fn render(self) -> NotifyResult {
+        match self {
+            Self::ConfigError(request) => NotifyResult::ConfigError(ConfigErrorBarResult {
+                revision: request.revision,
+                bars: render_each(request.revision, request.outputs, |output| {
+                    render::render_bar(&request.content, &request.style, output)
+                }),
+            }),
+            Self::ModeIndicator(request) => NotifyResult::ModeIndicator(ModeIndicatorResult {
+                revision: request.revision,
+                indicators: render_each(request.revision, request.outputs, |output| {
+                    render::render_indicator(&request.content, &request.style, output)
+                }),
+            }),
+        }
+    }
+}
+
+pub(crate) enum NotifyResult {
+    ConfigError(ConfigErrorBarResult),
+    ModeIndicator(ModeIndicatorResult),
+}
+
+impl NotifyResult {
+    fn revision(&self) -> u64 {
+        match self {
+            Self::ConfigError(result) => result.revision,
+            Self::ModeIndicator(result) => result.revision,
+        }
+    }
 }
 
 pub(crate) struct ConfigErrorBarRequest {
@@ -33,6 +89,13 @@ pub(crate) struct ConfigErrorBarRequest {
     pub(crate) outputs: Vec<OutputSpec>,
 }
 
+pub(crate) struct ModeIndicatorRequest {
+    pub(crate) revision: u64,
+    pub(crate) content: ModeIndicatorContent,
+    pub(crate) style: sweets_config::ModeIndicatorConfig,
+    pub(crate) outputs: Vec<IndicatorOutputSpec>,
+}
+
 pub(crate) struct OutputSpec {
     pub(crate) name: String,
     pub(crate) location: Point<i32, Logical>,
@@ -40,12 +103,24 @@ pub(crate) struct OutputSpec {
     pub(crate) scale: f64,
 }
 
-pub(crate) struct ConfigErrorBarResult {
-    pub(crate) revision: u64,
-    pub(crate) bars: Vec<RenderedBar>,
+/// An output plus the space a config-error bar already occupies on it, so a
+/// top-anchored indicator is placed below that bar rather than behind it
+pub(crate) struct IndicatorOutputSpec {
+    pub(crate) output: OutputSpec,
+    pub(crate) top_inset: i32,
 }
 
-pub(crate) struct RenderedBar {
+pub(crate) struct ConfigErrorBarResult {
+    pub(crate) revision: u64,
+    pub(crate) bars: Vec<RenderedOverlay>,
+}
+
+pub(crate) struct ModeIndicatorResult {
+    pub(crate) revision: u64,
+    pub(crate) indicators: Vec<RenderedOverlay>,
+}
+
+pub(crate) struct RenderedOverlay {
     pub(crate) output_name: String,
     pub(crate) location: Point<i32, Logical>,
     pub(crate) pixel_size: Size<i32, smithay::utils::Buffer>,
@@ -53,15 +128,11 @@ pub(crate) struct RenderedBar {
     pub(crate) pixels: Vec<u8>,
 }
 
-impl ConfigErrorBarWorker {
-    pub(crate) fn start() -> io::Result<(
-        Self,
-        ConfigErrorBarLoader,
-        channel::Channel<ConfigErrorBarResult>,
-    )> {
+impl NotifyWorker {
+    pub(crate) fn start() -> io::Result<(Self, NotifyLoader, channel::Channel<NotifyResult>)> {
         let (requests, request_rx) = mpsc::sync_channel(REQUEST_CAPACITY);
         let requests = Arc::new(Mutex::new(Some(requests)));
-        let loader = ConfigErrorBarLoader {
+        let loader = NotifyLoader {
             requests: Arc::clone(&requests),
         };
         let (results, result_rx) = channel::sync_channel(RESULT_CAPACITY);
@@ -83,7 +154,7 @@ impl ConfigErrorBarWorker {
             return;
         };
 
-        info!("late runtime teardown phase: stopping config-error bar worker");
+        info!("late runtime teardown phase: stopping notification overlay worker");
         match self.requests.lock() {
             Ok(mut requests) => {
                 requests.take();
@@ -93,83 +164,90 @@ impl ConfigErrorBarWorker {
             }
         }
         if thread.join().is_err() {
-            warn!("config-error bar worker stopped after a panic");
+            warn!("notification overlay worker stopped after a panic");
         }
-        info!("late runtime teardown phase complete: stopped config-error bar worker");
+        info!("late runtime teardown phase complete: stopped notification overlay worker");
     }
 }
 
-impl Drop for ConfigErrorBarWorker {
+impl Drop for NotifyWorker {
     fn drop(&mut self) {
         self.shutdown();
     }
 }
 
-impl ConfigErrorBarLoader {
-    pub(crate) fn request(&self, request: ConfigErrorBarRequest) -> bool {
-        let revision = request.revision;
+impl NotifyLoader {
+    pub(crate) fn request(&self, request: NotifyRequest) -> bool {
+        let revision = request.revision();
         let requests = match self.requests.lock() {
             Ok(requests) => requests,
             Err(_) => {
-                warn!(
-                    revision,
-                    "config-error bar worker request state is unavailable"
-                );
+                warn!(revision, "notification worker request state is unavailable");
                 return false;
             }
         };
         let Some(requests) = requests.as_ref() else {
-            warn!(revision, "config-error bar worker is unavailable");
+            warn!(revision, "notification worker is unavailable");
             return false;
         };
         match requests.try_send(request) {
             Ok(()) => {
-                debug!(revision, "queued config-error bar render");
+                debug!(revision, "queued notification overlay render");
                 true
             }
             Err(TrySendError::Full(_)) => {
                 debug!(
                     revision,
-                    "deferred config-error bar render behind an older request"
+                    "deferred a notification render behind an older one"
                 );
                 false
             }
             Err(TrySendError::Disconnected(_)) => {
-                warn!(revision, "config-error bar worker is unavailable");
+                warn!(revision, "notification worker is unavailable");
                 false
             }
         }
     }
 }
 
-fn worker_loop(
-    requests: Receiver<ConfigErrorBarRequest>,
-    results: channel::SyncSender<ConfigErrorBarResult>,
-) {
-    while let Ok(mut request) = requests.recv() {
-        while let Ok(newer) = requests.try_recv() {
-            request = newer;
-        }
-        let revision = request.revision;
-        let bars = request
-            .outputs
-            .into_iter()
-            .filter_map(|output| {
-                match render::render_bar(&request.content, &request.style, output) {
-                    Ok(bar) => Some(bar),
-                    Err(error) => {
-                        warn!(revision, %error, "could not render config-error bar for an output");
-                        None
-                    }
-                }
-            })
-            .collect();
-        match results.try_send(ConfigErrorBarResult { revision, bars }) {
-            Ok(()) => {}
-            Err(TrySendError::Full(_)) => {
-                debug!(revision, "coalesced config-error bar render result");
+fn render_each<S>(
+    revision: u64,
+    outputs: Vec<S>,
+    mut render: impl FnMut(S) -> Result<RenderedOverlay, String>,
+) -> Vec<RenderedOverlay> {
+    outputs
+        .into_iter()
+        .filter_map(|output| match render(output) {
+            Ok(overlay) => Some(overlay),
+            Err(error) => {
+                warn!(revision, %error, "could not render a notification overlay for an output");
+                None
             }
-            Err(TrySendError::Disconnected(_)) => return,
+        })
+        .collect()
+}
+
+fn worker_loop(requests: Receiver<NotifyRequest>, results: channel::SyncSender<NotifyResult>) {
+    while let Ok(request) = requests.recv() {
+        // Coalescing is per kind: the newest request of each kind is rendered
+        // and older ones of that kind alone are dropped
+        let mut pending: [Option<NotifyRequest>; NOTIFY_KINDS] = [None, None];
+        let kind = request.kind();
+        pending[kind] = Some(request);
+        while let Ok(newer) = requests.try_recv() {
+            let kind = newer.kind();
+            pending[kind] = Some(newer);
+        }
+        for request in pending.into_iter().flatten() {
+            let result = request.render();
+            let revision = result.revision();
+            match results.try_send(result) {
+                Ok(()) => {}
+                Err(TrySendError::Full(_)) => {
+                    debug!(revision, "coalesced a notification overlay render result");
+                }
+                Err(TrySendError::Disconnected(_)) => return,
+            }
         }
     }
 }
@@ -181,18 +259,20 @@ mod tests {
     #[test]
     fn worker_shutdown_disconnects_a_live_loader() {
         let (worker, loader, _results) =
-            ConfigErrorBarWorker::start().expect("config-error worker should start");
+            NotifyWorker::start().expect("notification worker should start");
 
         drop(worker);
 
-        assert!(!loader.request(ConfigErrorBarRequest {
-            revision: 1,
-            content: ConfigErrorBarContent::apply_error(
-                std::path::Path::new("sweets.lua"),
-                "unused",
-            ),
-            style: sweets_config::NotifyConfig::default(),
-            outputs: Vec::new(),
-        }));
+        assert!(
+            !loader.request(NotifyRequest::ConfigError(ConfigErrorBarRequest {
+                revision: 1,
+                content: ConfigErrorBarContent::apply_error(
+                    std::path::Path::new("sweets.lua"),
+                    "unused",
+                ),
+                style: sweets_config::NotifyConfig::default(),
+                outputs: Vec::new(),
+            }))
+        );
     }
 }

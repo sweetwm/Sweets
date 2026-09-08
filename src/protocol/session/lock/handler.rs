@@ -14,6 +14,7 @@ use crate::shell::{PointerTarget, SceneElement, SceneSurface};
 
 use super::{LockPrune, LockRequest, output::configure_surface};
 use crate::protocol::State;
+use crate::protocol::binding_mode::BindingModeReset;
 use crate::protocol::pointer_extensions::PointerSuspension;
 
 impl State {
@@ -131,6 +132,7 @@ impl State {
             return;
         }
         self.input.cancel_pending_shortcut_sequence();
+        self.reset_binding_mode(BindingModeReset::SessionLock);
         self.suspend_pointer_interactions(PointerSuspension::SessionLock, 0);
         self.cancel_active_grabs();
         self.suspend_session_lock_input_method();

@@ -850,3 +850,34 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { allow_when_loc
 -- reaches the application, in any direction.
 -- sweets.bind_scroll("MOD+ScrollDown", "focus_next", { cooldown = 150 })
 -- sweets.bind_scroll("MOD+ScrollUp", "focus_prev", { cooldown = 150 })
+
+-- === Binding modes ===
+
+-- A mode is a named binding set that replaces the global one until you leave
+-- it. Bare arrow keys resize here, and mean whatever they normally mean once
+-- Escape returns you to "default".
+-- sweets.mode("resize", function()
+--     sweets.bind("Left", "resize_shrink")
+--     sweets.bind("Right", "resize_grow")
+--     sweets.bind("Up", "resize_grow_vertical")
+--     sweets.bind("Down", "resize_shrink_vertical")
+--     sweets.bind("Escape", "mode", "default")
+-- end)
+-- sweets.bind("MOD+R", "mode", "resize")
+
+-- Every mode must declare a binding back to "default", and modes do not nest.
+-- If your exit binding is still wrong, MOD+Shift+R reloads from inside any
+-- mode, locking the screen leaves it, and so does:
+--   sweets msg reset-binding-mode
+
+-- The active mode is announced on every monitor. position is top_left,
+-- top_center, top_right, bottom_left, bottom_center, or bottom_right; a top
+-- position sits below the config-error bar when one is showing.
+-- sweets.mode_indicator({
+--     position = "top_center",
+--     margin = 12,
+--     background = "#1C1F26E6",
+--     text = "#FFFFFF",
+--     accent = "#7AA2F7",
+--     font = "Monospace 10",
+-- })

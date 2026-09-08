@@ -1876,3 +1876,202 @@ fn a_mouse_spawn_may_run_while_locked() -> Result<(), sweets_config::ConfigError
     );
     Ok(())
 }
+
+#[test]
+fn binding_modes_replace_the_default_set_without_leaking_into_it()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.bind("MOD+r", "mode", "resize")
+            sweets.mode("resize", function()
+                sweets.bind("Left", "resize_shrink")
+                sweets.bind("Escape", "mode", "default")
+            end)
+        "#,
+    )?;
+
+    let modes = config.binding_modes();
+    assert_eq!(modes.len(), 1);
+    assert_eq!(modes[0].name().as_str(), "resize");
+
+    let enter = BindingTrigger::Key(BindingKey::new(
+        BindingModifiers::new(false, false, false, true),
+        key::KEY_r,
+    ));
+    let Some(BindingAction::SetMode(index)) = binding_action(config.bindings(), enter) else {
+        panic!("the default set should enter the mode");
+    };
+    assert_eq!(index.named_position(), Some(0));
+
+    let bare_left = BindingTrigger::Key(BindingKey::new(
+        BindingModifiers::new(false, false, false, false),
+        key::KEY_Left,
+    ));
+    assert!(
+        binding_action(config.bindings(), bare_left).is_none(),
+        "a mode's bindings must not leak into the default set"
+    );
+    assert_eq!(
+        binding_action(modes[0].bindings(), bare_left),
+        Some(&BindingAction::ResizeFocused {
+            axis: ResizeAxis::Horizontal,
+            direction: ResizeDirection::Shrink,
+        })
+    );
+
+    let escape = BindingTrigger::Key(BindingKey::new(
+        BindingModifiers::new(false, false, false, false),
+        key::KEY_Escape,
+    ));
+    assert_eq!(
+        binding_action(modes[0].bindings(), escape),
+        Some(&BindingAction::SetMode(
+            sweets_config::BindingModeIndex::DEFAULT
+        ))
+    );
+
+    // Every mode inherits the emergency set, so a reload is reachable from it
+    // even when the user's own exit binding is wrong
+    let reload = BindingTrigger::Key(BindingKey::new(
+        BindingModifiers::new(false, true, false, true),
+        key::KEY_r,
+    ));
+    assert_eq!(
+        binding_action(modes[0].bindings(), reload),
+        Some(&BindingAction::ReloadConfig)
+    );
+    Ok(())
+}
+
+#[test]
+fn binding_modes_fail_closed_on_stuck_states_and_bad_names() {
+    for (source_text, reason) in [
+        (
+            r#"sweets.mode("resize", function() sweets.bind("Left", "resize_shrink") end)"#,
+            "a mode with no way back to the default set",
+        ),
+        (
+            r#"sweets.mode("default", function() sweets.bind("Escape", "mode", "default") end)"#,
+            "the reserved default name",
+        ),
+        (
+            r#"sweets.mode("resize", function() sweets.bind("Escape", "mode", "default") end)
+               sweets.mode("resize", function() sweets.bind("Escape", "mode", "default") end)"#,
+            "one name declared twice in a source",
+        ),
+        (
+            r#"sweets.mode("resize", function()
+                   sweets.bind("Escape", "mode", "default")
+                   sweets.mode("inner", function() sweets.bind("Escape", "mode", "default") end)
+               end)"#,
+            "nested modes",
+        ),
+        (
+            r#"sweets.mode("outer", function()
+                   sweets.bind("Escape", "mode", "default")
+                   sweets.bind("Tab", "mode", "other")
+               end)
+               sweets.mode("other", function() sweets.bind("Escape", "mode", "default") end)"#,
+            "a mode entering another mode",
+        ),
+        (
+            r#"sweets.bind("MOD+r", "mode", "resize")"#,
+            "a reference to an undeclared mode",
+        ),
+        (
+            r#"sweets.mode("2fast", function() sweets.bind("Escape", "mode", "default") end)"#,
+            "a name that is not an identifier",
+        ),
+        (
+            r#"sweets.mode("resize")"#,
+            "a mode with no declaration body",
+        ),
+    ] {
+        assert!(
+            load_source(source(), source_text.as_bytes()).is_err(),
+            "{reason} should be rejected"
+        );
+    }
+}
+
+#[test]
+fn a_mode_body_that_fails_does_not_capture_later_bindings() {
+    // The body is closed whether or not it succeeded, so a later declaration
+    // cannot silently land inside a mode
+    let error = load_source(
+        source(),
+        br#"
+            sweets.mode("resize", function()
+                sweets.bind("Escape", "mode", "default")
+                sweets.bind("Left", "not_an_action")
+            end)
+            sweets.bind("MOD+r", "mode", "resize")
+        "#,
+    )
+    .expect_err("an invalid action inside a mode should fail the candidate");
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+}
+
+#[test]
+fn the_mode_indicator_is_styled_independently_of_the_error_bar()
+-> Result<(), sweets_config::ConfigError> {
+    let defaults = load_source(source(), b"")?;
+    assert!(defaults.mode_indicator().enabled());
+    assert_eq!(
+        defaults.mode_indicator().position(),
+        sweets_config::ModeIndicatorPosition::TopCenter
+    );
+    assert_ne!(
+        defaults.mode_indicator().background(),
+        defaults.notify().background(),
+        "a mode is an ordinary state and must not be dressed as a failure"
+    );
+
+    let configured = load_source(
+        source(),
+        br##"
+            sweets.mode_indicator({
+                enabled = false,
+                position = "bottom_right",
+                margin = 24,
+                accent = "#ff8800",
+            })
+        "##,
+    )?;
+    assert!(!configured.mode_indicator().enabled());
+    assert_eq!(
+        configured.mode_indicator().position(),
+        sweets_config::ModeIndicatorPosition::BottomRight
+    );
+    assert_eq!(configured.mode_indicator().margin(), 24);
+    assert_eq!(
+        configured.notify().background(),
+        defaults.notify().background(),
+        "the indicator block must not restyle the error bar"
+    );
+
+    for rejected in [
+        r#"sweets.mode_indicator({ position = "middle" })"#,
+        r#"sweets.mode_indicator({ margin = -1 })"#,
+        r#"sweets.mode_indicator({ font = "" })"#,
+        r#"sweets.mode_indicator({ unknown = 1 })"#,
+        r#"sweets.mode_indicator({}) sweets.mode_indicator({})"#,
+    ] {
+        assert!(
+            load_source(source(), rejected.as_bytes()).is_err(),
+            "`{rejected}` should be rejected"
+        );
+    }
+    Ok(())
+}
+
+fn binding_action(
+    bindings: &[sweets_config::Binding],
+    trigger: BindingTrigger,
+) -> Option<&BindingAction> {
+    bindings
+        .iter()
+        .find(|binding| binding.sequence() == [trigger])
+        .map(sweets_config::Binding::action)
+}

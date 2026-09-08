@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -8,8 +9,8 @@ use smithay::{
     input::keyboard::{FilterResult, KeysymHandle, ModifiersState, keysyms},
 };
 use sweets_config::{
-    BindingAction, BindingButton, BindingKey, BindingModifiers, BindingScroll, BindingTrigger,
-    CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
+    BindingAction, BindingButton, BindingKey, BindingModeIndex, BindingModifiers, BindingScroll,
+    BindingTrigger, CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
     LayoutResetScope as ConfigLayoutResetScope, ResizeAxis as ConfigResizeAxis,
     ResizeDirection as ConfigResizeDirection, ScrollDirection,
 };
@@ -43,6 +44,7 @@ pub(crate) enum Action {
     Quit,
     ReloadConfig,
     DismissError,
+    SetBindingMode(BindingModeIndex),
     ResizeFocused(ResizeAxis, ResizeDirection),
     SwitchWorkspace(WorkspaceId),
     ToggleFloating,
@@ -82,6 +84,7 @@ impl Action {
             Self::Quit => "quit",
             Self::ReloadConfig => "reload-config",
             Self::DismissError => "dismiss-error",
+            Self::SetBindingMode(_) => "binding-mode",
             Self::ResizeFocused(_, _) => "resize-focused",
             Self::SwitchWorkspace(_) => "switch-workspace",
             Self::ToggleFloating => "toggle-floating",
@@ -164,14 +167,20 @@ pub(crate) enum ButtonMatch {
     Action(DispatchedAction),
 }
 
-pub(super) struct ShortcutState {
+/// One complete binding set: the default set, or one declared mode
+#[derive(Default)]
+struct ModeTrie {
+    name: Option<Arc<str>>,
     nodes: Vec<ShortcutNode>,
+    scroll_modifiers: Vec<ScrollModifiers>,
+}
+
+pub(super) struct ShortcutState {
+    modes: Vec<ModeTrie>,
+    current: usize,
     pending: Option<PendingSequence>,
     suppressed_keys: HashSet<Keycode>,
     suppressed_buttons: HashSet<u32>,
-    /// Modifier sets holding at least one scroll binding, so deciding whether
-    /// to consume an axis frame never walks the whole trie
-    scroll_modifiers: Vec<ScrollModifiers>,
 }
 
 /// One modifier set that owns scroll bindings, and whether any of them may run
@@ -210,6 +219,9 @@ struct ShortcutEvent {
 
 const KEY_SEQUENCE_TIMEOUT: Duration = Duration::from_secs(1);
 
+/// Position of the default binding set, which is always present
+const DEFAULT_MODE: usize = 0;
+
 /// Canonical modifier set a binding is matched against
 pub(super) fn binding_modifiers(modifiers: &ModifiersState) -> Option<BindingModifiers> {
     (!modifiers.iso_level3_shift && !modifiers.iso_level5_shift).then(|| {
@@ -225,60 +237,119 @@ pub(super) fn binding_modifiers(modifiers: &ModifiersState) -> Option<BindingMod
 impl ShortcutState {
     pub(super) fn new(config: &sweets_config::Config) -> Self {
         let mut state = Self {
-            nodes: Vec::new(),
+            modes: Vec::new(),
+            current: DEFAULT_MODE,
             pending: None,
             suppressed_keys: HashSet::new(),
             suppressed_buttons: HashSet::new(),
-            scroll_modifiers: Vec::new(),
         };
         state.replace_bindings(config);
         state
     }
 
+    /// Rebuilds every set and returns to the default one. A reload is one of
+    /// the three ways out of a mode whose own exit binding is wrong
     pub(super) fn replace_bindings(&mut self, config: &sweets_config::Config) {
         self.pending = None;
-        self.nodes.clear();
-        self.scroll_modifiers.clear();
-        self.nodes.push(ShortcutNode::default());
-        for binding in config.bindings() {
-            let Some(action) = bound_action(binding.action()) else {
-                error!("discarding an internally invalid configured action");
-                continue;
-            };
-            let allows_inhibited =
-                matches!(action, BoundAction::Queued(Action::ToggleShortcutsInhibit));
-            let allows_when_locked = binding.allows_when_locked();
-            let mut node = 0;
-            let mut path = vec![0];
-            for trigger in binding.sequence() {
-                let child = if let Some(child) = self.nodes[node].children.get(trigger) {
-                    *child
-                } else {
-                    let child = self.nodes.len();
-                    self.nodes.push(ShortcutNode::default());
-                    self.nodes[node].children.insert(*trigger, child);
-                    child
-                };
-                node = child;
-                path.push(node);
-            }
-            if self.nodes[node].action.replace(action).is_some() {
-                error!("discarding a duplicate canonical configured binding");
-            }
-            if allows_inhibited {
-                for node in path {
-                    self.nodes[node].allows_inhibited = true;
-                }
-            }
-            // Only the leaf is marked
-            self.nodes[node].allows_when_locked = allows_when_locked;
-            self.nodes[node].cooldown = binding.cooldown().interval();
-            if let [BindingTrigger::Scroll(scroll)] = binding.sequence() {
-                self.record_scroll_modifiers(scroll.modifiers(), allows_when_locked);
-            }
+        self.current = DEFAULT_MODE;
+        self.modes.clear();
+        self.modes.push(build_trie(None, config.bindings()));
+        for mode in config.binding_modes() {
+            self.modes.push(build_trie(
+                Some(Arc::from(mode.name().as_str())),
+                mode.bindings(),
+            ));
         }
     }
 
+    /// Name of the active set, absent while the default set is active
+    pub(super) fn mode_name(&self) -> Option<&str> {
+        self.modes
+            .get(self.current)
+            .and_then(|mode| mode.name.as_deref())
+    }
+
+    /// Selects one binding set, cancelling any sequence pending in the set it
+    /// leaves. Returns whether the active set actually changed
+    pub(super) fn set_mode(&mut self, index: BindingModeIndex) -> bool {
+        let selected = match index.named_position() {
+            None => DEFAULT_MODE,
+            Some(position) => match position.checked_add(1) {
+                Some(selected) if selected < self.modes.len() => selected,
+                // A reload can retire a mode a queued action still names.
+                _ => {
+                    error!("discarding a binding-mode action naming a retired mode");
+                    return false;
+                }
+            },
+        };
+        if selected == self.current {
+            return false;
+        }
+        self.current = selected;
+        self.pending = None;
+        true
+    }
+
+    /// Returns to the default set, whatever asked for it
+    pub(super) fn reset_mode(&mut self) -> bool {
+        self.set_mode(BindingModeIndex::DEFAULT)
+    }
+
+    fn resolving_mode(&self, locked: bool) -> usize {
+        if locked { DEFAULT_MODE } else { self.current }
+    }
+}
+
+/// Builds one set's trie, reporting any binding the configuration boundary
+/// should already have refused
+fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> ModeTrie {
+    let mut trie = ModeTrie {
+        name,
+        nodes: vec![ShortcutNode::default()],
+        scroll_modifiers: Vec::new(),
+    };
+    for binding in bindings {
+        let Some(action) = bound_action(binding.action()) else {
+            error!("discarding an internally invalid configured action");
+            continue;
+        };
+        let allows_inhibited =
+            matches!(action, BoundAction::Queued(Action::ToggleShortcutsInhibit));
+        let allows_when_locked = binding.allows_when_locked();
+        let mut node = 0;
+        let mut path = vec![0];
+        for trigger in binding.sequence() {
+            let child = if let Some(child) = trie.nodes[node].children.get(trigger) {
+                *child
+            } else {
+                let child = trie.nodes.len();
+                trie.nodes.push(ShortcutNode::default());
+                trie.nodes[node].children.insert(*trigger, child);
+                child
+            };
+            node = child;
+            path.push(node);
+        }
+        if trie.nodes[node].action.replace(action).is_some() {
+            error!("discarding a duplicate canonical configured binding");
+        }
+        if allows_inhibited {
+            for node in path {
+                trie.nodes[node].allows_inhibited = true;
+            }
+        }
+        // Only the leaf is marked
+        trie.nodes[node].allows_when_locked = allows_when_locked;
+        trie.nodes[node].cooldown = binding.cooldown().interval();
+        if let [BindingTrigger::Scroll(scroll)] = binding.sequence() {
+            trie.record_scroll_modifiers(scroll.modifiers(), allows_when_locked);
+        }
+    }
+    trie
+}
+
+impl ModeTrie {
     /// Records that one modifier set owns a scroll binding, so an axis frame
     /// held under it is consumed whichever direction it turns
     fn record_scroll_modifiers(&mut self, modifiers: BindingModifiers, allows_when_locked: bool) {
@@ -295,10 +366,9 @@ impl ShortcutState {
             allows_when_locked,
         });
     }
+}
 
-    /// Whether scrolling under these modifiers belongs to Sweets rather than to
-    /// the focused client. A bound modifier consumes every direction so one
-    /// gesture cannot both switch workspace and scroll a document
+impl ShortcutState {
     pub(super) fn scroll_is_bound(
         &self,
         modifiers: Option<BindingModifiers>,
@@ -307,14 +377,14 @@ impl ShortcutState {
         let Some(modifiers) = modifiers else {
             return false;
         };
-        self.scroll_modifiers.iter().any(|candidate| {
+        let Some(trie) = self.modes.get(self.resolving_mode(locked)) else {
+            return false;
+        };
+        trie.scroll_modifiers.iter().any(|candidate| {
             candidate.modifiers == modifiers && (!locked || candidate.allows_when_locked)
         })
     }
 
-    /// Resolves one discrete scroll detent. A pointer trigger is a complete
-    /// binding on its own, so the lookup starts at the root and leaves any
-    /// pending key sequence untouched
     pub(super) fn match_scroll(
         &mut self,
         direction: ScrollDirection,
@@ -323,25 +393,27 @@ impl ShortcutState {
         now: Instant,
     ) -> Option<DispatchedAction> {
         let modifiers = modifiers?;
+        let mode = self.resolving_mode(locked);
         let trigger = BindingTrigger::Scroll(BindingScroll::new(modifiers, direction));
-        let node = *self.nodes[0].children.get(&trigger)?;
-        if locked && !self.nodes[node].allows_when_locked {
+        let trie = self.modes.get_mut(mode)?;
+        let node = *trie.nodes.first()?.children.get(&trigger)?;
+        let node = trie.nodes.get_mut(node)?;
+        if locked && !node.allows_when_locked {
             return None;
         }
-        let cooldown = self.nodes[node].cooldown;
-        if self.nodes[node]
+        if node
             .last_run
-            .is_some_and(|last| now.duration_since(last) < cooldown)
+            .is_some_and(|last| now.duration_since(last) < node.cooldown)
         {
             return None;
         }
-        let BoundAction::Queued(action) = self.nodes[node].action.clone()? else {
+        let BoundAction::Queued(action) = node.action.clone()? else {
             // A grab holds the button that started it, and the configuration
             // boundary refuses one on any other trigger
             error!("discarding an internally invalid configured scroll binding");
             return None;
         };
-        self.nodes[node].last_run = Some(now);
+        node.last_run = Some(now);
         Some(self.dispatched(action, locked))
     }
 
@@ -354,12 +426,16 @@ impl ShortcutState {
         locked: bool,
     ) -> Option<ButtonMatch> {
         let modifiers = modifiers?;
+        let mode = self.resolving_mode(locked);
         let trigger = BindingTrigger::Button(BindingButton::new(modifiers, button));
-        let node = *self.nodes[0].children.get(&trigger)?;
-        if locked && !self.nodes[node].allows_when_locked {
+        let trie = self.modes.get(mode)?;
+        let node = trie
+            .nodes
+            .get(*trie.nodes.first()?.children.get(&trigger)?)?;
+        if locked && !node.allows_when_locked {
             return None;
         }
-        match self.nodes[node].action.clone()? {
+        match node.action.clone()? {
             BoundAction::Grab(request) => Some(ButtonMatch::Grab(request)),
             BoundAction::Queued(action) => {
                 self.suppressed_buttons.insert(button);
@@ -463,13 +539,21 @@ impl ShortcutState {
             ))));
         }
 
+        let mode = self.resolving_mode(event.locked);
+        // A mode change and a lock both clear the pending sequence, so a
+        // retained node always indexes the set now resolving
+        let Some(nodes) = self.modes.get(mode).map(|trie| trie.nodes.as_slice()) else {
+            return FilterResult::Forward;
+        };
         if self.pending.is_some_and(|pending| now >= pending.deadline) {
             self.pending = None;
         }
         if inhibited
-            && self
-                .pending
-                .is_some_and(|pending| !self.nodes[pending.node].allows_inhibited)
+            && self.pending.is_some_and(|pending| {
+                !nodes
+                    .get(pending.node)
+                    .is_some_and(|node| node.allows_inhibited)
+            })
         {
             self.pending = None;
         }
@@ -482,17 +566,23 @@ impl ShortcutState {
         else {
             return self.consume_mismatch(event.keycode, starting_node);
         };
-        let Some(child) = self.nodes[starting_node].children.get(&key).copied() else {
+        let Some(child) = nodes
+            .get(starting_node)
+            .and_then(|node| node.children.get(&key).copied())
+        else {
             return self.consume_mismatch(event.keycode, starting_node);
         };
-        if inhibited && !self.nodes[child].allows_inhibited {
+        let Some(child_node) = nodes.get(child) else {
+            return self.consume_mismatch(event.keycode, starting_node);
+        };
+        if inhibited && !child_node.allows_inhibited {
             return self.consume_mismatch(event.keycode, starting_node);
         }
-        if event.locked && !self.nodes[child].allows_when_locked {
+        if event.locked && !child_node.allows_when_locked {
             return self.consume_mismatch(event.keycode, starting_node);
         }
 
-        if let Some(action) = self.nodes[child].action.clone() {
+        if let Some(action) = child_node.action.clone() {
             self.pending = None;
             self.suppressed_keys.insert(event.keycode);
             let BoundAction::Queued(action) = action else {
@@ -503,7 +593,7 @@ impl ShortcutState {
             };
             return FilterResult::Intercept(Some(self.dispatched(action, event.locked)));
         }
-        if self.nodes[child].children.is_empty() {
+        if child_node.children.is_empty() {
             error!("discarding an internally incomplete configured key sequence");
             return self.consume_mismatch(event.keycode, starting_node);
         }
@@ -557,6 +647,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::Quit => Action::Quit,
         BindingAction::ReloadConfig => Action::ReloadConfig,
         BindingAction::DismissError => Action::DismissError,
+        BindingAction::SetMode(index) => Action::SetBindingMode(*index),
         BindingAction::ToggleShortcutsInhibit => Action::ToggleShortcutsInhibit,
         BindingAction::ToggleFloating => Action::ToggleFloating,
         BindingAction::TogglePin => Action::TogglePin,
@@ -1515,6 +1606,280 @@ mod tests {
                 now,
             ),
             FilterResult::Intercept(Some(Action::Spawn(_)))
+        ));
+    }
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use std::{path::Path, time::Instant};
+
+    use smithay::{
+        backend::input::{KeyState, Keycode},
+        input::keyboard::{FilterResult, keysyms as key},
+    };
+    use sweets_config::{BindingModeIndex, BindingModifiers};
+
+    use super::{
+        Action, ResizeAxis, ResizeDirection, ShortcutEvent, ShortcutState, VirtualTerminal,
+    };
+
+    const LEFT: Keycode = Keycode::new(113);
+    const ESCAPE: Keycode = Keycode::new(9);
+    const R: Keycode = Keycode::new(27);
+
+    fn mode_config() -> sweets_config::Config {
+        sweets_config::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"
+                sweets.bind("MOD+r", "mode", "resize")
+                sweets.mode("resize", function()
+                    sweets.bind("Left", "resize_shrink")
+                    sweets.bind("Escape", "mode", "default")
+                    sweets.bind("MOD+b f", "spawn", { "firefox" })
+                end)
+            "#,
+        )
+        .expect("test mode configuration should load")
+    }
+
+    fn none() -> Option<BindingModifiers> {
+        Some(BindingModifiers::new(false, false, false, false))
+    }
+
+    fn logo() -> Option<BindingModifiers> {
+        Some(BindingModifiers::new(false, false, false, true))
+    }
+
+    fn press(
+        shortcuts: &mut ShortcutState,
+        keycode: Keycode,
+        modifiers: Option<BindingModifiers>,
+        keysym: u32,
+    ) -> FilterResult<Option<Action>> {
+        key_event(
+            shortcuts,
+            keycode,
+            KeyState::Pressed,
+            modifiers,
+            keysym,
+            false,
+        )
+    }
+
+    fn key_event(
+        shortcuts: &mut ShortcutState,
+        keycode: Keycode,
+        state: KeyState,
+        modifiers: Option<BindingModifiers>,
+        keysym: u32,
+        locked: bool,
+    ) -> FilterResult<Option<Action>> {
+        let result = shortcuts.filter_key(
+            ShortcutEvent {
+                keycode,
+                state,
+                modifiers,
+                keysym: Some(keysym),
+                virtual_terminal: None,
+                locked,
+            },
+            false,
+            Instant::now(),
+        );
+        match result {
+            FilterResult::Forward => FilterResult::Forward,
+            FilterResult::Intercept(dispatched) => {
+                FilterResult::Intercept(dispatched.map(|dispatched| dispatched.action))
+            }
+        }
+    }
+
+    fn resize_mode() -> BindingModeIndex {
+        // The one declared mode always occupies the first named position
+        let mut shortcuts = ShortcutState::new(&mode_config());
+        assert!(shortcuts.mode_name().is_none());
+        let FilterResult::Intercept(Some(Action::SetBindingMode(index))) =
+            press(&mut shortcuts, R, logo(), key::KEY_r)
+        else {
+            panic!("MOD+r should enter the mode");
+        };
+        index
+    }
+
+    #[test]
+    fn a_mode_replaces_the_default_set_and_is_left_by_its_own_binding() {
+        let mut shortcuts = ShortcutState::new(&mode_config());
+
+        // The mode's bare keys mean nothing until it is entered
+        assert!(matches!(
+            press(&mut shortcuts, LEFT, none(), key::KEY_Left),
+            FilterResult::Forward
+        ));
+
+        assert!(shortcuts.set_mode(resize_mode()));
+        assert_eq!(shortcuts.mode_name(), Some("resize"));
+        assert!(matches!(
+            press(&mut shortcuts, LEFT, none(), key::KEY_Left),
+            FilterResult::Intercept(Some(Action::ResizeFocused(
+                ResizeAxis::Horizontal,
+                ResizeDirection::Shrink,
+            )))
+        ));
+
+        let FilterResult::Intercept(Some(Action::SetBindingMode(index))) =
+            press(&mut shortcuts, ESCAPE, none(), key::KEY_Escape)
+        else {
+            panic!("Escape should leave the mode");
+        };
+        assert!(index.is_default());
+        assert!(shortcuts.set_mode(index));
+        assert!(shortcuts.mode_name().is_none());
+        assert!(matches!(
+            press(&mut shortcuts, LEFT, none(), key::KEY_Left),
+            FilterResult::Forward
+        ));
+    }
+
+    #[test]
+    fn a_key_held_across_a_mode_change_still_balances_its_release() {
+        let mut shortcuts = ShortcutState::new(&mode_config());
+        assert!(shortcuts.set_mode(resize_mode()));
+
+        // The press is consumed by the mode's own binding
+        assert!(matches!(
+            press(&mut shortcuts, LEFT, none(), key::KEY_Left),
+            FilterResult::Intercept(Some(_))
+        ));
+        assert!(shortcuts.reset_mode());
+
+        // Its release is resolved outside every set, so the client never sees
+        // half a key even though the set that consumed the press is gone
+        assert!(matches!(
+            key_event(
+                &mut shortcuts,
+                LEFT,
+                KeyState::Released,
+                none(),
+                key::KEY_Left,
+                false,
+            ),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            key_event(
+                &mut shortcuts,
+                LEFT,
+                KeyState::Released,
+                none(),
+                key::KEY_Left,
+                false,
+            ),
+            FilterResult::Forward
+        ));
+    }
+
+    #[test]
+    fn a_mode_change_cancels_a_sequence_pending_in_the_set_it_leaves() {
+        let mut shortcuts = ShortcutState::new(&mode_config());
+        assert!(shortcuts.set_mode(resize_mode()));
+
+        let prefix = Keycode::new(56);
+        assert!(matches!(
+            press(&mut shortcuts, prefix, logo(), key::KEY_b),
+            FilterResult::Intercept(None)
+        ));
+        assert!(shortcuts.reset_mode());
+
+        // The pending node belonged to the set just left, so the next key is
+        // an ordinary unbound press rather than a lookup into another trie
+        let f = Keycode::new(41);
+        assert!(matches!(
+            press(&mut shortcuts, f, none(), key::KEY_f),
+            FilterResult::Forward
+        ));
+    }
+
+    #[test]
+    fn emergency_bindings_stay_reachable_from_every_mode() {
+        let mut shortcuts = ShortcutState::new(&mode_config());
+        assert!(shortcuts.set_mode(resize_mode()));
+
+        // A reload is the escape hatch a mode whose own exit binding is wrong
+        // is left by, and it must be reachable from inside the mode
+        let shift_logo = Some(BindingModifiers::new(false, true, false, true));
+        assert!(matches!(
+            press(&mut shortcuts, R, shift_logo, key::KEY_r),
+            FilterResult::Intercept(Some(Action::ReloadConfig))
+        ));
+    }
+
+    #[test]
+    fn a_locked_session_resolves_against_the_default_set() {
+        let mut shortcuts = ShortcutState::new(&mode_config());
+        assert!(shortcuts.set_mode(resize_mode()));
+
+        // The lock boundary does not depend on the lock-entry path having
+        // reset the mode first: locked input never sees a mode's bindings
+        assert!(matches!(
+            key_event(
+                &mut shortcuts,
+                LEFT,
+                KeyState::Pressed,
+                none(),
+                key::KEY_Left,
+                true,
+            ),
+            FilterResult::Forward
+        ));
+        assert_eq!(shortcuts.mode_name(), Some("resize"));
+    }
+
+    #[test]
+    fn a_reload_returns_to_the_default_set() {
+        let mut shortcuts = ShortcutState::new(&mode_config());
+        assert!(shortcuts.set_mode(resize_mode()));
+        assert_eq!(shortcuts.mode_name(), Some("resize"));
+
+        shortcuts.replace_bindings(&sweets_config::Config::default());
+        assert!(shortcuts.mode_name().is_none());
+        assert!(matches!(
+            press(&mut shortcuts, LEFT, none(), key::KEY_Left),
+            FilterResult::Forward
+        ));
+    }
+
+    #[test]
+    fn an_action_naming_a_retired_mode_is_discarded() {
+        let mut shortcuts = ShortcutState::new(&mode_config());
+        let retired = resize_mode();
+        shortcuts.replace_bindings(&sweets_config::Config::default());
+
+        assert!(!shortcuts.set_mode(retired));
+        assert!(shortcuts.mode_name().is_none());
+    }
+
+    #[test]
+    fn a_vt_switch_keysym_is_unaffected_by_the_active_mode() {
+        let mut shortcuts = ShortcutState::new(&mode_config());
+        assert!(shortcuts.set_mode(resize_mode()));
+
+        let result = shortcuts.filter_key(
+            ShortcutEvent {
+                keycode: Keycode::new(66),
+                state: KeyState::Pressed,
+                modifiers: none(),
+                keysym: Some(key::KEY_XF86Switch_VT_3),
+                virtual_terminal: VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_3),
+                locked: false,
+            },
+            false,
+            Instant::now(),
+        );
+        assert!(matches!(
+            result,
+            FilterResult::Intercept(Some(dispatched))
+                if matches!(dispatched.action, Action::ChangeVt(_))
         ));
     }
 }

@@ -250,6 +250,7 @@ impl State {
                     rendering_active: self.backend.rendering_active(),
                     runtime_output_override: self.backend.has_runtime_monitor_override(),
                 },
+                binding_mode: self.binding_mode().map(str::to_owned),
                 explicit_sync: {
                     let snapshot = self.explicit_sync_snapshot();
                     ExplicitSyncSnapshot {
