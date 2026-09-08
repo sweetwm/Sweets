@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use crate::{
-    AnimationsConfig, Binding, BlurConfig, BorderConfig, CursorConfig, DirectCommand,
-    EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance, LayerIdentity, LayerRule,
-    LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy, PointerConfig,
-    RuleResolutionError, ShadowConfig, SnapConfig, SpecialConfig, SwitchBinding, ViewAppearance,
-    ViewIdentity, WindowConfig, WindowRule, WorkspaceRule, binding::emergency::emergency_bindings,
-    resolve_layer_appearance, resolve_view_appearance, rule::resolve_opening_policy,
+    AnimationsConfig, Binding, BindingModeSet, BlurConfig, BorderConfig, CursorConfig,
+    DirectCommand, EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance, LayerIdentity,
+    LayerRule, LayoutStylesConfig, ModKey, ModeIndicatorConfig, MonitorRule, NotifyConfig,
+    OpeningPolicy, PointerConfig, RuleResolutionError, ShadowConfig, SnapConfig, SpecialConfig,
+    SwitchBinding, ViewAppearance, ViewIdentity, WindowConfig, WindowRule, WorkspaceRule,
+    binding::emergency::emergency_bindings, resolve_layer_appearance, resolve_view_appearance,
+    rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols
@@ -29,12 +30,14 @@ pub struct Config {
     animations: AnimationsConfig,
     window: WindowConfig,
     notify: NotifyConfig,
+    mode_indicator: ModeIndicatorConfig,
     special: SpecialConfig,
     cursor: CursorConfig,
     pointer: PointerConfig,
     keyboard: KeyboardConfig,
     input: InputConfig,
     bindings: Vec<Binding>,
+    binding_modes: Arc<[BindingModeSet]>,
     switch_bindings: Arc<[SwitchBinding]>,
     environment: Arc<[EnvironmentVariable]>,
     startup_commands: Arc<[DirectCommand]>,
@@ -122,6 +125,11 @@ impl Config {
         &self.notify
     }
 
+    /// Appearance of the compositor-owned binding-mode indicator
+    pub fn mode_indicator(&self) -> &ModeIndicatorConfig {
+        &self.mode_indicator
+    }
+
     /// Private special workspace overlay visuals.
     pub fn special(&self) -> SpecialConfig {
         self.special
@@ -150,6 +158,11 @@ impl Config {
     /// Canonical key bindings and fully typed actions
     pub fn bindings(&self) -> &[Binding] {
         &self.bindings
+    }
+
+    /// Named binding sets, each replacing [`Self::bindings`] while it is active
+    pub fn binding_modes(&self) -> &[BindingModeSet] {
+        &self.binding_modes
     }
 
     /// Ordered hardware-switch bindings evaluated for later real transitions.
@@ -254,6 +267,10 @@ impl Config {
         &mut self.notify
     }
 
+    pub(crate) fn mode_indicator_mut(&mut self) -> &mut ModeIndicatorConfig {
+        &mut self.mode_indicator
+    }
+
     pub(crate) fn special_mut(&mut self) -> &mut SpecialConfig {
         &mut self.special
     }
@@ -272,6 +289,10 @@ impl Config {
 
     pub(crate) fn set_bindings(&mut self, bindings: Vec<Binding>) {
         self.bindings = bindings;
+    }
+
+    pub(crate) fn set_binding_modes(&mut self, modes: Vec<BindingModeSet>) {
+        self.binding_modes = modes.into();
     }
 
     pub(crate) fn set_switch_bindings(&mut self, bindings: Arc<[SwitchBinding]>) {
@@ -333,12 +354,14 @@ impl Default for Config {
             animations: AnimationsConfig::default(),
             window: WindowConfig::default(),
             notify: NotifyConfig::default(),
+            mode_indicator: ModeIndicatorConfig::default(),
             special: SpecialConfig::default(),
             cursor: CursorConfig::default(),
             pointer: PointerConfig::default(),
             keyboard: KeyboardConfig::default(),
             input: InputConfig::default(),
             bindings,
+            binding_modes: Arc::from([]),
             switch_bindings: Arc::from([]),
             environment: Arc::from([]),
             startup_commands: Arc::from([]),

@@ -6,7 +6,7 @@ use smithay::utils::Size;
 
 use super::{
     ConfigErrorBarContent,
-    worker::{OutputSpec, RenderedBar},
+    worker::{OutputSpec, RenderedOverlay},
 };
 
 use self::layout::{
@@ -17,12 +17,15 @@ const MAX_BUFFER_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RASTER_SCALE: i32 = 4;
 
 mod layout;
+mod mode;
+
+pub(crate) use mode::{logical_extent, render_indicator};
 
 pub(super) fn render_bar(
     content: &ConfigErrorBarContent,
     style: &sweets_config::NotifyConfig,
     output: OutputSpec,
-) -> Result<RenderedBar, String> {
+) -> Result<RenderedOverlay, String> {
     validate_output(&output)?;
     let raster_scale = output.scale.ceil().clamp(1.0, f64::from(MAX_RASTER_SCALE)) as i32;
     let pixel_width = output
@@ -48,7 +51,7 @@ pub(super) fn render_bar(
         .map_err(|error| format!("reading notification pixels for {}: {error}", output.name))?
         .to_vec();
 
-    Ok(RenderedBar {
+    Ok(RenderedOverlay {
         output_name: output.name,
         location: output.location,
         pixel_size: Size::from((pixel_width, measured.pixel_height)),
@@ -193,13 +196,13 @@ fn paint_message_panel(
     Ok(())
 }
 
-fn show(context: &Context, layout: &Layout, x: i32, y: i32, color: [u8; 4], alpha: f64) {
+pub(super) fn show(context: &Context, layout: &Layout, x: i32, y: i32, color: [u8; 4], alpha: f64) {
     context.move_to(f64::from(x), f64::from(y));
     set_source(context, color, alpha);
     pangocairo::functions::show_layout(context, layout);
 }
 
-fn validate_output(output: &OutputSpec) -> Result<(), String> {
+pub(super) fn validate_output(output: &OutputSpec) -> Result<(), String> {
     if output.size.w <= 0 || output.size.h <= 0 || !output.scale.is_finite() || output.scale <= 0.0
     {
         return Err(format!(
@@ -215,7 +218,11 @@ fn maximum_bar_height(output_height: i32) -> i32 {
     preferred.clamp(1, 1024).min(output_height)
 }
 
-fn validate_allocation(width: i32, height: i32, output_name: &str) -> Result<(), String> {
+pub(super) fn validate_allocation(
+    width: i32,
+    height: i32,
+    output_name: &str,
+) -> Result<(), String> {
     let bytes = usize::try_from(width)
         .ok()
         .and_then(|width| {
@@ -234,7 +241,7 @@ fn validate_allocation(width: i32, height: i32, output_name: &str) -> Result<(),
     Ok(())
 }
 
-fn set_source(context: &Context, channels: [u8; 4], alpha: f64) {
+pub(super) fn set_source(context: &Context, channels: [u8; 4], alpha: f64) {
     let channel = |value| f64::from(value) / 255.0;
     context.set_source_rgba(
         channel(channels[0]),

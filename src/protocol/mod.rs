@@ -53,6 +53,7 @@ mod capture;
 pub(crate) use capture::CaptureRequest;
 mod client;
 pub(crate) use client::surface_client_scale;
+pub(crate) mod binding_mode;
 mod config;
 mod config_error;
 mod desktop;
@@ -167,6 +168,7 @@ pub(crate) struct State {
     pub(crate) deferred_commits: Option<surface::deferred_commit::DeferredCommits>,
     animation_profiler: crate::animation::AnimationProfiler,
     config_error_bars: crate::notify::ConfigErrorBars,
+    mode_indicator: crate::notify::ModeIndicator,
     redraw_requested: bool,
     xwayland_shell: Option<smithay::wayland::xwayland_shell::XWaylandShellState>,
     _xwayland_keyboard_grab:

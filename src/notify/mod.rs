@@ -1,13 +1,17 @@
 mod diagnostic;
+mod mode;
 mod render;
 mod state;
 mod worker;
 
 pub(crate) use diagnostic::ConfigErrorBarContent;
+pub(crate) use mode::{ModeIndicator, ModeIndicatorContent};
 pub(crate) use state::{ConfigErrorBars, output_spec};
 pub(crate) use worker::{
-    ConfigErrorBarLoader, ConfigErrorBarRequest, ConfigErrorBarResult, ConfigErrorBarWorker,
+    ConfigErrorBarRequest, ConfigErrorBarResult, IndicatorOutputSpec, ModeIndicatorRequest,
+    ModeIndicatorResult,
 };
+pub(crate) use worker::{NotifyLoader, NotifyRequest, NotifyResult, NotifyWorker};
 
 const DISPLAY_ERROR_BYTES: usize = 64 * 1024;
 const TRUNCATION_SUFFIX: &str = "\n[configuration error truncated]";

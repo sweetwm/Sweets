@@ -30,7 +30,7 @@ use crate::{
     cursor::{CursorTimerUpdate, CursorWorker},
     input::{self, CursorInactivityTimerUpdate},
     ipc::IpcServer,
-    notify::{ConfigErrorBarLoader, ConfigErrorBarWorker},
+    notify::{NotifyLoader, NotifyRequest, NotifyWorker},
     protocol::IdleTimerUpdate,
     protocol::RenderUnfocusedTimerUpdate,
     session::{ProcessLauncher, SessionManager},
@@ -174,8 +174,8 @@ pub(crate) struct RuntimeData {
     capture_fences: capture::CaptureFenceJobs,
     capture_engine: CaptureEngine,
     _cursor_worker: CursorWorker,
-    _config_error_bar_worker: ConfigErrorBarWorker,
-    config_error_bar_loader: ConfigErrorBarLoader,
+    _notify_worker: NotifyWorker,
+    notify_loader: NotifyLoader,
     processes: ProcessLauncher,
     session: SessionManager,
     xwayland: xwayland::XWaylandRuntime,
@@ -205,7 +205,7 @@ impl RuntimeData {
         self.config_watcher.shutdown();
         self.config_reloader.shutdown();
         self._cursor_worker.shutdown();
-        self._config_error_bar_worker.shutdown();
+        self._notify_worker.shutdown();
     }
 }
 
@@ -412,6 +412,9 @@ impl State {
                 }
                 input::Action::DismissError => {
                     self.dismiss_config_error();
+                }
+                input::Action::SetBindingMode(mode) => {
+                    self.set_binding_mode(mode);
                 }
                 input::Action::ResizeFocused(axis, direction) => {
                     self.resize_focused(axis, direction);
@@ -1034,7 +1037,7 @@ impl State {
         self.prune_disconnected_surfaces();
         self.cleanup_popups();
         self.release_unpresented_timing(crate::frame::monotonic_now());
-        self.request_config_error_bar_render();
+        self.request_notify_overlay_renders();
         self.service_redraw(loop_handle)?;
         // A deferred commit is applied only after a render has gone out, which
         // is what an acquire fence does on real hardware. Releasing here rather
@@ -1053,12 +1056,20 @@ impl State {
         display.flush_clients().context("flushing Wayland clients")
     }
 
-    fn request_config_error_bar_render(&mut self) {
-        let Some(request) = self.take_config_error_bar_request() else {
-            return;
-        };
-        if !self.config_error_bar_loader.request(request) {
+    fn request_notify_overlay_renders(&mut self) {
+        if let Some(request) = self.take_config_error_bar_request()
+            && !self
+                .notify_loader
+                .request(NotifyRequest::ConfigError(request))
+        {
             self.retry_config_error_bar_render();
+        }
+        if let Some(request) = self.take_mode_indicator_request()
+            && !self
+                .notify_loader
+                .request(NotifyRequest::ModeIndicator(request))
+        {
+            self.retry_mode_indicator_render();
         }
     }
 

@@ -1,6 +1,8 @@
 pub(crate) mod emergency;
+pub(crate) mod indicator;
 mod key;
 pub(crate) mod lua;
+mod mode;
 mod modifier;
 mod pointer;
 mod trigger;
@@ -9,8 +11,14 @@ use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use crate::LayoutKind;
 
-pub use self::trigger::{
-    BindingButton, BindingKey, BindingModifiers, BindingScroll, BindingTrigger, ScrollDirection,
+pub use self::{
+    indicator::{ModeIndicatorConfig, ModeIndicatorPosition},
+    mode::{
+        BINDING_MODE_LIMIT, BindingModeIndex, BindingModeName, BindingModeSet, DEFAULT_BINDING_MODE,
+    },
+    trigger::{
+        BindingButton, BindingKey, BindingModifiers, BindingScroll, BindingTrigger, ScrollDirection,
+    },
 };
 
 use self::{
@@ -126,6 +134,8 @@ pub enum BindingAction {
     Quit,
     ReloadConfig,
     DismissError,
+    /// Replaces the active binding set, and is the only way into a mode
+    SetMode(BindingModeIndex),
     ToggleShortcutsInhibit,
     ToggleFloating,
     TogglePin,
@@ -210,7 +220,7 @@ impl Binding {
         }
     }
 
-    fn from_sequence(sequence: Vec<BindingTrigger>, bind: BindOptions) -> Self {
+    fn from_sequence(sequence: Vec<BindingTrigger>, bind: ResolvedBind) -> Self {
         debug_assert!(!sequence.is_empty());
         Self {
             sequence: sequence.into(),
@@ -241,9 +251,17 @@ impl Binding {
     }
 }
 
+/// A declared action, before a `mode` reference is resolved against the set of
+/// modes the whole configuration ends up declaring
+pub(crate) enum DeclaredAction {
+    Action(BindingAction),
+    /// `mode` naming a set that a later source, or a later line, may declare
+    Mode(String),
+}
+
 /// Everything a `bind` declaration carries besides its specification
 pub(crate) struct BindOptions {
-    pub(crate) action: BindingAction,
+    pub(crate) action: DeclaredAction,
     pub(crate) allow_when_locked: bool,
     pub(crate) cooldown: ScrollCooldown,
 }
@@ -251,6 +269,13 @@ pub(crate) struct BindOptions {
 enum PendingKind {
     Bind(BindOptions),
     Unbind,
+}
+
+/// One declaration after its action has been resolved and validated
+struct ResolvedBind {
+    action: BindingAction,
+    allow_when_locked: bool,
+    cooldown: ScrollCooldown,
 }
 
 /// One declared trigger, before `MOD` is resolved
@@ -278,10 +303,35 @@ struct PendingBinding {
     layer: usize,
 }
 
-#[derive(Default)]
-pub(crate) struct BindingBuilder {
+/// One declared binding set. Index zero of the builder is the default set and
+/// carries no name; every other set is a mode
+struct PendingSet {
+    name: Option<BindingModeName>,
+    /// Source layer that last declared this mode, so a redeclaration inside one
+    /// layer is a duplicate while a later layer overlays the set it inherited
+    declared_layer: usize,
     pending: Vec<PendingBinding>,
+}
+
+pub(crate) struct BindingBuilder {
+    sets: Vec<PendingSet>,
+    /// Set a running `sweets.mode` body declares into
+    active: Option<usize>,
     layer: usize,
+}
+
+impl Default for BindingBuilder {
+    fn default() -> Self {
+        Self {
+            sets: vec![PendingSet {
+                name: None,
+                declared_layer: 0,
+                pending: Vec::new(),
+            }],
+            active: None,
+            layer: 0,
+        }
+    }
 }
 
 impl BindingBuilder {
@@ -311,89 +361,231 @@ impl BindingBuilder {
         self.push(spec, trigger, PendingKind::Unbind)
     }
 
+    /// Opens one mode body. Modes do not nest: one level entered from the
+    /// default set and left back to it removes a whole class of stuck states
+    pub(crate) fn begin_mode(&mut self, name: &str) -> Result<(), String> {
+        if self.active.is_some() {
+            return Err("sweets.mode may not be declared inside another mode".to_owned());
+        }
+        let name = BindingModeName::parse(name)?;
+        if let Some(existing) = self
+            .sets
+            .iter()
+            .position(|set| set.name.as_ref() == Some(&name))
+        {
+            if self.sets[existing].declared_layer == self.layer {
+                return Err(format!(
+                    "binding mode `{}` is declared twice in one configuration source",
+                    name.as_str()
+                ));
+            }
+            self.sets[existing].declared_layer = self.layer;
+            self.active = Some(existing);
+            return Ok(());
+        }
+        if self.sets.len() > BINDING_MODE_LIMIT {
+            return Err(format!("binding mode count exceeds {BINDING_MODE_LIMIT}"));
+        }
+        self.sets.push(PendingSet {
+            name: Some(name),
+            declared_layer: self.layer,
+            pending: Vec::new(),
+        });
+        self.active = Some(self.sets.len() - 1);
+        Ok(())
+    }
+
+    /// Closes the running mode body, whether or not it declared successfully
+    pub(crate) fn end_mode(&mut self) {
+        self.active = None;
+    }
+
     fn push(
         &mut self,
         spec: String,
         trigger: PendingTrigger,
         kind: PendingKind,
     ) -> Result<(), String> {
-        if self.pending.len() == BINDING_LIMIT {
+        let layer = self.layer;
+        let set = &mut self.sets[self.active.unwrap_or(0)];
+        if set.pending.len() == BINDING_LIMIT {
             return Err(format!("binding count exceeds {BINDING_LIMIT}"));
         }
-        self.pending.push(PendingBinding {
+        set.pending.push(PendingBinding {
             spec,
             trigger,
             kind,
-            layer: self.layer,
+            layer,
         });
         Ok(())
     }
 
     pub(crate) fn begin_layer(&mut self) {
         self.layer = self.layer.saturating_add(1);
+        // A source cannot leave a mode body open across the layer boundary,
+        // because `sweets.mode` closes its own body before it returns
+        self.active = None;
     }
 
-    pub(crate) fn finish(self, mod_key: ModKey) -> Result<Vec<Binding>, (usize, String)> {
-        let mut bindings = emergency_bindings(mod_key);
-        let mut mentioned = HashSet::new();
-        let mut layer = 0;
-        for (index, pending) in self.pending.into_iter().enumerate() {
-            if pending.layer != layer {
-                mentioned.clear();
-                layer = pending.layer;
-            }
-            let declaration = format!("binding declaration {} `{}`", index + 1, pending.spec);
-            let sequence = pending
-                .trigger
-                .resolve(mod_key)
-                .map_err(|error| (pending.layer, format!("{declaration}: {error}")))?;
-            if !mentioned.insert(sequence.clone()) {
-                return Err((pending.layer, format!("{declaration} is a duplicate")));
-            }
+    pub(crate) fn finish(
+        self,
+        mod_key: ModKey,
+    ) -> Result<(Vec<Binding>, Vec<BindingModeSet>), (usize, String)> {
+        let names = self
+            .sets
+            .iter()
+            .filter_map(|set| set.name.clone())
+            .collect::<Vec<_>>();
+        let mut sets = self.sets;
+        let default = build_set(sets.remove(0).pending, mod_key, &names, None)?;
+        let modes = sets
+            .into_iter()
+            .map(|set| {
+                // Only the default set carries no name, and it was removed
+                let name = set.name.clone().unwrap_or_else(|| {
+                    debug_assert!(false, "a mode set always carries its declared name");
+                    BindingModeName::parse("mode").unwrap_or_else(|_| unreachable!())
+                });
+                let bindings = build_set(set.pending, mod_key, &names, Some(&name))?;
+                Ok(BindingModeSet::new(name, bindings))
+            })
+            .collect::<Result<Vec<_>, (usize, String)>>()?;
+        Ok((default, modes))
+    }
+}
 
-            if let PendingKind::Bind(bind) = &pending.kind {
-                validate(&declaration, bind, &sequence).map_err(|error| (pending.layer, error))?;
-            }
+/// Resolves and applies one set's declarations over the emergency bindings
+/// every set inherits, so a mode keeps a way out even when its own exit
+/// binding is wrong
+fn build_set(
+    pending: Vec<PendingBinding>,
+    mod_key: ModKey,
+    names: &[BindingModeName],
+    owner: Option<&BindingModeName>,
+) -> Result<Vec<Binding>, (usize, String)> {
+    let mut bindings = emergency_bindings(mod_key);
+    let mut mentioned = HashSet::new();
+    let mut layer = 0;
+    let mut leaves_mode = false;
+    for (index, pending) in pending.into_iter().enumerate() {
+        if pending.layer != layer {
+            mentioned.clear();
+            layer = pending.layer;
+        }
+        let declaration = match owner {
+            Some(mode) => format!(
+                "binding mode `{}` declaration {} `{}`",
+                mode.as_str(),
+                index + 1,
+                pending.spec
+            ),
+            None => format!("binding declaration {} `{}`", index + 1, pending.spec),
+        };
+        let sequence = pending
+            .trigger
+            .resolve(mod_key)
+            .map_err(|error| (pending.layer, format!("{declaration}: {error}")))?;
+        if !mentioned.insert(sequence.clone()) {
+            return Err((pending.layer, format!("{declaration} is a duplicate")));
+        }
 
-            let existing = bindings
-                .iter()
-                .position(|binding| binding.sequence() == sequence);
-            match (pending.kind, existing) {
-                (PendingKind::Bind(bind), Some(existing)) => {
-                    bindings[existing] = Binding::from_sequence(sequence, bind);
-                }
-                (PendingKind::Bind(bind), None) if bindings.len() < BINDING_LIMIT => {
-                    if bindings
-                        .iter()
-                        .any(|binding| sequences_are_ambiguous(binding.sequence(), &sequence))
-                    {
-                        return Err((
-                            pending.layer,
-                            format!("{declaration} is an ambiguous key-sequence prefix"),
-                        ));
-                    }
-                    bindings.push(Binding::from_sequence(sequence, bind));
-                }
-                (PendingKind::Bind(_), None) => {
+        let resolved = match pending.kind {
+            PendingKind::Unbind => None,
+            PendingKind::Bind(bind) => {
+                let action = resolve_action(&declaration, bind.action, names, owner)
+                    .map_err(|error| (pending.layer, error))?;
+                leaves_mode |= action == BindingAction::SetMode(BindingModeIndex::DEFAULT);
+                let resolved = ResolvedBind {
+                    action,
+                    allow_when_locked: bind.allow_when_locked,
+                    cooldown: bind.cooldown,
+                };
+                validate(&declaration, &resolved, &sequence)
+                    .map_err(|error| (pending.layer, error))?;
+                Some(resolved)
+            }
+        };
+
+        let existing = bindings
+            .iter()
+            .position(|binding| binding.sequence() == sequence);
+        match (resolved, existing) {
+            (Some(bind), Some(existing)) => {
+                bindings[existing] = Binding::from_sequence(sequence, bind);
+            }
+            (Some(bind), None) if bindings.len() < BINDING_LIMIT => {
+                if bindings
+                    .iter()
+                    .any(|binding| sequences_are_ambiguous(binding.sequence(), &sequence))
+                {
                     return Err((
                         pending.layer,
-                        format!("binding count exceeds {BINDING_LIMIT}"),
+                        format!("{declaration} is an ambiguous key-sequence prefix"),
                     ));
                 }
-                (PendingKind::Unbind, Some(existing)) => {
-                    // `existing` has the same position-derived invariant
-                    bindings.swap_remove(existing);
-                }
-                (PendingKind::Unbind, None) => {
-                    return Err((
-                        pending.layer,
-                        format!("cannot unbind inactive trigger `{}`", pending.spec),
-                    ));
-                }
+                bindings.push(Binding::from_sequence(sequence, bind));
+            }
+            (Some(_), None) => {
+                return Err((
+                    pending.layer,
+                    format!("binding count exceeds {BINDING_LIMIT}"),
+                ));
+            }
+            (None, Some(existing)) => {
+                // `existing` has the same position-derived invariant
+                bindings.swap_remove(existing);
+            }
+            (None, None) => {
+                return Err((
+                    pending.layer,
+                    format!("cannot unbind inactive trigger `{}`", pending.spec),
+                ));
             }
         }
-        Ok(bindings)
     }
+    if let Some(mode) = owner
+        && !leaves_mode
+    {
+        return Err((
+            layer,
+            format!(
+                "binding mode `{}` declares no binding returning to `{DEFAULT_BINDING_MODE}`, \
+                 so it could only be left by reloading or locking the session",
+                mode.as_str()
+            ),
+        ));
+    }
+    Ok(bindings)
+}
+
+/// Resolves a `mode` reference against every declared mode, and refuses the
+/// nesting a second level of modes would introduce
+fn resolve_action(
+    declaration: &str,
+    action: DeclaredAction,
+    names: &[BindingModeName],
+    owner: Option<&BindingModeName>,
+) -> Result<BindingAction, String> {
+    let target = match action {
+        DeclaredAction::Action(action) => return Ok(action),
+        DeclaredAction::Mode(target) => target,
+    };
+    if target.eq_ignore_ascii_case(DEFAULT_BINDING_MODE) {
+        return Ok(BindingAction::SetMode(BindingModeIndex::DEFAULT));
+    }
+    if owner.is_some() {
+        return Err(format!(
+            "{declaration} may only name `{DEFAULT_BINDING_MODE}` because binding modes \
+             are entered from the default set and left back to it"
+        ));
+    }
+    let position = names
+        .iter()
+        .position(|name| name.as_str() == target)
+        .ok_or_else(|| format!("{declaration} names undeclared binding mode `{target}`"))?;
+    Ok(BindingAction::SetMode(BindingModeIndex::from_position(
+        position,
+    )))
 }
 
 /// Parses a keyboard specification, refusing one that names a pointer trigger
@@ -411,23 +603,26 @@ fn parse_key_spec(spec: &str) -> Result<PendingTrigger, String> {
 /// Rules that only hold once a declaration's action and trigger are both known
 fn validate(
     declaration: &str,
-    bind: &BindOptions,
+    bind: &ResolvedBind,
     sequence: &[BindingTrigger],
 ) -> Result<(), String> {
     if bind.action.requires_button() && !matches!(sequence, [BindingTrigger::Button(_)]) {
         return Err(format!(
-            "{declaration} may not use an interactive pointer action              because it ends when the mouse button holding it is released"
+            "{declaration} may not use an interactive pointer action \
+             because it ends when the mouse button holding it is released"
         ));
     }
     if bind.allow_when_locked {
         if !matches!(bind.action, BindingAction::Spawn(_)) {
             return Err(format!(
-                "{declaration} may not set allow_when_locked                  because only a spawn binding may run while the session is locked"
+                "{declaration} may not set allow_when_locked \
+                 because only a spawn binding may run while the session is locked"
             ));
         }
         if sequence.len() != 1 {
             return Err(format!(
-                "{declaration} may not set allow_when_locked                  because a key sequence cannot run while the session is locked"
+                "{declaration} may not set allow_when_locked \
+                 because a key sequence cannot run while the session is locked"
             ));
         }
     }

@@ -164,6 +164,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             direction: parse_resize_direction(direction)?,
         })),
         ["reload"] => action(Action::Reload),
+        ["reset-binding-mode"] => action(Action::ResetBindingMode),
         ["output-power", output, power] => action(Action::OutputPower(OutputPower {
             output: OutputId(bounded(output, "output name")?),
             powered: parse_on_off(power, "output power")?,
@@ -451,6 +452,7 @@ pub(super) fn help() -> &'static str {
        set-window-fullscreen WINDOW_ID on|off\n\
        toggle-fullscreen | toggle-maximize\n\
        minimize | restore-minimized | reload | quit\n\
+       reset-binding-mode\n\
        layout LAYOUT | cycle-layout [next|previous]\n\
        reset-layout [current|all]\n\
        cycle-master-position [next|previous]\n\

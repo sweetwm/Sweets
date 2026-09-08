@@ -21,7 +21,7 @@ use crate::{
     cursor::{CursorThemeState, CursorWorker},
     desktop::resolve_output_placements,
     ipc::IpcServer,
-    notify::{ConfigErrorBarContent, ConfigErrorBarWorker},
+    notify::{ConfigErrorBarContent, NotifyResult, NotifyWorker},
     protocol::State,
     session::{ProcessLauncher, SessionManager},
 };
@@ -102,8 +102,8 @@ impl Runtime {
         );
         let (cursor_worker, cursor_loader, cursor_results) =
             CursorWorker::start().context("starting the cursor theme worker")?;
-        let (config_error_bar_worker, config_error_bar_loader, config_error_bar_results) =
-            ConfigErrorBarWorker::start().context("starting the config-error bar worker")?;
+        let (notify_worker, notify_loader, notify_results) =
+            NotifyWorker::start().context("starting the notification overlay worker")?;
         let cursor_theme = CursorThemeState::new(config.cursor(), cursor_loader);
         let mut compositor = State::new(
             &display.handle(),
@@ -338,16 +338,19 @@ impl Runtime {
             .context("registering cursor theme results")?;
         event_loop
             .handle()
-            .insert_source(config_error_bar_results, |event, _, state| match event {
-                calloop::channel::Event::Msg(result) => {
+            .insert_source(notify_results, |event, _, state| match event {
+                calloop::channel::Event::Msg(NotifyResult::ConfigError(result)) => {
                     state.apply_config_error_bar_result(result);
                 }
+                calloop::channel::Event::Msg(NotifyResult::ModeIndicator(result)) => {
+                    state.apply_mode_indicator_result(result);
+                }
                 calloop::channel::Event::Closed => {
-                    warn!("config-error bar worker result channel closed");
+                    warn!("notification overlay worker result channel closed");
                 }
             })
             .map_err(calloop::Error::from)
-            .context("registering config-error bar results")?;
+            .context("registering notification overlay results")?;
 
         info!(backend = backend.name(), "selected compositor backend");
         let native_backend = matches!(mode, BackendMode::Native);
@@ -371,8 +374,8 @@ impl Runtime {
             capture_engine: CaptureEngine::default(),
             processes,
             _cursor_worker: cursor_worker,
-            _config_error_bar_worker: config_error_bar_worker,
-            config_error_bar_loader,
+            _notify_worker: notify_worker,
+            notify_loader,
             session,
             xwayland,
             active_config: ActiveConfig::from_startup(startup),

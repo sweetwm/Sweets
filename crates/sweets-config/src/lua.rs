@@ -26,6 +26,7 @@ pub(crate) struct Candidate {
     pub(crate) curves: crate::animation::curve::CurveRegistry,
     pub(crate) window_seen: bool,
     pub(crate) notify_seen: bool,
+    pub(crate) mode_indicator_seen: bool,
     pub(crate) special_seen: bool,
     pub(crate) cursor_seen: bool,
     pub(crate) pointer_seen: bool,
@@ -105,6 +106,7 @@ impl Candidate {
         self.curves.begin_layer();
         self.window_seen = false;
         self.notify_seen = false;
+        self.mode_indicator_seen = false;
         self.special_seen = false;
         self.cursor_seen = false;
         self.pointer_seen = false;
@@ -244,10 +246,11 @@ fn finish_candidate<'a>(
 ) -> Result<Config, ConfigError> {
     let mut candidate = candidate.borrow_mut();
     let builder = std::mem::take(&mut candidate.binding_builder);
-    let bindings = builder
+    let (bindings, modes) = builder
         .finish(candidate.config.general().mod_key())
         .map_err(|(layer, error)| invalid(layer_path(layer), error))?;
     candidate.config.set_bindings(bindings);
+    candidate.config.set_binding_modes(modes);
     let switch_bindings = std::mem::take(&mut candidate.switch_binding_builder);
     candidate
         .config
@@ -364,6 +367,7 @@ fn install_api(
     crate::layout_style::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::window::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::notify::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::binding::indicator::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::special::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::cursor::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::pointer::lua::install(lua, &sweets, Rc::clone(&candidate))?;

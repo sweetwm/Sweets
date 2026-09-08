@@ -33,7 +33,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 28;
+pub const PROTOCOL_VERSION: u16 = 29;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -171,6 +171,7 @@ pub enum Action {
     CycleMasterPosition(CycleDirection),
     ResizeFocused(FocusedResize),
     Reload,
+    ResetBindingMode,
     OutputPower(OutputPower),
     Quit,
 }
@@ -413,6 +414,9 @@ pub struct StatusSnapshot {
     pub locked: LockSnapshot,
     pub backend: BackendSnapshot,
     pub explicit_sync: ExplicitSyncSnapshot,
+    /// Active binding mode, absent while the default set is active
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding_mode: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

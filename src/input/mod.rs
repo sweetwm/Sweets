@@ -125,6 +125,19 @@ impl InputState {
         self.shortcuts.replace_bindings(config);
     }
 
+    /// Name of the active binding mode, absent for the default set
+    pub(crate) fn binding_mode(&self) -> Option<&str> {
+        self.shortcuts.mode_name()
+    }
+
+    pub(crate) fn set_binding_mode(&mut self, index: sweets_config::BindingModeIndex) -> bool {
+        self.shortcuts.set_mode(index)
+    }
+
+    pub(crate) fn reset_binding_mode(&mut self) -> bool {
+        self.shortcuts.reset_mode()
+    }
+
     pub(crate) fn pointer_config(&self) -> sweets_config::PointerConfig {
         self.pointer_config
     }
