@@ -22,6 +22,7 @@ pub(crate) enum LayerAnimationRefusal {
     Rule,
     Disabled,
     Undrawn,
+    Outgoing,
 }
 
 impl LayerAnimationRefusal {
@@ -32,6 +33,7 @@ impl LayerAnimationRefusal {
             Self::Rule => "a layer_rule turned this surface's animation off",
             Self::Disabled => "layer_close is disabled or has a zero duration",
             Self::Undrawn => "the surface left before its open animation drew a frame",
+            Self::Outgoing => "a close for this surface is already travelling",
         }
     }
 }

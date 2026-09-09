@@ -37,17 +37,13 @@ pub(crate) struct PendingLayerClose {
     effects: Vec<SceneBlur>,
     shadow: Option<crate::shell::SceneBorder>,
     spec: WindowAnimationSpec,
-    /// `spec`'s origin resolved against this surface's anchor.
     direction: WindowAnimationDirection,
-    /// `spec`'s distance policy measured against `outer` and its output.
     travel: WindowAnimationDistance,
     resolution: LayerSlideResolution,
     distance: SlideDistance,
     rule_direction: Option<&'static str>,
     rule_distance: Option<&'static str>,
     interrupted_open: bool,
-    /// Read while the record is still alive, for the reason its anchor and its
-    /// frozen geometry are
     block_out_from: sweets_config::BlockOutFrom,
 }
 
@@ -62,12 +58,9 @@ pub(in crate::shell::layer) struct LayerCloseTransition {
     id: LayerId,
     layer: Layer,
     output_name: String,
-    /// The backdrop the surface had on its last presented frame
     effects: Vec<SceneBlur>,
     shadow: Option<crate::shell::SceneBorder>,
     fade: WindowVisibilityFade,
-    /// The block-out this image was captured under, retained for the reason a
-    /// closing window's is: the record is gone, so nothing can re-resolve it
     block_out_from: sweets_config::BlockOutFrom,
 }
 
@@ -84,6 +77,7 @@ impl LayerCloseTransition {
         self.layer
     }
 
+    /// This close's own identity, which its `LayerId` alone is not
     pub(in crate::shell::layer) const fn generation(&self) -> TransitionGeneration {
         self.fade.generation()
     }
@@ -232,7 +226,16 @@ impl LayerScene {
         if interrupted.is_some_and(|open| open.accepted_offset().is_none()) {
             return Some(LayerAnimationRefusal::Undrawn);
         }
+        if self.close_holds_image(record.id) {
+            return Some(LayerAnimationRefusal::Outgoing);
+        }
         None
+    }
+
+    /// Whether a close already owns this record's renderer image
+    fn close_holds_image(&self, id: LayerId) -> bool {
+        self.closing.iter().any(|close| close.id() == id)
+            || self.pending_closes.iter().any(|pending| pending.id() == id)
     }
 
     /// One staged close, for the caller to arm with a generation
@@ -310,11 +313,11 @@ impl LayerScene {
             }
             accepted = true;
             if close.accept() {
-                completed.push(close.id());
+                completed.push((close.id(), close.generation()));
             }
         }
         self.closing
-            .retain(|close| !completed.contains(&close.id()));
+            .retain(|close| !completed.contains(&(close.id(), close.generation())));
         accepted
     }
 
@@ -399,12 +402,6 @@ impl LayerScene {
     }
 
     /// What one record's frame does for the renderer's image of it
-    ///
-    /// A `LayerId` outlives an unmap, so a surface that unmaps and remaps while
-    /// its own close is still travelling would replace, every frame, the image
-    /// that close is drawn from: the outgoing ghost would show the incoming
-    /// surface's content at the incoming surface's pose. Retain until the close
-    /// retires, which is the rule a dragged window already follows
     pub(in crate::shell::layer) fn close_image(
         &self,
         record: &crate::shell::layer::LayerRecord,
