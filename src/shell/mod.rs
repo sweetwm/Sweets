@@ -338,10 +338,17 @@ impl ShellState {
         self.reconfigure_popups_for_output();
     }
 
+    /// Applies the work areas the layer scene reports
     pub(crate) fn update_work_areas(&mut self, work_areas: &[(String, LayoutRect)]) -> bool {
-        if !self.desktop.set_output_work_areas(work_areas) {
+        if !self.desktop.work_areas_change_usable_area(work_areas) {
+            // The desktop still records the reported source, which is what a
+            // later strut or output change re-derives its work area from
+            self.desktop.set_output_work_areas(work_areas);
             return false;
         }
+        self.capture_resize_presentation();
+        self.desktop.set_output_work_areas(work_areas);
+        self.stage_resize_transaction();
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
         true

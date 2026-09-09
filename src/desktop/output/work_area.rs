@@ -10,15 +10,19 @@ impl DesktopState {
         let sources = self
             .outputs
             .iter()
-            .map(|output| {
-                let requested = work_areas
-                    .iter()
-                    .find_map(|(name, area)| (name == &output.name).then_some(*area))
-                    .unwrap_or(output.bounds);
-                (output.id, contained_work_area(output.bounds, requested))
-            })
+            .map(|output| (output.id, work_area_source(output, work_areas)))
             .collect::<Vec<_>>();
         self.apply_work_area_sources(sources)
+    }
+
+    /// Whether these reported work areas would change any output's usable area
+    pub(crate) fn work_areas_change_usable_area(
+        &self,
+        work_areas: &[(String, LayoutRect)],
+    ) -> bool {
+        self.outputs.iter().any(|output| {
+            self.struts.inset(work_area_source(output, work_areas)) != output.work_area
+        })
     }
 
     /// Installs a new reserved margin, re-deriving every output's work area
@@ -114,6 +118,15 @@ pub(super) fn translated_work_area(output: &OutputRecord, bounds: LayoutRect) ->
         source.size,
     );
     contained_work_area(bounds, translated)
+}
+
+/// The pre-strut work area an output takes from the reported layer scene
+fn work_area_source(output: &OutputRecord, work_areas: &[(String, LayoutRect)]) -> LayoutRect {
+    let requested = work_areas
+        .iter()
+        .find_map(|(name, area)| (name == &output.name).then_some(*area))
+        .unwrap_or(output.bounds);
+    contained_work_area(output.bounds, requested)
 }
 
 fn contained_work_area(bounds: LayoutRect, area: LayoutRect) -> LayoutRect {
