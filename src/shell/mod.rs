@@ -324,16 +324,16 @@ impl ShellState {
         self.desktop.sync_outputs(outputs);
     }
 
-    /// The accepted animation policy.
-    ///
-    /// The layer scene is owned by the protocol layer rather than the shell, so
-    /// its admission has to read this from outside.
+    /// The accepted animation policy
     pub(crate) const fn animations(&self) -> sweets_config::AnimationsConfig {
         self.animations
     }
 
+    /// Installs the work areas that close an output-topology change
     pub(crate) fn finish_output_sync(&mut self, work_areas: &[(String, LayoutRect)]) {
+        self.capture_resize_presentation();
         self.desktop.set_output_work_areas(work_areas);
+        self.stage_resize_transaction();
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
     }
@@ -358,13 +358,17 @@ impl ShellState {
         self.desktop.set_workspace_rules(rules);
     }
 
+    /// Applies the accepted configuration's workspace-to-output assignment
     pub(crate) fn replace_workspace_rules(
         &mut self,
         rules: &[sweets_config::WorkspaceRule],
     ) -> bool {
+        self.capture_resize_presentation();
         if !self.desktop.replace_workspace_rules(rules) {
+            self.finish_resize_transactions();
             return false;
         }
+        self.stage_resize_transaction();
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
         true
