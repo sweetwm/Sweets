@@ -342,6 +342,9 @@ impl Runtime {
                 calloop::channel::Event::Msg(NotifyResult::ConfigError(result)) => {
                     state.apply_config_error_bar_result(result);
                 }
+                calloop::channel::Event::Msg(NotifyResult::Switcher(result)) => {
+                    state.apply_switcher_result(result);
+                }
                 calloop::channel::Event::Msg(NotifyResult::ModeIndicator(result)) => {
                     state.apply_mode_indicator_result(result);
                 }

@@ -4,10 +4,10 @@ use crate::{
     AnimationsConfig, Binding, BindingAction, BindingModeSet, BlurConfig, BorderConfig,
     CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance,
     LayerIdentity, LayerRule, LayoutStylesConfig, ModKey, ModeIndicatorConfig, MonitorRule,
-    NotifyConfig, OpeningPolicy, PointerConfig, RuleResolutionError, ShadowConfig, SnapConfig,
-    SpecialConfig, SpecialName, SwitchBinding, ViewAppearance, ViewIdentity, WindowConfig,
-    WindowRule, WorkspaceRule, binding::emergency::emergency_bindings, resolve_layer_appearance,
-    resolve_view_appearance, rule::resolve_opening_policy,
+    NotifyConfig, OpeningPolicy, PointerConfig, RecentWindowsConfig, RuleResolutionError,
+    ShadowConfig, SnapConfig, SpecialConfig, SpecialName, SwitchBinding, ViewAppearance,
+    ViewIdentity, WindowConfig, WindowRule, WorkspaceRule, binding::emergency::emergency_bindings,
+    resolve_layer_appearance, resolve_view_appearance, rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols
@@ -31,6 +31,7 @@ pub struct Config {
     window: WindowConfig,
     notify: NotifyConfig,
     mode_indicator: ModeIndicatorConfig,
+    recent_windows: RecentWindowsConfig,
     special: SpecialConfig,
     cursor: CursorConfig,
     pointer: PointerConfig,
@@ -128,6 +129,11 @@ impl Config {
     /// Appearance of the compositor-owned binding-mode indicator
     pub fn mode_indicator(&self) -> &ModeIndicatorConfig {
         &self.mode_indicator
+    }
+
+    /// Behavior and appearance of the recent-windows switcher
+    pub fn recent_windows(&self) -> &RecentWindowsConfig {
+        &self.recent_windows
     }
 
     /// Private special workspace overlay visuals.
@@ -290,6 +296,10 @@ impl Config {
         &mut self.mode_indicator
     }
 
+    pub(crate) fn recent_windows_mut(&mut self) -> &mut RecentWindowsConfig {
+        &mut self.recent_windows
+    }
+
     pub(crate) fn special_mut(&mut self) -> &mut SpecialConfig {
         &mut self.special
     }
@@ -374,6 +384,7 @@ impl Default for Config {
             window: WindowConfig::default(),
             notify: NotifyConfig::default(),
             mode_indicator: ModeIndicatorConfig::default(),
+            recent_windows: RecentWindowsConfig::default(),
             special: SpecialConfig::default(),
             cursor: CursorConfig::default(),
             pointer: PointerConfig::default(),

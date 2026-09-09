@@ -11,11 +11,11 @@ use calloop::channel;
 use smithay::utils::{Logical, Point, Size};
 use tracing::{debug, info, warn};
 
-use super::{ConfigErrorBarContent, ModeIndicatorContent, render};
+use super::{ConfigErrorBarContent, ModeIndicatorContent, SwitcherContent, render};
 
 /// One slot per overlay kind, so a mode-indicator render can never displace a
 /// config-error render waiting behind it
-const NOTIFY_KINDS: usize = 2;
+const NOTIFY_KINDS: usize = 3;
 const REQUEST_CAPACITY: usize = NOTIFY_KINDS;
 const RESULT_CAPACITY: usize = NOTIFY_KINDS * 2;
 
@@ -33,6 +33,7 @@ pub(crate) struct NotifyLoader {
 pub(crate) enum NotifyRequest {
     ConfigError(ConfigErrorBarRequest),
     ModeIndicator(ModeIndicatorRequest),
+    Switcher(SwitcherRequest),
 }
 
 impl NotifyRequest {
@@ -40,6 +41,7 @@ impl NotifyRequest {
         match self {
             Self::ConfigError(_) => 0,
             Self::ModeIndicator(_) => 1,
+            Self::Switcher(_) => 2,
         }
     }
 
@@ -47,6 +49,7 @@ impl NotifyRequest {
         match self {
             Self::ConfigError(request) => request.revision,
             Self::ModeIndicator(request) => request.revision,
+            Self::Switcher(request) => request.revision,
         }
     }
 
@@ -64,6 +67,20 @@ impl NotifyRequest {
                     render::render_indicator(&request.content, &request.style, output)
                 }),
             }),
+            Self::Switcher(request) => NotifyResult::Switcher(SwitcherResult {
+                revision: request.revision,
+                panel: match render::render_switcher(
+                    &request.content,
+                    &request.style,
+                    request.output,
+                ) {
+                    Ok(panel) => Some(panel),
+                    Err(error) => {
+                        warn!(revision = request.revision, %error, "could not render the switcher");
+                        None
+                    }
+                },
+            }),
         }
     }
 }
@@ -71,6 +88,7 @@ impl NotifyRequest {
 pub(crate) enum NotifyResult {
     ConfigError(ConfigErrorBarResult),
     ModeIndicator(ModeIndicatorResult),
+    Switcher(SwitcherResult),
 }
 
 impl NotifyResult {
@@ -78,6 +96,7 @@ impl NotifyResult {
         match self {
             Self::ConfigError(result) => result.revision,
             Self::ModeIndicator(result) => result.revision,
+            Self::Switcher(result) => result.revision,
         }
     }
 }
@@ -94,6 +113,18 @@ pub(crate) struct ModeIndicatorRequest {
     pub(crate) content: ModeIndicatorContent,
     pub(crate) style: sweets_config::ModeIndicatorConfig,
     pub(crate) outputs: Vec<IndicatorOutputSpec>,
+}
+
+pub(crate) struct SwitcherRequest {
+    pub(crate) revision: u64,
+    pub(crate) content: SwitcherContent,
+    pub(crate) style: sweets_config::RecentWindowsConfig,
+    pub(crate) output: OutputSpec,
+}
+
+pub(crate) struct SwitcherResult {
+    pub(crate) revision: u64,
+    pub(crate) panel: Option<RenderedOverlay>,
 }
 
 pub(crate) struct OutputSpec {
@@ -231,7 +262,7 @@ fn worker_loop(requests: Receiver<NotifyRequest>, results: channel::SyncSender<N
     while let Ok(request) = requests.recv() {
         // Coalescing is per kind: the newest request of each kind is rendered
         // and older ones of that kind alone are dropped
-        let mut pending: [Option<NotifyRequest>; NOTIFY_KINDS] = [None, None];
+        let mut pending: [Option<NotifyRequest>; NOTIFY_KINDS] = [None, None, None];
         let kind = request.kind();
         pending[kind] = Some(request);
         while let Ok(newer) = requests.try_recv() {

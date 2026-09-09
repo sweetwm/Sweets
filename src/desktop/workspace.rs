@@ -181,10 +181,6 @@ impl DesktopState {
         if let Some(previous) = previous_target_focus.filter(|focused| self.is_focusable(*focused))
             && let Some(workspace) = self.workspace_mut(target)
         {
-            workspace
-                .focus_history
-                .retain(|focused| *focused != previous);
-            workspace.focus_history.push(previous);
             workspace.focused = Some(previous);
         }
         true
@@ -362,10 +358,6 @@ impl DesktopState {
                 ),
                 ViewMode::Floating => workspace.floating_stack.push(view_id),
             }
-            workspace
-                .focus_history
-                .retain(|focused| *focused != view_id);
-            workspace.focus_history.push(view_id);
             workspace.focused = Some(view_id);
             if !target.is_special() && (!target_retains_home || workspace.home_output.is_none()) {
                 workspace.home_output = target_output;

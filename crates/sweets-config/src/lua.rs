@@ -27,6 +27,7 @@ pub(crate) struct Candidate {
     pub(crate) window_seen: bool,
     pub(crate) notify_seen: bool,
     pub(crate) mode_indicator_seen: bool,
+    pub(crate) recent_windows_seen: bool,
     pub(crate) special_seen: bool,
     pub(crate) cursor_seen: bool,
     pub(crate) pointer_seen: bool,
@@ -107,6 +108,7 @@ impl Candidate {
         self.window_seen = false;
         self.notify_seen = false;
         self.mode_indicator_seen = false;
+        self.recent_windows_seen = false;
         self.special_seen = false;
         self.cursor_seen = false;
         self.pointer_seen = false;
@@ -368,6 +370,7 @@ fn install_api(
     crate::window::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::notify::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::binding::indicator::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::recent_windows::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::special::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::cursor::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::pointer::lua::install(lua, &sweets, Rc::clone(&candidate))?;

@@ -148,6 +148,8 @@ pub enum BindingAction {
     RestoreMinimized,
     FocusCycle(CycleDirection),
     FocusLast,
+    /// Held-modifier walk through the recent-windows switcher
+    RecentWindows(CycleDirection),
     FocusUrgent,
     SwapWithMaster,
     CenterWindow,

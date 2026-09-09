@@ -20,6 +20,7 @@ mod model;
 mod notify;
 mod output;
 mod pointer;
+mod recent_windows;
 mod rule;
 mod session;
 mod shadow;
@@ -83,6 +84,7 @@ pub use output::{
     MonitorTransform, RefreshRate, WorkspaceRule,
 };
 pub use pointer::{FollowFocusBehavior, PointerConfig};
+pub use recent_windows::RecentWindowsConfig;
 pub use rule::{
     OnActivate, OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleResolutionError,
     RuleSize, ViewBackend, ViewIdentity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_GEOMETRY_MAX,

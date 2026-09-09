@@ -161,6 +161,7 @@ impl State {
             visible_animation_changed = report.visible_animation_changed,
             notify_changed = report.notify_changed,
             mode_indicator_changed = report.mode_indicator_changed,
+            recent_windows_changed = report.recent_windows_changed,
             special_changed = report.special_changed,
             cursor_changed = report.cursor_changed,
             pointer_changed = report.pointer_changed,
@@ -233,6 +234,7 @@ impl State {
         let animations_changed = candidate.animations() != previous.animations();
         let notify_changed = candidate.notify() != previous.notify();
         let mode_indicator_changed = candidate.mode_indicator() != previous.mode_indicator();
+        let recent_windows_changed = candidate.recent_windows() != previous.recent_windows();
         let special_changed = candidate.special() != previous.special();
         let cursor_changed = candidate.cursor() != previous.cursor();
         let pointer_changed = candidate.pointer() != previous.pointer();
@@ -309,6 +311,9 @@ impl State {
         }
         if mode_indicator_changed {
             self.replace_mode_indicator_config(candidate.mode_indicator());
+        }
+        if recent_windows_changed {
+            self.replace_recent_windows_config(candidate.recent_windows());
         }
         if environment_changed {
             self.processes.replace_environment(candidate.environment());
@@ -477,6 +482,7 @@ impl State {
             visible_animation_changed,
             notify_changed,
             mode_indicator_changed,
+            recent_windows_changed,
             special_changed,
             cursor_changed,
             pointer_changed,
@@ -536,6 +542,7 @@ struct ConfigApplyReport {
     visible_animation_changed: bool,
     notify_changed: bool,
     mode_indicator_changed: bool,
+    recent_windows_changed: bool,
     special_changed: bool,
     cursor_changed: bool,
     pointer_changed: bool,
@@ -592,6 +599,7 @@ impl ConfigApplyReport {
             || self.animations_changed
             || self.notify_changed
             || self.mode_indicator_changed
+            || self.recent_windows_changed
             || self.special_changed
             || self.cursor_changed
             || self.pointer_changed

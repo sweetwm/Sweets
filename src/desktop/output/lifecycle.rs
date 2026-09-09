@@ -34,14 +34,12 @@ impl DesktopState {
                 .collect::<Vec<_>>();
             let mut tiled = Vec::new();
             let mut floating_order = Vec::new();
-            let mut focus_history = Vec::new();
             let mut migrated_focus = None;
 
             for workspace_id in &disabled {
                 if let Some(workspace) = self.workspace_mut((*workspace_id).into()) {
                     tiled.append(&mut workspace.tiled_order);
                     floating_order.append(&mut workspace.floating_stack);
-                    focus_history.append(&mut workspace.focus_history);
                     if previous_selected == Some(*workspace_id) || migrated_focus.is_none() {
                         migrated_focus = workspace.focused.take();
                     } else {
@@ -82,7 +80,6 @@ impl DesktopState {
             if let Some(workspace) = self.workspace_mut(target.into()) {
                 workspace.tiled_order.extend(tiled);
                 workspace.floating_stack.extend(floating_order);
-                workspace.focus_history.extend(focus_history);
                 if selected_was_disabled {
                     workspace.focused = migrated_focus.or(workspace.focused);
                 }

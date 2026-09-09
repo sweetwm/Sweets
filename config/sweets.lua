@@ -886,3 +886,27 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { allow_when_loc
 --     accent = "#7AA2F7",
 --     font = "Monospace 10",
 -- })
+
+-- === Recent-windows switcher ===
+
+-- Hold a modifier and step through your windows most recently used first,
+-- across every workspace and monitor. The selection commits when you let the
+-- modifier go, so a quick tap swaps the two windows you were using.
+-- sweets.bind("Alt+Tab", "recent_next")
+-- sweets.bind("Alt+Shift+Tab", "recent_previous")
+
+-- debounce is how long a window must be focused before it counts as recently
+-- used, so windows crossed on the way somewhere else stay out of the list;
+-- typing or clicking in a window counts immediately. open_delay holds the
+-- panel back, so a quick tap never flashes it on screen.
+-- sweets.recent_windows({
+--     debounce = 750,
+--     open_delay = 150,
+--     max_windows = 12,
+--     icon_size = 32,
+--     background = "#1C1F26F2",
+--     text = "#E6E9F0",
+--     secondary = "#989FB0",
+--     selection = "#4C7DFF",
+--     font = "Sans 11",
+-- })

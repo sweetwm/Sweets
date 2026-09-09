@@ -90,7 +90,6 @@ impl DesktopState {
             return changed;
         }
         if let Some(workspace) = self.workspace_mut(workspace) {
-            workspace.focus_history.retain(|candidate| *candidate != id);
             workspace.focused = focus.target_focus;
         }
         self.selected_output = focus.selected_output;

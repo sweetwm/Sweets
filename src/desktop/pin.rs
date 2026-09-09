@@ -189,8 +189,6 @@ impl DesktopState {
         }
         if let Some(workspace) = self.workspace_mut(target) {
             workspace.floating_stack.push(id);
-            workspace.focus_history.retain(|focused| *focused != id);
-            workspace.focus_history.push(id);
         }
         self.repair_workspace_focus(source);
     }

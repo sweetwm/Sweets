@@ -352,12 +352,7 @@ impl DesktopState {
                 let candidate_rect = geometry_for(geometry, candidate)?;
                 let candidate_center = center(candidate_rect);
                 let cross = direction.cross_distance(current_center, candidate_center);
-                let recency = workspace
-                    .focus_history
-                    .iter()
-                    .rev()
-                    .position(|id| *id == candidate)
-                    .unwrap_or(usize::MAX);
+                let recency = std::cmp::Reverse(self.focus_mark(candidate));
                 Some(((cross, recency), candidate))
             })
             .min_by_key(|(key, _)| *key)

@@ -85,6 +85,7 @@ impl State {
             .partition(SceneElement::is_special);
         let mut elements = self.config_error_bars.scene_elements();
         elements.extend(self.mode_indicator.scene_elements());
+        elements.extend(self.switcher_overlay.scene_elements());
         elements.extend(self.input_method_scene_elements());
         elements.extend(self.layer_scene_elements(&[Layer::Overlay], purpose));
         elements.extend(special);

@@ -359,6 +359,9 @@ impl State {
                 input::Action::FocusLast => {
                     self.focus_last();
                 }
+                input::Action::RecentWindows(direction) => {
+                    self.advance_recent_windows(direction);
+                }
                 input::Action::FocusUrgent => {
                     self.focus_urgent();
                 }
@@ -997,6 +1000,7 @@ impl State {
         self.repair_x11_keyboard_grab();
         self.refresh_idle_inhibition();
         self.refresh_render_unfocused_pacing(self.backend.rendering_active());
+        self.refresh_recent_windows(self.backend.rendering_active());
         self.process_output_power_requests();
         self.process_output_management_requests();
         self.process_gamma_requests();
@@ -1006,6 +1010,15 @@ impl State {
         self.update_cursor_inactivity_timer(loop_handle)?;
         self.update_render_unfocused_timer(loop_handle)?;
         self.update_resize_transaction_timer(loop_handle)?;
+        if let Some((generation, delay)) = self.take_switcher_reveal_deadline() {
+            loop_handle
+                .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                    state.handle_switcher_reveal_timeout(generation);
+                    TimeoutAction::Drop
+                })
+                .map_err(calloop::Error::from)
+                .context("registering the recent-windows overlay delay")?;
+        }
         if let Some((generation, delay)) = self.take_session_lock_deadline() {
             loop_handle
                 .insert_source(Timer::from_duration(delay), move |_, _, state| {
@@ -1070,6 +1083,11 @@ impl State {
                 .request(NotifyRequest::ModeIndicator(request))
         {
             self.retry_mode_indicator_render();
+        }
+        if let Some(request) = self.take_switcher_render_request()
+            && !self.notify_loader.request(NotifyRequest::Switcher(request))
+        {
+            self.retry_switcher_render();
         }
     }
 
