@@ -44,12 +44,9 @@ impl LayerScene {
         ))
     }
 
-    pub(crate) fn scene_surfaces(
-        &self,
-        layers: &[Layer],
-        global_blur: Option<SceneProtocolBlur>,
-    ) -> Vec<SceneSurface> {
-        let mut surfaces = Vec::new();
+    /// Every mapped layer root the scene places, front to back within `layers`
+    fn placed_roots(&self, layers: &[Layer]) -> Vec<PlacedLayerRoot<'_>> {
+        let mut placed = Vec::new();
         for layer in layers {
             for output in self.active_outputs() {
                 let map = layer_map_for_output(&output);
@@ -64,38 +61,62 @@ impl LayerScene {
                     let Some(geometry) = map.layer_geometry(surface) else {
                         continue;
                     };
-                    let root_location = layer_root_location(&output, surface, geometry);
-                    let output_bounds = output_bounds(&output);
-                    surfaces.extend(layer_popup_surfaces(
+                    placed.push(PlacedLayerRoot {
                         record,
-                        root_location,
-                        output_bounds,
-                        &output.name(),
-                        global_blur,
-                    ));
-                    let close_image = self.close_image(record);
-                    let protocol_blur = layer_protocol_blur(record, global_blur);
-                    let consumes_blur = (protocol_blur.is_some()
-                        && crate::protocol::surface_tree_has_blur(surface.wl_surface()))
-                        || layer_forced_blur_enabled(record, global_blur);
-                    surfaces.push(SceneSurface {
-                        surface: surface.wl_surface().clone(),
-                        location: root_location,
-                        clip: Some(output_bounds),
-                        visibility: None,
-                        output_name: output.name(),
-                        image: close_image,
-                        damage_policy: Default::default(),
-                        rounding: None,
-                        opacity: record.appearance.opacity().value(),
-                        protocol_blur,
-                        optimized_blur_source: matches!(layer, Layer::Background | Layer::Bottom)
-                            && !consumes_blur,
-                        exclusive_output: false,
-                        special: false,
+                        layer: *layer,
+                        root_location: layer_root_location(&output, surface, geometry),
+                        output_bounds: output_bounds(&output),
+                        output: output.clone(),
                     });
                 }
             }
+        }
+        placed
+    }
+
+    pub(crate) fn scene_surfaces(
+        &self,
+        layers: &[Layer],
+        global_blur: Option<SceneProtocolBlur>,
+    ) -> Vec<SceneSurface> {
+        let mut surfaces = Vec::new();
+        for placed in self.placed_roots(layers) {
+            let PlacedLayerRoot {
+                record,
+                layer,
+                root_location,
+                output_bounds,
+                output,
+            } = placed;
+            let surface = &record.surface;
+            surfaces.extend(layer_popup_surfaces(
+                record,
+                root_location,
+                output_bounds,
+                &output.name(),
+                global_blur,
+            ));
+            let close_image = self.close_image(record);
+            let protocol_blur = layer_protocol_blur(record, global_blur);
+            let consumes_blur = (protocol_blur.is_some()
+                && crate::protocol::surface_tree_has_blur(surface.wl_surface()))
+                || layer_forced_blur_enabled(record, global_blur);
+            surfaces.push(SceneSurface {
+                surface: surface.wl_surface().clone(),
+                location: root_location,
+                clip: Some(output_bounds),
+                visibility: None,
+                output_name: output.name(),
+                image: close_image,
+                damage_policy: Default::default(),
+                rounding: None,
+                opacity: record.appearance.opacity().value(),
+                protocol_blur,
+                optimized_blur_source: matches!(layer, Layer::Background | Layer::Bottom)
+                    && !consumes_blur,
+                exclusive_output: false,
+                special: false,
+            });
         }
         surfaces
     }
@@ -244,33 +265,29 @@ impl LayerScene {
         elements
     }
 
+    /// The layer surface under `point`, if any of `layers` holds one there
     pub(crate) fn surface_under(
         &self,
         point: Point<f64, Logical>,
         layers: &[Layer],
     ) -> Option<PointerTarget> {
-        self.scene_surfaces(layers, None)
-            .into_iter()
-            .find_map(|scene| {
-                if scene
-                    .clip
-                    .is_some_and(|clip| !clip.to_f64().contains(point))
-                {
-                    return None;
-                }
-                let root = self.layer_root_for_surface(&scene.surface)?;
-                under_from_surface_tree(
-                    &scene.surface,
-                    point,
-                    scene.location,
-                    WindowSurfaceType::ALL,
-                )
-                .map(|(surface, location)| PointerTarget {
-                    surface: Some(surface),
-                    location: location.to_f64(),
-                    focus_surface: root,
-                })
+        self.placed_roots(layers).into_iter().find_map(|placed| {
+            if !placed.output_bounds.to_f64().contains(point) {
+                return None;
+            }
+            let root = placed.record.surface.wl_surface();
+            let hit = layer_popup_placements(placed.record, placed.root_location)
+                .into_iter()
+                .chain(std::iter::once((root.clone(), placed.root_location)))
+                .find_map(|(surface, location)| {
+                    under_from_surface_tree(&surface, point, location, WindowSurfaceType::ALL)
+                });
+            hit.map(|(surface, location)| PointerTarget {
+                surface: Some(surface),
+                location: location.to_f64(),
+                focus_surface: root.clone(),
             })
+        })
     }
 
     /// The global logical rectangle one record's root is drawn at
@@ -304,6 +321,24 @@ impl LayerScene {
         self.record_index_for_surface(surface)
             .is_some_and(|index| self.records[index].mapped)
     }
+
+    /// Whether the scene draws a layer surface whose tree contains `surface`
+    pub(crate) fn scene_contains_surface(
+        &self,
+        surface: &WlSurface,
+        fullscreen_outputs: &[&str],
+    ) -> bool {
+        let root = root_surface(surface);
+        self.records.iter().any(|record| {
+            record.mapped
+                && record.in_map
+                && record_owns_scene_root(record, &root)
+                && record.resolved_output.as_ref().is_some_and(|output| {
+                    record.layer == Layer::Overlay
+                        || !fullscreen_outputs.contains(&output.name().as_str())
+                })
+        })
+    }
 }
 
 pub(super) fn popup_constraint(
@@ -326,6 +361,31 @@ pub(super) fn popup_constraint(
         bounds: LayoutRect::new((bounds.loc.x, bounds.loc.y), (bounds.size.w, bounds.size.h)),
         parent_location,
     })
+}
+
+/// One mapped layer root the scene places, before any decoration
+struct PlacedLayerRoot<'a> {
+    record: &'a LayerRecord,
+    layer: Layer,
+    root_location: Point<i32, Logical>,
+    output_bounds: Rectangle<i32, Logical>,
+    output: Output,
+}
+
+/// The popups `layer_popup_surfaces` places, as surface and location alone
+fn layer_popup_placements(
+    record: &LayerRecord,
+    root_location: Point<i32, Logical>,
+) -> Vec<(WlSurface, Point<i32, Logical>)> {
+    PopupManager::popups_for_surface(record.surface.wl_surface())
+        .filter(|(popup, _)| surface_is_mapped(popup.wl_surface()))
+        .map(|(popup, offset)| {
+            (
+                popup.wl_surface().clone(),
+                root_location + offset - popup.geometry().loc,
+            )
+        })
+        .collect()
 }
 
 fn layer_popup_surfaces(
@@ -363,6 +423,13 @@ fn layer_popup_surfaces(
             }
         })
         .collect()
+}
+
+/// Whether `root` is a record's own root or one of the popups the scene draws
+fn record_owns_scene_root(record: &LayerRecord, root: &WlSurface) -> bool {
+    record.surface.wl_surface() == root
+        || PopupManager::popups_for_surface(record.surface.wl_surface())
+            .any(|(popup, _)| popup.wl_surface() == root && surface_is_mapped(popup.wl_surface()))
 }
 
 fn xdg_popup_matches(record: &LayerRecord, surface: &WlSurface) -> bool {
