@@ -213,9 +213,18 @@ impl State {
         })
     }
 
+    /// Whether the composited scene contains `surface` anywhere in a tree
     pub(in crate::protocol) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
+        if self.is_session_locked() {
+            return self.session_lock_scene_surfaces().iter().any(|visible| {
+                super::surface_state::surface_tree_contains(&visible.surface, surface)
+            });
+        }
         self.input_method_surface_is_visible(surface)
-            || self.scene_surfaces().iter().any(|visible| {
+            || self
+                .layers
+                .scene_contains_surface(surface, &self.shell.fullscreen_output_names())
+            || self.shell.scene_surfaces().iter().any(|visible| {
                 super::surface_state::surface_tree_contains(&visible.surface, surface)
             })
     }

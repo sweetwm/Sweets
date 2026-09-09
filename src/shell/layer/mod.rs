@@ -357,16 +357,6 @@ impl LayerScene {
         })
     }
 
-    fn layer_root_for_surface(&self, surface: &WlSurface) -> Option<WlSurface> {
-        let root = scene::root_surface(surface);
-        self.records.iter().find_map(|record| {
-            (record.surface.wl_surface() == &root
-                || PopupManager::popups_for_surface(record.surface.wl_surface())
-                    .any(|(popup, _)| popup.wl_surface() == &root))
-            .then(|| record.surface.wl_surface().clone())
-        })
-    }
-
     fn active_outputs(&self) -> Vec<Output> {
         let mut outputs = Vec::new();
         for record in &self.records {
