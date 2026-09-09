@@ -4,7 +4,7 @@ use smithay::{
     utils::{Logical, Rectangle},
 };
 
-use super::{LayerScene, LayerSurface};
+use super::LayerScene;
 use crate::layout::LayoutRect;
 
 impl LayerScene {
@@ -64,7 +64,7 @@ impl LayerScene {
                     (
                         record.id,
                         map.layer_geometry(&record.surface)
-                            .map(|geometry| geometry_to_global(output, &record.surface, geometry)),
+                            .map(|geometry| geometry_to_global(output, geometry)),
                     )
                 })
                 .collect::<Vec<_>>()
@@ -77,13 +77,10 @@ impl LayerScene {
     }
 }
 
+/// Places one arranged layer rectangle in the global coordinate space
 fn geometry_to_global(
     output: &Output,
-    layer: &LayerSurface,
     geometry: Rectangle<i32, Logical>,
 ) -> Rectangle<i32, Logical> {
-    Rectangle::new(
-        output.current_location() + geometry.loc,
-        layer.geometry().size,
-    )
+    Rectangle::new(output.current_location() + geometry.loc, geometry.size)
 }
