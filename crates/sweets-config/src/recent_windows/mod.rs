@@ -1,0 +1,139 @@
+//! Held-modifier recent-windows switcher
+
+pub(crate) mod lua;
+
+use std::{sync::Arc, time::Duration};
+
+use crate::Rgba;
+
+pub(crate) const DEBOUNCE_MAX_MILLIS: i32 = 10_000;
+pub(crate) const OPEN_DELAY_MAX_MILLIS: i32 = 5_000;
+pub(crate) const MAX_WINDOWS_LIMIT: i32 = 64;
+pub(crate) const ICON_SIZE_MAX: i32 = 128;
+
+const DEFAULT_FONT: &str = "Sans 11";
+
+/// The switcher's behavior and appearance
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RecentWindowsConfig {
+    enabled: bool,
+    debounce: u16,
+    open_delay: u16,
+    max_windows: u8,
+    background: Rgba,
+    text: Rgba,
+    secondary: Rgba,
+    selection: Rgba,
+    font: Arc<str>,
+    icon_size: i32,
+}
+
+impl Default for RecentWindowsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            debounce: 750,
+            open_delay: 150,
+            max_windows: 12,
+            background: Rgba::new(0x1c, 0x1e, 0x24, 0xf2),
+            text: Rgba::new(0xe6, 0xe9, 0xf0, 0xff),
+            secondary: Rgba::new(0x98, 0x9f, 0xb0, 0xff),
+            selection: Rgba::new(0x4c, 0x7d, 0xff, 0xff),
+            font: Arc::from(DEFAULT_FONT),
+            icon_size: 32,
+        }
+    }
+}
+
+impl RecentWindowsConfig {
+    /// Whether the switcher actions do anything at all
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// How long a focus must be held before it counts as recently used. A
+    /// window crossed on the way to the target is skipped by this, and input to
+    /// the window overrides it
+    pub fn debounce(&self) -> Duration {
+        Duration::from_millis(u64::from(self.debounce))
+    }
+
+    /// How long the overlay is held back, so a quick tap commits without ever
+    /// drawing it
+    pub fn open_delay(&self) -> Duration {
+        Duration::from_millis(u64::from(self.open_delay))
+    }
+
+    /// Most windows the switcher lists
+    pub fn max_windows(&self) -> usize {
+        usize::from(self.max_windows)
+    }
+
+    pub fn background(&self) -> Rgba {
+        self.background
+    }
+
+    pub fn text(&self) -> Rgba {
+        self.text
+    }
+
+    /// Color of the application identity beneath each title
+    pub fn secondary(&self) -> Rgba {
+        self.secondary
+    }
+
+    /// Color of the row highlight marking the selected window
+    pub fn selection(&self) -> Rgba {
+        self.selection
+    }
+
+    /// Pango font description used for the switcher text
+    pub fn font(&self) -> &str {
+        &self.font
+    }
+
+    /// Logical edge of each window's icon; zero draws no icons
+    pub fn icon_size(&self) -> i32 {
+        self.icon_size
+    }
+
+    pub(crate) fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    pub(crate) fn set_debounce(&mut self, millis: u16) {
+        self.debounce = millis;
+    }
+
+    pub(crate) fn set_open_delay(&mut self, millis: u16) {
+        self.open_delay = millis;
+    }
+
+    pub(crate) fn set_max_windows(&mut self, windows: u8) {
+        self.max_windows = windows;
+    }
+
+    pub(crate) fn set_background(&mut self, color: Rgba) {
+        self.background = color;
+    }
+
+    pub(crate) fn set_text(&mut self, color: Rgba) {
+        self.text = color;
+    }
+
+    pub(crate) fn set_secondary(&mut self, color: Rgba) {
+        self.secondary = color;
+    }
+
+    pub(crate) fn set_selection(&mut self, color: Rgba) {
+        self.selection = color;
+    }
+
+    pub(crate) fn set_font(&mut self, font: String) {
+        self.font = font.into();
+    }
+
+    pub(crate) fn set_icon_size(&mut self, size: i32) {
+        self.icon_size = size;
+    }
+}

@@ -52,6 +52,7 @@ impl DesktopState {
             stack_weight: super::resize::DEFAULT_STACK_WEIGHT,
             grid_weight: super::resize::DEFAULT_STACK_WEIGHT,
             urgent: None,
+            focus_mark: None,
             borderless: false,
             size_hints: super::WindowSizeHints::default(),
             rule_size_bounds: super::RuleSizeBounds::default(),
@@ -70,6 +71,7 @@ impl DesktopState {
             return false;
         };
         let view = self.views.remove(index);
+        self.forget_pending_focus(id);
         self.minimized_order.retain(|candidate| *candidate != id);
         self.remove_from_workspace(view.workspace, id);
         self.repair_workspace_focus(view.workspace);
@@ -203,7 +205,6 @@ impl DesktopState {
         if let Some(workspace) = self.workspace_mut(workspace) {
             workspace.tiled_order.retain(|view| *view != id);
             workspace.floating_stack.retain(|view| *view != id);
-            workspace.focus_history.retain(|view| *view != id);
             if workspace.focused == Some(id) {
                 workspace.focused = None;
             }
@@ -220,27 +221,22 @@ impl DesktopState {
             }
             return;
         }
-        let candidate = self.workspace(workspace_id).and_then(|workspace| {
-            workspace
-                .focused
-                .filter(|id| self.is_focusable(*id))
-                .or_else(|| {
-                    workspace
-                        .focus_history
-                        .iter()
-                        .rev()
-                        .copied()
-                        .find(|id| self.is_focusable(*id))
-                })
-                .or_else(|| {
+        let candidate = self
+            .workspace(workspace_id)
+            .and_then(|workspace| workspace.focused)
+            .filter(|id| self.is_focusable(*id))
+            .or_else(|| {
+                let candidates = self.workspace(workspace_id).map(|workspace| {
                     workspace
                         .tiled_order
                         .iter()
                         .chain(workspace.floating_stack.iter())
                         .copied()
-                        .find(|id| self.is_focusable(*id))
-                })
-        });
+                        .filter(|id| self.is_focusable(*id))
+                        .collect::<Vec<_>>()
+                });
+                self.most_recent(candidates.unwrap_or_default().into_iter())
+            });
         if let Some(workspace) = self.workspace_mut(workspace_id) {
             workspace.focused = candidate;
         }

@@ -1,0 +1,300 @@
+use std::sync::Arc;
+
+use smithay::{
+    backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
+    utils::{Logical, Point, Transform},
+};
+
+use super::worker;
+use crate::{
+    shell::{SceneElement, SceneMemory, ViewIconPixels},
+    switcher::SwitcherEntry,
+};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SwitcherContent {
+    pub(crate) rows: Vec<SwitcherRow>,
+    pub(crate) selected: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SwitcherRow {
+    pub(crate) title: String,
+    pub(crate) app_id: String,
+    pub(crate) icon: Option<SwitcherIcon>,
+}
+
+/// One square icon, premultiplied R, G, B, A, row-major
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SwitcherIcon {
+    pub(crate) edge: i32,
+    pub(crate) pixels: Arc<[u8]>,
+}
+
+impl SwitcherContent {
+    /// Builds the panel content, choosing each window's icon closest to the
+    /// configured edge without ever rendering a new one
+    pub(crate) fn new(entries: &[SwitcherEntry], selected: usize, icon_size: i32) -> Self {
+        Self {
+            rows: entries
+                .iter()
+                .map(|entry| SwitcherRow {
+                    title: entry.title().to_owned(),
+                    app_id: entry.app_id().to_owned(),
+                    icon: (icon_size > 0)
+                        .then(|| best_icon(entry, icon_size))
+                        .flatten(),
+                })
+                .collect(),
+            selected,
+        }
+    }
+}
+
+/// The retained buffer whose edge is nearest the one the panel draws. A themed
+/// name with no retained pixels resolves nothing rather than rasterizing an
+/// icon theme inside the compositor
+fn best_icon(entry: &SwitcherEntry, wanted: i32) -> Option<SwitcherIcon> {
+    entry
+        .icon()?
+        .buffers()
+        .iter()
+        .filter_map(|buffer| match buffer.pixels() {
+            ViewIconPixels::Retained(pixels) => Some(SwitcherIcon {
+                edge: buffer.size(),
+                pixels: Arc::clone(pixels),
+            }),
+            ViewIconPixels::TooLarge | ViewIconPixels::Unsupported => None,
+        })
+        .filter(|icon| icon.edge > 0)
+        .min_by_key(|icon| (icon.edge - wanted).abs())
+}
+
+pub(crate) struct SwitcherOverlay {
+    revision: u64,
+    content: Option<SwitcherContent>,
+    style: sweets_config::RecentWindowsConfig,
+    output: Option<String>,
+    render_needed: bool,
+    panel: Option<Panel>,
+}
+
+struct Panel {
+    output_name: String,
+    location: Point<i32, Logical>,
+    buffer: MemoryRenderBuffer,
+}
+
+impl SwitcherOverlay {
+    pub(crate) fn new(style: sweets_config::RecentWindowsConfig) -> Self {
+        Self {
+            revision: 0,
+            content: None,
+            style,
+            output: None,
+            render_needed: false,
+            panel: None,
+        }
+    }
+
+    /// Shows the panel on one output, or clears it. Returns whether the display
+    /// changed and therefore owes a redraw
+    pub(crate) fn show(&mut self, content: Option<(SwitcherContent, String)>) -> bool {
+        let (content, output) = match content {
+            Some((content, output)) => (Some(content), Some(output)),
+            None => (None, None),
+        };
+        if content == self.content && output == self.output {
+            return false;
+        }
+        self.revision = next_revision(self.revision);
+        self.render_needed = content.is_some();
+        let retire = content.is_none() || output != self.output;
+        let had_pixels = self.panel.is_some();
+        if retire {
+            self.panel = None;
+        }
+        self.content = content;
+        self.output = output;
+        retire && had_pixels
+    }
+
+    pub(crate) fn replace_style(&mut self, style: &sweets_config::RecentWindowsConfig) -> bool {
+        if &self.style == style {
+            return false;
+        }
+        self.style = style.clone();
+        // A reload closes a live switcher, so there is never a panel to restyle
+        false
+    }
+
+    /// Output topology or scale changed under a live panel, so its buffer no
+    /// longer describes the screen
+    pub(crate) fn outputs_changed(&mut self) {
+        if self.content.is_some() {
+            self.revision = next_revision(self.revision);
+            self.render_needed = true;
+            self.panel = None;
+        }
+    }
+
+    pub(crate) fn take_render_request(
+        &mut self,
+        outputs: &[worker::OutputSpec],
+    ) -> Option<worker::SwitcherRequest> {
+        if !self.render_needed {
+            return None;
+        }
+        let content = self.content.clone()?;
+        let name = self.output.clone()?;
+        let Some(output) = outputs.iter().find(|output| output.name == name) else {
+            self.render_needed = false;
+            self.panel = None;
+            return None;
+        };
+        self.render_needed = false;
+        Some(worker::SwitcherRequest {
+            revision: self.revision,
+            content,
+            style: self.style.clone(),
+            output: worker::OutputSpec {
+                name: output.name.clone(),
+                location: output.location,
+                size: output.size,
+                scale: output.scale,
+            },
+        })
+    }
+
+    pub(crate) fn retry_render(&mut self) {
+        if self.content.is_some() {
+            self.render_needed = true;
+        }
+    }
+
+    pub(crate) fn apply(&mut self, result: worker::SwitcherResult) -> bool {
+        if result.revision != self.revision || self.content.is_none() {
+            return false;
+        }
+        self.panel = result.panel.map(|panel| Panel {
+            output_name: panel.output_name,
+            location: panel.location,
+            buffer: MemoryRenderBuffer::from_slice(
+                &panel.pixels,
+                Fourcc::Argb8888,
+                panel.pixel_size,
+                panel.buffer_scale,
+                Transform::Normal,
+                None,
+            ),
+        });
+        self.panel.is_some()
+    }
+
+    pub(crate) fn scene_elements(&self) -> Vec<SceneElement> {
+        if self.content.is_none() {
+            return Vec::new();
+        }
+        self.panel
+            .iter()
+            .map(|panel| {
+                SceneElement::Memory(SceneMemory {
+                    buffer: panel.buffer.clone(),
+                    location: panel.location,
+                    output_name: panel.output_name.clone(),
+                })
+            })
+            .collect()
+    }
+}
+
+fn next_revision(revision: u64) -> u64 {
+    revision.wrapping_add(1).max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SwitcherContent, SwitcherOverlay};
+    use crate::{desktop::ViewId, notify::worker, switcher::SwitcherEntry};
+
+    fn content(selected: usize) -> (SwitcherContent, String) {
+        let entries = (0..3)
+            .map(|number| {
+                SwitcherEntry::new(ViewId::for_test(number), Some("window"), Some("app"), None)
+            })
+            .collect::<Vec<_>>();
+        (
+            SwitcherContent::new(&entries, selected, 0),
+            "HL-1".to_owned(),
+        )
+    }
+
+    fn outputs() -> Vec<worker::OutputSpec> {
+        vec![worker::OutputSpec {
+            name: "HL-1".to_owned(),
+            location: (0, 0).into(),
+            size: (1280, 720).into(),
+            scale: 1.0,
+        }]
+    }
+
+    /// One pixel of a rendered panel, so a test can tell a panel that is on
+    /// screen from one that has only been requested
+    fn rendered() -> worker::RenderedOverlay {
+        worker::RenderedOverlay {
+            output_name: "HL-1".to_owned(),
+            location: (0, 0).into(),
+            pixel_size: (2, 2).into(),
+            buffer_scale: 1,
+            pixels: vec![0; 16],
+        }
+    }
+
+    fn install(overlay: &mut SwitcherOverlay) {
+        let request = overlay
+            .take_render_request(&outputs())
+            .expect("a live panel should request rendering");
+        assert!(overlay.apply(worker::SwitcherResult {
+            revision: request.revision,
+            panel: Some(rendered()),
+        }));
+    }
+
+    #[test]
+    fn a_selection_step_keeps_the_panel_on_screen_until_its_replacement_lands() {
+        let mut overlay = SwitcherOverlay::new(sweets_config::RecentWindowsConfig::default());
+        assert!(!overlay.show(Some(content(1))));
+        install(&mut overlay);
+        assert_eq!(overlay.scene_elements().len(), 1);
+
+        assert!(!overlay.show(Some(content(2))));
+        assert_eq!(overlay.scene_elements().len(), 1);
+        install(&mut overlay);
+        assert_eq!(overlay.scene_elements().len(), 1);
+
+        assert!(overlay.show(None));
+        assert!(overlay.scene_elements().is_empty());
+    }
+
+    #[test]
+    fn a_superseded_render_neither_paints_nor_re_arms() {
+        let mut overlay = SwitcherOverlay::new(sweets_config::RecentWindowsConfig::default());
+        overlay.show(Some(content(1)));
+        let first = overlay
+            .take_render_request(&outputs())
+            .expect("a live panel should request rendering");
+
+        // The walk moved on while that render was in flight
+        overlay.show(Some(content(2)));
+        assert!(!overlay.apply(worker::SwitcherResult {
+            revision: first.revision,
+            panel: Some(rendered()),
+        }));
+
+        let second = overlay
+            .take_render_request(&outputs())
+            .expect("the newer step owes a render");
+        assert!(second.revision > first.revision);
+        assert!(overlay.take_render_request(&outputs()).is_none());
+    }
+}

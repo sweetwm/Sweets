@@ -230,6 +230,7 @@ impl ShellState {
         desktop.replace_reorder_ratio(config.layout().reorder_ratio());
         desktop.replace_floating_step(config.layout().floating_step());
         desktop.replace_snap(config.general().snap());
+        desktop.replace_focus_debounce(config.recent_windows().debounce());
         desktop.replace_layout_cycle(config.layout().cycle());
         desktop.replace_layout_styles(crate::layout::LayoutStyleOverrides::from_config(
             config.layout_styles(),
@@ -569,6 +570,45 @@ impl ShellState {
         self.views
             .iter()
             .filter_map(|view| self.toplevel_snapshot_for(view))
+            .collect()
+    }
+
+    /// Whether this view can still take keyboard focus
+    pub(crate) fn can_focus(&self, id: crate::desktop::ViewId) -> bool {
+        self.desktop.can_focus(id)
+    }
+
+    /// Replaces how long a focus must be held before it counts as recently used
+    pub(crate) fn replace_focus_debounce(&mut self, debounce: std::time::Duration) -> bool {
+        self.desktop.replace_focus_debounce(debounce)
+    }
+
+    /// Records that the focused window received input of its own, which makes
+    /// it recently used however briefly it has been focused
+    pub(crate) fn record_focus_input(&mut self) {
+        self.desktop.record_focus_input();
+    }
+
+    /// The windows the recent-windows switcher offers, most recently used
+    /// first and bounded by the configured list length
+    pub(crate) fn recent_window_entries(
+        &self,
+        limit: usize,
+    ) -> Vec<crate::switcher::SwitcherEntry> {
+        self.desktop
+            .recent_views()
+            .into_iter()
+            .filter_map(|id| {
+                let view = self.views.iter().find(|view| view.id() == id)?;
+                let metadata = view.metadata();
+                Some(crate::switcher::SwitcherEntry::new(
+                    id,
+                    metadata.title.as_deref(),
+                    metadata.app_id.as_deref().or(metadata.class.as_deref()),
+                    metadata.icon,
+                ))
+            })
+            .take(limit)
             .collect()
     }
 

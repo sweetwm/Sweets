@@ -27,6 +27,8 @@ mod scroll;
 
 pub(crate) use bindings::{Action, ButtonMatch, DispatchedAction, GrabRequest, LockAuthority};
 use bindings::{ShortcutState, binding_modifiers};
+
+pub(crate) use bindings::binding_modifiers_for;
 use cursor::{CursorHidePolicies, CursorInactivity, CursorVisibility};
 pub(crate) use cursor::{CursorInactivityDeadline, CursorInactivityTimerUpdate};
 use scroll::ScrollTicks;
@@ -372,12 +374,15 @@ fn handle_event_with_transform<I: InputBackend>(
             }
             None
         }
-        InputEvent::PointerButton { event } => state.pointer_button(
-            event.button_code(),
-            event.state(),
-            event.time_msec(),
-            InputOrigin::Physical,
-        ),
+        InputEvent::PointerButton { event } => {
+            state.record_focus_input();
+            state.pointer_button(
+                event.button_code(),
+                event.state(),
+                event.time_msec(),
+                InputOrigin::Physical,
+            )
+        }
         InputEvent::PointerAxis { event } => {
             state.pointer_axis(axis_frame::<I>(&event), InputOrigin::Physical)
         }
@@ -465,6 +470,7 @@ fn handle_keyboard_event<I: InputBackend>(
     let key_state = event.state();
     if key_state == KeyState::Pressed {
         state.hide_cursor_after_key_press();
+        state.record_focus_input();
     }
     let time = event.time_msec();
     let keyboard = state.keyboard();

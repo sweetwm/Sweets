@@ -199,7 +199,6 @@ impl DesktopState {
         if let Some(target_record) = self.workspace_mut(target.into()) {
             append_unique(&mut target_record.tiled_order, source.tiled_order);
             append_unique(&mut target_record.floating_stack, source.floating_stack);
-            append_unique(&mut target_record.focus_history, source.focus_history);
             if target_record.focused.is_none() {
                 target_record.focused = source.focused;
             }
@@ -222,7 +221,6 @@ impl DesktopState {
         };
         let tiled = std::mem::take(&mut self.workspaces[source_index].tiled_order);
         let floating = std::mem::take(&mut self.workspaces[source_index].floating_stack);
-        let history = std::mem::take(&mut self.workspaces[source_index].focus_history);
         let focused = self.workspaces[source_index].focused.take();
         let source_bounds = self.workspaces[source_index].last_bounds;
         let migrated = tiled.iter().chain(&floating).copied().collect::<Vec<_>>();
@@ -230,7 +228,6 @@ impl DesktopState {
         if let Some(target_record) = self.workspace_mut(target.into()) {
             append_unique(&mut target_record.tiled_order, tiled);
             append_unique(&mut target_record.floating_stack, floating);
-            append_unique(&mut target_record.focus_history, history);
             if target_record.focused.is_none() {
                 target_record.focused = focused;
             }

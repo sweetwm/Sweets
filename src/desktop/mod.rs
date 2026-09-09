@@ -18,6 +18,7 @@ mod output;
 mod pin;
 mod placement;
 mod presentation;
+mod recency;
 mod reset;
 mod resize;
 mod snap;
@@ -356,6 +357,8 @@ struct ViewRecord {
     stack_weight: u32,
     grid_weight: u32,
     urgent: Option<UrgencyMark>,
+    /// Where this view sits in the desktop-wide recency order
+    focus_mark: Option<recency::FocusMark>,
     borderless: bool,
     size_hints: WindowSizeHints,
     rule_size_bounds: RuleSizeBounds,
@@ -381,7 +384,6 @@ struct WorkspaceRecord {
     id: WorkspaceRef,
     tiled_order: Vec<ViewId>,
     floating_stack: Vec<ViewId>,
-    focus_history: Vec<ViewId>,
     focused: Option<ViewId>,
     layout: LayoutKind,
     layout_overridden: bool,
@@ -406,7 +408,6 @@ impl WorkspaceRecord {
             id,
             tiled_order: Vec::new(),
             floating_stack: Vec::new(),
-            focus_history: Vec::new(),
             focused: None,
             layout,
             layout_overridden: false,
@@ -481,6 +482,10 @@ pub(crate) struct DesktopState {
     next_view_id: u64,
     next_output_id: u64,
     next_urgency_mark: u64,
+    next_focus_mark: u64,
+    /// The focus whose debounce has not resolved yet
+    pending_focus: Option<recency::PendingFocus>,
+    focus_debounce: std::time::Duration,
 }
 
 impl Default for DesktopState {
@@ -550,6 +555,9 @@ impl DesktopState {
             next_view_id: 1,
             next_output_id: 1,
             next_urgency_mark: 1,
+            next_focus_mark: 1,
+            pending_focus: None,
+            focus_debounce: std::time::Duration::ZERO,
         }
     }
 
@@ -998,11 +1006,8 @@ impl DesktopState {
                 let (master, stack) = self.deck_tiled_slots(workspace.id);
                 let visible = [master, stack];
                 ordered.extend(
-                    workspace
-                        .focus_history
-                        .iter()
-                        .rev()
-                        .copied()
+                    self.recent_in_workspace(workspace.id)
+                        .into_iter()
                         .filter(|id| visible.contains(&Some(*id))),
                 );
                 for id in visible.into_iter().flatten() {
@@ -1012,11 +1017,8 @@ impl DesktopState {
                 }
             } else {
                 ordered.extend(
-                    workspace
-                        .focus_history
-                        .iter()
-                        .rev()
-                        .copied()
+                    self.recent_in_workspace(workspace.id)
+                        .into_iter()
                         .filter(|id| self.is_focusable(*id) && !self.is_floating(*id)),
                 );
                 for id in workspace
@@ -1158,13 +1160,13 @@ impl DesktopState {
         if workspace.layout != LayoutKind::Monocle {
             return None;
         }
-        workspace
-            .focus_history
+        let candidates = workspace
+            .tiled_order
             .iter()
-            .rev()
-            .chain(workspace.tiled_order.iter())
             .copied()
-            .find(|id| self.is_normal_tiled_participant(*id))
+            .filter(|id| self.is_normal_tiled_participant(*id))
+            .collect::<Vec<_>>();
+        self.most_recent(candidates.into_iter())
     }
 
     fn deck_tiled_slots(&self, workspace_id: WorkspaceRef) -> (Option<ViewId>, Option<ViewId>) {
@@ -1179,13 +1181,13 @@ impl DesktopState {
             .iter()
             .copied()
             .find(|id| self.is_normal_tiled_participant(*id));
-        let stack = workspace
-            .focus_history
+        let candidates = workspace
+            .tiled_order
             .iter()
-            .rev()
-            .chain(workspace.tiled_order.iter())
             .copied()
-            .find(|id| Some(*id) != master && self.is_normal_tiled_participant(*id));
+            .filter(|id| Some(*id) != master && self.is_normal_tiled_participant(*id))
+            .collect::<Vec<_>>();
+        let stack = self.most_recent(candidates.into_iter());
         (master, stack)
     }
 
@@ -1214,10 +1216,9 @@ impl DesktopState {
 
     fn remember_focus(&mut self, workspace: WorkspaceRef, id: ViewId) {
         if let Some(workspace) = self.workspace_mut(workspace) {
-            workspace.focus_history.retain(|focused| *focused != id);
-            workspace.focus_history.push(id);
             workspace.focused = Some(id);
         }
+        self.open_focus_debounce(id, std::time::Instant::now());
         if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
             view.urgent = None;
         }

@@ -272,6 +272,10 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
         BindingAction::FocusCycle(CycleDirection::Previous)
     } else if name.eq_ignore_ascii_case("focus_last") {
         BindingAction::FocusLast
+    } else if name.eq_ignore_ascii_case("recent_next") {
+        BindingAction::RecentWindows(CycleDirection::Next)
+    } else if name.eq_ignore_ascii_case("recent_previous") {
+        BindingAction::RecentWindows(CycleDirection::Previous)
     } else if name.eq_ignore_ascii_case("focus_urgent") {
         BindingAction::FocusUrgent
     } else if name.eq_ignore_ascii_case("swap_with_master") {

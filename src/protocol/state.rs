@@ -299,6 +299,10 @@ impl State {
             animation_profiler: crate::animation::AnimationProfiler::new(),
             config_error_bars: crate::notify::ConfigErrorBars::new(config.notify().clone()),
             mode_indicator: crate::notify::ModeIndicator::new(config.mode_indicator().clone()),
+            switcher: crate::switcher::RecentSwitcher::new(config.recent_windows().clone()),
+            switcher_overlay: crate::notify::SwitcherOverlay::new(config.recent_windows().clone()),
+            switcher_generation: 0,
+            switcher_reveal_pending: false,
             redraw_requested: false,
             xwayland_shell: config.xwayland().enabled().then(|| {
                 smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(display)

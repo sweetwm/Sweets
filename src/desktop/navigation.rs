@@ -116,26 +116,22 @@ impl DesktopState {
         if master != current {
             return Some(master);
         }
-        workspace
-            .focus_history
+        let candidates = workspace
+            .tiled_order
             .iter()
-            .rev()
-            .chain(workspace.tiled_order.iter())
             .copied()
-            .find(|id| *id != current && self.is_normal_tiled_participant(*id))
+            .filter(|id| *id != current && self.is_normal_tiled_participant(*id))
+            .collect::<Vec<_>>();
+        self.most_recent(candidates.into_iter())
     }
 
-    /// The runner-up in the selected workspace's focus history
+    /// The runner-up in the selected workspace's recency order. It reads the
+    /// same desktop-wide order the switcher does, so the two can never disagree
     fn previous_focus_target(&self, current: ViewId) -> Option<ViewId> {
-        let workspace = self
-            .selected_workspace_id()
-            .and_then(|id| self.workspace(id))?;
-        workspace
-            .focus_history
-            .iter()
-            .rev()
-            .copied()
-            .find(|id| *id != current && self.is_focusable(*id))
+        let selected = self.selected_workspace_id()?;
+        self.recent_views()
+            .into_iter()
+            .find(|id| *id != current && self.workspace_for_view(*id) == Some(selected))
     }
 
     pub(crate) fn focus_direction(
@@ -363,11 +359,7 @@ impl DesktopState {
                     let workspace = self
                         .workspace_for_view(candidate)
                         .and_then(|id| self.workspace(id));
-                    let recency = workspace
-                        .into_iter()
-                        .flat_map(|workspace| workspace.focus_history.iter().rev())
-                        .position(|focused| *focused == candidate)
-                        .unwrap_or(usize::MAX);
+                    let recency = std::cmp::Reverse(self.focus_mark(candidate));
                     let order = workspace
                         .into_iter()
                         .flat_map(|workspace| workspace.tiled_order.iter())

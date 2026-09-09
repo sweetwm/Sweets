@@ -65,6 +65,7 @@ mod session;
 mod shell;
 mod state;
 pub(crate) mod surface;
+mod switcher;
 mod xwayland;
 
 pub(crate) use desktop::icon::{CommittedToplevelIcon, committed_toplevel_icon};
@@ -169,6 +170,11 @@ pub(crate) struct State {
     animation_profiler: crate::animation::AnimationProfiler,
     config_error_bars: crate::notify::ConfigErrorBars,
     mode_indicator: crate::notify::ModeIndicator,
+    switcher: crate::switcher::RecentSwitcher,
+    switcher_overlay: crate::notify::SwitcherOverlay,
+    /// Identifies one open switcher, so a reveal deadline outliving it is stale
+    switcher_generation: u64,
+    switcher_reveal_pending: bool,
     redraw_requested: bool,
     xwayland_shell: Option<smithay::wayland::xwayland_shell::XWaylandShellState>,
     _xwayland_keyboard_grab:

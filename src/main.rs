@@ -18,6 +18,7 @@ mod protocol;
 mod rendering;
 mod session;
 mod shell;
+mod switcher;
 
 fn main() -> ExitCode {
     let command = match cli::parse() {

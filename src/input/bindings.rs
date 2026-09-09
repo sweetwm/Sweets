@@ -27,6 +27,7 @@ pub(crate) enum Action {
     Close,
     FocusCycle(CycleDirection),
     FocusLast,
+    RecentWindows(CycleDirection),
     FocusUrgent,
     SwapWithMaster,
     CenterWindow,
@@ -67,6 +68,8 @@ impl Action {
             Self::Close => "close",
             Self::FocusCycle(_) => "focus-cycle",
             Self::FocusLast => "focus-last",
+            Self::RecentWindows(CycleDirection::Next) => "recent-next",
+            Self::RecentWindows(CycleDirection::Previous) => "recent-previous",
             Self::FocusUrgent => "focus-urgent",
             Self::SwapWithMaster => "swap-with-master",
             Self::CenterWindow => "center-window",
@@ -223,6 +226,11 @@ const KEY_SEQUENCE_TIMEOUT: Duration = Duration::from_secs(1);
 const DEFAULT_MODE: usize = 0;
 
 /// Canonical modifier set a binding is matched against
+/// The modifier set held right now, with a level shift reading as none held
+pub(crate) fn binding_modifiers_for(modifiers: &ModifiersState) -> BindingModifiers {
+    binding_modifiers(modifiers).unwrap_or(BindingModifiers::new(false, false, false, false))
+}
+
 pub(super) fn binding_modifiers(modifiers: &ModifiersState) -> Option<BindingModifiers> {
     (!modifiers.iso_level3_shift && !modifiers.iso_level5_shift).then(|| {
         BindingModifiers::new(
@@ -659,6 +667,10 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::Minimize => Action::Minimize,
         BindingAction::RestoreMinimized => Action::RestoreMinimized,
         BindingAction::FocusLast => Action::FocusLast,
+        BindingAction::RecentWindows(direction) => Action::RecentWindows(match direction {
+            ConfigCycleDirection::Next => CycleDirection::Next,
+            ConfigCycleDirection::Previous => CycleDirection::Previous,
+        }),
         BindingAction::FocusUrgent => Action::FocusUrgent,
         BindingAction::SwapWithMaster => Action::SwapWithMaster,
         BindingAction::CenterWindow => Action::CenterWindow,

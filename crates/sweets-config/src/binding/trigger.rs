@@ -18,6 +18,15 @@ impl BindingModifiers {
     pub(crate) const fn from_bits(bits: u8) -> Self {
         Self(bits)
     }
+
+    /// Whether no relevant modifier is held
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
 }
 
 /// Canonical typed combination used for keyboard binding lookup

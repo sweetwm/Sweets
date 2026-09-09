@@ -18,8 +18,10 @@ const MAX_RASTER_SCALE: i32 = 4;
 
 mod layout;
 mod mode;
+mod switcher;
 
 pub(crate) use mode::{logical_extent, render_indicator};
+pub(crate) use switcher::render_switcher;
 
 pub(super) fn render_bar(
     content: &ConfigErrorBarContent,
