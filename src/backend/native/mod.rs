@@ -31,7 +31,7 @@ use smithay::{
 };
 use tracing::{debug, info, warn};
 
-use self::device::NativeDrmDevice;
+use self::device::{NativeDrmDevice, RetireReason};
 pub(crate) use self::{
     device::NativeDrmSource, error::NativeBackendError, render::NativeRenderStatus,
 };
@@ -168,7 +168,9 @@ impl NativeBackend {
             })
             .unwrap_or_default();
         self.retire_gamma_outputs(&output_names);
-        self.devices.remove(&device_id);
+        if let Some(device) = self.devices.remove(&device_id) {
+            device.retire(&mut self.session, RetireReason::SourceInstallFailed);
+        }
         if let Err(error) = self.reconfigure_connected_outputs(true) {
             warn!(%error, "failed to repair outputs after discarding a DRM device");
         }
@@ -215,8 +217,8 @@ impl NativeBackend {
 
     pub(crate) fn change_vt(&mut self, vt: i32) -> Result<(), libseat::Error> {
         // Smithay's libseat notifier disables access before it delivers the
-        // pause event. Restore while this explicit switch still owns DRM; an
-        // external deactivation is instead repaired immediately after resume.
+        // pause event. Restore while this explicit switch still owns DRM, and
+        // an external deactivation is instead repaired immediately after resume
         self.restore_all_gamma();
         self.session.change_vt(vt)
     }
@@ -265,11 +267,7 @@ impl NativeBackend {
                     .unwrap_or_default();
                 self.retire_gamma_outputs(&output_names);
                 if let Some(device) = self.devices.remove(&device_id) {
-                    info!(
-                        device_id,
-                        path = ?device.path(),
-                        "retired removed DRM device"
-                    );
+                    device.retire(&mut self.session, RetireReason::Removed);
                 } else {
                     debug!(device_id, "removed DRM device was not open");
                 }
@@ -329,60 +327,10 @@ impl NativeBackend {
         let mut device_ids = self.devices.keys().copied().collect::<Vec<_>>();
         device_ids.sort_unstable();
         for device_id in device_ids {
-            let Some(mut device) = self.devices.remove(&device_id) else {
+            let Some(device) = self.devices.remove(&device_id) else {
                 continue;
             };
-            let path = device.path().to_owned();
-            info!(
-                device_id,
-                ?path,
-                "native shutdown phase: pausing DRM device"
-            );
-            device.pause();
-            info!(
-                device_id,
-                ?path,
-                "native shutdown phase complete: paused DRM device"
-            );
-
-            info!(
-                device_id,
-                ?path,
-                "native shutdown phase: destroying DRM renderer and outputs"
-            );
-            let device_fd = device.release();
-            info!(
-                device_id,
-                ?path,
-                "native shutdown phase complete: destroyed DRM renderer and outputs"
-            );
-            match device_fd {
-                Ok(fd) => {
-                    info!(
-                        device_id,
-                        ?path,
-                        "native shutdown phase: closing DRM session device"
-                    );
-                    if let Err(error) = self.session.close(fd) {
-                        warn!(
-                            device_id,
-                            ?path,
-                            %error,
-                            "failed to close DRM device through the native session"
-                        );
-                    }
-                    info!(
-                        device_id,
-                        ?path,
-                        "native shutdown phase complete: closed DRM session device"
-                    );
-                }
-                Err(_fd) => warn!(
-                    device_id,
-                    ?path,
-                    "could not close DRM session device explicitly because file descriptor references remain"
-                ),
-            }
+            device.retire(&mut self.session, RetireReason::Shutdown);
         }
 
         self.shutdown_complete = true;
@@ -450,6 +398,14 @@ impl NativeBackend {
     }
 
     fn open_drm_device(&mut self, device_id: u64, path: PathBuf) -> Option<NativeDrmSource> {
+        if self.devices.contains_key(&device_id) {
+            debug!(
+                device_id,
+                ?path,
+                "refusing to open a DRM device that is already held"
+            );
+            return None;
+        }
         match NativeDrmDevice::open(device_id, path.clone(), &mut self.session, self.clear_color) {
             Ok((device, source)) => {
                 self.devices.insert(device_id, device);
