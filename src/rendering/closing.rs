@@ -38,11 +38,11 @@ struct CachedCloseObject {
     qualification: CloseObjectQualification,
     texture: GlesTexture,
     /// The rectangle the object was composited over, which is `close.outer`
-    /// grown to whatever the snapshot's elements actually cover.
+    /// grown to whatever the snapshot's elements actually cover
     bounds: Rectangle<i32, Logical>,
 }
 
-/// `bounds` back in logical coordinates, rounded outward so nothing is lost.
+/// `bounds` back in logical coordinates, rounded outward so nothing is lost
 fn logical_bounds(
     bounds: Rectangle<i32, smithay::utils::Physical>,
     output_geometry: Rectangle<i32, Logical>,
@@ -67,7 +67,7 @@ fn logical_bounds(
 }
 
 /// `bounds` under the same whole-object transform that takes `outer` to
-/// `geometry`, so growing the composite moves its destination with it.
+/// `geometry`, so growing the composite moves its destination with it
 fn transformed_bounds(
     bounds: Rectangle<i32, Logical>,
     outer: crate::layout::LayoutRect,
@@ -174,13 +174,6 @@ impl ClosingRenderCache {
             let outer = Rectangle::new(close.outer.location.into(), close.outer.size.into());
             let physical_outer =
                 physical_rect_from_rounded_edges(outer, output.geometry, output.scale);
-            // Composite over whatever the image needs, not over the rectangle
-            // the shell froze. The two normally agree, but the snapshot is
-            // whatever the last render produced and the frozen rectangle is
-            // current shell state, so they can differ by a frame - and
-            // compositing over the smaller one silently clips whichever side
-            // falls outside, the border first. `bounds` is carried so the
-            // whole-object mapping below moves the same rectangle.
             let bounds = elements.iter().fold(physical_outer, |bounds, element| {
                 use smithay::backend::renderer::element::Element;
                 bounds.merge(element.geometry(output.scale.into()))

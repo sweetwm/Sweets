@@ -35,7 +35,6 @@ use super::{
 
 struct PendingResizeTexture {
     texture: GlesTexture,
-    sync: SyncPoint,
     content: Rectangle<i32, Logical>,
     crop: Rectangle<i32, Logical>,
     space: super::snapshot::SnapshotOutputSpace,
@@ -53,11 +52,8 @@ struct AcceptedResizeTexture {
 
 struct ResizeEntry {
     key: ResizeEntryKey,
-    /// True on the output the window ends up on
     owns_content: bool,
-    /// True when no image of where the window came from exists anywhere
     source_unavailable: bool,
-    /// Absent for a transition whose destination frame covers its whole path
     source: Option<GlesTexture>,
     accepted: Option<AcceptedResizeTexture>,
     pending: Option<PendingResizeTexture>,
@@ -222,11 +218,10 @@ impl ResizeRenderCache {
             resize.edge_extension()
         };
         let extension = (f64::from(logical_extension) * output.scale).ceil() as i32;
-        let (texture, sync) =
+        let (texture, _sync) =
             render_frozen_content(renderer, frozen, physical_crop.size, extension)?;
         self.entries[index].pending = Some(PendingResizeTexture {
             texture: texture.clone(),
-            sync,
             content,
             crop,
             space: output.into(),
@@ -346,7 +341,6 @@ impl ResizeRenderCache {
             let Some(pending) = entry.pending.take() else {
                 continue;
             };
-            let _copy_complete = pending.sync.is_reached();
             let replacement = super::snapshot::SnapshotContentReplacement {
                 view_id: entry.key.view_id,
                 texture: pending.texture.clone(),
