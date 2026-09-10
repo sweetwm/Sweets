@@ -101,12 +101,10 @@ pub(crate) struct WindowCaptureProjection {
 /// consume this same ready geometry
 #[derive(Clone, Copy)]
 pub(crate) struct WindowVisualFrame<'a> {
-    view_id: ViewId,
     root: &'a WlSurface,
     geometry: WindowVisualGeometry,
     output_name: &'a str,
     output_clip: Option<Rectangle<i32, Logical>>,
-    snapshot_output_clip: Option<Rectangle<i32, Logical>>,
     appearance: PresentedAppearance,
     damage_policy: SurfaceDamagePolicy,
     image: SceneViewImage,
@@ -114,10 +112,6 @@ pub(crate) struct WindowVisualFrame<'a> {
 }
 
 impl WindowVisualFrame<'_> {
-    pub(crate) const fn view_id(&self) -> ViewId {
-        self.view_id
-    }
-
     pub(crate) fn root(&self) -> &WlSurface {
         self.root
     }
@@ -144,22 +138,6 @@ impl WindowVisualFrame<'_> {
 
     pub(crate) const fn snapshot_owner(&self) -> Option<crate::shell::ImageId> {
         self.image.refreshed()
-    }
-
-    pub(crate) const fn damage_policy(&self) -> SurfaceDamagePolicy {
-        self.damage_policy
-    }
-
-    pub(crate) fn opacity(&self) -> f32 {
-        self.appearance.opacity()
-    }
-
-    pub(crate) fn corner_radius(&self) -> sweets_config::CornerRadius {
-        self.appearance.corner_radius()
-    }
-
-    pub(crate) fn visual_epoch(&self) -> u64 {
-        self.appearance.visual_epoch()
     }
 
     pub(crate) fn has_root_buffer(&self) -> bool {
@@ -192,33 +170,6 @@ impl WindowVisualFrame<'_> {
             protocol_blur,
             optimized_blur_source: false,
             exclusive_output: self.output_clip.is_some(),
-            special: self.special,
-        }
-    }
-
-    /// Natural client pixels for an offscreen snapshot. Compositor opacity,
-    /// rounding, borders, and backdrop effects remain frame metadata and are
-    /// never baked into this surface tree
-    pub(crate) fn snapshot_scene_surface(&self) -> SceneSurface {
-        let content = self.geometry.content_rectangle();
-        let clip = self.snapshot_output_clip.map_or(Some(content), |output| {
-            content
-                .intersection(output)
-                .or_else(|| Some(Rectangle::new(output.loc, (0, 0).into())))
-        });
-        SceneSurface {
-            surface: self.root.clone(),
-            location: self.geometry.surface_location(),
-            clip,
-            visibility: None,
-            output_name: self.output_name.to_owned(),
-            image: SceneViewImage::Unrelated,
-            damage_policy: self.damage_policy,
-            rounding: None,
-            opacity: 1.0,
-            protocol_blur: None,
-            optimized_blur_source: false,
-            exclusive_output: self.snapshot_output_clip.is_some(),
             special: self.special,
         }
     }
@@ -303,12 +254,10 @@ impl ShellState {
             SceneViewImage::Unrelated
         };
         Some(WindowVisualFrame {
-            view_id: id,
             root: view.root_surface(),
             geometry,
             output_name,
             output_clip: clips.presentation,
-            snapshot_output_clip: clips.snapshot,
             appearance,
             damage_policy: if view.is_x11() {
                 SurfaceDamagePolicy::FullOnFractionalScale

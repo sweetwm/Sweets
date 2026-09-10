@@ -141,13 +141,20 @@ impl SceneSurface {
 /// Which outputs one resize transition belongs to while it runs
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ResizeOutputOwnership {
-    /// The output pacing the transition.
+    /// The output this transition started on, fixed for its whole run.
+    ///
+    /// Deliberately not the pacing output. A crossing motion hands its clock
+    /// to the destination once the window's majority has moved there, so
+    /// `GeometryMotion::pacing_output` answers differently for the second half
+    /// of every crossing while this does not. Reading the two as one published
+    /// a view's cached image on the monitor being left; see
+    /// `ResizeEntry::owns_content`.
     source: String,
     outputs: super::transition::motion::MotionOutputs,
 }
 
 impl ResizeOutputOwnership {
-    /// A resize that stays on the output pacing it
+    /// A resize that may be drawn only on the output it started on
     pub(crate) fn confined(source: String) -> Self {
         Self {
             source,
@@ -162,7 +169,7 @@ impl ResizeOutputOwnership {
         }
     }
 
-    /// True while this resize may only be drawn on the output pacing it
+    /// True while this resize may only be drawn on the output it started on
     pub(crate) const fn is_confined(&self) -> bool {
         self.outputs.is_confined()
     }
