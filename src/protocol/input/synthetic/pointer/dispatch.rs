@@ -19,6 +19,7 @@ use smithay::{
 use tracing::{debug, trace, warn};
 
 use super::{State, VIRTUAL_POINTER_LIMIT, VirtualPointerGlobalData};
+use crate::protocol::unhandled;
 
 pub(in crate::protocol) const PROTOCOL_VERSION: u32 = 2;
 
@@ -91,7 +92,10 @@ impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for State {
                     .map(|output| output.name()),
             ),
             zwlr_virtual_pointer_manager_v1::Request::Destroy => return,
-            _ => unreachable!(),
+            _ => {
+                unhandled::request(resource);
+                return;
+            }
         };
 
         let requested_seat = seat.as_ref().and_then(Seat::<State>::from_resource);
@@ -228,7 +232,7 @@ impl Dispatch<ZwlrVirtualPointerV1, VirtualPointerUserData> for State {
                 });
             }
             zwlr_virtual_pointer_v1::Request::Destroy => {}
-            _ => unreachable!(),
+            _ => unhandled::request(resource),
         }
     }
 

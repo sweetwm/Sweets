@@ -446,7 +446,9 @@ impl BindingBuilder {
                 // Only the default set carries no name, and it was removed
                 let name = set.name.clone().unwrap_or_else(|| {
                     debug_assert!(false, "a mode set always carries its declared name");
-                    BindingModeName::parse("mode").unwrap_or_else(|_| unreachable!())
+                    BindingModeName::parse("mode").unwrap_or_else(|_| {
+                        unreachable!("the fallback mode name is a valid identifier")
+                    })
                 });
                 let bindings = build_set(set.pending, mod_key, &names, Some(&name))?;
                 Ok(BindingModeSet::new(name, bindings))

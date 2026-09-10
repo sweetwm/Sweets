@@ -41,7 +41,9 @@ impl fmt::Display for ScanoutError {
             Self::Egl(_) => "initializing EGL",
             Self::Renderer(_) => "initializing the GLES renderer",
             Self::DmabufFeedback(_) => "building DMA-BUF feedback",
-            Self::MissingRenderNode => unreachable!(),
+            Self::MissingRenderNode => {
+                unreachable!("a missing render node returns above this table")
+            }
             Self::Compositor(_) => "creating the DRM compositor",
             Self::AdaptiveSync(_) => "changing adaptive-sync state",
             Self::AdaptiveSyncUnsupported => {

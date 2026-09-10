@@ -19,7 +19,7 @@ use smithay::{
 use tracing::warn;
 
 use super::{State, security};
-use crate::backend::OutputHeadSnapshot;
+use crate::{backend::OutputHeadSnapshot, protocol::unhandled};
 
 const VERSION: u32 = 1;
 const MAX_GAMMA_SIZE: u32 = 65_536;
@@ -162,7 +162,7 @@ impl Dispatch<Manager, ()> for State {
     fn request(
         state: &mut Self,
         _client: &Client,
-        _manager: &Manager,
+        manager: &Manager,
         request: zwlr_gamma_control_manager_v1::Request,
         _data: &(),
         _display: &DisplayHandle,
@@ -210,7 +210,7 @@ impl Dispatch<Manager, ()> for State {
                 state.gamma_control.controls.insert(output_name, control);
             }
             zwlr_gamma_control_manager_v1::Request::Destroy => {}
-            _ => unreachable!(),
+            _ => unhandled::request(manager),
         }
     }
 }
@@ -255,7 +255,7 @@ impl Dispatch<Control, ControlData> for State {
                 }
             }
             zwlr_gamma_control_v1::Request::Destroy => {}
-            _ => unreachable!(),
+            _ => unhandled::request(control),
         }
     }
 

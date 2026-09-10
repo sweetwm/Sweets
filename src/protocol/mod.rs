@@ -66,6 +66,7 @@ mod shell;
 mod state;
 pub(crate) mod surface;
 mod switcher;
+mod unhandled;
 mod xwayland;
 
 pub(crate) use desktop::icon::{CommittedToplevelIcon, committed_toplevel_icon};
