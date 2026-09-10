@@ -12,6 +12,21 @@ const MAX_FINDINGS: usize = 64;
 /// Longest a bounded transition may legitimately hold the presentation
 const MAX_HELD_PRESENTATION: Duration = Duration::from_secs(20);
 
+/// Which of the two settled-sweep sites is observing
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum SweepKind {
+    Capture,
+    Drain,
+}
+
+/// What a hold past the bound reports about itself
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct HeldReport {
+    pub(super) held: Duration,
+    pub(super) sweeps: u32,
+    pub(super) captures: u32,
+}
+
 /// One settled managed view as the audit sees it
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct AuditSample {
@@ -76,6 +91,8 @@ pub(super) struct PresentationAudit {
     /// When the current uninterrupted hold began, if the desktop is held
     held_since: Option<Instant>,
     held_reported: bool,
+    held_sweeps: u32,
+    held_captures: u32,
 }
 
 impl PresentationAudit {
@@ -123,20 +140,33 @@ impl PresentationAudit {
         reports
     }
 
-    /// Observes one sweep that found the desktop held, and returns how long
-    /// the hold has lasted once it passes the bound
-    fn observe_held(&mut self, owner: PresentationOwner, now: Instant) -> Option<Duration> {
+    /// Observes one sweep that found the desktop held, and describes the hold
+    /// once it passes the bound
+    fn observe_held(
+        &mut self,
+        owner: PresentationOwner,
+        now: Instant,
+        kind: SweepKind,
+    ) -> Option<HeldReport> {
         if owner.is_direct_manipulation() {
             self.release();
             return None;
         }
         let since = *self.held_since.get_or_insert(now);
+        self.held_sweeps = self.held_sweeps.saturating_add(1);
+        if kind == SweepKind::Capture {
+            self.held_captures = self.held_captures.saturating_add(1);
+        }
         let held = now.saturating_duration_since(since);
         if held < MAX_HELD_PRESENTATION || self.held_reported {
             return None;
         }
         self.held_reported = true;
-        Some(held)
+        Some(HeldReport {
+            held,
+            sweeps: self.held_sweeps,
+            captures: self.held_captures,
+        })
     }
 
     /// Observes one sweep that found the desktop settled
@@ -146,6 +176,8 @@ impl PresentationAudit {
         }
         self.held_since = None;
         self.held_reported = false;
+        self.held_sweeps = 0;
+        self.held_captures = 0;
     }
 
     /// Drops retained state for a view that no longer exists
@@ -159,9 +191,7 @@ impl PresentationAudit {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct DrawnSample {
     pub(super) view_id: ViewId,
-    /// Content rectangle this frame is actually drawing the view at.
     pub(super) drawn_size: (i32, i32),
-    /// Size the client has actually committed.
     pub(super) committed_size: Option<(i32, i32)>,
 }
 
@@ -189,10 +219,7 @@ impl CoverageProbe {
     }
 
     /// Reports each distinct mismatch once, so a transition that spans many
-    /// frames produces one line rather than one per frame.
-    ///
-    /// A mismatch it cannot record is not reported either: this runs per frame,
-    /// and a saturated table would otherwise turn into a per-frame log.
+    /// frames produces one line rather than one per frame
     fn observe(&mut self, sample: DrawnSample) -> bool {
         if !positive(sample.drawn_size)
             || covers(sample.drawn_size, sample.committed_size)
@@ -211,21 +238,18 @@ impl CoverageProbe {
 }
 
 impl super::ShellState {
-    /// Audits the settled desktop and reports any confirmed divergence.
-    ///
-    /// Runs only at the two discrete moments where the presentation may be at
-    /// rest: after the transaction chain drains, and before the next capture
-    /// mutates it. It never runs per frame, per commit or per motion event.
-    ///
-    /// A sweep that finds an owner still holding the desktop cannot compare
-    /// anything - that is the point of a held presentation - so it observes
-    /// how long the hold has lasted instead.
-    pub(super) fn audit_settled_presentation(&mut self) {
+    /// Audits the settled desktop and reports any confirmed divergence
+    pub(super) fn audit_settled_presentation(&mut self, kind: SweepKind) {
         if let Some(owner) = self.presentation_owner() {
-            if let Some(held) = self.presentation_audit.observe_held(owner, Instant::now()) {
+            if let Some(report) = self
+                .presentation_audit
+                .observe_held(owner, Instant::now(), kind)
+            {
                 warn!(
                     ?owner,
-                    held_ms = held.as_millis(),
+                    held_ms = report.held.as_millis(),
+                    sweeps = report.sweeps,
+                    captures = report.captures,
                     "presentation held far longer than any bounded transition"
                 );
             }
@@ -312,7 +336,7 @@ mod tests {
 
     use super::{
         AuditFinding, AuditSample, MAX_HELD_PRESENTATION, PresentationAudit, PresentationOwner,
-        classify,
+        SweepKind, classify,
     };
     use crate::desktop::ViewId;
 
@@ -337,7 +361,7 @@ mod tests {
             classify(sample(Some((918, 1_035)), Some((918, 1_035)), 1)),
             Some(AuditFinding::StaleConfigure)
         );
-        // Correct configure, client simply has not filled the slot.
+        // Correct configure, client simply has not filled the slot
         assert_eq!(
             classify(sample(Some((918, 2_090)), Some((918, 1_035)), 1)),
             Some(AuditFinding::UncoveredContent)
@@ -394,15 +418,17 @@ mod tests {
         );
     }
 
-    /// A desktop that never settles is the one state every other finding here
-    /// is blind to, so the hold is reported once and only after the bound.
     #[test]
     fn a_hold_past_the_bound_reports_once_and_resets_when_released() {
         let mut audit = PresentationAudit::default();
         let start = Instant::now();
         assert!(
             audit
-                .observe_held(PresentationOwner::QueuedTransaction, start)
+                .observe_held(
+                    PresentationOwner::QueuedTransaction,
+                    start,
+                    SweepKind::Drain
+                )
                 .is_none()
         );
         assert!(
@@ -410,6 +436,7 @@ mod tests {
                 .observe_held(
                     PresentationOwner::QueuedTransaction,
                     start + MAX_HELD_PRESENTATION - Duration::from_millis(1),
+                    SweepKind::Drain,
                 )
                 .is_none()
         );
@@ -418,6 +445,7 @@ mod tests {
                 .observe_held(
                     PresentationOwner::GeometryMotion,
                     start + MAX_HELD_PRESENTATION,
+                    SweepKind::Drain,
                 )
                 .is_some()
         );
@@ -426,6 +454,7 @@ mod tests {
                 .observe_held(
                     PresentationOwner::GeometryMotion,
                     start + MAX_HELD_PRESENTATION * 2,
+                    SweepKind::Drain,
                 )
                 .is_none()
         );
@@ -435,19 +464,86 @@ mod tests {
                 .observe_held(
                     PresentationOwner::QueuedTransaction,
                     start + MAX_HELD_PRESENTATION * 2,
+                    SweepKind::Drain,
                 )
                 .is_none()
         );
     }
 
-    /// A pointer grab has no bounded duration, so it must never be reported.
+    #[test]
+    fn a_held_report_separates_sustained_input_from_a_stuck_owner() {
+        let mut sustained = PresentationAudit::default();
+        let start = Instant::now();
+        let mut report = None;
+        for step in 0..=40 {
+            report = sustained.observe_held(
+                PresentationOwner::GeometryMotion,
+                start + MAX_HELD_PRESENTATION * step / 40,
+                // Every action captures before installing its round
+                SweepKind::Capture,
+            );
+        }
+        let sustained = report.expect("the bound was passed");
+        assert_eq!(sustained.sweeps, 41);
+        assert_eq!(sustained.captures, 41);
+
+        let mut stuck = PresentationAudit::default();
+        assert!(
+            stuck
+                .observe_held(PresentationOwner::GeometryMotion, start, SweepKind::Drain)
+                .is_none()
+        );
+        let stuck = stuck
+            .observe_held(
+                PresentationOwner::GeometryMotion,
+                start + MAX_HELD_PRESENTATION,
+                SweepKind::Drain,
+            )
+            .expect("the bound was passed");
+        assert_eq!(stuck.held, sustained.held);
+        assert_eq!(stuck.sweeps, 2);
+        assert_eq!(stuck.captures, 0);
+    }
+
+    #[test]
+    fn releasing_resets_the_hold_counters() {
+        let mut audit = PresentationAudit::default();
+        let start = Instant::now();
+        for step in 0..3 {
+            audit.observe_held(
+                PresentationOwner::Outgoing,
+                start + Duration::from_millis(step),
+                SweepKind::Capture,
+            );
+        }
+        audit.release();
+        assert!(
+            audit
+                .observe_held(PresentationOwner::Outgoing, start, SweepKind::Drain)
+                .is_none()
+        );
+        let report = audit
+            .observe_held(
+                PresentationOwner::Outgoing,
+                start + MAX_HELD_PRESENTATION,
+                SweepKind::Drain,
+            )
+            .expect("the bound was passed");
+        assert_eq!(report.sweeps, 2);
+        assert_eq!(report.captures, 0);
+    }
+
     #[test]
     fn direct_manipulation_never_reports_a_hold() {
         let mut audit = PresentationAudit::default();
         let start = Instant::now();
         assert!(
             audit
-                .observe_held(PresentationOwner::InteractiveResize, start)
+                .observe_held(
+                    PresentationOwner::InteractiveResize,
+                    start,
+                    SweepKind::Drain
+                )
                 .is_none()
         );
         assert!(
@@ -455,6 +551,7 @@ mod tests {
                 .observe_held(
                     PresentationOwner::InteractiveResize,
                     start + MAX_HELD_PRESENTATION * 3,
+                    SweepKind::Drain,
                 )
                 .is_none()
         );
