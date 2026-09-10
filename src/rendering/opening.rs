@@ -248,11 +248,6 @@ impl OpeningRenderCache {
             accepted_opacity: open.fade.clamp(0.0, 1.0),
             accepted_radius: sweets_config::CornerRadius::default(),
             whole_object: true,
-            // Declared at the slot rather than at the projected pose. A round
-            // superseding this opening animates the slot and continues the
-            // transform itself, so what it needs to crop is one natural-size
-            // image of the whole window - the same thing every other resize
-            // source is.
             resize_source: Some(OpeningResizeSource {
                 texture: content,
                 content: Rectangle::new(open.content.location.into(), open.content.size.into()),
@@ -313,7 +308,7 @@ impl OpeningRenderCache {
                 radius: pending.radius,
             };
             // A resize superseding this opening interpolates from the alpha it
-            // was accepted at, so the copy it samples must be opaque.
+            // was accepted at, so the copy it samples must be opaque
             let resize_source =
                 pending
                     .resize_source
@@ -380,7 +375,7 @@ fn prepare_fade(
         accepted_radius: open.radius,
         whole_object: false,
         // The same pixels without the fade, so a resize taking this opening
-        // over interpolates the alpha itself instead of compounding it.
+        // over interpolates the alpha itself instead of compounding it
         resize_source: Some(OpeningResizeSource { texture, content }),
     })
 }
