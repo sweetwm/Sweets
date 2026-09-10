@@ -18,7 +18,7 @@ use tracing::{debug, warn};
 use crate::{
     animation::TransitionGeneration,
     desktop::ViewId,
-    shell::{FrozenResizeContent, SceneResize, SceneViewImage, SurfaceDamagePolicy},
+    shell::{FrozenResizeContent, SceneResize, SceneViewImage},
 };
 
 use super::animation_snapshot::AnimationSnapshotError;
@@ -57,13 +57,13 @@ struct AcceptedResizeTexture {
 
 struct ResizeEntry {
     key: ResizeEntryKey,
-    /// True on the output pacing this transition.
+    /// True on the output the window ends up on.
     ///
     /// Only that one publishes the view's cached image, so a seam-visible
     /// resize cannot leave a later close holding the neighbour's copy of the
-    /// window at the neighbour's density. It is also the only one that has the
-    /// window to publish: a crossing resize starts with its rectangle wholly on
-    /// the pacing output.
+    /// window at the neighbour's density. It is the destination rather than
+    /// the output pacing the transition, and those differ for the whole first
+    /// half of a crossing; see where it is set.
     owns_content: bool,
     /// True when no image of where the window came from exists anywhere.
     ///
@@ -700,10 +700,7 @@ fn snapshot_descriptor(
         output_geometry: output.geometry,
         output_scale: output.scale,
         output_transform: output.transform,
-        opacity_basis: 1.0,
-        corner_radius: sweets_config::CornerRadius::default(),
         visual_epoch: 0,
-        damage_policy: SurfaceDamagePolicy::Tracked,
     }
 }
 

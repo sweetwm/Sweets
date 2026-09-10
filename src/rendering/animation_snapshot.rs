@@ -1,8 +1,3 @@
-#![allow(
-    dead_code,
-    reason = "Phase 9 Slice 2 keeps animation snapshots dormant until a later visible transition"
-)]
-
 use std::{error::Error, fmt};
 
 use smithay::{
@@ -25,10 +20,7 @@ use smithay::{
 };
 
 use crate::{
-    animation::TransitionGeneration,
-    desktop::ViewId,
-    layout::LayoutRect,
-    shell::{SceneSurface, SurfaceDamagePolicy, WindowVisualFrame},
+    animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect, shell::SceneSurface,
 };
 
 use super::{
@@ -111,44 +103,30 @@ fn destination_commit_policy(
     }
 }
 
-pub(crate) struct AnimationSnapshotRequest<'a> {
-    pub(crate) frame: WindowVisualFrame<'a>,
-    pub(crate) transition: TransitionGeneration,
-    pub(crate) role: AnimationSnapshotRole,
-    /// Revision supplied by the future transition owner. It changes for a
-    /// destination content update but is deliberately excluded from the
-    /// failure latch qualification
-    pub(crate) content_revision: u64,
-    pub(crate) output_geometry: Rectangle<i32, Logical>,
-    pub(crate) output_scale: f64,
-    pub(crate) output_transform: Transform,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct AnimationSnapshotMetadata {
-    pub(crate) view_id: ViewId,
-    pub(crate) transition: TransitionGeneration,
-    pub(crate) role: AnimationSnapshotRole,
-    pub(crate) output_name: String,
-    pub(crate) renderer_context: ErasedContextId,
-    pub(crate) outer: Rectangle<i32, Logical>,
-    pub(crate) content: Rectangle<i32, Logical>,
-    pub(crate) surface_location: Point<i32, Logical>,
-    pub(crate) physical_clip: Rectangle<i32, Physical>,
-    pub(crate) output_scale: f64,
-    pub(crate) output_transform: Transform,
-    pub(crate) opacity_basis: f32,
-    pub(crate) corner_radius: sweets_config::CornerRadius,
-    pub(crate) visual_epoch: u64,
-    pub(crate) damage_policy: SurfaceDamagePolicy,
-}
-
+/// What a snapshot borrowed to build its texture, held until the copy fence.
+///
+/// The lease exists so the imported textures and Smithay renderer-buffer
+/// leases, and with them their explicit-sync release points, outlive the
+/// offscreen copy. A field nothing reads is therefore doing its whole job by
+/// existing, which is why the annotations below are `expect` rather than
+/// `allow`: if one of them ever gains a reader, the compiler says so instead
+/// of staying quiet.
 enum SnapshotSourceLease {
     Surface {
         elements: Vec<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+        #[expect(
+            dead_code,
+            reason = "held so each RendererBuffer's explicit-sync release point outlives the copy"
+        )]
         buffers: Vec<RendererBuffer>,
     },
-    Cached(Vec<SceneRenderElement>),
+    Cached(
+        #[expect(
+            dead_code,
+            reason = "held so the cached source elements outlive the offscreen copy fence"
+        )]
+        Vec<SceneRenderElement>,
+    ),
 }
 
 struct SnapshotCopyCompletion<L> {
@@ -182,15 +160,10 @@ impl<L> SnapshotCopyCompletion<L> {
 
 pub(crate) struct PreparedAnimationSnapshot {
     texture: GlesTexture,
-    metadata: AnimationSnapshotMetadata,
     completion: SnapshotCopyCompletion<SnapshotSourceLease>,
 }
 
 impl PreparedAnimationSnapshot {
-    pub(crate) fn texture(&self) -> Option<&GlesTexture> {
-        self.completion.is_ready().then_some(&self.texture)
-    }
-
     /// The copy and its consumer are submitted on the same renderer context,
     /// so GL command ordering makes the texture usable before a CPU-side fence
     /// poll reports completion. The retained lease still lives until the fence.
@@ -198,22 +171,8 @@ impl PreparedAnimationSnapshot {
         &self.texture
     }
 
-    pub(crate) fn metadata(&self) -> &AnimationSnapshotMetadata {
-        &self.metadata
-    }
-
     pub(crate) fn poll_ready(&mut self) -> bool {
         self.completion.poll_ready()
-    }
-
-    pub(crate) fn retained_source_buffers(&self) -> usize {
-        self.completion
-            .source_lease
-            .as_ref()
-            .map_or(0, |lease| match lease {
-                SnapshotSourceLease::Surface { buffers, .. } => buffers.len(),
-                SnapshotSourceLease::Cached(_) => 0,
-            })
     }
 }
 
@@ -228,10 +187,7 @@ pub(crate) struct CachedAnimationSnapshotRequest {
     pub(crate) output_geometry: Rectangle<i32, Logical>,
     pub(crate) output_scale: f64,
     pub(crate) output_transform: Transform,
-    pub(crate) opacity_basis: f32,
-    pub(crate) corner_radius: sweets_config::CornerRadius,
     pub(crate) visual_epoch: u64,
-    pub(crate) damage_policy: SurfaceDamagePolicy,
 }
 
 pub(crate) struct SceneAnimationSnapshotRequest {
@@ -241,7 +197,6 @@ pub(crate) struct SceneAnimationSnapshotRequest {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SnapshotFailureReason {
-    EmptyContent,
     InvalidGeometry,
     EntryLimit,
     PixelLimit,
@@ -433,66 +388,6 @@ pub(crate) struct AnimationSnapshotCache {
 }
 
 impl AnimationSnapshotCache {
-    pub(crate) fn prepare(
-        &mut self,
-        renderer: &mut GlesRenderer,
-        request: AnimationSnapshotRequest<'_>,
-    ) -> Result<&mut PreparedAnimationSnapshot, AnimationSnapshotError> {
-        self.maintain();
-        if !request.output_scale.is_finite() || request.output_scale <= 0.0 {
-            return Err(AnimationSnapshotError::Rejected(
-                SnapshotFailureReason::InvalidGeometry,
-            ));
-        }
-        let geometry = request.frame.geometry();
-        let renderer_context = renderer.context_id().erased();
-        let qualification = SnapshotQualification {
-            view_id: request.frame.view_id(),
-            transition: request.transition,
-            role: request.role,
-            output_name: request.frame.output_name().to_owned(),
-            renderer_context: renderer_context.clone(),
-            scale_bits: request.output_scale.to_bits(),
-            transform: request.output_transform,
-            outer: geometry.outer_rectangle(),
-            content: geometry.content_rectangle(),
-            surface_location: geometry.surface_location(),
-            visual_epoch: request.frame.visual_epoch(),
-        };
-        let key = SnapshotKey {
-            qualification,
-            content_revision: request.content_revision,
-        };
-        let physical_clip = physical_rect_from_rounded_edges(
-            geometry.content_rectangle(),
-            request.output_geometry,
-            request.output_scale,
-        );
-        let metadata = AnimationSnapshotMetadata {
-            view_id: request.frame.view_id(),
-            transition: request.transition,
-            role: request.role,
-            output_name: request.frame.output_name().to_owned(),
-            renderer_context,
-            outer: geometry.outer_rectangle(),
-            content: geometry.content_rectangle(),
-            surface_location: geometry.surface_location(),
-            physical_clip,
-            output_scale: request.output_scale,
-            output_transform: request.output_transform,
-            opacity_basis: request.frame.opacity(),
-            corner_radius: request.frame.corner_radius(),
-            visual_epoch: request.frame.visual_epoch(),
-            damage_policy: request.frame.damage_policy(),
-        };
-        self.retire_replaced_destination(&key);
-        self.snapshots
-            .prepare_with(key, physical_clip.size, || {
-                prepare_surface_snapshot(renderer, request, metadata)
-            })
-            .map_err(AnimationSnapshotError::from_prepare)
-    }
-
     pub(crate) fn prepare_cached(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -521,8 +416,8 @@ impl AnimationSnapshotCache {
             view_id: request.view_id,
             transition: request.transition,
             role: request.role,
-            output_name: request.output_name.clone(),
-            renderer_context: renderer_context.clone(),
+            output_name: request.output_name,
+            renderer_context,
             scale_bits: request.output_scale.to_bits(),
             transform: request.output_transform,
             outer,
@@ -533,23 +428,6 @@ impl AnimationSnapshotCache {
         let key = SnapshotKey {
             qualification,
             content_revision: request.content_revision,
-        };
-        let metadata = AnimationSnapshotMetadata {
-            view_id: request.view_id,
-            transition: request.transition,
-            role: request.role,
-            output_name: request.output_name,
-            renderer_context,
-            outer,
-            content,
-            surface_location: request.content.location.into(),
-            physical_clip,
-            output_scale: request.output_scale,
-            output_transform: request.output_transform,
-            opacity_basis: request.opacity_basis,
-            corner_radius: request.corner_radius,
-            visual_epoch: request.visual_epoch,
-            damage_policy: request.damage_policy,
         };
         self.retire_replaced_destination(&key);
         self.snapshots
@@ -595,7 +473,6 @@ impl AnimationSnapshotCache {
                 )?;
                 Ok(PreparedAnimationSnapshot {
                     texture,
-                    metadata,
                     completion: SnapshotCopyCompletion::new(
                         sync,
                         SnapshotSourceLease::Cached(elements),
@@ -635,8 +512,8 @@ impl AnimationSnapshotCache {
             view_id: descriptor.view_id,
             transition: descriptor.transition,
             role: descriptor.role,
-            output_name: descriptor.output_name.clone(),
-            renderer_context: renderer_context.clone(),
+            output_name: descriptor.output_name,
+            renderer_context,
             scale_bits: descriptor.output_scale.to_bits(),
             transform: descriptor.output_transform,
             outer,
@@ -647,23 +524,6 @@ impl AnimationSnapshotCache {
         let key = SnapshotKey {
             qualification,
             content_revision: descriptor.content_revision,
-        };
-        let metadata = AnimationSnapshotMetadata {
-            view_id: descriptor.view_id,
-            transition: descriptor.transition,
-            role: descriptor.role,
-            output_name: descriptor.output_name,
-            renderer_context,
-            outer,
-            content,
-            surface_location: request.scene.location,
-            physical_clip,
-            output_scale: descriptor.output_scale,
-            output_transform: descriptor.output_transform,
-            opacity_basis: descriptor.opacity_basis,
-            corner_radius: descriptor.corner_radius,
-            visual_epoch: descriptor.visual_epoch,
-            damage_policy: descriptor.damage_policy,
         };
         let existing = self
             .snapshots
@@ -732,7 +592,12 @@ impl AnimationSnapshotCache {
         self.retire_replaced_destination(&key);
         self.snapshots
             .prepare_with(key, physical_clip.size, || {
-                prepare_scene_surface_snapshot(renderer, tree, descriptor.output_scale, metadata)
+                prepare_scene_surface_snapshot(
+                    renderer,
+                    tree,
+                    descriptor.output_scale,
+                    physical_clip,
+                )
             })
             .map_err(AnimationSnapshotError::from_prepare)
     }
@@ -793,63 +658,17 @@ impl AnimationSnapshotCache {
     }
 }
 
-fn prepare_surface_snapshot(
-    renderer: &mut GlesRenderer,
-    request: AnimationSnapshotRequest<'_>,
-    metadata: AnimationSnapshotMetadata,
-) -> Result<PreparedAnimationSnapshot, SnapshotRenderError> {
-    let scene = request.frame.snapshot_scene_surface();
-    let tree = surface_tree::snapshot(
-        renderer,
-        &scene,
-        request.output_geometry,
-        request.output_scale,
-    );
-    let elements = tree
-        .nodes
-        .into_iter()
-        .filter_map(|node| {
-            CropRenderElement::from_element(
-                node.surface,
-                request.output_scale,
-                metadata.physical_clip,
-            )
-        })
-        .collect::<Vec<_>>();
-    if elements.is_empty() {
-        return Err(SnapshotRenderError::EmptyContent);
-    }
-    let source_lease = SnapshotSourceLease::Surface {
-        elements,
-        buffers: tree.buffers,
-    };
-    let (texture, sync) = render_snapshot_elements(
-        renderer,
-        metadata.physical_clip,
-        request.output_scale,
-        match &source_lease {
-            SnapshotSourceLease::Surface { elements, .. } => elements,
-            SnapshotSourceLease::Cached(_) => unreachable!("the lease was built as Surface above"),
-        },
-    )?;
-    Ok(PreparedAnimationSnapshot {
-        texture,
-        metadata,
-        completion: SnapshotCopyCompletion::new(sync, source_lease),
-    })
-}
-
 fn prepare_scene_surface_snapshot(
     renderer: &mut GlesRenderer,
     tree: surface_tree::SnapshotSurfaceTree,
     output_scale: f64,
-    metadata: AnimationSnapshotMetadata,
+    physical_clip: Rectangle<i32, Physical>,
 ) -> Result<PreparedAnimationSnapshot, SnapshotRenderError> {
     let elements = tree
         .nodes
         .into_iter()
         .filter_map(|node| {
-            CropRenderElement::from_element(node.surface, output_scale, metadata.physical_clip)
+            CropRenderElement::from_element(node.surface, output_scale, physical_clip)
         })
         .collect::<Vec<_>>();
     if elements.is_empty() {
@@ -861,7 +680,7 @@ fn prepare_scene_surface_snapshot(
     };
     let (texture, sync) = render_snapshot_elements(
         renderer,
-        metadata.physical_clip,
+        physical_clip,
         output_scale,
         match &source_lease {
             SnapshotSourceLease::Surface { elements, .. } => elements,
@@ -870,7 +689,6 @@ fn prepare_scene_surface_snapshot(
     )?;
     Ok(PreparedAnimationSnapshot {
         texture,
-        metadata,
         completion: SnapshotCopyCompletion::new(sync, source_lease),
     })
 }

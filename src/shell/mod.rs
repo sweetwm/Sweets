@@ -61,7 +61,6 @@ pub(crate) struct WorkspaceActionOutcome {
 }
 
 use appearance::AppearanceRuleSet;
-pub(crate) use appearance::window::WindowVisualFrame;
 pub(crate) use layer::{
     LayerAnimationRefusal, LayerAppearanceUpdate, LayerScene, LayerShellSnapshot,
 };

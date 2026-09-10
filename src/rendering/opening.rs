@@ -13,7 +13,7 @@ use tracing::warn;
 use crate::{
     animation::TransitionGeneration,
     desktop::ViewId,
-    shell::{SceneOpenFade, SceneViewImage, SurfaceDamagePolicy},
+    shell::{SceneOpenFade, SceneViewImage},
 };
 
 use super::{
@@ -409,10 +409,7 @@ fn prepare_content_texture(
         output_geometry: output.geometry,
         output_scale: output.scale,
         output_transform: output.transform,
-        opacity_basis: 1.0,
-        corner_radius: open.radius,
         visual_epoch: 0,
-        damage_policy: SurfaceDamagePolicy::Tracked,
     };
     snapshots
         .prepare_scene(
