@@ -102,14 +102,15 @@ impl ResizeRenderCache {
         self.live.insert(key.clone());
         if output.target != super::RenderTarget::Display {
             return ResizeRenderOutcome::from_accepted(
-                self.render_accepted(renderer, resize, output),
+                self.render_accepted(renderer, &key, output),
             );
         }
         if !self.reaches(resize, output) {
             return ResizeRenderOutcome::Absent;
         }
+        let prepared = self.prepare(renderer, snapshots, views, resize, output, &key);
         self.attempted.insert(key);
-        match self.prepare(renderer, snapshots, views, resize, output) {
+        match prepared {
             Ok(element) => ResizeRenderOutcome::Element(Box::new(element)),
             Err(error) => {
                 self.failed = true;
@@ -135,6 +136,7 @@ impl ResizeRenderCache {
         views: &ViewImageCache,
         resize: &SceneResize,
         output: SceneOutput<'_>,
+        key: &ResizeEntryKey,
     ) -> Result<SceneRenderElement, ResizeRenderError> {
         if resize.geometry_content.size.0 <= 0 || resize.geometry_content.size.1 <= 0 {
             return Err(ResizeRenderError::InvalidGeometry);
@@ -142,8 +144,7 @@ impl ResizeRenderCache {
         if !resize.radius.is_zero() && shaders(renderer).0.is_none() {
             return Err(ResizeRenderError::Shader);
         }
-        let key = entry_key(resize, output);
-        let entry_index = self.entries.iter().position(|entry| entry.key == key);
+        let entry_index = self.entries.iter().position(|entry| entry.key == *key);
         let destination = match prepare_destination(renderer, snapshots, resize, output) {
             Ok(texture) => Some(texture),
             Err(error) => {
@@ -182,7 +183,7 @@ impl ResizeRenderCache {
             self.entries.push(ResizeEntry {
                 source_unavailable,
                 owns_content: key.output_name == resize.destination.output_name,
-                key,
+                key: key.clone(),
                 source,
                 accepted: None,
                 pending: None,
@@ -313,13 +314,13 @@ impl ResizeRenderCache {
     fn render_accepted(
         &self,
         renderer: &mut GlesRenderer,
-        resize: &SceneResize,
+        key: &ResizeEntryKey,
         output: SceneOutput<'_>,
     ) -> Option<SceneRenderElement> {
         let accepted = self
             .entries
             .iter()
-            .find(|entry| entry.key == entry_key(resize, output))?
+            .find(|entry| entry.key == *key)?
             .accepted
             .as_ref()?;
         resize_texture_element(
