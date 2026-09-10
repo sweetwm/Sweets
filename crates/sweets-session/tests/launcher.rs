@@ -281,6 +281,11 @@ impl Drop for Fixture {
     }
 }
 
+#[expect(
+    clippy::panic,
+    reason = "test fixture helper; clippy's test detection does not reach a \
+              free function in an integration-test crate"
+)]
 fn create_private_dir(path: &Path) {
     fs::DirBuilder::new()
         .recursive(true)
@@ -291,6 +296,11 @@ fn create_private_dir(path: &Path) {
         .unwrap_or_else(|error| panic!("cannot secure fixture directory: {error}"));
 }
 
+#[expect(
+    clippy::panic,
+    reason = "test fixture helper; clippy's test detection does not reach a \
+              free function in an integration-test crate"
+)]
 fn managed_logs(directory: &Path) -> Vec<PathBuf> {
     let mut logs = fs::read_dir(directory)
         .unwrap_or_else(|error| panic!("cannot read session logs: {error}"))
@@ -306,6 +316,11 @@ fn managed_logs(directory: &Path) -> Vec<PathBuf> {
     logs
 }
 
+#[expect(
+    clippy::panic,
+    reason = "test fixture helper; clippy's test detection does not reach a \
+              free function in an integration-test crate"
+)]
 fn permission_mode(path: &Path) -> u32 {
     fs::symlink_metadata(path)
         .unwrap_or_else(|error| panic!("cannot inspect {}: {error}", path.display()))
@@ -313,6 +328,11 @@ fn permission_mode(path: &Path) -> u32 {
         & 0o7777
 }
 
+#[expect(
+    clippy::panic,
+    reason = "test fixture helper; clippy's test detection does not reach a \
+              free function in an integration-test crate"
+)]
 fn assert_success(result: &std::io::Result<Output>) {
     let output = result
         .as_ref()
