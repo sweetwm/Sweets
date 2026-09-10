@@ -11,6 +11,7 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 
 use super::{
     SceneSurface, SceneViewImage, ShellState, SurfaceDamagePolicy,
+    audit::SweepKind,
     relayout::{ReadyRelayoutCandidate, ReadyRelayoutTopology, RetainedBackground},
 };
 
@@ -166,7 +167,7 @@ impl ShellState {
         if self.presentation.is_active() {
             return;
         }
-        self.audit_settled_presentation();
+        self.audit_settled_presentation(SweepKind::Capture);
         self.capture_presentation_membership();
         let ids = self.views.iter().map(|view| view.id()).collect::<Vec<_>>();
         let targets = ids
@@ -567,7 +568,7 @@ impl ShellState {
         if self.presentation.is_active() {
             return;
         }
-        self.audit_settled_presentation();
+        self.audit_settled_presentation(SweepKind::Drain);
         if self.presentation.deferred_configure {
             self.presentation.deferred_configure = false;
             self.sync_toplevel_configures_now();
