@@ -30,14 +30,18 @@ exceptions = []
 [bans]
 multiple-versions = "warn"
 # Cargo-deny classifies every Git dependency as a wildcard even with an exact
-# `rev`. Smithay is pinned by commit and restricted under `[sources]`.
+# `rev`. Smithay is pinned by commit and restricted under `[sources]`
 wildcards = "allow"
 highlight = "all"
 deny = []
 # These older transitive versions are selected by Smithay's current dependency
 # graph. Keep the newer direct/runtime versions visible and remove skips as
-# upstream dependency ranges converge.
+# upstream dependency ranges converge
 skip = [
+    # `sha2 0.10` pins `cpufeatures 0.2` while `rand 0.10`'s `chacha20` pins
+    # `0.3`. Smithay depends on both non-optionally, so it produces this
+    # duplicate on its own and no change here can resolve it
+    { name = "cpufeatures", version = "=0.2.17" },
     { name = "getrandom", version = "=0.3.4" },
     { name = "linux-raw-sys", version = "=0.4.15" },
     { name = "linux-raw-sys", version = "=0.9.4" },

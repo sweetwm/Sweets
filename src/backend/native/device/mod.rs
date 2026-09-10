@@ -20,7 +20,7 @@ use smithay::{
     },
     utils::DeviceFd,
 };
-use tracing::info;
+use tracing::{info, warn};
 
 use super::{NativeBackendError, error::ScanoutError, output::NativeOutput};
 use super::{gpu::NativeGpu, output::OutputRenderResult};
@@ -46,7 +46,68 @@ pub(super) struct NativeDrmDevice {
     registration: Option<RegistrationToken>,
 }
 
+/// Why a DRM device is being retired, so one log line can say which path ran
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum RetireReason {
+    Shutdown,
+    Removed,
+    SourceInstallFailed,
+    OpenFailed,
+}
+
+/// Hands a DRM descriptor back to the seat that issued it
+fn return_to_seat(
+    session: &mut libseat::LibSeatSession,
+    device_fd: DeviceFd,
+    device_id: u64,
+    path: &Path,
+    reason: RetireReason,
+) {
+    let reclaimed: Result<OwnedFd, DeviceFd> = device_fd.try_into();
+    match reclaimed {
+        Ok(fd) => {
+            info!(
+                device_id,
+                ?path,
+                ?reason,
+                "retiring DRM device: closing session device"
+            );
+            if let Err(error) = session.close(fd) {
+                warn!(
+                    device_id,
+                    ?path,
+                    ?reason,
+                    %error,
+                    "failed to close DRM device through the native session"
+                );
+            }
+            info!(
+                device_id,
+                ?path,
+                ?reason,
+                "retiring DRM device: closed session device"
+            );
+        }
+        Err(_fd) => warn!(
+            device_id,
+            ?path,
+            ?reason,
+            "could not close DRM session device explicitly because file descriptor references remain"
+        ),
+    }
+}
+
 impl NativeDrmDevice {
+    fn initialize(
+        path: &Path,
+        device_fd: DrmDeviceFd,
+    ) -> Result<(DrmDevice, DrmDeviceNotifier), NativeBackendError> {
+        DrmDevice::new(device_fd, false).map_err(|source| NativeBackendError::InitializeDrm {
+            path: path.to_path_buf(),
+            source,
+        })
+    }
+
     pub(super) fn open(
         id: u64,
         path: PathBuf,
@@ -59,17 +120,26 @@ impl NativeDrmDevice {
                 path: path.clone(),
                 source,
             })?;
-        let (drm, notifier) =
-            DrmDevice::new(DrmDeviceFd::new(DeviceFd::from(fd)), false).map_err(|source| {
-                NativeBackendError::InitializeDrm {
+        let device_fd = DrmDeviceFd::new(DeviceFd::from(fd));
+        let retained = device_fd.device_fd();
+        let (drm, notifier) = match Self::initialize(&path, device_fd) {
+            Ok(initialized) => initialized,
+            Err(error) => {
+                return_to_seat(session, retained, id, &path, RetireReason::OpenFailed);
+                return Err(error);
+            }
+        };
+        let gpu = match NativeGpu::new(&drm) {
+            Ok(gpu) => gpu,
+            Err(source) => {
+                drop((drm, notifier));
+                return_to_seat(session, retained, id, &path, RetireReason::OpenFailed);
+                return Err(NativeBackendError::InitializeGpu {
                     path: path.clone(),
                     source,
-                }
-            })?;
-        let gpu = NativeGpu::new(&drm).map_err(|source| NativeBackendError::InitializeGpu {
-            path: path.clone(),
-            source,
-        })?;
+                });
+            }
+        };
         let device = Self {
             id,
             path: path.clone(),
@@ -224,12 +294,7 @@ impl NativeDrmDevice {
     }
 
     /// Installs this device's output set and releases the images of whatever
-    /// left it.
-    ///
-    /// The renderer's images are retired by the output that took them, on its
-    /// own frame; an output that has just been unplugged or disabled has no
-    /// more frames, so its images have to be released here or they stay exempt
-    /// from every other output's retirement for the rest of the session.
+    /// left it
     pub(in crate::backend::native) fn install_outputs(&mut self, outputs: Vec<NativeOutput>) {
         self.outputs = outputs;
         let live = self
@@ -291,10 +356,32 @@ impl NativeDrmDevice {
         self.drm.pause();
     }
 
-    pub(super) fn release(self) -> Result<OwnedFd, DeviceFd> {
+    /// Pauses the device, destroys its renderer and outputs, and hands the file
+    /// descriptor back to the seat
+    pub(super) fn retire(mut self, session: &mut libseat::LibSeatSession, reason: RetireReason) {
+        let device_id = self.id();
+        let path = self.path().to_owned();
+
+        info!(device_id, ?path, ?reason, "retiring DRM device: pausing");
+        self.pause();
+        info!(device_id, ?path, ?reason, "retiring DRM device: paused");
+
+        info!(
+            device_id,
+            ?path,
+            ?reason,
+            "retiring DRM device: destroying renderer and outputs"
+        );
         let device_fd = self.drm.device_fd().device_fd();
         drop(self);
-        device_fd.try_into()
+        info!(
+            device_id,
+            ?path,
+            ?reason,
+            "retiring DRM device: destroyed renderer and outputs"
+        );
+
+        return_to_seat(session, device_fd, device_id, &path, reason);
     }
 
     pub(super) fn activate(&mut self) -> Result<(), NativeBackendError> {
