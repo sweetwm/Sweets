@@ -212,7 +212,9 @@ fn prepare_border_element(
             return Ok(None);
         }
         BorderPreparationRole::PrimaryRing => {
-            let border_shader = border_shader.unwrap_or_else(|| unreachable!());
+            let border_shader = border_shader.unwrap_or_else(|| {
+                unreachable!("PrimaryRing is chosen only when the shader is present")
+            });
             let geometry =
                 physical_rect_from_rounded_edges(border.shape, output.geometry, output.scale);
             let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
@@ -285,7 +287,8 @@ fn prepare_border_element(
             shape,
             outer_radius,
             output.scale,
-            color_shader.unwrap_or_else(|| unreachable!()),
+            color_shader
+                .unwrap_or_else(|| unreachable!("a shaped border requires the color shader")),
         )
         .into()
     };
@@ -830,12 +833,15 @@ impl CursorRenderer {
                                 smithay::backend::renderer::element::surface::WaylandSurfaceTexture::Texture(_)
                                     if surface_shader.is_some() =>
                                 {
+                                    let shader = surface_shader.clone().unwrap_or_else(|| {
+                                        unreachable!("the arm is guarded on the surface shader")
+                                    });
                                     let rounded = RoundedSurfaceRenderElement::from_surface(
                                         element,
                                         output.scale,
                                         shape,
                                         radius,
-                                        surface_shader.clone().unwrap_or_else(|| unreachable!()),
+                                        shader,
                                     );
                                     return Some(if full_commit_damage {
                                         FullCommitDamage::new(rounded).into()
@@ -846,6 +852,9 @@ impl CursorRenderer {
                                 smithay::backend::renderer::element::surface::WaylandSurfaceTexture::SolidColor(color)
                                     if color_shader.is_some() =>
                                 {
+                                    let shader = color_shader.clone().unwrap_or_else(|| {
+                                        unreachable!("the arm is guarded on the color shader")
+                                    });
                                     let geometry = element.geometry(output.scale.into());
                                     let inner = MemoryRenderBufferRenderElement::from_buffer(
                                         renderer,
@@ -864,7 +873,7 @@ impl CursorRenderer {
                                         shape,
                                         radius,
                                         output.scale,
-                                        color_shader.clone().unwrap_or_else(|| unreachable!()),
+                                        shader,
                                     );
                                     return Some(rounded.into());
                                 }

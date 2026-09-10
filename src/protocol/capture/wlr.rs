@@ -16,7 +16,7 @@ use smithay::{
 };
 
 use super::{CaptureBuffer, CaptureMode, CaptureRequest, CaptureTarget, State};
-use crate::capture::CAPTURE_BYTES_PER_PIXEL;
+use crate::{capture::CAPTURE_BYTES_PER_PIXEL, protocol::unhandled};
 
 pub(in crate::protocol::capture) use super::completion::WlrCompletion;
 
@@ -81,7 +81,7 @@ impl Dispatch<ZwlrScreencopyManagerV1, WlrManagerData> for State {
     fn request(
         state: &mut Self,
         _client: &Client,
-        _manager: &ZwlrScreencopyManagerV1,
+        manager: &ZwlrScreencopyManagerV1,
         request: zwlr_screencopy_manager_v1::Request,
         data: &WlrManagerData,
         _display: &DisplayHandle,
@@ -118,7 +118,10 @@ impl Dispatch<ZwlrScreencopyManagerV1, WlrManagerData> for State {
                 }),
             ),
             zwlr_screencopy_manager_v1::Request::Destroy => return,
-            _ => unreachable!(),
+            _ => {
+                unhandled::request(manager);
+                return;
+            }
         };
 
         if !data.counted {
@@ -216,7 +219,10 @@ impl Dispatch<ZwlrScreencopyFrameV1, WlrFrameData> for State {
             zwlr_screencopy_frame_v1::Request::CopyWithDamage { buffer } => {
                 (buffer, CaptureMode::Damage(data.stream))
             }
-            _ => unreachable!(),
+            _ => {
+                unhandled::request(frame);
+                return;
+            }
         };
         let buffer = match CaptureBuffer::from_resource(
             resource,

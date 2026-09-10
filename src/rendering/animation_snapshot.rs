@@ -353,7 +353,7 @@ impl<T> SnapshotStore<T> {
         Ok(&mut self
             .entries
             .last_mut()
-            .unwrap_or_else(|| unreachable!())
+            .unwrap_or_else(|| unreachable!("the entry was pushed immediately above"))
             .value)
     }
 
@@ -675,7 +675,8 @@ impl AnimationSnapshotCache {
         if destination_commit_policy(existing_revision, key.content_revision, false)
             == DestinationCommitPolicy::ReuseExact
         {
-            let index = existing.unwrap_or_else(|| unreachable!());
+            let index =
+                existing.unwrap_or_else(|| unreachable!("ReuseExact requires a covering revision"));
             self.snapshots.record_reuse();
             return Ok(&mut self.snapshots.entries[index].value);
         }
@@ -697,7 +698,8 @@ impl AnimationSnapshotCache {
             committed_extent.is_some_and(|extent| extent.contains_rect(physical_clip));
         match destination_commit_policy(existing_revision, key.content_revision, incoming_covers) {
             DestinationCommitPolicy::RetainCovering => {
-                let index = existing.unwrap_or_else(|| unreachable!());
+                let index = existing
+                    .unwrap_or_else(|| unreachable!("RetainCovering requires a covering revision"));
                 self.snapshots.record_reuse();
                 tracing::debug!(
                     scene_location = ?request.scene.location,
@@ -725,7 +727,7 @@ impl AnimationSnapshotCache {
                 ));
             }
             DestinationCommitPolicy::Replace => {}
-            DestinationCommitPolicy::ReuseExact => unreachable!(),
+            DestinationCommitPolicy::ReuseExact => unreachable!("ReuseExact returned above"),
         }
         self.retire_replaced_destination(&key);
         self.snapshots
@@ -827,7 +829,7 @@ fn prepare_surface_snapshot(
         request.output_scale,
         match &source_lease {
             SnapshotSourceLease::Surface { elements, .. } => elements,
-            SnapshotSourceLease::Cached(_) => unreachable!(),
+            SnapshotSourceLease::Cached(_) => unreachable!("the lease was built as Surface above"),
         },
     )?;
     Ok(PreparedAnimationSnapshot {
@@ -863,7 +865,7 @@ fn prepare_scene_surface_snapshot(
         output_scale,
         match &source_lease {
             SnapshotSourceLease::Surface { elements, .. } => elements,
-            SnapshotSourceLease::Cached(_) => unreachable!(),
+            SnapshotSourceLease::Cached(_) => unreachable!("the lease was built as Surface above"),
         },
     )?;
     Ok(PreparedAnimationSnapshot {

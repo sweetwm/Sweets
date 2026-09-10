@@ -12,7 +12,10 @@ use smithay::reexports::{
 };
 
 use super::{State, security};
-use crate::backend::{AdvertisedMode, OutputHeadSnapshot};
+use crate::{
+    backend::{AdvertisedMode, OutputHeadSnapshot},
+    protocol::unhandled,
+};
 
 mod candidate;
 mod publication;
@@ -232,7 +235,7 @@ impl Dispatch<Manager, ()> for State {
                     client.manager.finished();
                 }
             }
-            _ => unreachable!(),
+            _ => unhandled::request(manager),
         }
     }
 
@@ -276,7 +279,7 @@ impl Dispatch<Configuration, u32> for State {
                     client.configurations.remove(configuration);
                 }
             }
-            _ => unreachable!(),
+            _ => unhandled::request(configuration),
         }
     }
 }
@@ -486,7 +489,7 @@ impl Dispatch<ConfigurationHead, ConfigurationHeadState> for State {
                     }
                 }
             }
-            _ => unreachable!(),
+            _ => unhandled::request(head),
         }
     }
 }
@@ -573,7 +576,7 @@ impl Dispatch<Head, HeadData> for State {
     fn request(
         _state: &mut Self,
         _client: &Client,
-        _resource: &Head,
+        resource: &Head,
         request: zwlr_output_head_v1::Request,
         _data: &HeadData,
         _display: &DisplayHandle,
@@ -581,7 +584,7 @@ impl Dispatch<Head, HeadData> for State {
     ) {
         match request {
             zwlr_output_head_v1::Request::Release => {}
-            _ => unreachable!(),
+            _ => unhandled::request(resource),
         }
     }
 }
@@ -590,7 +593,7 @@ impl Dispatch<Mode, ModeData> for State {
     fn request(
         _state: &mut Self,
         _client: &Client,
-        _resource: &Mode,
+        resource: &Mode,
         request: zwlr_output_mode_v1::Request,
         _data: &ModeData,
         _display: &DisplayHandle,
@@ -598,7 +601,7 @@ impl Dispatch<Mode, ModeData> for State {
     ) {
         match request {
             zwlr_output_mode_v1::Request::Release => {}
-            _ => unreachable!(),
+            _ => unhandled::request(resource),
         }
     }
 }

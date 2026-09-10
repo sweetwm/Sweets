@@ -30,7 +30,7 @@ use tracing::{debug, trace, warn};
 use xkbcommon::xkb;
 
 use super::{State, security, virtual_input::ResourceQuota};
-use crate::input::InputOrigin;
+use crate::{input::InputOrigin, protocol::unhandled};
 
 const PROTOCOL_VERSION: u32 = 1;
 const VIRTUAL_KEYBOARD_LIMIT: usize = 16;
@@ -273,7 +273,7 @@ impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for State {
                     "created a trusted virtual keyboard"
                 );
             }
-            _ => unreachable!(),
+            _ => unhandled::request(manager),
         }
     }
 }
@@ -415,7 +415,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
                 });
             }
             zwp_virtual_keyboard_v1::Request::Destroy => {}
-            _ => unreachable!(),
+            _ => unhandled::request(resource),
         }
     }
 
