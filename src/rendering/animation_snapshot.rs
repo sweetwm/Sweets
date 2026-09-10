@@ -734,10 +734,6 @@ where
     Ok((texture, sync))
 }
 
-/// Physical extent of every renderable node in one committed managed surface
-/// tree. This is the renderer's view of the same rectangle that
-/// `window_geometry` derives from the surface-tree bounding box, so snapshot
-/// admission and the configure fence cannot disagree about coverage.
 fn committed_tree_extent(
     tree: &surface_tree::SnapshotSurfaceTree,
     output_scale: f64,
@@ -757,62 +753,17 @@ fn merged_extent(
         .reduce(|extent, geometry| extent.merge(geometry))
 }
 
-/// Where to crop a cached frame so the requested source is filled with pixels.
-///
-/// The requested clip is where the window *is going*; the cached frame is where
-/// the window's last drawn frame actually sits, and the two diverge as soon as
-/// a transition has moved it. Cropping at the requested origin then samples a
-/// shifted region of the frame and leaves the rest transparent - on screen,
-/// content offset inside its own border with the background showing through the
-/// remainder, in the direction of travel, while the border and backdrop stay
-/// correct because they are separate elements.
-///
-/// The crop is therefore anchored at the window rectangle that frame was drawn
-/// for, keeping the requested size, which fills the whole rectangle from real
-/// pixels. That anchor is not the elements' extent: a client drawing its own
-/// shadow commits a surface tree that hangs outside its window on every side,
-/// so the extent's corner is up and to the left of the window by that margin,
-/// and cropping there offsets the content down and to the right of its own
-/// border by exactly the same amount - the artifact above, with only its sign
-/// changed. It reaches every CSD toolkit and no server-side-decorated client,
-/// which is why a terminal never showed it.
-///
-/// The anchored rectangle is kept inside the frame, because pixels are what the
-/// caller needs and an anchor recorded on one output can have been narrowed by
-/// that output's boundary. A frame smaller than the request cannot fill it
-/// however it is placed, so that is rejected rather than padded: a partial
-/// source is the same artifact one step later.
 /// How far two independently derived physical rectangles may disagree about one
-/// logical extent.
-///
-/// `physical_rect_from_rounded_edges` rounds both endpoints, so a size derived
-/// that way sits within a pixel of the exactly scaled extent, and two such
-/// derivations - the compositor's requested rectangle and the client frame's
-/// own geometry - can differ by two. At a fractional scale that happens
-/// constantly: an odd logical origin at scale 1.5 lands both endpoints on a
-/// half pixel, so one and the same window is 2118 or 2119 physical pixels tall
-/// depending on where it sits.
-///
-/// This is not a partial image, and the frozen-content path already repeats a
-/// frame's outermost row or column over exactly this much. Producer and
-/// consumer therefore read one constant: a gate stricter than the budget that
-/// exists to absorb it throws away images that would have been used, and the
-/// transition falls back to its destination frame - which repeats an edge over
-/// the whole distance between the two ends instead of over a pixel. See
-/// `render_frozen_content`.
+/// logical extent
 pub(super) const PHYSICAL_ROUNDING_SLACK: i32 = 2;
 
+/// Where to crop a cached frame so the requested source is filled with pixels
 fn cached_source_clip(
     geometries: impl IntoIterator<Item = Rectangle<i32, Physical>>,
     content: Option<Rectangle<i32, Physical>>,
     requested: Rectangle<i32, Physical>,
 ) -> Option<Rectangle<i32, Physical>> {
     let extent = merged_extent(geometries)?;
-    // Never past the image: the crop is rendered into a texture of its own
-    // size, so a clip reaching beyond the elements leaves a transparent strip
-    // rather than a repeated edge, which is the artifact this gate exists to
-    // prevent. Ask for what the frame can actually fill and let the consumer
-    // repeat the difference.
     let covered = |extent: i32, requested: i32| {
         (extent >= requested.saturating_sub(PHYSICAL_ROUNDING_SLACK))
             .then_some(extent.min(requested))
@@ -908,7 +859,9 @@ impl Error for SnapshotRenderError {
     }
 }
 
-trait SnapshotResultContext<T> {
+/// Keeps both the failing renderer operation and the driver's own error, so a
+/// warning about a dropped animation can say which GL step failed and why
+pub(super) trait SnapshotResultContext<T> {
     fn snapshot_context(self, operation: &'static str) -> Result<T, SnapshotRenderError>;
 }
 
@@ -955,9 +908,6 @@ mod tests {
 
     #[test]
     fn committed_descendants_complete_a_root_that_alone_misses_the_clip() {
-        // Chromium keeps a small root surface and presents its window from an
-        // ordinary subsurface, so root-only admission rejects a window the
-        // configure fence already accepted and the snapshot can draw in full.
         let clip = Rectangle::new((21, 21).into(), (906, 2076).into());
         let root = Rectangle::new((426, 135).into(), (501, 282).into());
         let descendant = Rectangle::new((6, 6).into(), (936, 2106).into());
@@ -973,10 +923,6 @@ mod tests {
         assert_eq!(merged_extent(std::iter::empty()), None);
     }
 
-    /// A cached frame sits where the window last drew, not where the requested
-    /// source says it is going, and the two diverge as soon as a transition has
-    /// moved it. Cropping at the requested origin samples a shifted region and
-    /// leaves the rest transparent.
     #[test]
     fn a_shifted_cached_frame_is_rebased_to_the_window_it_was_drawn_for() {
         let clip = Rectangle::new((100, 40).into(), (800, 600).into());
@@ -987,7 +933,7 @@ mod tests {
             Some(shifted)
         );
         // With nothing recorded, the frame's own extent is the only anchor
-        // available and is what the crop falls back to.
+        // available and is what the crop falls back to
         assert_eq!(cached_source_clip([shifted], None, clip), Some(shifted));
     }
 
@@ -1000,7 +946,7 @@ mod tests {
     #[test]
     fn a_client_drawn_shadow_does_not_move_the_crop_off_its_window() {
         // Measured from Nautilus on a headless 2560x1440 output: a 1256x1412
-        // window inside a surface tree hanging twenty pixels outside it.
+        // window inside a surface tree hanging twenty pixels outside it
         let window = Rectangle::new((14, 14).into(), (1256, 1412).into());
         let tree = Rectangle::new((-6, -6).into(), (1296, 1452).into());
 
@@ -1023,16 +969,7 @@ mod tests {
 
     /// A frame smaller than the request cannot fill it however it is placed, so
     /// it is rejected rather than padded - a partial source is the same
-    /// artifact one step later.
-    ///
-    /// Rounding is the exception, and it is not a small one: at a fractional
-    /// scale the compositor's requested rectangle and the client frame's own
-    /// geometry are two independent roundings of one logical extent, so they
-    /// disagree by a pixel or two constantly. Rejecting those sent the whole
-    /// transition to its destination frame - repeating an edge over the entire
-    /// distance between its two ends to save a pixel. A live session showed 26
-    /// of 62 rejections at two physical pixels or less, against a long tail of
-    /// genuinely partial images that must still be refused.
+    /// artifact one step later
     #[test]
     fn an_undersized_cached_frame_cannot_fill_the_requested_source() {
         let clip = Rectangle::new((100, 40).into(), (800, 600).into());
@@ -1043,19 +980,10 @@ mod tests {
     }
 
     /// A rounding pixel is absorbed rather than refused, and the clip stays
-    /// inside the frame.
-    ///
-    /// The crop is rendered into a texture of its own size, so a clip reaching
-    /// past the elements would leave a transparent strip - the very artifact
-    /// the gate above exists to prevent. It therefore asks for what the frame
-    /// can fill, and `render_frozen_content` repeats the outermost row or
-    /// column over the remainder, which it already does for a mixed-axis path.
+    /// inside the frame
     #[test]
     fn a_rounding_pixel_is_absorbed_by_shrinking_the_clip_into_the_frame() {
         let clip = Rectangle::new((100, 40).into(), (800, 600).into());
-        // The shape a live session reports: one axis identical, the other a
-        // pixel short, because an odd logical origin at scale 1.5 rounds both
-        // endpoints outward.
         let rounded = Rectangle::new((116, 40).into(), (800, 599).into());
 
         assert_eq!(
@@ -1251,12 +1179,6 @@ mod tests {
         }
         assert_eq!(attempts, super::MAX_SNAPSHOT_ENTRIES + 1);
 
-        // Saturation has to be recoverable. A session whose transitions all
-        // ended kept every one of their latches, and from there every later
-        // animation in every family failed closed until the compositor was
-        // restarted. Releasing one ended transition must return its slot and
-        // clear the aggregate latch, and the next transition must get its own
-        // honest attempt.
         let ended = qualification(1);
         store.release_failures(ended.view_id, ended.transition);
         assert!(!store.stats().failure_overflow_latched);
@@ -1402,9 +1324,6 @@ mod tests {
         }
     }
 
-    /// The arithmetic above decides the rectangle; this proves the rebased
-    /// rectangle actually renders full of real pixels, with no transparent
-    /// edge left where the requested clip and the cached frame disagreed.
     #[test]
     fn renderer_lab_rebases_a_shifted_cached_source_without_a_transparent_edge() {
         let _gpu = crate::rendering::RASTER_GPU
