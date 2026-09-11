@@ -17,7 +17,7 @@ use crate::{
 };
 
 use super::{
-    RenderTarget, SceneOutput, SceneRenderElement,
+    SceneOutput, SceneRenderElement,
     animation_snapshot::{SnapshotRenderError, render_snapshot_elements},
     geometry::physical_rect_from_rounded_edges,
     resize::resize_texture_element,
@@ -206,10 +206,7 @@ impl ClosingRenderCache {
         .ok_or(CloseRenderError::Mapping)
     }
 
-    pub(super) fn finish_frame(&mut self, output_name: &str, target: RenderTarget) {
-        if target != RenderTarget::Display {
-            return;
-        }
+    pub(super) fn finish_frame(&mut self, output_name: &str) {
         let retired = retired_close_objects(&self.active, &self.live, output_name);
         for key in retired {
             self.active.remove(&key);

@@ -452,15 +452,14 @@ impl CursorRenderer {
         cursor: &CursorSnapshot,
         output: SceneOutput<'_>,
     ) -> Vec<SceneRenderElement> {
-        self.alpha_masks.borrow_mut().begin_frame();
-        self.opening.borrow_mut().begin_frame(output.name);
-        self.closing.borrow_mut().begin_frame(output.name);
-        self.resize.borrow_mut().begin_frame(output.name);
+        let owns_frame = output.target == RenderTarget::Display;
+        if owns_frame {
+            self.alpha_masks.borrow_mut().begin_frame();
+            self.opening.borrow_mut().begin_frame(output.name);
+            self.closing.borrow_mut().begin_frame(output.name);
+            self.resize.borrow_mut().begin_frame(output.name);
+        }
         let optimized = self.prepare_optimized_blur(renderer, scene, output);
-        // Prepare every resize member before emitting any of them. If one
-        // snapshot/shader path fails, the complete relayout frame uses ready
-        // live targets instead of mixing successful animated siblings with one
-        // fallback endpoint.
         let mut prepared_resizes = scene
             .iter()
             .filter_map(|element| match element {
@@ -497,8 +496,9 @@ impl CursorRenderer {
                 _ => None,
             })
             .collect::<Vec<_>>();
+        // A capture sets no failure flag, so any flag here is the display's
         let animation_batch_failed =
-            self.resize.borrow().has_failed() || self.opening.borrow().has_failed();
+            owns_frame && (self.resize.borrow().has_failed() || self.opening.borrow().has_failed());
         let mut elements = if output.target.includes_cursor() {
             self.cursor_elements(renderer, cursor, output.geometry, output.scale)
         } else {
@@ -625,12 +625,6 @@ impl CursorRenderer {
                     }
                 }
                 SceneElement::Resize(resize) => {
-                    // A resize samples the view's cached image, and the view
-                    // it is drawing is not cacheable while it travels: a
-                    // window carried across the seam is presented on the
-                    // output it is arriving at long before its rectangle is
-                    // wholly there. Retiring the image underneath it is what
-                    // left the moved window with nothing to resize out of.
                     snapshot_refresh.retain(resize.view_id.into());
                     let outcome = prepared_resizes
                         .iter_mut()
@@ -638,11 +632,6 @@ impl CursorRenderer {
                             *view_id == resize.view_id && *generation == resize.generation
                         })
                         .and_then(|(_, _, outcome)| outcome.take());
-                    // No part of this resize is on this output, so it draws
-                    // nothing here. Falling back would paint the destination
-                    // surface, its blur and its borders at the target slot on
-                    // an output the window has not reached - a bordered,
-                    // blurred, empty box.
                     if outcome.as_ref().is_some_and(ResizeRenderOutcome::is_absent) {
                         continue;
                     }
@@ -775,7 +764,7 @@ impl CursorRenderer {
                         optimized.as_ref(),
                     );
                     // A view this frame is not a usable image of still keeps
-                    // the one it has; see [`SceneViewImage::Retain`].
+                    // the one it has; see [`SceneViewImage::Retain`]
                     if let Some(retained) = surface.image.retained() {
                         snapshot_refresh.retain(retained);
                     }
@@ -786,11 +775,6 @@ impl CursorRenderer {
                         &snapshot_space,
                         SnapshotSurfacePresentation {
                             clip: local_clip,
-                            // The window rectangle itself, without the output
-                            // boundary `local_clip` carries: a transition
-                            // source is cropped at the window, and a client
-                            // that draws its own shadow commits a tree whose
-                            // corner is outside it.
                             content: surface.clip.map(|content| {
                                 physical_rect_from_rounded_edges(
                                     content,
@@ -907,18 +891,16 @@ impl CursorRenderer {
                 }
             }
         }
-        self.alpha_masks.borrow_mut().finish_frame();
-        self.opening.borrow_mut().finish_frame(
-            &mut self.animation_snapshots.borrow_mut(),
-            output.name,
-            output.target,
-        );
-        self.closing
-            .borrow_mut()
-            .finish_frame(output.name, output.target);
-        self.resize
-            .borrow_mut()
-            .finish_frame(&mut self.animation_snapshots.borrow_mut(), output.name);
+        if owns_frame {
+            self.alpha_masks.borrow_mut().finish_frame();
+            self.opening
+                .borrow_mut()
+                .finish_frame(&mut self.animation_snapshots.borrow_mut(), output.name);
+            self.closing.borrow_mut().finish_frame(output.name);
+            self.resize
+                .borrow_mut()
+                .finish_frame(&mut self.animation_snapshots.borrow_mut(), output.name);
+        }
         views.finish_refresh(snapshot_refresh, &snapshot_space);
         elements
     }
@@ -1144,11 +1126,7 @@ fn cursor_surface_hotspot(surface: &WlSurface) -> Point<i32, Logical> {
     })
 }
 
-/// Serializes the raster tests.
-///
-/// Each builds its own surfaceless EGL context, and running them concurrently
-/// makes GLES readback fail about one run in three. A flaky gate costs far more
-/// than the parallelism these two tests give back.
+/// Serializes the raster tests
 #[cfg(test)]
 pub(crate) static RASTER_GPU: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
