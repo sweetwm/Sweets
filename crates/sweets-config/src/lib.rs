@@ -81,7 +81,7 @@ pub use model::{
 pub use notify::NotifyConfig;
 pub use output::{
     AdaptiveSyncMode, FRACTIONAL_SCALE_DENOMINATOR, MonitorMode, MonitorRule, MonitorScale,
-    MonitorTransform, RefreshRate, WorkspaceRule,
+    MonitorTransform, RefreshRate, RgbRange, WorkspaceRule,
 };
 pub use pointer::{FollowFocusBehavior, PointerConfig};
 pub use recent_windows::RecentWindowsConfig;

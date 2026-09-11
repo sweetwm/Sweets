@@ -319,6 +319,8 @@ sweets.keyboard({
 --     enabled = true,
 --     -- Fixed desktop. VRR only for opted-in fullscreen rules.
 --     adaptive_sync = "on_demand",
+--     -- Crushed blacks: try "limited". Washed out: try "full".
+--     rgb_range = "limited",
 -- })
 
 -- Workspaces

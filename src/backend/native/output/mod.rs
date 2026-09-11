@@ -28,6 +28,9 @@ use super::{
 use crate::rendering::{CursorRenderer, CursorSnapshot};
 
 mod render;
+mod rgb_range;
+
+pub(super) use rgb_range::supports_rgb_range;
 
 type ScanoutCompositor = DrmCompositor<
     GbmAllocator<DrmDeviceFd>,
@@ -134,6 +137,7 @@ pub(super) struct NativeOutput {
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
     adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
+    rgb_range: sweets_config::RgbRange,
     logical_size: Size<i32, Logical>,
     output: Output,
     cursor_renderer: CursorRenderer,
@@ -166,6 +170,7 @@ impl NativeOutput {
         let (crtc, mode) = scanout;
         let scale = desired.scale;
         let transform = desired.transform;
+        rgb_range::apply_rgb_range(device, candidate.handle, &candidate.name, desired.rgb_range)?;
         let surface = device
             .create_surface(crtc, mode, &[candidate.handle])
             .map_err(ScanoutError::CreateSurface)?;
@@ -233,6 +238,7 @@ impl NativeOutput {
             scale,
             transform,
             adaptive_sync_mode: desired.adaptive_sync_mode,
+            rgb_range: desired.rgb_range,
             logical_size: desired.logical_size().into(),
             output,
             cursor_renderer: CursorRenderer::new(),
@@ -274,10 +280,26 @@ impl NativeOutput {
         self.crtc
     }
 
-    pub(super) fn matches_scanout(&self, candidate: &ConnectorCandidate, mode: Mode) -> bool {
+    /// Whether this output can keep scanning out for the requested state
+    pub(super) fn matches_scanout(
+        &self,
+        candidate: &ConnectorCandidate,
+        mode: Mode,
+        rgb_range: sweets_config::RgbRange,
+    ) -> bool {
         self.connector == candidate.handle
             && self.mode == mode
+            && self.rgb_range == rgb_range
             && candidate.compatible_crtcs.contains(&self.crtc)
+    }
+
+    pub(super) fn rgb_range(&self) -> sweets_config::RgbRange {
+        self.rgb_range
+    }
+
+    /// Rewrites the configured range after another session may have changed it
+    pub(super) fn restore_rgb_range(&self, device: &DrmDevice) -> Result<(), ScanoutError> {
+        rgb_range::apply_rgb_range(device, self.connector, &self.name, self.rgb_range)
     }
 
     pub(super) fn output(&self) -> &Output {

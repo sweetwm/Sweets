@@ -18,6 +18,8 @@ pub(crate) enum ScanoutError {
     Compositor(BoxedError),
     AdaptiveSync(BoxedError),
     AdaptiveSyncUnsupported,
+    RgbRange(BoxedError),
+    RgbRangeUnsupported,
     Render(BoxedError),
     Sync(BoxedError),
     Queue(BoxedError),
@@ -52,6 +54,13 @@ impl fmt::Display for ScanoutError {
                     "adaptive sync is not supported by the DRM output"
                 );
             }
+            Self::RgbRange(_) => "changing the connector RGB range",
+            Self::RgbRangeUnsupported => {
+                return write!(
+                    formatter,
+                    "the DRM connector does not expose a configurable RGB range"
+                );
+            }
             Self::Render(_) => "rendering the output frame",
             Self::Sync(_) => "waiting for GPU rendering",
             Self::Queue(_) => "queueing the output frame",
@@ -73,7 +82,9 @@ impl fmt::Display for ScanoutError {
 impl Error for ScanoutError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::MissingRenderNode | Self::AdaptiveSyncUnsupported => None,
+            Self::MissingRenderNode | Self::AdaptiveSyncUnsupported | Self::RgbRangeUnsupported => {
+                None
+            }
             _ => Some(self.source_error()),
         }
     }
@@ -92,12 +103,13 @@ impl ScanoutError {
             | Self::DmabufFeedback(error)
             | Self::Compositor(error)
             | Self::AdaptiveSync(error)
+            | Self::RgbRange(error)
             | Self::Render(error)
             | Self::Sync(error)
             | Self::Queue(error)
             | Self::FrameSubmitted(error) => error.as_ref(),
-            Self::MissingRenderNode | Self::AdaptiveSyncUnsupported => {
-                unreachable!("missing render node has no source error")
+            Self::MissingRenderNode | Self::AdaptiveSyncUnsupported | Self::RgbRangeUnsupported => {
+                unreachable!("source-less variants are answered by `Error::source` first")
             }
         }
     }
@@ -119,16 +131,19 @@ impl ScanoutError {
         false
     }
 
+    /// Whether a refused page flip only means "not yet"
     pub(super) fn is_transient_queue_failure(&self) -> bool {
         if !matches!(self, Self::Queue(_)) {
             return false;
         }
         let mut source = Some(self.source_error());
         while let Some(error) = source {
-            if error
-                .downcast_ref::<io::Error>()
-                .is_some_and(|error| error.kind() == io::ErrorKind::WouldBlock)
-            {
+            if error.downcast_ref::<io::Error>().is_some_and(|error| {
+                matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::ResourceBusy
+                )
+            }) {
                 return true;
             }
             source = error.source();
@@ -171,10 +186,13 @@ mod tests {
     }
 
     #[test]
-    fn classifies_only_would_block_queue_failures_as_transient() {
+    fn classifies_only_busy_queue_failures_as_transient() {
         let would_block = ScanoutError::Queue(Box::new(WrappedIo(io::Error::from(
             io::ErrorKind::WouldBlock,
         ))));
+        // The errno a real i915 page flip returned after an output rebuild.
+        let busy = ScanoutError::Queue(Box::new(WrappedIo(io::Error::from_raw_os_error(16))));
+        assert!(busy.is_transient_queue_failure());
         let interrupted =
             ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::Interrupted)));
         let render_would_block =

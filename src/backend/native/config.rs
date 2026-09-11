@@ -227,6 +227,16 @@ impl NativeBackend {
                         );
                         continue;
                     }
+                    if let Some(output) = rgb_range_failure_output(&error)
+                        && reset_rgb_range(&mut rules, output)
+                    {
+                        warn!(
+                            output,
+                            %error,
+                            "configured RGB range is unavailable; retaining the automatic range"
+                        );
+                        continue;
+                    }
                     if matches!(
                         error,
                         NativeBackendError::OutputConfig(OutputConfigError::AllConnectedDisabled)
@@ -409,6 +419,36 @@ fn disable_adaptive_sync(rules: &mut [sweets_config::MonitorRule], output: &str)
     true
 }
 
+fn rgb_range_failure_output(error: &NativeBackendError) -> Option<&str> {
+    match error {
+        NativeBackendError::OutputConfig(OutputConfigError::UnsupportedRgbRange(output)) => {
+            Some(output)
+        }
+        NativeBackendError::ConfigureOutput {
+            output,
+            source:
+                super::error::ScanoutError::RgbRange(_)
+                | super::error::ScanoutError::RgbRangeUnsupported,
+        } => Some(output),
+        _ => None,
+    }
+}
+
+fn reset_rgb_range(rules: &mut [sweets_config::MonitorRule], output: &str) -> bool {
+    let Some(index) = rules.iter().position(|rule| {
+        rule.name() == output
+            && rule
+                .rgb_range()
+                .is_some_and(|range| range != sweets_config::RgbRange::Auto)
+    }) else {
+        return false;
+    };
+    rules[index] = rules[index]
+        .clone()
+        .with_rgb_range(Some(sweets_config::RgbRange::Auto));
+    true
+}
+
 fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
     for output in desired {
         if changed {
@@ -421,6 +461,7 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
                 transform = ?output.transform,
                 adaptive_sync_mode = ?output.adaptive_sync_mode,
                 adaptive_sync = output.initial_adaptive_sync_enabled(),
+                rgb_range = ?output.rgb_range,
                 "applied monitor desired state"
             );
         } else {

@@ -14,6 +14,7 @@ pub(crate) struct ConnectedOutput {
     pub(crate) name: String,
     pub(crate) modes: Vec<AdvertisedMode>,
     pub(crate) adaptive_sync_supported: bool,
+    pub(crate) rgb_range_supported: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +35,7 @@ pub(crate) struct OutputHeadSnapshot {
     pub(crate) adaptive_sync_supported: bool,
     pub(crate) adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
     pub(crate) adaptive_sync: bool,
+    pub(crate) rgb_range: sweets_config::RgbRange,
     pub(crate) gamma_size: Option<u32>,
 }
 
@@ -46,6 +48,7 @@ pub(crate) struct DesiredOutputState {
     pub(crate) transform: sweets_config::MonitorTransform,
     pub(crate) adaptive_sync_supported: bool,
     pub(crate) adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
+    pub(crate) rgb_range: sweets_config::RgbRange,
     logical_size: (i32, i32),
 }
 
@@ -82,6 +85,7 @@ pub(crate) enum OutputConfigError {
     },
     LogicalSizeOverflow(String),
     UnsupportedAdaptiveSync(String),
+    UnsupportedRgbRange(String),
     AllConnectedDisabled,
 }
 
@@ -121,6 +125,12 @@ impl fmt::Display for OutputConfigError {
                 write!(
                     formatter,
                     "output `{output}` does not support adaptive sync"
+                )
+            }
+            Self::UnsupportedRgbRange(output) => {
+                write!(
+                    formatter,
+                    "output `{output}` does not expose a configurable RGB range"
                 )
             }
             Self::AllConnectedDisabled => {
@@ -233,6 +243,14 @@ fn resolve_output(
             output.name.clone(),
         ));
     }
+    // An explicit `auto` stays valid on a connector without the property: it
+    // asks for exactly what such a connector already does
+    let rgb_range = rule
+        .and_then(sweets_config::MonitorRule::rgb_range)
+        .unwrap_or_default();
+    if rgb_range != sweets_config::RgbRange::Auto && !output.rgb_range_supported {
+        return Err(OutputConfigError::UnsupportedRgbRange(output.name.clone()));
+    }
     let logical_size = logical_output_size(mode.size, scale, transform)
         .ok_or_else(|| OutputConfigError::LogicalSizeOverflow(output.name.clone()))?;
     Ok(DesiredOutputState {
@@ -243,6 +261,7 @@ fn resolve_output(
         transform,
         adaptive_sync_supported: output.adaptive_sync_supported,
         adaptive_sync_mode,
+        rgb_range,
         logical_size,
     })
 }
@@ -333,11 +352,13 @@ mod tests {
                 name: "DP-1".to_owned(),
                 modes: modes(),
                 adaptive_sync_supported: true,
+                rgb_range_supported: false,
             },
             ConnectedOutput {
                 name: "DP-2".to_owned(),
                 modes: modes(),
                 adaptive_sync_supported: false,
+                rgb_range_supported: false,
             },
         ];
         let configured = rules(
@@ -369,6 +390,7 @@ mod tests {
             name: "DP-1".to_owned(),
             modes: modes(),
             adaptive_sync_supported: false,
+            rgb_range_supported: false,
         }];
         let unsupported = rules(br#"sweets.monitor("DP-1", { mode = { 3840, 2160 } })"#);
         assert!(matches!(
@@ -402,6 +424,7 @@ mod tests {
             name: "DP-1".to_owned(),
             modes: modes(),
             adaptive_sync_supported: false,
+            rgb_range_supported: false,
         }];
         let requested = rules(br#"sweets.monitor("DP-1", { adaptive_sync = true })"#);
         assert_eq!(
@@ -442,11 +465,38 @@ mod tests {
     }
 
     #[test]
+    fn rgb_range_requires_the_connector_property_and_defaults_to_auto() {
+        let mut connected = vec![ConnectedOutput {
+            name: "DP-1".to_owned(),
+            modes: modes(),
+            adaptive_sync_supported: false,
+            rgb_range_supported: false,
+        }];
+        let full = rules(br#"sweets.monitor("DP-1", { rgb_range = "full" })"#);
+        assert_eq!(
+            resolve_desired_outputs(&connected, &full),
+            Err(OutputConfigError::UnsupportedRgbRange("DP-1".to_owned()))
+        );
+        let auto = rules(br#"sweets.monitor("DP-1", { rgb_range = "auto" })"#);
+        let auto = resolve_desired_outputs(&connected, &auto).unwrap_or_default();
+        assert_eq!(auto[0].rgb_range, sweets_config::RgbRange::Auto);
+
+        connected[0].rgb_range_supported = true;
+        let full = resolve_desired_outputs(&connected, &full).unwrap_or_default();
+        assert_eq!(full[0].rgb_range, sweets_config::RgbRange::Full);
+        // Omission is `auto`, not "leave the kernel value alone": KMS keeps the
+        // previous session's range, and Sweets must not inherit it.
+        let omitted = resolve_desired_outputs(&connected, &[]).unwrap_or_default();
+        assert_eq!(omitted[0].rgb_range, sweets_config::RgbRange::Auto);
+    }
+
+    #[test]
     fn removing_explicit_fields_restores_backend_defaults() {
         let connected = vec![ConnectedOutput {
             name: "DP-1".to_owned(),
             modes: modes(),
             adaptive_sync_supported: true,
+            rgb_range_supported: false,
         }];
         let explicit = rules(
             br#"
@@ -504,11 +554,13 @@ mod tests {
                 name: "DP-1".to_owned(),
                 modes: modes(),
                 adaptive_sync_supported: false,
+                rgb_range_supported: false,
             },
             ConnectedOutput {
                 name: "DP-2".to_owned(),
                 modes: modes(),
                 adaptive_sync_supported: false,
+                rgb_range_supported: false,
             },
         ];
         let configured = rules(
