@@ -68,7 +68,7 @@ pub(crate) use constant_alpha::surface_tree_constant_alpha_is_opaque;
 use cursor_scale::{ScaledXwaylandCursor, scale_for_buffer, scale_shader};
 use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;
-use geometry::physical_rect_from_rounded_edges;
+use geometry::{output_holds_cursor, physical_rect_from_rounded_edges};
 use opening::OpeningRenderCache;
 use resize::{ResizeRenderCache, ResizeRenderOutcome};
 use rounding::{
@@ -944,15 +944,15 @@ impl CursorRenderer {
         if !icon.surface.alive() {
             return Vec::new();
         }
-        let location: Point<i32, Logical> =
-            (icon.location - output_geometry.loc.to_f64()).to_i32_round();
+        let location: Point<i32, Physical> =
+            (icon.location - output_geometry.loc.to_f64()).to_physical_precise_round(output_scale);
         render_elements_from_surface_tree::<
             GlesRenderer,
             WaylandSurfaceRenderElement<GlesRenderer>,
         >(
             renderer,
             &icon.surface,
-            location.to_physical_precise_round(output_scale),
+            location,
             output_scale,
             1.0,
             Kind::Unspecified,
@@ -969,7 +969,7 @@ impl CursorRenderer {
         output_geometry: Rectangle<i32, Logical>,
         output_scale: f64,
     ) -> Vec<SceneRenderElement> {
-        if !output_geometry.contains(cursor.location.to_i32_round()) {
+        if !output_holds_cursor(output_geometry, cursor.location) {
             return Vec::new();
         }
 
@@ -978,17 +978,13 @@ impl CursorRenderer {
             CursorImageStatus::Hidden => Vec::new(),
             CursorImageStatus::Surface(surface) if surface.alive() => {
                 let hotspot = cursor_surface_hotspot(surface);
-                let location: Point<i32, Logical> = (local - hotspot.to_f64()).to_i32_round();
+                let location: Point<i32, Physical> =
+                    (local - hotspot.to_f64()).to_physical_precise_round(output_scale);
                 let elements = render_elements_from_surface_tree::<
                     GlesRenderer,
                     WaylandSurfaceRenderElement<GlesRenderer>,
                 >(
-                    renderer,
-                    surface,
-                    location.to_physical_precise_round(output_scale),
-                    output_scale,
-                    1.0,
-                    Kind::Cursor,
+                    renderer, surface, location, output_scale, 1.0, Kind::Cursor
                 )
                 .into_iter();
                 let client_scale = surface_client_scale(surface);
@@ -1016,9 +1012,8 @@ impl CursorRenderer {
                 .theme
                 .frame(*icon, output_scale.ceil() as i32)
                 .and_then(|(frame, _)| {
-                    let location: Point<i32, Logical> = (local - frame.hotspot).to_i32_round();
                     let physical_location: Point<i32, Physical> =
-                        location.to_physical_precise_round(output_scale);
+                        (local - frame.hotspot).to_physical_precise_round(output_scale);
                     MemoryRenderBufferRenderElement::from_buffer(
                         renderer,
                         physical_location.to_f64(),
@@ -1031,19 +1026,15 @@ impl CursorRenderer {
                     .ok()
                     .map(|element| vec![element.into()])
                 })
-                .unwrap_or_else(|| {
-                    self.fallback_elements(renderer, local.to_i32_round(), output_scale)
-                }),
-            CursorImageStatus::Surface(_) => {
-                self.fallback_elements(renderer, local.to_i32_round(), output_scale)
-            }
+                .unwrap_or_else(|| self.fallback_elements(renderer, local, output_scale)),
+            CursorImageStatus::Surface(_) => self.fallback_elements(renderer, local, output_scale),
         }
     }
 
     fn fallback_elements(
         &self,
         renderer: &mut GlesRenderer,
-        location: Point<i32, Logical>,
+        location: Point<f64, Logical>,
         output_scale: f64,
     ) -> Vec<SceneRenderElement> {
         let physical_location: Point<i32, Physical> =
@@ -1059,11 +1050,17 @@ impl CursorRenderer {
         ) {
             return vec![element.into()];
         }
-        let fill_location = location + Point::from(CURSOR_FILL_OFFSET);
+        // The fill sits inside the outline, so its offset is a fixed physical
+        // delta from the placed outline rather than a second rounding of the
+        // pointer: rounding both would let the two drift a pixel apart as the
+        // cursor moves
+        let fill_offset: Point<i32, Physical> = Point::<i32, Logical>::from(CURSOR_FILL_OFFSET)
+            .to_f64()
+            .to_physical_precise_round(output_scale);
         vec![
             SolidColorRenderElement::from_buffer(
                 &self.fill,
-                fill_location.to_physical_precise_round(output_scale),
+                physical_location + fill_offset,
                 output_scale,
                 1.0,
                 Kind::Cursor,
@@ -1071,7 +1068,7 @@ impl CursorRenderer {
             .into(),
             SolidColorRenderElement::from_buffer(
                 &self.outline,
-                location.to_physical_precise_round(output_scale),
+                physical_location,
                 output_scale,
                 1.0,
                 Kind::Cursor,
