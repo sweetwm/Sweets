@@ -99,7 +99,7 @@ impl NativeOutput {
 
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
         let output_name = self.output.name();
-        let elements = self.cursor_renderer.scene_elements(
+        let elements = self.scene_renderer.scene_elements(
             renderer,
             views,
             surfaces,
@@ -113,11 +113,11 @@ impl NativeOutput {
                 target: RenderTarget::Display,
             },
         );
-        let resize_failed = self.cursor_renderer.take_resize_failure();
-        let opening_failed = self.cursor_renderer.take_opening_failure();
-        let closing_failed = self.cursor_renderer.take_closing_failure();
-        let animation_resources = self.cursor_renderer.animation_snapshot_stats(views);
-        let optimized_blur = self.cursor_renderer.optimized_blur_stats();
+        let resize_failed = self.scene_renderer.take_resize_failure();
+        let opening_failed = self.scene_renderer.take_opening_failure();
+        let closing_failed = self.scene_renderer.take_closing_failure();
+        let animation_resources = self.scene_renderer.animation_snapshot_stats(views);
+        let optimized_blur = self.scene_renderer.optimized_blur_stats();
         let policy = PlanePolicy::for_output(
             &output_name,
             geometry,
@@ -182,9 +182,9 @@ impl NativeOutput {
             self.profiler.record(profile_sample);
             self.display_frame_capture = display_frame_capture;
             self.log_plane_transition(primary_scanout, hardware_cursor);
-            self.cursor_renderer
+            self.scene_renderer
                 .accept_resize_frame(renderer, views, &output_name);
-            self.cursor_renderer
+            self.scene_renderer
                 .accept_opening_frame(renderer, views, &output_name);
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::NoDamage,
@@ -206,9 +206,9 @@ impl NativeOutput {
         self.profiler.record(profile_sample);
         self.display_frame_capture = display_frame_capture;
         self.log_plane_transition(primary_scanout, hardware_cursor);
-        self.cursor_renderer
+        self.scene_renderer
             .accept_resize_frame(renderer, views, &output_name);
-        self.cursor_renderer
+        self.scene_renderer
             .accept_opening_frame(renderer, views, &output_name);
         Ok(OutputRenderResult {
             outcome: RenderOutcome::Queued,
@@ -261,7 +261,7 @@ impl NativeOutput {
         render_capture(
             renderer,
             CaptureRenderContext {
-                cursor_renderer: &self.cursor_renderer,
+                scene_renderer: &self.scene_renderer,
                 view_images: views,
                 scene: surfaces,
                 cursor,

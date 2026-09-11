@@ -15,7 +15,8 @@ use smithay::{
 };
 
 use super::{
-    CursorRenderer, CursorSnapshot, RenderTarget, SceneOutput, SceneRenderElement, ViewImageCache,
+    CursorSnapshot, OutputSceneRenderer, RenderTarget, SceneOutput, SceneRenderElement,
+    ViewImageCache,
 };
 use crate::{
     capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
@@ -23,7 +24,7 @@ use crate::{
 };
 
 pub(crate) struct CaptureRenderContext<'a> {
-    pub(crate) cursor_renderer: &'a CursorRenderer,
+    pub(crate) scene_renderer: &'a OutputSceneRenderer,
     pub(crate) view_images: &'a ViewImageCache,
     pub(crate) scene: &'a [SceneElement],
     pub(crate) cursor: &'a CursorSnapshot,
@@ -90,7 +91,7 @@ pub(crate) fn render_capture(
     buffer: &CaptureBuffer,
     damage_tracker: Option<&mut OutputDamageTracker>,
 ) -> Result<CaptureOutcome, CaptureRenderError> {
-    let elements = context.cursor_renderer.scene_elements(
+    let elements = context.scene_renderer.scene_elements(
         renderer,
         context.view_images,
         context.scene,

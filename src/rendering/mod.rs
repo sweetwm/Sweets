@@ -119,7 +119,11 @@ pub(crate) struct DndIconSnapshot {
     pub(crate) location: Point<f64, Logical>,
 }
 
-pub(crate) struct CursorRenderer {
+/// One output's scene renderer: it assembles that output's frame and owns the
+/// caches that live across its frames - the optimized blur, the alpha masks,
+/// the animation snapshots, and the opening, closing and resize transitions.
+/// The cursor is one method on it
+pub(crate) struct OutputSceneRenderer {
     fallback: MemoryRenderBuffer,
     outline: SolidColorBuffer,
     fill: SolidColorBuffer,
@@ -484,7 +488,7 @@ pub(crate) fn profile_render() -> bool {
         .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
 }
 
-impl CursorRenderer {
+impl OutputSceneRenderer {
     pub(crate) fn new() -> Self {
         let profile_animations = profile_render();
         Self {
@@ -933,7 +937,7 @@ impl CursorRenderer {
     }
 }
 
-impl CursorRenderer {
+impl OutputSceneRenderer {
     fn dnd_icon_elements(
         &self,
         renderer: &mut GlesRenderer,

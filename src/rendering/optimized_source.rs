@@ -9,7 +9,7 @@ use smithay::{
 use crate::shell::{SceneBlur, SceneElement, SceneSurface};
 
 use super::{
-    CursorRenderer, RenderTarget, SceneOutput,
+    OutputSceneRenderer, RenderTarget, SceneOutput,
     blur::{PreparedOptimizedBlur, visible_masks},
     constant_alpha::surface_constant_alpha_is_opaque,
     geometry::physical_rect_from_rounded_edges,
@@ -27,7 +27,7 @@ enum OptimizedDemand {
     Visible(sweets_config::BlurStrength),
 }
 
-impl CursorRenderer {
+impl OutputSceneRenderer {
     pub(super) fn prepare_optimized_blur(
         &self,
         renderer: &mut GlesRenderer,
