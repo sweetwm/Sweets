@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use smithay::{
     backend::renderer::{
         ErasedContextId, Renderer,
-        element::memory::MemoryRenderBuffer,
         gles::{GlesRenderer, GlesTexture},
     },
     utils::{Logical, Rectangle},
@@ -22,6 +21,7 @@ use super::{
     geometry::physical_rect_from_rounded_edges,
     resize::resize_texture_element,
     snapshot::ViewImageCache,
+    upload::FillPixel,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -113,16 +113,16 @@ impl ClosingRenderCache {
         snapshots: &ViewImageCache,
         close: &SceneCloseFade,
         output: SceneOutput<'_>,
-        white: &MemoryRenderBuffer,
+        fill: &FillPixel,
     ) -> Option<Vec<SceneRenderElement>> {
         if close.effect == sweets_config::WindowAnimationType::Fade {
-            return snapshots.render(renderer, close.image, close.alpha, &output.into(), white);
+            return snapshots.render(renderer, close.image, close.alpha, &output.into(), fill);
         }
 
         let key = (close.image, close.generation);
         self.live.insert(key);
         self.active.insert(key, close.output_name.clone());
-        match self.render_transform(renderer, snapshots, close, output, white) {
+        match self.render_transform(renderer, snapshots, close, output, fill) {
             Ok(element) => Some(vec![element]),
             Err(error) => {
                 warn!(
@@ -142,7 +142,7 @@ impl ClosingRenderCache {
         snapshots: &ViewImageCache,
         close: &SceneCloseFade,
         output: SceneOutput<'_>,
-        white: &MemoryRenderBuffer,
+        fill: &FillPixel,
     ) -> Result<SceneRenderElement, CloseRenderError> {
         if close.outer.size.0 <= 0
             || close.outer.size.1 <= 0
@@ -166,7 +166,7 @@ impl ClosingRenderCache {
             .is_none_or(|cached| cached.qualification != qualification);
         if rebuild {
             let elements = snapshots
-                .render(renderer, close.image, 1.0, &output.into(), white)
+                .render(renderer, close.image, 1.0, &output.into(), fill)
                 .ok_or(CloseRenderError::MissingSnapshot)?;
             if elements.is_empty() {
                 return Err(CloseRenderError::MissingSnapshot);

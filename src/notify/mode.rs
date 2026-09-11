@@ -4,7 +4,7 @@ use smithay::{
 };
 
 use super::{bounded_text, worker};
-use crate::shell::{SceneElement, SceneMemory};
+use crate::shell::{SceneElement, SceneMemory, SceneOverlay};
 
 /// Bound on the displayed name. The configuration boundary already caps a mode
 /// name far below this, so the bound only has to be safe rather than tight
@@ -162,6 +162,7 @@ impl ModeIndicator {
             .iter()
             .map(|indicator| {
                 SceneElement::Memory(SceneMemory {
+                    overlay: SceneOverlay::ModeIndicator,
                     buffer: indicator.buffer.clone(),
                     location: indicator.location,
                     output_name: indicator.output_name.clone(),

@@ -215,7 +215,7 @@ impl ViewImageCache {
         image: ImageId,
         fade: f32,
         target: &SnapshotOutputSpace,
-        white: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
+        fill_pixel: &super::upload::FillPixel,
     ) -> Option<Vec<SceneRenderElement>> {
         let snapshots = self.snapshots.borrow();
         let snapshot = snapshots
@@ -234,7 +234,7 @@ impl ViewImageCache {
                     relocated(element, held, target).render(
                         renderer,
                         target.scale(),
-                        white,
+                        fill_pixel,
                         fade.clamp(0.0, 1.0),
                     )
                 })
@@ -825,7 +825,7 @@ impl CachedRenderElement {
         &self,
         renderer: &mut GlesRenderer,
         output_scale: f64,
-        white: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
+        fill_pixel: &super::upload::FillPixel,
         fade: f32,
     ) -> Option<SceneRenderElement> {
         match self {
@@ -888,16 +888,9 @@ impl CachedRenderElement {
                     let (hole, hole_radius) = ring.unwrap_or_default();
                     return shadow_shader(renderer)
                         .zip(
-                            smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
-                                renderer,
-                                geometry.loc.to_f64(),
-                                white,
-                                None,
-                                Some(Rectangle::from_size((1.0, 1.0).into())),
-                                Some(*logical_size),
-                                Kind::Unspecified,
-                            )
-                            .ok(),
+                            fill_pixel
+                                .element(renderer, geometry.loc.to_f64(), *logical_size)
+                                .ok(),
                         )
                         .map(|(shader, inner)| {
                             ShadowRenderElement::new(
@@ -921,55 +914,47 @@ impl CachedRenderElement {
                 if let Some((inner_shape, inner_radius)) = ring
                     && radius.iter().any(|radius| *radius > 0.0)
                     && let (_, _, Some(shader)) = shaders(renderer)
-                    && let Ok(inner) = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
-                        renderer,
-                        geometry.loc.to_f64(),
-                        white,
-                        None,
-                        Some(Rectangle::from_size((1.0, 1.0).into())),
-                        Some(*logical_size),
-                        Kind::Unspecified,
-                    )
+                    && let Ok(inner) =
+                        fill_pixel.element(renderer, geometry.loc.to_f64(), *logical_size)
                 {
-                    return Some(RoundedBorderRenderElement::new(
-                        inner,
-                        id.clone(),
-                        *commit,
-                        fill.scaled(fade),
-                        *geometry,
-                        *shape,
-                        *inner_shape,
-                        *radius,
-                        *inner_radius,
-                        output_scale,
-                        shader,
-                    ).into());
+                    return Some(
+                        RoundedBorderRenderElement::new(
+                            inner,
+                            id.clone(),
+                            *commit,
+                            fill.scaled(fade),
+                            *geometry,
+                            *shape,
+                            *inner_shape,
+                            *radius,
+                            *inner_radius,
+                            output_scale,
+                            shader,
+                        )
+                        .into(),
+                    );
                 }
                 if ring.is_some() {
                     return None;
                 }
                 if (radius.iter().any(|radius| *radius > 0.0) || !fill.is_solid())
                     && let (_, Some(shader), _) = shaders(renderer)
-                    && let Ok(inner) = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
-                        renderer,
-                        geometry.loc.to_f64(),
-                        white,
-                        None,
-                        Some(Rectangle::from_size((1.0, 1.0).into())),
-                        Some(*logical_size),
-                        Kind::Unspecified,
-                    )
+                    && let Ok(inner) =
+                        fill_pixel.element(renderer, geometry.loc.to_f64(), *logical_size)
                 {
-                    return Some(RoundedColorRenderElement::new(
-                        inner,
-                        id.clone(),
-                        *commit,
-                        fill.scaled(fade),
-                        *shape,
-                        *radius,
-                        output_scale,
-                        shader,
-                    ).into());
+                    return Some(
+                        RoundedColorRenderElement::new(
+                            inner,
+                            id.clone(),
+                            *commit,
+                            fill.scaled(fade),
+                            *shape,
+                            *radius,
+                            output_scale,
+                            shader,
+                        )
+                        .into(),
+                    );
                 }
                 Some(
                     SolidColorRenderElement::new(
@@ -993,26 +978,22 @@ impl CachedRenderElement {
             } => {
                 if let Some((shape, radius)) = rounding
                     && let (_, Some(shader), _) = shaders(renderer)
-                    && let Ok(inner) = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
-                        renderer,
-                        geometry.loc.to_f64(),
-                        white,
-                        None,
-                        Some(Rectangle::from_size((1.0, 1.0).into())),
-                        Some(*logical_size),
-                        Kind::Unspecified,
-                    )
+                    && let Ok(inner) =
+                        fill_pixel.element(renderer, geometry.loc.to_f64(), *logical_size)
                 {
-                    return Some(RoundedColorRenderElement::new(
-                        inner,
-                        id.clone(),
-                        *commit,
-                        BorderFill::solid(*color * *alpha * fade),
-                        *shape,
-                        *radius,
-                        output_scale,
-                        shader,
-                    ).into());
+                    return Some(
+                        RoundedColorRenderElement::new(
+                            inner,
+                            id.clone(),
+                            *commit,
+                            BorderFill::solid(*color * *alpha * fade),
+                            *shape,
+                            *radius,
+                            output_scale,
+                            shader,
+                        )
+                        .into(),
+                    );
                 }
                 Some(
                     SolidColorRenderElement::new(

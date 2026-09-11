@@ -7,7 +7,7 @@ use smithay::{
 
 use super::worker;
 use crate::{
-    shell::{SceneElement, SceneMemory, ViewIconPixels},
+    shell::{SceneElement, SceneMemory, SceneOverlay, ViewIconPixels},
     switcher::SwitcherEntry,
 };
 
@@ -199,6 +199,7 @@ impl SwitcherOverlay {
             .iter()
             .map(|panel| {
                 SceneElement::Memory(SceneMemory {
+                    overlay: SceneOverlay::Switcher,
                     buffer: panel.buffer.clone(),
                     location: panel.location,
                     output_name: panel.output_name.clone(),
