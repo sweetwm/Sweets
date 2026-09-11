@@ -9,7 +9,7 @@ use smithay::{
 use crate::shell::{SceneBlur, SceneElement, SceneSurface};
 
 use super::{
-    CursorRenderer, SceneOutput,
+    CursorRenderer, RenderTarget, SceneOutput,
     blur::{PreparedOptimizedBlur, visible_masks},
     constant_alpha::surface_constant_alpha_is_opaque,
     geometry::physical_rect_from_rounded_edges,
@@ -34,7 +34,9 @@ impl CursorRenderer {
         scene: &[SceneElement],
         output: SceneOutput<'_>,
     ) -> Option<PreparedOptimizedBlur> {
+        let owns_cache = output.target == RenderTarget::Display;
         let strength = match optimized_demand(scene, output) {
+            OptimizedDemand::None | OptimizedDemand::Occluded if !owns_cache => return None,
             OptimizedDemand::None => {
                 self.optimized_blur.borrow_mut().release();
                 return None;
@@ -47,6 +49,23 @@ impl CursorRenderer {
             }
             OptimizedDemand::Visible(strength) => strength,
         };
+        let size = output
+            .geometry
+            .size
+            .to_f64()
+            .to_physical(output.scale)
+            .to_i32_round();
+        if !owns_cache
+            && self.optimized_blur.borrow().holds_other_resource(
+                renderer,
+                output.name,
+                size,
+                output.scale,
+                output.transform,
+            )
+        {
+            return None;
+        }
         let sources = scene
             .iter()
             .filter_map(|element| match element {
@@ -64,12 +83,6 @@ impl CursorRenderer {
                     .map(|node| node.surface)
             })
             .collect::<Vec<_>>();
-        let size = output
-            .geometry
-            .size
-            .to_f64()
-            .to_physical(output.scale)
-            .to_i32_round();
         self.optimized_blur.borrow_mut().prepare(
             renderer,
             output.name,
@@ -86,7 +99,7 @@ impl CursorRenderer {
 fn optimized_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> OptimizedDemand {
     // Scene and Smithay render elements are front-to-back. Keep this pass
     // conservative: an uncertain cover merely misses an optimization and can
-    // never suppress pixels that Smithay would have drawn.
+    // never suppress pixels that Smithay would have drawn
     let mut opaque = Vec::new();
     let mut saw_demand = false;
     for element in scene {

@@ -85,6 +85,23 @@ struct ResourceKey {
     transform: Transform,
 }
 
+impl ResourceKey {
+    fn matches(
+        &self,
+        output_name: &str,
+        context: &ContextId<GlesTexture>,
+        size: Size<i32, Buffer>,
+        scale: f64,
+        transform: Transform,
+    ) -> bool {
+        self.output_name == output_name
+            && self.context == *context
+            && self.size == size
+            && self.scale_bits == scale.to_bits()
+            && self.transform == transform
+    }
+}
+
 impl OptimizedBlurCache {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
@@ -104,13 +121,10 @@ impl OptimizedBlurCache {
             return None;
         }
         let context = renderer.context_id();
-        let requested_resource_changed = self.requested_resource.as_ref().is_none_or(|key| {
-            key.output_name != output_name
-                || key.context != context
-                || key.size != size
-                || key.scale_bits != scale.to_bits()
-                || key.transform != transform
-        });
+        let requested_resource_changed = self
+            .requested_resource
+            .as_ref()
+            .is_none_or(|key| !key.matches(output_name, &context, size, scale, transform));
         if requested_resource_changed {
             self.requested_resource = Some(ResourceKey {
                 output_name: output_name.to_owned(),
@@ -184,6 +198,24 @@ impl OptimizedBlurCache {
             generation: self.generation,
             context: resources.key.context.clone(),
         })
+    }
+
+    /// Whether preparing for this geometry would replace a resource set this
+    /// cache already holds for another. A cache holding nothing replaces
+    /// nothing
+    pub(crate) fn holds_other_resource(
+        &self,
+        renderer: &GlesRenderer,
+        output_name: &str,
+        size: Size<i32, Physical>,
+        scale: f64,
+        transform: Transform,
+    ) -> bool {
+        let size = Size::<i32, Buffer>::from((size.w, size.h));
+        let context = renderer.context_id();
+        self.requested_resource
+            .as_ref()
+            .is_some_and(|key| !key.matches(output_name, &context, size, scale, transform))
     }
 
     pub(crate) fn release(&mut self) {

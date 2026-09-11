@@ -259,11 +259,7 @@ impl OpeningRenderCache {
         &mut self,
         snapshots: &mut AnimationSnapshotCache,
         output_name: &str,
-        target: RenderTarget,
     ) {
-        if target != RenderTarget::Display {
-            return;
-        }
         let retired = self
             .active
             .iter()
