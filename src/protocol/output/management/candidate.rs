@@ -15,6 +15,12 @@ pub(in crate::protocol) fn rules_for_configuration(
     let mut rules = pending
         .into_iter()
         .map(|(name, head)| {
+            // The protocol cannot express an RGB range, so a head keeps the
+            // one it already has rather than resetting it to `auto`
+            let rgb_range = snapshot
+                .iter()
+                .find(|current| current.name == name)
+                .map(|current| current.rgb_range);
             sweets_config::MonitorRule::new(
                 name,
                 head.enabled.then_some(head.position),
@@ -27,7 +33,10 @@ pub(in crate::protocol) fn rules_for_configuration(
                 Some(head.transform),
                 Some(head.enabled),
             )
-            .map(|rule| rule.with_adaptive_sync(Some(head.adaptive_sync)))
+            .map(|rule| {
+                rule.with_adaptive_sync(Some(head.adaptive_sync))
+                    .with_rgb_range(rgb_range)
+            })
         })
         .collect::<Option<Vec<_>>>()?;
     rules.sort_by(|first, second| first.name().cmp(second.name()));
@@ -102,6 +111,7 @@ mod tests {
             adaptive_sync_supported: true,
             adaptive_sync_mode: sweets_config::AdaptiveSyncMode::OnDemand,
             adaptive_sync: false,
+            rgb_range: sweets_config::RgbRange::Full,
             gamma_size: None,
         }];
         let pending = HashMap::from([(
@@ -123,5 +133,6 @@ mod tests {
             rules[0].adaptive_sync(),
             Some(sweets_config::AdaptiveSyncMode::OnDemand)
         );
+        assert_eq!(rules[0].rgb_range(), Some(sweets_config::RgbRange::Full));
     }
 }

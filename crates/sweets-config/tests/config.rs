@@ -159,6 +159,30 @@ fn adaptive_sync_modes_are_typed_and_backward_compatible() -> Result<(), sweets_
 }
 
 #[test]
+fn rgb_range_values_are_typed_and_unknown_values_are_rejected()
+-> Result<(), sweets_config::ConfigError> {
+    use sweets_config::RgbRange;
+
+    for (value, expected) in [
+        ("auto", RgbRange::Auto),
+        ("full", RgbRange::Full),
+        ("limited", RgbRange::Limited),
+    ] {
+        let text = format!(r#"sweets.monitor("DP-1", {{ rgb_range = "{value}" }})"#);
+        let config = load_source(source(), text.as_bytes())?;
+        assert_eq!(config.monitor_rules()[0].rgb_range(), Some(expected));
+    }
+    for rejected in [
+        br#"sweets.monitor("DP-1", { rgb_range = true })"#.as_slice(),
+        br#"sweets.monitor("DP-1", { rgb_range = "Full" })"#.as_slice(),
+        br#"sweets.monitor("DP-1", { rgb_range = "16-235" })"#.as_slice(),
+    ] {
+        assert!(load_source(source(), rejected).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config::ConfigError> {
     assert_eq!(
         Config::default().special().dim().channels(),

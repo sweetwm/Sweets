@@ -10,7 +10,7 @@ use crate::backend::{
     native::{
         NativeBackendError,
         connector::discover_connectors,
-        output::{InitialOutputState, NativeOutput},
+        output::{InitialOutputState, NativeOutput, supports_rgb_range},
     },
     output_config::{
         AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError, OutputHeadSnapshot,
@@ -31,6 +31,13 @@ impl NativeDrmDevice {
                             source,
                         })?
                         .unwrap_or(false);
+                let rgb_range_supported =
+                    supports_rgb_range(&self.drm, candidate.handle).map_err(|source| {
+                        NativeBackendError::InspectDrm {
+                            path: self.path.clone(),
+                            source,
+                        }
+                    })?;
                 Ok(ConnectedOutput {
                     name: candidate.name,
                     modes: candidate
@@ -47,6 +54,7 @@ impl NativeDrmDevice {
                         })
                         .collect(),
                     adaptive_sync_supported,
+                    rgb_range_supported,
                 })
             })
             .collect()
@@ -120,6 +128,7 @@ impl NativeDrmDevice {
                     adaptive_sync_mode: active
                         .map_or(target.adaptive_sync_mode, NativeOutput::adaptive_sync_mode),
                     adaptive_sync: active.is_some_and(NativeOutput::adaptive_sync_enabled),
+                    rgb_range: active.map_or(target.rgb_range, NativeOutput::rgb_range),
                     gamma_size,
                 }))
             })
@@ -283,7 +292,7 @@ fn reusable_output_names(
                     let crtc_matches = assignments
                         .iter()
                         .any(|(assigned, crtc)| assigned == name && *crtc == output.crtc());
-                    Some(crtc_matches && output.matches_scanout(candidate, mode))
+                    Some(crtc_matches && output.matches_scanout(candidate, mode, target.rgb_range))
                 })
                 .unwrap_or(false);
             can_reuse.then(|| name.to_owned())
@@ -397,7 +406,7 @@ fn topology_matches(
                 return false;
             };
             assigned_crtc(assignments, output.name()) == Some(output.crtc())
-                && output.matches_scanout(candidate, mode)
+                && output.matches_scanout(candidate, mode, target.rgb_range)
         })
 }
 

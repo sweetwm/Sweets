@@ -499,6 +499,7 @@ fn nested_monitor_candidate(
             preferred: true,
         }],
         adaptive_sync_supported: false,
+        rgb_range_supported: false,
     }];
     let desired = output_config::resolve_desired_outputs(&connected, rules)
         .map_err(BackendOutputConfigError::Policy)?;

@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    AdaptiveSyncMode, MonitorRule, MonitorTransform,
+    AdaptiveSyncMode, MonitorRule, MonitorTransform, RgbRange,
     lua::{Candidate, boolean_value, integer_value, schema_error, string_value},
     output::FRACTIONAL_SCALE_DENOMINATOR,
 };
@@ -70,6 +70,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     let mut transform = None;
     let mut enabled = None;
     let mut adaptive_sync = None;
+    let mut rgb_range = None;
     for_each_string_field(table, "monitor", |key, value| match key.as_str() {
         "position" => {
             position = Some(parse_position(value)?);
@@ -99,6 +100,10 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
             adaptive_sync = Some(parse_adaptive_sync(value)?);
             Ok(())
         }
+        "rgb_range" => {
+            rgb_range = Some(parse_rgb_range(value)?);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown monitor field `{key}`"))),
     })?;
     MonitorRule::new(
@@ -110,8 +115,22 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
         transform,
         enabled,
     )
-    .map(|rule| rule.with_adaptive_sync(adaptive_sync))
+    .map(|rule| {
+        rule.with_adaptive_sync(adaptive_sync)
+            .with_rgb_range(rgb_range)
+    })
     .ok_or_else(|| schema_error("monitor rule is outside supported bounds"))
+}
+
+fn parse_rgb_range(value: Value) -> mlua::Result<RgbRange> {
+    match string_value(value, "monitor rgb_range")?.as_str() {
+        "auto" => Ok(RgbRange::Auto),
+        "full" => Ok(RgbRange::Full),
+        "limited" => Ok(RgbRange::Limited),
+        _ => Err(schema_error(
+            "monitor rgb_range must be auto, full, or limited",
+        )),
+    }
 }
 
 fn parse_adaptive_sync(value: Value) -> mlua::Result<AdaptiveSyncMode> {

@@ -89,16 +89,25 @@ impl MonitorTransform {
     }
 }
 
-/// Configured variable-refresh policy for one output.
+/// Configured variable-refresh policy for one output
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum AdaptiveSyncMode {
-    /// Keep the output on its fixed-refresh timing.
     #[default]
     Disabled,
-    /// Keep variable refresh enabled whenever the output is active.
     Always,
-    /// Enable variable refresh only for an explicitly eligible fullscreen view.
     OnDemand,
+}
+
+/// RGB quantization range the connector sends to the monitor
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RgbRange {
+    /// Let the driver choose: limited for CTA-861 video timings, full otherwise
+    #[default]
+    Auto,
+    /// Always send full range, 0 through 255
+    Full,
+    /// Always send limited range, 16 through 235
+    Limited,
 }
 
 /// Configured desired state for one connector name
@@ -112,6 +121,7 @@ pub struct MonitorRule {
     transform: Option<MonitorTransform>,
     enabled: Option<bool>,
     adaptive_sync: Option<AdaptiveSyncMode>,
+    rgb_range: Option<RgbRange>,
 }
 
 impl MonitorRule {
@@ -147,12 +157,19 @@ impl MonitorRule {
             transform,
             enabled,
             adaptive_sync: None,
+            rgb_range: None,
         })
     }
 
-    /// Returns this validated rule with an explicit adaptive-sync request.
+    /// Returns this validated rule with an explicit adaptive-sync request
     pub fn with_adaptive_sync(mut self, adaptive_sync: Option<AdaptiveSyncMode>) -> Self {
         self.adaptive_sync = adaptive_sync;
+        self
+    }
+
+    /// Returns this validated rule with an explicit RGB range request
+    pub fn with_rgb_range(mut self, rgb_range: Option<RgbRange>) -> Self {
+        self.rgb_range = rgb_range;
         self
     }
 
@@ -194,6 +211,11 @@ impl MonitorRule {
     /// Requested variable-refresh policy, or fixed refresh when omitted.
     pub fn adaptive_sync(&self) -> Option<AdaptiveSyncMode> {
         self.adaptive_sync
+    }
+
+    /// Requested RGB quantization range, or the driver's automatic choice when omitted
+    pub fn rgb_range(&self) -> Option<RgbRange> {
+        self.rgb_range
     }
 }
 
@@ -243,6 +265,7 @@ impl OutputBuilder {
             && rule.transform.is_none()
             && rule.enabled.is_none()
             && rule.adaptive_sync.is_none()
+            && rule.rgb_range.is_none()
         {
             return Err("monitor rule requires at least one field".to_owned());
         }

@@ -263,6 +263,7 @@ impl NestedBackend {
             adaptive_sync_supported: false,
             adaptive_sync_mode: sweets_config::AdaptiveSyncMode::Disabled,
             adaptive_sync: false,
+            rgb_range: sweets_config::RgbRange::Auto,
             gamma_size: None,
         }
     }
