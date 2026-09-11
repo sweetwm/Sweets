@@ -103,7 +103,10 @@ impl ResourceKey {
 }
 
 impl OptimizedBlurCache {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one cached blur is keyed by its output, size, scale, transform, clear and strength"
+    )]
     pub(crate) fn prepare(
         &mut self,
         renderer: &mut GlesRenderer,

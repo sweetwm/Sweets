@@ -146,7 +146,10 @@ impl<E: Element> RoundedRenderElement<E> {
 }
 
 impl RoundedColorRenderElement {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a rounded fill needs its buffer, its identity, its paint and its shape"
+    )]
     pub(super) fn new(
         inner: MemoryRenderBufferRenderElement<GlesRenderer>,
         id: Id,
@@ -171,7 +174,10 @@ impl RoundedColorRenderElement {
 }
 
 impl RoundedBorderRenderElement {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a border ring is two rectangles and two radii beside its buffer and its paint"
+    )]
     pub(super) fn new(
         inner: MemoryRenderBufferRenderElement<GlesRenderer>,
         id: Id,
