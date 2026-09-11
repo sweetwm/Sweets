@@ -37,9 +37,9 @@ use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
     desktop::{OutputPlacement, OutputPlacementInput},
     rendering::{
-        CaptureRenderContext, CaptureRenderError, CursorRenderer, CursorSnapshot, RenderTarget,
-        SceneOutput, ViewImageCache, finish_capture_readback, output_geometry, render_capture,
-        take_presentation_feedback,
+        CaptureRenderContext, CaptureRenderError, CursorSnapshot, OutputSceneRenderer,
+        RenderTarget, SceneOutput, ViewImageCache, finish_capture_readback, output_geometry,
+        render_capture, take_presentation_feedback,
     },
     shell::SceneElement,
 };
@@ -57,7 +57,7 @@ struct HeadlessOutput {
     output: Output,
     target: GlesTexture,
     damage_tracker: OutputDamageTracker,
-    cursor_renderer: CursorRenderer,
+    scene_renderer: OutputSceneRenderer,
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
     logical_size: Size<i32, Logical>,
@@ -127,7 +127,7 @@ impl HeadlessBackend {
                 damage_tracker: OutputDamageTracker::from_output(&output),
                 output,
                 target,
-                cursor_renderer: CursorRenderer::new(),
+                scene_renderer: OutputSceneRenderer::new(),
                 scale: spec.scale,
                 transform: sweets_config::MonitorTransform::default(),
                 logical_size,
@@ -183,7 +183,7 @@ impl HeadlessBackend {
 
     pub(crate) fn invalidate_scene_resources(&mut self) {
         for output in &mut self.outputs {
-            output.cursor_renderer.release_optimized_blur();
+            output.scene_renderer.release_optimized_blur();
         }
     }
 
@@ -320,7 +320,7 @@ impl HeadlessBackend {
         render_capture(
             &mut self.renderer,
             CaptureRenderContext {
-                cursor_renderer: &output.cursor_renderer,
+                scene_renderer: &output.scene_renderer,
                 view_images: &self.view_images,
                 scene,
                 cursor,
@@ -369,7 +369,7 @@ impl HeadlessBackend {
             .renderer
             .bind(&mut output.target)
             .context("binding the headless output target")?;
-        let elements = output.cursor_renderer.scene_elements(
+        let elements = output.scene_renderer.scene_elements(
             &mut self.renderer,
             &self.view_images,
             surfaces,
@@ -396,20 +396,20 @@ impl HeadlessBackend {
         drop(framebuffer);
 
         let mut status = HeadlessRenderStatus {
-            resize_failed: output.cursor_renderer.take_resize_failure(),
-            opening_failed: output.cursor_renderer.take_opening_failure(),
-            closing_failed: output.cursor_renderer.take_closing_failure(),
+            resize_failed: output.scene_renderer.take_resize_failure(),
+            opening_failed: output.scene_renderer.take_opening_failure(),
+            closing_failed: output.scene_renderer.take_closing_failure(),
             animation_resources: output
-                .cursor_renderer
+                .scene_renderer
                 .animation_snapshot_stats(&self.view_images)
                 .unwrap_or_default(),
             ..HeadlessRenderStatus::default()
         };
         output
-            .cursor_renderer
+            .scene_renderer
             .accept_resize_frame(&self.renderer, &self.view_images, &name);
         output
-            .cursor_renderer
+            .scene_renderer
             .accept_opening_frame(&self.renderer, &self.view_images, &name);
         if let Some(damage) = result.damage {
             let mut feedback = take_presentation_feedback(

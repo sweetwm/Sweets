@@ -25,7 +25,7 @@ use super::{
     planes::PlanePolicyInputs,
     profile::RenderProfiler,
 };
-use crate::rendering::{CursorRenderer, CursorSnapshot};
+use crate::rendering::{CursorSnapshot, OutputSceneRenderer};
 
 mod render;
 mod rgb_range;
@@ -140,7 +140,7 @@ pub(super) struct NativeOutput {
     rgb_range: sweets_config::RgbRange,
     logical_size: Size<i32, Logical>,
     output: Output,
-    cursor_renderer: CursorRenderer,
+    scene_renderer: OutputSceneRenderer,
     compositor: ScanoutCompositor,
     dmabuf_feedback: SurfaceDmabufFeedback,
     clear_color: [f32; 4],
@@ -241,7 +241,7 @@ impl NativeOutput {
             rgb_range: desired.rgb_range,
             logical_size: desired.logical_size().into(),
             output,
-            cursor_renderer: CursorRenderer::new(),
+            scene_renderer: OutputSceneRenderer::new(),
             compositor,
             dmabuf_feedback,
             clear_color,
@@ -385,7 +385,7 @@ impl NativeOutput {
     }
 
     pub(super) fn pause(&mut self) {
-        self.cursor_renderer.release_optimized_blur();
+        self.scene_renderer.release_optimized_blur();
         self.resume_requires_frame_discard |= self.page_flip.take_pending();
         self.redraw_pending = self.powered;
         self.queue_recovery.reset();
@@ -394,7 +394,7 @@ impl NativeOutput {
     }
 
     pub(super) fn invalidate_scene_resources(&mut self) {
-        self.cursor_renderer.release_optimized_blur();
+        self.scene_renderer.release_optimized_blur();
         self.display_frame_capture = None;
         self.compositor.reset_buffer_ages();
         self.last_plane_policy_inputs = None;
@@ -439,7 +439,7 @@ impl NativeOutput {
         }
         self.powered = powered;
         if !powered {
-            self.cursor_renderer.release_optimized_blur();
+            self.scene_renderer.release_optimized_blur();
         }
         self.page_flip.clear();
         self.redraw_pending = powered;
