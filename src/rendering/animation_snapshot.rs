@@ -24,8 +24,7 @@ use crate::{
 };
 
 use super::{
-    SceneRenderElement, geometry::physical_rect_from_rounded_edges, snapshot::CachedContentImage,
-    surface_tree,
+    geometry::physical_rect_from_rounded_edges, snapshot::CachedContentImage, surface_tree,
 };
 
 const MAX_SNAPSHOT_ENTRIES: usize = 64;
@@ -103,30 +102,15 @@ fn destination_commit_policy(
     }
 }
 
-/// What a snapshot borrowed to build its texture, held until the copy fence.
-///
-/// The lease exists so the imported textures and Smithay renderer-buffer
-/// leases, and with them their explicit-sync release points, outlive the
-/// offscreen copy. A field nothing reads is therefore doing its whole job by
-/// existing, which is why the annotations below are `expect` rather than
-/// `allow`: if one of them ever gains a reader, the compiler says so instead
-/// of staying quiet.
-enum SnapshotSourceLease {
-    Surface {
-        elements: Vec<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
-        #[expect(
-            dead_code,
-            reason = "held so each RendererBuffer's explicit-sync release point outlives the copy"
-        )]
-        buffers: Vec<RendererBuffer>,
-    },
-    Cached(
-        #[expect(
-            dead_code,
-            reason = "held so the cached source elements outlive the offscreen copy fence"
-        )]
-        Vec<SceneRenderElement>,
-    ),
+/// What a live-surface snapshot borrowed to build its texture, held until the
+/// copy fence
+struct SurfaceSourceLease {
+    elements: Vec<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    #[expect(
+        dead_code,
+        reason = "held so each RendererBuffer's explicit-sync release point outlives the copy"
+    )]
+    buffers: Vec<RendererBuffer>,
 }
 
 struct SnapshotCopyCompletion<L> {
@@ -142,13 +126,22 @@ impl<L> SnapshotCopyCompletion<L> {
         }
     }
 
+    /// A copy whose inputs hold no client buffer, so nothing needs to outlive
+    /// it. The fence still decides when a retired entry's own texture is freed.
+    const fn unleased(sync: SyncPoint) -> Self {
+        Self {
+            sync,
+            source_lease: None,
+        }
+    }
+
     fn is_ready(&self) -> bool {
         self.sync.is_reached()
     }
 
-    /// Releases imported textures and Smithay renderer-buffer leases only
-    /// after the offscreen copy fence has completed. Retaining RendererBuffer
-    /// also retains its explicit-sync release point
+    /// Releases the source lease, when there is one, only after the offscreen
+    /// copy fence has completed. Retaining RendererBuffer also retains its
+    /// explicit-sync release point
     fn poll_ready(&mut self) -> bool {
         if !self.is_ready() {
             return false;
@@ -160,13 +153,10 @@ impl<L> SnapshotCopyCompletion<L> {
 
 pub(crate) struct PreparedAnimationSnapshot {
     texture: GlesTexture,
-    completion: SnapshotCopyCompletion<SnapshotSourceLease>,
+    completion: SnapshotCopyCompletion<SurfaceSourceLease>,
 }
 
 impl PreparedAnimationSnapshot {
-    /// The copy and its consumer are submitted on the same renderer context,
-    /// so GL command ordering makes the texture usable before a CPU-side fence
-    /// poll reports completion. The retained lease still lives until the fence.
     pub(crate) const fn ordered_texture(&self) -> &GlesTexture {
         &self.texture
     }
@@ -259,10 +249,6 @@ impl<T> SnapshotStore<T> {
         {
             return Err(SnapshotPrepareError::Latched(*reason));
         }
-        // Once every bounded qualification slot is occupied, rejecting unseen
-        // qualifications is safer than retrying their renderer/allocation
-        // failure every frame. Releasing any transition below clears this
-        // aggregate latch and permits a later transition to try once.
         if self.failure_overflow_latched {
             return Err(SnapshotPrepareError::Latched(
                 SnapshotFailureReason::EntryLimit,
@@ -328,11 +314,7 @@ impl<T> SnapshotStore<T> {
     }
 
     /// Frees one transition's failure latches, and with them the aggregate
-    /// overflow latch once the table has room again.
-    ///
-    /// This lives beside `latch_failure` deliberately: a latch that is taken
-    /// here and given back somewhere else is how the table came to fill with
-    /// transitions that had already ended.
+    /// overflow latch once the table has room again
     fn release_failures(&mut self, view_id: ViewId, transition: TransitionGeneration) {
         self.failures.retain(|(qualification, _)| {
             qualification.view_id != view_id || qualification.transition != transition
@@ -442,14 +424,6 @@ impl AnimationSnapshotCache {
                     cached_content,
                     physical_clip,
                 ) else {
-                    // Short by more than rounding, so the image genuinely does
-                    // not cover the source. The shortfall, not just the fact of
-                    // it: this sends the transition to the destination-frame
-                    // fallback, which repeats an edge over the whole distance
-                    // between the two ends, so how far the image falls short is
-                    // what separates a shortfall worth absorbing from a visible
-                    // smear. Without these numbers the only way to tell them
-                    // apart is another instrumented build.
                     tracing::debug!(
                         view = ?request.view_id,
                         role = ?request.role,
@@ -473,10 +447,7 @@ impl AnimationSnapshotCache {
                 )?;
                 Ok(PreparedAnimationSnapshot {
                     texture,
-                    completion: SnapshotCopyCompletion::new(
-                        sync,
-                        SnapshotSourceLease::Cached(elements),
-                    ),
+                    completion: SnapshotCopyCompletion::unleased(sync),
                 })
             })
             .map_err(AnimationSnapshotError::from_prepare)
@@ -546,13 +517,6 @@ impl AnimationSnapshotCache {
             descriptor.output_geometry,
             descriptor.output_scale,
         );
-        // The snapshot copies every renderable node cropped to this clip, and
-        // the committed XDG window geometry the configure fence already
-        // accepted is bounded by the same tree. A client may compose its
-        // accepted rectangle from ordinary descendants — Chromium keeps a small
-        // root and presents its window from a subsurface — so admitting only
-        // the root node would reject a complete committed window that the
-        // snapshot can render in full.
         let committed_extent = committed_tree_extent(&tree, descriptor.output_scale);
         let incoming_covers =
             committed_extent.is_some_and(|extent| extent.contains_rect(physical_clip));
@@ -570,9 +534,6 @@ impl AnimationSnapshotCache {
                 return Ok(&mut self.snapshots.entries[index].value);
             }
             DestinationCommitPolicy::Reject => {
-                // Keep the exact geometry that failed: a future discrepancy is
-                // otherwise indistinguishable between a stale client revision
-                // and a coverage rule that disagrees with the configure fence.
                 tracing::debug!(
                     view = ?descriptor.view_id,
                     role = ?descriptor.role,
@@ -674,7 +635,7 @@ fn prepare_scene_surface_snapshot(
     if elements.is_empty() {
         return Err(SnapshotRenderError::EmptyContent);
     }
-    let source_lease = SnapshotSourceLease::Surface {
+    let source_lease = SurfaceSourceLease {
         elements,
         buffers: tree.buffers,
     };
@@ -682,10 +643,7 @@ fn prepare_scene_surface_snapshot(
         renderer,
         physical_clip,
         output_scale,
-        match &source_lease {
-            SnapshotSourceLease::Surface { elements, .. } => elements,
-            SnapshotSourceLease::Cached(_) => unreachable!("the lease was built as Surface above"),
-        },
+        &source_lease.elements,
     )?;
     Ok(PreparedAnimationSnapshot {
         texture,
@@ -937,12 +895,6 @@ mod tests {
         assert_eq!(cached_source_clip([shifted], None, clip), Some(shifted));
     }
 
-    /// A client that draws its own shadow commits a surface tree larger than
-    /// its window on every side, so the extent's corner is outside the window.
-    /// Anchoring there offsets the content down and to the right of its own
-    /// border by that margin, with the background showing through the rest -
-    /// the artifact reported against Nautilus, Chromium and Zen while a
-    /// server-side-decorated terminal beside them was correct.
     #[test]
     fn a_client_drawn_shadow_does_not_move_the_crop_off_its_window() {
         // Measured from Nautilus on a headless 2560x1440 output: a 1256x1412
@@ -954,9 +906,6 @@ mod tests {
             cached_source_clip([tree], Some(window), window),
             Some(window)
         );
-        // An anchor the frame cannot cover is kept inside it, because pixels
-        // are what the caller needs: an anchor recorded on one output can have
-        // been narrowed by that output's boundary.
         assert_eq!(
             cached_source_clip(
                 [tree],
@@ -967,9 +916,6 @@ mod tests {
         );
     }
 
-    /// A frame smaller than the request cannot fill it however it is placed, so
-    /// it is rejected rather than padded - a partial source is the same
-    /// artifact one step later
     #[test]
     fn an_undersized_cached_frame_cannot_fill_the_requested_source() {
         let clip = Rectangle::new((100, 40).into(), (800, 600).into());
