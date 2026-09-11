@@ -143,7 +143,6 @@ pub(super) fn render_passes(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_pass(
     renderer: &mut GlesRenderer,
     textures: &mut [GlesTexture; 2],

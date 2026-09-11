@@ -763,7 +763,10 @@ mod tests {
         .expect("test chord configuration should load")
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a shortcut event carries every field the filter reads"
+    )]
     fn filter_at(
         shortcuts: &mut ShortcutState,
         keycode: Keycode,
@@ -792,7 +795,10 @@ mod tests {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a shortcut event carries every field the filter reads, plus the lock state"
+    )]
     fn dispatch_at(
         shortcuts: &mut ShortcutState,
         keycode: Keycode,

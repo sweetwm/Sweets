@@ -33,7 +33,10 @@ pub(super) struct ShadowRenderElement {
 }
 
 impl ShadowRenderElement {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a shadow is a shape, the hole its owner punches in it and a falloff, beside its buffer and its paint"
+    )]
     pub(super) fn new(
         inner: MemoryRenderBufferRenderElement<GlesRenderer>,
         id: Id,
