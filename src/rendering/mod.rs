@@ -29,7 +29,10 @@ use smithay::{
 use crate::{
     cursor::CursorThemeSnapshot,
     protocol::surface_client_scale,
-    shell::{BorderFill, SceneBorder, SceneElement, SceneViewImage},
+    shell::{
+        BorderFill, SceneBlur, SceneBorder, SceneElement, SceneOpenFade, SceneResize, SceneSurface,
+        SceneViewImage,
+    },
 };
 
 mod animation_snapshot;
@@ -360,6 +363,92 @@ fn push_dim_element(
     elements.push(prepared.element);
 }
 
+/// What a whole-object transition draws beside its own image, and what it
+/// draws instead when that image could not be built
+struct TransitionSupport<'a> {
+    view_id: crate::desktop::ViewId,
+    destination: &'a SceneSurface,
+    protocol_blurs: &'a [SceneBlur],
+    blur: Option<&'a SceneBlur>,
+    borders: &'a [SceneBorder],
+    shadow: Option<&'a SceneBorder>,
+    fallback_blur: Option<&'a SceneBlur>,
+    fallback_dim: Option<&'a SceneBorder>,
+    fallback_borders: &'a [SceneBorder],
+    fallback_shadow: Option<&'a SceneBorder>,
+}
+
+impl<'a> TransitionSupport<'a> {
+    fn of_open(open: &'a SceneOpenFade) -> Self {
+        Self {
+            view_id: open.view_id,
+            destination: &open.destination,
+            protocol_blurs: &open.protocol_blurs,
+            blur: open.blur.as_ref(),
+            borders: &open.borders,
+            shadow: open.shadow.as_ref(),
+            fallback_blur: open.fallback_blur.as_ref(),
+            fallback_dim: open.fallback_dim.as_ref(),
+            fallback_borders: &open.fallback_borders,
+            fallback_shadow: open.fallback_shadow.as_ref(),
+        }
+    }
+
+    fn of_resize(resize: &'a SceneResize) -> Self {
+        Self {
+            view_id: resize.view_id,
+            destination: &resize.destination,
+            protocol_blurs: &resize.protocol_blurs,
+            blur: resize.blur.as_ref(),
+            borders: &resize.borders,
+            shadow: resize.shadow.as_ref(),
+            fallback_blur: resize.fallback_blur.as_ref(),
+            fallback_dim: resize.fallback_dim.as_ref(),
+            fallback_borders: &resize.fallback_borders,
+            fallback_shadow: resize.fallback_shadow.as_ref(),
+        }
+    }
+
+    /// Queues the support ahead of whatever the scene still holds, so it is
+    /// drawn below the image the transition pushed
+    fn queue(self, succeeded: bool, queue: &mut VecDeque<SceneElement>) {
+        let mut support = if succeeded {
+            self.protocol_blurs
+                .iter()
+                .cloned()
+                .map(SceneElement::Blur)
+                .chain(self.blur.cloned().map(SceneElement::Blur))
+                .chain(self.borders.iter().cloned().map(SceneElement::Border))
+                .chain(self.shadow.cloned().map(SceneElement::Border))
+                .collect::<Vec<_>>()
+        } else {
+            let mut destination = self.destination.clone();
+            destination.image = SceneViewImage::Refresh(self.view_id.into());
+            // The fallback paints the destination surface, so its
+            // dim goes above that surface rather than under it
+            let mut fallback = self
+                .fallback_dim
+                .cloned()
+                .map(SceneElement::Border)
+                .into_iter()
+                .collect::<Vec<_>>();
+            fallback.push(SceneElement::Surface(destination));
+            fallback.extend(self.fallback_blur.cloned().map(SceneElement::Blur));
+            fallback.extend(
+                self.fallback_borders
+                    .iter()
+                    .cloned()
+                    .map(SceneElement::Border)
+                    .chain(self.fallback_shadow.cloned().map(SceneElement::Border)),
+            );
+            fallback
+        };
+        while let Some(element) = support.pop() {
+            queue.push_front(element);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RenderTarget {
     Display,
@@ -553,47 +642,7 @@ impl CursorRenderer {
                     if succeeded && let Some(rendered) = rendered {
                         elements.push(rendered);
                     }
-                    let mut support = if succeeded {
-                        open.protocol_blurs
-                            .iter()
-                            .cloned()
-                            .map(SceneElement::Blur)
-                            .chain(open.blur.iter().cloned().map(SceneElement::Blur))
-                            .chain(open.borders.iter().cloned().map(SceneElement::Border))
-                            .chain(open.shadow.iter().cloned().map(SceneElement::Border))
-                            .collect::<Vec<_>>()
-                    } else {
-                        let mut destination = open.destination.clone();
-                        destination.image = SceneViewImage::Refresh(open.view_id.into());
-                        // The fallback paints the destination surface, so its
-                        // dim goes above that surface rather than under it
-                        let mut fallback = open
-                            .fallback_dim
-                            .iter()
-                            .cloned()
-                            .map(SceneElement::Border)
-                            .collect::<Vec<_>>();
-                        fallback.push(SceneElement::Surface(destination));
-                        if let Some(blur) = open.fallback_blur.clone() {
-                            fallback.push(SceneElement::Blur(blur));
-                        }
-                        fallback.extend(
-                            open.fallback_borders
-                                .iter()
-                                .cloned()
-                                .map(SceneElement::Border)
-                                .chain(
-                                    open.fallback_shadow
-                                        .iter()
-                                        .cloned()
-                                        .map(SceneElement::Border),
-                                ),
-                        );
-                        fallback
-                    };
-                    while let Some(element) = support.pop() {
-                        queue.push_front(element);
-                    }
+                    TransitionSupport::of_open(open).queue(succeeded, &mut queue);
                 }
                 SceneElement::Resize(resize) => {
                     snapshot_refresh.retain(resize.view_id.into());
@@ -621,59 +670,7 @@ impl CursorRenderer {
                     if succeeded && let Some(rendered) = rendered {
                         elements.push(rendered);
                     }
-                    let mut support = if succeeded {
-                        resize
-                            .protocol_blurs
-                            .iter()
-                            .cloned()
-                            .map(SceneElement::Blur)
-                            .chain(resize.blur.iter().cloned().map(SceneElement::Blur))
-                            .chain(resize.borders.iter().cloned().map(SceneElement::Border))
-                            .chain(resize.shadow.iter().cloned().map(SceneElement::Border))
-                            .collect::<Vec<_>>()
-                    } else {
-                        let mut destination = resize.destination.clone();
-                        destination.image = SceneViewImage::Refresh(resize.view_id.into());
-                        // The fallback paints the destination surface, so its
-                        // dim goes above that surface rather than under it
-                        let mut fallback = resize
-                            .fallback_dim
-                            .iter()
-                            .cloned()
-                            .map(SceneElement::Border)
-                            .collect::<Vec<_>>();
-                        fallback.push(SceneElement::Surface(destination));
-                        if let Some(mut blur) = resize.blur.clone() {
-                            blur.geometry = Rectangle::new(
-                                resize.target_content.location.into(),
-                                resize.target_content.size.into(),
-                            );
-                            blur.radius =
-                                resize.destination.rounding.map_or_else(
-                                    sweets_config::CornerRadius::default,
-                                    |rounding| rounding.radius,
-                                );
-                            fallback.push(SceneElement::Blur(blur));
-                        }
-                        fallback.extend(
-                            resize
-                                .fallback_borders
-                                .iter()
-                                .cloned()
-                                .map(SceneElement::Border)
-                                .chain(
-                                    resize
-                                        .fallback_shadow
-                                        .iter()
-                                        .cloned()
-                                        .map(SceneElement::Border),
-                                ),
-                        );
-                        fallback
-                    };
-                    while let Some(element) = support.pop() {
-                        queue.push_front(element);
-                    }
+                    TransitionSupport::of_resize(resize).queue(succeeded, &mut queue);
                 }
                 SceneElement::Border(border) => {
                     if let Ok(Some(prepared)) =

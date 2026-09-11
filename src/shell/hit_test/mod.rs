@@ -295,6 +295,7 @@ pub(crate) struct SceneResize {
     pub(crate) content_revision: u64,
     pub(crate) protocol_blurs: Vec<SceneBlur>,
     pub(crate) blur: Option<SceneBlur>,
+    pub(crate) fallback_blur: Option<SceneBlur>,
     pub(crate) dim: Option<SceneBorder>,
     pub(crate) fallback_dim: Option<SceneBorder>,
     pub(crate) borders: Vec<SceneBorder>,
@@ -667,6 +668,14 @@ impl ShellState {
                         self.views[index].disable_blur();
                         None
                     };
+                    let fallback_blur = blur.clone().map(|mut blur| {
+                        blur.geometry = Rectangle::new(
+                            sample.target.content.location.into(),
+                            sample.target.content.size.into(),
+                        );
+                        blur.radius = appearance.corner_radius();
+                        blur
+                    });
                     let dim = self.views[index]
                         .dim_element(
                             sample.drawn.content,
@@ -721,6 +730,7 @@ impl ShellState {
                         content_revision: self.views[index].content_revision(),
                         protocol_blurs,
                         blur,
+                        fallback_blur,
                         dim,
                         fallback_dim: fallback_dim_element(
                             sample.target.content,
