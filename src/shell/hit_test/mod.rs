@@ -242,8 +242,19 @@ pub(crate) struct SceneSolid {
     pub(crate) output_name: String,
 }
 
+/// Which compositor overlay a [`SceneMemory`] raster is.
+///
+/// Each keeps its own upload diagnostic in the renderer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SceneOverlay {
+    ConfigError,
+    ModeIndicator,
+    Switcher,
+}
+
 #[derive(Clone)]
 pub(crate) struct SceneMemory {
+    pub(crate) overlay: SceneOverlay,
     pub(crate) buffer: MemoryRenderBuffer,
     pub(crate) location: Point<i32, Logical>,
     pub(crate) output_name: String,

@@ -2,8 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use smithay::{
     backend::renderer::{
-        element::memory::MemoryRenderBuffer,
-        gles::{GlesRenderer, GlesTexture},
+        gles::{GlesError, GlesRenderer, GlesTexture},
         utils::CommitCounter,
     },
     utils::{Logical, Rectangle},
@@ -25,6 +24,7 @@ use super::{
     geometry::physical_rect_from_rounded_edges,
     prepare_border_element,
     resize::resize_texture_element,
+    upload::FillPixel,
 };
 
 #[derive(Default)]
@@ -85,7 +85,7 @@ impl OpeningRenderCache {
         &mut self,
         renderer: &mut GlesRenderer,
         snapshots: &mut AnimationSnapshotCache,
-        white: &MemoryRenderBuffer,
+        fill: &FillPixel,
         open: &SceneOpenFade,
         output: SceneOutput<'_>,
     ) -> Option<SceneRenderElement> {
@@ -98,10 +98,10 @@ impl OpeningRenderCache {
                 prepare_fade(renderer, snapshots, open, output)
             }
             sweets_config::WindowAnimationType::Zoom => {
-                self.prepare_transform(renderer, snapshots, white, open, output)
+                self.prepare_transform(renderer, snapshots, fill, open, output)
             }
             sweets_config::WindowAnimationType::Slide => {
-                self.prepare_transform(renderer, snapshots, white, open, output)
+                self.prepare_transform(renderer, snapshots, fill, open, output)
             }
         };
         match prepared {
@@ -142,7 +142,7 @@ impl OpeningRenderCache {
         &mut self,
         renderer: &mut GlesRenderer,
         snapshots: &mut AnimationSnapshotCache,
-        white: &MemoryRenderBuffer,
+        fill: &FillPixel,
         open: &SceneOpenFade,
         output: SceneOutput<'_>,
     ) -> Result<PreparedOpening, OpeningRenderError> {
@@ -190,18 +190,18 @@ impl OpeningRenderCache {
             // own texture
             let mut elements = Vec::new();
             if let Some(dim) = &open.fallback_dim {
-                match prepare_border_element(renderer, white, dim, output) {
+                match prepare_border_element(renderer, fill, dim, output) {
                     Ok(Some(prepared)) => elements.push(prepared.element),
                     Ok(None) => {}
-                    Err(()) => return Err(OpeningRenderError::Border),
+                    Err(error) => return Err(OpeningRenderError::Border(error)),
                 }
             }
             elements.push(content_element);
             for border in &open.fallback_borders {
-                match prepare_border_element(renderer, white, border, output) {
+                match prepare_border_element(renderer, fill, border, output) {
                     Ok(Some(prepared)) => elements.push(prepared.element),
                     Ok(None) => {}
-                    Err(()) => return Err(OpeningRenderError::Border),
+                    Err(error) => return Err(OpeningRenderError::Border(error)),
                 }
             }
             let outer = Rectangle::new(open.outer.location.into(), open.outer.size.into());
@@ -416,7 +416,7 @@ enum OpeningRenderError {
     InvalidGeometry,
     Snapshot(AnimationSnapshotError),
     Composition(SnapshotRenderError),
-    Border,
+    Border(GlesError),
     Shader,
 }
 
@@ -431,7 +431,7 @@ impl std::fmt::Display for OpeningRenderError {
                     "whole-window opening object is unavailable: {error}"
                 )
             }
-            Self::Border => formatter.write_str("opening border preparation failed"),
+            Self::Border(error) => write!(formatter, "opening border preparation failed: {error}"),
             Self::Shader => formatter.write_str("opening rounding shader is unavailable"),
         }
     }

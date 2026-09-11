@@ -17,7 +17,7 @@ use smithay::{
                 texture::TextureRenderElement,
                 utils::CropRenderElement,
             },
-            gles::{GlesRenderer, GlesTexture},
+            gles::{GlesError, GlesRenderer, GlesTexture},
         },
     },
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
@@ -50,6 +50,7 @@ mod rounding;
 mod shadow;
 mod snapshot;
 mod surface_tree;
+mod upload;
 
 use animation_snapshot::AnimationSnapshotCache;
 pub(crate) use animation_snapshot::AnimationSnapshotStats;
@@ -74,6 +75,7 @@ use rounding::{
 };
 use shadow::ShadowRenderElement;
 use snapshot::{SnapshotOutputSpace, SnapshotRefresh, SnapshotSurfacePresentation};
+use upload::{FillPixel, OverlayUploads};
 
 pub(crate) use snapshot::ViewImageCache;
 
@@ -119,7 +121,8 @@ pub(crate) struct CursorRenderer {
     outline: SolidColorBuffer,
     fill: SolidColorBuffer,
     closing: RefCell<ClosingRenderCache>,
-    white: MemoryRenderBuffer,
+    fill_pixel: FillPixel,
+    overlay_uploads: OverlayUploads,
     optimized_blur: RefCell<OptimizedBlurCache>,
     alpha_masks: RefCell<AlphaMaskCache>,
     animation_snapshots: RefCell<AnimationSnapshotCache>,
@@ -158,21 +161,17 @@ fn border_preparation_role(
     }
 }
 
+/// Prepares one shaped fill
 fn prepare_border_element(
     renderer: &mut GlesRenderer,
-    white: &MemoryRenderBuffer,
+    fill: &FillPixel,
     border: &SceneBorder,
     output: SceneOutput<'_>,
-) -> Result<Option<PreparedBorder>, ()> {
+) -> Result<Option<PreparedBorder>, GlesError> {
     let shape = Rectangle::new(
         (border.shape.loc - output.geometry.loc).to_f64(),
         border.shape.size.to_f64(),
     );
-    // The hole is the content rectangle itself, not `shape` inset by one
-    // nominal width: a whole-object scale rounds the two rectangles apart, and
-    // insetting uniformly then leaves the ring a pixel short of the content it
-    // encloses. `width` stays the nominal thickness the outer radius expands
-    // by, where a pixel either way is invisible.
     let content_size = border.content.size.to_f64();
     let radius = fitted_radius(border.content_radius, content_size);
     let outer_radius = expanded_radius(radius, border.width as f32, shape.size);
@@ -191,7 +190,7 @@ fn prepare_border_element(
         // is that outer radius itself
         return prepare_shadow_element(
             renderer,
-            white,
+            fill,
             border,
             output,
             shape,
@@ -217,17 +216,7 @@ fn prepare_border_element(
             });
             let geometry =
                 physical_rect_from_rounded_edges(border.shape, output.geometry, output.scale);
-            let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
-                renderer,
-                geometry.loc.to_f64(),
-                white,
-                None,
-                Some(Rectangle::from_size((1.0, 1.0).into())),
-                Some(border.shape.size),
-                Kind::Unspecified,
-            ) else {
-                return Err(());
-            };
+            let inner = fill.element(renderer, geometry.loc.to_f64(), border.shape.size)?;
             return Ok(Some(PreparedBorder {
                 element: RoundedBorderRenderElement::new(
                     inner,
@@ -268,17 +257,7 @@ fn prepare_border_element(
         )
         .into()
     } else {
-        let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
-            renderer,
-            geometry.loc.to_f64(),
-            white,
-            None,
-            Some(Rectangle::from_size((1.0, 1.0).into())),
-            Some(border.geometry.size),
-            Kind::Unspecified,
-        ) else {
-            return Err(());
-        };
+        let inner = fill.element(renderer, geometry.loc.to_f64(), border.geometry.size)?;
         RoundedColorRenderElement::new(
             inner,
             border.id.clone(),
@@ -308,7 +287,7 @@ fn prepare_border_element(
 )]
 fn prepare_shadow_element(
     renderer: &mut GlesRenderer,
-    white: &MemoryRenderBuffer,
+    fill: &FillPixel,
     border: &SceneBorder,
     output: SceneOutput<'_>,
     shape: Rectangle<f64, Logical>,
@@ -317,22 +296,12 @@ fn prepare_shadow_element(
     hole_radius: [f32; 4],
     reach: i32,
     power: u8,
-) -> Result<Option<PreparedBorder>, ()> {
+) -> Result<Option<PreparedBorder>, GlesError> {
     let Some(program) = rounding::shadow_shader(renderer) else {
         return Ok(None);
     };
     let geometry = physical_rect_from_rounded_edges(border.geometry, output.geometry, output.scale);
-    let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
-        renderer,
-        geometry.loc.to_f64(),
-        white,
-        None,
-        Some(Rectangle::from_size((1.0, 1.0).into())),
-        Some(border.geometry.size),
-        Kind::Unspecified,
-    ) else {
-        return Err(());
-    };
+    let inner = fill.element(renderer, geometry.loc.to_f64(), border.geometry.size)?;
     Ok(Some(PreparedBorder {
         element: ShadowRenderElement::new(
             inner,
@@ -363,7 +332,7 @@ fn prepare_shadow_element(
 fn push_dim_element(
     elements: &mut Vec<SceneRenderElement>,
     renderer: &mut GlesRenderer,
-    white: &MemoryRenderBuffer,
+    fill: &FillPixel,
     dim: Option<&SceneBorder>,
     output: SceneOutput<'_>,
     snapshot: (
@@ -374,7 +343,8 @@ fn push_dim_element(
     let Some(dim) = dim else {
         return;
     };
-    let Ok(Some(prepared)) = prepare_border_element(renderer, white, dim, output) else {
+    // A failed upload has been logged and simply leaves the dim out
+    let Ok(Some(prepared)) = prepare_border_element(renderer, fill, dim, output) else {
         return;
     };
     let (refresh, space) = snapshot;
@@ -433,7 +403,8 @@ impl CursorRenderer {
             outline: SolidColorBuffer::new(CURSOR_OUTLINE_SIZE, Color32F::BLACK),
             fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
             closing: RefCell::new(ClosingRenderCache::default()),
-            white: white_pixel_buffer(),
+            fill_pixel: FillPixel::new(),
+            overlay_uploads: OverlayUploads::default(),
             optimized_blur: RefCell::new(OptimizedBlurCache::default()),
             alpha_masks: RefCell::new(AlphaMaskCache::default()),
             animation_snapshots: RefCell::new(AnimationSnapshotCache::default()),
@@ -487,7 +458,7 @@ impl CursorRenderer {
                     let rendered = self.opening.borrow_mut().render(
                         renderer,
                         &mut self.animation_snapshots.borrow_mut(),
-                        &self.white,
+                        &self.fill_pixel,
                         open,
                         output,
                     );
@@ -538,7 +509,7 @@ impl CursorRenderer {
                         views,
                         close,
                         output,
-                        &self.white,
+                        &self.fill_pixel,
                     );
                     if let Some(rendered) = rendered {
                         elements.extend(rendered);
@@ -573,7 +544,7 @@ impl CursorRenderer {
                         push_dim_element(
                             &mut elements,
                             renderer,
-                            &self.white,
+                            &self.fill_pixel,
                             open.dim.as_ref(),
                             output,
                             (&mut snapshot_refresh, &snapshot_space),
@@ -641,7 +612,7 @@ impl CursorRenderer {
                         push_dim_element(
                             &mut elements,
                             renderer,
-                            &self.white,
+                            &self.fill_pixel,
                             resize.dim.as_ref(),
                             output,
                             (&mut snapshot_refresh, &snapshot_space),
@@ -706,7 +677,7 @@ impl CursorRenderer {
                 }
                 SceneElement::Border(border) => {
                     if let Ok(Some(prepared)) =
-                        prepare_border_element(renderer, &self.white, border, output)
+                        prepare_border_element(renderer, &self.fill_pixel, border, output)
                     {
                         snapshot_refresh.cache_border(
                             border.snapshot_owner,
@@ -734,14 +705,11 @@ impl CursorRenderer {
                 SceneElement::Memory(memory) => {
                     let location: Point<i32, Physical> = (memory.location - output.geometry.loc)
                         .to_physical_precise_round(output.scale);
-                    if let Ok(element) = MemoryRenderBufferRenderElement::from_buffer(
+                    if let Some(element) = self.overlay_uploads.element(
                         renderer,
                         location.to_f64(),
-                        &memory.buffer,
-                        None,
-                        None,
-                        None,
-                        Kind::Unspecified,
+                        memory,
+                        output.name,
                     ) {
                         elements.push(element.into());
                     }
@@ -836,30 +804,30 @@ impl CursorRenderer {
                                 smithay::backend::renderer::element::surface::WaylandSurfaceTexture::SolidColor(color)
                                     if color_shader.is_some() =>
                                 {
-                                    let shader = color_shader.clone().unwrap_or_else(|| {
-                                        unreachable!("the arm is guarded on the color shader")
-                                    });
                                     let geometry = element.geometry(output.scale.into());
-                                    let inner = MemoryRenderBufferRenderElement::from_buffer(
+                                    // A failed upload degrades to the unrounded
+                                    // colour below, as a missing shader does,
+                                    // rather than dropping the client's surface
+                                    if let Ok(inner) = self.fill_pixel.element(
                                         renderer,
                                         geometry.loc.to_f64(),
-                                        &self.white,
-                                        None,
-                                        Some(Rectangle::from_size((1.0, 1.0).into())),
-                                        Some(element.view().dst),
-                                        Kind::Unspecified,
-                                    ).ok()?;
-                                    let rounded = RoundedColorRenderElement::new(
-                                        inner,
-                                        element.id().clone(),
-                                        element.current_commit(),
-                                        BorderFill::solid(*color * element.alpha()),
-                                        shape,
-                                        radius,
-                                        output.scale,
-                                        shader,
-                                    );
-                                    return Some(rounded.into());
+                                        element.view().dst,
+                                    ) {
+                                        let shader = color_shader.clone().unwrap_or_else(|| {
+                                            unreachable!("the arm is guarded on the color shader")
+                                        });
+                                        let rounded = RoundedColorRenderElement::new(
+                                            inner,
+                                            element.id().clone(),
+                                            element.current_commit(),
+                                            BorderFill::solid(*color * element.alpha()),
+                                            shape,
+                                            radius,
+                                            output.scale,
+                                            shader,
+                                        );
+                                        return Some(rounded.into());
+                                    }
                                 }
                                 _ => {}
                             }
@@ -1157,17 +1125,6 @@ fn fallback_cursor_buffer() -> MemoryRenderBuffer {
         1,
         Transform::Normal,
         Some(vec![Rectangle::from_size(CURSOR_OUTLINE_SIZE.into())]),
-    )
-}
-
-fn white_pixel_buffer() -> MemoryRenderBuffer {
-    MemoryRenderBuffer::from_slice(
-        &[255, 255, 255, 255],
-        Fourcc::Argb8888,
-        (1, 1),
-        1,
-        Transform::Normal,
-        Some(vec![Rectangle::from_size((1, 1).into())]),
     )
 }
 

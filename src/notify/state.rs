@@ -4,7 +4,7 @@ use smithay::{
 };
 
 use super::{ConfigErrorBarContent, worker};
-use crate::shell::{SceneElement, SceneMemory};
+use crate::shell::{SceneElement, SceneMemory, SceneOverlay};
 
 pub(crate) struct ConfigErrorBars {
     revision: u64,
@@ -148,6 +148,7 @@ impl ConfigErrorBars {
             .iter()
             .map(|bar| {
                 SceneElement::Memory(SceneMemory {
+                    overlay: SceneOverlay::ConfigError,
                     buffer: bar.buffer.clone(),
                     location: bar.location,
                     output_name: bar.output_name.clone(),
