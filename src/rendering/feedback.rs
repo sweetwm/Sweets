@@ -10,7 +10,7 @@ use smithay::{
     utils::{Logical, Rectangle},
 };
 
-use super::CursorSnapshot;
+use super::{CursorSnapshot, geometry::output_holds_cursor};
 use crate::shell::SceneElement;
 
 pub(crate) fn take_presentation_feedback(
@@ -54,7 +54,7 @@ pub(crate) fn take_presentation_feedback(
     }) {
         take_surface_feedback(&scene_surface.surface, output, render_states, &mut feedback);
     }
-    if output_geometry.to_f64().contains(cursor.location)
+    if output_holds_cursor(output_geometry, cursor.location)
         && let CursorImageStatus::Surface(surface) = &cursor.image
     {
         take_surface_feedback(surface, output, render_states, &mut feedback);
