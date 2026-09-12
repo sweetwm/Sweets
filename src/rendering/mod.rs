@@ -1096,6 +1096,23 @@ fn cursor_surface_hotspot(surface: &WlSurface) -> Point<i32, Logical> {
 #[cfg(test)]
 pub(crate) static RASTER_GPU: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// A headless GLES renderer for the raster tests, or `None` where EGL has no
+/// surfaceless device. Callers hold [`RASTER_GPU`] for the duration.
+#[cfg(test)]
+#[expect(
+    unsafe_code,
+    reason = "Smithay EGL construction requires an audited unsafe call"
+)]
+pub(crate) fn surfaceless_renderer() -> Option<smithay::backend::renderer::gles::GlesRenderer> {
+    use smithay::backend::egl::{EGLContext, EGLDisplay, native::EGLSurfacelessDisplay};
+
+    unsafe {
+        let display = EGLDisplay::new(EGLSurfacelessDisplay).ok()?;
+        let context = EGLContext::new(&display).ok()?;
+        smithay::backend::renderer::gles::GlesRenderer::new(context).ok()
+    }
+}
+
 pub(crate) fn output_geometry(
     location: Point<i32, Logical>,
     size: Size<i32, Logical>,

@@ -58,7 +58,12 @@ pub(super) fn render_element(
     )?;
     let shaders = shaders::get(renderer)?;
     let alpha_mask = if blur.alpha_mask.is_some() {
-        Some(alpha_masks?.prepare(renderer, blur, &geometry, output_geometry, output_scale)?)
+        match alpha_masks?.prepare(renderer, blur, &geometry, output_geometry, output_scale) {
+            alpha_mask::AlphaMaskOutcome::Masked(mask) => Some(mask),
+            // A mask with no content must not erase the effect it qualifies.
+            alpha_mask::AlphaMaskOutcome::Unmasked => None,
+            alpha_mask::AlphaMaskOutcome::Failed => return None,
+        }
     } else {
         None
     };
