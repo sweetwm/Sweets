@@ -83,6 +83,14 @@ impl OutputSceneRenderer {
                     .map(|node| node.surface)
             })
             .collect::<Vec<_>>();
+        if !owns_cache && !self.optimized_blur.borrow().is_empty() {
+            return self.optimized_blur.borrow().prepared_for(
+                &sources,
+                output.scale,
+                output.clear_color,
+                strength,
+            );
+        }
         self.optimized_blur.borrow_mut().prepare(
             renderer,
             output.name,

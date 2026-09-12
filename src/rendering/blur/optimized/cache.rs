@@ -43,7 +43,7 @@ use super::super::{
     shaders::BlurShaders,
 };
 use super::{
-    state::{SourceChange, SourceState, update_source_state},
+    state::{SourceChange, SourceState, source_matches, update_source_state},
     stats::OptimizedBlurStats,
 };
 
@@ -195,6 +195,31 @@ impl OptimizedBlurCache {
             self.fail(output_name, &error, "blur");
             return None;
         }
+        self.prepared()
+    }
+
+    pub(crate) fn prepared_for(
+        &self,
+        elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
+        scale: f64,
+        clear: [f32; 4],
+        strength: sweets_config::BlurStrength,
+    ) -> Option<PreparedOptimizedBlur> {
+        (self.strength == Some(strength)
+            && self.clear == Some(clear.map(f32::to_bits))
+            && source_matches(&self.source_state, elements, scale))
+        .then(|| self.prepared())
+        .flatten()
+    }
+
+    /// Whether this cache holds nothing at all, so a reader building the first
+    /// resource set replaces no description the display made
+    pub(crate) fn is_empty(&self) -> bool {
+        self.resources.is_none()
+    }
+
+    /// The prepared texture with no question asked about who is asking
+    fn prepared(&self) -> Option<PreparedOptimizedBlur> {
         let resources = self.resources.as_ref()?;
         resources.ready.then(|| PreparedOptimizedBlur {
             texture: resources.blur[0].clone(),
