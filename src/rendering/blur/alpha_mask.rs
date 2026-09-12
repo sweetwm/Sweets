@@ -284,7 +284,6 @@ fn render_mask(
     Ok(())
 }
 
-#[allow(unsafe_code)]
 pub(super) fn bind_texture(
     frame: &mut GlesFrame<'_, '_>,
     mask: Option<&PreparedAlphaMask>,
@@ -292,6 +291,10 @@ pub(super) fn bind_texture(
     frame.with_context(|gl| {
         // SAFETY: the mask belongs to this renderer context and is retained by
         // the render element. Unit zero is restored before Smithay draws
+        #[expect(
+            unsafe_code,
+            reason = "the GL texture-unit binding calls are FFI; the invariant is stated above"
+        )]
         unsafe {
             gl.ActiveTexture(ffi::TEXTURE1);
             gl.BindTexture(

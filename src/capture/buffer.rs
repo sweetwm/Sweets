@@ -50,7 +50,6 @@ impl CaptureBuffer {
         }
     }
 
-    #[allow(unsafe_code)]
     pub(crate) fn write_shm(
         &self,
         target: &CaptureTarget,
@@ -86,6 +85,10 @@ impl CaptureBuffer {
                 // the callback lifetime. `validate_shm_layout` proves every
                 // destination row is within `length`; source bounds are checked
                 // above and rows do not overlap.
+                #[expect(
+                    unsafe_code,
+                    reason = "writing Smithay's raw SHM mapping is a raw pointer copy; the invariant is stated above"
+                )]
                 unsafe {
                     std::ptr::copy_nonoverlapping(
                         pixels.as_ptr().add(source_start),

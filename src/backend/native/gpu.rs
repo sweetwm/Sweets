@@ -145,14 +145,20 @@ fn renderer_node(renderer: &GlesRenderer) -> Result<DrmNode, ScanoutError> {
         .ok_or(ScanoutError::MissingRenderNode)
 }
 
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "EGLDisplay::new takes ownership of the raw GBM device; the invariant is stated below"
+)]
 fn create_egl_display(gbm: GbmDevice<DrmDeviceFd>) -> Result<EGLDisplay, ScanoutError> {
     // SAFETY: the session-owned GBM device remains alive with the renderer for
     // the entire EGL display lifetime.
     unsafe { EGLDisplay::new(gbm) }.map_err(|source| ScanoutError::Egl(Box::new(source)))
 }
 
-#[allow(unsafe_code)]
+#[expect(
+    unsafe_code,
+    reason = "GlesRenderer::new makes the EGL context current; the invariant is stated below"
+)]
 fn create_gles_renderer(context: EGLContext) -> Result<GlesRenderer, ScanoutError> {
     // SAFETY: EGL and GLES are created and used only on the compositor thread.
     unsafe { GlesRenderer::new(context) }.map_err(|source| ScanoutError::Renderer(Box::new(source)))
