@@ -843,15 +843,12 @@ mod tests {
     };
 
     use smithay::{
-        backend::{
-            egl::{EGLContext, EGLDisplay, native::EGLSurfacelessDisplay},
-            renderer::{
-                Color32F, ContextId, ExportMem, Texture,
-                element::{Id, Kind, solid::SolidColorRenderElement},
-                gles::{GlesRenderer, GlesTexture},
-                sync::{Fence, Interrupted, SyncPoint},
-                utils::CommitCounter,
-            },
+        backend::renderer::{
+            Color32F, ContextId, ExportMem, Texture,
+            element::{Id, Kind, solid::SolidColorRenderElement},
+            gles::{GlesRenderer, GlesTexture},
+            sync::{Fence, Interrupted, SyncPoint},
+            utils::CommitCounter,
         },
         utils::{Logical, Physical, Rectangle, Size, Transform},
     };
@@ -1200,7 +1197,7 @@ mod tests {
         let _gpu = crate::rendering::RASTER_GPU
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(mut renderer) = surfaceless_renderer() else {
+        let Some(mut renderer) = crate::rendering::surfaceless_renderer() else {
             eprintln!("EGL surfaceless rendering unavailable; renderer snapshot lab skipped");
             return;
         };
@@ -1275,7 +1272,7 @@ mod tests {
         let _gpu = crate::rendering::RASTER_GPU
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(mut renderer) = surfaceless_renderer() else {
+        let Some(mut renderer) = crate::rendering::surfaceless_renderer() else {
             eprintln!("EGL surfaceless rendering unavailable; cached-source lab skipped");
             return;
         };
@@ -1316,17 +1313,5 @@ mod tests {
             .map_texture(&mapping)
             .expect("snapshot texture can be mapped")
             .to_vec()
-    }
-
-    #[allow(
-        unsafe_code,
-        reason = "Smithay EGL construction requires an audited unsafe call"
-    )]
-    fn surfaceless_renderer() -> Option<GlesRenderer> {
-        unsafe {
-            let display = EGLDisplay::new(EGLSurfacelessDisplay).ok()?;
-            let context = EGLContext::new(&display).ok()?;
-            GlesRenderer::new(context).ok()
-        }
     }
 }

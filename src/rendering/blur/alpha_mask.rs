@@ -25,6 +25,13 @@ pub(super) struct PreparedAlphaMask {
     pub(super) threshold: f32,
 }
 
+/// What one frame of alpha-mask preparation produced for a blur effect
+pub(super) enum AlphaMaskOutcome {
+    Masked(PreparedAlphaMask),
+    Unmasked,
+    Failed,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct AlphaMaskCache {
     entries: Vec<Entry>,
@@ -97,6 +104,20 @@ impl From<smithay::backend::renderer::damage::Error<GlesError>> for CacheError {
     }
 }
 
+impl Entry {
+    /// The retained mask texture, if it may still be bound in `context`
+    fn reusable_mask(&mut self, context: &ContextId<GlesTexture>) -> Option<GlesTexture> {
+        match self.resources.as_ref() {
+            Some(resources) if resources.key.context == *context => Some(resources.texture.clone()),
+            Some(_) => {
+                self.resources = None;
+                None
+            }
+            None => None,
+        }
+    }
+}
+
 impl AlphaMaskCache {
     pub(crate) fn begin_frame(&mut self) {
         self.frame = self.frame.wrapping_add(1);
@@ -111,6 +132,19 @@ impl AlphaMaskCache {
         self.entries.clear();
     }
 
+    /// The outcome for a frame whose owner surface contributed no elements
+    fn outcome_without_content(
+        &mut self,
+        index: usize,
+        context: &ContextId<GlesTexture>,
+        threshold: f32,
+    ) -> AlphaMaskOutcome {
+        match self.entries[index].reusable_mask(context) {
+            Some(texture) => AlphaMaskOutcome::Masked(PreparedAlphaMask { texture, threshold }),
+            None => AlphaMaskOutcome::Unmasked,
+        }
+    }
+
     pub(super) fn prepare(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -118,8 +152,10 @@ impl AlphaMaskCache {
         geometry: &BlurGeometry,
         output: Rectangle<i32, Logical>,
         scale: f64,
-    ) -> Option<PreparedAlphaMask> {
-        let mask = effect.alpha_mask.as_ref()?;
+    ) -> AlphaMaskOutcome {
+        let Some(mask) = effect.alpha_mask.as_ref() else {
+            return AlphaMaskOutcome::Unmasked;
+        };
         let index = self
             .entries
             .iter()
@@ -135,6 +171,7 @@ impl AlphaMaskCache {
             });
         self.entries[index].seen = self.frame;
 
+        let context = renderer.context_id();
         let location = mask.location - output.loc;
         let physical: Point<i32, Physical> = location.to_physical_precise_round(scale);
         let local = physical - geometry.capture.loc;
@@ -153,13 +190,8 @@ impl AlphaMaskCache {
         } else {
             Vec::new()
         };
-        if elements.is_empty()
-            && let Some(resources) = self.entries[index].resources.as_ref()
-        {
-            return Some(PreparedAlphaMask {
-                texture: resources.texture.clone(),
-                threshold: mask.threshold.value(),
-            });
+        if elements.is_empty() {
+            return self.outcome_without_content(index, &context, mask.threshold.value());
         }
         let source = elements
             .iter()
@@ -171,7 +203,7 @@ impl AlphaMaskCache {
             })
             .collect::<Vec<_>>();
         let key = ResourceKey {
-            context: renderer.context_id(),
+            context,
             size: Size::from((geometry.capture.size.w, geometry.capture.size.h)),
             scale_bits: scale.to_bits(),
         };
@@ -181,7 +213,7 @@ impl AlphaMaskCache {
             effect_commit: effect.commit,
         };
         if self.entries[index].failure.as_ref() == Some(&failure) {
-            return None;
+            return AlphaMaskOutcome::Failed;
         }
 
         let resource_changed = self.entries[index]
@@ -201,12 +233,14 @@ impl AlphaMaskCache {
                 "disabled one alpha-masked blur effect until its owner or renderer state changes"
             );
             self.entries[index].failure = Some(failure);
-            return None;
+            return AlphaMaskOutcome::Failed;
         }
         self.entries[index].failure = None;
-        let texture = self.entries[index].resources.as_ref()?.texture.clone();
-        Some(PreparedAlphaMask {
-            texture,
+        let Some(resources) = self.entries[index].resources.as_ref() else {
+            return AlphaMaskOutcome::Failed;
+        };
+        AlphaMaskOutcome::Masked(PreparedAlphaMask {
+            texture: resources.texture.clone(),
             threshold: mask.threshold.value(),
         })
     }
@@ -257,7 +291,7 @@ pub(super) fn bind_texture(
 ) -> Result<(), GlesError> {
     frame.with_context(|gl| {
         // SAFETY: the mask belongs to this renderer context and is retained by
-        // the render element. Unit zero is restored before Smithay draws.
+        // the render element. Unit zero is restored before Smithay draws
         unsafe {
             gl.ActiveTexture(ffi::TEXTURE1);
             gl.BindTexture(
@@ -267,4 +301,93 @@ pub(super) fn bind_texture(
             gl.ActiveTexture(ffi::TEXTURE0);
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::{
+        backend::{
+            allocator::Fourcc,
+            renderer::element::Id,
+            renderer::{
+                ContextId, Offscreen, Renderer, damage::OutputDamageTracker, gles::GlesTexture,
+            },
+        },
+        utils::{Physical, Scale, Size, Transform},
+    };
+
+    use super::{AlphaMaskCache, AlphaMaskOutcome, Entry, ResourceKey, Resources};
+
+    fn cache_with(resources: Option<Resources>) -> AlphaMaskCache {
+        AlphaMaskCache {
+            entries: vec![Entry {
+                id: Id::new(),
+                seen: 0,
+                resources,
+                failure: None,
+            }],
+            frame: 0,
+        }
+    }
+
+    /// An owner with no content and nothing to reuse must draw *unmasked*
+    #[test]
+    fn an_owner_without_content_or_a_retained_texture_draws_unmasked() {
+        let mut cache = cache_with(None);
+        assert!(matches!(
+            cache.outcome_without_content(0, &ContextId::new(), 0.5),
+            AlphaMaskOutcome::Unmasked
+        ));
+    }
+
+    /// A retained mask survives a close, but only inside the context that
+    /// created it: `GlesTexture` binds by GL name, so a superseded context
+    /// would bind whatever now holds that name
+    #[test]
+    fn renderer_lab_retains_a_mask_only_inside_the_context_that_created_it() {
+        let _gpu = crate::rendering::RASTER_GPU
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(mut renderer) = crate::rendering::surfaceless_renderer() else {
+            eprintln!("EGL surfaceless rendering unavailable; alpha-mask retention lab skipped");
+            return;
+        };
+
+        let context = renderer.context_id();
+        let size = Size::from((8, 8));
+        let texture: GlesTexture = renderer
+            .create_buffer(Fourcc::Abgr8888, size)
+            .expect("offscreen mask texture");
+        let resources = |key_context| Resources {
+            key: ResourceKey {
+                context: key_context,
+                size,
+                scale_bits: 1.0_f64.to_bits(),
+            },
+            texture: texture.clone(),
+            damage: OutputDamageTracker::new(
+                Size::<i32, Physical>::from((8, 8)),
+                Scale::from(1.0),
+                Transform::Normal,
+            ),
+        };
+
+        let mut live = cache_with(Some(resources(context.clone())));
+        let reused = match live.outcome_without_content(0, &context, 0.5) {
+            AlphaMaskOutcome::Masked(mask) => mask,
+            _ => panic!("a mask this context created is reusable"),
+        };
+        assert_eq!(reused.texture.tex_id(), texture.tex_id());
+        assert!(live.entries[0].resources.is_some());
+
+        let mut stale = cache_with(Some(resources(ContextId::new())));
+        assert!(matches!(
+            stale.outcome_without_content(0, &context, 0.5),
+            AlphaMaskOutcome::Unmasked
+        ));
+        assert!(
+            stale.entries[0].resources.is_none(),
+            "a superseded context's texture can never be used again"
+        );
+    }
 }

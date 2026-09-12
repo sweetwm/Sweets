@@ -700,14 +700,11 @@ impl std::fmt::Display for ResizeRenderError {
 #[cfg(test)]
 mod tests {
     use smithay::{
-        backend::{
-            egl::{EGLContext, EGLDisplay, native::EGLSurfacelessDisplay},
-            renderer::{
-                Color32F, ExportMem, Texture,
-                element::{Id, Kind, solid::SolidColorRenderElement},
-                gles::{GlesRenderer, GlesTexture},
-                utils::CommitCounter,
-            },
+        backend::renderer::{
+            Color32F, ExportMem, Texture,
+            element::{Id, Kind, solid::SolidColorRenderElement},
+            gles::{GlesRenderer, GlesTexture},
+            utils::CommitCounter,
         },
         utils::{Physical, Rectangle},
     };
@@ -760,7 +757,7 @@ mod tests {
         let _gpu = crate::rendering::RASTER_GPU
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(mut renderer) = surfaceless_renderer() else {
+        let Some(mut renderer) = crate::rendering::surfaceless_renderer() else {
             eprintln!("EGL surfaceless rendering unavailable; frozen resize lab skipped");
             return;
         };
@@ -882,17 +879,5 @@ mod tests {
             .map_texture(&mapping)
             .expect("resize texture can be mapped")
             .to_vec()
-    }
-
-    #[allow(
-        unsafe_code,
-        reason = "Smithay EGL construction requires an audited unsafe call"
-    )]
-    fn surfaceless_renderer() -> Option<GlesRenderer> {
-        unsafe {
-            let display = EGLDisplay::new(EGLSurfacelessDisplay).ok()?;
-            let context = EGLContext::new(&display).ok()?;
-            GlesRenderer::new(context).ok()
-        }
     }
 }
