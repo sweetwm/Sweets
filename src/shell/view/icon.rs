@@ -300,7 +300,6 @@ const fn alpha_policy(format: wl_shm::Format) -> Option<bool> {
 }
 
 /// Copies one shm buffer into tightly packed R, G, B, A rows
-#[allow(unsafe_code)]
 fn copy_rgba(
     pointer: *const u8,
     length: usize,
@@ -324,6 +323,10 @@ fn copy_rgba(
         // SAFETY: Smithay grants read access to this SHM mapping for the
         // callback's lifetime. The bounds check above proves that every row
         // starting at `offset + row * stride` holds `row_bytes` within `length`
+        #[expect(
+            unsafe_code,
+            reason = "reading Smithay's raw SHM mapping needs from_raw_parts; the invariant is stated above"
+        )]
         let source =
             unsafe { std::slice::from_raw_parts(pointer.add(offset + row * stride), row_bytes) };
         let target = &mut pixels[row * row_bytes..][..row_bytes];

@@ -108,7 +108,6 @@ impl BlurResources {
     }
 }
 
-#[allow(unsafe_code)]
 pub(super) fn configure_clamp(
     renderer: &mut GlesRenderer,
     textures: &[&GlesTexture],
@@ -117,6 +116,10 @@ pub(super) fn configure_clamp(
         for texture in textures {
             // SAFETY: every name comes from this current renderer context and
             // remains alive for the duration of the calls.
+            #[expect(
+                unsafe_code,
+                reason = "the GL texture-parameter calls are FFI; the invariant is stated above"
+            )]
             unsafe {
                 gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
                 gl.TexParameteri(
