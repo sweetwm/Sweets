@@ -37,12 +37,7 @@ use super::{
     shadow::ShadowRenderElement,
 };
 
-/// One renderer's image of each managed view, as the last frame drew it.
-///
-/// It belongs to the renderer rather than to an output, and every output that
-/// renderer drives shares it. A window carried across a monitor seam is drawn
-/// on both sides from this one image; each entry records the output space it
-/// was taken in, and an output asking for it elsewhere relocates it first.
+/// One renderer's image of each managed view, as the last frame drew it
 pub(crate) struct ViewImageCache {
     snapshots: RefCell<HashMap<ImageId, CachedSnapshot>>,
     stats: RefCell<CloseSnapshotStats>,
@@ -67,12 +62,7 @@ pub(super) struct SnapshotRefresh {
 pub(super) struct SnapshotSurfacePresentation {
     pub(super) clip: Rectangle<i32, Physical>,
     /// Where this frame's window content rectangle sits, before the output
-    /// boundary is applied to it.
-    ///
-    /// It is not the extent of what was drawn: a client that draws its own
-    /// shadow commits a surface tree larger than its window on every side, and
-    /// the two origins then differ by that margin. See
-    /// [`CachedSnapshot::content`].
+    /// boundary is applied to it
     pub(super) content: Option<Rectangle<i32, Physical>>,
     pub(super) rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
 }
@@ -82,9 +72,6 @@ pub(super) struct SnapshotSurfacePresentation {
 #[derive(Default)]
 pub(super) struct CachedContentImage {
     pub(super) elements: Vec<SceneRenderElement>,
-    /// Where the window's content rectangle sat in the frame `elements` came
-    /// from, in the asking output's space. Absent when nothing recorded it, and
-    /// the crop then falls back to the elements' own extent.
     pub(super) content: Option<Rectangle<i32, Physical>>,
 }
 
@@ -100,36 +87,17 @@ pub(super) struct SnapshotContentReplacement {
 #[derive(Default)]
 struct CachedSnapshot {
     elements: Vec<CachedRenderElement>,
-    /// Where the view's content rectangle sat in the frame `elements` were
-    /// drawn from.
-    ///
-    /// A transition source is cropped out of this image, and the crop belongs
-    /// at the window, not at the corner of whatever the client committed. A
-    /// client that draws its own shadow - GTK, Chromium, and every other CSD
-    /// toolkit - hangs that shadow outside its window geometry on all four
-    /// sides, so the elements' merged extent starts above and to the left of
-    /// the window and cannot stand in for it.
     content: Option<Rectangle<i32, Physical>>,
     resize_source: Option<Vec<CachedRenderElement>>,
-    /// [`Self::content`] for `resize_source`, which is a different rectangle
-    /// whenever the two lists are: a whole-object opening publishes the pose it
-    /// was drawn at, while the copy a resize samples is the slot behind it.
     resize_source_content: Option<Rectangle<i32, Physical>>,
-    /// The output space `elements` are expressed in.
-    ///
-    /// One image belongs to one output, because that is the frame it was taken
-    /// from. Every consumer either renders it there or relocates it first.
     space: Option<SnapshotOutputSpace>,
     has_content: bool,
-    /// True when the content element already contains the border, which is how
-    /// a whole-object opening publishes itself. Such a snapshot must not also
-    /// take the frame's separate border elements, or it draws them twice.
     borders_included: bool,
 }
 
 impl CachedSnapshot {
     /// The space this image has to be converted from to reach `target`, or
-    /// `None` when it is already expressed there.
+    /// `None` when it is already expressed there
     fn relocation_from<'a>(
         &'a self,
         target: &SnapshotOutputSpace,
@@ -137,13 +105,7 @@ impl CachedSnapshot {
         self.space.as_ref().filter(|held| *held != target)
     }
 
-    /// The list a resize samples, with the rectangle it is anchored at.
-    ///
-    /// The dedicated copy exists because the close presentation carries its own
-    /// alpha, which a resize applying its interpolated opacity would fade
-    /// twice. Its anchor travels with it: the two lists can describe different
-    /// rectangles, so taking one list's pixels with the other's origin would
-    /// crop the image somewhere it never was.
+    /// The list a resize samples, with the rectangle it is anchored at
     fn resize_source_image(&self) -> (&[CachedRenderElement], Option<Rectangle<i32, Physical>>) {
         self.resize_source
             .as_deref()
@@ -242,13 +204,7 @@ impl ViewImageCache {
         )
     }
 
-    /// Retires what this output stopped drawing.
-    ///
-    /// Only this output's images are this frame's to retire. Every output
-    /// renders its own frame, so a desktop where two of them are animating at
-    /// once - which is what a window crossing the seam produces - would
-    /// otherwise have each pass discard the other's images and leave every
-    /// transition on the far monitor with nothing to sample.
+    /// Retires what this output stopped drawing
     pub(super) fn finish_refresh(&self, refresh: SnapshotRefresh, space: &SnapshotOutputSpace) {
         if !refresh.enabled {
             return;
@@ -262,16 +218,6 @@ impl ViewImageCache {
                 snapshots.insert(owner, snapshot);
                 continue;
             }
-            // Borders with no content of their own. The view is drawn from a
-            // transition's accepted texture this frame rather than from its
-            // live surface, so its content is already in the map and only the
-            // border is missing - and discarding the entry is what left a
-            // window closed mid-resize with no border at all.
-            //
-            // Only the output that owns the image may replace its ring: a
-            // border cached on the far side of a seam is expressed in that
-            // monitor's space, and installing it here would draw the ring at
-            // the other output's offset and density.
             if let Some(existing) = snapshots.get_mut(&owner)
                 && !existing.borders_included
                 && existing
@@ -306,12 +252,7 @@ impl ViewImageCache {
         }
     }
 
-    /// Releases every image taken on an output this renderer no longer drives.
-    ///
-    /// Retirement is otherwise the owning output's own frame, and an output
-    /// that has been unplugged has no more frames: without this its images
-    /// would be exempt from every other output's retirement for the rest of
-    /// the session.
+    /// Releases every image taken on an output this renderer no longer drives
     pub(crate) fn retain_outputs(&self, outputs: &[String]) {
         self.snapshots.borrow_mut().retain(|_, snapshot| {
             snapshot
@@ -322,13 +263,7 @@ impl ViewImageCache {
     }
 
     /// Whether this view has a cached image at all, and the output space it
-    /// was taken in.
-    ///
-    /// Purely diagnostic. A resize that cannot build its source frame on one
-    /// output has exactly two possible causes - the store holds nothing for
-    /// the view, or it holds something that would not relocate - and they lead
-    /// to different fixes. The warning that reports the failure cannot
-    /// distinguish them without this.
+    /// was taken in
     pub(super) fn held_space(&self, image: ImageId) -> Option<Option<String>> {
         let snapshots = self.snapshots.borrow();
         let snapshot = snapshots.get(&image)?;
@@ -340,12 +275,7 @@ impl ViewImageCache {
         )
     }
 
-    /// The image of one view, expressed in `target`'s output space.
-    ///
-    /// A window that is travelling across a monitor seam is asked for on both
-    /// outputs, and the frame it was cached from was drawn on only one of
-    /// them, so the image is relocated into the asking output's space before
-    /// it is rendered.
+    /// The image of one view, expressed in `target`'s output space
     pub(super) fn content_image(
         &self,
         image: ImageId,
@@ -369,12 +299,7 @@ impl ViewImageCache {
         }
     }
 
-    /// Replaces the cached content, keeping any cached borders.
-    ///
-    /// `resize_source` is the opaque copy a resize interrupting this
-    /// presentation must sample. The cached content carries the presentation's
-    /// own alpha so a close can hold it, and a resize applies its interpolated
-    /// opacity itself, so sampling that copy would fade it twice.
+    /// Replaces the cached content, keeping any cached borders
     pub(super) fn replace_accepted_content(
         &self,
         renderer: &GlesRenderer,
@@ -437,12 +362,6 @@ impl ViewImageCache {
             smithay::utils::Transform::Normal,
             None,
         );
-        // Always the whole texture. It is the accepted size for an ordinary
-        // content replacement and larger than the destination whenever the
-        // presentation scales one whole object into it - a zoom opening, or a
-        // resize still carrying an opening's transform. Deriving the source
-        // from the destination instead sampled the top-left corner of the
-        // window at 1:1 in the second case.
         let mut snapshots = self.snapshots.borrow_mut();
         let image = ImageId::View(view_id);
         let existed = self.profile && snapshots.contains_key(&image);
@@ -454,11 +373,6 @@ impl ViewImageCache {
                     let held = snapshot.space.clone();
                     let space = &space;
                     snapshot.elements.iter().map(move |element| {
-                        // The border a previous frame cached belongs to that
-                        // frame's output. A window carried across the seam
-                        // replaces its content from the other one, so the ring
-                        // has to move with it or it is drawn at the old
-                        // monitor's offset and density.
                         held.as_ref()
                             .filter(|held| *held != space)
                             .map_or_else(|| element.clone(), |held| element.relocated(held, space))
@@ -516,7 +430,7 @@ impl ViewImageCache {
                 elements,
                 // A replacement texture is exactly the rectangle it is drawn
                 // into, so this is also its own extent; recording it keeps the
-                // crop anchored the same way whatever produced the image.
+                // crop anchored the same way whatever produced the image
                 content: Some(clip),
                 resize_source,
                 resize_source_content,
@@ -634,7 +548,7 @@ impl SnapshotRefresh {
 }
 
 /// Borrows the element unchanged on its own output and clones a converted copy
-/// only for the output that has to borrow it.
+/// only for the output that has to borrow it
 fn relocated<'a>(
     element: &'a CachedRenderElement,
     source: Option<&SnapshotOutputSpace>,
@@ -647,11 +561,7 @@ fn relocated<'a>(
 }
 
 impl CachedRenderElement {
-    /// The same element expressed in `target`'s output space.
-    ///
-    /// Only the coordinates move: the texture, its buffer-space mapping and
-    /// every logical size are output-independent, so a relocated element draws
-    /// the same pixels at the same logical size on the other monitor.
+    /// The same element expressed in `target`'s output space
     fn relocated(&self, source: &SnapshotOutputSpace, target: &SnapshotOutputSpace) -> Self {
         match self {
             Self::Texture {
@@ -715,32 +625,8 @@ impl CachedRenderElement {
         }
     }
 
-    /// The view's own image, with no output boundary in it.
-    ///
-    /// A transition source is an image of one view, and the clip an entry
-    /// carries is a property of the monitor that happened to draw the frame -
-    /// which is why relocating an entry relocates that clip along with it. The
-    /// texture is the client's whole buffer, so honouring the clip here does
-    /// not save any work; it only deletes the part of the window that was over
-    /// the seam, on both the entry taken there and any copy borrowed from it.
-    /// The caller crops to the rectangle it actually asked for. Cropping stays
-    /// in [`Self::render`], where the image has to look like what was on
-    /// screen.
-    /// The element as a transition source, at full alpha.
-    ///
-    /// The stored alpha is the window's configured opacity, baked in when the
-    /// element was cached from the live scene surface. This image's one
-    /// consumer is the resize element, which applies the transition's own
-    /// interpolated opacity, so carrying the stored alpha here composites that
-    /// opacity twice: a window at 0.78 measured 0.78 squared for the length of
-    /// every resize animation and snapped back to 0.78 when it settled, which
-    /// is a window visibly changing opacity whenever it moves.
-    ///
-    /// The dedicated `resize_source` copy is already opaque, so this changes
-    /// nothing there and corrects only the fallback - an entry cached the
-    /// ordinary way by `cache_surface`, which never sets that copy. Close and
-    /// minimize images keep their own alpha through `render`, a different path
-    /// that is deliberately not this one.
+    /// The element as a transition source: the view's own image, with no
+    /// output boundary in it and at full alpha
     fn render_source_content(&self, output_scale: f64) -> Option<SceneRenderElement> {
         match self {
             Self::Texture {
@@ -759,7 +645,7 @@ impl CachedRenderElement {
                     Kind::Unspecified,
                 );
                 // The element's own extent, so this crop removes nothing. The
-                // scene element type carries the crop, not a decision to clip.
+                // scene element type carries the crop, not a decision to clip
                 let whole = element.geometry(Scale::from(output_scale));
                 CropRenderElement::from_element(element, output_scale, whole).map(Into::into)
             }
@@ -1030,16 +916,6 @@ mod tests {
     use crate::{desktop::ViewId, shell::ImageId};
     use smithay::utils::Rectangle;
 
-    /// A cached element carries the window's configured opacity, because that
-    /// is what the live scene surface was drawn with. Its one consumer is the
-    /// resize element, which applies the transition's interpolated opacity
-    /// itself, so carrying it through composites that opacity twice.
-    ///
-    /// Measured before the fix: a window at 0.78 composited at 0.78 squared for
-    /// the length of every resize animation and snapped back to 0.78 when it
-    /// settled - a window that visibly changes opacity whenever it moves, which
-    /// took a long investigation to attribute because both endpoints are
-    /// correct and only a frame taken mid-animation shows it.
     #[test]
     fn a_cached_element_keeps_no_opacity_of_its_own_in_a_transition_source() {
         let opaque_red = Color32F::new(1.0, 0.0, 0.0, 1.0);
@@ -1066,10 +942,6 @@ mod tests {
         );
     }
 
-    /// Images are retired by the output that took them, on its own frame. An
-    /// output that has been unplugged has no more frames, so without this its
-    /// images would stay exempt from every other output's retirement for the
-    /// rest of the session.
     #[test]
     fn unplugging_an_output_releases_the_images_it_took() {
         let space = |name: &str, x| {
@@ -1104,11 +976,6 @@ mod tests {
         assert!(!snapshots.contains_key(&goes));
     }
 
-    /// A resize samples the opaque copy when one exists, and that copy's own
-    /// anchor with it. The two lists can describe different rectangles - a
-    /// whole-object opening publishes the pose it was drawn at while the copy
-    /// is the slot behind it - so taking one list's pixels with the other's
-    /// origin would crop the image somewhere it never was.
     #[test]
     fn zoom_close_and_resize_keep_distinct_accepted_representations() {
         let pose = Rectangle::new((40, 40).into(), (100, 100).into());

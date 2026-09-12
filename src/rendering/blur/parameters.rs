@@ -10,7 +10,10 @@ pub(super) struct BlurParameters {
 
 impl BlurParameters {
     pub(super) const fn for_strength(strength: sweets_config::BlurStrength) -> Self {
-        const TABLE: [BlurParameters; 15] = [
+        /// One entry per level `BlurStrength` admits
+        const LEVELS: usize =
+            (sweets_config::BlurStrength::MAX - sweets_config::BlurStrength::MIN + 1) as usize;
+        const TABLE: [BlurParameters; LEVELS] = [
             BlurParameters::new(1, 1.500, 10),
             BlurParameters::new(1, 2.000, 10),
             BlurParameters::new(2, 2.500, 20),
@@ -27,7 +30,7 @@ impl BlurParameters {
             BlurParameters::new(4, 7.167, MAX_EXPANDED_RADIUS),
             BlurParameters::new(4, 8.000, MAX_EXPANDED_RADIUS),
         ];
-        TABLE[(strength.value() - 1) as usize]
+        TABLE[(strength.value() - sweets_config::BlurStrength::MIN) as usize]
     }
 
     const fn new(passes: u8, offset: f32, expanded_radius: i32) -> Self {
@@ -46,7 +49,7 @@ mod tests {
     #[test]
     fn strength_table_is_bounded_and_monotonic_by_capture_radius() {
         let mut last_radius = 0;
-        for strength in 1..=15 {
+        for strength in sweets_config::BlurStrength::MIN..=sweets_config::BlurStrength::MAX {
             let strength = sweets_config::BlurStrength::new(strength)
                 .expect("the retained public level is valid");
             let parameters = BlurParameters::for_strength(strength);
