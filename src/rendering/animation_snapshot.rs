@@ -687,6 +687,9 @@ where
             Color32F::TRANSPARENT,
         )
         .snapshot_context("rendering animation snapshot texture")?;
+    if result.damage.is_none() {
+        return Err(SnapshotRenderError::UndrawnTexture);
+    }
     let sync = result.sync;
     drop(framebuffer);
     Ok((texture, sync))
@@ -789,6 +792,7 @@ impl Error for AnimationSnapshotError {
 pub(crate) enum SnapshotRenderError {
     EmptyContent,
     IncompleteContent,
+    UndrawnTexture,
     Renderer {
         operation: &'static str,
         source: Box<dyn Error>,
@@ -803,6 +807,9 @@ impl fmt::Display for SnapshotRenderError {
             }
             Self::IncompleteContent => formatter
                 .write_str("committed managed content does not cover the requested snapshot"),
+            Self::UndrawnTexture => formatter.write_str(
+                "the damage tracker skipped rendering, so the texture was never drawn into",
+            ),
             Self::Renderer { operation, source } => write!(formatter, "{operation}: {source}"),
         }
     }
@@ -812,7 +819,7 @@ impl Error for SnapshotRenderError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Renderer { source, .. } => Some(source.as_ref()),
-            Self::EmptyContent | Self::IncompleteContent => None,
+            Self::EmptyContent | Self::IncompleteContent | Self::UndrawnTexture => None,
         }
     }
 }
