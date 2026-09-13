@@ -31,6 +31,52 @@ impl Default for ColumnWidth {
     }
 }
 
+/// widths cycle_column_width walks, in the order they were written
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ColumnWidthPresets {
+    entries: [ColumnWidth; Self::MAX],
+    len: u8,
+}
+
+impl ColumnWidthPresets {
+    pub const MAX: usize = 8;
+
+    /// presets from a list of one to eight distinct widths
+    pub fn new(widths: &[ColumnWidth]) -> Option<Self> {
+        if widths.is_empty() || widths.len() > Self::MAX {
+            return None;
+        }
+        let mut entries = [ColumnWidth::default(); Self::MAX];
+        for (index, width) in widths.iter().enumerate() {
+            if widths[..index].contains(width) {
+                return None;
+            }
+            entries[index] = *width;
+        }
+        Some(Self {
+            entries,
+            len: u8::try_from(widths.len()).ok()?,
+        })
+    }
+
+    pub fn as_slice(&self) -> &[ColumnWidth] {
+        &self.entries[..usize::from(self.len)]
+    }
+}
+
+impl Default for ColumnWidthPresets {
+    fn default() -> Self {
+        let mut entries = [ColumnWidth::default(); Self::MAX];
+        entries[..4].copy_from_slice(&[
+            ColumnWidth::Proportion(3_333),
+            ColumnWidth::Proportion(5_000),
+            ColumnWidth::Proportion(6_667),
+            ColumnWidth::Proportion(ColumnWidth::PROPORTION_DENOMINATOR),
+        ]);
+        Self { entries, len: 4 }
+    }
+}
+
 /// placement of scrolling workspace's only column
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SingleColumn {
@@ -72,15 +118,32 @@ impl NarrowStrip {
 }
 
 /// policy of scrolling layout
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScrollingConfig {
     column_width: ColumnWidth,
+    column_widths: ColumnWidthPresets,
     single_column: SingleColumn,
     narrow_strip: NarrowStrip,
+    resize_step: u16,
+}
+
+impl Default for ScrollingConfig {
+    fn default() -> Self {
+        Self::new(
+            ColumnWidth::default(),
+            SingleColumn::default(),
+            NarrowStrip::default(),
+        )
+    }
 }
 
 impl ScrollingConfig {
-    /// policy with every field given explicitly
+    /// one keyboard step, in basis points of the lane
+    pub const DEFAULT_RESIZE_STEP: u16 = 1_000;
+    pub const RESIZE_STEP_MIN: u16 = 100;
+    pub const RESIZE_STEP_MAX: u16 = 5_000;
+
+    /// policy with the placement fields given and every other field at its default
     pub fn new(
         column_width: ColumnWidth,
         single_column: SingleColumn,
@@ -88,9 +151,28 @@ impl ScrollingConfig {
     ) -> Self {
         Self {
             column_width,
+            column_widths: ColumnWidthPresets::default(),
             single_column,
             narrow_strip,
+            resize_step: Self::DEFAULT_RESIZE_STEP,
         }
+    }
+
+    /// widths `cycle_column_width` walks
+    pub fn column_widths(&self) -> &[ColumnWidth] {
+        self.column_widths.as_slice()
+    }
+
+    /// one keyboard width step, in basis points of the lane
+    pub fn resize_step(self) -> u16 {
+        self.resize_step
+    }
+
+    /// whether other would lay out any strip differently from this policy
+    pub fn places_differently(self, other: Self) -> bool {
+        self.column_width != other.column_width
+            || self.single_column != other.single_column
+            || self.narrow_strip != other.narrow_strip
     }
 
     /// width column is given when nothing else names one
@@ -119,6 +201,14 @@ impl ScrollingConfig {
     pub(crate) fn set_narrow_strip(&mut self, placement: NarrowStrip) {
         self.narrow_strip = placement;
     }
+
+    pub(crate) fn set_column_widths(&mut self, presets: ColumnWidthPresets) {
+        self.column_widths = presets;
+    }
+
+    pub(crate) fn set_resize_step(&mut self, step: u16) {
+        self.resize_step = step;
+    }
 }
 
 #[cfg(test)]
@@ -132,7 +222,14 @@ mod tests {
             "scrolling.lua",
             br#"
                 sweets.layout({ default = "scrolling" })
-                sweets.scrolling({ column_width = 800, single_column = "center", narrow_strip = "start" })
+                sweets.scrolling({
+                    column_width = 800,
+                    column_widths = { 0.25, 1200, 1.0 },
+                    resize_step = 0.05,
+                    single_column = "center",
+                    narrow_strip = "start",
+                })
+                sweets.window_rule({ app_id = "firefox", column_width = 0.75 })
             "#,
         )
         .unwrap_or_else(|error| panic!("scrolling config should load: {error}"));
@@ -141,12 +238,35 @@ mod tests {
         assert_eq!(scrolling.column_width(), ColumnWidth::Fixed(800));
         assert_eq!(scrolling.single_column(), SingleColumn::Center);
         assert_eq!(scrolling.narrow_strip(), NarrowStrip::Start);
+        assert_eq!(
+            scrolling.column_widths(),
+            [
+                ColumnWidth::Proportion(2_500),
+                ColumnWidth::Fixed(1_200),
+                ColumnWidth::Proportion(10_000),
+            ]
+        );
+        assert_eq!(scrolling.resize_step(), 500);
+        let identity = crate::ViewIdentity::xdg(Some("firefox".to_owned()), None, false, false);
+        let policy = config
+            .resolve_opening_policy(&identity)
+            .unwrap_or_else(|error| panic!("the rule resolves: {error}"));
+        assert_eq!(policy.column_width(), Some(ColumnWidth::Proportion(7_500)));
 
         for rejected in [
             "sweets.scrolling({}) sweets.scrolling({})",
             "sweets.scrolling({ column_width = 0.01 })",
             "sweets.scrolling({ single_column = \"left\" })",
             "sweets.scrolling({ direction = \"right\" })",
+            // equal once resolved to basis points
+            "sweets.scrolling({ column_widths = { 0.5, 0.50004 } })",
+            "sweets.scrolling({ column_widths = {} })",
+            "sweets.scrolling({ column_widths = { 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9 } })",
+            "sweets.scrolling({ column_widths = { [1] = 0.5, [3] = 0.7 } })",
+            "sweets.scrolling({ resize_step = 0.6 })",
+            "sweets.scrolling({ resize_step = 0 })",
+            "sweets.window_rule({ app_id = \"a\", column_width = 1.5 })",
+            "sweets.appearance_rule({ app_id = \"a\", column_width = 0.5 })",
         ] {
             assert!(
                 load_source("scrolling.lua", rejected.as_bytes()).is_err(),

@@ -155,6 +155,7 @@ pub struct OpeningPolicy {
     pub(crate) stacking: Option<WindowStacking>,
     pub(crate) corner_radius: Option<CornerRadius>,
     pub(crate) on_activate: Option<OnActivate>,
+    pub(crate) column_width: Option<crate::ColumnWidth>,
 }
 
 impl OpeningPolicy {
@@ -234,6 +235,11 @@ impl OpeningPolicy {
         self.on_activate
     }
 
+    /// width of the scrolling column this window opens as
+    pub fn column_width(&self) -> Option<crate::ColumnWidth> {
+        self.column_width
+    }
+
     pub(crate) fn validated(self) -> Result<Self, RuleResolutionError> {
         self.validate()?;
         Ok(self)
@@ -284,6 +290,9 @@ impl OpeningPolicy {
         }
         if later.on_activate.is_some() {
             self.on_activate = later.on_activate;
+        }
+        if later.column_width.is_some() {
+            self.column_width = later.column_width;
         }
     }
 

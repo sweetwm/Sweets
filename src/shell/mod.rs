@@ -9,8 +9,8 @@ use tracing::{debug, info};
 
 use crate::{
     desktop::{
-        ColumnEdge, ColumnSide, CycleDirection, DesktopState, Direction, LayoutResetScope,
-        OutputDescriptor, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
+        ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction,
+        LayoutResetScope, OutputDescriptor, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
     },
     layout::LayoutRect,
 };
@@ -733,6 +733,19 @@ impl ShellState {
     pub(crate) fn consume_or_expel(&mut self, side: ColumnSide) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.consume_or_expel(side) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
+    pub(crate) fn size_column(&mut self, sizing: ColumnSizing) -> bool {
+        if self.tiled_resize.is_some() || self.floating_resize.is_some() {
+            return false;
+        }
+        self.capture_resize_presentation();
+        if !self.desktop.size_column(sizing) {
             self.finish_resize_transactions();
             return false;
         }

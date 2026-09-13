@@ -1,13 +1,38 @@
 //! scrolling-layout
 
+use sweets_config::ColumnWidth;
 use tracing::debug;
 
 use super::{DesktopState, ViewId, WorkspaceRef};
-use crate::layout::{LayoutKind, LayoutRect, Strip, StripColumn};
+use crate::layout::{LayoutKind, LayoutRect, Strip, StripColumn, StripWidth};
 
 /// identity of one scrolling column. Never reused!
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct ColumnId(u64);
+
+/// width a column asks for, carried the same by every member
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct ColumnWidthState {
+    width: Option<ColumnWidth>,
+    full: bool,
+}
+
+impl ColumnWidthState {
+    pub(crate) fn explicit(width: ColumnWidth) -> Self {
+        Self {
+            width: Some(width),
+            full: false,
+        }
+    }
+
+    fn strip_width(self, default: ColumnWidth) -> StripWidth {
+        if self.full {
+            StripWidth::Full
+        } else {
+            StripWidth::Configured(self.width.unwrap_or(default))
+        }
+    }
+}
 
 /// where scrolling workspaces viewport is
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,28 +42,15 @@ pub(super) struct ScrollCamera {
     viewport: i32,
 }
 
-/// one column of a workspace, found in its tiled order
-pub(super) struct ColumnRun {
-    pub(super) column: ColumnId,
-    pub(super) members: Vec<ViewId>,
-    pub(super) start: usize,
-    pub(super) end: usize,
-}
-
-/// workspaces columns resolved against its lane
-struct ResolvedStrip {
-    strip: Strip,
-    columns: Vec<ColumnId>,
-    /// column index of each participating tiled view, in tiled order
-    membership: Vec<(ViewId, usize)>,
-}
-
 impl DesktopState {
     pub(crate) fn replace_scrolling(&mut self, config: sweets_config::ScrollingConfig) -> bool {
         if self.scrolling == config {
             return false;
         }
-        self.scrolling = config;
+        let replaced = std::mem::replace(&mut self.scrolling, config);
+        if !replaced.places_differently(config) {
+            return false;
+        }
         let scrolling = self
             .workspaces
             .iter()
@@ -51,6 +63,10 @@ impl DesktopState {
             .collect::<Vec<_>>();
         for workspace in &scrolling {
             self.retile_workspace(*workspace);
+            // a new width moves every column, so keep the focused one in view
+            if let Some(focused) = self.workspace(*workspace).and_then(|record| record.focused) {
+                self.reveal_view(focused);
+            }
         }
         !scrolling.is_empty()
     }
@@ -178,101 +194,24 @@ impl DesktopState {
         workspace_id: WorkspaceRef,
         bounds: LayoutRect,
         mapped: usize,
+        width: ColumnWidthState,
     ) -> Option<LayoutRect> {
-        let columns = vec![
-            StripColumn {
-                members: 1,
-                width: self.scrolling.column_width(),
-            };
-            mapped.saturating_add(1)
-        ];
+        let default = self.scrolling.column_width();
+        let mut columns = vec![StripColumn::single(default); mapped.saturating_add(1)];
+        let index = self
+            .scrolling_insertion_index(workspace_id)
+            .unwrap_or(mapped)
+            .min(mapped);
+        if let Some(column) = columns.get_mut(index) {
+            column.width = width.strip_width(default);
+        }
         let strip = Strip::new(
             bounds,
             self.gaps_for_workspace(workspace_id),
             &columns,
             self.scrolling,
         )?;
-        let index = self
-            .scrolling_insertion_index(workspace_id)
-            .unwrap_or(mapped)
-            .min(mapped);
         strip.slots(strip.place(0)).get(index).copied()
-    }
-
-    fn resolve_strip(
-        &mut self,
-        workspace_id: WorkspaceRef,
-        bounds: LayoutRect,
-    ) -> Option<ResolvedStrip> {
-        let runs = self.column_runs(workspace_id);
-        let columns = runs.iter().map(|run| run.column).collect::<Vec<_>>();
-        let membership = runs
-            .iter()
-            .enumerate()
-            .flat_map(|(index, run)| run.members.iter().map(move |id| (*id, index)))
-            .collect::<Vec<_>>();
-        let width = self.scrolling.column_width();
-        let strip_columns = runs
-            .iter()
-            .map(|run| StripColumn {
-                members: run.members.len(),
-                width,
-            })
-            .collect::<Vec<_>>();
-        let strip = Strip::new(
-            bounds,
-            self.gaps_for_workspace(workspace_id),
-            &strip_columns,
-            self.scrolling,
-        )?;
-        Some(ResolvedStrip {
-            strip,
-            columns,
-            membership,
-        })
-    }
-
-    /// workspaces columns in order, giving an id to any that needs one
-    pub(super) fn column_runs(&mut self, workspace_id: WorkspaceRef) -> Vec<ColumnRun> {
-        let Some(order) = self
-            .workspace(workspace_id)
-            .map(|workspace| workspace.tiled_order.clone())
-        else {
-            return Vec::new();
-        };
-        let entries = self.order_entries(&order);
-        order::runs(&entries)
-            .into_iter()
-            .map(|run| {
-                let column = run.column.unwrap_or_else(|| self.next_column());
-                let members = run
-                    .members
-                    .iter()
-                    .filter_map(|index| order.get(*index).copied())
-                    .collect::<Vec<_>>();
-                for member in &members {
-                    if let Some(view) = self.views.iter_mut().find(|view| view.id == *member) {
-                        view.column = Some(column);
-                    }
-                }
-                ColumnRun {
-                    column,
-                    members,
-                    start: run.start,
-                    end: run.end,
-                }
-            })
-            .collect()
-    }
-
-    fn order_entries(&self, order: &[ViewId]) -> Vec<order::Entry> {
-        order
-            .iter()
-            .map(|id| order::Entry {
-                column: self.view(*id).and_then(|view| view.column),
-                participates: self.participates_in_tiled_layout(*id),
-            })
-            .collect()
     }
 
     /// viewport the camera asks for, placed under the configured policy
@@ -337,12 +276,6 @@ impl DesktopState {
             });
         }
     }
-
-    fn next_column(&mut self) -> ColumnId {
-        let id = ColumnId(self.next_column_id);
-        self.next_column_id = self.next_column_id.saturating_add(1);
-        id
-    }
 }
 
 fn intersects(first: LayoutRect, second: LayoutRect) -> bool {
@@ -357,10 +290,14 @@ fn intersects(first: LayoutRect, second: LayoutRect) -> bool {
 }
 
 mod actions;
+mod columns;
 mod order;
+mod sizing;
 
 pub(super) use actions::StripStep;
 pub(crate) use actions::{ColumnEdge, ColumnSide};
+use columns::{ColumnRun, ResolvedStrip};
+pub(crate) use sizing::ColumnSizing;
 
 #[cfg(test)]
 mod tests;

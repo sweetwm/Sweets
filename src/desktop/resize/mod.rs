@@ -11,6 +11,8 @@ mod keyboard;
 mod keyboard_tests;
 mod orientation;
 
+pub(in crate::desktop) use keyboard::keyboard_weight_pair;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ResizeAxis {
     Horizontal,

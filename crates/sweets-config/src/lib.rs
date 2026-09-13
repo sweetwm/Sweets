@@ -91,7 +91,7 @@ pub use rule::{
     RuleSize, ViewBackend, ViewIdentity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_GEOMETRY_MAX,
     WINDOW_RULE_LIMIT, WindowAnchor, WindowRule, WindowStacking, resolve_opening_policy,
 };
-pub use scrolling::{ColumnWidth, NarrowStrip, ScrollingConfig, SingleColumn};
+pub use scrolling::{ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, SingleColumn};
 pub use session::EnvironmentVariable;
 pub use shadow::{ShadowConfig, ShadowOffset, ShadowPower, ShadowRange, ShadowScale};
 pub use snap::SnapConfig;

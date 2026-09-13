@@ -1,0 +1,156 @@
+//! a workspaces columns
+
+use super::{ColumnId, ColumnWidthState, order};
+use crate::desktop::{DesktopState, ViewId, WorkspaceRef};
+use crate::layout::{LayoutRect, Strip, StripColumn, StripMember, StripWidth, WidthBounds};
+
+/// one column of a workspace, found in its tiled order
+pub(in crate::desktop) struct ColumnRun {
+    pub(in crate::desktop) column: ColumnId,
+    pub(in crate::desktop) members: Vec<ViewId>,
+    pub(in crate::desktop) start: usize,
+    pub(in crate::desktop) end: usize,
+}
+
+/// workspaces columns resolved against its lane
+pub(super) struct ResolvedStrip {
+    pub(super) strip: Strip,
+    pub(super) columns: Vec<ColumnId>,
+    pub(super) membership: Vec<(ViewId, usize)>,
+}
+
+impl DesktopState {
+    pub(super) fn resolve_strip(
+        &mut self,
+        workspace_id: WorkspaceRef,
+        bounds: LayoutRect,
+    ) -> Option<ResolvedStrip> {
+        let runs = self.column_runs(workspace_id);
+        let columns = runs.iter().map(|run| run.column).collect::<Vec<_>>();
+        let membership = runs
+            .iter()
+            .enumerate()
+            .flat_map(|(index, run)| run.members.iter().map(move |id| (*id, index)))
+            .collect::<Vec<_>>();
+        let strip_columns = runs
+            .iter()
+            .map(|run| self.strip_column(&run.members))
+            .collect::<Vec<_>>();
+        let strip = Strip::new(
+            bounds,
+            self.gaps_for_workspace(workspace_id),
+            &strip_columns,
+            self.scrolling,
+        )?;
+        Some(ResolvedStrip {
+            strip,
+            columns,
+            membership,
+        })
+    }
+
+    fn strip_column(&self, members: &[ViewId]) -> StripColumn {
+        let default = self.scrolling.column_width();
+        let width = members
+            .first()
+            .and_then(|id| self.view(*id))
+            .map_or(StripWidth::Configured(default), |view| {
+                view.column_width.strip_width(default)
+            });
+        let mut bounds = WidthBounds::NONE;
+        let members = members
+            .iter()
+            .map(|id| {
+                let hints = self.effective_size_hints(*id);
+                let frame = self.border_width(*id).saturating_mul(2);
+                let outer = |size: i32| (size > 0).then(|| size.saturating_add(frame));
+                if let Some(minimum) = hints.minimum.and_then(|(width, _)| outer(width)) {
+                    bounds.minimum = bounds.minimum.max(minimum);
+                }
+                if let Some(maximum) = hints.maximum.and_then(|(width, _)| outer(width)) {
+                    bounds.maximum = Some(bounds.maximum.map_or(maximum, |m| m.min(maximum)));
+                }
+                StripMember {
+                    weight: self.view(*id).map_or(0, |view| view.column_weight),
+                    minimum_height: hints
+                        .minimum
+                        .and_then(|(_, height)| outer(height))
+                        .unwrap_or(0),
+                }
+            })
+            .collect();
+        StripColumn {
+            width,
+            bounds,
+            members,
+        }
+    }
+
+    /// workspaces columns in order, giving an id to any that needs one
+    pub(in crate::desktop) fn column_runs(&mut self, workspace_id: WorkspaceRef) -> Vec<ColumnRun> {
+        let Some(order) = self
+            .workspace(workspace_id)
+            .map(|workspace| workspace.tiled_order.clone())
+        else {
+            return Vec::new();
+        };
+        let entries = self.order_entries(&order);
+        order::runs(&entries)
+            .into_iter()
+            .map(|run| {
+                let column = run.column.unwrap_or_else(|| self.next_column());
+                let members = run
+                    .members
+                    .iter()
+                    .filter_map(|index| order.get(*index).copied())
+                    .collect::<Vec<_>>();
+                for member in &members {
+                    if let Some(view) = self.views.iter_mut().find(|view| view.id == *member) {
+                        view.column = Some(column);
+                    }
+                }
+                // a column takes its first member's width, whoever joined it
+                if let Some(width) = members
+                    .first()
+                    .and_then(|id| self.view(*id))
+                    .map(|view| view.column_width)
+                {
+                    self.write_column_width(column, width);
+                }
+                ColumnRun {
+                    column,
+                    members,
+                    start: run.start,
+                    end: run.end,
+                }
+            })
+            .collect()
+    }
+
+    pub(super) fn order_entries(&self, order: &[ViewId]) -> Vec<order::Entry> {
+        order
+            .iter()
+            .map(|id| order::Entry {
+                column: self.view(*id).and_then(|view| view.column),
+                participates: self.participates_in_tiled_layout(*id),
+            })
+            .collect()
+    }
+
+    /// width state of every view of `column`, dormant members included
+    pub(super) fn write_column_width(&mut self, column: ColumnId, width: ColumnWidthState) {
+        for view in self
+            .views
+            .iter_mut()
+            .filter(|view| view.column == Some(column))
+        {
+            view.column_width = width;
+        }
+    }
+
+    pub(super) fn next_column(&mut self) -> ColumnId {
+        let id = ColumnId(self.next_column_id);
+        self.next_column_id = self.next_column_id.saturating_add(1);
+        id
+    }
+}

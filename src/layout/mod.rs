@@ -23,7 +23,10 @@ pub(crate) use grid::{
 };
 pub(crate) use master_stack::{arrange as master_stack, arrange_weighted as master_stack_weighted};
 pub(crate) use monocle::arrange as monocle;
-pub(crate) use scrolling::{Strip, StripColumn};
+pub(crate) use scrolling::{
+    Strip, StripColumn, StripMember, StripWidth, WidthBounds, expanded_width, next_preset,
+    proportion_for,
+};
 pub(crate) use sweets_config::LayoutKind;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

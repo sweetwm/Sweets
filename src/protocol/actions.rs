@@ -1,5 +1,5 @@
 use crate::desktop::{
-    ColumnEdge, ColumnSide, CycleDirection, Direction, LayoutResetScope, ResizeAxis,
+    ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, Direction, LayoutResetScope, ResizeAxis,
     ResizeDirection, ViewId, WorkspaceId,
 };
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -103,6 +103,20 @@ impl State {
         }
         self.cancel_window_grab();
         let changed = self.shell.consume_or_expel(side);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    /// changes the width of the focused windows column
+    pub(crate) fn size_column(&mut self, sizing: ColumnSizing) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.size_column(sizing);
         if changed {
             self.repair_pointer();
             self.redraw_requested = true;

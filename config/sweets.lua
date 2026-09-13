@@ -116,6 +116,10 @@ sweets.layout({
 sweets.scrolling({
     -- Width of a column: up to 1 is a share of the screen, above 1 is pixels
     column_width = 0.5,
+    -- Widths cycle_column_width steps through, in this order
+    column_widths = { 0.333, 0.5, 0.667, 1.0 },
+    -- How far one resize_grow or resize_shrink changes a column's width
+    resize_step = 0.1, -- 0.01 through 0.5
     -- Workspaces only column: fill | center | start
     single_column = "fill",
     -- Strip narrower than the screen: center | start
@@ -800,6 +804,12 @@ sweets.bind("MOD+Shift+U", "reset_all_layouts")
 -- sweets.bind("MOD+Ctrl+Shift+Right", "move_column_right")
 -- sweets.bind("MOD+Home", "focus_column_first")
 -- sweets.bind("MOD+End", "focus_column_last")
+-- Scrolling layout: step through column_widths, fill the screen with one
+-- column and back, or widen a column into the space the others leave
+-- sweets.bind("MOD+Ctrl+R", "cycle_column_width")
+-- sweets.bind("MOD+Ctrl+Shift+R", "cycle_column_width_reverse")
+-- sweets.bind("MOD+Ctrl+F", "toggle_full_width")
+-- sweets.bind("MOD+Ctrl+E", "expand_column")
 
 -- Shortcut control
 

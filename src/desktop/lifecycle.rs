@@ -61,6 +61,8 @@ impl DesktopState {
             pinned: None,
             slot_memory: None,
             column: None,
+            column_width: super::scrolling::ColumnWidthState::default(),
+            column_weight: super::resize::DEFAULT_STACK_WEIGHT,
         });
         Some(id)
     }

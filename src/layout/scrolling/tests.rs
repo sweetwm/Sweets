@@ -1,6 +1,9 @@
-use sweets_config::{ColumnWidth, NarrowStrip, ScrollingConfig, SingleColumn};
+use sweets_config::{ColumnWidth, CycleDirection, NarrowStrip, ScrollingConfig, SingleColumn};
 
-use super::{Strip, StripColumn};
+use super::{
+    Strip, StripColumn, StripMember, StripWidth, WidthBounds, expanded_width, next_preset,
+    proportion_for,
+};
 use crate::layout::{LayoutEdges, LayoutGaps, LayoutRect};
 
 const BOUNDS: LayoutRect = LayoutRect {
@@ -15,10 +18,7 @@ fn policy(single: SingleColumn, narrow: NarrowStrip) -> ScrollingConfig {
 fn strip(widths: &[ColumnWidth], inner: i32) -> Strip {
     let columns = widths
         .iter()
-        .map(|width| StripColumn {
-            members: 1,
-            width: *width,
-        })
+        .map(|width| StripColumn::single(*width))
         .collect::<Vec<_>>();
     Strip::new(
         BOUNDS,
@@ -69,10 +69,7 @@ fn only_an_overflowing_strip_honours_the_requested_viewport() {
     let fitting = Strip::new(
         BOUNDS,
         LayoutGaps::default(),
-        &[StripColumn {
-            members: 1,
-            width: third,
-        }; 2],
+        &[StripColumn::single(third), StripColumn::single(third)],
         policy(SingleColumn::Fill, NarrowStrip::Center),
     )
     .unwrap_or_else(|| panic!("resolves"));
@@ -82,10 +79,7 @@ fn only_an_overflowing_strip_honours_the_requested_viewport() {
         Strip::new(
             BOUNDS,
             LayoutGaps::default(),
-            &[StripColumn {
-                members: 1,
-                width: third,
-            }],
+            &[StripColumn::single(third)],
             policy(single, NarrowStrip::Start),
         )
         .unwrap_or_else(|| panic!("resolves"))
@@ -116,4 +110,107 @@ fn every_column_has_a_slot_including_those_outside_the_lane() {
     assert_eq!(strip.column_at(605), 0);
     assert_eq!(strip.column_at(625), 1);
     assert_eq!(strip.column_at(99_999), 2);
+}
+
+#[test]
+fn a_preset_cycle_starts_from_the_nearest_width_and_skips_equal_ones() {
+    let presets = [333, 500, 667, 1000];
+    assert_eq!(next_preset(500, &presets, CycleDirection::Next), Some(2));
+    assert_eq!(
+        next_preset(500, &presets, CycleDirection::Previous),
+        Some(0)
+    );
+    // off-preset widths walk on from the preset they are closest to
+    assert_eq!(next_preset(640, &presets, CycleDirection::Next), Some(3));
+    assert_eq!(next_preset(1000, &presets, CycleDirection::Next), Some(0));
+    assert_eq!(
+        next_preset(333, &presets, CycleDirection::Previous),
+        Some(3)
+    );
+    // a pixel preset wider than the lane resolves like 1.0 and is stepped over
+    let clamped = [500, 1000, 1000];
+    assert_eq!(next_preset(1000, &clamped, CycleDirection::Next), Some(0));
+    assert_eq!(next_preset(1000, &[1000, 1000], CycleDirection::Next), None);
+}
+
+#[test]
+fn expanding_takes_exactly_the_lane_the_other_whole_columns_leave() {
+    let strip = strip(
+        &[
+            ColumnWidth::Fixed(300),
+            ColumnWidth::Fixed(200),
+            ColumnWidth::Fixed(250),
+            ColumnWidth::Fixed(560),
+        ],
+        10,
+    );
+    // from column 1 the view shows 1 and 2 whole and 3 in part
+    let viewport = strip.start(1).unwrap_or_default();
+    assert_eq!(expanded_width(&strip, viewport, 2), Some((1000 - 210, 1)));
+    // a partly shown column is not counted, and the view starts at the first whole one
+    assert_eq!(expanded_width(&strip, 0, 0), Some((1000 - 210 - 260, 0)));
+    // column 3 is already wider than what 1 and 2 would leave it
+    assert_eq!(expanded_width(&strip, viewport, 3), None);
+    // alone in the view it takes the whole lane, and once it has that it stays
+    let wide = strip_of(&[ColumnWidth::Fixed(900), ColumnWidth::Fixed(900)]);
+    assert_eq!(expanded_width(&wide, 0, 0), Some((1000, 0)));
+    let full = strip_of(&[ColumnWidth::Fixed(1000), ColumnWidth::Fixed(900)]);
+    assert_eq!(expanded_width(&full, 0, 0), None);
+}
+
+#[test]
+fn member_minimums_are_honoured_while_they_fit_and_widths_clamp_to_hints() {
+    let column = |minimums: &[i32]| StripColumn {
+        width: StripWidth::Configured(ColumnWidth::Fixed(400)),
+        bounds: WidthBounds {
+            minimum: 450,
+            maximum: Some(420),
+        },
+        members: minimums
+            .iter()
+            .map(|minimum| StripMember {
+                weight: 1_000,
+                minimum_height: *minimum,
+            })
+            .collect(),
+    };
+    let heights = |minimums: &[i32]| {
+        let strip = Strip::new(
+            BOUNDS,
+            LayoutGaps::default(),
+            &[column(minimums), column(&[0])],
+            ScrollingConfig::default(),
+        )
+        .unwrap_or_else(|| panic!("resolves"));
+        // the maximum wins over a larger minimum
+        assert_eq!(strip.width(0), Some(420));
+        let (heights, fits) = strip.heights();
+        (heights[0].clone(), fits)
+    };
+    assert_eq!(heights(&[0, 0, 0]), (vec![200, 200, 200], true));
+    let (raised, fits) = heights(&[0, 350, 0]);
+    assert!(fits);
+    assert_eq!(raised[1], 350);
+    assert_eq!(raised.iter().sum::<i32>(), 600);
+    assert_eq!(heights(&[400, 400, 0]), (vec![200, 200, 200], false));
+}
+
+#[test]
+fn a_proportion_written_for_a_width_resolves_back_to_it() {
+    for span in [997, 1000, 1920, 3840] {
+        for inner in [0, 8, 24] {
+            for pixels in [span / 10, 333, span / 2, span - 1, span] {
+                let width = proportion_for(pixels, span, inner);
+                let back = super::resolve_width(StripWidth::Configured(width), span, inner);
+                assert!(
+                    (pixels..=pixels + 1).contains(&back),
+                    "{span} {inner} {pixels}: {back}"
+                );
+            }
+        }
+    }
+}
+
+fn strip_of(widths: &[ColumnWidth]) -> Strip {
+    strip(widths, 0)
 }

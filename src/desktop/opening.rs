@@ -67,6 +67,9 @@ impl DesktopState {
                 maximum: policy.max_size(),
             },
         );
+        if let Some(width) = policy.column_width() {
+            self.set_opening_column_width(id, width);
+        }
         if let Some(floating) = policy.floating() {
             self.set_unmapped_floating(id, floating);
         }
