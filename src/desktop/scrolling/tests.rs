@@ -1,6 +1,9 @@
 use sweets_config::{ColumnWidth, LayoutKind, NarrowStrip, ScrollingConfig, SingleColumn};
 
-use crate::desktop::{ColumnSide, DesktopState, Direction, OutputDescriptor, ViewId};
+use crate::desktop::{
+    ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction, OutputDescriptor,
+    ResizeAxis, ResizeDirection, ViewId, WindowSizeHints,
+};
 use crate::layout::{LayoutGaps, LayoutRect};
 
 const OUTPUT: LayoutRect = LayoutRect {
@@ -214,4 +217,129 @@ fn directional_focus_and_moves_follow_columns_rather_than_geometry() {
     assert_eq!(rect(&desktop, top).size, (500, 600));
     assert_eq!(rect(&desktop, bottom).size, (500, 600));
     assert!(left_edge(&desktop, top) < left_edge(&desktop, bottom));
+}
+
+fn width(desktop: &DesktopState, id: ViewId) -> i32 {
+    rect(desktop, id).size.0
+}
+
+#[test]
+fn a_width_step_keeps_the_leading_edge_and_stops_at_a_minimum_width() {
+    let mut desktop = strip_desktop();
+    let first = open(&mut desktop);
+    let second = open(&mut desktop);
+    let third = open(&mut desktop);
+    let _fourth = open(&mut desktop);
+    assert!(desktop.focus_and_reveal(second));
+    assert_eq!(left_edge(&desktop, second), 0);
+
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+    assert_eq!(
+        (left_edge(&desktop, second), width(&desktop, second)),
+        (0, 400)
+    );
+    assert_eq!(left_edge(&desktop, third), 400);
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
+    // the anchor column's leading edge holds while later columns make room
+    assert_eq!(
+        (left_edge(&desktop, second), width(&desktop, second)),
+        (0, 600)
+    );
+    assert_eq!(left_edge(&desktop, third), 600);
+    assert_eq!(width(&desktop, first), 500, "a neighbour paid for the step");
+
+    assert!(desktop.set_size_hints(
+        second,
+        WindowSizeHints {
+            minimum: Some((550, 0)),
+            ..Default::default()
+        },
+    ));
+    // the hint is a content size, so the border comes on top
+    let minimum = 550 + 2 * desktop.border_width(second);
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+    assert_eq!(width(&desktop, second), minimum);
+    // nothing left to give, so nothing changes and nothing is reported
+    assert!(!desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+    assert_eq!(width(&desktop, second), minimum);
+}
+
+#[test]
+fn full_width_remembers_the_width_an_explicit_step_then_replaces() {
+    let mut desktop = strip_desktop();
+    let _first = open(&mut desktop);
+    // a lone column already fills the lane, so the toggle must not stay armed
+    assert!(!desktop.size_column(ColumnSizing::ToggleFullWidth));
+    let second = open(&mut desktop);
+    assert_eq!(width(&desktop, second), 500);
+    assert!(desktop.size_column(ColumnSizing::ToggleFullWidth));
+    assert_eq!(width(&desktop, second), 1000);
+    assert!(desktop.is_visible(second));
+    assert!(desktop.size_column(ColumnSizing::ToggleFullWidth));
+    assert_eq!(width(&desktop, second), 500);
+
+    assert!(desktop.size_column(ColumnSizing::ToggleFullWidth));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+    assert_eq!(width(&desktop, second), 900);
+    assert!(desktop.size_column(ColumnSizing::ToggleFullWidth));
+    assert!(desktop.size_column(ColumnSizing::ToggleFullWidth));
+    assert_eq!(
+        width(&desktop, second),
+        900,
+        "the step replaced the remembered width"
+    );
+
+    // the default presets walk from the nearest one, 1.0
+    assert!(desktop.size_column(ColumnSizing::Cycle(CycleDirection::Next)));
+    assert_eq!(width(&desktop, second), 333);
+    assert!(desktop.size_column(ColumnSizing::Cycle(CycleDirection::Previous)));
+    assert_eq!(width(&desktop, second), 1000);
+}
+
+#[test]
+fn expanding_fills_the_view_and_heights_trade_inside_a_column() {
+    let mut desktop = strip_desktop();
+    let _first = open(&mut desktop);
+    let second = open(&mut desktop);
+    let third = open(&mut desktop);
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+    // the strip's end holds the view: first in part, then second and third whole
+    assert_eq!(left_edge(&desktop, second), 200);
+    assert!(desktop.focus_and_reveal(second));
+    assert!(desktop.size_column(ColumnSizing::Expand));
+    assert_eq!(
+        (left_edge(&desktop, second), width(&desktop, second)),
+        (0, 700)
+    );
+    assert_eq!(left_edge(&desktop, third), 700);
+    assert!(!desktop.size_column(ColumnSizing::Expand));
+
+    assert!(!desktop.resize_focused(ResizeAxis::Vertical, ResizeDirection::Grow));
+    assert!(desktop.focus_and_reveal(third));
+    assert!(desktop.consume_or_expel(ColumnSide::Left));
+    // the consumed window takes its new column's width
+    assert_eq!(width(&desktop, third), 700);
+    assert!(desktop.resize_focused(ResizeAxis::Vertical, ResizeDirection::Grow));
+    let (top, bottom) = (rect(&desktop, second), rect(&desktop, third));
+    assert!(bottom.size.1 > top.size.1);
+    assert_eq!(top.size.1 + bottom.size.1, 600);
+}
+
+#[test]
+fn a_reload_resizes_only_the_columns_that_follow_the_configured_width() {
+    let mut desktop = strip_desktop();
+    let first = open(&mut desktop);
+    let second = open(&mut desktop);
+    let third = open(&mut desktop);
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+    assert!(desktop.replace_scrolling(ScrollingConfig::new(
+        ColumnWidth::Proportion(3_000),
+        SingleColumn::Fill,
+        NarrowStrip::Center,
+    )));
+    assert_eq!(width(&desktop, first), 300);
+    assert_eq!(width(&desktop, second), 300);
+    assert_eq!(width(&desktop, third), 400);
 }

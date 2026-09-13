@@ -7,10 +7,66 @@ use super::{
     master_stack::{bounded_inner_gap, outer_gap_bounds, weighted_sizes},
 };
 
+mod sizing;
+
+pub(crate) use sizing::{expanded_width, next_preset};
+
+/// width a column asks for before its members' size hints clamp it
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum StripWidth {
+    Configured(ColumnWidth),
+    /// the whole lane
+    Full,
+}
+
+/// outer widths a column's members accept, in logical pixels
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct WidthBounds {
+    pub(crate) minimum: i32,
+    pub(crate) maximum: Option<i32>,
+}
+
+impl WidthBounds {
+    pub(crate) const NONE: Self = Self {
+        minimum: 0,
+        maximum: None,
+    };
+
+    /// the maximum wins when a minimum exceeds it
+    fn clamp(self, width: i32) -> i32 {
+        let width = width.max(self.minimum);
+        self.maximum
+            .map_or(width, |maximum| width.min(maximum))
+            .max(1)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct StripMember {
+    pub(crate) weight: u32,
+    /// smallest outer height this member accepts
+    pub(crate) minimum_height: i32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StripColumn {
-    pub(crate) members: usize,
-    pub(crate) width: ColumnWidth,
+    pub(crate) width: StripWidth,
+    pub(crate) bounds: WidthBounds,
+    pub(crate) members: Vec<StripMember>,
+}
+
+impl StripColumn {
+    /// one member of default weight with no size hints
+    pub(crate) fn single(width: ColumnWidth) -> Self {
+        Self {
+            width: StripWidth::Configured(width),
+            bounds: WidthBounds::NONE,
+            members: vec![StripMember {
+                weight: 0,
+                minimum_height: 0,
+            }],
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -18,7 +74,7 @@ pub(crate) struct Strip {
     lane: LayoutRect,
     inner: i32,
     placement: ScrollingConfig,
-    members: Vec<usize>,
+    columns: Vec<StripColumn>,
     starts: Vec<i32>,
     widths: Vec<i32>,
 }
@@ -30,7 +86,10 @@ impl Strip {
         columns: &[StripColumn],
         placement: ScrollingConfig,
     ) -> Option<Self> {
-        let view_count = columns.iter().map(|column| column.members).sum::<usize>();
+        let view_count = columns
+            .iter()
+            .map(|column| column.members.len())
+            .sum::<usize>();
         if columns.is_empty() || view_count == 0 || bounds.size.0 <= 0 || bounds.size.1 <= 0 {
             return None;
         }
@@ -44,7 +103,9 @@ impl Strip {
                 if alone {
                     span
                 } else {
-                    resolve_width(column.width, span, inner)
+                    column
+                        .bounds
+                        .clamp(resolve_width(column.width, span, inner))
                 }
             })
             .collect::<Vec<_>>();
@@ -58,7 +119,7 @@ impl Strip {
             lane,
             inner,
             placement,
-            members: columns.iter().map(|column| column.members).collect(),
+            columns: columns.to_vec(),
             starts,
             widths,
         })
@@ -73,9 +134,31 @@ impl Strip {
         self.lane.size.0.max(1)
     }
 
+    pub(crate) fn inner(&self) -> i32 {
+        self.inner
+    }
+
     /// strip coordinate of a columns leading edge
     pub(crate) fn start(&self, column: usize) -> Option<i32> {
         self.starts.get(column).copied()
+    }
+
+    pub(crate) fn width(&self, column: usize) -> Option<i32> {
+        self.widths.get(column).copied()
+    }
+
+    /// width a column would take if it asked for width
+    pub(crate) fn resolve(&self, column: usize, width: StripWidth) -> Option<i32> {
+        let bounds = self.columns.get(column)?.bounds;
+        Some(bounds.clamp(resolve_width(width, self.span(), self.inner)))
+    }
+
+    /// narrowest width a keyboard step may leave a column at
+    pub(crate) fn minimum_width(&self, column: usize) -> Option<i32> {
+        self.resolve(
+            column,
+            StripWidth::Configured(ColumnWidth::Proportion(ColumnWidth::PROPORTION_MIN)),
+        )
     }
 
     pub(crate) fn extent(&self) -> i32 {
@@ -101,6 +184,19 @@ impl Strip {
                 }
             })
             .map_or(0, |(index, _)| index)
+    }
+
+    /// columns the viewport shows whole
+    pub(crate) fn shown_whole(&self, viewport: i32) -> impl Iterator<Item = usize> + '_ {
+        let end = viewport.saturating_add(self.span());
+        self.starts
+            .iter()
+            .zip(&self.widths)
+            .enumerate()
+            .filter(move |(_, (start, width))| {
+                **start >= viewport && start.saturating_add(**width) <= end
+            })
+            .map(|(index, _)| index)
     }
 
     pub(crate) fn reveal_fit(&self, viewport: i32, column: usize) -> i32 {
@@ -144,20 +240,41 @@ impl Strip {
         requested.clamp(0, extent.saturating_sub(span))
     }
 
+    /// member heights of every column, and whether every column's minimums fit
+    pub(crate) fn heights(&self) -> (Vec<Vec<i32>>, bool) {
+        let cross_span = self.lane.size.1.max(0);
+        let mut all_fit = true;
+        let heights = self
+            .columns
+            .iter()
+            .map(|column| {
+                let count = column.members.len();
+                let inner = bounded_inner_gap(cross_span, count, self.inner);
+                let gaps = i64::from(inner)
+                    .saturating_mul(i64::try_from(count.saturating_sub(1)).unwrap_or(i64::MAX));
+                let (heights, fits) = sizing::member_heights(
+                    i64::from(cross_span).saturating_sub(gaps),
+                    &column.members,
+                );
+                all_fit &= fits;
+                heights
+            })
+            .collect();
+        (heights, all_fit)
+    }
+
     /// column by column and member by member
     pub(crate) fn slots(&self, viewport: i32) -> Vec<LayoutRect> {
         let cross_span = self.lane.size.1.max(0);
-        let mut slots = Vec::with_capacity(self.members.iter().sum());
-        for ((start, width), members) in self.starts.iter().zip(&self.widths).zip(&self.members) {
+        let (heights, _) = self.heights();
+        let mut slots = Vec::with_capacity(self.columns.iter().map(|c| c.members.len()).sum());
+        for ((start, width), heights) in self.starts.iter().zip(&self.widths).zip(heights) {
             let x = self
                 .lane
                 .location
                 .0
                 .saturating_add(start.saturating_sub(viewport));
-            let inner = bounded_inner_gap(cross_span, *members, self.inner);
-            let gaps = i64::from(inner)
-                .saturating_mul(i64::try_from(members.saturating_sub(1)).unwrap_or(i64::MAX));
-            let heights = weighted_sizes(i64::from(cross_span).saturating_sub(gaps), *members, &[]);
+            let inner = bounded_inner_gap(cross_span, heights.len(), self.inner);
             let mut y = self.lane.location.1;
             for height in heights {
                 slots.push(LayoutRect::new((x, y), (*width, height)));
@@ -168,19 +285,32 @@ impl Strip {
     }
 }
 
-/// configured width in logical pixels, never wider than the lane
-fn resolve_width(width: ColumnWidth, span: i32, inner: i32) -> i32 {
+/// asked-for width in logical pixels, never wider than the lane
+fn resolve_width(width: StripWidth, span: i32, inner: i32) -> i32 {
     let pixels = match width {
-        ColumnWidth::Proportion(basis) => {
+        StripWidth::Full => span,
+        StripWidth::Configured(ColumnWidth::Proportion(basis)) => {
             let share = i64::from(span.saturating_add(inner)).saturating_mul(i64::from(basis));
             let denominator = i64::from(ColumnWidth::PROPORTION_DENOMINATOR);
             i32::try_from(share / denominator)
                 .unwrap_or(i32::MAX)
                 .saturating_sub(inner)
         }
-        ColumnWidth::Fixed(pixels) => i32::from(pixels),
+        StripWidth::Configured(ColumnWidth::Fixed(pixels)) => i32::from(pixels),
     };
     pixels.clamp(1, span.max(1))
+}
+
+/// proportion whose resolution is pixels, or one pixel more
+pub(crate) fn proportion_for(pixels: i32, span: i32, inner: i32) -> ColumnWidth {
+    let denominator = i64::from(ColumnWidth::PROPORTION_DENOMINATOR);
+    let whole = i64::from(span.saturating_add(inner)).max(1);
+    let basis = (i64::from(pixels.saturating_add(inner)) * denominator + whole - 1) / whole;
+    let basis = basis.clamp(
+        i64::from(ColumnWidth::PROPORTION_MIN),
+        i64::from(ColumnWidth::PROPORTION_DENOMINATOR),
+    );
+    ColumnWidth::Proportion(u16::try_from(basis).unwrap_or(ColumnWidth::PROPORTION_DENOMINATOR))
 }
 
 fn centered(span: i32, extent: i32) -> i32 {

@@ -85,13 +85,7 @@ impl TiledArrangement<'_> {
             LayoutKind::Scrolling => layout::Strip::new(
                 self.bounds,
                 self.gaps,
-                &vec![
-                    layout::StripColumn {
-                        members: 1,
-                        width: self.scrolling.column_width(),
-                    };
-                    self.count
-                ],
+                &vec![layout::StripColumn::single(self.scrolling.column_width()); self.count],
                 self.scrolling,
             )
             .map(|strip| strip.slots(strip.place(0)))

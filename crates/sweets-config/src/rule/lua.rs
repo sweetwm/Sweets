@@ -108,6 +108,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut stacking = None;
     let mut corner_radius = None;
     let mut on_activate = None;
+    let mut column_width = None;
     let mut opacity = crate::OpacityStates::default();
     let mut dim_inactive = None;
     let mut blur = None;
@@ -197,6 +198,14 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
             "corner_radius" if api.accepts_opening() => {
                 opening_property = true;
                 corner_radius = Some(parse_corner_radius(value, "window rule corner_radius")?);
+                Ok(())
+            }
+            "column_width" if api.accepts_opening() => {
+                opening_property = true;
+                column_width = Some(crate::scrolling::lua::column_width_value(
+                    value,
+                    "window rule column_width",
+                )?);
                 Ok(())
             }
             "on_xdg_activate" if api.accepts_opening() => {
@@ -312,6 +321,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
         stacking,
         corner_radius,
         on_activate,
+        column_width,
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;

@@ -34,7 +34,7 @@ pub(crate) use output::{
 pub(crate) use placement::{TiledMove, TiledMoveAnchor};
 pub(crate) use reset::LayoutResetScope;
 pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};
-pub(crate) use scrolling::{ColumnEdge, ColumnSide};
+pub(crate) use scrolling::{ColumnEdge, ColumnSide, ColumnSizing};
 
 const WORKSPACE_COUNT: u8 = sweets_config::WORKSPACE_COUNT_MAX;
 const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId::shared(1);
@@ -54,7 +54,6 @@ pub(crate) enum WorkspaceRef {
     Special(SpecialId),
 }
 
-/// Handle identifying one named special workspace for the length of its record
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct SpecialId(u16);
 
@@ -64,14 +63,14 @@ impl SpecialId {
     }
 }
 
-/// One named special workspace and the desktop state it owns
+/// one named special workspace and the desktop state it owns
 struct SpecialWorkspace {
     id: SpecialId,
     name: SpecialName,
     workspace: WorkspaceRecord,
 }
 
-/// The special workspace currently shown, and the output hosting it
+/// special workspace currently shown and the output hosting it
 #[derive(Clone, Copy)]
 struct VisibleSpecial {
     id: SpecialId,
@@ -238,7 +237,7 @@ pub(crate) struct WindowSizeHints {
     pub(crate) aspect: Option<((i32, i32), (i32, i32))>,
 }
 
-/// Content-size bounds an immutable opening rule placed on one view
+/// content size bounds an immutable opening rule placed on one view
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct RuleSizeBounds {
     pub(crate) minimum: Option<sweets_config::RuleSize>,
@@ -250,7 +249,7 @@ impl RuleSizeBounds {
         self.minimum.is_none() && self.maximum.is_none()
     }
 
-    /// Overlays these bounds onto the client's own hints for one work area
+    /// overlays these bounds onto the clients own hints for one work area
     fn overlay(self, hints: WindowSizeHints, bounds: Option<LayoutRect>) -> WindowSizeHints {
         if self.is_empty() {
             return hints;
@@ -359,7 +358,6 @@ struct ViewRecord {
     stack_weight: u32,
     grid_weight: u32,
     urgent: Option<UrgencyMark>,
-    /// Where this view sits in the desktop-wide recency order
     focus_mark: Option<recency::FocusMark>,
     borderless: bool,
     size_hints: WindowSizeHints,
@@ -367,17 +365,17 @@ struct ViewRecord {
     stacking: StackingClass,
     auto_focus_on_map: bool,
     pinned: Option<OutputId>,
-    /// The tiled slot this view left, so a move back can restore it
     slot_memory: Option<SlotMemory>,
-    /// The scrolling column this view belongs to, dormant under other layouts
     column: Option<scrolling::ColumnId>,
+    column_width: scrolling::ColumnWidthState,
+    column_weight: u32,
 }
 
-/// The order in which a view was marked urgent
+/// order in which a view was marked urgent
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct UrgencyMark(u64);
 
-/// The tiled slot a view occupied in the workspace it was moved out of
+/// tiled slot a view occupied in the workspace it was moved out of
 #[derive(Clone, Copy)]
 struct SlotMemory {
     workspace: WorkspaceRef,
@@ -399,7 +397,7 @@ struct WorkspaceRecord {
     grid_row_weights: Vec<u32>,
     home_output: Option<OutputId>,
     last_bounds: Option<LayoutRect>,
-    /// Which part of the strip a scrolling workspace shows, dormant otherwise
+    /// which part of the strip a scrolling workspace shows, dormant otherwise
     scroll_camera: Option<scrolling::ScrollCamera>,
 }
 
@@ -435,7 +433,6 @@ struct OutputRecord {
     identity: OutputIdentity,
     name: String,
     bounds: LayoutRect,
-    /// Work area reported by the layer scene, before struts are removed
     work_area_source: LayoutRect,
     work_area: LayoutRect,
     workspace: Option<WorkspaceId>,
@@ -459,8 +456,6 @@ pub(crate) struct DesktopState {
     views: Vec<ViewRecord>,
     workspaces: Vec<WorkspaceRecord>,
     specials: Vec<SpecialWorkspace>,
-    /// Names the accepted configuration addresses; a record outside this set
-    /// survives only while it holds windows or is shown
     configured_names: Vec<SpecialName>,
     next_special_id: u16,
     workspace_count: u8,
@@ -492,7 +487,7 @@ pub(crate) struct DesktopState {
     next_output_id: u64,
     next_urgency_mark: u64,
     next_focus_mark: u64,
-    /// The focus whose debounce has not resolved yet
+    /// focus whose debounce has not resolved yet
     pending_focus: Option<recency::PendingFocus>,
     focus_debounce: std::time::Duration,
 }
@@ -591,7 +586,6 @@ impl DesktopState {
         true
     }
 
-    /// Client size hints for `id` with its immutable rule bounds applied
     pub(crate) fn effective_size_hints(&self, id: ViewId) -> WindowSizeHints {
         let Some(view) = self.view(id) else {
             return WindowSizeHints::default();
@@ -600,7 +594,6 @@ impl DesktopState {
             .overlay(view.size_hints, self.bounds_for_view(id))
     }
 
-    /// Records the immutable rule size bounds resolved for one opening view
     pub(crate) fn set_rule_size_bounds(&mut self, id: ViewId, bounds: RuleSizeBounds) -> bool {
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
@@ -616,7 +609,7 @@ impl DesktopState {
         if self.snap == snap {
             return false;
         }
-        // An active grab keeps the policy it sampled at its start
+        // an active grab keeps the policy it sampled at its start
         self.snap = snap;
         true
     }
@@ -722,7 +715,12 @@ impl DesktopState {
             LayoutKind::Deck => layout::deck,
             LayoutKind::Dwindle => layout::dwindle,
             LayoutKind::Scrolling => {
-                return self.scrolling_initial_target(view.workspace, bounds, mapped_count);
+                return self.scrolling_initial_target(
+                    view.workspace,
+                    bounds,
+                    mapped_count,
+                    view.column_width,
+                );
             }
         };
         let targets = arrange(
@@ -761,13 +759,13 @@ impl DesktopState {
             .map(|view| view.id)
     }
 
-    /// True when this view is the only tiled view its layout presents
+    /// true when this view is the only tiled view its layout presents
     pub(crate) fn is_layout_cover(&self, id: ViewId) -> bool {
         self.view(id)
             .is_some_and(|view| self.monocle_tiled_top(view.workspace) == Some(id))
     }
 
-    /// True while this view is still mapped on a workspace an output shows
+    /// true while this view is still mapped on a workspace an output shows
     pub(crate) fn is_mapped_on_visible_workspace(&self, id: ViewId) -> bool {
         self.view(id).is_some_and(|view| {
             view.lifecycle == ViewLifecycle::Mapped
@@ -1043,9 +1041,6 @@ impl DesktopState {
                     .filter(|id| self.is_focusable(*id) && !self.is_floating(*id))
                 {
                     if !ordered[start..].contains(&id) {
-                        // ICCCM globally-active or no-input clients may be visible without ever
-                        // entering focus history. Stacking is a presentation membership list,
-                        // so it must still contain every mapped tiled view exactly once
                         ordered.push(id);
                     }
                 }
@@ -1215,9 +1210,7 @@ impl DesktopState {
 
     fn output_id_for_workspace(&self, id: WorkspaceRef) -> Option<OutputId> {
         if id.is_special() {
-            // Only the special workspace that is shown is on an output. Asking
-            // `special_output()` alone would put every hidden one on the shown
-            // one's host, which reads back as visible
+            // only special workspace that is shown is on an output
             return (self.visible_special_ref() == Some(id))
                 .then(|| self.special_output())
                 .flatten();

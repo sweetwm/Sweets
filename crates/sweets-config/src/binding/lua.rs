@@ -310,6 +310,14 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
         BindingAction::FocusColumn(ColumnEdge::First)
     } else if name.eq_ignore_ascii_case("focus_column_last") {
         BindingAction::FocusColumn(ColumnEdge::Last)
+    } else if name.eq_ignore_ascii_case("cycle_column_width") {
+        BindingAction::CycleColumnWidth(CycleDirection::Next)
+    } else if name.eq_ignore_ascii_case("cycle_column_width_reverse") {
+        BindingAction::CycleColumnWidth(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("toggle_full_width") {
+        BindingAction::ToggleFullWidth
+    } else if name.eq_ignore_ascii_case("expand_column") {
+        BindingAction::ExpandColumn
     } else if let Some(direction) = named_direction(name, "focus_") {
         BindingAction::FocusDirection(direction)
     } else if let Some(direction) = named_direction(name, "focus_output_") {

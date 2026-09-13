@@ -20,15 +20,18 @@ impl DesktopState {
         let Some(position) = tiled.iter().position(|view| *view == focused) else {
             return false;
         };
-        if tiled.len() < 2 {
-            return false;
-        }
         let Some((layout, master_position)) = self
             .workspace(workspace_id)
             .map(|workspace| (workspace.layout, workspace.master_position))
         else {
             return false;
         };
+        if layout == sweets_config::LayoutKind::Scrolling {
+            return self.resize_strip_column(focused, axis, direction);
+        }
+        if tiled.len() < 2 {
+            return false;
+        }
         let split_axis = ResizeAxis::split(master_position);
         let follows_single_axis = axis == split_axis || axis == ResizeAxis::Horizontal;
         let changed = match layout {
@@ -68,7 +71,6 @@ impl DesktopState {
                 follows_single_axis
                     && self.resize_master_ratio(workspace_id, position == 0, direction)
             }
-            // column width steps arrive with the scrolling sizing actions
             sweets_config::LayoutKind::Monocle | sweets_config::LayoutKind::Scrolling => false,
         };
         if changed {
@@ -221,7 +223,7 @@ impl DesktopState {
     }
 }
 
-fn keyboard_weight_pair(
+pub(in crate::desktop) fn keyboard_weight_pair(
     focused: u32,
     neighbor: u32,
     direction: ResizeDirection,

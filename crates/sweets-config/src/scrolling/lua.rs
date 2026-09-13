@@ -1,8 +1,8 @@
 use std::{cell::RefCell, rc::Rc};
 
-use mlua::{Lua, Table};
+use mlua::{Lua, Table, Value};
 
-use super::{ColumnWidth, NarrowStrip, SingleColumn};
+use super::{ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, SingleColumn};
 use crate::lua::{Candidate, for_each_field, number_value, schema_error, string_value};
 
 pub(crate) fn install(
@@ -23,17 +23,40 @@ pub(crate) fn install(
     )
 }
 
+/// one column width, as the scrolling policy and window rules both write it
+pub(crate) fn column_width_value(value: Value, field: &str) -> mlua::Result<ColumnWidth> {
+    let number = number_value(value, field)?;
+    ColumnWidth::from_number(number).ok_or_else(|| {
+        schema_error(format!(
+            "{field} must be a share from 0.05 through 1, or a whole number of logical pixels up to {}",
+            ColumnWidth::FIXED_MAX
+        ))
+    })
+}
+
 fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
     for_each_field(table, "scrolling", |key, value| match key.as_str() {
         "column_width" => {
-            let number = number_value(value, "scrolling.column_width")?;
-            let width = ColumnWidth::from_number(number).ok_or_else(|| {
-                schema_error(format!(
-                    "scrolling.column_width must be a share from 0.05 through 1, or a whole number of logical pixels up to {}",
-                    ColumnWidth::FIXED_MAX
-                ))
-            })?;
+            let width = column_width_value(value, "scrolling.column_width")?;
             config.scrolling_mut().set_column_width(width);
+            Ok(())
+        }
+        "column_widths" => {
+            let presets = column_widths_value(value)?;
+            config.scrolling_mut().set_column_widths(presets);
+            Ok(())
+        }
+        "resize_step" => {
+            let number = number_value(value, "scrolling.resize_step")?;
+            let basis = (number * f64::from(ColumnWidth::PROPORTION_DENOMINATOR)).round();
+            let range = f64::from(ScrollingConfig::RESIZE_STEP_MIN)
+                ..=f64::from(ScrollingConfig::RESIZE_STEP_MAX);
+            if !number.is_finite() || !range.contains(&basis) {
+                return Err(schema_error(
+                    "scrolling.resize_step must be a share from 0.01 through 0.5",
+                ));
+            }
+            config.scrolling_mut().set_resize_step(basis as u16);
             Ok(())
         }
         "single_column" => {
@@ -53,4 +76,50 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         }
         _ => Err(schema_error(format!("unknown scrolling field `{key}`"))),
     })
+}
+
+fn column_widths_value(value: Value) -> mlua::Result<ColumnWidthPresets> {
+    let Value::Table(table) = value else {
+        return Err(schema_error(format!(
+            "scrolling.column_widths must be an array of widths, got {}",
+            value.type_name()
+        )));
+    };
+    let mut entries = [None; ColumnWidthPresets::MAX];
+    let mut count = 0usize;
+    table.for_each::<Value, Value>(|key, value| {
+        let Value::Integer(index) = key else {
+            return Err(schema_error(
+                "scrolling.column_widths must be an array of widths",
+            ));
+        };
+        let index = usize::try_from(index)
+            .ok()
+            .and_then(|index| index.checked_sub(1))
+            .filter(|index| *index < entries.len())
+            .ok_or_else(|| {
+                schema_error(format!(
+                    "scrolling.column_widths may contain at most {} widths",
+                    ColumnWidthPresets::MAX
+                ))
+            })?;
+        let width = column_width_value(value, "scrolling.column_widths entry")?;
+        if entries.contains(&Some(width)) {
+            return Err(schema_error(
+                "scrolling.column_widths must not repeat a width",
+            ));
+        }
+        entries[index] = Some(width);
+        count += 1;
+        Ok(())
+    })?;
+    let widths = entries
+        .into_iter()
+        .take(count)
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| {
+            schema_error("scrolling.column_widths must be a contiguous array starting at 1")
+        })?;
+    ColumnWidthPresets::new(&widths)
+        .ok_or_else(|| schema_error("scrolling.column_widths must list at least one width"))
 }

@@ -20,6 +20,7 @@ struct ResetPolicy {
     weight: Option<ResetWeight>,
     grid_rows: bool,
     dwindle_splits: bool,
+    strip_sizing: bool,
 }
 
 impl DesktopState {
@@ -100,8 +101,18 @@ impl DesktopState {
                 *value = super::resize::DEFAULT_STACK_WEIGHT;
             }
         }
+        if policy.strip_sizing {
+            changed |= self.reset_strip_sizing(workspace_id);
+        }
         if changed {
             self.retile_workspace(workspace_id);
+            if policy.strip_sizing
+                && let Some(focused) = self
+                    .workspace(workspace_id)
+                    .and_then(|workspace| workspace.focused)
+            {
+                self.reveal_view(focused);
+            }
         }
         changed
     }
@@ -136,8 +147,11 @@ fn reset_policy(layout: LayoutKind) -> Option<ResetPolicy> {
             dwindle_splits: true,
             ..Default::default()
         },
-        // scrolling owns no resettable state until columns can be resized
-        LayoutKind::Monocle | LayoutKind::Scrolling => return None,
+        LayoutKind::Scrolling => ResetPolicy {
+            strip_sizing: true,
+            ..Default::default()
+        },
+        LayoutKind::Monocle => return None,
     };
     Some(policy)
 }
@@ -206,6 +220,10 @@ mod tests {
             {
                 view.stack_weight = 600 + u32::try_from(index).unwrap_or_default() * 100;
                 view.grid_weight = 1_200 + u32::try_from(index).unwrap_or_default() * 100;
+                view.column_weight = 700;
+                view.column_width = super::super::scrolling::ColumnWidthState::explicit(
+                    sweets_config::ColumnWidth::Fixed(300),
+                );
             }
             desktop.retile_workspace(workspace_id);
             let order = desktop
@@ -227,9 +245,10 @@ mod tests {
                 LayoutKind::Tile | LayoutKind::Centered | LayoutKind::Columns
             );
             let grid_reset = layout == LayoutKind::Grid;
+            let strip_reset = layout == LayoutKind::Scrolling;
             assert_eq!(
                 desktop.reset_layout(LayoutResetScope::Current),
-                !matches!(layout, LayoutKind::Monocle | LayoutKind::Scrolling),
+                layout != LayoutKind::Monocle,
                 "unexpected reset result for {layout:?}"
             );
 
@@ -275,6 +294,12 @@ mod tests {
                 assert_eq!(
                     view.grid_weight == super::super::resize::DEFAULT_STACK_WEIGHT,
                     grid_reset
+                );
+                assert_eq!(
+                    view.column_width == super::super::scrolling::ColumnWidthState::default()
+                        && view.column_weight == super::super::resize::DEFAULT_STACK_WEIGHT,
+                    strip_reset,
+                    "strip sizing after resetting {layout:?}"
                 );
             }
         }

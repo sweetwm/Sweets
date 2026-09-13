@@ -29,11 +29,11 @@ pub(in crate::desktop) enum StripStep<T> {
 }
 
 /// the focused window's place on its strip
-struct StripPosition {
-    workspace: WorkspaceRef,
-    runs: Vec<ColumnRun>,
-    column: usize,
-    member: usize,
+pub(super) struct StripPosition {
+    pub(super) workspace: WorkspaceRef,
+    pub(super) runs: Vec<ColumnRun>,
+    pub(super) column: usize,
+    pub(super) member: usize,
 }
 
 impl DesktopState {
@@ -145,7 +145,10 @@ impl DesktopState {
         self.focus_and_reveal(target)
     }
 
-    fn focused_strip_position(&mut self, action: &str) -> Option<(ViewId, StripPosition)> {
+    pub(super) fn focused_strip_position(
+        &mut self,
+        action: &str,
+    ) -> Option<(ViewId, StripPosition)> {
         let current = self.focused()?;
         if self.is_covering(current) {
             return None;
@@ -161,7 +164,7 @@ impl DesktopState {
         position.map(|position| (current, position))
     }
 
-    fn strip_position(&mut self, id: ViewId) -> Option<StripPosition> {
+    pub(super) fn strip_position(&mut self, id: ViewId) -> Option<StripPosition> {
         let workspace = self.workspace_for_view(id)?;
         if self.workspace(workspace)?.layout != LayoutKind::Scrolling
             || !self.is_normal_tiled_participant(id)
@@ -240,7 +243,6 @@ impl DesktopState {
         self.reinsert(position.workspace, current, destination)
     }
 
-    /// Adds lone `current` to the bottom of the column toward `side`
     fn consume(&mut self, position: &StripPosition, current: ViewId, side: ColumnSide) -> bool {
         let Some(target) = neighbor(position.column, side, position.runs.len())
             .and_then(|index| position.runs.get(index))

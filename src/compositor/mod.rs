@@ -380,6 +380,15 @@ impl State {
                 input::Action::FocusColumn(edge) => {
                     self.focus_column_edge(edge);
                 }
+                input::Action::CycleColumnWidth(direction) => {
+                    self.size_column(crate::desktop::ColumnSizing::Cycle(direction));
+                }
+                input::Action::ToggleFullWidth => {
+                    self.size_column(crate::desktop::ColumnSizing::ToggleFullWidth);
+                }
+                input::Action::ExpandColumn => {
+                    self.size_column(crate::desktop::ColumnSizing::Expand);
+                }
                 input::Action::MoveFloating(direction) => {
                     self.move_focused_floating(direction);
                 }
