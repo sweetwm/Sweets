@@ -10,7 +10,8 @@ use tracing::{debug, info};
 use crate::{
     desktop::{
         ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction,
-        LayoutResetScope, OutputDescriptor, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
+        LayoutResetScope, OutputDescriptor, ResizeAxis, ResizeDirection, RevealIntent, ViewId,
+        WorkspaceId,
     },
     layout::LayoutRect,
 };
@@ -376,6 +377,15 @@ impl ShellState {
     }
 
     pub(crate) fn focus_toplevel(&mut self, surface: &WlSurface) -> Option<KeyboardFocusChange> {
+        self.focus_toplevel_revealing(surface, None)
+    }
+
+    /// focuses surface, scrolling its column into view when reveal asks
+    pub(crate) fn focus_toplevel_revealing(
+        &mut self,
+        surface: &WlSurface,
+        reveal: Option<RevealIntent>,
+    ) -> Option<KeyboardFocusChange> {
         let view = self
             .views
             .iter()
@@ -392,7 +402,9 @@ impl ShellState {
             self.capture_resize_presentation();
         }
         self.clear_unmanaged_x11_focus();
-        if !self.desktop.focus(id) {
+        let focused = self.desktop.focus(id);
+        let revealed = reveal.is_some_and(|intent| self.desktop.reveal_view_with(id, intent));
+        if !focused && !revealed {
             if shared_slot {
                 self.finish_resize_transactions();
             }
@@ -439,7 +451,8 @@ impl ShellState {
                 })
         });
         if focusable {
-            self.focus_toplevel(surface)
+            // pointer entry scrolls only as far as `follow_min_visible` allows
+            self.focus_toplevel_revealing(surface, Some(RevealIntent::PointerEntry))
         } else {
             self.deliver_keyboard_focus()
         }
@@ -587,24 +600,22 @@ impl ShellState {
             .collect()
     }
 
-    /// Whether this view can still take keyboard focus
+    /// this view can still take keyboard focus
     pub(crate) fn can_focus(&self, id: crate::desktop::ViewId) -> bool {
         self.desktop.can_focus(id)
     }
 
-    /// Replaces how long a focus must be held before it counts as recently used
+    /// replaces how long a focus must be held before it counts as recently used
     pub(crate) fn replace_focus_debounce(&mut self, debounce: std::time::Duration) -> bool {
         self.desktop.replace_focus_debounce(debounce)
     }
 
-    /// Records that the focused window received input of its own, which makes
+    /// records that the focused window received input of its own, which makes
     /// it recently used however briefly it has been focused
     pub(crate) fn record_focus_input(&mut self) {
         self.desktop.record_focus_input();
     }
 
-    /// The windows the recent-windows switcher offers, most recently used
-    /// first and bounded by the configured list length
     pub(crate) fn recent_window_entries(
         &self,
         limit: usize,
@@ -715,7 +726,7 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
-    /// The urgent window that has waited longest, for the caller to activate
+    /// urgent window that has waited longest, for the caller to activate
     pub(crate) fn urgent_focus_target(&self) -> Option<ViewId> {
         self.desktop.urgent_focus_target()
     }
@@ -774,8 +785,37 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
-    /// Centers the focused floating window
-    pub(crate) fn center_focused_floating(&mut self) -> bool {
+    /// scrolls the focused windows column into view after a click on it
+    pub(crate) fn reveal_focused_window(&mut self) -> bool {
+        // asked on every click, so nothing is captured off a strip
+        if !self.desktop.focused_is_on_a_strip() {
+            return false;
+        }
+        let Some(id) = self.desktop.focused() else {
+            return false;
+        };
+        self.capture_resize_presentation();
+        if !self.desktop.reveal_view(id) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        self.sync_toplevel_configures();
+        true
+    }
+
+    /// Centers the focused window: a scrolling column in its lane, a floating
+    /// window in its work area
+    pub(crate) fn center_focused_window(&mut self) -> bool {
+        if self.desktop.focused_is_on_a_strip() {
+            self.capture_resize_presentation();
+            if !self.desktop.center_focused_column() {
+                self.finish_resize_transactions();
+                return false;
+            }
+            self.stage_resize_transaction();
+            return true;
+        }
         if !self.desktop.center_focused_floating() {
             return false;
         }
@@ -783,7 +823,7 @@ impl ShellState {
         true
     }
 
-    /// Moves the focused floating window one configured step
+    /// moves focused floating window one configured step
     pub(crate) fn move_focused_floating(&mut self, direction: Direction) -> bool {
         if !self.desktop.move_focused_floating(direction) {
             return false;
@@ -792,7 +832,7 @@ impl ShellState {
         true
     }
 
-    /// Resizes the focused floating window one configured step
+    /// resizes the focused floating window one configured step
     pub(crate) fn resize_focused_floating(
         &mut self,
         axis: ResizeAxis,
@@ -917,7 +957,7 @@ impl ShellState {
             .then(|| self.desktop.output_name_for_view(id) != Some(output_name))
     }
 
-    /// Whether the shell needs a frame that no other path will ask for
+    /// when shell needs a frame that no other path will ask for
     pub(crate) const fn take_presentation_redraw(&mut self) -> bool {
         std::mem::replace(&mut self.presentation_redraw, false)
     }
@@ -1012,7 +1052,7 @@ impl ShellState {
         true
     }
 
-    /// Toggles the focused view's pin, naming every refusal in the log
+    /// toggles the focused views pin, naming every refusal in the log
     pub(crate) fn toggle_focused_pin(&mut self) -> bool {
         let Some(focused) = self.desktop.focused() else {
             debug!("toggle pin: nothing is focused");
@@ -1087,7 +1127,7 @@ impl ShellState {
             }
             info!(workspace = workspace.number(), "switched workspace");
         } else {
-            // The desktop rejected the action, so it says nothing about a
+            // desktop rejected the action, so it says nothing about a
             // slide already running: only the armed intents are dropped
             self.discard_workspace_switch_intents();
             self.finish_resize_transactions();
@@ -1098,12 +1138,12 @@ impl ShellState {
         }
     }
 
-    /// The workspace the selected output showed before its last switch
+    /// workspace selected output showed before its last switch
     pub(crate) fn previous_workspace(&self) -> Option<WorkspaceId> {
         self.desktop.previous_workspace_of_selected_output()
     }
 
-    /// Redirect a switch that would do nothing to the output's previous workspace
+    /// redirect a switch that would do nothing to the outputs previous workspace
     fn back_and_forth_target(&self, workspace: WorkspaceId) -> WorkspaceId {
         if !self.workspace_back_and_forth || !self.desktop.selected_output_shows(workspace) {
             return workspace;

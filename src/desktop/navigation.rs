@@ -147,7 +147,12 @@ impl DesktopState {
         match self.strip_focus_step(current, direction) {
             StripStep::Done(next) => return self.focus_and_reveal(next),
             StripStep::End => {
-                return focus_cross_monitor && self.focus_across_output(direction, geometry);
+                if focus_cross_monitor && self.focus_across_output(direction, geometry) {
+                    return true;
+                }
+                // wrapping ranks last so it never takes a cross-monitor move
+                let wrapped = self.strip_wrap_target(current, direction);
+                return wrapped.is_some_and(|next| self.focus_and_reveal(next));
             }
             StripStep::OffStrip => {}
         }

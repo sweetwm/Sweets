@@ -120,6 +120,13 @@ sweets.scrolling({
     column_widths = { 0.333, 0.5, 0.667, 1.0 },
     -- How far one resize_grow or resize_shrink changes a column's width
     resize_step = 0.1, -- 0.01 through 0.5
+    -- Where focusing a column puts it: fit | center | center_on_overflow
+    focus = "fit",
+    -- How much of a window must already be shown for the pointer to scroll to
+    -- it; 0 never scrolls
+    follow_min_visible = 0.0,
+    -- Whether focus_left and focus_right wrap at the ends of the strip
+    wrap_focus = false,
     -- Workspaces only column: fill | center | start
     single_column = "fill",
     -- Strip narrower than the screen: center | start

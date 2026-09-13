@@ -178,6 +178,14 @@ impl State {
                 }
             }
         }
+        if state == ButtonState::Pressed {
+            // a click reveals on release. a press that becomes a window grab
+            // disarms this from the grab itself
+            let managed = target
+                .as_ref()
+                .is_some_and(|target| !self.layers.is_layer_root(&target.focus_surface));
+            self.input.arm_click_reveal(managed.then_some(button));
+        }
         let pointer = self.pointer();
         pointer.button(
             self,
@@ -201,6 +209,9 @@ impl State {
             if output_changed {
                 self.sync_workspace_protocol();
             }
+            if self.input.take_click_reveal(button) {
+                self.reveal_clicked_window();
+            }
         }
         if state == ButtonState::Pressed {
             self.focus_toplevel_under_pointer(target.as_ref());
@@ -209,7 +220,7 @@ impl State {
         None
     }
 
-    /// Resolves a pointer button against the configured bindings
+    /// resolves mouse button against the configured bindings
     fn match_pointer_button(&mut self, button: u32) -> Option<ButtonMatch> {
         if self.pointer.is_grabbed() {
             return None;
@@ -219,7 +230,7 @@ impl State {
         self.input.match_pointer_button(button, &modifiers, locked)
     }
 
-    /// Gives keyboard focus to whatever a press landed on
+    /// gives keyboard focus to whatever a press landed on
     fn focus_toplevel_under_pointer(&mut self, target: Option<&PointerTarget>) {
         if self.is_session_locked() {
             return;
@@ -235,6 +246,15 @@ impl State {
             self.shell.focus_toplevel(&target.focus_surface)
         };
         self.apply_keyboard_focus(change);
+        self.redraw_requested = true;
+    }
+
+    /// scrolls the clicked windows column into view, after the release
+    fn reveal_clicked_window(&mut self) {
+        if !self.shell.reveal_focused_window() {
+            return;
+        }
+        self.repair_pointer();
         self.redraw_requested = true;
     }
 
@@ -261,7 +281,7 @@ impl State {
         None
     }
 
-    /// Resolves a scroll frame against the configured bindings
+    /// scroll frame against the configured bindings
     fn match_pointer_scroll(&mut self, frame: &AxisFrame) -> Option<Option<DispatchedAction>> {
         if self.pointer.is_grabbed() {
             self.input.forget_scroll_ticks();

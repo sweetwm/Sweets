@@ -80,6 +80,8 @@ impl State {
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.set_cursor_image(CursorImageStatus::Named(cursor_for_grab(kind)));
         self.redraw_requested = true;
+        // a grab owns every button until it ends, so no held press reveals
+        self.input.arm_click_reveal(None);
         debug!(button, ?kind, "started compositor window grab");
         true
     }
@@ -141,6 +143,8 @@ impl State {
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.set_cursor_image(CursorImageStatus::Named(cursor_for_grab(requested)));
         self.redraw_requested = true;
+        // the press this grab was asked for read as a click until now
+        self.input.arm_click_reveal(None);
         debug!(
             surface = ?surface.id(),
             ?serial,

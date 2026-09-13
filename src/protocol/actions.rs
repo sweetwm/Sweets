@@ -157,7 +157,7 @@ impl State {
             return false;
         }
         self.cancel_window_grab();
-        let changed = self.shell.center_focused_floating();
+        let changed = self.shell.center_focused_window();
         if changed {
             self.repair_pointer();
             self.redraw_requested = true;

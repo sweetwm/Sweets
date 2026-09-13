@@ -46,6 +46,8 @@ pub(crate) struct InputState {
     pointer_config: sweets_config::PointerConfig,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     pressed_pointer_buttons: Vec<u32>,
+    /// button whose release reveals what its press focused
+    click_reveal: Option<u32>,
     pointer_time: u32,
     pub(crate) pointer_location: Point<f64, Logical>,
     pub(crate) pointer_focus: Option<(ObjectId, Point<f64, Logical>)>,
@@ -68,6 +70,7 @@ impl InputState {
             pointer_config: config.pointer(),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pressed_pointer_buttons: Vec::new(),
+            click_reveal: None,
             pointer_time: 0,
             pointer_location: (0.0, 0.0).into(),
             pointer_focus: None,
@@ -96,6 +99,14 @@ impl InputState {
                 && created.elapsed() <= RECENT_INPUT_SERIAL_AGE
                 && focus.same_client_as(root)
         })
+    }
+
+    pub(crate) fn arm_click_reveal(&mut self, button: Option<u32>) {
+        self.click_reveal = button;
+    }
+
+    pub(crate) fn take_click_reveal(&mut self, button: u32) -> bool {
+        self.click_reveal.take() == Some(button)
     }
 
     pub(crate) fn record_pointer_button(&mut self, button: u32, state: ButtonState) {
@@ -127,7 +138,7 @@ impl InputState {
         self.shortcuts.replace_bindings(config);
     }
 
-    /// Name of the active binding mode, absent for the default set
+    /// name of the active binding mode, absent for the default set
     pub(crate) fn binding_mode(&self) -> Option<&str> {
         self.shortcuts.mode_name()
     }
@@ -153,7 +164,7 @@ impl InputState {
         self.hide_on_key_press = config.hide_on_key_press();
         self.inactivity.replace_timeout(config.inactive_timeout());
         let changed = self.apply_cursor_visibility_policy();
-        // A timeout value change alters the registration without changing
+        // timeout value change alters the registration without changing
         // visibility, so the refresh cannot ride on that result alone
         self.refresh_cursor_inactivity();
         changed
@@ -228,7 +239,7 @@ impl InputState {
             return false;
         }
         self.cursor_visibility = visibility;
-        // A hidden cursor has nothing left to wait for; a revealed one restarts
+        // a hidden cursor has nothing left to wait for. revealed one restarts
         self.refresh_cursor_inactivity();
         true
     }
@@ -238,7 +249,7 @@ impl InputState {
         self.scroll_ticks.reset();
     }
 
-    /// Resolves one pointer-button press against the configured bindings
+    /// resolves one mouse button press against configured bindings
     pub(crate) fn match_pointer_button(
         &mut self,
         button: u32,
@@ -249,12 +260,11 @@ impl InputState {
             .match_button(button, binding_modifiers(modifiers), locked)
     }
 
-    /// Whether this release completes a press a binding already consumed
     pub(crate) fn release_suppressed_button(&mut self, button: u32) -> bool {
         self.shortcuts.release_suppressed_button(button)
     }
 
-    /// Whether scrolling under the active modifiers belongs to Sweets
+    /// whether scrolling under the active modifiers belongs to Sweets
     pub(crate) fn scroll_is_bound(
         &self,
         modifiers: &smithay::input::keyboard::ModifiersState,
@@ -264,7 +274,7 @@ impl InputState {
             .scroll_is_bound(binding_modifiers(modifiers), locked)
     }
 
-    /// Resolves the detent, if any, that a consumed axis frame completed
+    /// resolves the detent, if any, that a consumed axis frame completed
     pub(crate) fn match_scroll(
         &mut self,
         frame: &AxisFrame,
@@ -280,7 +290,6 @@ impl InputState {
         )
     }
 
-    /// Abandons a partial detent gathered under modifiers that no longer bind
     pub(crate) fn forget_scroll_ticks(&mut self) {
         self.scroll_ticks.reset();
     }
@@ -537,7 +546,7 @@ mod tests {
         ] {
             let output_size = transform.transform_size(source_size);
             let transformed = transformed_absolute_point(point, output_size, transform);
-            // Reflections are self-inverse in coordinate space. Smithay's
+            // reflections are self-inverse in coordinate space. Smithay's
             // `invert()` swaps their angle labels for buffer-transform
             // composition, which is not the inverse needed by this point test
             let inverse = match transform {

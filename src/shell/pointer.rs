@@ -83,7 +83,13 @@ impl ShellState {
         if !self.desktop.is_visible(focused) {
             return None;
         }
-        let (outer, _) = self.presented_target(focused)?;
+        // On a strip the focus action itself pans the view, so the held
+        // presentation is the source it is travelling from
+        let outer = if self.desktop.focused_is_on_a_strip() {
+            self.desktop.target(focused)?
+        } else {
+            self.presented_target(focused)?.0
+        };
         self.toplevel_pointer_location(focused, outer, behavior)
     }
 
