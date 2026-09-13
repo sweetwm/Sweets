@@ -144,6 +144,7 @@ impl WindowVisualFrame<'_> {
         with_renderer_surface_state(self.root, |state| state.buffer().is_some()).unwrap_or(false)
     }
 
+    /// The root surface this frame contributes to the scene
     pub(crate) fn root_scene_surface(
         &self,
         protocol_blur: Option<SceneProtocolBlur>,

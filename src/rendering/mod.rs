@@ -779,6 +779,14 @@ impl OutputSceneRenderer {
                     for node in surface_nodes {
                         let element = node.surface;
                         let rendered = (|| {
+                            // The rounded arms below submit the shader element
+                            // alone, without the `local_clip` crop the square
+                            // path applies. That is sound only because every
+                            // producer of a rounded `SceneSurface` gives it a
+                            // `clip` no narrower than `rounding.geometry` - see
+                            // `WindowVisualFrame::root_scene_surface`, which
+                            // owns that rule. A rounded surface clipped tighter
+                            // than its own shape would draw outside the crop.
                             if let Some((shape, radius)) = rounding
                                 && will_clip(&element, output.scale, shape, radius)
                             {
