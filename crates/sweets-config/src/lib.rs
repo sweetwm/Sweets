@@ -46,10 +46,10 @@ pub use appearance::{
 };
 pub use binding::{
     BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingKey, BindingModeIndex,
-    BindingModeName, BindingModeSet, BindingModifiers, BindingScroll, BindingTrigger,
-    CycleDirection, DEFAULT_BINDING_MODE, DirectCommand, Direction, LayoutResetScope, ModKey,
-    ModeIndicatorConfig, ModeIndicatorPosition, ResizeAxis, ResizeDirection, ScrollCooldown,
-    ScrollDirection,
+    BindingModeName, BindingModeSet, BindingModifiers, BindingScroll, BindingTrigger, ColumnEdge,
+    ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, DirectCommand, Direction, LayoutResetScope,
+    ModKey, ModeIndicatorConfig, ModeIndicatorPosition, ResizeAxis, ResizeDirection,
+    ScrollCooldown, ScrollDirection,
 };
 pub use blur::{BlurConfig, BlurMode, BlurNoise, BlurStrength};
 pub use border::{BorderConfig, BorderPaint};

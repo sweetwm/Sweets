@@ -138,7 +138,8 @@ impl ShellState {
                     self.desktop.output_name_for_view(id).map(str::to_owned),
                 ) && let Some(appearance) = self.current_presented_appearance(id, outer)
                 {
-                    self.set_presented_view(id, outer, content, output_name, false, appearance);
+                    let confined = self.desktop.presentation_is_output_confined(id);
+                    self.set_presented_view(id, outer, content, output_name, confined, appearance);
                 }
                 self.stage_resize_transaction();
                 self.sync_toplevel_configures();

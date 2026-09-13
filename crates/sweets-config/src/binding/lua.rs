@@ -3,8 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
-    BindingAction, CycleDirection, DirectCommand, Direction, LayoutKind, LayoutResetScope,
-    ResizeAxis, ResizeDirection, ScrollCooldown, SpecialName,
+    BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, LayoutKind,
+    LayoutResetScope, ResizeAxis, ResizeDirection, ScrollCooldown, SpecialName,
     binding::{BindOptions, DeclaredAction},
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -298,6 +298,18 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
         BindingAction::CycleMasterPosition(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_master_position_reverse") {
         BindingAction::CycleMasterPosition(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("consume_or_expel_left") {
+        BindingAction::ConsumeOrExpel(ColumnSide::Left)
+    } else if name.eq_ignore_ascii_case("consume_or_expel_right") {
+        BindingAction::ConsumeOrExpel(ColumnSide::Right)
+    } else if name.eq_ignore_ascii_case("move_column_left") {
+        BindingAction::MoveColumn(ColumnSide::Left)
+    } else if name.eq_ignore_ascii_case("move_column_right") {
+        BindingAction::MoveColumn(ColumnSide::Right)
+    } else if name.eq_ignore_ascii_case("focus_column_first") {
+        BindingAction::FocusColumn(ColumnEdge::First)
+    } else if name.eq_ignore_ascii_case("focus_column_last") {
+        BindingAction::FocusColumn(ColumnEdge::Last)
     } else if let Some(direction) = named_direction(name, "focus_") {
         BindingAction::FocusDirection(direction)
     } else if let Some(direction) = named_direction(name, "focus_output_") {

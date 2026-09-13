@@ -2,10 +2,10 @@ use std::{collections::HashSet, path::Path, time::Duration};
 
 use sweets_config::{
     AccelProfile, AdaptiveSyncMode, BindingAction, BindingButton, BindingKey, BindingModifiers,
-    BindingScroll, BindingTrigger, Config, ConfigErrorKind, CornerRadius, CycleDirection,
-    Direction, Edges, FollowFocusBehavior, InputSelector, LayoutKind, LayoutResetScope,
-    MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis, ResizeDirection,
-    ScrollDirection, SpecialName, SwitchTrigger, WorkspaceMode, load_source,
+    BindingScroll, BindingTrigger, ColumnEdge, ColumnSide, Config, ConfigErrorKind, CornerRadius,
+    CycleDirection, Direction, Edges, FollowFocusBehavior, InputSelector, LayoutKind,
+    LayoutResetScope, MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis,
+    ResizeDirection, ScrollDirection, SpecialName, SwitchTrigger, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -250,6 +250,19 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
         ("focus_urgent", BindingAction::FocusUrgent),
         ("swap_with_master", BindingAction::SwapWithMaster),
         ("center_window", BindingAction::CenterWindow),
+        // column actions must win over the generic focus_ and move_ prefixes
+        (
+            "consume_or_expel_left",
+            BindingAction::ConsumeOrExpel(ColumnSide::Left),
+        ),
+        (
+            "move_column_right",
+            BindingAction::MoveColumn(ColumnSide::Right),
+        ),
+        (
+            "focus_column_last",
+            BindingAction::FocusColumn(ColumnEdge::Last),
+        ),
         (
             "move_floating_left",
             BindingAction::MoveFloating(Direction::Left),

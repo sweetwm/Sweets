@@ -10,14 +10,16 @@ use smithay::{
 };
 use sweets_config::{
     BindingAction, BindingButton, BindingKey, BindingModeIndex, BindingModifiers, BindingScroll,
-    BindingTrigger, CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
+    BindingTrigger, ColumnEdge as ConfigColumnEdge, ColumnSide as ConfigColumnSide,
+    CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
     LayoutResetScope as ConfigLayoutResetScope, ResizeAxis as ConfigResizeAxis,
     ResizeDirection as ConfigResizeDirection, ScrollDirection,
 };
 use tracing::error;
 
 use crate::desktop::{
-    CycleDirection, Direction, LayoutResetScope, ResizeAxis, ResizeDirection, WorkspaceId,
+    ColumnEdge, ColumnSide, CycleDirection, Direction, LayoutResetScope, ResizeAxis,
+    ResizeDirection, WorkspaceId,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -31,6 +33,9 @@ pub(crate) enum Action {
     FocusUrgent,
     SwapWithMaster,
     CenterWindow,
+    ConsumeOrExpel(ColumnSide),
+    MoveColumn(ColumnSide),
+    FocusColumn(ColumnEdge),
     MoveFloating(Direction),
     ResizeFloating(ResizeAxis, ResizeDirection),
     CycleLayout(CycleDirection),
@@ -73,6 +78,9 @@ impl Action {
             Self::FocusUrgent => "focus-urgent",
             Self::SwapWithMaster => "swap-with-master",
             Self::CenterWindow => "center-window",
+            Self::ConsumeOrExpel(_) => "consume-or-expel",
+            Self::MoveColumn(_) => "move-column",
+            Self::FocusColumn(_) => "focus-column",
             Self::MoveFloating(_) => "move-floating",
             Self::ResizeFloating(_, _) => "resize-floating",
             Self::CycleLayout(_) => "cycle-layout",
@@ -642,6 +650,13 @@ fn runtime_resize(direction: ConfigResizeDirection) -> ResizeDirection {
     }
 }
 
+const fn runtime_side(side: ConfigColumnSide) -> ColumnSide {
+    match side {
+        ConfigColumnSide::Left => ColumnSide::Left,
+        ConfigColumnSide::Right => ColumnSide::Right,
+    }
+}
+
 fn bound_action(action: &BindingAction) -> Option<BoundAction> {
     if let BindingAction::MoveWindow = action {
         return Some(BoundAction::Grab(GrabRequest::Move));
@@ -674,6 +689,12 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::FocusUrgent => Action::FocusUrgent,
         BindingAction::SwapWithMaster => Action::SwapWithMaster,
         BindingAction::CenterWindow => Action::CenterWindow,
+        BindingAction::ConsumeOrExpel(side) => Action::ConsumeOrExpel(runtime_side(*side)),
+        BindingAction::MoveColumn(side) => Action::MoveColumn(runtime_side(*side)),
+        BindingAction::FocusColumn(edge) => Action::FocusColumn(match edge {
+            ConfigColumnEdge::First => ColumnEdge::First,
+            ConfigColumnEdge::Last => ColumnEdge::Last,
+        }),
         BindingAction::FocusCycle(direction) => Action::FocusCycle(match direction {
             ConfigCycleDirection::Next => CycleDirection::Next,
             ConfigCycleDirection::Previous => CycleDirection::Previous,

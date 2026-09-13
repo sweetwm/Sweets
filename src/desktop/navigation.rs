@@ -1,4 +1,4 @@
-use super::{DesktopState, ViewId};
+use super::{DesktopState, ViewId, scrolling::StripStep};
 use crate::layout::LayoutRect;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -144,6 +144,13 @@ impl DesktopState {
         if self.is_covering(current) {
             return focus_cross_monitor && self.focus_across_output(direction, geometry);
         }
+        match self.strip_focus_step(current, direction) {
+            StripStep::Done(next) => return self.focus_and_reveal(next),
+            StripStep::End => {
+                return focus_cross_monitor && self.focus_across_output(direction, geometry);
+            }
+            StripStep::OffStrip => {}
+        }
         let neighbor = self.directional_neighbor(current, direction, geometry);
         if let Some((next, Alignment::Inline)) = neighbor {
             return self.focus_and_reveal(next);
@@ -164,10 +171,17 @@ impl DesktopState {
         let Some(current) = self.focused() else {
             return false;
         };
-        if self.is_covering(current)
-            || self.is_floating(current)
-            || geometry_for(geometry, current).is_none()
-        {
+        if self.is_covering(current) || self.is_floating(current) {
+            return false;
+        }
+        match self.strip_move(current, direction) {
+            StripStep::Done(()) => return true,
+            StripStep::End => {
+                return move_cross_monitor && self.move_tiled_focused_across_output(direction);
+            }
+            StripStep::OffStrip => {}
+        }
+        if geometry_for(geometry, current).is_none() {
             return false;
         }
         let neighbor = self.directional_neighbor(current, direction, geometry);

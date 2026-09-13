@@ -211,7 +211,7 @@ impl ShellState {
                             self.desktop.target(id)?,
                             self.desktop.content_target(id)?,
                             self.desktop.output_name_for_view(id)?.to_owned(),
-                            false,
+                            self.desktop.presentation_is_output_confined(id),
                         ))
                     })?;
                 Some((
@@ -1063,6 +1063,7 @@ impl ShellState {
                     outer: self.desktop.target(id)?,
                     content: self.desktop.content_target(id)?,
                     output_name: self.desktop.output_name_for_view(id)?.to_owned(),
+                    confined: self.desktop.presentation_is_output_confined(id),
                 };
                 // Equal geometry is not sufficient when a hidden view re-enters:
                 // its current client buffer may no longer cover the saved slot
@@ -1376,7 +1377,7 @@ impl ShellState {
                         target.outer,
                         target.content,
                         target.output_name,
-                        false,
+                        target.confined,
                         appearance,
                     );
                 }
