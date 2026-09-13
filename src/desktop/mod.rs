@@ -34,6 +34,7 @@ pub(crate) use output::{
 pub(crate) use placement::{TiledMove, TiledMoveAnchor};
 pub(crate) use reset::LayoutResetScope;
 pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};
+pub(crate) use scrolling::{ColumnEdge, ColumnSide};
 
 const WORKSPACE_COUNT: u8 = sweets_config::WORKSPACE_COUNT_MAX;
 const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId::shared(1);

@@ -371,6 +371,15 @@ impl State {
                 input::Action::CenterWindow => {
                     self.center_focused_window();
                 }
+                input::Action::ConsumeOrExpel(side) => {
+                    self.consume_or_expel(side);
+                }
+                input::Action::MoveColumn(side) => {
+                    self.move_column(side);
+                }
+                input::Action::FocusColumn(edge) => {
+                    self.focus_column_edge(edge);
+                }
                 input::Action::MoveFloating(direction) => {
                     self.move_focused_floating(direction);
                 }

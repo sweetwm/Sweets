@@ -1,6 +1,6 @@
 use sweets_config::{ColumnWidth, LayoutKind, NarrowStrip, ScrollingConfig, SingleColumn};
 
-use crate::desktop::{DesktopState, OutputDescriptor, ViewId};
+use crate::desktop::{ColumnSide, DesktopState, Direction, OutputDescriptor, ViewId};
 use crate::layout::{LayoutGaps, LayoutRect};
 
 const OUTPUT: LayoutRect = LayoutRect {
@@ -105,4 +105,113 @@ fn reconciliation_is_idempotent() {
         .map(|id| desktop.target(*id))
         .collect::<Vec<_>>();
     assert_eq!(before, after);
+}
+
+fn rect(desktop: &DesktopState, id: ViewId) -> LayoutRect {
+    desktop
+        .target(id)
+        .unwrap_or_else(|| panic!("a mapped view has a target"))
+}
+
+#[test]
+fn consume_stacks_a_lone_window_and_expel_takes_it_back_out() {
+    let mut desktop = strip_desktop();
+    let first = open(&mut desktop);
+    let second = open(&mut desktop);
+    let third = open(&mut desktop);
+    assert!(desktop.focus_and_reveal(second));
+
+    assert!(desktop.consume_or_expel(ColumnSide::Left));
+    assert_eq!(desktop.focused(), Some(second));
+    // joins the bottom of the left column and shares its lane height
+    assert_eq!(rect(&desktop, first), LayoutRect::new((0, 0), (500, 300)));
+    assert_eq!(
+        rect(&desktop, second),
+        LayoutRect::new((0, 300), (500, 300))
+    );
+    assert_eq!(left_edge(&desktop, third), 500);
+
+    // stacked window leaves toward the side asked for, as a column of its own
+    assert!(desktop.consume_or_expel(ColumnSide::Right));
+    assert_eq!(rect(&desktop, first), LayoutRect::new((0, 0), (500, 600)));
+    assert_eq!(
+        rect(&desktop, second),
+        LayoutRect::new((500, 0), (500, 600))
+    );
+    assert!(desktop.focus_and_reveal(third));
+    assert!(left_edge(&desktop, third) > left_edge(&desktop, second));
+
+    // lone window at the strips start has nothing to join
+    assert!(desktop.focus_and_reveal(first));
+    assert!(!desktop.consume_or_expel(ColumnSide::Left));
+}
+
+#[test]
+fn moving_a_column_carries_every_member_including_a_minimized_one() {
+    let mut desktop = strip_desktop();
+    let views = (0..4).map(|_| open(&mut desktop)).collect::<Vec<_>>();
+    // column of views 0, 1 and 2 beside view 3
+    assert!(desktop.focus_and_reveal(views[1]));
+    assert!(desktop.consume_or_expel(ColumnSide::Left));
+    assert!(desktop.focus_and_reveal(views[2]));
+    assert!(desktop.consume_or_expel(ColumnSide::Left));
+    // bottom member lies outside the columns laid-out span while minimized
+    assert!(desktop.set_minimized(views[2], true));
+
+    assert!(desktop.focus_and_reveal(views[0]));
+    assert!(desktop.move_column(ColumnSide::Right));
+    assert!(!desktop.move_column(ColumnSide::Right));
+    assert!(left_edge(&desktop, views[3]) < left_edge(&desktop, views[0]));
+    assert_eq!(left_edge(&desktop, views[0]), left_edge(&desktop, views[1]));
+    assert!(
+        desktop.is_visible(views[0]),
+        "the moved column is not revealed"
+    );
+
+    // restored member lands back at the bottom of its column
+    assert!(desktop.set_minimized(views[2], false));
+    let column = [views[0], views[1], views[2]].map(|id| rect(&desktop, id));
+    assert!(
+        column
+            .iter()
+            .all(|slot| slot.location.0 == column[0].location.0)
+    );
+    assert_eq!(column.map(|slot| slot.location.1), [0, 200, 400]);
+
+    // floating a member and tiling it again returns it to its place too
+    assert!(desktop.set_view_floating(views[1], true, (200, 100)));
+    assert_eq!(rect(&desktop, views[2]).location.1, 300);
+    assert!(desktop.set_view_floating(views[1], false, (200, 100)));
+    let column = [views[0], views[1], views[2]].map(|id| rect(&desktop, id));
+    assert_eq!(column.map(|slot| slot.location.1), [0, 200, 400]);
+}
+
+#[test]
+fn directional_focus_and_moves_follow_columns_rather_than_geometry() {
+    let mut desktop = strip_desktop();
+    let top = open(&mut desktop);
+    let bottom = open(&mut desktop);
+    let beside = open(&mut desktop);
+    assert!(desktop.focus_and_reveal(bottom));
+    assert!(desktop.consume_or_expel(ColumnSide::Left));
+    assert!(desktop.focus_and_reveal(top));
+
+    // column's most recent member answers for it, whichever one is in line
+    assert!(desktop.focus_direction(Direction::Right, &[], false));
+    assert_eq!(desktop.focused(), Some(beside));
+    assert!(desktop.focus_direction(Direction::Left, &[], false));
+    assert_eq!(desktop.focused(), Some(top));
+    // nothing above the column's top, and no monitor to fall back to
+    assert!(!desktop.focus_direction(Direction::Up, &[], false));
+
+    assert!(desktop.move_focused(Direction::Down, &[], false));
+    assert_eq!(rect(&desktop, top).location, (0, 300));
+    assert_eq!(rect(&desktop, bottom).location, (0, 0));
+    assert!(!desktop.move_focused(Direction::Down, &[], false));
+
+    // sideways move of a stacked window leaves its column
+    assert!(desktop.move_focused(Direction::Left, &[], false));
+    assert_eq!(rect(&desktop, top).size, (500, 600));
+    assert_eq!(rect(&desktop, bottom).size, (500, 600));
+    assert!(left_edge(&desktop, top) < left_edge(&desktop, bottom));
 }

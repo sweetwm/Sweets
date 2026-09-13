@@ -9,8 +9,8 @@ use tracing::{debug, info};
 
 use crate::{
     desktop::{
-        CycleDirection, DesktopState, Direction, LayoutResetScope, OutputDescriptor, ResizeAxis,
-        ResizeDirection, ViewId, WorkspaceId,
+        ColumnEdge, ColumnSide, CycleDirection, DesktopState, Direction, LayoutResetScope,
+        OutputDescriptor, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
     },
     layout::LayoutRect,
 };
@@ -728,6 +728,37 @@ impl ShellState {
         }
         self.stage_resize_transaction();
         true
+    }
+
+    pub(crate) fn consume_or_expel(&mut self, side: ColumnSide) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.consume_or_expel(side) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
+    pub(crate) fn move_column(&mut self, side: ColumnSide) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.move_column(side) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
+    pub(crate) fn focus_column_edge(&mut self, edge: ColumnEdge) -> Option<KeyboardFocusChange> {
+        self.capture_resize_presentation();
+        if self.desktop.focus_column_edge(edge) {
+            self.stage_resize_transaction();
+            self.sync_toplevel_configures();
+        } else {
+            self.finish_resize_transactions();
+        }
+        self.deliver_keyboard_focus()
     }
 
     /// Centers the focused floating window

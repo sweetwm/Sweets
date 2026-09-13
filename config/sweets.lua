@@ -792,6 +792,15 @@ sweets.bind("MOD+Shift+U", "reset_all_layouts")
 -- Promote the focused window to the master slot, or demote it again.
 -- sweets.bind("MOD+Shift+Return", "swap_with_master")
 
+-- Scrolling layout: stack a window into the neighbouring column or take it out,
+-- move a whole column, and jump to either end of the strip
+-- sweets.bind("MOD+Comma", "consume_or_expel_left")
+-- sweets.bind("MOD+Period", "consume_or_expel_right")
+-- sweets.bind("MOD+Ctrl+Shift+Left", "move_column_left")
+-- sweets.bind("MOD+Ctrl+Shift+Right", "move_column_right")
+-- sweets.bind("MOD+Home", "focus_column_first")
+-- sweets.bind("MOD+End", "focus_column_last")
+
 -- Shortcut control
 
 sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")

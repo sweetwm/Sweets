@@ -21,6 +21,7 @@ pub(super) struct PresentedTarget {
     pub(super) outer: LayoutRect,
     pub(super) content: LayoutRect,
     pub(super) output_name: String,
+    pub(super) confined: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -29,18 +30,8 @@ pub(super) struct SpecialPresentation {
     pub(super) bounds: LayoutRect,
 }
 
-/// One held-presentation transition, in whichever phase it currently occupies.
-///
-/// A transition fences its participants, hands off, then animates them toward
-/// the target. Those phases are strictly sequential - a measured run installed
-/// twenty-six visual phases and never began a protocol round while one was
-/// live - so they share one slot. Holding them apart in two fields left that
-/// sequencing as an emergent property that nothing enforced; one slot makes an
-/// overlap unrepresentable.
 pub(super) enum Transition {
-    /// Fencing participants. Nothing it has produced has reached the renderer.
     Protocol(ProtocolTransition),
-    /// Handed off. Its members are animating toward the target.
     Visual(super::super::relayout::RelayoutBatch),
 }
 
@@ -91,7 +82,7 @@ pub(super) struct ProtocolTransition {
 }
 
 impl ProtocolTransition {
-    /// Moves one participant from waiting to applying
+    /// moves one participant from waiting to applying
     pub(super) fn satisfy_pending(
         &mut self,
         view_id: ViewId,
@@ -106,7 +97,7 @@ impl ProtocolTransition {
         Some(fence)
     }
 
-    /// Retires a participant whose applied commit satisfies its fence
+    /// retires a participant whose applied commit satisfies its fence
     pub(super) fn retire_applied(
         &mut self,
         view_id: ViewId,

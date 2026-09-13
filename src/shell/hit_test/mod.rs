@@ -964,7 +964,11 @@ impl ShellState {
                     }
                     break 'view;
                 }
-                if probing {
+                // clip that removes the whole view draws nothing to judge
+                let clipped_away = frame
+                    .output_clip()
+                    .is_some_and(|clip| geometry.content_rectangle().intersection(clip).is_none());
+                if probing && !clipped_away {
                     drawn.push(super::audit::DrawnSample {
                         view_id: id,
                         drawn_size: content.size,

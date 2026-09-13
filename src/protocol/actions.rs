@@ -1,5 +1,6 @@
 use crate::desktop::{
-    CycleDirection, Direction, LayoutResetScope, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
+    ColumnEdge, ColumnSide, CycleDirection, Direction, LayoutResetScope, ResizeAxis,
+    ResizeDirection, ViewId, WorkspaceId,
 };
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
@@ -95,6 +96,48 @@ impl State {
         changed
     }
 
+    /// joins the focused window to neighbouring column or moves it out of its own
+    pub(crate) fn consume_or_expel(&mut self, side: ColumnSide) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.consume_or_expel(side);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    /// moves the focused windows column along its strip
+    pub(crate) fn move_column(&mut self, side: ColumnSide) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.move_column(side);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    pub(crate) fn focus_column_edge(&mut self, edge: ColumnEdge) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.focus_column_edge(edge);
+        let focus_changed = change.is_some();
+        self.apply_keyboard_focus(change);
+        self.repair_pointer();
+        if focus_changed {
+            self.follow_focused_toplevel();
+        }
+    }
+
     pub(crate) fn center_focused_window(&mut self) -> bool {
         if self.is_session_locked() {
             return false;
@@ -108,7 +151,7 @@ impl State {
         changed
     }
 
-    /// Moves the focused floating window one configured step
+    /// moves the focused floating window one configured step
     pub(crate) fn move_focused_floating(&mut self, direction: Direction) -> bool {
         if self.is_session_locked() {
             return false;
@@ -122,7 +165,7 @@ impl State {
         changed
     }
 
-    /// Resizes the focused floating window one configured step
+    /// resizes the focused floating window one configured step
     pub(crate) fn resize_focused_floating(
         &mut self,
         axis: ResizeAxis,
@@ -482,7 +525,7 @@ impl State {
         self.redraw_requested = true;
     }
 
-    /// Return the selected output to the workspace it showed before
+    /// return the selected output to the workspace it showed before
     pub(crate) fn switch_to_previous_workspace(&mut self) {
         let Some(previous) = self.shell.previous_workspace() else {
             return;

@@ -284,7 +284,7 @@ impl DesktopState {
         let fullscreen_target = self.fullscreen_target(workspace_id);
         let maximized_target = self.maximized_target(workspace_id);
         let targets = match bounds {
-            Some(bounds) if scrolling => self.scrolling_slots(workspace_id, &tiled, bounds),
+            Some(bounds) if scrolling => self.scrolling_slots(workspace_id, bounds),
             Some(bounds) => {
                 let weights = self.tiled_weights(&tiled);
                 self.workspace(workspace_id)

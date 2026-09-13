@@ -59,7 +59,7 @@ impl ModKey {
     }
 }
 
-/// Direction accepted by spatial binding actions
+/// direction accepted by spatial binding actions
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Direction {
     Left,
@@ -68,35 +68,49 @@ pub enum Direction {
     Down,
 }
 
-/// Forward or reverse cycle direction
+/// side of scrolling column that a column action works toward
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ColumnSide {
+    Left,
+    Right,
+}
+
+/// end of scrolling strip
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ColumnEdge {
+    First,
+    Last,
+}
+
+/// forward or reverse cycle direction
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CycleDirection {
     Next,
     Previous,
 }
 
-/// Physical axis affected by a keyboard resize action
+/// physical axis affected by a keyboard resize action
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResizeAxis {
     Horizontal,
     Vertical,
 }
 
-/// Focused-window resize direction
+/// focused-window resize direction
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResizeDirection {
     Grow,
     Shrink,
 }
 
-/// Workspace set affected by a layout reset action
+/// workspace set affected by a layout reset action
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LayoutResetScope {
     Current,
     All,
 }
 
-/// Validated direct process argv. No shell interpretation is performed
+/// validated direct process argv. No shell interpretation is performed
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DirectCommand {
     argv: Arc<[String]>,
@@ -107,26 +121,25 @@ impl DirectCommand {
         Self { argv: argv.into() }
     }
 
-    /// Complete argv, including the executable at index zero
+    /// complete argv, including the executable at index zero
     pub fn argv(&self) -> &[String] {
         &self.argv
     }
 
-    /// Executable passed directly to `Command::new`
     pub fn program(&self) -> &str {
-        // The private constructor is used only after the parser has validated
-        // a non-empty argv or by the non-empty emergency terminal binding.
+        // private constructor is used only after the parser has validated
+        // a non-empty argv or by the non-empty emergency terminal binding
         &self.argv[0]
     }
 
     /// Arguments following the executable
     pub fn arguments(&self) -> &[String] {
-        // The same non-empty argv invariant makes this boundary valid.
+        // same non-empty argv invariant makes this boundary valid
         &self.argv[1..]
     }
 }
 
-/// Fully typed action stored in a binding
+/// fully typed action stored in a binding
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BindingAction {
     Spawn(DirectCommand),
@@ -134,7 +147,6 @@ pub enum BindingAction {
     Quit,
     ReloadConfig,
     DismissError,
-    /// Replaces the active binding set, and is the only way into a mode
     SetMode(BindingModeIndex),
     ToggleShortcutsInhibit,
     ToggleFloating,
@@ -148,11 +160,13 @@ pub enum BindingAction {
     RestoreMinimized,
     FocusCycle(CycleDirection),
     FocusLast,
-    /// Held-modifier walk through the recent-windows switcher
     RecentWindows(CycleDirection),
     FocusUrgent,
     SwapWithMaster,
     CenterWindow,
+    ConsumeOrExpel(ColumnSide),
+    MoveColumn(ColumnSide),
+    FocusColumn(ColumnEdge),
     CycleLayout(CycleDirection),
     ResetLayout(LayoutResetScope),
     CycleMasterPosition(CycleDirection),
@@ -172,38 +186,33 @@ pub enum BindingAction {
         axis: ResizeAxis,
         direction: ResizeDirection,
     },
-    /// Interactive pointer move of the window under the pointer
     MoveWindow,
-    /// Interactive pointer resize of the window under the pointer
     ResizeWindow,
 }
 
 impl BindingAction {
-    /// Whether this action holds a pointer button for the length of a grab
     const fn requires_button(&self) -> bool {
         matches!(self, Self::MoveWindow | Self::ResizeWindow)
     }
 }
 
-/// Rate limit applied to one scroll binding
+/// rate limit applied to one scroll binding
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ScrollCooldown(u16);
 
 impl ScrollCooldown {
-    /// Largest cooldown a configuration may name, in milliseconds
     pub const MAX_MILLIS: i32 = 5_000;
 
     pub(crate) const fn from_millis(millis: u16) -> Self {
         Self(millis)
     }
 
-    /// Minimum interval between two runs of the binding holding this cooldown
     pub const fn interval(self) -> Duration {
         Duration::from_millis(self.0 as u64)
     }
 }
 
-/// One canonical trigger sequence and its typed action
+/// one canonical trigger sequence and its typed action
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Binding {
     sequence: Arc<[BindingTrigger]>,
@@ -232,36 +241,28 @@ impl Binding {
         }
     }
 
-    /// Complete canonical sequence, containing one to eight trigger steps
     pub fn sequence(&self) -> &[BindingTrigger] {
         &self.sequence
     }
 
-    /// Typed action dispatched for this binding
     pub fn action(&self) -> &BindingAction {
         &self.action
     }
 
-    /// Whether this binding may run while the session is locked
     pub fn allows_when_locked(&self) -> bool {
         self.allow_when_locked
     }
 
-    /// Rate limit between two runs, meaningful only for a scroll binding
     pub fn cooldown(&self) -> ScrollCooldown {
         self.cooldown
     }
 }
 
-/// A declared action, before a `mode` reference is resolved against the set of
-/// modes the whole configuration ends up declaring
 pub(crate) enum DeclaredAction {
     Action(BindingAction),
-    /// `mode` naming a set that a later source, or a later line, may declare
     Mode(String),
 }
 
-/// Everything a `bind` declaration carries besides its specification
 pub(crate) struct BindOptions {
     pub(crate) action: DeclaredAction,
     pub(crate) allow_when_locked: bool,
@@ -273,14 +274,13 @@ enum PendingKind {
     Unbind,
 }
 
-/// One declaration after its action has been resolved and validated
+/// one declaration after its action has been resolved and validated
 struct ResolvedBind {
     action: BindingAction,
     allow_when_locked: bool,
     cooldown: ScrollCooldown,
 }
 
-/// One declared trigger, before `MOD` is resolved
 enum PendingTrigger {
     Keys(Vec<KeyTemplate>),
     Pointer(PointerTemplate),
@@ -305,19 +305,14 @@ struct PendingBinding {
     layer: usize,
 }
 
-/// One declared binding set. Index zero of the builder is the default set and
-/// carries no name; every other set is a mode
 struct PendingSet {
     name: Option<BindingModeName>,
-    /// Source layer that last declared this mode, so a redeclaration inside one
-    /// layer is a duplicate while a later layer overlays the set it inherited
     declared_layer: usize,
     pending: Vec<PendingBinding>,
 }
 
 pub(crate) struct BindingBuilder {
     sets: Vec<PendingSet>,
-    /// Set a running `sweets.mode` body declares into
     active: Option<usize>,
     layer: usize,
 }
@@ -352,8 +347,7 @@ impl BindingBuilder {
         self.push(spec, trigger, PendingKind::Bind(bind))
     }
 
-    /// Removes an active binding of any trigger kind, decided by the
-    /// specification's own final component
+    /// removes an active binding of any trigger kind
     pub(crate) fn unbind(&mut self, spec: String) -> Result<(), String> {
         let trigger = match classify(&spec) {
             TriggerKind::Key => parse_key_spec(&spec)?,
@@ -363,8 +357,7 @@ impl BindingBuilder {
         self.push(spec, trigger, PendingKind::Unbind)
     }
 
-    /// Opens one mode body. Modes do not nest: one level entered from the
-    /// default set and left back to it removes a whole class of stuck states
+    /// opens one mode body
     pub(crate) fn begin_mode(&mut self, name: &str) -> Result<(), String> {
         if self.active.is_some() {
             return Err("sweets.mode may not be declared inside another mode".to_owned());
@@ -397,7 +390,7 @@ impl BindingBuilder {
         Ok(())
     }
 
-    /// Closes the running mode body, whether or not it declared successfully
+    /// closes running mode body, whether or not it declared successfully
     pub(crate) fn end_mode(&mut self) {
         self.active = None;
     }
@@ -424,8 +417,6 @@ impl BindingBuilder {
 
     pub(crate) fn begin_layer(&mut self) {
         self.layer = self.layer.saturating_add(1);
-        // A source cannot leave a mode body open across the layer boundary,
-        // because `sweets.mode` closes its own body before it returns
         self.active = None;
     }
 
@@ -458,9 +449,6 @@ impl BindingBuilder {
     }
 }
 
-/// Resolves and applies one set's declarations over the emergency bindings
-/// every set inherits, so a mode keeps a way out even when its own exit
-/// binding is wrong
 fn build_set(
     pending: Vec<PendingBinding>,
     mod_key: ModKey,
@@ -562,8 +550,6 @@ fn build_set(
     Ok(bindings)
 }
 
-/// Resolves a `mode` reference against every declared mode, and refuses the
-/// nesting a second level of modes would introduce
 fn resolve_action(
     declaration: &str,
     action: DeclaredAction,
@@ -592,8 +578,6 @@ fn resolve_action(
     )))
 }
 
-/// Parses a keyboard specification, refusing one that names a pointer trigger
-/// so a misplaced `bind` reports the entry point it should have used
 fn parse_key_spec(spec: &str) -> Result<PendingTrigger, String> {
     match classify(spec) {
         TriggerKind::Key => Ok(PendingTrigger::Keys(parse_sequence(spec)?)),
@@ -604,7 +588,6 @@ fn parse_key_spec(spec: &str) -> Result<PendingTrigger, String> {
     }
 }
 
-/// Rules that only hold once a declaration's action and trigger are both known
 fn validate(
     declaration: &str,
     bind: &ResolvedBind,
