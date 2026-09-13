@@ -215,9 +215,10 @@ impl ShellState {
                 let (outer, content) = self.presented_target(id)?;
                 (outer, content, self.presented_output_name(id)?, None)
             };
+        let confined = self.desktop.presentation_is_output_confined(id);
         let clips = managed_output_clips(
             workspace_output_clip,
-            self.motion_owns_output_presentation(id),
+            confined || self.motion_owns_output_presentation(id),
             self.desktop.output_bounds(output_name),
         );
         let appearance = self.presented_appearance(view);
@@ -243,7 +244,13 @@ impl ShellState {
                 || motion_snapshots_enabled
                 || close_snapshots_enabled
                 || minimize_snapshots_enabled)
-            && self.desktop.output_contains(output_name, geometry.outer());
+            && if confined {
+                // confined view is clipped rather than wholly on its output,
+                // and its image is of the whole view either way
+                self.desktop.output_meets(output_name, geometry.outer())
+            } else {
+                self.desktop.output_contains(output_name, geometry.outer())
+            };
         let image = if refreshes_image {
             SceneViewImage::Refresh(crate::shell::ImageId::View(id))
         } else if motion_snapshots_enabled

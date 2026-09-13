@@ -60,6 +60,7 @@ impl DesktopState {
             auto_focus_on_map: true,
             pinned: None,
             slot_memory: None,
+            column: None,
         });
         Some(id)
     }
@@ -109,8 +110,14 @@ impl DesktopState {
         }
 
         let new_window = self.new_window;
+        let scrolling_index = self.scrolling_insertion_index(workspace);
         if let Some(record) = self.workspace_mut(workspace) {
             match mode {
+                ViewMode::Tiled if let Some(index) = scrolling_index => {
+                    record
+                        .tiled_order
+                        .insert(index.min(record.tiled_order.len()), id);
+                }
                 ViewMode::Tiled => match new_window {
                     sweets_config::NewWindowPlacement::Master => {
                         record.tiled_order.insert(0, id);
@@ -134,6 +141,9 @@ impl DesktopState {
             self.repair_workspace_focus(workspace);
         }
         self.retile_workspace(workspace);
+        if focus_new && !minimized && self.focused() == Some(id) {
+            self.reveal_view(id);
+        }
         true
     }
 
@@ -158,6 +168,8 @@ impl DesktopState {
         view.presentation = ViewPresentation::Normal;
         view.minimized = false;
         view.target = None;
+        // A remapped window is a new column, never a return to the old one
+        view.column = None;
         let workspace = view.workspace;
 
         self.minimized_order.retain(|candidate| *candidate != id);
@@ -221,22 +233,21 @@ impl DesktopState {
             }
             return;
         }
-        let candidate = self
+        let previous = self
             .workspace(workspace_id)
-            .and_then(|workspace| workspace.focused)
-            .filter(|id| self.is_focusable(*id))
-            .or_else(|| {
-                let candidates = self.workspace(workspace_id).map(|workspace| {
-                    workspace
-                        .tiled_order
-                        .iter()
-                        .chain(workspace.floating_stack.iter())
-                        .copied()
-                        .filter(|id| self.is_focusable(*id))
-                        .collect::<Vec<_>>()
-                });
-                self.most_recent(candidates.unwrap_or_default().into_iter())
+            .and_then(|workspace| workspace.focused);
+        let candidate = previous.filter(|id| self.is_focusable(*id)).or_else(|| {
+            let candidates = self.workspace(workspace_id).map(|workspace| {
+                workspace
+                    .tiled_order
+                    .iter()
+                    .chain(workspace.floating_stack.iter())
+                    .copied()
+                    .filter(|id| self.is_focusable(*id))
+                    .collect::<Vec<_>>()
             });
+            self.most_recent(candidates.unwrap_or_default().into_iter())
+        });
         if let Some(workspace) = self.workspace_mut(workspace_id) {
             workspace.focused = candidate;
         }
@@ -244,6 +255,11 @@ impl DesktopState {
             && let Some(view) = self.views.iter_mut().find(|view| view.id == candidate)
         {
             view.urgent = None;
+        }
+        // Focus taken away from a window lands on one the user should be able
+        // to see; on a strip that may mean scrolling to it
+        if let Some(candidate) = candidate.filter(|candidate| previous != Some(*candidate)) {
+            self.reveal_view(candidate);
         }
     }
 
@@ -264,15 +280,22 @@ impl DesktopState {
             .filter(|id| self.participates_in_layout(*id))
             .collect::<Vec<_>>();
         let bounds = workspace.last_bounds;
+        let scrolling = workspace.layout == crate::layout::LayoutKind::Scrolling;
         let fullscreen_target = self.fullscreen_target(workspace_id);
         let maximized_target = self.maximized_target(workspace_id);
-        let weights = self.tiled_weights(&tiled);
-        let targets = bounds
-            .map(|bounds| {
-                self.arrangement(workspace, bounds, tiled.len(), &weights)
-                    .slots()
-            })
-            .unwrap_or_default();
+        let targets = match bounds {
+            Some(bounds) if scrolling => self.scrolling_slots(workspace_id, &tiled, bounds),
+            Some(bounds) => {
+                let weights = self.tiled_weights(&tiled);
+                self.workspace(workspace_id)
+                    .map(|workspace| {
+                        self.arrangement(workspace, bounds, tiled.len(), &weights)
+                            .slots()
+                    })
+                    .unwrap_or_default()
+            }
+            None => Vec::new(),
+        };
         let assignments = tiled.into_iter().zip(targets).collect::<Vec<_>>();
 
         for view in self

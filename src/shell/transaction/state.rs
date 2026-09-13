@@ -80,33 +80,18 @@ pub(super) struct ProtocolTransition {
     pub(super) generation: u64,
     pub(super) barrier: Barrier,
     pub(super) topology_changed: bool,
-    /// Per-view destination geometry. Appearance is resolved at handoff.
     pub(super) targets: Vec<(ViewId, PresentedTarget)>,
-    /// Membership the desktop is moving toward.
     pub(super) target: super::scene::TargetMembership,
-    /// Participants whose pending commit has not yet satisfied the fence.
     pub(super) waiting: Vec<super::readiness::ConfigureParticipant>,
-    /// Participants whose pending commit satisfied the fence but whose surface
-    /// state Smithay has not applied yet. A pre-commit hook observes pending
-    /// state, and another blocker on the same commit (an explicit-sync acquire
-    /// point, or this transaction's own barrier) can defer its application past
-    /// the next render, so the renderer must not sample them until they land.
     pub(super) applying: Vec<super::readiness::ConfigureParticipant>,
-    /// Every participant has satisfied its fence, the barrier is signaled and
-    /// the blocked clients are queued for release. Only the applied commits
-    /// remain outstanding.
+    pub(super) unfenced: Vec<ViewId>,
     pub(super) staged: bool,
     pub(super) blocked_clients: BlockedClients,
     pub(super) layout_reposition: super::super::relayout::LayoutRepositionPolicy,
 }
 
 impl ProtocolTransition {
-    /// Moves one participant from waiting to applying.
-    ///
-    /// A pre-commit hook proves only that the *pending* state covers the
-    /// target; Smithay applies it once every blocker on that commit clears.
-    /// The participant is therefore tracked until its commit lands, and it
-    /// never travels back to waiting.
+    /// Moves one participant from waiting to applying
     pub(super) fn satisfy_pending(
         &mut self,
         view_id: ViewId,
@@ -121,7 +106,7 @@ impl ProtocolTransition {
         Some(fence)
     }
 
-    /// Retires a participant whose applied commit satisfies its fence.
+    /// Retires a participant whose applied commit satisfies its fence
     pub(super) fn retire_applied(
         &mut self,
         view_id: ViewId,
@@ -148,10 +133,7 @@ impl ProtocolTransition {
         self.applying.len()
     }
 
-    /// Signals the barrier and hands back the clients whose commits it held.
-    ///
-    /// Only valid once nothing is waiting: staging early would release a
-    /// blocked client before the round it belongs to is complete.
+    /// signals the barrier and hands back the clients whose commits it held
     pub(super) fn stage(&mut self) -> Option<BlockedClients> {
         if !self.waiting.is_empty() {
             return None;
@@ -161,13 +143,13 @@ impl ProtocolTransition {
         Some(std::mem::take(&mut self.blocked_clients))
     }
 
-    /// True once the barrier is signaled but some participant's commit has not
-    /// been applied yet. See `ShellState::presentation_swap_is_incomplete`.
+    /// true once the barrier is signaled but some participant's commit has not
+    /// been applied yet
     pub(super) fn swap_is_incomplete(&self) -> bool {
         super::readiness::staged_swap_is_incomplete(self.staged, self.applying.len())
     }
 
-    /// A staged round hands off only once every applied commit has landed.
+    /// staged round hands off only once every applied commit has landed
     pub(super) fn is_ready_for_handoff(&self) -> bool {
         super::readiness::staged_handoff_is_ready(
             self.staged,
@@ -176,17 +158,14 @@ impl ProtocolTransition {
         )
     }
 
-    /// Every participant still pacing its output, waiting or applying.
+    /// every participant still pacing its output, waiting or applying
     pub(super) fn pacing_participants(
         &self,
     ) -> impl Iterator<Item = &super::readiness::ConfigureParticipant> {
         self.waiting.iter().chain(self.applying.iter())
     }
 
-    /// The output this round is moving a participant to.
-    ///
-    /// An entering participant has no held presentation, so this is the only
-    /// output that can pace it.
+    /// output this round is moving a participant to
     pub(super) fn target_output(&self, view_id: ViewId) -> Option<&str> {
         self.targets
             .iter()
@@ -194,7 +173,7 @@ impl ProtocolTransition {
             .map(|(_, target)| target.output_name.as_str())
     }
 
-    /// Drops a destroyed view from every part of the round together.
+    /// drops destroyed view from every part of the round together
     pub(super) fn forget(&mut self, view_id: ViewId, replacement_focus: Option<ViewId>) {
         self.waiting
             .retain(|participant| participant.view_id != view_id);
@@ -232,17 +211,7 @@ fn record_unique<T: PartialEq>(owners: &mut Vec<T>, owner: T) -> bool {
     true
 }
 
-/// Everything the desktop is presenting, and everything moving it.
-///
-/// These members have three genuinely different lifetimes, and naming them
-/// together is the point rather than a compromise. The held sample lives while
-/// a chain holds the desktop and is released when it drains. An outgoing image
-/// is released by its barrier, which a superseded round hands to its successor,
-/// so it can outlive the round that created it. A group transition is created
-/// at a handoff and runs to its own endpoint. Collapsing three lifetimes into
-/// one value would hide that; collecting them behind one owner means the
-/// questions asked of all three - who holds the presentation, what settles it,
-/// what is on screen - are answered in one place and cannot miss a member.
+/// everything the desktop is presenting, and everything moving it
 pub(crate) struct Presentation {
     pub(super) active: Option<Transition>,
     pub(super) queued: bool,
@@ -250,24 +219,15 @@ pub(crate) struct Presentation {
     pub(super) queued_barrier: Option<Barrier>,
     pub(super) queued_blocked_clients: BlockedClients,
     pub(super) deferred_configure: bool,
-    /// The complete last presented sample: the held global half and every
-    /// view's presented geometry. See [`super::scene::PresentedScene`] for why
-    /// both halves are one value.
     pub(super) presented: super::scene::PresentedScene,
-    /// Renderer-owned images of windows that have left the scene, each held
-    /// until the barrier that replaces it is ready.
     pub(in crate::shell) outgoing: Vec<crate::shell::OutgoingPresentation>,
-    /// Numbered workspace slides, at most one per output, and the switches
-    /// waiting for a handoff to start one.
     pub(in crate::shell) workspaces: Vec<crate::shell::transition::workspace::WorkspaceTransition>,
     pub(in crate::shell) pending_workspaces:
         Vec<crate::shell::transition::workspace::WorkspaceSwitchIntent>,
-    /// The special workspace overlay, and the toggle waiting to start one.
     pub(in crate::shell) special:
         Option<crate::shell::transition::special::SpecialWorkspaceTransition>,
     pub(in crate::shell) pending_special:
         Option<crate::shell::transition::special::SpecialWorkspaceIntent>,
-    /// One sequence for every transition generation the desktop issues.
     pub(in crate::shell) next_transition_generation: crate::animation::TransitionGeneration,
     next_generation: u64,
     pub(super) timer_update: ResizeTransactionTimerUpdate,
@@ -298,10 +258,6 @@ impl Default for Presentation {
 }
 
 impl Presentation {
-    /// True while a protocol round is fencing. The visual phase that follows
-    /// handoff deliberately does not count: nineteen callers use this to decide
-    /// whether to queue rather than start another round, and an animation must
-    /// not block that.
     pub(crate) fn is_active(&self) -> bool {
         self.active
             .as_ref()
@@ -368,7 +324,7 @@ mod tests {
         let mut release_owners = Vec::new();
         let barrier = Barrier::new(false);
 
-        // Two roots owned by the same client can both commit behind this barrier.
+        // two roots owned by the same client can both commit behind this barrier
         assert!(record_unique(&mut release_owners, SimulatedClient(7)));
         assert!(!record_unique(&mut release_owners, SimulatedClient(7)));
 

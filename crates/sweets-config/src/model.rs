@@ -5,9 +5,10 @@ use crate::{
     CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance,
     LayerIdentity, LayerRule, LayoutStylesConfig, ModKey, ModeIndicatorConfig, MonitorRule,
     NotifyConfig, OpeningPolicy, PointerConfig, RecentWindowsConfig, RuleResolutionError,
-    ShadowConfig, SnapConfig, SpecialConfig, SpecialName, SwitchBinding, ViewAppearance,
-    ViewIdentity, WindowConfig, WindowRule, WorkspaceRule, binding::emergency::emergency_bindings,
-    resolve_layer_appearance, resolve_view_appearance, rule::resolve_opening_policy,
+    ScrollingConfig, ShadowConfig, SnapConfig, SpecialConfig, SpecialName, SwitchBinding,
+    ViewAppearance, ViewIdentity, WindowConfig, WindowRule, WorkspaceRule,
+    binding::emergency::emergency_bindings, resolve_layer_appearance, resolve_view_appearance,
+    rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols
@@ -33,6 +34,7 @@ pub struct Config {
     mode_indicator: ModeIndicatorConfig,
     recent_windows: RecentWindowsConfig,
     special: SpecialConfig,
+    scrolling: ScrollingConfig,
     cursor: CursorConfig,
     pointer: PointerConfig,
     keyboard: KeyboardConfig,
@@ -139,6 +141,11 @@ impl Config {
     /// Private special workspace overlay visuals.
     pub fn special(&self) -> SpecialConfig {
         self.special
+    }
+
+    /// Scrolling-layout policy
+    pub fn scrolling(&self) -> ScrollingConfig {
+        self.scrolling
     }
 
     /// Compositor-owned cursor theme and logical size
@@ -304,6 +311,10 @@ impl Config {
         &mut self.special
     }
 
+    pub(crate) fn scrolling_mut(&mut self) -> &mut ScrollingConfig {
+        &mut self.scrolling
+    }
+
     pub(crate) fn cursor_mut(&mut self) -> &mut CursorConfig {
         &mut self.cursor
     }
@@ -386,6 +397,7 @@ impl Default for Config {
             mode_indicator: ModeIndicatorConfig::default(),
             recent_windows: RecentWindowsConfig::default(),
             special: SpecialConfig::default(),
+            scrolling: ScrollingConfig::default(),
             cursor: CursorConfig::default(),
             pointer: PointerConfig::default(),
             keyboard: KeyboardConfig::default(),
@@ -818,11 +830,12 @@ pub enum LayoutKind {
     Columns,
     Deck,
     Dwindle,
+    Scrolling,
 }
 
 impl LayoutKind {
-    /// Every layout in Sweets' canonical registry order.
-    pub const ALL: [Self; 7] = [
+    /// Every layout in Sweets' canonical registry order
+    pub const ALL: [Self; 8] = [
         Self::Tile,
         Self::Monocle,
         Self::Centered,
@@ -830,6 +843,7 @@ impl LayoutKind {
         Self::Columns,
         Self::Deck,
         Self::Dwindle,
+        Self::Scrolling,
     ];
 
     pub(crate) fn parse(name: &str) -> Option<Self> {
@@ -847,6 +861,8 @@ impl LayoutKind {
             Some(Self::Deck)
         } else if name.eq_ignore_ascii_case("dwindle") {
             Some(Self::Dwindle)
+        } else if name.eq_ignore_ascii_case("scrolling") {
+            Some(Self::Scrolling)
         } else {
             None
         }
@@ -862,6 +878,7 @@ impl LayoutKind {
             Self::Columns => "columns",
             Self::Deck => "deck",
             Self::Dwindle => "dwindle",
+            Self::Scrolling => "scrolling",
         }
     }
 

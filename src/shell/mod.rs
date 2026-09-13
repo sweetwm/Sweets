@@ -230,6 +230,7 @@ impl ShellState {
         desktop.replace_reorder_ratio(config.layout().reorder_ratio());
         desktop.replace_floating_step(config.layout().floating_step());
         desktop.replace_snap(config.general().snap());
+        desktop.replace_scrolling(config.scrolling());
         desktop.replace_focus_debounce(config.recent_windows().debounce());
         desktop.replace_layout_cycle(config.layout().cycle());
         desktop.replace_layout_styles(crate::layout::LayoutStyleOverrides::from_config(
@@ -483,7 +484,9 @@ impl ShellState {
             self.settle_window_close_fades();
         }
         let focused = self.desktop.focus(id);
-        if restored || (was_hidden && switched) || (shared_slot && focused) {
+        // activation is an explicit request, so it scrolls the window into view
+        let revealed = self.desktop.reveal_view(id);
+        if restored || (was_hidden && switched) || (shared_slot && (focused || revealed)) {
             if restored && animate_restore {
                 self.stage_minimize_transaction(id, true);
             } else {
@@ -1290,7 +1293,11 @@ impl ShellState {
 fn focus_changes_presentation(layout: Option<sweets_config::LayoutKind>) -> bool {
     matches!(
         layout,
-        Some(sweets_config::LayoutKind::Monocle | sweets_config::LayoutKind::Deck)
+        Some(
+            sweets_config::LayoutKind::Monocle
+                | sweets_config::LayoutKind::Deck
+                | sweets_config::LayoutKind::Scrolling
+        )
     )
 }
 

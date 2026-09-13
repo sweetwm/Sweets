@@ -1123,6 +1123,7 @@ impl ShellState {
         }
 
         let mut waiting = Vec::new();
+        let mut unfenced = Vec::new();
         for (view_id, target, presented, entering_presentation, stale_configure) in &targets {
             let view = self.views.iter().find(|view| view.id() == *view_id);
             let committed_size = view.and_then(|view| view.committed_size());
@@ -1154,10 +1155,14 @@ impl ShellState {
                     .find(|view| view.id() == *view_id)
                     .and_then(|view| view.resend_configure());
             }
-            // A destination outside the visible presentation cannot answer a
+            // destination outside the visible presentation cannot answer a
             // fence
+            let visible = self.desktop.is_visible(*view_id);
+            if !visible {
+                unfenced.push(*view_id);
+            }
             if let Some(emission) = emission
-                && self.desktop.is_visible(*view_id)
+                && visible
                 && emission.requires_fence(
                     size_changed,
                     *entering_presentation,
@@ -1200,6 +1205,7 @@ impl ShellState {
             ),
             waiting,
             applying: Vec::new(),
+            unfenced,
             staged: false,
             blocked_clients: queued_blocked_clients,
             layout_reposition,
@@ -1352,6 +1358,15 @@ impl ShellState {
         self.presentation
             .presented
             .hold(order, focus, target_covers, special, special_overlay);
+        let unfenced_off_output = active
+            .targets
+            .iter()
+            .filter(|(view_id, target)| {
+                active.unfenced.contains(view_id)
+                    && !self.desktop.output_meets(&target.output_name, target.outer)
+            })
+            .map(|(view_id, _)| *view_id)
+            .collect::<Vec<_>>();
         for (view_id, target) in active.targets {
             let appearance = self.current_presented_appearance(view_id, target.outer);
             if self.views.iter().any(|view| view.id() == view_id) {
@@ -1387,12 +1402,27 @@ impl ShellState {
             ),
         };
         if should_begin_relayout(workspace_animation, interactive_resize) {
-            let changed = candidates
+            let (changed, uncovered): (Vec<_>, Vec<_>) = candidates
                 .iter()
                 .filter(|candidate| participates_in_relayout(&source_order, candidate.id))
                 .filter(|candidate| candidate.changes_geometry())
                 .cloned()
-                .collect::<Vec<_>>();
+                .partition(|candidate| {
+                    !unfenced_off_output.contains(&candidate.id)
+                        || super::audit::covers(
+                            candidate.target_content.size,
+                            self.views
+                                .iter()
+                                .find(|view| view.id() == candidate.id)
+                                .and_then(super::View::committed_size),
+                        )
+                });
+            if !uncovered.is_empty() {
+                debug!(
+                    members = ?uncovered.iter().map(|candidate| candidate.id).collect::<Vec<_>>(),
+                    "relayout placed members directly: unfenced, off their output, and their content does not cover their target"
+                );
+            }
             let topology = if let Some(retained) = workspace_cover {
                 ReadyRelayoutTopology::Stable(retained)
             } else if active.topology_changed
@@ -2196,6 +2226,7 @@ mod tests {
             target: scene::TargetMembership::default(),
             waiting: Vec::new(),
             applying: Vec::new(),
+            unfenced: Vec::new(),
             staged: false,
             blocked_clients: Default::default(),
             layout_reposition: LayoutRepositionPolicy::Disabled,

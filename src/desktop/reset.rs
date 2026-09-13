@@ -136,7 +136,8 @@ fn reset_policy(layout: LayoutKind) -> Option<ResetPolicy> {
             dwindle_splits: true,
             ..Default::default()
         },
-        LayoutKind::Monocle => return None,
+        // scrolling owns no resettable state until columns can be resized
+        LayoutKind::Monocle | LayoutKind::Scrolling => return None,
     };
     Some(policy)
 }
@@ -217,7 +218,10 @@ mod tests {
                 layout,
                 LayoutKind::Tile | LayoutKind::Centered | LayoutKind::Deck | LayoutKind::Dwindle
             );
-            let position_reset = !matches!(layout, LayoutKind::Monocle | LayoutKind::Grid);
+            let position_reset = !matches!(
+                layout,
+                LayoutKind::Monocle | LayoutKind::Grid | LayoutKind::Scrolling
+            );
             let stack_reset = matches!(
                 layout,
                 LayoutKind::Tile | LayoutKind::Centered | LayoutKind::Columns
@@ -225,7 +229,7 @@ mod tests {
             let grid_reset = layout == LayoutKind::Grid;
             assert_eq!(
                 desktop.reset_layout(LayoutResetScope::Current),
-                layout != LayoutKind::Monocle,
+                !matches!(layout, LayoutKind::Monocle | LayoutKind::Scrolling),
                 "unexpected reset result for {layout:?}"
             );
 

@@ -136,5 +136,6 @@ pub(crate) const fn layout_index(layout: LayoutKind) -> usize {
         LayoutKind::Columns => 4,
         LayoutKind::Deck => 5,
         LayoutKind::Dwindle => 6,
+        LayoutKind::Scrolling => 7,
     }
 }

@@ -6,6 +6,7 @@ mod edges;
 mod grid;
 mod master_stack;
 mod monocle;
+mod scrolling;
 
 pub(crate) use centered::{
     arrange as centered, arrange_weighted as centered_weighted, resize_span as centered_resize_span,
@@ -22,6 +23,7 @@ pub(crate) use grid::{
 };
 pub(crate) use master_stack::{arrange as master_stack, arrange_weighted as master_stack_weighted};
 pub(crate) use monocle::arrange as monocle;
+pub(crate) use scrolling::{Strip, StripColumn};
 pub(crate) use sweets_config::LayoutKind;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -168,6 +170,7 @@ const fn layout_index(layout: LayoutKind) -> usize {
         LayoutKind::Columns => 4,
         LayoutKind::Deck => 5,
         LayoutKind::Dwindle => 6,
+        LayoutKind::Scrolling => 7,
     }
 }
 
@@ -364,6 +367,8 @@ impl SlideTie {
                 }
             }
             LayoutKind::Grid | LayoutKind::Monocle => Self::Horizontal,
+            // column stacks its members across the scroll axis
+            LayoutKind::Scrolling => Self::Vertical,
         }
     }
 }

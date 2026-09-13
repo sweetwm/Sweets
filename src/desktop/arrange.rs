@@ -18,6 +18,7 @@ pub(super) struct TiledArrangement<'a> {
     pub(super) grid_weights: &'a [u32],
     pub(super) grid_row_weights: &'a [u32],
     pub(super) dwindle_ratios: &'a [MasterRatio],
+    pub(super) scrolling: sweets_config::ScrollingConfig,
 }
 
 impl TiledArrangement<'_> {
@@ -79,6 +80,22 @@ impl TiledArrangement<'_> {
                 self.gaps,
                 self.dwindle_ratios,
             ),
+            // A prospective arrangement has no camera: every tile its own
+            // column, seen from the strip's start
+            LayoutKind::Scrolling => layout::Strip::new(
+                self.bounds,
+                self.gaps,
+                &vec![
+                    layout::StripColumn {
+                        members: 1,
+                        width: self.scrolling.column_width(),
+                    };
+                    self.count
+                ],
+                self.scrolling,
+            )
+            .map(|strip| strip.slots(strip.place(0)))
+            .unwrap_or_default(),
         }
     }
 }
@@ -121,6 +138,7 @@ impl DesktopState {
             grid_weights: &weights.grid,
             grid_row_weights: &workspace.grid_row_weights,
             dwindle_ratios: &workspace.dwindle_ratios,
+            scrolling: self.scrolling,
         }
     }
 

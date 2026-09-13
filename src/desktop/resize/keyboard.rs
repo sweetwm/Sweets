@@ -33,9 +33,6 @@ impl DesktopState {
         let follows_single_axis = axis == split_axis || axis == ResizeAxis::Horizontal;
         let changed = match layout {
             sweets_config::LayoutKind::Tile => {
-                // Keep the familiar unshifted resize useful after rotating a
-                // two-tile workspace: with no stack boundary, the master split
-                // is the only boundary that can be resized.
                 let horizontal_single_boundary_fallback =
                     axis == ResizeAxis::Horizontal && tiled.len() == 2;
                 if axis == split_axis || horizontal_single_boundary_fallback {
@@ -71,7 +68,8 @@ impl DesktopState {
                 follows_single_axis
                     && self.resize_master_ratio(workspace_id, position == 0, direction)
             }
-            sweets_config::LayoutKind::Monocle => false,
+            // column width steps arrive with the scrolling sizing actions
+            sweets_config::LayoutKind::Monocle | sweets_config::LayoutKind::Scrolling => false,
         };
         if changed {
             self.retile_workspace(workspace_id);

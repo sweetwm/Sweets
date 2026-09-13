@@ -335,8 +335,9 @@ fn parse_layout(value: &str) -> Result<LayoutKind, Error> {
         "columns" => Ok(LayoutKind::Columns),
         "deck" => Ok(LayoutKind::Deck),
         "dwindle" => Ok(LayoutKind::Dwindle),
+        "scrolling" => Ok(LayoutKind::Scrolling),
         _ => Err(usage(
-            "layout must be tile, monocle, centered, grid, columns, deck, or dwindle",
+            "layout must be tile, monocle, centered, grid, columns, deck, dwindle, or scrolling",
         )),
     }
 }
@@ -464,7 +465,7 @@ pub(super) fn help() -> &'static str {
        output-power OUTPUT on|off\n\
      \n\
      DIRECTION is left, right, up, or down.\n\
-     LAYOUT is tile, monocle, centered, grid, columns, deck, or dwindle.\n\
+     LAYOUT is tile, monocle, centered, grid, columns, deck, dwindle, or scrolling.\n\
      FILTER is focus, window, window_metadata, workspace, output, input,\n\
      config, lock, or shutdown.\n"
 }

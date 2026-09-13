@@ -21,6 +21,7 @@ mod presentation;
 mod recency;
 mod reset;
 mod resize;
+mod scrolling;
 mod snap;
 mod special;
 mod workspace;
@@ -367,6 +368,8 @@ struct ViewRecord {
     pinned: Option<OutputId>,
     /// The tiled slot this view left, so a move back can restore it
     slot_memory: Option<SlotMemory>,
+    /// The scrolling column this view belongs to, dormant under other layouts
+    column: Option<scrolling::ColumnId>,
 }
 
 /// The order in which a view was marked urgent
@@ -395,6 +398,8 @@ struct WorkspaceRecord {
     grid_row_weights: Vec<u32>,
     home_output: Option<OutputId>,
     last_bounds: Option<LayoutRect>,
+    /// Which part of the strip a scrolling workspace shows, dormant otherwise
+    scroll_camera: Option<scrolling::ScrollCamera>,
 }
 
 impl WorkspaceRecord {
@@ -419,6 +424,7 @@ impl WorkspaceRecord {
             grid_row_weights: Vec::new(),
             home_output: None,
             last_bounds: None,
+            scroll_camera: None,
         }
     }
 }
@@ -478,6 +484,8 @@ pub(crate) struct DesktopState {
     tiled_move_visual: Option<placement::TiledMoveVisual>,
     move_overlay: Option<placement::MoveOverlay>,
     snap: sweets_config::SnapConfig,
+    scrolling: sweets_config::ScrollingConfig,
+    next_column_id: u64,
     floating_snap: Option<snap::FloatingSnap>,
     next_view_id: u64,
     next_output_id: u64,
@@ -538,6 +546,8 @@ impl DesktopState {
             reorder_ratio: sweets_config::ReorderRatio::default(),
             floating_step: sweets_config::LayoutConfig::default().floating_step(),
             snap: sweets_config::SnapConfig::default(),
+            scrolling: sweets_config::ScrollingConfig::default(),
+            next_column_id: 1,
             floating_snap: None,
             layout_cycle: LayoutKind::ALL.to_vec(),
             outputs: Vec::new(),
@@ -710,6 +720,9 @@ impl DesktopState {
             LayoutKind::Columns => layout::columns,
             LayoutKind::Deck => layout::deck,
             LayoutKind::Dwindle => layout::dwindle,
+            LayoutKind::Scrolling => {
+                return self.scrolling_initial_target(view.workspace, bounds, mapped_count);
+            }
         };
         let targets = arrange(
             bounds,
@@ -792,6 +805,7 @@ impl DesktopState {
                             let (master, stack) = self.deck_tiled_slots(view.workspace);
                             master == Some(id) || stack == Some(id)
                         }
+                        Some(LayoutKind::Scrolling) => self.scrolling_slot_is_shown(id),
                         _ => true,
                     })
         })

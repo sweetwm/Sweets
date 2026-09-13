@@ -565,6 +565,7 @@ fn ipc_layout(layout: sweets_config::LayoutKind) -> LayoutKind {
         sweets_config::LayoutKind::Columns => LayoutKind::Columns,
         sweets_config::LayoutKind::Deck => LayoutKind::Deck,
         sweets_config::LayoutKind::Dwindle => LayoutKind::Dwindle,
+        sweets_config::LayoutKind::Scrolling => LayoutKind::Scrolling,
     }
 }
 
