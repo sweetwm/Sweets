@@ -497,9 +497,6 @@ mod tests {
             loaded.config().general().background().channels(),
             [0x12, 0x34, 0x56, 255]
         );
-
-        std::fs::remove_dir_all(&directory)
-            .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));
     }
 
     #[test]
@@ -527,9 +524,6 @@ mod tests {
             loaded.config().layout().new_window(),
             NewWindowPlacement::Master
         );
-
-        std::fs::remove_dir_all(&directory)
-            .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));
     }
 
     #[test]
@@ -808,9 +802,6 @@ mod tests {
             panic!("duplicate installed binding unexpectedly passed");
         };
         assert_eq!(error.path(), Some(directory.join("system.lua").as_path()));
-
-        std::fs::remove_dir_all(&directory)
-            .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));
     }
 
     #[test]
@@ -856,9 +847,6 @@ mod tests {
             animations.window_close().curve().control_points(),
             [0.2, 0.3, 0.7, 0.8]
         );
-
-        std::fs::remove_dir_all(&directory)
-            .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));
     }
 
     #[test]
@@ -889,17 +877,33 @@ mod tests {
         );
         assert_eq!(loaded.config().general().mod_key(), ModKey::Alt);
         assert_eq!(loaded.source_graph().sources().len(), 4);
-
-        std::fs::remove_dir_all(&directory)
-            .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));
     }
 
-    fn test_directory() -> std::path::PathBuf {
+    /// A per-test temporary directory, removed when the guard drops
+    struct TestDirectory {
+        path: std::path::PathBuf,
+    }
+
+    impl TestDirectory {
+        fn join(&self, name: &str) -> std::path::PathBuf {
+            self.path.join(name)
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            // Panicking here would abort the process while the harness is
+            // already unwinding a failed assertion, replacing a legible test
+            // failure with a crash
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn test_directory() -> TestDirectory {
         let id = TEST_DIRECTORY_ID.fetch_add(1, Ordering::Relaxed);
-        let directory =
-            std::env::temp_dir().join(format!("sweets-config-{}-{id}", std::process::id()));
-        std::fs::create_dir(&directory)
+        let path = std::env::temp_dir().join(format!("sweets-config-{}-{id}", std::process::id()));
+        std::fs::create_dir(&path)
             .unwrap_or_else(|error| panic!("failed to create test directory: {error}"));
-        directory
+        TestDirectory { path }
     }
 }

@@ -41,6 +41,10 @@ struct FailureScope {
     destination: Rectangle<i32, Physical>,
 }
 
+/// Latches the reentrancy report below
+#[derive(Debug, Default)]
+struct ReentrancyReported(std::cell::Cell<bool>);
+
 impl SceneBlurRenderElement {
     pub(super) fn new(
         blur: &SceneBlur,
@@ -69,6 +73,23 @@ impl SceneBlurRenderElement {
                 damage.intersection(Rectangle::from_size(self.geometry.capture.size))
             })
             .collect()
+    }
+
+    /// Reports one dropped frame caused by the element's resources already
+    /// being borrowed, once per element
+    fn report_reentrancy(&self, cache: &UserDataMap, stage: &str) {
+        if cache
+            .get_or_insert(ReentrancyReported::default)
+            .0
+            .replace(true)
+        {
+            return;
+        }
+        tracing::warn!(
+            output = self.output_name,
+            stage,
+            "scene-blur resources were already borrowed; omitted the effect for this frame"
+        );
     }
 
     fn record_failure(
@@ -154,6 +175,7 @@ impl RenderElement<GlesRenderer> for SceneBlurRenderElement {
     ) -> Result<(), GlesError> {
         let resources = cache.get_or_insert(RefCell::<BlurResources>::default);
         let Ok(mut resources) = resources.try_borrow_mut() else {
+            self.report_reentrancy(cache, "capture");
             return Ok(());
         };
         let size = smithay::utils::Size::<i32, Buffer>::from((
@@ -206,10 +228,14 @@ impl RenderElement<GlesRenderer> for SceneBlurRenderElement {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let Some(resources) = cache.and_then(|cache| cache.get::<RefCell<BlurResources>>()) else {
+        let Some(cache) = cache else {
+            return Ok(());
+        };
+        let Some(resources) = cache.get::<RefCell<BlurResources>>() else {
             return Ok(());
         };
         let Ok(mut resources) = resources.try_borrow_mut() else {
+            self.report_reentrancy(cache, "draw");
             return Ok(());
         };
         let damage = self.local_damage(damage);
