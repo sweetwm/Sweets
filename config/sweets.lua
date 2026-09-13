@@ -106,10 +106,20 @@ sweets.layout({
     -- Logical pixels one keyboard floating move or resize action travels.
     floating_step = 50, -- 1 through 1024
     -- Layout cycle order. Entries must be unique.
-    cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle" },
+    cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle", "scrolling" },
     -- Margin no window may claim, taken after layer-shell exclusive zones.
     -- One number applies to all four edges, an omitted side in a table is 0.
     -- struts = { top = 0, bottom = 0, left = 0, right = 0 },
+})
+
+-- Scrolling layout
+sweets.scrolling({
+    -- Width of a column: up to 1 is a share of the screen, above 1 is pixels
+    column_width = 0.5,
+    -- Workspaces only column: fill | center | start
+    single_column = "fill",
+    -- Strip narrower than the screen: center | start
+    narrow_strip = "center",
 })
 
 -- === Appearance ===

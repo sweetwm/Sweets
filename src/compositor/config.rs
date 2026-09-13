@@ -227,6 +227,7 @@ impl State {
         let layout_styles_changed = candidate.layout_styles() != previous.layout_styles();
         let gaps_changed = candidate.gaps() != previous.gaps();
         let struts_changed = candidate.layout().struts() != previous.layout().struts();
+        let scrolling_changed = candidate.scrolling() != previous.scrolling();
         let border_changed = candidate.border() != previous.border();
         let window_changed = candidate.window() != previous.window();
         let blur_changed = candidate.blur() != previous.blur();
@@ -389,6 +390,7 @@ impl State {
             || layout_styles_changed
             || gaps_changed
             || struts_changed
+            || scrolling_changed
             || border_changed)
             && self.update_layout_config(crate::shell::LayoutConfigUpdate {
                 layout: default_layout_changed.then(|| candidate.layout().default_layout()),
@@ -399,6 +401,7 @@ impl State {
                 struts: struts_changed.then(|| candidate.layout().struts()),
                 border: border_changed.then(|| candidate.border()),
                 layout_styles: layout_styles_changed.then(|| candidate.layout_styles()),
+                scrolling: scrolling_changed.then(|| candidate.scrolling()),
             });
         let workspace_placement_changed = if output_positions_changed {
             let display = self.display_handle.clone();

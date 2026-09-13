@@ -29,6 +29,7 @@ pub(crate) struct Candidate {
     pub(crate) mode_indicator_seen: bool,
     pub(crate) recent_windows_seen: bool,
     pub(crate) special_seen: bool,
+    pub(crate) scrolling_seen: bool,
     pub(crate) cursor_seen: bool,
     pub(crate) pointer_seen: bool,
     keyboard_seen: bool,
@@ -110,6 +111,7 @@ impl Candidate {
         self.mode_indicator_seen = false;
         self.recent_windows_seen = false;
         self.special_seen = false;
+        self.scrolling_seen = false;
         self.cursor_seen = false;
         self.pointer_seen = false;
         self.keyboard_seen = false;
@@ -372,6 +374,7 @@ fn install_api(
     crate::binding::indicator::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::recent_windows::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::special::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::scrolling::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::cursor::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::pointer::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::input::lua::install(lua, &sweets, Rc::clone(&candidate))?;
@@ -528,7 +531,7 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             let text = string_value(value, "layout.default")?;
             let layout = crate::LayoutKind::parse(&text).ok_or_else(|| {
                 schema_error(
-                    "layout.default must be tile, monocle, centered, grid, columns, deck, or dwindle",
+                    "layout.default must be tile, monocle, centered, grid, columns, deck, dwindle, or scrolling",
                 )
             })?;
             config.layout_mut().set_default(layout);

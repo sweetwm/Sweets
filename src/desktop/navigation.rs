@@ -7,13 +7,6 @@ pub(crate) enum CycleDirection {
     Previous,
 }
 
-/// Whether a directional candidate shares the travelled axis with the current
-/// window, or only sits off to one side of it.
-///
-/// A master spans the whole of the axis it does not split, so nothing is ever
-/// in-line with a full-width master left or right - only the stack below it,
-/// which is off-axis. An off-axis candidate must not outrank the adjacent
-/// monitor, or such a master can never leave its own output.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Alignment {
     Inline,
@@ -37,10 +30,10 @@ impl DesktopState {
         let Some(next) = cycle_target(&focus_order, self.focused(), direction) else {
             return false;
         };
-        self.focus(next)
+        self.focus_and_reveal(next)
     }
 
-    /// Focuses the previously focused window on the selected workspace
+    /// socuses the previously focused window on the selected workspace
     pub(crate) fn focus_last(&mut self) -> bool {
         let Some(current) = self.focused() else {
             return false;
@@ -51,10 +44,10 @@ impl DesktopState {
         let Some(previous) = self.previous_focus_target(current) else {
             return false;
         };
-        self.focus(previous)
+        self.focus_and_reveal(previous)
     }
 
-    /// The urgent window that has waited longest, if any
+    /// urgent window that has waited longest, if any
     pub(crate) fn urgent_focus_target(&self) -> Option<ViewId> {
         self.views
             .iter()
@@ -64,7 +57,7 @@ impl DesktopState {
             .map(|(_, id)| id)
     }
 
-    /// Swaps the focused tiled window with the master slot
+    /// swaps the focused tiled window with the master slot
     pub(crate) fn swap_with_master(&mut self) -> bool {
         let Some(current) = self.focused() else {
             return false;
@@ -75,6 +68,10 @@ impl DesktopState {
         let Some(workspace_id) = self.workspace_for_view(current) else {
             return false;
         };
+        // strip has no master slot to trade with
+        if self.layout_for_view(current) == Some(sweets_config::LayoutKind::Scrolling) {
+            return false;
+        }
         let Some(target) = self.master_swap_target(workspace_id, current) else {
             return false;
         };
@@ -100,8 +97,6 @@ impl DesktopState {
         true
     }
 
-    /// The window the focused tile trades places with, or `None` when it is
-    /// alone in the tiled order
     fn master_swap_target(
         &self,
         workspace_id: super::WorkspaceRef,
@@ -125,8 +120,6 @@ impl DesktopState {
         self.most_recent(candidates.into_iter())
     }
 
-    /// The runner-up in the selected workspace's recency order. It reads the
-    /// same desktop-wide order the switcher does, so the two can never disagree
     fn previous_focus_target(&self, current: ViewId) -> Option<ViewId> {
         let selected = self.selected_workspace_id()?;
         self.recent_views()
@@ -145,7 +138,7 @@ impl DesktopState {
                 .tiled_order()
                 .first()
                 .copied()
-                .is_some_and(|id| self.focus(id))
+                .is_some_and(|id| self.focus_and_reveal(id))
                 || (focus_cross_monitor && self.focus_across_output(direction, geometry));
         };
         if self.is_covering(current) {
@@ -153,13 +146,13 @@ impl DesktopState {
         }
         let neighbor = self.directional_neighbor(current, direction, geometry);
         if let Some((next, Alignment::Inline)) = neighbor {
-            return self.focus(next);
+            return self.focus_and_reveal(next);
         }
         if focus_cross_monitor && self.focus_across_output(direction, geometry) {
             return true;
         }
-        // No monitor that way: an off-axis window is better than nothing.
-        neighbor.is_some_and(|(next, _)| self.focus(next))
+        // no monitor that way: an off-axis window is better than nothing
+        neighbor.is_some_and(|(next, _)| self.focus_and_reveal(next))
     }
 
     pub(crate) fn move_focused(
@@ -184,7 +177,7 @@ impl DesktopState {
         {
             return true;
         }
-        // No monitor that way: fall back to the off-axis swap.
+        // no monitor that way: fall back to the off-axis swap
         let Some((neighbor, _)) = neighbor else {
             return false;
         };
@@ -222,7 +215,9 @@ impl DesktopState {
         };
         if matches!(
             workspace.layout,
-            sweets_config::LayoutKind::Monocle | sweets_config::LayoutKind::Grid
+            sweets_config::LayoutKind::Monocle
+                | sweets_config::LayoutKind::Grid
+                | sweets_config::LayoutKind::Scrolling
         ) {
             return false;
         }
@@ -241,6 +236,9 @@ impl DesktopState {
                 unreachable!("monocle returned before rotation")
             }
             sweets_config::LayoutKind::Grid => unreachable!("grid returned before rotation"),
+            sweets_config::LayoutKind::Scrolling => {
+                unreachable!("scrolling returned before rotation")
+            }
         };
         workspace.master_position_overridden = true;
         let workspace_id = workspace.id;
@@ -327,11 +325,7 @@ impl DesktopState {
             .collect()
     }
 
-    /// The nearest candidate in `direction`, and whether it is in-line.
-    ///
-    /// In-line candidates always outrank off-axis ones, but the caller still
-    /// needs to know which it got: an off-axis candidate loses to the adjacent
-    /// monitor, and is used only when there is no monitor that way.
+    /// The nearest candidate in "direction" and whether it is in-line
     fn directional_neighbor(
         &self,
         current: ViewId,
@@ -664,6 +658,14 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 300)))
         );
+        // scrolling gives every window a half-width, full-height column and has
+        // no orientation to rotate
+        assert!(desktop.cycle_layout(CycleDirection::Next));
+        assert_eq!(
+            desktop.target(master).map(|target| target.size),
+            Some((500, 600))
+        );
+        assert!(!desktop.cycle_master_position(CycleDirection::Next));
         assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master),
@@ -778,9 +780,6 @@ mod tests {
 
     #[test]
     fn a_full_width_master_crosses_the_monitor_instead_of_swapping_off_axis() {
-        // With the master along the top nothing is in-line with it left or
-        // right: only the stack columns below, which are off-axis. Those must
-        // not outrank the adjacent monitor, or the master can never leave.
         let (mut desktop, views) = two_output_desktop();
         let [_, _, _, master] = views;
         assert!(desktop.cycle_master_position(CycleDirection::Next)); // left -> top
@@ -791,7 +790,7 @@ mod tests {
         assert!(desktop.move_focused(Direction::Right, &geometry, true));
         assert_eq!(desktop.output_name_for_view(master), Some("right"));
 
-        // Directional focus takes the same gate.
+        // directional focus takes the same gate
         let (mut desktop, views) = two_output_desktop();
         let [_, _, _, master] = views;
         assert!(desktop.cycle_master_position(CycleDirection::Next));
@@ -803,8 +802,8 @@ mod tests {
 
     #[test]
     fn an_in_line_neighbor_still_outranks_the_adjacent_monitor() {
-        // The default master occupies one side, so its stack overlaps it on
-        // the travelled axis and stays in-line: that swap must still win.
+        // default master occupies one side, so its stack overlaps it on
+        // the travelled axis and stays in-line: that swap must still win
         let (mut desktop, views) = two_output_desktop();
         let [_, _, _, master] = views;
         assert_eq!(desktop.focused(), Some(master));
@@ -815,7 +814,7 @@ mod tests {
 
     #[test]
     fn an_off_axis_neighbor_is_used_when_there_is_no_monitor_that_way() {
-        // Same full-width master, but travelling away from the only seam.
+        // same full-width master, but travelling away from the only seam
         let (mut desktop, views) = two_output_desktop();
         let [_, _, _, master] = views;
         assert!(desktop.cycle_master_position(CycleDirection::Next)); // left -> top
@@ -883,7 +882,7 @@ mod tests {
         id
     }
 
-    /// Focuses `id` without asserting that focus changed, so a test may name
+    /// focuses "id" without asserting that focus changed, so a test may name
     /// the window it wants selected even when it already is
     fn select(desktop: &mut DesktopState, id: ViewId) {
         desktop.focus(id);
@@ -898,8 +897,6 @@ mod tests {
         let third = mapped(&mut desktop);
         assert_eq!(desktop.focused(), Some(third));
 
-        // A single window has no runner-up, and the toggle must not resolve to
-        // the window already focused
         assert!(desktop.focus_last());
         assert_eq!(desktop.focused(), Some(second));
         assert!(desktop.focus_last());
@@ -907,14 +904,12 @@ mod tests {
         assert!(desktop.focus_last());
         assert_eq!(desktop.focused(), Some(second));
 
-        // The runner-up is minimized, so the walk falls through to the entry
-        // behind it rather than focusing a hidden window
         select(&mut desktop, first);
         assert!(desktop.set_minimized(third, true));
         assert!(desktop.focus_last());
         assert_eq!(desktop.focused(), Some(second));
 
-        // An unmapped entry stops resolving; view IDs are never reused
+        // unmapped entry stops resolving. view IDs are never reused
         select(&mut desktop, first);
         assert!(desktop.unmap_view(second));
         assert!(!desktop.focus_last());
@@ -936,13 +931,10 @@ mod tests {
         assert!(desktop.set_urgent(second));
         assert_eq!(desktop.urgent_focus_target(), Some(third));
 
-        // Re-marking must not jump the queue, and the focused window is never
-        // marked at all
         assert!(!desktop.set_urgent(third));
         assert!(!desktop.set_urgent(first));
         assert_eq!(desktop.urgent_focus_target(), Some(third));
 
-        // Focusing clears one mark, the window on the hidden workspace is next
         select(&mut desktop, third);
         assert_eq!(desktop.urgent_focus_target(), Some(second));
         assert!(desktop.unmap_view(second));
@@ -953,28 +945,30 @@ mod tests {
     fn swap_with_master_promotes_a_stack_member_and_demotes_the_master() {
         for layout in LayoutKind::ALL {
             let mut desktop = desktop_with_output();
-            // The default layout is already selected, so this reports no change
-            // for one entry of the registry
             desktop.set_layout(layout);
             let first = mapped(&mut desktop);
-            // A lone tile has nothing to trade places with.
+            // lone tile has nothing to trade places with
             assert!(!desktop.swap_with_master());
+            if layout == LayoutKind::Scrolling {
+                // strip has no master, so the action never reorders it
+                mapped(&mut desktop);
+                assert!(!desktop.swap_with_master());
+                continue;
+            }
             let second = mapped(&mut desktop);
             let third = mapped(&mut desktop);
-            // New windows enter at the master slot by default
+            // new windows enter at the master slot by default
             assert_eq!(desktop.tiled_order(), vec![third, second, first]);
 
-            // The focused stack member becomes the master.
+            // focused stack member becomes the master
             select(&mut desktop, first);
             assert!(desktop.swap_with_master());
             assert_eq!(desktop.tiled_order(), vec![first, second, third]);
 
-            // A focused master trades with the most recently focused stack
-            // member, which makes the action its own inverse
             assert!(desktop.swap_with_master());
             assert_eq!(desktop.tiled_order(), vec![third, second, first]);
 
-            // A floating window has no tiled slot to swap
+            // floating window has no tiled slot to swap
             select(&mut desktop, second);
             assert!(desktop.set_view_floating(second, true, (200, 100)));
             assert!(!desktop.swap_with_master());

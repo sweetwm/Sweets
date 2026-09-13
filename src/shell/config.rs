@@ -9,6 +9,7 @@ pub(crate) struct LayoutConfigUpdate<'a> {
     pub(crate) struts: Option<sweets_config::Edges>,
     pub(crate) border: Option<&'a sweets_config::BorderConfig>,
     pub(crate) layout_styles: Option<sweets_config::LayoutStylesConfig>,
+    pub(crate) scrolling: Option<sweets_config::ScrollingConfig>,
 }
 
 impl ShellState {
@@ -91,6 +92,7 @@ impl ShellState {
             struts,
             border,
             layout_styles,
+            scrolling,
         } = update;
         let visible_targets = self
             .views
@@ -124,6 +126,9 @@ impl ShellState {
             border.map(crate::layout::LayoutBorder::from_config),
             layout_styles.map(crate::layout::LayoutStyleOverrides::from_config),
         );
+        if let Some(scrolling) = scrolling {
+            desktop_changed |= self.desktop.replace_scrolling(scrolling);
+        }
         if let Some(struts) = struts {
             desktop_changed |= self
                 .desktop

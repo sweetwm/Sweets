@@ -310,6 +310,7 @@ fn layout_kind(layout: IpcLayoutKind) -> sweets_config::LayoutKind {
         IpcLayoutKind::Columns => sweets_config::LayoutKind::Columns,
         IpcLayoutKind::Deck => sweets_config::LayoutKind::Deck,
         IpcLayoutKind::Dwindle => sweets_config::LayoutKind::Dwindle,
+        IpcLayoutKind::Scrolling => sweets_config::LayoutKind::Scrolling,
     }
 }
 

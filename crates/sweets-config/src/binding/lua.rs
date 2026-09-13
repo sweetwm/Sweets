@@ -235,7 +235,7 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
         let name = string_value(argument, "layout binding argument")?;
         let layout = LayoutKind::parse(&name).ok_or_else(|| {
             schema_error(
-                "layout binding argument must be tile, monocle, centered, grid, columns, deck, or dwindle",
+                "layout binding argument must be tile, monocle, centered, grid, columns, deck, dwindle, or scrolling",
             )
         })?;
         return Ok(DeclaredAction::Action(BindingAction::SetLayout(layout)));
