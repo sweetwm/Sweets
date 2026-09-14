@@ -291,7 +291,8 @@ impl crate::shell::ShellState {
         outer: LayoutRect,
         content: LayoutRect,
     ) -> (LayoutRect, LayoutRect) {
-        if !self.desktop.is_occluded_by_layout(id) {
+        // both were configured without waiting for the client to draw
+        if !self.desktop.is_occluded_by_layout(id) && !self.round_left_unfenced(id) {
             return (outer, content);
         }
         let Some(view) = self.views.iter().find(|view| view.id() == id) else {

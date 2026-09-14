@@ -391,7 +391,7 @@ impl ShellState {
             return self.deliver_keyboard_focus();
         }
         let id = view.id();
-        let shared_slot = focus_changes_presentation(self.desktop.layout_for_view(id));
+        let shared_slot = self.focus_can_change_presentation(id, reveal);
         if shared_slot {
             self.capture_resize_presentation();
         }
@@ -1334,6 +1334,17 @@ impl ShellState {
             self.sync_toplevel_configures();
         }
         self.deliver_keyboard_focus()
+    }
+
+    /// focusing id can change what its layout presents
+    fn focus_can_change_presentation(&self, id: ViewId, reveal: Option<RevealIntent>) -> bool {
+        if !focus_changes_presentation(self.desktop.layout_for_view(id)) {
+            return false;
+        }
+        // window its layout already shows stays shown, only a scroll
+        // could still move anything
+        !self.desktop.is_visible(id)
+            || reveal.is_some_and(|intent| self.desktop.reveal_can_scroll(intent))
     }
 
     fn deliver_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
