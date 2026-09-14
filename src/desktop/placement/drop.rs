@@ -1,6 +1,9 @@
 use super::{TiledMove, TiledMoveFinish};
 use crate::{
-    desktop::{DesktopState, ViewId, WorkspaceId, WorkspaceRef, workspace::FloatingMigration},
+    desktop::{
+        DesktopState, ViewId, WorkspaceId, WorkspaceRef,
+        workspace::{FloatingMigration, TiledEntry},
+    },
     layout::LayoutRect,
 };
 
@@ -28,7 +31,7 @@ impl DesktopState {
                 grab.view_id,
                 workspace.into(),
                 Some(output),
-                Some(index),
+                TiledEntry::At(index),
                 FloatingMigration::Translate,
             );
             return Some(TiledMoveFinish {

@@ -18,7 +18,6 @@ pub(super) struct TiledArrangement<'a> {
     pub(super) grid_weights: &'a [u32],
     pub(super) grid_row_weights: &'a [u32],
     pub(super) dwindle_ratios: &'a [MasterRatio],
-    pub(super) scrolling: sweets_config::ScrollingConfig,
 }
 
 impl TiledArrangement<'_> {
@@ -80,16 +79,8 @@ impl TiledArrangement<'_> {
                 self.gaps,
                 self.dwindle_ratios,
             ),
-            // a prospective arrangement has no camera: every tile its own
-            // column, seen from the strip's start
-            LayoutKind::Scrolling => layout::Strip::new(
-                self.bounds,
-                self.gaps,
-                &vec![layout::StripColumn::single(self.scrolling.column_width()); self.count],
-                self.scrolling,
-            )
-            .map(|strip| strip.slots(strip.place(0)))
-            .unwrap_or_default(),
+            // a strip is arranged from its columns and camera, not a count
+            LayoutKind::Scrolling => Vec::new(),
         }
     }
 }
@@ -132,7 +123,6 @@ impl DesktopState {
             grid_weights: &weights.grid,
             grid_row_weights: &workspace.grid_row_weights,
             dwindle_ratios: &workspace.dwindle_ratios,
-            scrolling: self.scrolling,
         }
     }
 
@@ -146,6 +136,9 @@ impl DesktopState {
         lowest: usize,
     ) -> Option<usize> {
         let record = self.workspace(workspace)?;
+        if record.layout == LayoutKind::Scrolling {
+            return self.scrolling_prospective_index(workspace, entering, point);
+        }
         let bounds = record.last_bounds?;
         let others = record
             .tiled_order
@@ -172,7 +165,7 @@ impl DesktopState {
 }
 
 /// squared distance from a point to a slot; zero while the slot covers it.
-fn distance_squared(slot: LayoutRect, point: (f64, f64)) -> f64 {
+pub(super) fn distance_squared(slot: LayoutRect, point: (f64, f64)) -> f64 {
     let axis = |coordinate: f64, location: i32, size: i32| {
         let low = f64::from(location);
         let high = low + f64::from(size.max(0));
