@@ -1,4 +1,4 @@
-//! Bounded loading and owned configuration types for Sweets
+//! bounded loading and owned configuration types for Sweets
 
 mod animation;
 mod appearance;

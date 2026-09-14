@@ -1,19 +1,19 @@
-//! Frame pacing contributed by `render_unfocused` window rules
+//! frame pacing contributed by `render_unfocused` window rules
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use super::{ShellState, View};
 
-/// One surface the `render_unfocused` rule keeps paced while it is drawn nowhere
+/// one surface the `render_unfocused` rule keeps paced while it is drawn nowhere
 pub(crate) struct UnfocusedPacedSurface {
-    /// The managed root surface whose tree receives the callbacks
+    /// the managed root surface whose tree receives the callbacks
     pub(crate) surface: WlSurface,
-    /// The output its workspace names, absent for a shared hidden workspace
+    /// the output its workspace names, absent for a shared hidden workspace
     pub(crate) output_name: Option<String>,
 }
 
 impl ShellState {
-    /// Every surface the rule currently paces, recomputed from live state
+    /// every surface the rule currently paces, recomputed from live state
     pub(crate) fn render_unfocused_surfaces(&self) -> Vec<UnfocusedPacedSurface> {
         self.views
             .iter()
@@ -28,7 +28,7 @@ impl ShellState {
             .collect()
     }
 
-    /// Whether one view's `render_unfocused` rule is currently satisfied
+    /// whether one view's `render_unfocused` rule is currently satisfied
     fn view_is_paced_unfocused(&self, view: &View) -> bool {
         view.appearance_decision().render_unfocused()
             && self.desktop.is_mapped(view.id())

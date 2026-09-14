@@ -96,7 +96,7 @@ impl ShellState {
         true
     }
 
-    /// Records one managed X11 window's `_NET_WM_ICON`
+    /// records one managed X11 window's `_NET_WM_ICON`
     pub(crate) fn set_x11_icon(&mut self, window: u32, icon: Option<crate::shell::ViewIcon>) {
         if let Some(view) = self
             .views

@@ -9,11 +9,7 @@ use smithay::{
 
 use crate::shell::SurfaceDamagePolicy;
 
-/// Expands a changed element's damage to its complete clipped geometry.
-///
-/// X11 clients report damage in their integer client-scale coordinate plane.
-/// Resampling that partial damage onto a fractional output can omit physical
-/// edge pixels, so affected elements must redraw completely for each commit.
+/// expands a changed element's damage to its complete clipped geometry.
 pub(super) struct FullCommitDamage<E>(E);
 
 impl<E> FullCommitDamage<E> {

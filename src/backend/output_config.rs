@@ -243,7 +243,7 @@ fn resolve_output(
             output.name.clone(),
         ));
     }
-    // An explicit `auto` stays valid on a connector without the property: it
+    // an explicit `auto` stays valid on a connector without the property: it
     // asks for exactly what such a connector already does
     let rgb_range = rule
         .and_then(sweets_config::MonitorRule::rgb_range)
@@ -484,7 +484,7 @@ mod tests {
         connected[0].rgb_range_supported = true;
         let full = resolve_desired_outputs(&connected, &full).unwrap_or_default();
         assert_eq!(full[0].rgb_range, sweets_config::RgbRange::Full);
-        // Omission is `auto`, not "leave the kernel value alone": KMS keeps the
+        // omission is `auto`, not "leave the kernel value alone": KMS keeps the
         // previous session's range, and Sweets must not inherit it.
         let omitted = resolve_desired_outputs(&connected, &[]).unwrap_or_default();
         assert_eq!(omitted[0].rgb_range, sweets_config::RgbRange::Auto);

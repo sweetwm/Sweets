@@ -1,4 +1,4 @@
-//! Uploads of compositor-owned memory buffers, and the diagnostic each owes
+//! uploads of compositor-owned memory buffers, and the diagnostic each owes
 
 use std::cell::Cell;
 
@@ -68,7 +68,7 @@ impl UploadLatch {
     }
 }
 
-/// The one white pixel every shaped fill stretches over its rectangle
+/// the one white pixel every shaped fill stretches over its rectangle
 #[derive(Debug)]
 pub(super) struct FillPixel {
     buffer: MemoryRenderBuffer,
@@ -90,9 +90,9 @@ impl FillPixel {
         }
     }
 
-    /// Stretches the pixel over `size` at `location`
+    /// stretches the pixel over `size` at `location`
     ///
-    /// A failure has already been logged when this returns it
+    /// a failure has already been logged when this returns it
     pub(super) fn element(
         &self,
         renderer: &mut GlesRenderer,
@@ -112,7 +112,7 @@ impl FillPixel {
     }
 }
 
-/// One latch per overlay, so an overlay failing beside one that succeeds
+/// one latch per overlay, so an overlay failing beside one that succeeds
 /// cannot flip a shared latch, and log, on every frame
 #[derive(Debug, Default)]
 pub(super) struct OverlayUploads {

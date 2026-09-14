@@ -34,7 +34,7 @@ pub(in crate::protocol) struct WindowGrab {
 }
 
 impl State {
-    /// Starts the interactive grab a mouse binding asked for
+    /// starts the interactive grab a mouse binding asked for
     pub(in crate::protocol) fn try_compositor_window_grab(
         &mut self,
         target: &PointerTarget,

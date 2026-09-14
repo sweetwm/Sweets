@@ -2,7 +2,7 @@ use std::{fmt, time::Duration};
 
 use super::{CubicBezier, TimingFunction};
 
-/// Invalid scalar timeline input or sampled range
+/// invalid scalar timeline input or sampled range
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum TimelineError {
     NonFiniteEndpoint,
@@ -22,7 +22,7 @@ impl fmt::Display for TimelineError {
     }
 }
 
-/// One bounded scalar interpolation with exact endpoints
+/// one bounded scalar interpolation with exact endpoints
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Timeline {
     source: f64,
@@ -33,7 +33,7 @@ pub(crate) struct Timeline {
 }
 
 impl Timeline {
-    /// Constructs no runtime state when either gate is disabled or duration is zero
+    /// constructs no runtime state when either gate is disabled or duration is zero
     pub(crate) fn from_config(
         master_enabled: bool,
         source: f64,
@@ -130,7 +130,7 @@ impl Timeline {
         interpolate(self.source, self.target, self.bounded_progress(sample))
     }
 
-    /// Retargeting samples the exact current value and restarts the captured
+    /// retargeting samples the exact current value and restarts the captured
     /// configured duration. Elapsed time is never accumulated or extended
     pub(crate) fn retarget(
         self,

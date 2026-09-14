@@ -127,7 +127,7 @@ impl ConfigErrorBars {
         !self.bars.is_empty()
     }
 
-    /// Logical height this bar occupies on one output. A bar is anchored at
+    /// logical height this bar occupies on one output. A bar is anchored at
     /// its output's own origin, so the mode indicator clears it by starting
     /// this far down rather than by knowing where either of them sits
     pub(crate) fn height_on(&self, output_name: &str) -> i32 {

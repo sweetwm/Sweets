@@ -103,7 +103,7 @@ impl Candidate {
         self.blur_seen = false;
         self.shadow_seen = false;
         self.animations_seen = false;
-        // The registry is not cleared: an installed layer may ship a palette a
+        // the registry is not cleared: an installed layer may ship a palette a
         // user layer draws on, and a redeclaration overlays it.
         self.curves.begin_layer();
         self.window_seen = false;

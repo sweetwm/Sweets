@@ -1,6 +1,6 @@
-//! Owned wire types for the local Sweets control socket.
+//! owned wire types for the local Sweets control socket.
 //!
-//! This crate intentionally has no compositor or Smithay dependency
+//! this crate intentionally has no compositor or Smithay dependency
 
 mod base64;
 mod event;
@@ -55,7 +55,7 @@ pub const MAX_LAYERS: usize = 64;
 pub const MAX_WORKSPACES: usize = MAX_OUTPUTS * 10 + MAX_WINDOWS;
 pub const MAX_INPUTS: usize = 64;
 pub const MAX_WINDOW_ICON_BUFFERS: usize = 16;
-/// Largest icon buffer edge whose pixels one response frame can carry
+/// largest icon buffer edge whose pixels one response frame can carry
 pub const MAX_WINDOW_ICON_PIXEL_EDGE: i32 = 128;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -94,7 +94,7 @@ pub enum RequestKind {
     Action(Action),
 }
 
-/// Selects one of a window's declared icon buffers
+/// selects one of a window's declared icon buffers
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowIconQuery {
@@ -154,9 +154,9 @@ pub enum Action {
     SwitchToPreviousWorkspace,
     MoveToWorkspace(WorkspaceId),
     MoveWindowToWorkspace(WindowWorkspace),
-    /// Shows or hides one special workspace. `None` is the default name
+    /// shows or hides one special workspace. `None` is the default name
     ToggleSpecialWorkspace(Option<String>),
-    /// Moves the focused window into one special workspace
+    /// moves the focused window into one special workspace
     MoveToSpecialWorkspace(Option<String>),
     ToggleFloating,
     SetWindowFloating(WindowFloating),
@@ -372,7 +372,7 @@ pub enum ResponseData {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BatchResult {
-    /// Highest global event sequence synchronized before resolving `items`.
+    /// highest global event sequence synchronized before resolving `items`.
     pub sequence: u64,
     pub items: Vec<BatchItemResult>,
 }
@@ -417,7 +417,7 @@ pub struct StatusSnapshot {
     pub locked: LockSnapshot,
     pub backend: BackendSnapshot,
     pub explicit_sync: ExplicitSyncSnapshot,
-    /// Active binding mode, absent while the default set is active
+    /// active binding mode, absent while the default set is active
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding_mode: Option<String>,
 }
@@ -524,7 +524,7 @@ pub struct WorkspaceId(pub u8);
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceLocation {
     Numbered(WorkspaceId),
-    /// A special workspace, named so a consumer can tell two scratchpads apart
+    /// a special workspace, named so a consumer can tell two scratchpads apart
     Special(String),
 }
 

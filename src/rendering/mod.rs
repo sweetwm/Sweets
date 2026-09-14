@@ -119,10 +119,10 @@ pub(crate) struct DndIconSnapshot {
     pub(crate) location: Point<f64, Logical>,
 }
 
-/// One output's scene renderer: it assembles that output's frame and owns the
+/// one output's scene renderer: it assembles that output's frame and owns the
 /// caches that live across its frames - the optimized blur, the alpha masks,
 /// the animation snapshots, and the opening, closing and resize transitions.
-/// The cursor is one method on it
+/// the cursor is one method on it
 pub(crate) struct OutputSceneRenderer {
     fallback: MemoryRenderBuffer,
     outline: SolidColorBuffer,
@@ -168,7 +168,7 @@ fn border_preparation_role(
     }
 }
 
-/// Prepares one shaped fill
+/// prepares one shaped fill
 fn prepare_border_element(
     renderer: &mut GlesRenderer,
     fill: &FillPixel,
@@ -192,7 +192,7 @@ fn prepare_border_element(
         radius: shape_radius,
     } = border.kind
     {
-        // Both radii arrive resolved: the shape's is the owner's outer radius
+        // both radii arrive resolved: the shape's is the owner's outer radius
         // scaled, which no expansion by a width could produce, and the hole's
         // is that outer radius itself
         return prepare_shadow_element(
@@ -249,7 +249,7 @@ fn prepare_border_element(
     }
 
     let geometry = physical_rect_from_rounded_edges(border.geometry, output.geometry, output.scale);
-    // A gradient needs the shader whatever the corner radius is: the four
+    // a gradient needs the shader whatever the corner radius is: the four
     // strips are separate elements, and only the shader can paint each from the
     // one outer rectangle they share
     let shaped =
@@ -287,7 +287,7 @@ fn prepare_border_element(
     }))
 }
 
-/// Prepares the falloff behind one owner
+/// prepares the falloff behind one owner
 #[expect(
     clippy::too_many_arguments,
     reason = "one shaped fill needs its buffer, its shape, its falloff and its output"
@@ -329,13 +329,13 @@ fn prepare_shadow_element(
         geometry,
         shape,
         outer_radius: radius,
-        // The snapshot cache stores a shadow's hole where it stores a ring's
+        // the snapshot cache stores a shadow's hole where it stores a ring's
         // content, both being an inner shape the fill is not drawn inside
         ring: Some((hole, hole_radius)),
     }))
 }
 
-/// Draws one shaped fill above whatever a transition has already submitted
+/// draws one shaped fill above whatever a transition has already submitted
 fn push_dim_element(
     elements: &mut Vec<SceneRenderElement>,
     renderer: &mut GlesRenderer,
@@ -350,7 +350,7 @@ fn push_dim_element(
     let Some(dim) = dim else {
         return;
     };
-    // A failed upload has been logged and simply leaves the dim out
+    // a failed upload has been logged and simply leaves the dim out
     let Ok(Some(prepared)) = prepare_border_element(renderer, fill, dim, output) else {
         return;
     };
@@ -367,7 +367,7 @@ fn push_dim_element(
     elements.push(prepared.element);
 }
 
-/// What a whole-object transition draws beside its own image, and what it
+/// what a whole-object transition draws beside its own image, and what it
 /// draws instead when that image could not be built
 struct TransitionSupport<'a> {
     view_id: crate::desktop::ViewId,
@@ -413,7 +413,7 @@ impl<'a> TransitionSupport<'a> {
         }
     }
 
-    /// Queues the support ahead of whatever the scene still holds, so it is
+    /// queues the support ahead of whatever the scene still holds, so it is
     /// drawn below the image the transition pushed
     fn queue(self, succeeded: bool, queue: &mut VecDeque<SceneElement>) {
         let mut support = if succeeded {
@@ -428,7 +428,7 @@ impl<'a> TransitionSupport<'a> {
         } else {
             let mut destination = self.destination.clone();
             destination.image = SceneViewImage::Refresh(self.view_id.into());
-            // The fallback paints the destination surface, so its
+            // the fallback paints the destination surface, so its
             // dim goes above that surface rather than under it
             let mut fallback = self
                 .fallback_dim
@@ -481,7 +481,7 @@ impl RenderTarget {
     }
 }
 
-/// Whether the opt-in render profile counters are enabled for this session.
+/// whether the opt-in render profile counters are enabled for this session.
 pub(crate) fn profile_render() -> bool {
     std::env::var_os("SWEETS_PROFILE_RENDER")
         .and_then(|value| value.into_string().ok())
@@ -560,7 +560,7 @@ impl OutputSceneRenderer {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        // A capture sets no failure flag, so any flag here is the display's
+        // a capture sets no failure flag, so any flag here is the display's
         let animation_batch_failed =
             owns_frame && (self.resize.borrow().has_failed() || self.opening.borrow().has_failed());
         let mut elements = if output.target.includes_cursor() {
@@ -606,7 +606,7 @@ impl OutputSceneRenderer {
                     );
                     if let Some(rendered) = rendered {
                         elements.extend(rendered);
-                        // Below the image and below the effects captured
+                        // below the image and below the effects captured
                         // with it, so nothing a close carries is drawn over
                         // the image casting it
                         for element in close
@@ -732,7 +732,7 @@ impl OutputSceneRenderer {
                         output.scale,
                         optimized.as_ref(),
                     );
-                    // A view this frame is not a usable image of still keeps
+                    // a view this frame is not a usable image of still keeps
                     // the one it has; see [`SceneViewImage::Retain`]
                     if let Some(retained) = surface.image.retained() {
                         snapshot_refresh.retain(retained);
@@ -779,14 +779,8 @@ impl OutputSceneRenderer {
                     for node in surface_nodes {
                         let element = node.surface;
                         let rendered = (|| {
-                            // The rounded arms below submit the shader element
-                            // alone, without the `local_clip` crop the square
-                            // path applies. That is sound only because every
-                            // producer of a rounded `SceneSurface` gives it a
-                            // `clip` no narrower than `rounding.geometry` - see
-                            // `WindowVisualFrame::root_scene_surface`, which
-                            // owns that rule. A rounded surface clipped tighter
-                            // than its own shape would draw outside the crop.
+                            // the rounded arms below submit the shader element alone, without the
+                            // `local_clip` crop the square path applies.
                             if let Some((shape, radius)) = rounding
                                 && will_clip(&element, output.scale, shape, radius)
                             {
@@ -814,7 +808,7 @@ impl OutputSceneRenderer {
                                     if color_shader.is_some() =>
                                 {
                                     let geometry = element.geometry(output.scale.into());
-                                    // A failed upload degrades to the unrounded
+                                    // a failed upload degrades to the unrounded
                                     // colour below, as a missing shader does,
                                     // rather than dropping the client's surface
                                     if let Ok(inner) = self.fill_pixel.element(
@@ -1062,7 +1056,7 @@ impl OutputSceneRenderer {
         ) {
             return vec![element.into()];
         }
-        // The fill sits inside the outline, so its offset is a fixed physical
+        // the fill sits inside the outline, so its offset is a fixed physical
         // delta from the placed outline rather than a second rounding of the
         // pointer: rounding both would let the two drift a pixel apart as the
         // cursor moves
@@ -1100,11 +1094,11 @@ fn cursor_surface_hotspot(surface: &WlSurface) -> Point<i32, Logical> {
     })
 }
 
-/// Serializes the raster tests
+/// serializes the raster tests
 #[cfg(test)]
 pub(crate) static RASTER_GPU: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// A headless GLES renderer for the raster tests, or `None` where EGL has no
+/// a headless GLES renderer for the raster tests, or `None` where EGL has no
 /// surfaceless device. Callers hold [`RASTER_GPU`] for the duration.
 #[cfg(test)]
 #[expect(

@@ -127,7 +127,7 @@ impl State {
         let pointer = self.pointer();
         with_pointer_constraint(&active.surface, &pointer, |constraint| {
             if let Some(constraint) = constraint.filter(|constraint| constraint.is_active()) {
-                // Smithay calls `remove_constraint` synchronously from this
+                // smithay calls `remove_constraint` synchronously from this
                 // deactivation. The active entry is already taken, so that
                 // callback cannot apply the cursor hint a second time.
                 constraint.deactivate(self, &active.surface, &pointer);
@@ -180,7 +180,7 @@ impl PointerConstraintsHandler for State {
         let Some(active) = self.pointer_extensions.active_constraint.take() else {
             return;
         };
-        // Smithay invokes this callback while its constraint storage may still
+        // smithay invokes this callback while its constraint storage may still
         // be locked. Consume Sweets' retained state directly; re-entering
         // `with_pointer_constraint` here would deadlock on focus loss.
         self.finish_pointer_constraint_deactivation(&active, 0, true);

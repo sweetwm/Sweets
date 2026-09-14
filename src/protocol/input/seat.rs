@@ -54,7 +54,7 @@ impl TabletSeatHandler for State {
     type ToolFocus = WlSurface;
 
     fn tablet_tool_image(&mut self, _tool: &TabletToolDescriptor, _image: CursorImageStatus) {
-        // Tablet input is not advertised yet. Cursor-shape dispatch still
+        // tablet input is not advertised yet. Cursor-shape dispatch still
         // requires this capability boundary for tablet-shape resources.
     }
 }

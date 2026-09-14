@@ -1,9 +1,9 @@
-//! Base64 for the one wire field that carries bytes
+//! base64 for the one wire field that carries bytes
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const PAD: char = '=';
 
-/// Encodes `bytes` as standard padded base64.
+/// encodes `bytes` as standard padded base64.
 pub fn encode_base64(bytes: &[u8]) -> String {
     let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {

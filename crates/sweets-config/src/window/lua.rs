@@ -46,7 +46,7 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
     })
 }
 
-/// Parses one radius for every corner, or a table naming any subset of them
+/// parses one radius for every corner, or a table naming any subset of them
 pub(crate) fn parse_corner_radius(value: Value, field: &str) -> mlua::Result<CornerRadius> {
     let Value::Table(table) = value else {
         return parse_corner(value, field).map(CornerRadius::uniform);

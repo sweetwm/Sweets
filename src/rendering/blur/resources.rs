@@ -114,7 +114,7 @@ pub(super) fn configure_clamp(
 ) -> Result<(), GlesError> {
     renderer.with_context(|gl| {
         for texture in textures {
-            // SAFETY: every name comes from this current renderer context and
+            // sAFETY: every name comes from this current renderer context and
             // remains alive for the duration of the calls.
             #[expect(
                 unsafe_code,
@@ -132,7 +132,7 @@ pub(super) fn configure_clamp(
                     ffi::TEXTURE_WRAP_T,
                     ffi::CLAMP_TO_EDGE as i32,
                 );
-                // Raw auxiliary bindings do not pass through Smithay's normal
+                // raw auxiliary bindings do not pass through Smithay's normal
                 // texture draw path, so establish a non-mipmapped filter here
                 // to keep the texture complete on every GLES implementation.
                 gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_MIN_FILTER, ffi::LINEAR as i32);

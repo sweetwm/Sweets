@@ -1,16 +1,16 @@
 const VIEW_IDENTITY_STRING_BYTES: usize = 512;
 
-/// Protocol family used by one managed view.
+/// protocol family used by one managed view.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ViewBackend {
-    /// Native XDG shell view.
+    /// native XDG shell view.
     Xdg,
-    /// X11 view managed through Sweets' rootless XWayland server.
+    /// x11 view managed through Sweets' rootless XWayland server.
     XWayland,
 }
 
 impl ViewBackend {
-    /// Stable Lua-facing backend name.
+    /// stable Lua-facing backend name.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Xdg => "xdg",
@@ -19,7 +19,7 @@ impl ViewBackend {
     }
 }
 
-/// Bounded, protocol-neutral metadata used for one opening-rule decision.
+/// bounded, protocol-neutral metadata used for one opening-rule decision.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ViewIdentity {
     backend: ViewBackend,
@@ -32,7 +32,7 @@ pub struct ViewIdentity {
 }
 
 impl ViewIdentity {
-    /// Builds an identity for a native XDG view.
+    /// builds an identity for a native XDG view.
     pub fn xdg(
         app_id: Option<String>,
         title: Option<String>,
@@ -50,10 +50,7 @@ impl ViewIdentity {
         }
     }
 
-    /// Builds an identity for an X11 view.
-    ///
-    /// The X11 class is the shared rule-facing app ID. Class and instance
-    /// remain separately available for diagnostics and IPC.
+    /// builds an identity for an X11 view.
     pub fn xwayland(
         class: Option<String>,
         instance: Option<String>,
@@ -73,37 +70,37 @@ impl ViewIdentity {
         }
     }
 
-    /// View protocol family.
+    /// view protocol family.
     pub fn backend(&self) -> ViewBackend {
         self.backend
     }
 
-    /// Shared rule-facing app ID: XDG app ID or X11 class.
+    /// shared rule-facing app ID: XDG app ID or X11 class.
     pub fn app_id(&self) -> Option<&str> {
         self.app_id.as_deref()
     }
 
-    /// Initial bounded title.
+    /// initial bounded title.
     pub fn title(&self) -> Option<&str> {
         self.title.as_deref()
     }
 
-    /// Original X11 class, when this is an XWayland view.
+    /// original X11 class, when this is an XWayland view.
     pub fn class(&self) -> Option<&str> {
         self.class.as_deref()
     }
 
-    /// Original X11 instance, when this is an XWayland view.
+    /// original X11 instance, when this is an XWayland view.
     pub fn instance(&self) -> Option<&str> {
         self.instance.as_deref()
     }
 
-    /// Whether protocol metadata identifies this view as a dialog.
+    /// whether protocol metadata identifies this view as a dialog.
     pub fn is_dialog(&self) -> bool {
         self.dialog
     }
 
-    /// Whether this view has an opening parent or transient-for relationship.
+    /// whether this view has an opening parent or transient-for relationship.
     pub fn is_transient(&self) -> bool {
         self.transient
     }

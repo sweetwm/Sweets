@@ -5,7 +5,7 @@ use std::{collections::HashSet, sync::Arc};
 const ENVIRONMENT_LIMIT: usize = 128;
 const STARTUP_COMMAND_LIMIT: usize = 64;
 
-/// One validated environment assignment for Sweets-launched processes
+/// one validated environment assignment for Sweets-launched processes
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EnvironmentVariable {
     name: String,
@@ -17,12 +17,12 @@ impl EnvironmentVariable {
         Self { name, value }
     }
 
-    /// Environment variable name
+    /// environment variable name
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// Environment variable value
+    /// environment variable value
     pub fn value(&self) -> &str {
         &self.value
     }

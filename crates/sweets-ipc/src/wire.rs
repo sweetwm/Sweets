@@ -3,20 +3,20 @@ use std::{error::Error, fmt};
 use crate::{Event, MAX_EVENT_BYTES, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, Request, Response};
 
 #[derive(Debug, Default)]
-/// Incrementally decodes one bounded newline-delimited [`Request`].
+/// incrementally decodes one bounded newline-delimited [`Request`].
 pub struct FrameDecoder {
     bytes: Vec<u8>,
 }
 
 impl FrameDecoder {
-    /// Creates an empty one-frame decoder.
+    /// creates an empty one-frame decoder.
     pub fn new() -> Self {
         Self {
             bytes: Vec::with_capacity(4096),
         }
     }
 
-    /// Adds bytes and returns a request once its terminating newline arrives.
+    /// adds bytes and returns a request once its terminating newline arrives.
     pub fn push(&mut self, input: &[u8]) -> Result<Option<Request>, FrameError> {
         let Some(new_len) = self.bytes.len().checked_add(input.len()) else {
             return Err(FrameError::TooLarge);
@@ -40,22 +40,22 @@ impl FrameDecoder {
     }
 }
 
-/// Serializes one bounded newline-terminated request frame.
+/// serializes one bounded newline-terminated request frame.
 pub fn encode_request(request: &Request) -> Result<Vec<u8>, FrameError> {
     encode(request, MAX_REQUEST_BYTES)
 }
 
-/// Serializes one bounded newline-terminated response frame.
+/// serializes one bounded newline-terminated response frame.
 pub fn encode_response(response: &Response) -> Result<Vec<u8>, FrameError> {
     encode(response, MAX_RESPONSE_BYTES)
 }
 
-/// Serializes one bounded newline-terminated event frame.
+/// serializes one bounded newline-terminated event frame.
 pub fn encode_event(event: &Event) -> Result<Vec<u8>, FrameError> {
     encode(event, MAX_EVENT_BYTES)
 }
 
-/// Decodes one complete response, with or without its terminating newline.
+/// decodes one complete response, with or without its terminating newline.
 pub fn decode_response(line: &[u8]) -> Result<Response, FrameError> {
     if line.len() > MAX_RESPONSE_BYTES {
         return Err(FrameError::TooLarge);
@@ -64,7 +64,7 @@ pub fn decode_response(line: &[u8]) -> Result<Response, FrameError> {
     serde_json::from_slice(frame).map_err(FrameError::InvalidJson)
 }
 
-/// Decodes one complete event, with or without its terminating newline.
+/// decodes one complete event, with or without its terminating newline.
 pub fn decode_event(line: &[u8]) -> Result<Event, FrameError> {
     if line.len() > MAX_EVENT_BYTES {
         return Err(FrameError::TooLarge);
@@ -83,7 +83,7 @@ fn encode<T: serde::Serialize>(value: &T, limit: usize) -> Result<Vec<u8>, Frame
 }
 
 #[derive(Debug)]
-/// A framing, size, or JSON schema failure.
+/// a framing, size, or JSON schema failure.
 pub enum FrameError {
     TooLarge,
     TrailingData,
@@ -764,7 +764,7 @@ mod tests {
         assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
 
         let mut input = input_snapshot("event7");
-        // Server-produced input snapshots can contain at most 64 matched
+        // server-produced input snapshots can contain at most 64 matched
         // 256-byte Lua selectors and the nine fixed libinput properties.
         let escaped_selector = "\u{1}".repeat(256);
         input.name = escaped.clone();

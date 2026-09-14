@@ -264,7 +264,7 @@ fn parser_rejects_invalid_and_unbounded_rules() {
         .expect_err("aggregate retained rule bytes must be bounded");
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
 
-    // A pattern retains exactly the bytes a bare string does, so the aggregate
+    // a pattern retains exactly the bytes a bare string does, so the aggregate
     // cap must still stop the same rule set written as patterns
     let excessive_patterns = (0..WINDOW_RULE_LIMIT)
         .map(|index| {
@@ -404,7 +404,7 @@ fn on_xdg_activate_is_an_overlaid_opening_property() -> Result<(), sweets_config
             .on_activate()
     };
 
-    // A later matching rule overlays an earlier one, exactly like every other
+    // a later matching rule overlays an earlier one, exactly like every other
     // opening property
     assert_eq!(resolve("firefox", None), Some(OnActivate::Focus));
     assert_eq!(
@@ -412,7 +412,7 @@ fn on_xdg_activate_is_an_overlaid_opening_property() -> Result<(), sweets_config
         Some(OnActivate::SetUrgent)
     );
     assert_eq!(resolve("mpv", None), Some(OnActivate::Ignore));
-    // An unmatched window keeps the serial-derived default
+    // an unmatched window keeps the serial-derived default
     assert_eq!(resolve("foot", None), None);
     Ok(())
 }
@@ -448,7 +448,7 @@ fn rule_size_bounds_overlay_and_accept_a_mixed_pair() -> Result<(), sweets_confi
     let maximum = plain.max_size().expect("max_size resolves");
     assert_eq!(maximum.height().value(), 0.5);
     assert!(maximum.height().is_fraction());
-    // A later rule replaces the maximum and leaves the earlier minimum alone
+    // a later rule replaces the maximum and leaves the earlier minimum alone
     let overlaid = resolve(Some("Picture-in-Picture"));
     assert_eq!(
         overlaid.max_size().map(|size| size.width().value()),
@@ -458,7 +458,7 @@ fn rule_size_bounds_overlay_and_accept_a_mixed_pair() -> Result<(), sweets_confi
         overlaid.min_size().map(|size| size.width().value()),
         Some(320.0)
     );
-    // Size bounds are not a floating request, so they must not float a window
+    // size bounds are not a floating request, so they must not float a window
     assert_eq!(plain.floating(), None);
     Ok(())
 }
@@ -530,7 +530,7 @@ fn pattern_matchers_resolve_against_the_opening_identity() -> Result<(), sweets_
         false,
     )));
 
-    // A predicate over a field the identity does not carry never matches
+    // a predicate over a field the identity does not carry never matches
     assert!(!rules[0].matcher().matches(&ViewIdentity::xdg(
         None,
         Some("Picture-in-Picture".to_owned()),

@@ -1,10 +1,4 @@
-//! Which object a renderer-owned image belongs to.
-//!
-//! The renderer caches one image per object it draws, so a transition can
-//! animate something that has left the scene. That was a [`ViewId`] while
-//! managed windows were the only objects with transitions; a layer-shell
-//! surface closing needs the same image and has no `ViewId`, so the identity
-//! admits both rather than the renderer growing a second, parallel cache.
+//! which object a renderer-owned image belongs to.
 
 use crate::{desktop::ViewId, shell::layer::LayerId};
 

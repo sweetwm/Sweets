@@ -100,7 +100,7 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
     Ok(())
 }
 
-/// Parses `{ x, y }` or `{ x = x, y = y }`, the two spellings a displacement
+/// parses `{ x, y }` or `{ x = x, y = y }`, the two spellings a displacement
 /// is legibly written as. Integer and string keys cannot both name one axis,
 /// so accepting both stays unambiguous
 fn parse_offset(value: Value) -> mlua::Result<ShadowOffset> {

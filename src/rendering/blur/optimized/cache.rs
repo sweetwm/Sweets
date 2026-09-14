@@ -212,13 +212,13 @@ impl OptimizedBlurCache {
         .flatten()
     }
 
-    /// Whether this cache holds nothing at all, so a reader building the first
+    /// whether this cache holds nothing at all, so a reader building the first
     /// resource set replaces no description the display made
     pub(crate) fn is_empty(&self) -> bool {
         self.resources.is_none()
     }
 
-    /// The prepared texture with no question asked about who is asking
+    /// the prepared texture with no question asked about who is asking
     fn prepared(&self) -> Option<PreparedOptimizedBlur> {
         let resources = self.resources.as_ref()?;
         resources.ready.then(|| PreparedOptimizedBlur {
@@ -228,7 +228,7 @@ impl OptimizedBlurCache {
         })
     }
 
-    /// Whether preparing for this geometry would replace a resource set this
+    /// whether preparing for this geometry would replace a resource set this
     /// cache already holds for another. A cache holding nothing replaces
     /// nothing
     pub(crate) fn holds_other_resource(

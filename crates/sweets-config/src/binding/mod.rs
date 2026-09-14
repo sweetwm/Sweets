@@ -33,7 +33,7 @@ pub(crate) const ALT: u8 = 1 << 2;
 pub(crate) const SUPER: u8 = 1 << 3;
 const BINDING_LIMIT: usize = 256;
 
-/// Modifier selected by `MOD` in a key specification
+/// modifier selected by `MOD` in a key specification
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ModKey {
     Super,
@@ -96,7 +96,7 @@ pub enum ResizeAxis {
     Vertical,
 }
 
-/// focused-window resize direction
+/// focused window resize direction
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResizeDirection {
     Grow,
@@ -132,7 +132,7 @@ impl DirectCommand {
         &self.argv[0]
     }
 
-    /// Arguments following the executable
+    /// arguments following the executable
     pub fn arguments(&self) -> &[String] {
         // same non-empty argv invariant makes this boundary valid
         &self.argv[1..]
@@ -437,7 +437,7 @@ impl BindingBuilder {
         let modes = sets
             .into_iter()
             .map(|set| {
-                // Only the default set carries no name, and it was removed
+                // only the default set carries no name, and it was removed
                 let name = set.name.clone().unwrap_or_else(|| {
                     debug_assert!(false, "a mode set always carries its declared name");
                     BindingModeName::parse("mode").unwrap_or_else(|_| {

@@ -13,7 +13,7 @@ use tracing::{debug, info, warn};
 
 use super::{ConfigErrorBarContent, ModeIndicatorContent, SwitcherContent, render};
 
-/// One slot per overlay kind, so a mode-indicator render can never displace a
+/// one slot per overlay kind, so a mode-indicator render can never displace a
 /// config-error render waiting behind it
 const NOTIFY_KINDS: usize = 3;
 const REQUEST_CAPACITY: usize = NOTIFY_KINDS;
@@ -29,7 +29,7 @@ pub(crate) struct NotifyLoader {
     requests: Arc<Mutex<Option<SyncSender<NotifyRequest>>>>,
 }
 
-/// One compositor-owned overlay to rasterize off the event loop
+/// one compositor-owned overlay to rasterize off the event loop
 pub(crate) enum NotifyRequest {
     ConfigError(ConfigErrorBarRequest),
     ModeIndicator(ModeIndicatorRequest),
@@ -134,7 +134,7 @@ pub(crate) struct OutputSpec {
     pub(crate) scale: f64,
 }
 
-/// An output plus the space a config-error bar already occupies on it, so a
+/// an output plus the space a config-error bar already occupies on it, so a
 /// top-anchored indicator is placed below that bar rather than behind it
 pub(crate) struct IndicatorOutputSpec {
     pub(crate) output: OutputSpec,
@@ -260,7 +260,7 @@ fn render_each<S>(
 
 fn worker_loop(requests: Receiver<NotifyRequest>, results: channel::SyncSender<NotifyResult>) {
     while let Ok(request) = requests.recv() {
-        // Coalescing is per kind: the newest request of each kind is rendered
+        // coalescing is per kind: the newest request of each kind is rendered
         // and older ones of that kind alone are dropped
         let mut pending: [Option<NotifyRequest>; NOTIFY_KINDS] = [None, None, None];
         let kind = request.kind();

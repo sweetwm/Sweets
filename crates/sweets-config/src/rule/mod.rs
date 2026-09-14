@@ -12,11 +12,11 @@ pub use policy::{
     WINDOW_RULE_GEOMETRY_MAX, WindowAnchor, WindowStacking,
 };
 
-/// Maximum number of window rules retained by one resolved configuration.
+/// maximum number of window rules retained by one resolved configuration.
 pub const WINDOW_RULE_LIMIT: usize = 128;
-/// Maximum total UTF-8 bytes retained by one window-rule set.
+/// maximum total UTF-8 bytes retained by one window-rule set.
 pub const WINDOW_RULE_AGGREGATE_BYTES: usize = 32 * 1024;
-/// Bounded predicates for one window rule.
+/// bounded predicates for one window rule.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RuleMatcher {
     backend: Option<ViewBackend>,
@@ -51,32 +51,32 @@ impl RuleMatcher {
         })
     }
 
-    /// Required backend, or any backend when omitted.
+    /// required backend, or any backend when omitted.
     pub fn backend(&self) -> Option<ViewBackend> {
         self.backend
     }
 
-    /// Required predicate over the shared app ID.
+    /// required predicate over the shared app ID.
     pub fn app_id(&self) -> Option<&StringMatch> {
         self.app_id.as_ref()
     }
 
-    /// Required predicate over the initial title.
+    /// required predicate over the initial title.
     pub fn title(&self) -> Option<&StringMatch> {
         self.title.as_ref()
     }
 
-    /// Required dialog fact.
+    /// required dialog fact.
     pub fn dialog(&self) -> Option<bool> {
         self.dialog
     }
 
-    /// Required transient fact.
+    /// required transient fact.
     pub fn transient(&self) -> Option<bool> {
         self.transient
     }
 
-    /// Whether this bounded matcher accepts an opening identity.
+    /// whether this bounded matcher accepts an opening identity.
     pub fn matches(&self, identity: &ViewIdentity) -> bool {
         self.backend
             .is_none_or(|backend| backend == identity.backend())
@@ -102,7 +102,7 @@ impl RuleMatcher {
     }
 }
 
-/// One validated rule with independently applied opening and live properties.
+/// one validated rule with independently applied opening and live properties.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WindowRule {
     pub(crate) matcher: RuleMatcher,
@@ -126,22 +126,22 @@ impl WindowRule {
         }
     }
 
-    /// Exact predicates used by this rule.
+    /// exact predicates used by this rule.
     pub fn matcher(&self) -> &RuleMatcher {
         &self.matcher
     }
 
-    /// Opening properties contributed when this rule matches.
+    /// opening properties contributed when this rule matches.
     pub fn policy(&self) -> &OpeningPolicy {
         &self.opening_policy
     }
 
-    /// Live appearance properties contributed when this rule matches.
+    /// live appearance properties contributed when this rule matches.
     pub fn appearance_policy(&self) -> AppearancePolicy {
         self.appearance_policy
     }
 
-    /// Live popup appearance properties contributed when this rule matches.
+    /// live popup appearance properties contributed when this rule matches.
     pub fn popup_policy(&self) -> PopupAppearancePolicy {
         self.popup_policy
     }
@@ -181,7 +181,7 @@ impl WindowRuleBuilder {
     }
 }
 
-/// Resolves one immutable opening decision from ordered validated rules.
+/// resolves one immutable opening decision from ordered validated rules.
 pub fn resolve_opening_policy(
     rules: &[WindowRule],
     identity: &ViewIdentity,

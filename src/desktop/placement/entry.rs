@@ -6,19 +6,8 @@ use crate::{
 };
 
 impl DesktopState {
-    /// Where a tiled view moved to another workspace should be inserted, and
-    /// the record of the slot it is leaving.
-    ///
-    /// A move carries a direction rather than a point, so it cannot ask the
-    /// question a pointer drop asks. It answers two of its own instead. A view
-    /// returning to the workspace it was last moved out of resumes its old
-    /// slot, which is what makes a move out and back a round trip rather than a
-    /// promotion to master. Otherwise it enters from the edge it crossed, at
-    /// its own position along that edge, which is the same rule directional
-    /// focus already uses to choose its landing.
-    ///
-    /// `None` leaves the caller's existing default in place: the view is not
-    /// tiled, the destination has no other tile, or there is nothing to go on.
+    /// where a tiled view moved to another workspace should be inserted, and the record of the slot
+    /// it is leaving.
     pub(in crate::desktop) fn entry_index(
         &mut self,
         view: ViewId,
@@ -54,7 +43,7 @@ impl DesktopState {
         index
     }
 
-    /// The remembered index for a view returning to `destination`, consuming
+    /// the remembered index for a view returning to `destination`, consuming
     /// the memory. An anchor that has since left the workspace answers `None`,
     /// which leaves the entry rule to place the view
     pub(in crate::desktop) fn take_remembered_slot(
@@ -86,7 +75,7 @@ impl DesktopState {
         index
     }
 
-    /// Records the slot a view is about to leave, as the tile ahead of it
+    /// records the slot a view is about to leave, as the tile ahead of it
     pub(in crate::desktop) fn remember_slot(&mut self, view: ViewId) {
         let Some(workspace) = self.workspace_for_view(view) else {
             return;
@@ -110,12 +99,12 @@ impl DesktopState {
     }
 }
 
-/// Whether crossing `direction` enters over the master's own side
+/// whether crossing `direction` enters over the master's own side
 fn crosses_master_side(layout: LayoutKind, master: MasterPosition, direction: Direction) -> bool {
     if matches!(layout, LayoutKind::Grid | LayoutKind::Monocle) {
         return true;
     }
-    // Moving right crosses the destination's left edge, and so on round.
+    // moving right crosses the destination's left edge, and so on round.
     let crossed = match direction {
         Direction::Right => MasterPosition::Left,
         Direction::Left => MasterPosition::Right,
@@ -125,7 +114,7 @@ fn crosses_master_side(layout: LayoutKind, master: MasterPosition, direction: Di
     master == crossed
 }
 
-/// A point just inside the edge the view crosses, at its own position along
+/// a point just inside the edge the view crosses, at its own position along
 /// that edge. Its cross-axis centre is clamped into the destination, so a view
 /// arriving from a taller or offset output still enters somewhere real
 fn entry_point(bounds: LayoutRect, current: LayoutRect, direction: Direction) -> (f64, f64) {

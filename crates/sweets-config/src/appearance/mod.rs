@@ -2,33 +2,33 @@ pub(crate) mod lua;
 
 use crate::{BlurMode, CornerRadius, ViewIdentity, WindowConfig, WindowRule};
 
-/// Finite whole-content opacity selected by Sweets policy
+/// finite whole content opacity selected by Sweets policy
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewOpacity(f32);
 
 impl ViewOpacity {
-    /// Fully transparent content
+    /// fully transparent content
     pub const TRANSPARENT: Self = Self(0.0);
-    /// Fully opaque compositor policy
+    /// fully opaque compositor policy
     pub const OPAQUE: Self = Self(1.0);
 
-    /// Validates a finite value in the inclusive `0.0..=1.0` range
+    /// validates a finite value in the inclusive `0.0..=1.0` range
     pub fn new(value: f64) -> Option<Self> {
         (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(Self(value as f32))
     }
 
-    /// Renderer multiplier.
+    /// renderer multiplier
     pub fn value(self) -> f32 {
         self.0
     }
 
-    /// Clamps a computed renderer multiplier into the validated range
+    /// clamps computed renderer multiplier into the validated range
     pub fn clamped(value: f32) -> Self {
         Self::new(f64::from(value.clamp(0.0, 1.0))).unwrap_or(Self::OPAQUE)
     }
 }
 
-// ViewOpacity can contain only finite values, so its equality is reflexive.
+// viewOpacity can contain only finite values, so its equality is reflexive
 impl Eq for ViewOpacity {}
 
 impl Default for ViewOpacity {
@@ -37,37 +37,37 @@ impl Default for ViewOpacity {
     }
 }
 
-/// How far an unfocused window's own content is darkened, `0.0` disabling it
+/// how far an unfocused window's own content is darkened, `0.0` disabling it
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewDim(f32);
 
 impl ViewDim {
-    /// No darkening at all, which is also what a focused window resolves
+    /// no darkening at all, which is also what a focused window resolves
     pub const NONE: Self = Self(0.0);
 
-    /// Validates a finite value in the inclusive `0.0..=1.0` range
+    /// validates a finite value in the inclusive `0.0..=1.0` range
     pub fn new(value: f64) -> Option<Self> {
         (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(Self(value as f32))
     }
 
-    /// Renderer overlay alpha
+    /// renderer overlay alpha
     pub fn value(self) -> f32 {
         self.0
     }
 
-    /// Whether this dim draws nothing, so the render path emits no term at all
+    /// dim draws nothing, so the render path emits no term at all
     /// rather than compositing a fully transparent one every frame
     pub fn is_none(self) -> bool {
         self.0 <= 0.0
     }
 
-    /// Clamps a computed renderer alpha into the validated range
+    /// clamps computed renderer alpha into the validated range
     pub fn clamped(value: f32) -> Self {
         Self::new(f64::from(value.clamp(0.0, 1.0))).unwrap_or(Self::NONE)
     }
 }
 
-// ViewDim can contain only finite values, so its equality is reflexive
+// viewDim can contain only finite values, so its equality is reflexive
 impl Eq for ViewDim {}
 
 impl Default for ViewDim {
@@ -76,7 +76,7 @@ impl Default for ViewDim {
     }
 }
 
-/// The live facts one view's `dim_inactive` resolves through
+/// the live facts one view's `dim_inactive` resolves through
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct DimState {
     focused: bool,
@@ -84,7 +84,7 @@ pub struct DimState {
 }
 
 impl DimState {
-    /// The state resolved from the two facts that decide it
+    /// the state resolved from the two facts that decide it
     pub const fn new(focused: bool, fullscreen: bool) -> Self {
         Self {
             focused,
@@ -93,26 +93,26 @@ impl DimState {
     }
 }
 
-/// The opacity values one `opacity` field contributes, each absent unless the
+/// opacity values one opacity field contributes, each absent unless the
 /// field named it
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct OpacityStates {
-    /// Opacity while the view holds focus
+    /// opacity while the view holds focus
     pub focused: Option<ViewOpacity>,
-    /// Opacity while another view holds focus
+    /// opacity while another view holds focus
     pub unfocused: Option<ViewOpacity>,
-    /// Opacity while a pointer move grab is carrying the view
+    /// opacity while a pointer move grab is carrying the view
     pub dragged: Option<ViewOpacity>,
 }
 
 impl OpacityStates {
-    /// Whether this field named no state at all
+    /// this field named no state at all
     pub const fn is_empty(self) -> bool {
         self.focused.is_none() && self.unfocused.is_none() && self.dragged.is_none()
     }
 }
 
-/// The focus and drag state one view's configured opacity resolves through
+/// the focus and drag state one view's configured opacity resolves through
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct OpacityState {
     focused: bool,
@@ -120,30 +120,24 @@ pub struct OpacityState {
 }
 
 impl OpacityState {
-    /// A view holding focus that no pointer move grab is carrying
     pub const FOCUSED: Self = Self {
         focused: true,
         dragged: false,
     };
-    /// A view another view holds focus over, and no pointer grab is carrying
     pub const UNFOCUSED: Self = Self {
         focused: false,
         dragged: false,
     };
 
-    /// The state resolved from the two facts that decide it
     pub const fn new(focused: bool, dragged: bool) -> Self {
         Self { focused, dragged }
     }
 
-    /// Whether this state holds focus, independently of the drag
     pub const fn focused(self) -> bool {
         self.focused
     }
 }
 
-/// Which capture paths a window or layer surface is replaced by a solid
-/// rectangle in
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum BlockOutFrom {
     #[default]
@@ -153,7 +147,7 @@ pub enum BlockOutFrom {
 }
 
 impl BlockOutFrom {
-    /// Parses one configured value
+    /// parses one configured value
     pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
             "none" => Some(Self::None),
@@ -163,7 +157,7 @@ impl BlockOutFrom {
         }
     }
 
-    /// Stable diagnostic name
+    /// stable diagnostic name
     pub fn as_str(self) -> &'static str {
         match self {
             Self::None => "none",
@@ -172,7 +166,6 @@ impl BlockOutFrom {
         }
     }
 
-    /// Whether this mode blocks a capture of the given kind
     pub fn blocks(self, capture: CaptureKind) -> bool {
         match self {
             Self::None => false,
@@ -182,14 +175,13 @@ impl BlockOutFrom {
     }
 }
 
-/// What one capture request is, as far as a block-out rule can observe
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CaptureKind {
     Stream,
     OneShot,
 }
 
-/// When one window's rule holds the session's idle timers off
+/// when one window's rule holds the session's idle timers off
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum IdleInhibitMode {
     #[default]
@@ -200,7 +192,7 @@ pub enum IdleInhibitMode {
 }
 
 impl IdleInhibitMode {
-    /// Parses one configured value
+    /// parses one configured value
     pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
             "none" => Some(Self::None),
@@ -211,7 +203,7 @@ impl IdleInhibitMode {
         }
     }
 
-    /// Stable diagnostic name
+    /// stable diagnostic name
     pub fn as_str(self) -> &'static str {
         match self {
             Self::None => "none",
@@ -221,9 +213,9 @@ impl IdleInhibitMode {
         }
     }
 
-    /// Whether this mode holds inhibition for a view in one live state
+    /// this mode holds inhibition for a view in one live state
     pub fn satisfied(self, state: IdleInhibitState) -> bool {
-        // Every mode requires the view to be drawn, which is the same
+        // every mode requires the view to be drawn, which is the same
         // visibility question a client inhibitor already passes
         state.visible
             && match self {
@@ -235,7 +227,7 @@ impl IdleInhibitMode {
     }
 }
 
-/// The live facts one view's `idle_inhibit` mode resolves through
+/// the live facts one view's `idle_inhibit` mode resolves through
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct IdleInhibitState {
     visible: bool,
@@ -244,7 +236,7 @@ pub struct IdleInhibitState {
 }
 
 impl IdleInhibitState {
-    /// The state resolved from the three facts that decide it
+    /// the state resolved from the three facts that decide it
     pub const fn new(visible: bool, focused: bool, fullscreen: bool) -> Self {
         Self {
             visible,
@@ -254,7 +246,7 @@ impl IdleInhibitState {
     }
 }
 
-/// Effective compositor appearance for XDG popups owned by one matched root
+/// effective compositor appearance for XDG popups owned by one matched root
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PopupAppearance {
     opacity: ViewOpacity,
@@ -264,22 +256,18 @@ pub struct PopupAppearance {
 }
 
 impl PopupAppearance {
-    /// Whole-popup surface-tree opacity, independent from the owning root
     pub fn opacity(self) -> ViewOpacity {
         self.opacity
     }
 
-    /// Optional compositor force or veto selected for XDG popups
     pub fn blur(self) -> Option<bool> {
         self.blur
     }
 
-    /// Optional popup-specific blur mode override
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
     }
 
-    /// Optional corner radius used to clip popup backdrop effects
     pub fn corner_radius(self) -> Option<CornerRadius> {
         self.corner_radius
     }
@@ -300,7 +288,6 @@ impl PopupAppearance {
     }
 }
 
-/// Properties contributed by one matching popup appearance rule block.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PopupAppearancePolicy {
     opacity: Option<ViewOpacity>,
@@ -324,22 +311,18 @@ impl PopupAppearancePolicy {
         }
     }
 
-    /// Optional whole-popup opacity contributed by this rule
     pub fn opacity(self) -> Option<ViewOpacity> {
         self.opacity
     }
 
-    /// Optional popup blur force or veto contributed by this rule
     pub fn blur(self) -> Option<bool> {
         self.blur
     }
 
-    /// Optional popup blur mode contributed by this rule
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
     }
 
-    /// Optional popup backdrop-effect corner radius contributed by this rule
     pub fn corner_radius(self) -> Option<CornerRadius> {
         self.corner_radius
     }
@@ -352,7 +335,7 @@ impl PopupAppearancePolicy {
     }
 }
 
-/// Effective live compositor appearance for one managed view
+/// effective live compositor appearance for one managed view
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ViewAppearance {
     opacity: ViewOpacity,
@@ -369,24 +352,19 @@ pub struct ViewAppearance {
 }
 
 impl ViewAppearance {
-    /// Whole-content opacity applied to the managed root surface tree while
-    /// the view holds focus
     pub fn opacity(self) -> ViewOpacity {
         self.opacity
     }
 
-    /// Whole-content opacity applied while another view holds focus
     pub fn unfocused_opacity(self) -> ViewOpacity {
         self.unfocused_opacity
     }
 
-    /// Whole-content opacity applied while a pointer move grab carries the
-    /// view, absent when no layer named one
     pub fn dragged_opacity(self) -> Option<ViewOpacity> {
         self.dragged_opacity
     }
 
-    /// The opacity this view is drawn with in one focus and drag state
+    /// the opacity this view is drawn with in one focus and drag state
     pub fn opacity_for(self, state: OpacityState) -> ViewOpacity {
         let focus_state = if state.focused {
             self.opacity
@@ -400,12 +378,11 @@ impl ViewAppearance {
         }
     }
 
-    /// Configured darkening applied while another view holds focus
+    /// configured darkening applied while another view holds focus
     pub fn dim_inactive(self) -> ViewDim {
         self.dim_inactive
     }
 
-    /// The darkening this view is drawn with in one focus and cover state
     pub fn dim_for(self, state: DimState) -> ViewDim {
         if state.focused || state.fullscreen {
             return ViewDim::NONE;
@@ -413,27 +390,23 @@ impl ViewAppearance {
         self.dim_inactive
     }
 
-    /// Optional compositor force/veto selected by matching rules
     pub fn blur(self) -> Option<bool> {
         self.blur
     }
 
-    /// Optional per-view mode override.
+    /// optional per-view mode override
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
     }
 
-    /// Optional compositor force/veto of this view's drop shadow
     pub fn shadow(self) -> Option<bool> {
         self.shadow
     }
 
-    /// Which capture paths replace this view with a solid rectangle
     pub fn block_out_from(self) -> BlockOutFrom {
         self.block_out_from
     }
 
-    /// Whether two resolved appearances draw identically on the display
     pub fn draws_identically(self, other: Self) -> bool {
         let visual = |appearance: Self| Self {
             idle_inhibit: IdleInhibitMode::None,
@@ -444,29 +417,25 @@ impl ViewAppearance {
         visual(self) == visual(other)
     }
 
-    /// Whether two resolved appearances hand a capture the same content
     pub fn captures_identically(self, other: Self) -> bool {
         self.block_out_from == other.block_out_from
     }
 
-    /// Effective idle-inhibition mode selected by matching rules
     pub fn idle_inhibit(self) -> IdleInhibitMode {
         self.idle_inhibit
     }
 
-    /// Whether this view keeps receiving frame callbacks while it is drawn
-    /// nowhere, at the configured cap
     pub fn render_unfocused(self) -> bool {
         self.render_unfocused
     }
 
-    /// Effective appearance inherited by this view's XDG popups
+    /// effective appearance inherited by this view's XDG popups
     pub fn popups(self) -> PopupAppearance {
         self.popups
     }
 }
 
-/// Properties contributed by one matching live appearance rule
+/// properties contributed by one matching live appearance rule
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AppearancePolicy {
     opacity: Option<ViewOpacity>,
@@ -510,52 +479,42 @@ impl AppearancePolicy {
         }
     }
 
-    /// Optional focused whole-content opacity contributed by this rule
     pub fn opacity(self) -> Option<ViewOpacity> {
         self.opacity
     }
 
-    /// Optional unfocused whole-content opacity contributed by this rule
     pub fn unfocused_opacity(self) -> Option<ViewOpacity> {
         self.unfocused_opacity
     }
 
-    /// Optional dragged whole-content opacity contributed by this rule
     pub fn dragged_opacity(self) -> Option<ViewOpacity> {
         self.dragged_opacity
     }
 
-    /// Optional unfocused darkening contributed by this rule
     pub fn dim_inactive(self) -> Option<ViewDim> {
         self.dim_inactive
     }
 
-    /// Optional compositor force/veto contributed by this rule
     pub fn blur(self) -> Option<bool> {
         self.blur
     }
 
-    /// Optional per-view blur mode contributed by this rule
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
     }
 
-    /// Optional drop-shadow force/veto contributed by this rule
     pub fn shadow(self) -> Option<bool> {
         self.shadow
     }
 
-    /// Optional capture block-out contributed by this rule
     pub fn block_out_from(self) -> Option<BlockOutFrom> {
         self.block_out_from
     }
 
-    /// Optional idle-inhibition mode contributed by this rule
     pub fn idle_inhibit(self) -> Option<IdleInhibitMode> {
         self.idle_inhibit
     }
 
-    /// Optional hidden-surface pacing opt-in contributed by this rule
     pub fn render_unfocused(self) -> Option<bool> {
         self.render_unfocused
     }
@@ -574,7 +533,6 @@ impl AppearancePolicy {
     }
 }
 
-/// Resolves effective appearance from ordered validated rules
 pub fn resolve_view_appearance(
     window: WindowConfig,
     rules: &[WindowRule],

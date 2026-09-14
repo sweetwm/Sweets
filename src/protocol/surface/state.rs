@@ -16,12 +16,7 @@ use smithay::{
 use super::State;
 
 impl State {
-    /// Sends output leaves only while the surface resource can still receive events.
-    ///
-    /// Wayland destroys a disconnected client's resources in an unspecified order.
-    /// Role and surface teardown callbacks may therefore run after `wl_surface` has
-    /// already become invalid. Emitting `wl_surface.leave` from that state aborts in
-    /// the Wayland backend instead of returning a recoverable protocol error.
+    /// sends output leaves only while the surface resource can still receive events.
     pub(in crate::protocol) fn leave_surface_outputs(&self, surface: &WlSurface) {
         if !surface.is_alive() {
             return;

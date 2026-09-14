@@ -10,9 +10,9 @@ impl State {
         self.finish_cursor_visibility_change(changed);
     }
 
-    /// Hide the cursor after a physical key press when the policy asks for it
+    /// hide the cursor after a physical key press when the policy asks for it
     ///
-    /// Reached from the physical input dispatcher only. Virtual keyboards and
+    /// reached from the physical input dispatcher only. Virtual keyboards and
     /// input methods must not hide it!
     pub(crate) fn hide_cursor_after_key_press(&mut self) {
         let changed = self.input.hide_cursor_after_key_press();

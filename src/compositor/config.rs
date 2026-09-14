@@ -108,7 +108,7 @@ impl State {
             }
         };
 
-        // Candidate consideration and application are synchronous on the
+        // candidate consideration and application are synchronous on the
         // event-loop thread, so no request can advance the generation here.
         self.active_config.commit_reload(
             generation,
@@ -329,7 +329,7 @@ impl State {
         if special_changed {
             self.replace_special_config(candidate.special());
         }
-        // Unconditional: the name set is derived from every binding set, so a
+        // unconditional: the name set is derived from every binding set, so a
         // comparison term of its own would be a second thing to keep in step
         // with the accessor list. Applying it is idempotent
         self.replace_special_names(&candidate.special_names());
@@ -690,7 +690,7 @@ fn keyboard_keymap_changed(
         || next.options() != previous.options()
 }
 
-/// Whether the binding configuration changed and the shortcut tries therefore
+/// whether the binding configuration changed and the shortcut tries therefore
 /// owe a rebuild
 fn bindings_differ(candidate: &sweets_config::Config, previous: &sweets_config::Config) -> bool {
     candidate.bindings() != previous.bindings()

@@ -37,7 +37,7 @@ impl SwitchStateTracker {
         }
         match previous {
             Some(previous) if previous == state => SwitchUpdate::Duplicate,
-            // Libinput defines Off as the default and emits no initial Off
+            // libinput defines Off as the default and emits no initial Off
             // report. The first later On event is therefore a real transition.
             None if state == SwitchState::Off => SwitchUpdate::Duplicate,
             Some(_) | None => SwitchUpdate::Transition,

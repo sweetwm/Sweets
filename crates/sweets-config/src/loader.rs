@@ -8,16 +8,16 @@ use crate::{
     source::push_unique,
 };
 
-/// Whether standard resolution used a file or the built-in defaults.
+/// whether standard resolution used a file or the built-in defaults.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConfigOrigin {
-    /// One or both configuration files were evaluated.
+    /// one or both configuration files were evaluated.
     File,
-    /// No user or installed file existed, so authoritative defaults were used.
+    /// no user or installed file existed, so authoritative defaults were used.
     MissingDefaults,
 }
 
-/// The result of resolving and loading the standard configuration.
+/// the result of resolving and loading the standard configuration.
 #[derive(Debug)]
 pub struct ConfigLoad {
     path: PathBuf,
@@ -28,38 +28,38 @@ pub struct ConfigLoad {
 }
 
 impl ConfigLoad {
-    /// Highest-precedence source path, or the missing user path for defaults.
+    /// highest-precedence source path, or the missing user path for defaults.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// Fully owned, validated configuration.
+    /// fully owned, validated configuration.
     pub fn config(&self) -> &Config {
         &self.config
     }
 
-    /// Whether the source was present.
+    /// whether the source was present.
     pub fn origin(&self) -> ConfigOrigin {
         self.origin
     }
 
-    /// Installed and user paths whose changes can affect a standard load.
+    /// installed and user paths whose changes can affect a standard load.
     pub fn watch_paths(&self) -> &[PathBuf] {
         &self.watch_paths
     }
 
-    /// Successful root/include source graph in declaration order.
+    /// successful root/include source graph in declaration order.
     pub fn source_graph(&self) -> &ConfigSourceGraph {
         &self.source_graph
     }
 
-    /// Consumes the load result and returns its owned configuration.
+    /// consumes the load result and returns its owned configuration.
     pub fn into_config(self) -> Config {
         self.config
     }
 }
 
-/// Standard load result plus the safe source paths observed on failure.
+/// standard load result plus the safe source paths observed on failure.
 #[derive(Debug)]
 pub struct ConfigLoadAttempt {
     outcome: Result<ConfigLoad, ConfigError>,
@@ -68,58 +68,55 @@ pub struct ConfigLoadAttempt {
 }
 
 impl ConfigLoadAttempt {
-    /// Root paths and safe attempted include paths that can change this result.
+    /// root paths and safe attempted include paths that can change this result.
     pub fn watch_paths(&self) -> &[PathBuf] {
         &self.watch_paths
     }
 
-    /// Bounded successful or failed source graph.
+    /// bounded successful or failed source graph.
     pub fn source_graph(&self) -> &ConfigSourceGraph {
         &self.source_graph
     }
 
-    /// Consumes the attempt and returns the ordinary load result.
+    /// consumes the attempt and returns the ordinary load result.
     pub fn into_result(self) -> Result<ConfigLoad, ConfigError> {
         self.outcome
     }
 }
 
-/// Resolves `$XDG_CONFIG_HOME/sweets/sweets.lua`, falling back to
+/// resolves `$XDG_CONFIG_HOME/sweets/sweets.lua`, falling back to
 /// `$HOME/.config/sweets/sweets.lua`.
 pub fn resolve_user_path() -> Result<PathBuf, ConfigError> {
     resolve_from(env::var_os("XDG_CONFIG_HOME"), env::var_os("HOME"))
 }
 
-/// Resolves every path whose contents can affect [`load_user`].
-///
-/// The user path is always first, including when it does not exist. The
-/// installed layer follows when it can be derived from the running executable.
+/// resolves every path whose contents can affect [`load_user`].
 pub fn resolve_watch_paths() -> Result<Vec<PathBuf>, ConfigError> {
     let user_path = resolve_user_path()?;
     Ok(watch_paths(&user_path, resolve_system_path().as_deref()))
 }
 
-/// Loads the installed defaults beside the binary, then applies the user file.
+/// loads the installed defaults beside the binary, then applies the user file.
 ///
-/// If neither file exists, the authoritative built-in defaults are returned.
+/// if neither file exists, the authoritative built-in defaults are returned.
 pub fn load_user() -> Result<ConfigLoad, ConfigError> {
     load_user_attempt()?.into_result()
 }
 
-/// Loads the standard layers while retaining safe attempted include paths.
+/// loads the standard layers while retaining safe attempted include paths.
 pub fn load_user_attempt() -> Result<ConfigLoadAttempt, ConfigError> {
     let user_path = resolve_user_path()?;
     Ok(load_paths_attempt(user_path, resolve_system_path()))
 }
 
-/// Loads an explicitly named file. Missing files are errors.
+/// loads an explicitly named file. Missing files are errors.
 pub fn load_explicit(path: impl AsRef<Path>) -> Result<Config, ConfigError> {
     load_explicit_attempt(path)?
         .into_result()
         .map(ConfigLoad::into_config)
 }
 
-/// Loads one named root while retaining its successful or failed source graph.
+/// loads one named root while retaining its successful or failed source graph.
 pub fn load_explicit_attempt(path: impl AsRef<Path>) -> Result<ConfigLoadAttempt, ConfigError> {
     let path = absolute_path(path.as_ref())?;
     let evaluation = lua::evaluate_files(&[&path]);
@@ -138,7 +135,7 @@ pub fn load_explicit_attempt(path: impl AsRef<Path>) -> Result<ConfigLoadAttempt
     })
 }
 
-/// Evaluates source bytes under the complete sandbox and returns owned types.
+/// evaluates source bytes under the complete sandbox and returns owned types.
 pub fn load_source(path: impl AsRef<Path>, source: &[u8]) -> Result<Config, ConfigError> {
     let path = path.as_ref();
     if source.len() as u64 > MAX_SOURCE_BYTES {
@@ -565,7 +562,7 @@ mod tests {
         };
         assert_eq!(command.argv(), ["b"]);
 
-        // An untouched installed binding keeps the authority it declared
+        // an untouched installed binding keeps the authority it declared
         let play = config
             .bindings()
             .iter()
@@ -833,12 +830,12 @@ mod tests {
         let load = load_paths(user_path.clone(), Some(system_path))
             .unwrap_or_else(|error| panic!("layered curve palette failed to load: {error}"));
         let animations = load.config.animations();
-        // Declared by the installed layer, used by the user layer
+        // declared by the installed layer, used by the user layer
         assert_eq!(
             animations.window_open().curve().control_points(),
             [0.1, 0.1, 0.2, 1.0]
         );
-        // Redeclared by the user layer, which reaches only its own uses
+        // redeclared by the user layer, which reaches only its own uses
         assert_eq!(
             animations.window_move().curve().control_points(),
             [0.4, 0.5, 0.6, 0.7]
@@ -879,7 +876,7 @@ mod tests {
         assert_eq!(loaded.source_graph().sources().len(), 4);
     }
 
-    /// A per-test temporary directory, removed when the guard drops
+    /// a per-test temporary directory, removed when the guard drops
     struct TestDirectory {
         path: std::path::PathBuf,
     }
@@ -892,7 +889,7 @@ mod tests {
 
     impl Drop for TestDirectory {
         fn drop(&mut self) {
-            // Panicking here would abort the process while the harness is
+            // panicking here would abort the process while the harness is
             // already unwinding a failed assertion, replacing a legible test
             // failure with a crash
             let _ = std::fs::remove_dir_all(&self.path);

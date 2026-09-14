@@ -18,7 +18,7 @@ enum RelayoutPrimitive {
     Resize,
 }
 
-/// One admitted member and how it travels
+/// one admitted member and how it travels
 struct RelayoutMember {
     candidate: ReadyRelayoutCandidate,
     primitive: RelayoutPrimitive,
@@ -55,7 +55,7 @@ impl LayoutRepositionPolicy {
         }
     }
 
-    /// The logical output this keyboard move is reversing or departing from
+    /// the logical output this keyboard move is reversing or departing from
     pub(in crate::shell) fn keyboard_source_output(&self, view_id: ViewId) -> Option<&str> {
         match self {
             Self::KeyboardOutputMove {
@@ -69,7 +69,7 @@ impl LayoutRepositionPolicy {
         }
     }
 
-    /// True while this member is the window a keyboard output move is
+    /// true while this member is the window a keyboard output move is
     /// carrying across the seam
     fn migrates_across_outputs(&self, view_id: ViewId) -> bool {
         matches!(self, Self::KeyboardOutputMove { view_id: owner, .. } if *owner == view_id)
@@ -79,7 +79,7 @@ impl LayoutRepositionPolicy {
         self.migrates_across_outputs(view_id) && target.is_some_and(|target| target != source)
     }
 
-    /// The window a pointer release dropped, if this policy carries one
+    /// the window a pointer release dropped, if this policy carries one
     pub(in crate::shell) fn dropped_view(&self) -> Option<ViewId> {
         match self {
             Self::ForceMouseDrop { view_id, .. } => Some(*view_id),
@@ -87,7 +87,7 @@ impl LayoutRepositionPolicy {
         }
     }
 
-    /// True while this member's motion may only be drawn on its own output
+    /// true while this member's motion may only be drawn on its own output
     fn motion_is_output_exclusive(&self, view_id: ViewId) -> bool {
         !self.migrates_across_outputs(view_id)
             && !matches!(
@@ -127,13 +127,13 @@ pub(super) struct ReadyRelayoutCandidate {
     pub(super) target_outer: LayoutRect,
     pub(super) target_content: LayoutRect,
     pub(super) target_visual: ResizeVisual,
-    /// Set when this candidate took over a window that was still opening
+    /// set when this candidate took over a window that was still opening
     pub(super) residual: Option<super::transition::resize::ResizeResidual>,
     pub(super) recomposes: bool,
 }
 
 impl ReadyRelayoutCandidate {
-    /// True when this candidate's slot actually moves or changes size, which
+    /// true when this candidate's slot actually moves or changes size, which
     /// is what makes it a relayout member and what supersedes any opening the
     /// view still owns
     pub(super) fn changes_geometry(&self) -> bool {
@@ -379,7 +379,7 @@ impl ShellState {
         let needs_move = changed
             .iter()
             .any(|member| member.primitive == RelayoutPrimitive::Move);
-        // One family paces every geometry motion, so a round's members share
+        // one family paces every geometry motion, so a round's members share
         // this clock whether they travel, resize, or do both
         let spec = self.animations.window_move();
         if !(self.animations.enabled()
@@ -532,7 +532,7 @@ impl ShellState {
         true
     }
 
-    /// Settles every geometry motion this cosmetic round owns, which is every
+    /// settles every geometry motion this cosmetic round owns, which is every
     /// view except the one [`ShellState::motion_owned_by_pointer_grab`] names
     pub(crate) fn settle_window_relayout(&mut self) -> bool {
         let dragged = self.motion_owned_by_pointer_grab();
@@ -549,7 +549,7 @@ impl ShellState {
         changed
     }
 
-    /// True while this view may only be drawn on the output it is presented on
+    /// true while this view may only be drawn on the output it is presented on
     pub(super) fn motion_owns_output_presentation(&self, view_id: ViewId) -> bool {
         self.views
             .iter()
@@ -565,7 +565,7 @@ impl ShellState {
     pub(super) fn relayout_presentation_order(&self) -> Option<Vec<ViewId>> {
         let batch = self.visual_batch()?;
         if batch.members.is_empty() {
-            // A round that only retains still owns the order, because what it
+            // a round that only retains still owns the order, because what it
             // retains is exactly what the target order does not name
             if batch.retained_background.is_empty() {
                 return None;
@@ -679,7 +679,7 @@ impl ShellState {
             return;
         };
         batch.members.retain(|id| animating.contains(id));
-        // A round that only retains is paced by the opening that displaced
+        // a round that only retains is paced by the opening that displaced
         // what it holds, so it retires with that opening rather than with a
         // motion it never had
         let retains = !batch.retained_background.is_empty()
@@ -740,11 +740,11 @@ fn positive(rect: LayoutRect) -> bool {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum MemberIneligibility {
-    /// A rectangle with a non-positive extent cannot be interpolated
+    /// a rectangle with a non-positive extent cannot be interpolated
     DegenerateGeometry,
-    /// This member changes output, and this round's policy does not carry it
+    /// this member changes output, and this round's policy does not carry it
     OutputTransfer,
-    /// Not drawn by this round, so it has nothing to animate
+    /// not drawn by this round, so it has nothing to animate
     NotVisible,
 }
 
@@ -816,7 +816,7 @@ fn compose_relayout_order(
             composed.push(id);
             continue;
         }
-        // One run of animating views, reordered among themselves
+        // one run of animating views, reordered among themselves
         let mut run = vec![id];
         while rest.peek().is_some_and(animating) {
             run.extend(rest.next());
@@ -862,9 +862,9 @@ mod tests {
             content: LayoutRect::new((0, 0), (width, height)),
         };
         let (source, target) = (rect(100, 100), rect(200, 100));
-        // The ordinary member of a reflow: visible, positive, staying put
+        // the ordinary member of a reflow: visible, positive, staying put
         assert_eq!(ineligible_member(source, target, true, true), None);
-        // Not drawn, so it has nothing to animate and settles nobody else
+        // not drawn, so it has nothing to animate and settles nobody else
         assert_eq!(
             ineligible_member(source, target, true, false),
             Some(MemberIneligibility::NotVisible)
@@ -877,7 +877,7 @@ mod tests {
             ineligible_member(source, rect(100, 0), true, true),
             Some(MemberIneligibility::DegenerateGeometry)
         );
-        // An undrawn window is reported as undrawn rather than as whichever
+        // an undrawn window is reported as undrawn rather than as whichever
         // later check also failed, so the log names the cause a reader needs
         assert_eq!(
             ineligible_member(rect(0, 100), target, false, false),
@@ -1119,7 +1119,7 @@ mod tests {
         let floating = desktop.create_view(false).expect("floating view");
         let first = desktop.create_view(false).expect("first view");
         let second = desktop.create_view(false).expect("second view");
-        // The desktop stacks a floating window above every tiled one.
+        // the desktop stacks a floating window above every tiled one.
         let target = [floating, first, second];
         let source = [floating, second, first];
         let members = [first, second];

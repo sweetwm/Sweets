@@ -97,7 +97,7 @@ impl State {
         self.layers.work_areas(&outputs)
     }
 
-    /// Admits one freshly mapped layer surface to an open animation
+    /// admits one freshly mapped layer surface to an open animation
     pub(in crate::protocol) fn consider_layer_open_animation(
         &mut self,
         surface: &WlSurface,
@@ -130,7 +130,7 @@ impl State {
         self.redraw_requested |= self.layers.begin_open_transition(surface, generation, spec);
     }
 
-    /// Arms every close the layer scene staged this turn
+    /// arms every close the layer scene staged this turn
     pub(in crate::protocol) fn arm_layer_close_animations(&mut self, work_area_changed: bool) {
         let declined = if work_area_changed {
             Some("the unmap changed the work area, so windows reflowed with it")

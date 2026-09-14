@@ -344,7 +344,7 @@ impl DesktopState {
             .collect()
     }
 
-    /// The nearest candidate in "direction" and whether it is in-line
+    /// the nearest candidate in "direction" and whether it is in-line
     fn directional_neighbor(
         &self,
         current: ViewId,
@@ -845,7 +845,7 @@ mod tests {
         assert_ne!(desktop.target(master), before);
     }
 
-    /// Four views on the left output of a side-by-side pair.
+    /// four views on the left output of a side-by-side pair.
     fn two_output_desktop() -> (DesktopState, [ViewId; 4]) {
         let mut desktop = DesktopState::default();
         desktop.sync_outputs(vec![

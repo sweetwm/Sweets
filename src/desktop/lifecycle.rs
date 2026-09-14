@@ -170,7 +170,7 @@ impl DesktopState {
         view.presentation = ViewPresentation::Normal;
         view.minimized = false;
         view.target = None;
-        // A remapped window is a new column, never a return to the old one
+        // a remapped window is a new column, never a return to the old one
         view.column = None;
         let workspace = view.workspace;
 
@@ -258,7 +258,7 @@ impl DesktopState {
         {
             view.urgent = None;
         }
-        // Focus taken away from a window lands on one the user should be able
+        // focus taken away from a window lands on one the user should be able
         // to see; on a strip that may mean scrolling to it
         if let Some(candidate) = candidate.filter(|candidate| previous != Some(*candidate)) {
             self.reveal_view(candidate);

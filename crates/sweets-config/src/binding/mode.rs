@@ -2,20 +2,20 @@ use std::sync::Arc;
 
 use super::Binding;
 
-/// Largest number of named binding modes one configuration may declare
+/// largest number of named binding modes one configuration may declare
 pub const BINDING_MODE_LIMIT: usize = 16;
 
-/// The name the default binding set answers to, which no mode may take
+/// the name the default binding set answers to, which no mode may take
 pub const DEFAULT_BINDING_MODE: &str = "default";
 
 const NAME_BYTES: usize = 32;
 
-/// Validated name of one declared binding mode
+/// validated name of one declared binding mode
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BindingModeName(Arc<str>);
 
 impl BindingModeName {
-    /// Accepts a short ASCII identifier so the name is safe to display in the
+    /// accepts a short ASCII identifier so the name is safe to display in the
     /// mode indicator and to type into `sweets msg`
     pub(crate) fn parse(name: &str) -> Result<Self, String> {
         if name.is_empty() {
@@ -47,25 +47,25 @@ impl BindingModeName {
         Ok(Self(Arc::from(name)))
     }
 
-    /// Name exactly as the configuration spelled it
+    /// name exactly as the configuration spelled it
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
-/// Which binding set is active. Zero is always the default set, which is
+/// which binding set is active. Zero is always the default set, which is
 /// present whether or not the configuration declares a mode
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct BindingModeIndex(u16);
 
 impl BindingModeIndex {
-    /// The set every reload, session lock, and forced reset returns to
+    /// the set every reload, session lock and forced reset returns to
     pub const DEFAULT: Self = Self(0);
 
-    /// Selects the mode at `position` in [`crate::Config::binding_modes`]
+    /// selects the mode at `position` in [`crate::Config::binding_modes`]
     pub(crate) fn from_position(position: usize) -> Self {
         debug_assert!(position < BINDING_MODE_LIMIT);
-        // The declaration limit keeps every accepted position in range, and a
+        // the declaration limit keeps every accepted position in range and
         // saturating conversion keeps a violated bound selecting the last mode
         // rather than wrapping onto an unrelated one
         Self(u16::try_from(position.saturating_add(1)).unwrap_or(u16::MAX))
@@ -75,7 +75,6 @@ impl BindingModeIndex {
         self.0 == 0
     }
 
-    /// Position in [`crate::Config::binding_modes`], absent for the default set
     pub const fn named_position(self) -> Option<usize> {
         match self.0 {
             0 => None,
@@ -84,7 +83,6 @@ impl BindingModeIndex {
     }
 }
 
-/// One named binding set that replaces the default set while it is active
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BindingModeSet {
     name: BindingModeName,
@@ -103,7 +101,7 @@ impl BindingModeSet {
         &self.name
     }
 
-    /// Complete set matched while this mode is active, including the emergency
+    /// complete set matched while this mode is active, including emergency
     /// bindings every mode inherits
     pub fn bindings(&self) -> &[Binding] {
         &self.bindings

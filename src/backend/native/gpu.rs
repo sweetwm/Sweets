@@ -19,9 +19,9 @@ use crate::{capture::CaptureDmaConfig, rendering::ViewImageCache};
 pub(super) struct NativeGpu {
     gbm: GbmDevice<DrmDeviceFd>,
     renderer: GlesRenderer,
-    /// One image store for every output this GPU drives.
+    /// one image store for every output this GPU drives.
     ///
-    /// The images are renderer resources, so they belong beside the renderer
+    /// the images are renderer resources, so they belong beside the renderer
     /// rather than to any one output: a window carried across a monitor seam
     /// is drawn on both sides from the same image.
     view_images: ViewImageCache,
@@ -63,7 +63,7 @@ impl NativeGpu {
         &self.view_images
     }
 
-    /// The renderer together with the images it holds, for the paths that need
+    /// the renderer together with the images it holds, for the paths that need
     /// both at once.
     pub(super) fn render_context(&mut self) -> (&mut GlesRenderer, &ViewImageCache) {
         (&mut self.renderer, &self.view_images)
@@ -150,7 +150,7 @@ fn renderer_node(renderer: &GlesRenderer) -> Result<DrmNode, ScanoutError> {
     reason = "EGLDisplay::new takes ownership of the raw GBM device; the invariant is stated below"
 )]
 fn create_egl_display(gbm: GbmDevice<DrmDeviceFd>) -> Result<EGLDisplay, ScanoutError> {
-    // SAFETY: the session-owned GBM device remains alive with the renderer for
+    // sAFETY: the session-owned GBM device remains alive with the renderer for
     // the entire EGL display lifetime.
     unsafe { EGLDisplay::new(gbm) }.map_err(|source| ScanoutError::Egl(Box::new(source)))
 }
@@ -160,6 +160,6 @@ fn create_egl_display(gbm: GbmDevice<DrmDeviceFd>) -> Result<EGLDisplay, Scanout
     reason = "GlesRenderer::new makes the EGL context current; the invariant is stated below"
 )]
 fn create_gles_renderer(context: EGLContext) -> Result<GlesRenderer, ScanoutError> {
-    // SAFETY: EGL and GLES are created and used only on the compositor thread.
+    // sAFETY: EGL and GLES are created and used only on the compositor thread.
     unsafe { GlesRenderer::new(context) }.map_err(|source| ScanoutError::Renderer(Box::new(source)))
 }

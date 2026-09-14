@@ -11,7 +11,7 @@ fn source() -> &'static Path {
     Path::new("/test/animations.lua")
 }
 
-/// Stands in for the compositor's measurement of how far a surface must travel
+/// stands in for the compositor's measurement of how far a surface must travel
 /// to clear the edge it is sliding toward
 fn clearing(pixels: u32) -> impl Fn(WindowAnimationDirection) -> WindowAnimationDistance {
     move |_| WindowAnimationDistance::resolved(pixels)
@@ -404,17 +404,17 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ window_close = { distance = 4097 } })"#,
         r#"sweets.animations({ layer_open = { duration = 5001 } })"#,
         r#"sweets.animations({ window_close = { opacity = 0 } })"#,
-        // One family paces every geometry motion. A stale config naming the
+        // one family paces every geometry motion. A stale config naming the
         // removed one must say so rather than be silently ignored.
         r#"sweets.animations({ window_resize = { duration = 220 } })"#,
         r#"sweets.animations({ delay = 10 })"#,
         r#"sweets.animations({}); sweets.animations({})"#,
-        // A curve name resolves where it is written, so a use before its
+        // a curve name resolves where it is written, so a use before its
         // declaration is as wrong as a misspelling and must say so
         r#"sweets.animations({ window_move = { curve = "house" } })"#,
         r#"sweets.animations({ window_move = { curve = "house" } }); sweets.curve("house", { 0, 0, 1, 1 })"#,
         r#"sweets.curve("house", { 0, 0, 1, 1 }); sweets.animations({ window_move = { curve = "House" } })"#,
-        // The built-in vocabulary means the same thing in every configuration
+        // the built-in vocabulary means the same thing in every configuration
         r#"sweets.curve("linear", { 0, 0, 1, 1 })"#,
         r#"sweets.curve("default", { 0, 0, 1, 1 })"#,
         r#"sweets.curve("house", { 0, 0, 1, 1 }); sweets.curve("house", { 0, 0, 1, 1 })"#,
@@ -438,7 +438,7 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
     }
 }
 
-/// A curve name is a boundary convenience: it resolves while the chunk runs,
+/// a curve name is a boundary convenience: it resolves while the chunk runs,
 /// so every family keeps taking control points and nothing downstream sees a
 /// name
 #[test]
@@ -484,7 +484,7 @@ fn declared_and_built_in_curve_names_resolve_to_control_points()
         animations.workspace_switch().curve().control_points(),
         [0.2, 0.3, 0.7, 0.8]
     );
-    // An inline array still means what it always meant.
+    // an inline array still means what it always meant.
     assert_eq!(
         animations.special_workspace().curve().control_points(),
         [0.5, 1.0, 0.5, 1.0]
@@ -494,7 +494,7 @@ fn declared_and_built_in_curve_names_resolve_to_control_points()
 
 /// `defaults` seeds every family, and a section still wins over it.
 ///
-/// The per-family default underneath must survive a `defaults` that omits the
+/// the per-family default underneath must survive a `defaults` that omits the
 /// field, or setting a curve globally would flatten the deliberate 220/160
 /// duration split.
 #[test]
@@ -534,14 +534,14 @@ fn defaults_seed_every_family_beneath_its_own_section() -> Result<(), sweets_con
     ] {
         assert_eq!(duration.milliseconds(), 200);
     }
-    // A section field wins over its layer's defaults, whatever the table order.
+    // a section field wins over its layer's defaults, whatever the table order.
     assert_eq!(animations.window_open().duration().milliseconds(), 90);
     assert_eq!(
         animations.layer_close().curve().control_points(),
         [0.0, 0.0, 1.0, 1.0]
     );
 
-    // A `defaults` naming one field leaves the other at its per-family value.
+    // a `defaults` naming one field leaves the other at its per-family value.
     let config = load_source(
         source(),
         br#"sweets.animations({ defaults = { curve = "linear" } })"#,
@@ -553,14 +553,14 @@ fn defaults_seed_every_family_beneath_its_own_section() -> Result<(), sweets_con
         animations.window_open().curve().control_points(),
         [0.0, 0.0, 1.0, 1.0]
     );
-    // It touches timing alone: every effect field keeps its own default.
+    // it touches timing alone: every effect field keeps its own default.
     assert_eq!(animations.window_open().effect(), WindowAnimationType::Fade);
     assert_eq!(animations.window_open().distance(), SlideDistance::Edge);
     assert_eq!(animations.layer_open().origin(), SlideOrigin::Auto);
     Ok(())
 }
 
-/// The layer families accept exactly what a layer surface can be drawn with
+/// the layer families accept exactly what a layer surface can be drawn with
 #[test]
 fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_config::ConfigError> {
     let defaults = Config::default().animations();
@@ -568,7 +568,7 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
         assert!(spec.enabled());
         assert_eq!(spec.duration().milliseconds(), 160);
         assert_eq!(spec.effect(), WindowAnimationType::Fade);
-        // The built-in origin is the surface's own anchor.
+        // the built-in origin is the surface's own anchor.
         assert_eq!(spec.origin(), SlideOrigin::Auto);
     }
 
@@ -587,7 +587,7 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
         animations.layer_open().origin(),
         SlideOrigin::Fixed(WindowAnimationDirection::Up)
     );
-    // An explicit direction ignores whatever the surface is anchored to
+    // an explicit direction ignores whatever the surface is anchored to
     assert_eq!(
         animations
             .layer_open()
@@ -595,7 +595,7 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
             .0,
         WindowAnimationDirection::Up
     );
-    // A written distance is used as written, and never measures anything
+    // a written distance is used as written, and never measures anything
     assert_eq!(animations.layer_open().distance(), fixed(96));
     assert_eq!(
         animations
@@ -606,7 +606,7 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
         96
     );
     assert_eq!(animations.layer_open().duration().milliseconds(), 90);
-    // Independent of the opening, and of every window family.
+    // independent of the opening, and of every window family.
     assert_eq!(animations.layer_close().effect(), WindowAnimationType::Fade);
     assert_eq!(animations.layer_close().duration().milliseconds(), 240);
     assert_eq!(animations.window_open().duration().milliseconds(), 160);
@@ -616,7 +616,7 @@ fn layer_animations_accept_only_translatable_effects() -> Result<(), sweets_conf
 /// `slide_fade` is a slide that also takes the shared machine's alpha
 #[test]
 fn slide_fade_is_a_slide_that_also_fades() -> Result<(), sweets_config::ConfigError> {
-    // Absent, so an existing configuration keeps the opaque slide it had
+    // absent, so an existing configuration keeps the opaque slide it had
     for spec in [
         Config::default().animations().layer_open(),
         Config::default().animations().layer_close(),
@@ -635,7 +635,7 @@ fn slide_fade_is_a_slide_that_also_fades() -> Result<(), sweets_config::ConfigEr
     )?;
     let animations = config.animations();
 
-    // A slide in every respect the shared machine can see, including once the
+    // a slide in every respect the shared machine can see, including once the
     // anchor has resolved its direction
     let open = animations.layer_open();
     assert_eq!(open.effect(), WindowAnimationType::Slide);
@@ -645,12 +645,12 @@ fn slide_fade_is_a_slide_that_also_fades() -> Result<(), sweets_config::ConfigEr
     assert_eq!(direction, WindowAnimationDirection::Left);
     assert_eq!(travel.value(), 64);
 
-    // The two halves are independent, so one may fade while the other does not
+    // the two halves are independent, so one may fade while the other does not
     let close = animations.layer_close();
     assert_eq!(close.effect(), WindowAnimationType::Slide);
     assert!(!close.slide_fades());
 
-    // A section that goes back to a plain visual clears it rather than
+    // a section that goes back to a plain visual clears it rather than
     // retaining the previous candidate's answer
     let config = load_source(
         source(),
@@ -664,7 +664,7 @@ fn slide_fade_is_a_slide_that_also_fades() -> Result<(), sweets_config::ConfigEr
     Ok(())
 }
 
-/// Every whole-object family takes `slide_fade`, and a plain `slide` in every
+/// every whole-object family takes `slide_fade`, and a plain `slide` in every
 /// one of them travels without dissolving
 #[test]
 fn window_families_accept_slide_fade_and_an_auto_distance() -> Result<(), sweets_config::ConfigError>
@@ -705,7 +705,7 @@ fn window_families_accept_slide_fade_and_an_auto_distance() -> Result<(), sweets
     );
     assert_eq!(open.distance(), SlideDistance::Edge);
 
-    // A written number wins over any measurement, and asks for no fade
+    // a written number wins over any measurement, and asks for no fade
     let close = animations.window_close();
     assert_eq!(close.effect(), WindowAnimationType::Slide);
     assert!(!close.slide_fades());
@@ -726,7 +726,7 @@ fn window_families_accept_slide_fade_and_an_auto_distance() -> Result<(), sweets
         WindowAnimationDistance::resolved(5120)
     );
 
-    // A section returning to a plain visual clears the bit rather than
+    // a section returning to a plain visual clears the bit rather than
     // retaining the previous candidate's answer
     let config = load_source(
         source(),
@@ -770,14 +770,14 @@ fn window_families_accept_an_auto_direction() -> Result<(), sweets_config::Confi
             .0,
         WindowAnimationDirection::Right
     );
-    // A slot that lies along no edge derives nothing, and the effect survives
+    // a slot that lies along no edge derives nothing, and the effect survives
     // it: an origin that resolves nothing must not turn a slide into a fade.
     assert_eq!(
         open.resolve(|| None, clearing(900)).0,
         sweets_config::EDGELESS_DIRECTION
     );
 
-    // A written direction never consults the slot at all.
+    // a written direction never consults the slot at all.
     let close = animations.window_close();
     assert_eq!(
         close.origin(),
@@ -859,7 +859,7 @@ fn an_auto_distance_defers_to_the_compositor_measurement() -> Result<(), sweets_
         1337
     );
 
-    // A written number wins over any measurement, on either half.
+    // a written number wins over any measurement, on either half.
     assert_eq!(animations.layer_close().distance(), fixed(120));
     assert_eq!(
         animations
@@ -883,7 +883,7 @@ fn an_auto_distance_defers_to_the_compositor_measurement() -> Result<(), sweets_
         WindowAnimationDistance::RESOLVED_MAX
     );
 
-    // Going back to a written distance clears the policy rather than retaining
+    // going back to a written distance clears the policy rather than retaining
     // the previous candidate's answer
     let config = load_source(
         source(),

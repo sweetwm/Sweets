@@ -131,7 +131,7 @@ impl ScanoutError {
         false
     }
 
-    /// Whether a refused page flip only means "not yet"
+    /// whether a refused page flip only means "not yet"
     pub(super) fn is_transient_queue_failure(&self) -> bool {
         if !matches!(self, Self::Queue(_)) {
             return false;
@@ -190,7 +190,7 @@ mod tests {
         let would_block = ScanoutError::Queue(Box::new(WrappedIo(io::Error::from(
             io::ErrorKind::WouldBlock,
         ))));
-        // The errno a real i915 page flip returned after an output rebuild.
+        // the errno a real i915 page flip returned after an output rebuild.
         let busy = ScanoutError::Queue(Box::new(WrappedIo(io::Error::from_raw_os_error(16))));
         assert!(busy.is_transient_queue_failure());
         let interrupted =

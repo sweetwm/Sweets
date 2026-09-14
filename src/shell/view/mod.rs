@@ -53,14 +53,14 @@ pub(super) struct View {
     appearance: AppearanceDecision,
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
-    /// The view's border colour and the crossfade carrying it, if one is
+    /// the view's border colour and the crossfade carrying it, if one is
     /// running. See [`BorderFade`] for why it is derived rather than pushed.
     pub(super) border_fade: BorderFade,
     pub(super) shadow_fade: BorderFade,
-    /// The view's whole-content opacity and the crossfade carrying it, the
+    /// the view's whole-content opacity and the crossfade carrying it, the
     /// other half of the same focus change. See [`OpacityFade`]
     pub(super) opacity_fade: OpacityFade,
-    /// The view's geometry motion, if one is running. See
+    /// the view's geometry motion, if one is running. See
     /// [`super::transition::motion::GeometryMotion`] for why this is one field.
     pub(super) motion: Option<super::transition::motion::GeometryMotion>,
     pub(super) open: Option<super::transition::open::OpeningPresentation>,
@@ -314,7 +314,7 @@ impl View {
             .map(|geometry| (geometry.size.w, geometry.size.h))
     }
 
-    /// Size carried by the last configure this view actually sent, which the
+    /// size carried by the last configure this view actually sent, which the
     /// held presentation deliberately does not track.
     pub(super) fn configured_content_size(&self) -> Option<(i32, i32)> {
         self.backend.configured_content_size()
@@ -324,7 +324,7 @@ impl View {
         self.content_revision
     }
 
-    /// Evidence from the commit Smithay has already applied. Unlike
+    /// evidence from the commit Smithay has already applied. Unlike
     /// [`Self::pending_commit_evidence`] this cannot be invalidated by another
     /// blocker holding the same commit, so it is the only proof that the
     /// renderer may sample the client's new content.
@@ -392,7 +392,7 @@ impl View {
             .shadow_element(geometry, power, fill, output_name, special)
     }
 
-    /// The opaque rectangle that replaces this view in a blocked capture
+    /// the opaque rectangle that replaces this view in a blocked capture
     pub(super) fn block_out_element(
         &mut self,
         outer: LayoutRect,

@@ -57,7 +57,7 @@ use super::{
     virtual_pointer, workspace, xdg_foreign::XdgForeignState,
 };
 
-/// The close animation a session can actually run, or `None` when none can
+/// the close animation a session can actually run, or `None` when none can
 fn layer_close_animation(
     animations: sweets_config::AnimationsConfig,
 ) -> Option<sweets_config::LayerAnimationSpec> {
@@ -80,7 +80,7 @@ impl State {
         if !self.animation_profiler.enabled() {
             return;
         }
-        // The shell owns every family that can hold the presentation; the
+        // the shell owns every family that can hold the presentation; the
         // layer scene owns the one that cannot, so its members join here where
         // both are reachable
         let mut activity = self.shell.animation_profile_activity();
@@ -402,14 +402,14 @@ impl State {
         self.cleanup_popups();
     }
 
-    /// True while a staged presentation round is mid-swap. See
+    /// true while a staged presentation round is mid-swap. See
     /// `ShellState::presentation_swap_is_incomplete`.
     pub(crate) fn presentation_swap_is_incomplete(&self) -> bool {
         self.shell.presentation_swap_is_incomplete()
     }
 
     pub(crate) fn take_redraw_requested(&mut self) -> bool {
-        // The shell can change presented state from a path that reports no
+        // the shell can change presented state from a path that reports no
         // change to its caller - resuming a motion an action's capture froze
         // and did not use - so it is asked here rather than at every action.
         let shell = self.shell.take_presentation_redraw();
@@ -433,7 +433,7 @@ impl State {
         animations: sweets_config::AnimationsConfig,
     ) -> bool {
         let shell = self.shell.replace_animations_config(animations);
-        // The layer scene keeps its own copy because it gates more than
+        // the layer scene keeps its own copy because it gates more than
         // admission: an ineligible session must not cache a renderer image for
         // every layer root either.
         let layers = self
@@ -467,9 +467,9 @@ impl State {
         self.shell.prepare_window_relayout_frame(sampled_at)
     }
 
-    /// Advances every live border crossfade.
+    /// advances every live border crossfade.
     ///
-    /// Per turn rather than per output: a window's border is the same colour on
+    /// per turn rather than per output: a window's border is the same colour on
     /// every output it is drawn on
     pub(crate) fn prepare_border_frame(&mut self, sampled_at: std::time::Duration) -> bool {
         self.shell.prepare_border_frame(sampled_at)
@@ -479,7 +479,7 @@ impl State {
         self.shell.accept_border_frame()
     }
 
-    /// Advances every live window-opacity crossfade, once per compositor turn
+    /// advances every live window-opacity crossfade, once per compositor turn
     pub(crate) fn prepare_opacity_frame(&mut self, sampled_at: std::time::Duration) -> bool {
         self.shell.prepare_opacity_frame(sampled_at)
     }
@@ -531,13 +531,7 @@ impl State {
         self.shell.accept_window_relayout_frame()
     }
 
-    /// Advances every live layer transition on one output, both halves.
-    ///
-    /// An opening is drawn from its live surface tree through ordinary scene
-    /// surfaces, so it has no renderer cache of its own and therefore no
-    /// failure gate: a frame that fails at all reaches the settle path. A close
-    /// does hold a renderer image, and losing it retires that close through the
-    /// shared `closing_failed` recovery rather than retrying per frame.
+    /// advances every live layer transition on one output, both halves.
     pub(crate) fn prepare_layer_frame(
         &mut self,
         output_name: &str,
@@ -574,16 +568,7 @@ impl State {
         self.shell.resume_queued_resize_transaction()
     }
 
-    /// Settles every cosmetic transition on the desktop, layer surfaces
-    /// included. The families the shell's half covers, and the ones it
-    /// deliberately leaves alone, are named where that half is defined.
-    ///
-    /// The shell owns the transitions that can hold the presentation and the
-    /// layer scene owns one that never can, so the single settle entry point
-    /// has to be here, where both are reachable. Every caller must route
-    /// through this rather than through `ShellState` directly, or a layer
-    /// animation survives a renderer failure, an output topology change, or
-    /// session lock.
+    /// settles every cosmetic transition on the desktop, layer surfaces included.
     pub(crate) fn settle_visual_presentation(&mut self) -> bool {
         let shell = self.shell.settle_visual_presentation();
         let open = self.layers.settle_open_transitions();
@@ -599,7 +584,7 @@ impl State {
         self.shell.settle_window_close_fades()
     }
 
-    /// Retires every layer close, for the same degraded recovery a window
+    /// retires every layer close, for the same degraded recovery a window
     /// close takes: the renderer could not produce a closing image, so the
     /// transition has nothing left to draw.
     pub(crate) fn settle_layer_close_transitions(&mut self) -> bool {
@@ -614,9 +599,9 @@ impl State {
         self.shell.settle_window_relayout()
     }
 
-    /// Applies commits held back by the explicit-sync emulation.
+    /// applies commits held back by the explicit-sync emulation.
     ///
-    /// Runs once per turn before dispatching clients, so a buffered commit
+    /// runs once per turn before dispatching clients, so a buffered commit
     /// lands one full render after it arrived, exactly as an acquire fence
     /// would delay it.
     pub(crate) fn release_deferred_commits(&mut self) {

@@ -65,13 +65,7 @@ fn explicit_log_override_does_not_mutate_the_archive() {
     );
 }
 
-/// A debug-log session must actually be verbose.
-///
-/// The compositor's logging reads `RUST_LOG` and nothing else, so for as long
-/// as `--debug-log` only redirected stderr it produced a durable log with
-/// nothing diagnostic in it. A reproduction captured in that session answered
-/// no question it was started to answer, and two fixes were attempted without
-/// the evidence it should have carried.
+/// a debug-log session must actually be verbose.
 #[test]
 fn a_debug_log_session_is_verbose_and_defers_to_an_explicit_filter() {
     let fixture = Fixture::new("debug-filter");

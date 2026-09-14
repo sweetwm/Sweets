@@ -68,7 +68,7 @@ impl LayerRecord {
         self.id
     }
 
-    /// Whether this record's renderer image is worth keeping
+    /// whether this record's renderer image is worth keeping
     fn wants_close_image(&self) -> bool {
         matches!(self.layer, Layer::Top | Layer::Overlay)
             && self.appearance.animation() != Some(false)
@@ -80,10 +80,10 @@ pub(crate) struct LayerScene {
     next_id: u64,
     on_demand_focus: Option<LayerId>,
     rules: Arc<[LayerRule]>,
-    /// Closes in flight. They outlive their records, which is the whole reason
+    /// closes in flight. They outlive their records, which is the whole reason
     /// they are held here rather than on one
     closing: Vec<transition::LayerCloseTransition>,
-    /// Closes captured this turn and not yet armed with a generation
+    /// closes captured this turn and not yet armed with a generation
     pending_closes: Vec<transition::PendingLayerClose>,
     close_spec: Option<sweets_config::LayerAnimationSpec>,
 }
@@ -98,7 +98,7 @@ struct LayerBlurParameters {
     radius: sweets_config::CornerRadius,
 }
 
-/// Everything about a layer shadow that changes how it is painted. Where it is
+/// everything about a layer shadow that changes how it is painted. Where it is
 /// drawn is the element's own geometry, which the damage tracker follows
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct LayerShadowParameters {
@@ -197,7 +197,7 @@ impl LayerScene {
         update
     }
 
-    /// Installs the close animation, or `None` when nothing can animate one
+    /// installs the close animation, or `None` when nothing can animate one
     pub(crate) fn replace_close_animation(
         &mut self,
         spec: Option<sweets_config::LayerAnimationSpec>,

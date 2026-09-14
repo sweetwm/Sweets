@@ -25,7 +25,7 @@ fn ipc_workspace_location(
         Some(workspace) => {
             sweets_ipc::WorkspaceLocation::Numbered(sweets_ipc::WorkspaceId(workspace.number()))
         }
-        // A view whose workspace is special always resolves a name; the default
+        // a view whose workspace is special always resolves a name; the default
         // stands in only if a record were pruned under a live view
         None => sweets_ipc::WorkspaceLocation::Special(special_name.map_or_else(
             || sweets_config::SpecialName::default().to_string(),

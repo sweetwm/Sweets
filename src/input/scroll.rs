@@ -1,10 +1,10 @@
 use smithay::{backend::input::Axis, input::pointer::AxisFrame};
 use sweets_config::ScrollDirection;
 
-/// Value of one wheel detent in the `v120` units libinput reports
+/// value of one wheel detent in the `v120` units libinput reports
 const DETENT: i32 = 120;
 
-/// Accumulated fraction of a detent, so a high-resolution wheel that reports
+/// accumulated fraction of a detent, so a high-resolution wheel that reports
 /// many small steps per notch still fires a binding once per notch
 #[derive(Default)]
 pub(super) struct ScrollTicks {
@@ -13,16 +13,16 @@ pub(super) struct ScrollTicks {
 }
 
 impl ScrollTicks {
-    /// Discards a partial detent, so a gesture the compositor did not consume
+    /// discards a partial detent, so a gesture the compositor did not consume
     /// cannot complete one later
     pub(super) fn reset(&mut self) {
         self.horizontal = 0;
         self.vertical = 0;
     }
 
-    /// Returns the direction of the detent this frame completed, if any
+    /// returns the direction of the detent this frame completed, if any
     pub(super) fn accumulate(&mut self, frame: &AxisFrame) -> Option<ScrollDirection> {
-        // Only a wheel is discretized. A touchpad reports a continuous
+        // only a wheel is discretized. A touchpad reports a continuous
         // distance, which this file deliberately does not translate
         if !matches!(
             frame.source,
@@ -45,7 +45,7 @@ impl ScrollTicks {
             Axis::Horizontal => &mut self.horizontal,
             Axis::Vertical => &mut self.vertical,
         };
-        // A reversal abandons whatever the previous direction had gathered
+        // a reversal abandons whatever the previous direction had gathered
         if accumulated.signum() != delta.signum() {
             *accumulated = 0;
         }
@@ -64,7 +64,7 @@ impl ScrollTicks {
     }
 }
 
-/// One frame's travel along an axis, in `v120` units
+/// one frame's travel along an axis, in `v120` units
 fn discrete_delta(axis: Axis, frame: &AxisFrame) -> i32 {
     let index = match axis {
         Axis::Horizontal => 0,

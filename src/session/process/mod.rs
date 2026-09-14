@@ -350,13 +350,13 @@ struct LaunchedProcess {
     child: Child,
 }
 
-/// Restores ordinary child signal state and optionally creates an owned session.
+/// restores ordinary child signal state and optionally creates an owned session.
 #[expect(
     unsafe_code,
     reason = "Command::pre_exec runs a closure after fork; the invariant is stated below"
 )]
 fn configure_child(command: &mut Command, new_session: bool) {
-    // SAFETY: `pre_exec` runs after fork in the single-threaded child. The
+    // sAFETY: `pre_exec` runs after fork in the single-threaded child. The
     // closure performs only async-signal-safe signal-mask and setsid syscalls.
     unsafe {
         command.pre_exec(move || {

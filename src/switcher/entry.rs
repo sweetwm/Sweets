@@ -1,13 +1,13 @@
 use crate::{desktop::ViewId, shell::ViewIcon};
 
-/// Bytes of window text one row may carry. Titles are client-controlled, and
+/// bytes of window text one row may carry. Titles are client-controlled, and
 /// the row is elided to the panel width long before this, so the bound only has
 /// to keep the rasterizer's input finite
 const TEXT_BYTES: usize = 256;
 
 const UNTITLED: &str = "Untitled window";
 
-/// One window the switcher offers
+/// one window the switcher offers
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct SwitcherEntry {
     id: ViewId,
@@ -35,7 +35,7 @@ impl SwitcherEntry {
         self.id
     }
 
-    /// The window's own title, or a placeholder when it has none
+    /// the window's own title, or a placeholder when it has none
     pub(crate) fn title(&self) -> &str {
         if self.title.is_empty() {
             UNTITLED
@@ -44,7 +44,7 @@ impl SwitcherEntry {
         }
     }
 
-    /// The application identity drawn beneath the title, empty when unknown
+    /// the application identity drawn beneath the title, empty when unknown
     pub(crate) fn app_id(&self) -> &str {
         &self.app_id
     }

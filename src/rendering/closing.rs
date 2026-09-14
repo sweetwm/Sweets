@@ -37,7 +37,7 @@ struct CloseObjectQualification {
 struct CachedCloseObject {
     qualification: CloseObjectQualification,
     texture: GlesTexture,
-    /// The rectangle the object was composited over, which is `close.outer`
+    /// the rectangle the object was composited over, which is `close.outer`
     /// grown to whatever the snapshot's elements actually cover
     bounds: Rectangle<i32, Logical>,
 }

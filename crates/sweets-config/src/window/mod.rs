@@ -2,7 +2,7 @@ pub(crate) mod lua;
 
 use crate::{ViewDim, ViewOpacity};
 
-/// Per-window compositor appearance.
+/// per-window compositor appearance.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct WindowConfig {
     corner_radius: CornerRadius,
@@ -12,7 +12,7 @@ pub struct WindowConfig {
     dim_inactive: ViewDim,
 }
 
-/// Four logical-pixel corner radii in CSS order.
+/// four logical-pixel corner radii in CSS order.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CornerRadius {
     top_left: u16,
@@ -22,7 +22,7 @@ pub struct CornerRadius {
 }
 
 impl CornerRadius {
-    /// Creates four radii in CSS order.
+    /// creates four radii in CSS order.
     pub const fn from_corners(corners: [u16; 4]) -> Self {
         let [top_left, top_right, bottom_right, bottom_left] = corners;
         Self {
@@ -33,7 +33,7 @@ impl CornerRadius {
         }
     }
 
-    /// Creates one uniform radius for all four corners.
+    /// creates one uniform radius for all four corners.
     pub const fn uniform(radius: u16) -> Self {
         Self {
             top_left: radius,
@@ -43,7 +43,7 @@ impl CornerRadius {
         }
     }
 
-    /// Returns the radii in CSS order: top-left, top-right, bottom-right, bottom-left.
+    /// returns the radii in CSS order: top-left, top-right, bottom-right, bottom-left.
     pub const fn corners(self) -> [u16; 4] {
         [
             self.top_left,
@@ -53,27 +53,27 @@ impl CornerRadius {
         ]
     }
 
-    /// Whether every corner is square.
+    /// whether every corner is square.
     pub const fn is_zero(self) -> bool {
         self.top_left == 0 && self.top_right == 0 && self.bottom_right == 0 && self.bottom_left == 0
     }
 }
 
 impl WindowConfig {
-    /// Largest accepted logical-pixel corner radius.
+    /// largest accepted logical-pixel corner radius.
     pub const MAX_CORNER_RADIUS: u16 = 1024;
 
-    /// Managed-window content radius.
+    /// managed-window content radius.
     pub const fn corner_radius(self) -> CornerRadius {
         self.corner_radius
     }
 
-    /// Whole-content opacity every managed window starts from while focused
+    /// whole-content opacity every managed window starts from while focused
     pub const fn opacity(self) -> ViewOpacity {
         self.opacity
     }
 
-    /// Whole-content opacity every managed window starts from while another
+    /// whole-content opacity every managed window starts from while another
     /// window holds focus
     pub const fn unfocused_opacity(self) -> ViewOpacity {
         self.unfocused_opacity
@@ -83,13 +83,13 @@ impl WindowConfig {
         self.corner_radius = radius;
     }
 
-    /// Whole-content opacity every managed window uses while a pointer move
+    /// whole-content opacity every managed window uses while a pointer move
     /// grab carries it, absent until a configuration names one
     pub const fn dragged_opacity(self) -> Option<ViewOpacity> {
         self.dragged_opacity
     }
 
-    /// Darkening every managed window applies while another window holds
+    /// darkening every managed window applies while another window holds
     /// focus, disabled until a configuration names one
     pub const fn dim_inactive(self) -> ViewDim {
         self.dim_inactive

@@ -10,11 +10,7 @@ use smithay::{
     },
 };
 
-/// Returns whether every mapped surface in the rendered tree has unit protocol alpha.
-///
-/// Smithay applies `wp_alpha_modifier_v1` while constructing each surface render
-/// element. Sweets reads the same committed cache only for the earlier primary-plane
-/// admission decision; it does not mirror or mutate client-owned multiplier state.
+/// returns whether every mapped surface in the rendered tree has unit protocol alpha.
 pub(crate) fn surface_tree_constant_alpha_is_opaque(root: &WlSurface) -> bool {
     if !root.alive() {
         return false;

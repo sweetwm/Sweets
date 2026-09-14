@@ -78,7 +78,7 @@ impl State {
         if !self.accept_virtual_input() {
             return;
         }
-        // A virtual pointer has always been able to start the interactive
+        // a virtual pointer has always been able to start the interactive
         // grabs, so a binding it matches is queued rather than discarded. The
         // protocol is already restricted to unrestricted clients
         if let Some(dispatched) =

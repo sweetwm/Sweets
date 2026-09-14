@@ -14,7 +14,7 @@ pub(crate) struct OpeningRuleSnapshot {
     pub(crate) generation: u64,
     pub(crate) identity: ViewIdentity,
     pub(crate) policy: OpeningPolicy,
-    /// The rule set that resolved this decision, retained so a diagnostic
+    /// the rule set that resolved this decision, retained so a diagnostic
     /// reports the rules the view actually saw rather than the live set
     pub(crate) rules: Arc<[WindowRule]>,
     pub(crate) resolution_error: Option<RuleResolutionError>,
@@ -110,7 +110,7 @@ impl OpeningDecision {
         &self.identity
     }
 
-    /// The rule set this decision was resolved from
+    /// the rule set this decision was resolved from
     pub(super) fn rules(&self) -> &Arc<[WindowRule]> {
         &self.rules
     }
@@ -159,12 +159,12 @@ impl ShellState {
         })
     }
 
-    /// Retained `xdg-activation` policy for the managed view owning `surface`
+    /// retained `xdg-activation` policy for the managed view owning `surface`
     pub(crate) fn activation_policy(&self, surface: &WlSurface) -> Option<OnActivate> {
         self.view_activation_policy(|view| view.root_surface() == surface)
     }
 
-    /// Retained `xdg-activation` policy for the managed view owning an X11 window
+    /// retained `xdg-activation` policy for the managed view owning an X11 window
     pub(crate) fn x11_activation_policy(&self, window: u32) -> Option<OnActivate> {
         self.view_activation_policy(|view| view.x11_window_id() == Some(window))
     }

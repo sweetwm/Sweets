@@ -131,7 +131,7 @@ fn observed_window(view: &ToplevelSnapshot) -> ObservedWindow {
     }
 }
 
-/// Projects the metadata exactly as the singular `window` query publishes it, so
+/// projects the metadata exactly as the singular `window` query publishes it, so
 /// a change the published snapshot would truncate away raises no event.
 fn observed_window_metadata(view: &ToplevelSnapshot) -> ObservedWindowMetadata {
     ObservedWindowMetadata {

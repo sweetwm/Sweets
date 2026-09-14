@@ -57,7 +57,7 @@ impl XdgView {
         }
     }
 
-    /// The icon protocol is double-buffered, so the committed value is only
+    /// the icon protocol is double-buffered, so the committed value is only
     /// available once the client commits its root surface
     pub(super) fn refresh_icon(&mut self) {
         self.icon.refresh(self.surface.wl_surface());
@@ -99,13 +99,7 @@ impl XdgView {
             .flatten()
     }
 
-    /// Size carried by the last configure this view actually sent.
-    ///
-    /// The held presentation records what the user last saw, which is not the
-    /// same thing: a superseded transaction can emit a configure whose round
-    /// never reaches the renderer. Comparing this cached size against the next
-    /// protocol target is the only way to notice that the client is living on
-    /// an intermediate configure.
+    /// size carried by the last configure this view actually sent.
     pub(super) fn configured_content_size(&self) -> Option<(i32, i32)> {
         self.configured
             .and_then(|configuration| configuration.size)

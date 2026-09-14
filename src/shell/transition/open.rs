@@ -1,4 +1,4 @@
-//! Ownership policy for a window arriving on screen
+//! ownership policy for a window arriving on screen
 
 use std::time::Duration;
 
@@ -18,7 +18,7 @@ use crate::shell::{
 pub(in crate::shell) struct OpeningPresentation {
     output_name: String,
     content: LayoutRect,
-    /// True when this is a window returning from fully minimized rather than
+    /// true when this is a window returning from fully minimized rather than
     /// one being mapped, which selects the configured family and its pose
     restore: bool,
     fade: WindowVisibilityFade,
@@ -96,7 +96,7 @@ impl OpeningPresentation {
         self.fade.effect()
     }
 
-    /// True when this opening draws its window away from its layout rectangle,
+    /// true when this opening draws its window away from its layout rectangle,
     /// which is what hit testing cannot invert
     pub(in crate::shell) fn is_transformed(&self) -> bool {
         self.effect() != sweets_config::WindowAnimationType::Fade
@@ -295,7 +295,7 @@ impl ShellState {
             );
             let generation = self.next_generation();
             let spec = resolved.spec();
-            // A resolved direction cannot say where it came from, and a report
+            // a resolved direction cannot say where it came from, and a report
             // is usually about a window entering from an edge nobody named
             tracing::debug!(
                 ?id,
@@ -411,7 +411,7 @@ impl ShellState {
                 view.open = None;
             }
         }
-        // A round that only retains is paced by these openings, so it retires
+        // a round that only retains is paced by these openings, so it retires
         // with the last of them
         self.prune_relayout_batch();
         let resumed = self.resume_queued_resize_transaction();
@@ -486,7 +486,7 @@ impl ShellState {
             .map(OpeningPresentation::scene_sample)
     }
 
-    /// The sample a round superseding this opening starts from
+    /// the sample a round superseding this opening starts from
     pub(in crate::shell) fn open_accepted_presentation(
         &self,
         id: ViewId,
@@ -574,7 +574,7 @@ mod tests {
         LayoutRect::new((10, 20), (100, 80))
     }
 
-    /// These specs all write their distance, so the measurement is inert and
+    /// these specs all write their distance, so the measurement is inert and
     /// the object stands in for its own output
     fn resolved(spec: sweets_config::WindowAnimationSpec) -> ResolvedVisibility {
         ResolvedVisibility::measured(
@@ -847,7 +847,7 @@ mod tests {
             true,
             |id| id == first,
         ));
-        // The same shape when the incumbent really did leave the desktop
+        // the same shape when the incumbent really did leave the desktop
         assert!(!coordinated_open_membership(
             &[first],
             &[second],

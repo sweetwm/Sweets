@@ -185,7 +185,7 @@ impl OpeningRenderCache {
                 output,
             )
             .ok_or(OpeningRenderError::Shader)?;
-            // The dim is composited above the content and the border beside
+            // the dim is composited above the content and the border beside
             // it, so it leads the list a whole-object opening renders into its
             // own texture
             let mut elements = Vec::new();
@@ -303,7 +303,7 @@ impl OpeningRenderCache {
                 opacity: pending.opacity,
                 radius: pending.radius,
             };
-            // A resize superseding this opening interpolates from the alpha it
+            // a resize superseding this opening interpolates from the alpha it
             // was accepted at, so the copy it samples must be opaque
             let resize_source =
                 pending
@@ -370,7 +370,7 @@ fn prepare_fade(
         accepted_opacity: (open.opacity * open.fade).clamp(0.0, 1.0),
         accepted_radius: open.radius,
         whole_object: false,
-        // The same pixels without the fade, so a resize taking this opening
+        // the same pixels without the fade, so a resize taking this opening
         // over interpolates the alpha itself instead of compounding it
         resize_source: Some(OpeningResizeSource { texture, content }),
     })
@@ -394,7 +394,7 @@ fn prepare_content_texture(
         output_name: open.destination.output_name.clone(),
         outer: open.outer,
         content: open.content,
-        // Refresh only when a newer complete client tree is committed. Each
+        // refresh only when a newer complete client tree is committed. Each
         // submitted frame still owns one coherent offscreen representation.
         content_revision: open.content_revision,
         output_geometry: output.geometry,

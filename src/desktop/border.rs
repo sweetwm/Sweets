@@ -126,7 +126,7 @@ impl DesktopState {
         if urgent && self.focused() == Some(id) {
             return false;
         }
-        // The index comes from this same vector and nothing mutates it before
+        // the index comes from this same vector and nothing mutates it before
         // the write, so the assignment cannot be out of bounds
         let Some(index) = self
             .views

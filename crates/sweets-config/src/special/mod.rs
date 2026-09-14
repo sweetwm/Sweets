@@ -4,14 +4,14 @@ pub(crate) mod lua;
 
 use crate::Rgba;
 
-/// Visual policy for the private special workspace overlay.
+/// visual policy for the private special workspace overlay.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SpecialConfig {
     dim: Rgba,
 }
 
 impl SpecialConfig {
-    /// Color composited between the special workspace and the numbered desktop.
+    /// color composited between the special workspace and the numbered desktop.
     pub fn dim(self) -> Rgba {
         self.dim
     }
@@ -29,21 +29,21 @@ impl Default for SpecialConfig {
     }
 }
 
-/// Number of distinct special workspaces one session may hold
+/// number of distinct special workspaces one session may hold
 pub const MAX_SPECIAL_WORKSPACES: usize = 16;
 
-/// Longest special workspace name, in bytes
+/// longest special workspace name, in bytes
 const MAX_NAME_BYTES: usize = 32;
 
-/// Validated name of one special workspace
+/// validated name of one special workspace
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct SpecialName(Arc<str>);
 
 impl SpecialName {
-    /// Name the unnamed `special_toggle` and `special_move` forms resolve to
+    /// name the unnamed `special_toggle` and `special_move` forms resolve to
     pub const DEFAULT: &'static str = "default";
 
-    /// Validates one name, returning `None` when it is not a plain identifier
+    /// validates one name, returning `None` when it is not a plain identifier
     pub fn parse(name: &str) -> Option<Self> {
         if name.is_empty() || name.len() > MAX_NAME_BYTES {
             return None;
@@ -53,7 +53,7 @@ impl SpecialName {
             .then(|| Self(Arc::from(name)))
     }
 
-    /// The name as written
+    /// the name as written
     pub fn as_str(&self) -> &str {
         &self.0
     }

@@ -51,7 +51,7 @@ impl State {
 
     pub(crate) fn apply_config_error_bar_result(&mut self, result: ConfigErrorBarResult) {
         if self.config_error_bars.apply(result) {
-            // The bar's height decides where a top-anchored indicator starts,
+            // the bar's height decides where a top-anchored indicator starts,
             // so the indicator is re-placed once that height is known.
             self.mode_indicator_outputs_changed();
             self.redraw_requested = true;

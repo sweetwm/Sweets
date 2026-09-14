@@ -38,7 +38,7 @@ impl CompositorHandler for State {
         add_pre_commit_hook::<Self, _>(surface, |state, _display, surface| {
             state.frame_diagnostics.prepare_commit(surface);
             state.prepare_explicit_sync_commit(surface);
-            // Registered here, alongside the real acquire point, so the
+            // registered here, alongside the real acquire point, so the
             // transaction observes the same ordering a GPU client produces.
             if let Some(deferred) = state.deferred_commits.as_mut()
                 && let Some(barrier) = deferred.defer(surface)
@@ -104,7 +104,7 @@ impl CompositorHandler for State {
                         .current_focus()
                         .and_then(|target| target.wl_surface_owned())
                         .is_some_and(|surface| surface == mapped.surface);
-                    // Map admission selects and configures the view before
+                    // map admission selects and configures the view before
                     // wl_keyboard.enter is delivered. Send one post-enter
                     // configure so synchronous client dialogs do not wait
                     // indefinitely with an unpresented first frame.

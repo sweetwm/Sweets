@@ -40,7 +40,7 @@ impl ShellState {
             self.settle_numbered_workspace_transitions();
             return;
         }
-        // Arm every output, not only the selected one: a numbered switch
+        // arm every output, not only the selected one: a numbered switch
         // resolves to the workspace's own output, and the one that ends up
         // changing is not known until the switch has run. `finish` keeps only
         // the outputs that actually changed.
@@ -66,7 +66,7 @@ impl ShellState {
         }
     }
 
-    /// Keeps the armed outputs whose visible workspace the switch actually
+    /// keeps the armed outputs whose visible workspace the switch actually
     /// changed, and drops the rest
     pub(in crate::shell) fn finish_workspace_switch_intent(&mut self) -> bool {
         let contexts = self.desktop.workspace_contexts();
@@ -178,7 +178,7 @@ impl ShellState {
         self.settle_special_workspace_transition() | self.settle_numbered_workspace_transitions()
     }
 
-    /// Drops the armed intents and leaves everything already sliding alone
+    /// drops the armed intents and leaves everything already sliding alone
     pub(in crate::shell) fn discard_workspace_switch_intents(&mut self) {
         self.presentation.pending_workspaces.clear();
     }
@@ -245,7 +245,7 @@ impl ShellState {
     }
 }
 
-/// The workspace an armed output ended up showing, when the switch changed it
+/// the workspace an armed output ended up showing, when the switch changed it
 fn switched_workspace(
     intent: &WorkspaceSwitchIntent,
     contexts: &[(WorkspaceId, String, LayoutRect)],
@@ -343,26 +343,24 @@ mod tests {
             (workspace(4), "DP-2".to_owned(), other),
         ];
 
-        // The monitor the action was issued from did not change: a numbered
+        // the monitor the action was issued from did not change: a numbered
         // switch resolves to the workspace's own output, so this one is out
         assert_eq!(
             switched_workspace(&intent("DP-1", 2, bounds), &contexts),
             None
         );
-        // The monitor that actually changed is kept, though it need not be the
-        // selected one. This is the regression: it used to be unreachable,
-        // because only the selected output was ever armed
+        // the output that changed is kept even when another output was selected
         assert_eq!(
             switched_workspace(&intent("DP-2", 3, other), &contexts),
             Some(workspace(4))
         );
-        // Geometry moving under the workspace is a reconfiguration, not a
+        // geometry moving under the workspace is a reconfiguration, not a
         // slide, so the armed output is dropped even though the number differs
         assert_eq!(
             switched_workspace(&intent("DP-2", 3, bounds), &contexts),
             None
         );
-        // An output that disappeared between arming and finishing
+        // an output that disappeared between arming and finishing
         assert_eq!(
             switched_workspace(&intent("DP-9", 3, bounds), &contexts),
             None

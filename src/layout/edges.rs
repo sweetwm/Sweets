@@ -1,6 +1,6 @@
 use super::LayoutRect;
 
-/// Logical-pixel lengths removed from each side of a rectangle
+/// logical-pixel lengths removed from each side of a rectangle
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct LayoutEdges {
     top: i32,
@@ -10,7 +10,7 @@ pub(crate) struct LayoutEdges {
 }
 
 impl LayoutEdges {
-    /// Bound on one resolved edge, matching `sweets_config::Edges::MAX`
+    /// bound on one resolved edge, matching `sweets_config::Edges::MAX`
     const MAX: i32 = 4_096;
 
     pub(crate) fn new(top: i32, bottom: i32, left: i32, right: i32) -> Self {
@@ -23,7 +23,7 @@ impl LayoutEdges {
         }
     }
 
-    /// The same length on all four edges
+    /// the same length on all four edges
     #[cfg(test)]
     pub(crate) fn uniform(length: i32) -> Self {
         Self::new(length, length, length, length)
@@ -38,13 +38,13 @@ impl LayoutEdges {
         )
     }
 
-    /// Whether both axes can hold this inset with a pixel left over
+    /// whether both axes can hold this inset with a pixel left over
     pub(crate) fn fits(self, bounds: LayoutRect) -> bool {
         self.left.saturating_add(self.right) < bounds.size.0.max(0)
             && self.top.saturating_add(self.bottom) < bounds.size.1.max(0)
     }
 
-    /// Removes each edge from `bounds`, keeping both axes at least one pixel wide
+    /// removes each edge from `bounds`, keeping both axes at least one pixel wide
     pub(crate) fn inset(self, bounds: LayoutRect) -> LayoutRect {
         let width = bounds.size.0.max(0);
         let height = bounds.size.1.max(0);
@@ -63,7 +63,7 @@ impl LayoutEdges {
     }
 }
 
-/// Reduces one axis' pair of edges so the remainder keeps at least one pixel
+/// reduces one axis' pair of edges so the remainder keeps at least one pixel
 fn bounded_pair(near: i32, far: i32, span: i32) -> (i32, i32) {
     let total = near.saturating_add(far);
     let room = span.saturating_sub(1).max(0);

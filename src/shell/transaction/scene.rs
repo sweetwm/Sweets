@@ -1,23 +1,4 @@
-//! One complete sample of what the desktop is presenting.
-//!
-//! The sample has two halves that were previously stored apart. The global
-//! half - membership, focus, the covering window, special membership and the
-//! special overlay - lived as five independently nullable fields on
-//! `Presentation`. The per-view half - outer and content geometry,
-//! visual output, output exclusivity and appearance - lived on each `View`.
-//! Nothing tied them together, so every capture, handoff and teardown path had
-//! to keep two descriptions of the visible desktop in step by hand, and any
-//! path that updated one and not the other produced exactly the disagreement
-//! this codebase has spent a long time chasing.
-//!
-//! Both halves now live here. A partial global sample is unrepresentable, and
-//! per-view geometry is reached through the same value that describes
-//! membership.
-//!
-//! One asymmetry is deliberate and is now stated by the type rather than
-//! implied by a loop somewhere else: releasing the held sample keeps the
-//! per-view entry of any view the caller marks as retained. Minimized views use
-//! that to keep a restore source after the chain goes idle.
+//! one complete sample of what the desktop is presenting.
 
 use std::collections::HashMap;
 
@@ -26,26 +7,20 @@ use crate::desktop::ViewId;
 use crate::layout::LayoutRect;
 use crate::shell::appearance::PresentedAppearance;
 
-/// How a view was covering its workspace in the presented sample.
-///
-/// The sample carried an untyped list of maximized views, which could not
-/// answer whether a covering window was maximized or fullscreen. That
-/// distinction decides whether a round may animate the window's geometry: a
-/// fullscreen state change is the protocol signal by which a client recomposes
-/// its content, and a resize interpolates between two frames of one picture.
+/// how a view was covering its workspace in the presented sample.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum CoverKind {
     Maximized,
     Fullscreen,
-    /// One view its layout presents alone, its siblings mapped behind it.
+    /// one view its layout presents alone, its siblings mapped behind it.
     ///
-    /// Distinct from `Maximized` because nothing about the view's own state
+    /// distinct from `Maximized` because nothing about the view's own state
     /// says it covers - its workspace's layout does - so it stops covering the
     /// moment the layout changes or another view is promoted over it.
     Layout,
 }
 
-/// One covering view and the kind of cover it held.
+/// one covering view and the kind of cover it held.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) struct PresentedCover {
     pub(in crate::shell) view: ViewId,
@@ -53,7 +28,7 @@ pub(in crate::shell) struct PresentedCover {
 }
 
 impl PresentedCover {
-    /// The views in `covers` holding `kind`.
+    /// the views in `covers` holding `kind`.
     pub(in crate::shell) fn views_of(covers: &[Self], kind: CoverKind) -> Vec<ViewId> {
         covers
             .iter()
@@ -63,7 +38,7 @@ impl PresentedCover {
     }
 }
 
-/// One view's presented geometry and appearance.
+/// one view's presented geometry and appearance.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct PresentedView {
     outer: LayoutRect,
@@ -71,16 +46,7 @@ pub(super) struct PresentedView {
     output_name: String,
     output_exclusive: bool,
     appearance: PresentedAppearance,
-    /// The rectangle the renderer last drew this view at, when that is not the
-    /// sample above.
-    ///
-    /// The sample is the view's slot, which is what a later round animates. A
-    /// transformed resize draws the window away from that slot, and its own
-    /// transition is the only thing that knows where - so retiring it without
-    /// recording this leaves anything freezing the presentation afterwards, a
-    /// close above all, holding the slot and clipping the image it is drawn
-    /// from. Stored absolute rather than as a transform because the slot it
-    /// was relative to may be gone by then too.
+    /// the rectangle the renderer last drew this view at, when that is not the sample above.
     drawn: Option<crate::shell::transition::resize::ResizeGeometry>,
 }
 
@@ -106,12 +72,7 @@ impl PresentedView {
     }
 }
 
-/// The membership a transition is moving toward.
-///
-/// Maximized cover and per-view appearance are deliberately absent. Both are
-/// resolved at handoff rather than at admission, because a live appearance
-/// reload during the round must reach the target; freezing them here would
-/// silently pin the desktop to the styling that existed when the round opened.
+/// the membership a transition is moving toward.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct TargetMembership {
     order: Vec<ViewId>,
@@ -139,7 +100,7 @@ impl TargetMembership {
         &self.order
     }
 
-    /// Consumes the membership at handoff, where the caller supplies the
+    /// consumes the membership at handoff, where the caller supplies the
     /// maximized cover it resolves from live state.
     pub(super) fn into_hold_parts(
         self,
@@ -152,7 +113,7 @@ impl TargetMembership {
         (self.order, self.focus, self.special, self.special_overlay)
     }
 
-    /// Removes a destroyed view from every part of the target together, for
+    /// removes a destroyed view from every part of the target together, for
     /// the same reason [`PresentedScene::forget`] exists.
     pub(super) fn forget(&mut self, view_id: ViewId, replacement_focus: Option<ViewId>) {
         self.order.retain(|candidate| *candidate != view_id);
@@ -163,7 +124,7 @@ impl TargetMembership {
     }
 }
 
-/// The global half of the sample, present only while a chain holds the desktop.
+/// the global half of the sample, present only while a chain holds the desktop.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct HeldSample {
     order: Vec<ViewId>,
@@ -180,7 +141,7 @@ pub(super) struct PresentedScene {
 }
 
 impl PresentedScene {
-    /// Installs the global half. The per-view half is written separately as
+    /// installs the global half. The per-view half is written separately as
     /// each view's geometry is captured or handed off.
     pub(super) fn hold(
         &mut self,
@@ -255,9 +216,9 @@ impl PresentedScene {
         );
     }
 
-    /// Records where a transformed transition last drew this view.
+    /// records where a transformed transition last drew this view.
     ///
-    /// Separate from [`Self::set_view`], which clears it: every other caller
+    /// separate from [`Self::set_view`], which clears it: every other caller
     /// holds a settled sample, and only a live transition has anything to
     /// leave behind.
     pub(super) fn set_view_drawn(
@@ -270,9 +231,9 @@ impl PresentedScene {
         }
     }
 
-    /// Applies a live appearance decision to a view that is already held.
+    /// applies a live appearance decision to a view that is already held.
     ///
-    /// A reload restyles held windows at their source geometry without
+    /// a reload restyles held windows at their source geometry without
     /// restarting the transaction, so this touches appearance and nothing else.
     pub(super) fn replace_appearance_decision(
         &mut self,
@@ -307,9 +268,9 @@ impl PresentedScene {
         }
     }
 
-    /// Removes one view from the sample, keeping every part consistent.
+    /// removes one view from the sample, keeping every part consistent.
     ///
-    /// A destroyed view must leave membership, cover, special membership,
+    /// a destroyed view must leave membership, cover, special membership,
     /// focus and its own geometry together; forgetting it from one place and
     /// not another is what made the sample disagree with itself.
     pub(super) fn forget(&mut self, view_id: ViewId, replacement_focus: Option<ViewId>) {
@@ -325,7 +286,7 @@ impl PresentedScene {
         }
     }
 
-    /// Drops the held sample and every per-view entry the caller does not
+    /// drops the held sample and every per-view entry the caller does not
     /// retain. A retained view keeps its geometry as a later restore source.
     pub(super) fn release_held(&mut self, retain: impl Fn(ViewId) -> bool) {
         self.held = None;
@@ -386,7 +347,7 @@ mod tests {
             }),
         );
         scene.forget(gone, Some(survivor));
-        // Membership, cover, special membership and geometry drop together,
+        // membership, cover, special membership and geometry drop together,
         // and focus moves rather than dangling on a view that is gone.
         assert_eq!(scene.order(), Some([survivor].as_slice()));
         assert_eq!(scene.covers(), Some([].as_slice()));
@@ -410,7 +371,7 @@ mod tests {
             None,
         );
         scene.release_held(|view_id| view_id == minimized);
-        // The global sample is gone, so membership queries fall back to live
+        // the global sample is gone, so membership queries fall back to live
         // state, but the retained view keeps a restore source.
         assert!(!scene.is_held());
         assert_eq!(scene.order(), None);

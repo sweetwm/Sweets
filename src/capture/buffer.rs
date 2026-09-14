@@ -81,7 +81,7 @@ impl CaptureBuffer {
                             .ok_or(CaptureError::BufferTooLarge)?,
                     )
                     .ok_or(CaptureError::BufferTooLarge)?;
-                // SAFETY: Smithay grants mutable access to this SHM mapping for
+                // sAFETY: Smithay grants mutable access to this SHM mapping for
                 // the callback lifetime. `validate_shm_layout` proves every
                 // destination row is within `length`; source bounds are checked
                 // above and rows do not overlap.

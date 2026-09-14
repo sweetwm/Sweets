@@ -113,7 +113,7 @@ pub struct WorkspaceSnapshot {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpecialWorkspaceSnapshot {
-    /// Name this special workspace is addressed by
+    /// name this special workspace is addressed by
     pub name: String,
     pub visible: bool,
     pub output: Option<OutputId>,
@@ -133,7 +133,7 @@ pub struct WindowSnapshot {
     pub output: Option<OutputId>,
     pub active: bool,
     pub floating: bool,
-    /// Whether this floating window is carried onto every numbered workspace
+    /// whether this floating window is carried onto every numbered workspace
     /// its output shows. `workspace` reports the one it is currently on
     pub pinned: bool,
     pub maximized: bool,
@@ -144,7 +144,7 @@ pub struct WindowSnapshot {
     pub icon: Option<WindowIconSnapshot>,
 }
 
-/// One window's committed `xdg-toplevel-icon-v1` state
+/// one window's committed `xdg-toplevel-icon-v1` state
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowIconSnapshot {
@@ -152,37 +152,37 @@ pub struct WindowIconSnapshot {
     pub buffers: Vec<WindowIconBufferSnapshot>,
 }
 
-/// One square icon buffer the client declared
+/// one square icon buffer the client declared
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowIconBufferSnapshot {
-    /// Edge length of the square buffer in pixels
+    /// edge length of the square buffer in pixels
     pub size: i32,
-    /// Buffer scale the client declared for that pixel data
+    /// buffer scale the client declared for that pixel data
     pub scale: i32,
-    /// Whether `window_icon` can deliver this buffer's pixels
+    /// whether `window_icon` can deliver this buffer's pixels
     pub retained: bool,
 }
 
-/// One icon buffer's pixels, the only wire field that carries image data
+/// one icon buffer's pixels, the only wire field that carries image data
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowIconPixelsSnapshot {
     pub window: WindowId,
-    /// Edge length of the square buffer in pixels
+    /// edge length of the square buffer in pixels
     pub size: i32,
-    /// Buffer scale the client declared for that pixel data
+    /// buffer scale the client declared for that pixel data
     pub scale: i32,
     pub format: WindowIconPixelFormat,
     /// `size * size * 4` bytes, row-major, base64 with padding
     pub data: String,
 }
 
-/// Pixel layout of a [`WindowIconPixelsSnapshot`]
+/// pixel layout of a [`WindowIconPixelsSnapshot`]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WindowIconPixelFormat {
-    /// Four bytes per pixel in R, G, B, A order, alpha premultiplied
+    /// four bytes per pixel in R, G, B, A order, alpha premultiplied
     Rgba8888Premultiplied,
 }
 
@@ -193,7 +193,7 @@ pub enum WindowKind {
     X11,
 }
 
-/// One live layer-shell root. Popups are intentionally independent and absent
+/// one live layer-shell root. Popups are intentionally independent and absent
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayerSnapshot {
@@ -272,16 +272,16 @@ pub struct WindowRuleSnapshot {
     pub diagnostics: Vec<RuleDiagnostic>,
 }
 
-/// One configured rule that accepted this window's opening identity
+/// one configured rule that accepted this window's opening identity
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatchedRuleSnapshot {
-    /// Zero-based declaration order within the generation that resolved it
+    /// zero-based declaration order within the generation that resolved it
     pub index: u32,
     pub matcher: RuleMatcherSnapshot,
 }
 
-/// Predicates one matched rule declared
+/// predicates one matched rule declared
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleMatcherSnapshot {
@@ -292,7 +292,7 @@ pub struct RuleMatcherSnapshot {
     pub transient: Option<bool>,
 }
 
-/// One bounded string predicate as it was configured
+/// one bounded string predicate as it was configured
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct StringMatchSnapshot {

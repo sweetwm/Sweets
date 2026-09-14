@@ -1,6 +1,6 @@
 pub(crate) mod lua;
 
-/// Edge snapping applied to a floating window's pointer grab
+/// edge snapping applied to a floating window's pointer grab
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SnapConfig {
     enabled: bool,
@@ -10,10 +10,10 @@ pub struct SnapConfig {
 }
 
 impl SnapConfig {
-    /// Largest accepted capture distance, in logical pixels
+    /// largest accepted capture distance, in logical pixels
     pub const GAP_MAX: u16 = 256;
 
-    /// A policy with every field given explicitly, each bounded to its
+    /// a policy with every field given explicitly, each bounded to its
     /// accepted range
     pub fn new(enabled: bool, monitor_gap: u16, window_gap: u16, respect_gaps: bool) -> Self {
         Self {
@@ -24,22 +24,22 @@ impl SnapConfig {
         }
     }
 
-    /// Whether a floating pointer grab snaps at all
+    /// whether a floating pointer grab snaps at all
     pub fn enabled(self) -> bool {
         self.enabled
     }
 
-    /// Distance within which an edge captures the work-area boundary
+    /// distance within which an edge captures the work-area boundary
     pub fn monitor_gap(self) -> u16 {
         self.monitor_gap
     }
 
-    /// Distance within which an edge captures another floating window
+    /// distance within which an edge captures another floating window
     pub fn window_gap(self) -> u16 {
         self.window_gap
     }
 
-    /// Whether a captured edge lands a configured gap away instead of flush
+    /// whether a captured edge lands a configured gap away instead of flush
     pub fn respect_gaps(self) -> bool {
         self.respect_gaps
     }

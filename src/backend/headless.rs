@@ -1,15 +1,4 @@
-//! Offscreen multi-output backend for automated presentation testing.
-//!
-//! The nested backend is structurally single-output: Smithay's winit backend
-//! builds its own `EventLoop` on every initialization and winit permits one per
-//! process. Cross-output transitions therefore had no automated coverage at
-//! all, which is where several presentation defects hid.
-//!
-//! This backend renders each configured output into its own offscreen GLES
-//! target through the same scene, damage, cursor and capture paths the nested
-//! and native backends use, so a test exercises real rendering rather than a
-//! simulation. It has no session, no input devices and no hardware planes;
-//! everything is driven through IPC and observed through capture.
+//! offscreen multi-output backend for automated presentation testing.
 
 use std::{error::Error as StdError, fmt, time::Instant};
 
@@ -46,7 +35,7 @@ use crate::{
 
 const REFRESH_MILLIHZ: i32 = 60_000;
 
-/// One configured offscreen output.
+/// one configured offscreen output.
 pub(crate) struct HeadlessOutputSpec {
     pub(crate) name: String,
     pub(crate) size: Size<i32, Physical>,
@@ -70,7 +59,7 @@ struct HeadlessOutput {
 
 pub(crate) struct HeadlessBackend {
     renderer: GlesRenderer,
-    /// One image store for every output, because they share one renderer.
+    /// one image store for every output, because they share one renderer.
     view_images: ViewImageCache,
     outputs: Vec<HeadlessOutput>,
     clear_color: [f32; 4],
@@ -87,7 +76,7 @@ impl HeadlessBackend {
             .next()
             .ok_or_else(|| Error::new("no EGL device is available for the headless backend"))?;
         let display = {
-            // SAFETY: the device comes from Smithay's own enumeration and is
+            // sAFETY: the device comes from Smithay's own enumeration and is
             // moved into the display, which owns it for its whole lifetime.
             #[expect(
                 unsafe_code,
@@ -100,7 +89,7 @@ impl HeadlessBackend {
         .context("opening the EGL display")?;
         let context = EGLContext::new(&display).context("creating the EGL context")?;
         let mut renderer = {
-            // SAFETY: the context is created here, is never made current on
+            // sAFETY: the context is created here, is never made current on
             // another thread, and is owned by the renderer from this point on.
             #[expect(
                 unsafe_code,
@@ -343,12 +332,7 @@ impl HeadlessBackend {
         finish_capture_readback(&mut self.renderer, target, buffer, mapping)
     }
 
-    /// Renders one output into its offscreen target.
-    ///
-    /// The target is never presented to a display, so there is no page flip and
-    /// no submission; a frame is complete when the damage tracker returns. The
-    /// presentation feedback and sequence still advance so client pacing
-    /// behaves exactly as it does on a real output.
+    /// renders one output into its offscreen target.
     pub(crate) fn render(
         &mut self,
         output_name: &str,

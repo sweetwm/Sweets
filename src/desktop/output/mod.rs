@@ -15,9 +15,9 @@ pub(crate) use placement::{
 };
 
 impl DesktopState {
-    /// Every output that is showing a numbered workspace, with its bounds.
+    /// every output that is showing a numbered workspace, with its bounds.
     ///
-    /// A numbered switch resolves to the workspace's own output, which need not
+    /// a numbered switch resolves to the workspace's own output, which need not
     /// be the selected one, so an animation cannot be armed for the selected
     /// output alone.
     pub(crate) fn workspace_contexts(&self) -> Vec<(WorkspaceId, String, LayoutRect)> {
@@ -69,12 +69,7 @@ impl DesktopState {
             .is_some_and(|output| contains_rect(output.bounds, geometry))
     }
 
-    /// How much of `geometry` currently occupies `output_name`.
-    ///
-    /// Seam-crossing geometry motions use this to choose the one output clock
-    /// that advances their shared sample. Both outputs still draw the sample;
-    /// selecting one clock keeps the two halves coherent at mixed refresh
-    /// rates.
+    /// how much of `geometry` currently occupies `output_name`.
     pub(crate) fn output_overlap_area(&self, output_name: &str, geometry: LayoutRect) -> i64 {
         self.outputs
             .iter()
@@ -83,13 +78,7 @@ impl DesktopState {
             .unwrap_or(0)
     }
 
-    /// The area a layout places its slots in, which a bar's exclusive zone has
-    /// already been taken out of
-    ///
-    /// This is the frame `direction = "auto"` reads a window's slot against: a
-    /// window under a bar lies along the top of the *work area*, not of the
-    /// output. How far it must then travel is measured against the output,
-    /// because a slide leaves the screen rather than stopping at the bar
+    /// returns the layout area after layer-shell exclusive zones are removed.
     pub(crate) fn output_work_area(&self, output_name: &str) -> Option<LayoutRect> {
         self.outputs
             .iter()

@@ -39,12 +39,12 @@ pub(in crate::protocol) struct IdleState {
     timer_dirty: bool,
 }
 
-/// The live sources currently holding the session's idle timers off
+/// the live sources currently holding the session's idle timers off
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct IdleInhibitSources {
-    /// A live, visible `idle-inhibit-unstable-v1` inhibitor surface
+    /// a live, visible `idle-inhibit-unstable-v1` inhibitor surface
     clients: bool,
-    /// A mapped view whose `idle_inhibit` window rule is satisfied
+    /// a mapped view whose `idle_inhibit` window rule is satisfied
     rules: bool,
 }
 
@@ -211,7 +211,7 @@ impl State {
         self.idle.notify_activity(Instant::now());
     }
 
-    /// Recomputes idle inhibition from live state. Both sources are folds, so
+    /// recomputes idle inhibition from live state. Both sources are folds, so
     /// every path that can end inhibition - a client crash, an unmap, a
     /// workspace switch, a focus change, a session lock, a reload - converges
     /// here without a cleanup path of its own
@@ -221,7 +221,7 @@ impl State {
         let clients = inhibitors.iter().any(|surface| {
             inhibitor_is_effective(surface.is_alive(), self.surface_is_visible(surface))
         });
-        // A locked session shows no window, so no window rule may keep it awake.
+        // a locked session shows no window, so no window rule may keep it awake.
         let rules = !self.is_session_locked() && self.shell.rule_idle_inhibition();
         self.idle
             .set_sources(IdleInhibitSources { clients, rules }, Instant::now());

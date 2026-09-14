@@ -94,13 +94,13 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) minimized: bool,
     pub(crate) fullscreen: bool,
     pub(crate) floating: bool,
-    /// Whether this view is carried onto every numbered workspace its output shows
+    /// whether this view is carried onto every numbered workspace its output shows
     pub(crate) pinned: bool,
     pub(crate) urgent: bool,
-    /// Whether this view's `idle_inhibit` window rule is currently satisfied
+    /// whether this view's `idle_inhibit` window rule is currently satisfied
     pub(crate) idle_inhibit: bool,
     pub(crate) workspace: crate::desktop::WorkspaceRef,
-    /// Name of the special workspace holding this view, when it is in one
+    /// name of the special workspace holding this view, when it is in one
     pub(crate) special_name: Option<sweets_config::SpecialName>,
     pub(crate) output_name: Option<String>,
     pub(crate) target: Option<LayoutRect>,
@@ -136,7 +136,7 @@ pub(crate) struct ShellState {
     opening_rules: OpeningRuleSet,
     appearance_rules: AppearanceRuleSet,
     presentation_audit: audit::PresentationAudit,
-    /// Set when the shell changed presented state outside a transaction and
+    /// set when the shell changed presented state outside a transaction and
     /// nothing else will ask for the frame that shows it.
     presentation_redraw: bool,
 }
@@ -145,41 +145,35 @@ struct FloatingResize {
     view_id: crate::desktop::ViewId,
 }
 
-/// One presentation whose view is in the source scene and absent from the
-/// target, held from a renderer-owned image until a barrier releases it.
-///
-/// Closing windows, minimizing windows and vacated tile covers are the same
-/// thing seen from three policies. None can be drawn from a live surface any
-/// more, all hold still until the reflow that replaces them is ready, and all
-/// retire at a barrier. Only [`OutgoingKind`] and the policy that admits them
-/// differ, so they share one list, one frame hook and one retirement path.
+/// one presentation whose view is in the source scene and absent from the target, held from a
+/// renderer-owned image until a barrier releases it.
 pub(super) struct OutgoingPresentation {
     view_id: crate::desktop::ViewId,
     output_name: String,
     kind: OutgoingKind,
     barrier: Option<Barrier>,
-    /// Where the view sat in the source presentation order, which is the order
+    /// where the view sat in the source presentation order, which is the order
     /// these images keep among themselves once they are detached from it.
     source_rank: usize,
     special: bool,
     effects: Vec<SceneBlur>,
-    /// The shadow captured with the image, at the geometry it was frozen at.
-    /// Its owner may already be gone, so nothing can re-resolve it
+    /// the shadow captured with the image, at the geometry it was frozen at.
+    /// its owner may already be gone, so nothing can re-resolve it
     shadow: Option<SceneBorder>,
     fade: transition::visibility::WindowVisibilityFade,
     block_out_from: sweets_config::BlockOutFrom,
     block_out_id: smithay::backend::renderer::element::Id,
 }
 
-/// Which policy owns an outgoing presentation, and the state only it needs.
+/// which policy owns an outgoing presentation, and the state only it needs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum OutgoingKind {
-    /// A window that has closed. `held_focus` keeps the visual focus border on
+    /// a window that has closed. `held_focus` keeps the visual focus border on
     /// this image until the survivor's final geometry is presented.
     Closing { held_focus: bool },
-    /// A window that has minimized, and that a rapid toggle may reverse.
+    /// a window that has minimized, and that a rapid toggle may reverse.
     Minimizing,
-    /// A frozen copy of a tiled root left in its source slot while the live
+    /// a frozen copy of a tiled root left in its source slot while the live
     /// root follows an interactive move. It never travels: it holds still and
     /// retires with the sibling reflow barrier, so client configure latency
     /// cannot expose the vacated workspace area.
@@ -187,7 +181,7 @@ pub(super) enum OutgoingKind {
 }
 
 impl OutgoingKind {
-    /// True for an image detached from the scene, which draws above live
+    /// true for an image detached from the scene, which draws above live
     /// content. A vacated cover instead draws below live roots, because the
     /// window it copies is still on screen following the pointer.
     pub(super) const fn is_detached(self) -> bool {
@@ -300,7 +294,7 @@ impl ShellState {
         self.desktop.special_workspaces()
     }
 
-    /// Applies the special workspace names the accepted configuration addresses
+    /// applies the special workspace names the accepted configuration addresses
     pub(crate) fn replace_special_names(&mut self, names: &[sweets_config::SpecialName]) {
         self.desktop.replace_special_names(names);
     }
@@ -326,12 +320,12 @@ impl ShellState {
         self.desktop.sync_outputs(outputs);
     }
 
-    /// The accepted animation policy
+    /// the accepted animation policy
     pub(crate) const fn animations(&self) -> sweets_config::AnimationsConfig {
         self.animations
     }
 
-    /// Installs the work areas that close an output-topology change
+    /// installs the work areas that close an output-topology change
     pub(crate) fn finish_output_sync(&mut self, work_areas: &[(String, LayoutRect)]) {
         self.capture_resize_presentation();
         self.desktop.set_output_work_areas(work_areas);
@@ -340,10 +334,10 @@ impl ShellState {
         self.reconfigure_popups_for_output();
     }
 
-    /// Applies the work areas the layer scene reports
+    /// applies the work areas the layer scene reports
     pub(crate) fn update_work_areas(&mut self, work_areas: &[(String, LayoutRect)]) -> bool {
         if !self.desktop.work_areas_change_usable_area(work_areas) {
-            // The desktop still records the reported source, which is what a
+            // the desktop still records the reported source, which is what a
             // later strut or output change re-derives its work area from
             self.desktop.set_output_work_areas(work_areas);
             return false;
@@ -360,7 +354,7 @@ impl ShellState {
         self.desktop.set_workspace_rules(rules);
     }
 
-    /// Applies the accepted configuration's workspace-to-output assignment
+    /// applies the accepted configuration's workspace-to-output assignment
     pub(crate) fn replace_workspace_rules(
         &mut self,
         rules: &[sweets_config::WorkspaceRule],
@@ -804,7 +798,7 @@ impl ShellState {
         true
     }
 
-    /// Centers the focused window: a scrolling column in its lane, a floating
+    /// centers the focused window: a scrolling column in its lane, a floating
     /// window in its work area
     pub(crate) fn center_focused_window(&mut self) -> bool {
         if self.desktop.focused_is_on_a_strip() {
@@ -1222,7 +1216,7 @@ impl ShellState {
     ) -> WorkspaceActionOutcome {
         self.capture_special_workspace_presentation();
         let switched = self.desktop.toggle_special_workspace(name);
-        // Read after the desktop has answered: showing a second name hides the
+        // read after the desktop has answered: showing a second name hides the
         // first, so the request is a reveal even though one was already up
         let showing = self.desktop.special_workspace_visible();
         if switched {

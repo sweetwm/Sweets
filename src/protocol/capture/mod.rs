@@ -51,7 +51,7 @@ impl WlrStreamReferences {
 pub(crate) struct CaptureScene {
     pub(crate) elements: Vec<crate::shell::SceneElement>,
     pub(crate) cursor_offset: smithay::utils::Point<f64, smithay::utils::Logical>,
-    /// Whether a block-out rule changed this scene from the displayed one
+    /// whether a block-out rule changed this scene from the displayed one
     pub(crate) blocked: bool,
 }
 

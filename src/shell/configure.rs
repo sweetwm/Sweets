@@ -73,7 +73,7 @@ impl ShellState {
         let target = if !mapped {
             self.desktop.initial_content_target(id)
         } else if self.desktop.is_minimized(id) {
-            // An unconstrained configure lets a hidden client replace the reusable
+            // an unconstrained configure lets a hidden client replace the reusable
             // slot-sized buffer with an arbitrary fallback before restore.
             self.presented_view_target(id).map(|(_, content)| content)
         } else {

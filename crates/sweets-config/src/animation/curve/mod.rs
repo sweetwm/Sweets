@@ -1,8 +1,8 @@
-//! Animation curves and the parse-time registry of their names
+//! animation curves and the parse-time registry of their names
 
 pub(crate) mod lua;
 
-/// Validated CSS cubic-bezier control points `(x1, y1, x2, y2)`
+/// validated CSS cubic bezier control points
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AnimationCurve {
     control_points: [f64; 4],
@@ -32,7 +32,7 @@ impl AnimationCurve {
     }
 }
 
-// Construction rejects non-finite values, so equality is reflexive.
+// construction rejects non-finite values, so equality is reflexive
 impl Eq for AnimationCurve {}
 
 impl Default for AnimationCurve {
@@ -59,21 +59,15 @@ pub(crate) const BUILTIN: [(&str, AnimationCurve); 6] = [
     ),
 ];
 
-/// Why a `sweets.curve` declaration was refused
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CurveNameError {
-    /// Empty, over-long, or not made of letters, digits, `_` and `-`
     Malformed,
-    /// One of [`BUILTIN`], which every configuration may rely on meaning
-    /// the same thing
     Builtin,
-    /// Already declared by this same layer
     Duplicate,
-    /// The registry is full
     Limit,
 }
 
-/// Names declared by the configuration, resolved while it is still running
+/// names declared by the configuration, resolved while it is still running
 #[derive(Debug, Default)]
 pub(crate) struct CurveRegistry {
     entries: Vec<Entry>,
@@ -88,7 +82,7 @@ struct Entry {
 }
 
 impl CurveRegistry {
-    /// Bounds what an untrusted configuration can make the registry hold
+    /// bounds what an untrusted configuration can make the registry hold
     pub(crate) const LIMIT: usize = 32;
     const NAME_LIMIT_BYTES: usize = 64;
 
@@ -139,9 +133,6 @@ impl CurveRegistry {
             })
     }
 
-    /// Every name a `curve = "..."` could resolve to right now, for an error
-    /// message: a misspelling and a use before its declaration look identical
-    /// otherwise
     pub(crate) fn known_names(&self) -> String {
         BUILTIN
             .iter()
@@ -216,7 +207,7 @@ mod tests {
             registry.declare("one-too-many", curve),
             Err(CurveNameError::Limit)
         );
-        // The bound is on distinct names, so a layer may still overlay one
+        // the bound is on distinct names, so a layer may still overlay one
         registry.begin_layer();
         assert_eq!(registry.declare("curve0", curve), Ok(()));
     }

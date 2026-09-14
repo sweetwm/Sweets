@@ -15,7 +15,7 @@ impl DesktopState {
         self.apply_work_area_sources(sources)
     }
 
-    /// Whether these reported work areas would change any output's usable area
+    /// whether these reported work areas would change any output's usable area
     pub(crate) fn work_areas_change_usable_area(
         &self,
         work_areas: &[(String, LayoutRect)],
@@ -25,7 +25,7 @@ impl DesktopState {
         })
     }
 
-    /// Installs a new reserved margin, re-deriving every output's work area
+    /// installs a new reserved margin, re-deriving every output's work area
     pub(crate) fn replace_struts(&mut self, struts: LayoutEdges) -> bool {
         if self.struts == struts {
             return false;
@@ -39,7 +39,7 @@ impl DesktopState {
         self.apply_work_area_sources(sources)
     }
 
-    /// Applies struts to each output's reported work area and retiles what moved
+    /// applies struts to each output's reported work area and retiles what moved
     fn apply_work_area_sources(&mut self, sources: Vec<(OutputId, LayoutRect)>) -> bool {
         let mut changes = Vec::new();
         for (output_id, source) in sources {
@@ -101,7 +101,7 @@ impl DesktopState {
     }
 }
 
-/// Carries an output's pre-strut work area onto its new bounds
+/// carries an output's pre-strut work area onto its new bounds
 pub(super) fn translated_work_area(output: &OutputRecord, bounds: LayoutRect) -> LayoutRect {
     let source = output.work_area_source;
     let translated = LayoutRect::new(
@@ -120,7 +120,7 @@ pub(super) fn translated_work_area(output: &OutputRecord, bounds: LayoutRect) ->
     contained_work_area(bounds, translated)
 }
 
-/// The pre-strut work area an output takes from the reported layer scene
+/// the pre-strut work area an output takes from the reported layer scene
 fn work_area_source(output: &OutputRecord, work_areas: &[(String, LayoutRect)]) -> LayoutRect {
     let requested = work_areas
         .iter()

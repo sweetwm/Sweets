@@ -16,7 +16,7 @@ mod supervisor;
 
 use supervisor::{RestartPolicy, STABLE_GENERATION_AGE};
 
-/// Marks the one Wayland client created for Sweets' current XWayland process.
+/// marks the one Wayland client created for Sweets' current XWayland process.
 #[derive(Debug)]
 pub(crate) struct InternalXWaylandIdentity {
     generation: u64,

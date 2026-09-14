@@ -2,28 +2,28 @@ pub(crate) mod lua;
 
 use std::time::Duration;
 
-/// Compositor-owned XCursor theme, logical size, and visibility policy
+/// compositor-owned XCursor theme, logical size, and visibility policy
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CursorConfig {
     theme: Option<String>,
     size: u16,
     hide_on_key_press: bool,
-    /// Seconds of pointer inactivity before hiding. `0` disables the policy
+    /// seconds of pointer inactivity before hiding. `0` disables the policy
     inactive_timeout: u16,
 }
 
 impl CursorConfig {
-    /// Installed XCursor theme name
+    /// installed XCursor theme name
     pub fn theme(&self) -> Option<&str> {
         self.theme.as_deref()
     }
 
-    /// Cursor size in logical pixels
+    /// cursor size in logical pixels
     pub fn size(&self) -> u16 {
         self.size
     }
 
-    /// Whether a physical key press hides the cursor until genuine physical pointer input
+    /// whether a physical key press hides the cursor until genuine physical pointer input
     pub fn hide_on_key_press(&self) -> bool {
         self.hide_on_key_press
     }

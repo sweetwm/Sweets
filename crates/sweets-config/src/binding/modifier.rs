@@ -1,14 +1,13 @@
 use crate::binding::{ALT, BindingModifiers, CTRL, ModKey, SHIFT, SUPER};
 
-/// Placeholder bit for `MOD`, replaced by the configured modifier at resolution
+/// placeholder bit for `MOD`, replaced by the configured modifier
 const COMPOSITOR: u8 = 1 << 4;
 
-/// Modifier bits parsed from a specification, before `MOD` is resolved
+/// modifier bits parsed from a specification, before `MOD`
 #[derive(Clone, Copy)]
 pub(crate) struct ModifierTemplate(u8);
 
 impl ModifierTemplate {
-    /// Parses the `+`-separated modifier names preceding a trigger name
     pub(crate) fn parse<'spec>(
         names: impl IntoIterator<Item = &'spec str>,
     ) -> Result<Self, String> {
@@ -23,7 +22,6 @@ impl ModifierTemplate {
         Ok(Self(modifiers))
     }
 
-    /// Substitutes the configured modifier for `MOD`
     pub(crate) fn resolve(self, mod_key: ModKey) -> Result<BindingModifiers, String> {
         let mut modifiers = self.0;
         if modifiers & COMPOSITOR != 0 {

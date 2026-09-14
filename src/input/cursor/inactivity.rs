@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-/// Calloop timer request drained once per event-loop turn
+/// calloop timer request drained once per event-loop turn
 pub(crate) enum CursorInactivityTimerUpdate {
     Unchanged,
     Cancel,
@@ -36,14 +36,14 @@ impl CursorInactivity {
         self.timeout.is_some()
     }
 
-    /// Record genuine physical pointer input without touching the registration
+    /// record genuine physical pointer input without touching the registration
     pub(in crate::input) fn record_activity(&mut self, now: Instant) {
         if self.timeout.is_some() {
             self.last_activity = now;
         }
     }
 
-    /// Replace the configured timeout, disarming when its value changed
+    /// replace the configured timeout, disarming when its value changed
     pub(in crate::input) fn replace_timeout(&mut self, timeout: Option<Duration>) {
         if self.timeout == timeout {
             return;
@@ -52,7 +52,7 @@ impl CursorInactivity {
         self.disarm();
     }
 
-    /// Arm while the cursor is visible and the policy is on, cancel otherwise
+    /// arm while the cursor is visible and the policy is on, cancel otherwise
     pub(in crate::input) fn refresh(&mut self, cursor_visible: bool) {
         match (self.timeout.filter(|_| cursor_visible), self.armed) {
             (Some(timeout), false) => {

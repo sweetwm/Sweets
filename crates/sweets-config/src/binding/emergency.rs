@@ -5,11 +5,11 @@ use crate::binding::{
     CycleDirection, DirectCommand, Direction, ModKey, ResizeAxis, ResizeDirection, SHIFT,
 };
 
-/// Evdev codes of the two buttons the built-in interactive grabs use
+/// evdev codes of the two buttons the built-in interactive grabs use
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 
-/// Bindings present before any configuration is applied
+/// bindings present before any configuration is applied
 pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<Binding> {
     let mut bindings = Vec::new();
     let base = mod_key.bit();

@@ -80,7 +80,7 @@ impl InputState {
             hide_on_key_press: config.cursor().hide_on_key_press(),
             inactivity: CursorInactivity::new(config.cursor().inactive_timeout()),
         };
-        // The cursor starts visible, so a configured timeout is already running
+        // the cursor starts visible, so a configured timeout is already running
         state.refresh_cursor_inactivity();
         state
     }

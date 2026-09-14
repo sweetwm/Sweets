@@ -21,7 +21,7 @@ pub(crate) use profile::{
 };
 pub(crate) use timeline::{Timeline, TimelineError};
 
-/// Identity assigned to one immutable transition description
+/// identity assigned to one immutable transition description
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct TransitionGeneration(u64);
 
@@ -38,7 +38,7 @@ impl TransitionGeneration {
     }
 }
 
-/// One frozen time sample
+/// one frozen time sample
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct AnimationFrameSample {
     generation: TransitionGeneration,

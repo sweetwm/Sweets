@@ -144,7 +144,7 @@ impl State {
         let settled_transform =
             state == ButtonState::Pressed && self.shell.settle_transformed_presentations();
         if settled_transform {
-            // Until inverse-transform hit testing is proven, an opening transform
+            // until inverse-transform hit testing is proven, an opening transform
             // yields to the first genuine button before focus or grab routing.
             self.request_redraw();
         }
@@ -166,7 +166,7 @@ impl State {
                     }
                 }
                 ButtonMatch::Action(dispatched) => {
-                    // A bound button acts on the window it was pressed over,
+                    // a bound button acts on the window it was pressed over,
                     // exactly as the interactive grab already does
                     self.focus_toplevel_under_pointer(target.as_ref());
                     info!(

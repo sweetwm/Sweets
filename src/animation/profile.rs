@@ -18,7 +18,7 @@ pub(crate) enum AnimationFamily {
     Minimize,
     Workspace,
     SpecialWorkspace,
-    /// A layer-shell surface entering the scene. Unlike every family above it,
+    /// a layer-shell surface entering the scene. Unlike every family above it,
     /// this one can never hold the presentation.
     Layer,
 }

@@ -1,4 +1,4 @@
-//! Edge snapping for floating pointer grabs
+//! edge snapping for floating pointer grabs
 
 use sweets_config::SnapConfig;
 
@@ -6,44 +6,44 @@ use crate::layout::LayoutRect;
 
 use super::{OutputId, ViewId};
 
-/// How much further than the capture distance the pointer must travel before a
+/// how much further than the capture distance the pointer must travel before a
 /// captured edge lets go
 const RELEASE_FACTOR: i32 = 2;
 
-/// Largest number of other floating windows one grab compares against
+/// largest number of other floating windows one grab compares against
 pub(super) const CANDIDATE_MAX: usize = 16;
 
-/// Which of an interval's two edges a grab may move on one axis
+/// which of an interval's two edges a grab may move on one axis
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SnapEdges {
-    /// A move carries the whole interval, so either edge may lead
+    /// a move carries the whole interval, so either edge may lead
     Both,
-    /// A resize dragging the low edge
+    /// a resize dragging the low edge
     Near,
-    /// A resize dragging the high edge
+    /// a resize dragging the high edge
     Far,
-    /// A resize that does not move this axis at all
+    /// a resize that does not move this axis at all
     Fixed,
 }
 
-/// Which edge of the dragged interval a target applies to
+/// which edge of the dragged interval a target applies to
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SnapEdge {
     Near,
     Far,
 }
 
-/// One coordinate an edge of the dragged rectangle may land on
+/// one coordinate an edge of the dragged rectangle may land on
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct SnapTarget {
     position: i32,
     edge: SnapEdge,
-    /// Capture distance for the class this target came from
+    /// capture distance for the class this target came from
     threshold: i32,
 }
 
 impl SnapTarget {
-    /// How far the dragged interval must travel for this target to be met
+    /// how far the dragged interval must travel for this target to be met
     fn offset(self, interval: (i32, i32)) -> i32 {
         let edge = match self.edge {
             SnapEdge::Near => interval.0,
@@ -52,7 +52,7 @@ impl SnapTarget {
         self.position.saturating_sub(edge)
     }
 
-    /// Whether this grab may move the edge this target names, and whether doing
+    /// whether this grab may move the edge this target names, and whether doing
     /// so would leave the interval non-degenerate
     fn viable(self, interval: (i32, i32), edges: SnapEdges) -> bool {
         match (edges, self.edge) {
@@ -64,13 +64,13 @@ impl SnapTarget {
     }
 }
 
-/// The snap targets one grab compares against, collected once at grab start so
+/// the snap targets one grab compares against, collected once at grab start so
 /// no motion event scans the desktop
 pub(super) struct SnapCandidates {
-    /// Where the dragged window's own edges may land, already reduced by the
+    /// where the dragged window's own edges may land, already reduced by the
     /// outer gap when the sampled policy respects gaps
     bounds: LayoutRect,
-    /// Outer rectangles of the other floating windows sharing that output
+    /// outer rectangles of the other floating windows sharing that output
     windows: Vec<LayoutRect>,
 }
 
@@ -80,21 +80,21 @@ impl SnapCandidates {
     }
 }
 
-/// The captured target on each axis, held across motion events
+/// the captured target on each axis, held across motion events
 #[derive(Default)]
 struct SnapLatch {
     horizontal: Option<SnapTarget>,
     vertical: Option<SnapTarget>,
 }
 
-/// One floating grab's sampled snap policy and its candidate set
+/// one floating grab's sampled snap policy and its candidate set
 pub(super) struct FloatingSnap {
     pub(super) view_id: ViewId,
-    /// Sampled at grab start, so a reload cannot change the rule mid-gesture
+    /// sampled at grab start, so a reload cannot change the rule mid-gesture
     policy: SnapConfig,
-    /// Spacing a captured window edge lands at, zero unless gaps are respected
+    /// spacing a captured window edge lands at, zero unless gaps are respected
     inner_gap: i32,
-    /// The output the candidate set was collected on
+    /// the output the candidate set was collected on
     pub(super) output: Option<OutputId>,
     candidates: SnapCandidates,
     latch: SnapLatch,
@@ -122,7 +122,7 @@ impl FloatingSnap {
         self.policy
     }
 
-    /// Replaces the candidate set after the grab crossed onto another output
+    /// replaces the candidate set after the grab crossed onto another output
     pub(super) fn rebind(&mut self, output: Option<OutputId>, candidates: SnapCandidates) {
         self.output = output;
         self.candidates = candidates;
@@ -145,7 +145,7 @@ impl FloatingSnap {
         LayoutRect::new((x, y), (width, height))
     }
 
-    /// How far this axis travels to meet its captured target, zero when none is
+    /// how far this axis travels to meet its captured target, zero when none is
     fn resolve(&mut self, geometry: LayoutRect, axis: Axis, edges: SnapEdges) -> i32 {
         let interval = axis.interval(geometry);
         let latch = match axis {
@@ -156,7 +156,7 @@ impl FloatingSnap {
             *latch = None;
             return 0;
         }
-        // A captured target holds over a band wider than the one that captured
+        // a captured target holds over a band wider than the one that captured
         // it, so a slow sweep through the boundary cannot chatter
         if let Some(held) = *latch
             && held.viable(interval, edges)
@@ -197,7 +197,7 @@ impl FloatingSnap {
     }
 }
 
-/// Visits every target on `axis`, allocating nothing
+/// visits every target on `axis`, allocating nothing
 fn for_each_target(
     candidates: &SnapCandidates,
     geometry: LayoutRect,
@@ -227,7 +227,7 @@ fn for_each_target(
     let across = axis.other().interval(geometry);
     for other in &candidates.windows {
         let interval = axis.interval(*other);
-        // Aligning one edge with another is meaningful however the two windows
+        // aligning one edge with another is meaningful however the two windows
         // are placed, so it asks nothing of the perpendicular axis
         visit(SnapTarget {
             position: interval.0,
@@ -239,7 +239,7 @@ fn for_each_target(
             edge: SnapEdge::Far,
             threshold: window,
         });
-        // Butting against a window only means something while the two actually
+        // butting against a window only means something while the two actually
         // lie beside each other on the perpendicular axis
         if !overlaps(across, axis.other().interval(*other)) {
             continue;
@@ -271,7 +271,7 @@ impl Axis {
         }
     }
 
-    /// The rectangle's low and high coordinate on this axis
+    /// the rectangle's low and high coordinate on this axis
     fn interval(self, rect: LayoutRect) -> (i32, i32) {
         match self {
             Self::Horizontal => (rect.location.0, rect.location.0.saturating_add(rect.size.0)),
@@ -297,11 +297,11 @@ fn apply_axis(location: i32, size: i32, offset: i32, edges: SnapEdges) -> (i32, 
 }
 
 impl super::DesktopState {
-    /// Samples the snap policy and collects this grab's candidate set
+    /// samples the snap policy and collects this grab's candidate set
     pub(super) fn begin_floating_snap(&mut self, id: ViewId) {
         let policy = self.snap;
         if !policy.enabled() {
-            // A session with snapping off pays nothing per grab
+            // a session with snapping off pays nothing per grab
             self.floating_snap = None;
             return;
         }
@@ -370,7 +370,7 @@ impl super::DesktopState {
         SnapCandidates::new(bounds, windows)
     }
 
-    /// Where the dragged window's own edges may land on this output
+    /// where the dragged window's own edges may land on this output
     fn snap_bounds(
         &self,
         id: ViewId,
@@ -390,7 +390,7 @@ impl super::DesktopState {
             .map_or(0, |workspace| self.gaps_for_workspace(workspace).inner())
     }
 
-    /// The workspace whose geometry this grab snaps within, which is the one
+    /// the workspace whose geometry this grab snaps within, which is the one
     /// the grab currently occupies rather than the one the view belongs to
     fn snap_workspace(&self, id: ViewId, output: Option<OutputId>) -> Option<super::WorkspaceRef> {
         self.snap_workspace_for_output(output)
@@ -451,11 +451,11 @@ mod tests {
     #[test]
     fn a_captured_edge_holds_over_a_wider_band_than_captured_it() {
         let mut snap = snap(policy(10, 0, false), 0, Vec::new());
-        // Outside the capture distance the pointer is followed exactly
+        // outside the capture distance the pointer is followed exactly
         assert_eq!(moved_to(&mut snap, 25), 25);
-        // Inside it the near edge lands on the work area
+        // inside it the near edge lands on the work area
         assert_eq!(moved_to(&mut snap, 7), 0);
-        // A captured edge holds out to `RELEASE_FACTOR` times that distance
+        // a captured edge holds out to `RELEASE_FACTOR` times that distance
         assert_eq!(moved_to(&mut snap, 15), 0);
         assert_eq!(moved_to(&mut snap, 10 * RELEASE_FACTOR), 0);
         // and lets go beyond it, without recapturing at the release boundary
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn each_class_captures_only_within_its_own_gap() {
         let neighbour = LayoutRect::new((300, 400), (100, 100));
-        // A window gap of zero leaves an adjacent window no pull at all
+        // a window gap of zero leaves an adjacent window no pull at all
         let mut windows_off = snap(policy(10, 0, false), 0, vec![neighbour]);
         assert_eq!(moved_to(&mut windows_off, 195), 195);
         assert_eq!(moved_to(&mut windows_off, 6), 0);
@@ -513,9 +513,9 @@ mod tests {
     fn butting_against_a_window_needs_a_perpendicular_overlap_but_aligning_does_not() {
         let elsewhere = LayoutRect::new((300, 40), (100, 100));
         let mut snap = snap(policy(0, 10, false), 0, vec![elsewhere]);
-        // Nothing lies beside the dragged window, so its right edge is free
+        // nothing lies beside the dragged window, so its right edge is free
         assert_eq!(moved_to(&mut snap, 197), 197);
-        // Its left edge still aligns with the other window's left edge
+        // its left edge still aligns with the other window's left edge
         assert_eq!(moved_to(&mut snap, 296), 300);
     }
 
@@ -523,7 +523,7 @@ mod tests {
     fn a_resize_moves_only_the_edge_it_drags() {
         let mut snap = snap(policy(10, 0, false), 0, Vec::new());
         let geometry = LayoutRect::new((400, 400), (100, 100));
-        // The vertical axis is not being dragged, so it is left alone even
+        // the vertical axis is not being dragged, so it is left alone even
         // though its near edge sits inside the work area's capture distance
         let dragged = snap.apply(
             LayoutRect::new((400, 6), (100, 100)),
@@ -531,7 +531,7 @@ mod tests {
         );
         assert_eq!(dragged.location, (400, 6));
         assert_eq!(dragged.size, (100, 100));
-        // Growing the high edge onto the work area moves the edge, not the window
+        // growing the high edge onto the work area moves the edge, not the window
         let grown = snap.apply(
             LayoutRect::new((400, 400), (595, 100)),
             (SnapEdges::Far, SnapEdges::Fixed),
@@ -544,7 +544,7 @@ mod tests {
     fn a_resize_never_snaps_its_dragged_edge_past_the_one_it_is_anchored_to() {
         let neighbour = LayoutRect::new((0, 400), (100, 100));
         let mut snap = snap(policy(0, 10, false), 0, vec![neighbour]);
-        // The low edge is within reach of the neighbour's high edge, but
+        // the low edge is within reach of the neighbour's high edge, but
         // landing there would invert the rectangle
         let geometry = LayoutRect::new((95, 400), (4, 100));
         let dragged = snap.apply(geometry, (SnapEdges::Near, SnapEdges::Fixed));

@@ -2,21 +2,21 @@ use mlua::Value;
 
 use crate::lua::{boolean_value, for_each_field, schema_error, string_value};
 
-/// Closed set of bounded, linear-time predicates one string matcher may use
+/// closed set of bounded, linear-time predicates one string matcher may use
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StringPredicate {
-    /// The subject equals the pattern
+    /// the subject equals the pattern
     Exact,
-    /// The subject begins with the pattern
+    /// the subject begins with the pattern
     Prefix,
-    /// The subject ends with the pattern
+    /// the subject ends with the pattern
     Suffix,
-    /// The pattern occurs anywhere in the subject
+    /// the pattern occurs anywhere in the subject
     Contains,
 }
 
 impl StringPredicate {
-    /// Stable Lua-facing spelling
+    /// stable Lua-facing spelling
     pub const fn name(self) -> &'static str {
         match self {
             Self::Exact => "exact",
@@ -37,7 +37,7 @@ impl StringPredicate {
     }
 }
 
-/// One bounded predicate over a client-controlled string
+/// one bounded predicate over a client-controlled string
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StringMatch {
     predicate: StringPredicate,
@@ -46,7 +46,7 @@ pub struct StringMatch {
 }
 
 impl StringMatch {
-    /// Builds a matcher, rejecting an empty pattern
+    /// builds a matcher, rejecting an empty pattern
     pub fn new(predicate: StringPredicate, pattern: String, ignore_case: bool) -> Option<Self> {
         (!pattern.is_empty()).then_some(Self {
             predicate,
@@ -55,27 +55,27 @@ impl StringMatch {
         })
     }
 
-    /// Case-sensitive equality, the meaning of a bare configured string
+    /// case-sensitive equality, the meaning of a bare configured string
     pub fn exact(pattern: String) -> Option<Self> {
         Self::new(StringPredicate::Exact, pattern, false)
     }
 
-    /// Which predicate this matcher applies
+    /// which predicate this matcher applies
     pub fn predicate(&self) -> StringPredicate {
         self.predicate
     }
 
-    /// The configured pattern, never empty
+    /// the configured pattern, never empty
     pub fn pattern(&self) -> &str {
         &self.pattern
     }
 
-    /// Whether comparison folds ASCII case
+    /// whether comparison folds ASCII case
     pub fn ignore_case(&self) -> bool {
         self.ignore_case
     }
 
-    /// Whether `subject` satisfies this predicate
+    /// whether `subject` satisfies this predicate
     pub fn matches(&self, subject: &str) -> bool {
         let subject = subject.as_bytes();
         let pattern = self.pattern.as_bytes();
@@ -112,7 +112,7 @@ impl StringMatch {
     }
 }
 
-/// Parses a bare string as `exact`, or a single-predicate table
+/// parses a bare string as `exact`, or a single-predicate table
 pub(crate) fn string_match_value(value: Value, field: &str) -> mlua::Result<StringMatch> {
     match value {
         Value::String(_) => StringMatch::exact(string_value(value, field)?)
@@ -189,7 +189,7 @@ mod tests {
         assert!(contains.matches("Picture-in-Picture"));
         assert!(contains.matches("Firefox - Picture-in-Picture (2)"));
         assert!(!contains.matches("Picture in Picture"));
-        // A pattern longer than the subject can never match
+        // a pattern longer than the subject can never match
         assert!(!contains.matches("Picture-in-Pictur"));
         assert!(!contains.matches(""));
     }
@@ -200,7 +200,7 @@ mod tests {
         assert!(prefix.matches("org.MOZILLA.firefox"));
         assert!(!matcher(StringPredicate::Prefix, "Org.Mozilla.", false).matches("org.mozilla.f"));
 
-        // Non-ASCII is compared verbatim while the ASCII around it folds, so
+        // non-ASCII is compared verbatim while the ASCII around it folds, so
         // a match never varies with the session locale
         let turkish = matcher(StringPredicate::Exact, "İstanbul", true);
         assert!(turkish.matches("İSTANBUL"));

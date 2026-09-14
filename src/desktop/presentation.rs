@@ -344,7 +344,7 @@ mod tests {
         assert!(!desktop.is_occluded_by_layout(second));
         assert!(desktop.set_maximized(first, false));
 
-        // Leaving the desktop is not occlusion either
+        // leaving the desktop is not occlusion either
         assert!(desktop.set_layout(LayoutKind::Monocle));
         assert!(desktop.is_occluded_by_layout(second));
         assert!(desktop.set_minimized(second, true));

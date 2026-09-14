@@ -39,13 +39,7 @@ impl ResizeGeometry {
     }
 }
 
-/// A content rectangle's distance from each edge of its outer rectangle.
-///
-/// Every derived geometry - interpolated, transformed - builds its content
-/// rectangle from insets rather than deriving it independently. Deriving both
-/// rounds eight edges rather than four, and the four insets then disagree: the
-/// border ring loses a row on a side whose inset rounds up, and loses that
-/// side entirely when the inset rounds to zero.
+/// a content rectangle's distance from each edge of its outer rectangle.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct ContentInsets {
     left: i32,
@@ -96,7 +90,7 @@ impl ContentInsets {
         }
     }
 
-    /// The content rectangle these insets describe inside `outer`, or None
+    /// the content rectangle these insets describe inside `outer`, or None
     /// when they leave no room for one.
     fn inside(self, outer: LayoutRect) -> Option<LayoutRect> {
         let width = outer
@@ -119,7 +113,7 @@ impl ContentInsets {
     }
 }
 
-/// One end of a resize: where the window's slot is and how it looks there.
+/// one end of a resize: where the window's slot is and how it looks there.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::shell) struct ResizeEnd {
     pub(in crate::shell) geometry: ResizeGeometry,
@@ -138,41 +132,16 @@ pub(crate) enum FrozenResizeContent {
     Destination,
 }
 
-/// Which committed frame covers the interpolated content rectangle, and how the
-/// rectangle has to travel for one of them always to.
-///
-/// A frame is cropped, never stretched, so it can only be submitted while the
-/// interpolated size fits inside it. When one endpoint contains the other that
-/// holds for a straight path. When one axis grows while the other shrinks
-/// neither endpoint contains the whole path, and a straight line between them
-/// leaves both frames short - which is why a stack window entering a master
-/// area narrower than half the output used to animate not at all. Such a resize
-/// travels through the componentwise minimum instead: the source frame covers
-/// everything up to it and the destination frame everything after, so the two
-/// candidates change over exactly once, at [`MixedChangeover`].
+/// which committed frame covers the interpolated content rectangle, and how the rectangle has to
+/// travel for one of them always to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum ResizeContentPath {
     Covering(FrozenResizeContent),
     Mixed(MixedChangeover),
 }
 
-/// Where a mixed-axis path swaps candidates, held as the two axis deltas that
-/// choose it so the enclosing path stays comparable.
-///
-/// The shrinking axis must reach its target extent before the swap, because the
-/// destination frame caps it from that moment on, and the growing axis cannot
-/// leave its source extent until after, because the source frame caps it until
-/// then. Both are therefore behind a straight line in between, and moving the
-/// swap trades one deviation for the other: an early swap rushes the shrinking
-/// axis and leaves the growing one nearly free, a late swap the reverse.
-///
-/// Balancing them is the least either can give up. The midpoint gives up half
-/// of whichever axis moves *more*, which is the wrong axis to pay with: the
-/// ordinary shape is a large change on one axis beside a small one on the
-/// other - a `reset_layout` restores the master ratio and the stack weights
-/// together, so one tile per workspace has its width returning while its
-/// height barely moves - and the midpoint spent half that width to buy a few
-/// pixels of height. Balanced, those few pixels cost a few pixels.
+/// where a mixed-axis path swaps candidates, held as the two axis deltas that choose it so the
+/// enclosing path stays comparable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) struct MixedChangeover {
     shrink: u32,
@@ -196,16 +165,7 @@ impl MixedChangeover {
         }
     }
 
-    /// How far behind a straight path each axis is at the changeover.
-    ///
-    /// The rectangle travels straight and the frame is edge-extended by this
-    /// much instead, so the member stays exactly in step with the covering
-    /// members reflowing around it. Extending is not scaling: the image is
-    /// never resampled, only its outermost row or column is repeated into the
-    /// strip the client has not painted yet - which is what a window that has
-    /// just been given more room looks like before it redraws. Detouring the
-    /// extent instead keeps every pixel a client pixel, and costs a band of
-    /// desktop between this member and its neighbours for the same width.
+    /// how far behind a straight path each axis is at the changeover.
     fn shortfall(self) -> i32 {
         let (shrink, grow) = (f64::from(self.shrink), f64::from(self.grow));
         let total = shrink + grow;
@@ -215,14 +175,14 @@ impl MixedChangeover {
         (shrink * grow / total).ceil() as i32
     }
 
-    /// The progress at which both axes are equally far behind a straight path.
+    /// the progress at which both axes are equally far behind a straight path.
     fn progress(self) -> f64 {
         let total = f64::from(self.shrink) + f64::from(self.grow);
         if total <= 0.0 {
             return 0.5;
         }
-        // Never quite 0 or 1, which would divide one of the halves by nothing.
-        // A very lopsided pair stays lopsided: an axis moving four pixels gets
+        // never quite 0 or 1, which would divide one of the halves by nothing.
+        // a very lopsided pair stays lopsided: an axis moving four pixels gets
         // four pixels' worth of the timeline, not a fixed share of it.
         (f64::from(self.shrink) / total).clamp(0.001, 0.999)
     }
@@ -239,11 +199,7 @@ impl ResizeContentPath {
         }
     }
 
-    /// The largest edge extension this path legitimately needs.
-    ///
-    /// Zero for a covering path, whose crop is inside its frame the whole way.
-    /// A bound rather than a licence: a source frame that falls short by more
-    /// than this is a partial image, and is still rejected rather than padded.
+    /// the largest edge extension this path legitimately needs.
     pub(in crate::shell) fn edge_extension(self) -> i32 {
         match self {
             Self::Covering(_) => 0,
@@ -251,9 +207,9 @@ impl ResizeContentPath {
         }
     }
 
-    /// True when the source frame is submitted somewhere along this path.
+    /// true when the source frame is submitted somewhere along this path.
     ///
-    /// A path the destination frame covers whole never asks the renderer for an
+    /// a path the destination frame covers whole never asks the renderer for an
     /// image of where the window came from, so such a resize is representable
     /// for a window the renderer holds no image of at all.
     const fn samples_source_frame(self) -> bool {
@@ -286,15 +242,7 @@ impl ResizeVisual {
     }
 }
 
-/// What is left of an opening this resize took over.
-///
-/// A window interrupted part-way through opening is on screen as a whole
-/// object scaled about its slot. The slot is what this resize animates, and
-/// this is the opening's own transform continuing to identity on the same
-/// clock. Both halves are needed: comparing a zoomed pose against a layout
-/// rectangle sends the geometry through [`ResizeContentPath::Mixed`] and
-/// reverses an edge, while dropping the transform makes the handoff jump from
-/// the pose to the full slot.
+/// what is left of an opening this resize took over.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::shell) struct ResizeResidual {
     scale: f64,
@@ -306,13 +254,13 @@ impl ResizeResidual {
         Self { scale, offset }
     }
 
-    /// True when this residual draws the window where its slot already is, so
+    /// true when this residual draws the window where its slot already is, so
     /// nothing downstream has to treat the resize as transformed.
     pub(in crate::shell) fn is_identity(self) -> bool {
         (self.scale - 1.0).abs() < f64::EPSILON && self.offset == (0, 0)
     }
 
-    /// This residual decayed toward identity by `progress`.
+    /// this residual decayed toward identity by `progress`.
     fn at(self, progress: f64) -> Self {
         let progress = progress.clamp(0.0, 1.0);
         Self {
@@ -326,7 +274,7 @@ impl ResizeResidual {
 
     /// `geometry` drawn as one whole object, scaled about its own outer rect.
     ///
-    /// The content rectangle is placed inside the transformed outer one by
+    /// the content rectangle is placed inside the transformed outer one by
     /// scaling each inset, not transformed on its own. Transforming both
     /// rounds eight edges independently and the four insets then disagree: the
     /// border ring loses a row where one inset rounds up, and loses a whole
@@ -373,10 +321,10 @@ pub(crate) struct ResizeSceneSample {
     pub(crate) generation: TransitionGeneration,
     pub(crate) source: ResizeGeometry,
     pub(crate) target: ResizeGeometry,
-    /// The slot this resize is interpolating, which is what the frozen frame
+    /// the slot this resize is interpolating, which is what the frozen frame
     /// is cropped to.
     pub(crate) geometry: ResizeGeometry,
-    /// Where that crop is drawn. It differs from `geometry` only while a
+    /// where that crop is drawn. It differs from `geometry` only while a
     /// residual opening transform is still decaying, and a whole object scaled
     /// uniformly is the one thing the pixel policy does allow to be resampled.
     pub(crate) drawn: ResizeGeometry,
@@ -416,13 +364,13 @@ impl WindowResize {
         self.core.output_name()
     }
 
-    /// The output this is currently presented on; see
+    /// the output this is currently presented on; see
     /// [`super::motion::MotionCore::pacing_output`].
     pub(in crate::shell) fn pacing_output(&self) -> &str {
         self.core.pacing_output()
     }
 
-    /// True while this resize is drawn on `output_name`; see
+    /// true while this resize is drawn on `output_name`; see
     /// [`super::motion::MotionOutputs::draw_on`].
     pub(in crate::shell) fn draws_on(&self, output_name: &str) -> bool {
         self.core
@@ -430,12 +378,12 @@ impl WindowResize {
             .draw_on(self.core.output_name(), output_name)
     }
 
-    /// True while this resize may only be drawn on its own output.
+    /// true while this resize may only be drawn on its own output.
     pub(in crate::shell) const fn exclusive_output(&self) -> bool {
         self.core.exclusive_output()
     }
 
-    /// Which outputs this resize owns while it runs.
+    /// which outputs this resize owns while it runs.
     pub(in crate::shell) fn outputs(&self) -> &super::motion::MotionOutputs {
         self.core.outputs()
     }
@@ -544,23 +492,23 @@ impl WindowResize {
         self.pending.is_some()
     }
 
-    /// This resize's residual decayed to `progress`, if it still has one.
+    /// this resize's residual decayed to `progress`, if it still has one.
     fn residual_at(&self, progress: f64) -> Option<ResizeResidual> {
         self.residual
             .map(|residual| residual.at(progress))
             .filter(|residual| !residual.is_identity())
     }
 
-    /// Where `geometry` is drawn at `progress`.
+    /// where `geometry` is drawn at `progress`.
     fn drawn_at(&self, geometry: ResizeGeometry, progress: f64) -> ResizeGeometry {
         self.residual_at(progress)
             .map_or(geometry, |residual| residual.applied(geometry))
     }
 
-    /// Where the renderer last drew this view: the slot this resize had
+    /// where the renderer last drew this view: the slot this resize had
     /// interpolated when its last frame was accepted, carrying whatever
     /// residual transform still stood between that slot and the pose.
-    /// The endpoint this resize is travelling to, which is what it settles at
+    /// the endpoint this resize is travelling to, which is what it settles at
     pub(in crate::shell) const fn target_presentation(&self) -> (LayoutRect, LayoutRect) {
         (self.target.outer, self.target.content)
     }
@@ -598,7 +546,7 @@ impl WindowResize {
 
     fn damage(&self, special: bool) -> Option<SceneDamage> {
         let pending = self.pending?;
-        // A residual slide can put the drawn object outside the slot being
+        // a residual slide can put the drawn object outside the slot being
         // interpolated, so the swept region covers both rectangles at both
         // ends rather than the slots alone.
         let swept = union(
@@ -631,7 +579,7 @@ impl WindowResize {
         self.pending.is_some_and(|sample| sample.endpoint)
     }
 
-    /// Gives this resize back to its own clock; see [`super::motion::MotionCore::resume`].
+    /// gives this resize back to its own clock; see [`super::motion::MotionCore::resume`].
     pub(in crate::shell) fn resume(&mut self) -> bool {
         self.core.resume()
     }
@@ -648,7 +596,7 @@ impl WindowResize {
 }
 
 impl ShellState {
-    /// Whether a geometry motion would animate at all, which is what decides
+    /// whether a geometry motion would animate at all, which is what decides
     /// whether an otherwise immediate maximize exit still needs a transaction
     pub(in crate::shell) fn geometry_animation_enabled(&self) -> bool {
         let spec = self.animations.window_move();
@@ -704,7 +652,7 @@ impl ShellState {
         accepted
     }
 
-    /// Records that the renderer has captured and presented this generation's
+    /// records that the renderer has captured and presented this generation's
     /// source/destination pair. Until this fence, a newer resize transaction
     /// must not configure the same clients: doing so can replace a ready
     /// destination buffer before the renderer has taken its immutable copy.
@@ -714,7 +662,7 @@ impl ShellState {
             .views
             .iter_mut()
             .filter_map(|view| view.motion.as_mut().and_then(GeometryMotion::as_resize_mut))
-            // Deliberately the pacing output alone, unlike every other
+            // deliberately the pacing output alone, unlike every other
             // per-output question here: this is the fence that lets a newer
             // transaction reconfigure the same clients, and a second monitor
             // reaching it first would release it before the pacing one has
@@ -755,12 +703,7 @@ impl ShellState {
     }
 
     pub(crate) fn settle_window_resizes(&mut self) -> bool {
-        // Only resizes settle here; a movement on another view keeps running.
-        //
-        // A transformed one is the only thing that knows where it drew its
-        // window, so that rectangle is recorded before it goes. Several
-        // windows closing at once settle each other's transitions, and without
-        // this the second close holds a slot its image was never drawn at.
+        // only resizes settle here; a movement on another view keeps running.
         let drawn = self
             .views
             .iter()
@@ -816,21 +759,7 @@ impl ShellState {
         ))
     }
 
-    /// The geometry a live resize last drew, when that is not its slot.
-    ///
-    /// A resize carrying an opening's transform draws its window away from the
-    /// slot it is interpolating, and the renderer's cached image and border sit
-    /// at that drawn rectangle. Anything freezing that presentation - a close,
-    /// above all - has to freeze what was drawn, or it bounds the frozen object
-    /// by a rectangle the image does not fit inside, and the sides that fall
-    /// outside are clipped away.
-    ///
-    /// Only a transformed resize answers, because only it draws its window
-    /// somewhere other than the slot its callers already record. A plain one
-    /// interpolates its slot and nothing else, so its capture and its settle
-    /// write that slot through the ordinary target path. Freezing a source
-    /// wants the drawn rectangle of every live motion instead; that is
-    /// [`super::motion::GeometryMotion::accepted_presentation`].
+    /// the geometry a live resize last drew, when that is not its slot.
     pub(in crate::shell) fn resize_accepted_drawn(&self, id: ViewId) -> Option<ResizeGeometry> {
         let resize = self
             .views
@@ -843,7 +772,7 @@ impl ShellState {
         Some(resize.drawn_at(resize.accepted, resize.accepted_progress))
     }
 
-    /// The residual an interrupted resize still owes, so a round superseding
+    /// the residual an interrupted resize still owes, so a round superseding
     /// it continues the transform instead of settling it and popping.
     pub(in crate::shell) fn resize_accepted_residual(&self, id: ViewId) -> Option<ResizeResidual> {
         self.views
@@ -855,7 +784,7 @@ impl ShellState {
             .accepted_residual()
     }
 
-    /// True while any resize is drawing its window away from its slot, which
+    /// true while any resize is drawing its window away from its slot, which
     /// is the property [`ShellState::settle_transformed_presentations`] tests.
     pub(in crate::shell) fn resize_is_transformed(&self, id: ViewId) -> bool {
         self.resize_accepted_residual(id).is_some()
@@ -907,9 +836,9 @@ impl ShellState {
     }
 }
 
-/// Every member of a round travels straight, mixed-axis or not.
+/// every member of a round travels straight, mixed-axis or not.
 ///
-/// A mixed member's crop then leaves the frame being submitted, by at most
+/// a mixed member's crop then leaves the frame being submitted, by at most
 /// [`ResizeContentPath::edge_extension`], which the renderer fills by repeating
 /// that frame's outermost row or column.
 fn interpolate_geometry(
@@ -919,11 +848,7 @@ fn interpolate_geometry(
 ) -> Result<ResizeGeometry, crate::animation::GeometryError> {
     let travel = |from: LayoutRect, to: LayoutRect| interpolate_rect(from, to, progress);
     let outer = travel(source.outer, target.outer)?;
-    // The content follows its outer rectangle by interpolated insets. Both
-    // ends normally carry the same border width, so this is that width the
-    // whole way, and the ring keeps all four sides at every step. Travelling
-    // the content rectangle separately is the same eight-edge rounding
-    // `ContentInsets` exists to avoid.
+    // the content follows its outer rectangle by interpolated insets.
     let fallback = travel(source.content, target.content)?;
     Ok(ContentInsets::of(source)
         .zip(ContentInsets::of(target))
@@ -939,21 +864,14 @@ fn interpolate_geometry(
 }
 
 impl crate::shell::hit_test::SceneResize {
-    /// True when the renderer must hold an image of where this window came
-    /// from.
-    ///
-    /// A growing resize submits the destination frame for every pixel of its
-    /// path, so it never asks for one. Where a source frame is wanted and no
-    /// image exists, the renderer falls back to the destination frame rather
-    /// than failing, so this is a question about which frame to submit and
-    /// never a precondition anything upstream has to predict.
+    /// true when the renderer must hold an image of where this window came from.
     pub(crate) fn samples_source_frame(&self) -> bool {
         self.content_path().samples_source_frame()
     }
 
-    /// How far this resize's crop may legitimately leave the frame it submits.
+    /// how far this resize's crop may legitimately leave the frame it submits.
     ///
-    /// Asked of the same geometry the shell classified, through the same
+    /// asked of the same geometry the shell classified, through the same
     /// function, so the renderer's bound and the path's detour can never
     /// disagree about which member is mixed.
     pub(crate) fn edge_extension(&self) -> i32 {
@@ -1019,12 +937,7 @@ fn interpolate_rect(
     ))
 }
 
-/// Interpolates an axis by its near and far edges, then derives its extent.
-///
-/// Interpolating location and size independently can round both upward in one
-/// frame. Their sum then moves an edge whose source and target positions are
-/// identical, which is visible as an occasional one-pixel twitch during a
-/// long resize.
+/// interpolates an axis by its near and far edges, then derives its extent.
 fn interpolate_rect_axis(
     source_location: i32,
     source_size: i32,
@@ -1176,7 +1089,7 @@ mod tests {
         let expected = insets(source);
         assert_eq!(expected, insets(target), "the fixture ends share a border");
 
-        // Scaling or interpolating the two rectangles separately rounds eight
+        // scaling or interpolating the two rectangles separately rounds eight
         // edges rather than four. The border ring is the region between them,
         // so an inset that rounds up leaves a transparent row and one that
         // rounds to zero drops a whole side.
@@ -1199,7 +1112,7 @@ mod tests {
         let source = LayoutRect::new((100, 100), (101, 101));
         let target = LayoutRect::new((0, 0), (201, 201));
 
-        // Interpolating location and size independently at this sample rounds
+        // interpolating location and size independently at this sample rounds
         // both upward and moves the far edge by one logical pixel.
         let sample = interpolate_rect(source, target, 0.005).expect("valid interpolation");
 
@@ -1320,7 +1233,7 @@ mod tests {
             spec(),
         );
 
-        // The first frame has to reproduce what the opening left on screen,
+        // the first frame has to reproduce what the opening left on screen,
         // which is the source slot seen through the inherited transform.
         resize.prepare(Duration::ZERO);
         let first = resize.scene_sample();
@@ -1328,7 +1241,7 @@ mod tests {
         assert_eq!(first.drawn, residual.applied(source));
         assert!(!resize.accept());
 
-        // Half way the slot is between its ends and so is the transform, so
+        // half way the slot is between its ends and so is the transform, so
         // the drawn rectangle is neither the slot nor a plain interpolation.
         resize.prepare(Duration::from_millis(50));
         let midpoint = resize.scene_sample();
@@ -1336,7 +1249,7 @@ mod tests {
         assert_eq!(midpoint.drawn, residual.at(0.5).applied(midpoint.geometry));
         assert!(!resize.accept());
 
-        // The transform reaches identity exactly when the slot does, so the
+        // the transform reaches identity exactly when the slot does, so the
         // endpoint is the target and nothing settles it into place.
         resize.prepare(Duration::from_millis(100));
         let endpoint = resize.scene_sample();
@@ -1488,8 +1401,8 @@ mod tests {
         let target = geometry((20, 120), (208, 408), (200, 400));
         let path = resize_content_path(source, target);
         let middle = interpolate_geometry(source, target, 0.5).expect("valid interpolation");
-        // Straight, exactly as every covering member of the same round is.
-        // Detouring the extent to the componentwise minimum instead is what
+        // straight, exactly as every covering member of the same round is.
+        // detouring the extent to the componentwise minimum instead is what
         // took this member off the path its neighbours are on and opened
         // desktop between them.
         assert_eq!(middle.outer, LayoutRect::new((60, 100), (308, 308)));
@@ -1525,12 +1438,12 @@ mod tests {
             ResizeContentPath::Covering(FrozenResizeContent::Source)
         );
 
-        // One axis grows while the other shrinks: a stack window entering a
+        // one axis grows while the other shrinks: a stack window entering a
         // master area narrower than half the output. Neither endpoint contains
         // the straight path, so it detours and the frames change over once.
         let opposed = geometry((40, 70), (408, 108), (400, 100));
         let path = resize_content_path(source, opposed);
-        // Height gives up 50 while width gains 200, so the candidates change
+        // height gives up 50 while width gains 200, so the candidates change
         // over at a fifth rather than the midpoint: that is where the two
         // axes leave their frames by the same amount, and it is four times
         // cheaper than making the large axis meet the small one halfway.
@@ -1543,7 +1456,7 @@ mod tests {
 
     #[test]
     fn a_mixed_axis_crop_leaves_its_frame_by_no_more_than_the_bound() {
-        // Neither endpoint contains the straight path, so the crop leaves
+        // neither endpoint contains the straight path, so the crop leaves
         // whichever frame is submitted. The renderer repeats that frame's
         // outermost row or column into the difference, and refuses anything
         // wider - beyond the bound a frame is a partial image rather than a
@@ -1570,16 +1483,12 @@ mod tests {
                 .max(sample.content.size.1 - frame.content.size.1);
         }
         assert!(worst <= bound, "{worst} exceeds the bound {bound}");
-        // And the bound is reached, so it is the real cost rather than slack.
+        // and the bound is reached, so it is the real cost rather than slack.
         assert!(worst > bound - 2, "{worst} is far under the bound {bound}");
     }
 
     #[test]
     fn a_lopsided_mixed_axis_path_is_extended_by_only_its_small_axis() {
-        // The ordinary `reset_layout` shape, measured from a headless run: the
-        // tile's width returns with the master ratio while its height barely
-        // moves. Changing candidates at the midpoint would repeat 127px of one
-        // edge; changing them where the two axes fall short equally repeats 4.
         let source = geometry((1_030, 8), (1_518, 366), (1_510, 358));
         let target = geometry((1_284, 8), (1_264, 370), (1_256, 362));
         let path = resize_content_path(source, target);
@@ -1591,7 +1500,7 @@ mod tests {
             let sample = interpolate_geometry(source, target, progress)
                 .expect("mixed-axis interpolation stays in range")
                 .outer;
-            // Straight the whole way, so the work area's edge - identical at
+            // straight the whole way, so the work area's edge - identical at
             // both ends - never moves at all.
             assert_eq!(
                 sample.location.0 + sample.size.0,

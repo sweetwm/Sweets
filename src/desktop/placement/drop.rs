@@ -91,9 +91,9 @@ impl DesktopState {
         true
     }
 
-    /// The tiled-order index a cross-workspace drop lands in.
+    /// the tiled-order index a cross-workspace drop lands in.
     ///
-    /// The release point is the whole query: the prospective layout answers
+    /// the release point is the whole query: the prospective layout answers
     /// which slot the dragged view would occupy if it were let go there.
     fn tiled_drop_index(
         &self,

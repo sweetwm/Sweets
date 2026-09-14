@@ -119,7 +119,7 @@ impl State {
         })
     }
 
-    /// Whether a block-out rule replaces anything drawn on one output in this
+    /// whether a block-out rule replaces anything drawn on one output in this
     /// scene
     fn output_scene_is_blocked(
         &self,
@@ -135,7 +135,7 @@ impl State {
         let Some(view_id) = target.view_id() else {
             return self.has_capture_output_name(&target.output_name);
         };
-        // Geometry only: a block-out replaces a view's content, never its
+        // geometry only: a block-out replaces a view's content, never its
         // rectangle, and a blocked window is still a live capture source.
         self.shell
             .view_capture_scene(view_id, crate::capture::ScenePurpose::Display)
@@ -181,7 +181,7 @@ impl State {
         &self,
         view_id: crate::desktop::ViewId,
     ) -> Option<CaptureTarget> {
-        // Geometry only, for the reason `capture_target_available` records
+        // geometry only, for the reason `capture_target_available` records
         let scene = self
             .shell
             .view_capture_scene(view_id, crate::capture::ScenePurpose::Display)?;

@@ -1,4 +1,4 @@
-//! Held-modifier recent-windows switcher
+//! held-modifier recent-windows switcher
 
 pub(crate) mod lua;
 
@@ -13,7 +13,7 @@ pub(crate) const ICON_SIZE_MAX: i32 = 128;
 
 const DEFAULT_FONT: &str = "Sans 11";
 
-/// The switcher's behavior and appearance
+/// the switcher's behavior and appearance
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecentWindowsConfig {
     enabled: bool,
@@ -46,25 +46,25 @@ impl Default for RecentWindowsConfig {
 }
 
 impl RecentWindowsConfig {
-    /// Whether the switcher actions do anything at all
+    /// whether the switcher actions do anything at all
     pub fn enabled(&self) -> bool {
         self.enabled
     }
 
-    /// How long a focus must be held before it counts as recently used. A
+    /// how long a focus must be held before it counts as recently used. A
     /// window crossed on the way to the target is skipped by this, and input to
     /// the window overrides it
     pub fn debounce(&self) -> Duration {
         Duration::from_millis(u64::from(self.debounce))
     }
 
-    /// How long the overlay is held back, so a quick tap commits without ever
+    /// how long the overlay is held back, so a quick tap commits without ever
     /// drawing it
     pub fn open_delay(&self) -> Duration {
         Duration::from_millis(u64::from(self.open_delay))
     }
 
-    /// Most windows the switcher lists
+    /// most windows the switcher lists
     pub fn max_windows(&self) -> usize {
         usize::from(self.max_windows)
     }
@@ -77,22 +77,22 @@ impl RecentWindowsConfig {
         self.text
     }
 
-    /// Color of the application identity beneath each title
+    /// color of the application identity beneath each title
     pub fn secondary(&self) -> Rgba {
         self.secondary
     }
 
-    /// Color of the row highlight marking the selected window
+    /// color of the row highlight marking the selected window
     pub fn selection(&self) -> Rgba {
         self.selection
     }
 
-    /// Pango font description used for the switcher text
+    /// pango font description used for the switcher text
     pub fn font(&self) -> &str {
         &self.font
     }
 
-    /// Logical edge of each window's icon; zero draws no icons
+    /// logical edge of each window's icon; zero draws no icons
     pub fn icon_size(&self) -> i32 {
         self.icon_size
     }

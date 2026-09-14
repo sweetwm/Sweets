@@ -2,15 +2,15 @@ use crate::input::InputOrigin;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::input) enum CursorHiddenBy {
-    /// An accepted automatic follow moved the pointer
+    /// an accepted automatic follow moved the pointer
     Follow,
-    /// A physical key press was observed
+    /// a physical key press was observed
     KeyPress,
-    /// The pointer rested for `cursor.inactive_timeout`
+    /// the pointer rested for `cursor.inactive_timeout`
     Inactivity,
 }
 
-/// Which hide policies the accepted configuration currently enables
+/// which hide policies the accepted configuration currently enables
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::input) struct CursorHidePolicies {
     pub(in crate::input) follow: bool,
@@ -40,7 +40,7 @@ impl CursorVisibility {
         matches!(self, Self::Hidden(_))
     }
 
-    /// Stable diagnostic spelling naming which policy owns the current state
+    /// stable diagnostic spelling naming which policy owns the current state
     pub(in crate::input) fn log_name(self) -> &'static str {
         match self {
             Self::Visible => "visible",
@@ -54,7 +54,7 @@ impl CursorVisibility {
         if hide_when_following {
             Self::Hidden(CursorHiddenBy::Follow)
         } else {
-            // A follow that does not hide still ends its own hide, but must
+            // a follow that does not hide still ends its own hide, but must
             // leave another cause alone: the key press that requested the
             // follow is exactly what asked for that one
             self.revealed_from(CursorHiddenBy::Follow)
@@ -65,7 +65,7 @@ impl CursorVisibility {
         if hide_on_key_press {
             Self::Hidden(CursorHiddenBy::KeyPress)
         } else {
-            // Typing never reveals. Only physical pointer input does
+            // typing never reveals. Only physical pointer input does
             self
         }
     }
@@ -74,7 +74,7 @@ impl CursorVisibility {
         if inactivity_enabled {
             Self::Hidden(CursorHiddenBy::Inactivity)
         } else {
-            // A deadline the policy no longer owns must not act
+            // a deadline the policy no longer owns must not act
             self
         }
     }

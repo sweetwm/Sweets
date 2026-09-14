@@ -1,4 +1,4 @@
-//! The drop-shadow render element
+//! the drop-shadow render element
 
 use smithay::{
     backend::renderer::{
@@ -78,7 +78,7 @@ impl Element for ShadowRenderElement {
         self.commit
     }
     fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
-        // The backing buffer's physical origin plus logical size would lose the
+        // the backing buffer's physical origin plus logical size would lose the
         // original fractional-scale phase and can move the far edge by a pixel
         self.geometry
     }

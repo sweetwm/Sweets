@@ -1,16 +1,16 @@
 pub(crate) mod lua;
 
-/// Placement used when pointer focus-following selects a managed window.
+/// placement used when pointer focus-following selects a managed window.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum FollowFocusBehavior {
-    /// Place the pointer at the center of the presented window.
+    /// place the pointer at the center of the presented window.
     #[default]
     Center,
-    /// Restore the last physical pointer position recorded within the window.
+    /// restore the last physical pointer position recorded within the window.
     Remember,
 }
 
-/// Pointer-following policy for focus, workspace, and window lifecycle changes.
+/// pointer-following policy for focus, workspace, and window lifecycle changes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PointerConfig {
     follow_focus: bool,
@@ -35,32 +35,32 @@ impl Default for PointerConfig {
 }
 
 impl PointerConfig {
-    /// Whether successful explicit focus actions move the pointer onto the focused window.
+    /// whether successful explicit focus actions move the pointer onto the focused window.
     pub fn follow_focus(self) -> bool {
         self.follow_focus
     }
 
-    /// Placement used by successful explicit focus actions.
+    /// placement used by successful explicit focus actions.
     pub fn follow_focus_behavior(self) -> FollowFocusBehavior {
         self.follow_focus_behavior
     }
 
-    /// Whether successful explicit workspace changes move the pointer to the destination.
+    /// whether successful explicit workspace changes move the pointer to the destination.
     pub fn follow_workspace(self) -> bool {
         self.follow_workspace
     }
 
-    /// Whether newly focused managed toplevels receive the pointer after their first map.
+    /// whether newly focused managed toplevels receive the pointer after their first map.
     pub fn follow_new_window(self) -> bool {
         self.follow_new_window
     }
 
-    /// Whether new-window following also applies to managed dialogs and transients.
+    /// whether new-window following also applies to managed dialogs and transients.
     pub fn follow_new_window_dialogs(self) -> bool {
         self.follow_new_window_dialogs
     }
 
-    /// Whether automatic pointer following hides the cursor until physical pointer input.
+    /// whether automatic pointer following hides the cursor until physical pointer input.
     pub fn hide_when_following(self) -> bool {
         self.hide_when_following
     }

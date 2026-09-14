@@ -82,7 +82,7 @@ impl LayerScene {
         }
 
         let previous = self.update_root_commit(index, surface);
-        // An open transition draws from the live surface tree, so an unmap
+        // an open transition draws from the live surface tree, so an unmap
         // leaves it nothing to draw
         if previous.mapped && !self.records[index].mapped {
             self.records[index].open = None;
@@ -187,12 +187,8 @@ impl LayerScene {
             }
             record.resolved_output.clone_from(&desired);
             record.geometry = None;
-            // An output change invalidates both the geometry this transition is
-            // travelling through and the output pacing it. Dropping it settles
-            // the surface at its target; leaving it would strand a transition
-            // waiting for frames from an output it no longer belongs to, which
-            // is silent - the surface simply stays half faded in for the rest
-            // of the session
+            // an output change invalidates both the geometry this transition is travelling through
+            // and the output pacing it.
             record.open = None;
             info!(
                 layer = ?record.id,
@@ -256,7 +252,7 @@ impl LayerScene {
             self.records[index].keyboard_interactivity = state.keyboard_interactivity;
             self.records[index].anchor = state.anchor;
         }
-        // Before `mapped` moves and before `unmap_record` clears the geometry
+        // before `mapped` moves and before `unmap_record` clears the geometry
         // the close has to freeze at.
         if !mapped && self.records[index].mapped {
             self.stage_close(index, previous.geometry);

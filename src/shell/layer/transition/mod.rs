@@ -1,4 +1,4 @@
-//! Layer-shell surface transitions
+//! layer-shell surface transitions
 
 use smithay::{output::Output, wayland::shell::wlr_layer::Anchor};
 use sweets_config::{
@@ -53,11 +53,11 @@ pub(super) fn anchor_direction(anchor: Anchor) -> Option<WindowAnimationDirectio
     crate::shell::transition::motion::edge_direction(against, crate::layout::SlideTie::Horizontal)
 }
 
-/// How a layer slide's origin resolved, which is what the admission log has to
+/// how a layer slide's origin resolved, which is what the admission log has to
 /// name
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum LayerSlideResolution {
-    /// The origin named a direction outright, so the anchor was not consulted
+    /// the origin named a direction outright, so the anchor was not consulted
     Fixed,
     /// `auto`, and the anchor named an edge
     Anchor,
@@ -75,7 +75,7 @@ impl LayerSlideResolution {
     }
 }
 
-/// The `layer_rule` overrides one record contributes to its own slide
+/// the `layer_rule` overrides one record contributes to its own slide
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct LayerSlideRule {
     pub(super) origin: Option<SlideOrigin>,
@@ -85,7 +85,7 @@ pub(super) struct LayerSlideRule {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct LayerSlideBounds {
     surface: LayoutRect,
-    /// The output pacing the transition, whose edge the surface must clear
+    /// the output pacing the transition, whose edge the surface must clear
     output: LayoutRect,
 }
 
@@ -98,13 +98,13 @@ impl LayerSlideBounds {
         }
     }
 
-    /// How far this surface must travel to leave the output entirely
+    /// how far this surface must travel to leave the output entirely
     fn clearing(self, direction: WindowAnimationDirection) -> WindowAnimationDistance {
         crate::shell::transition::motion::slide_clearing(self.surface, self.output, direction)
     }
 }
 
-/// One layer surface's configured animation, resolved against its `layer_rule`
+/// one layer surface's configured animation, resolved against its `layer_rule`
 /// override, its anchor and its geometry
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ResolvedLayerSlide {
@@ -117,7 +117,7 @@ pub(super) struct ResolvedLayerSlide {
     pub(super) distance: SlideDistance,
 }
 
-/// Resolves one surface's animation against its rule overrides, its anchor and
+/// resolves one surface's animation against its rule overrides, its anchor and
 /// its geometry
 pub(super) fn resolve_layer_slide(
     spec: LayerAnimationSpec,
@@ -175,7 +175,7 @@ mod tests {
     use super::{Anchor, LayerSlideBounds, LayoutRect, WindowAnimationDirection, anchor_direction};
 
     impl LayerSlideBounds {
-        /// The two rectangles directly, since a test has no live `Output`
+        /// the two rectangles directly, since a test has no live `Output`
         fn of(surface: LayoutRect, output: LayoutRect) -> Self {
             Self { surface, output }
         }
@@ -235,7 +235,7 @@ mod tests {
             assert_eq!(anchor_direction(anchor), Some(direction), "{anchor:?}");
         }
 
-        // A corner resolves to its horizontal edge
+        // a corner resolves to its horizontal edge
         for (anchor, direction) in [
             (Anchor::TOP.union(Anchor::LEFT), Left),
             (Anchor::TOP.union(Anchor::RIGHT), Right),

@@ -215,7 +215,7 @@ impl State {
         }
         let already_focused = self.shell.focused_x11_window() == Some(window);
         let startup_id = self.shell.x11_startup_id(window);
-        // Always consume the token, whatever a rule then decides, so `ignore`
+        // always consume the token, whatever a rule then decides, so `ignore`
         // cannot leak the bounded activation pool
         let token_authorized = self.consume_x11_startup_activation(startup_id);
         let same_client_handoff = currently_active

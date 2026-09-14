@@ -64,7 +64,7 @@ fn corner_radii_accept_a_scalar_or_a_partial_table() -> Result<(), sweets_config
     Ok(())
 }
 
-/// A border paint's stops as raw channels, which is what these assertions
+/// a border paint's stops as raw channels, which is what these assertions
 /// compare against
 fn stops(paint: sweets_config::BorderPaint) -> Vec<[u8; 4]> {
     paint.stops().iter().map(|stop| stop.channels()).collect()
@@ -93,7 +93,7 @@ fn border_colors_accept_gradients() -> Result<(), sweets_config::ConfigError> {
     assert_eq!(loaded.border().focused().angle(), 135);
     assert!(!loaded.border().focused().is_solid());
 
-    // A one-stop list and a bare string are the same solid paint, and a solid
+    // a one-stop list and a bare string are the same solid paint, and a solid
     // paint has no angle to resolve.
     assert_eq!(
         stops(loaded.border().unfocused()),
@@ -301,7 +301,7 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
         br#"sweets.bind("MOD+Tab", "focus_latest")"#.as_slice(),
         br#"sweets.bind("MOD+Tab", "focus_last", 1)"#.as_slice(),
         br#"sweets.bind("MOD+Tab", "center_window", "yes")"#.as_slice(),
-        // A floating action must not fall through to the tiled action one
+        // a floating action must not fall through to the tiled action one
         // prefix up, and must not accept an argument
         br#"sweets.bind("MOD+Tab", "move_floating_out")"#.as_slice(),
         br#"sweets.bind("MOD+Tab", "resize_floating")"#.as_slice(),
@@ -420,7 +420,7 @@ fn unknown_global_reads_fail_instead_of_erasing_typed_fields()
             sweets.input({ natural_scroll = disabled })
         "#,
     )?;
-    // The packaged file declares one curve and seeds it through
+    // the packaged file declares one curve and seeds it through
     // `animations.defaults`; every family must actually receive it.
     let animations = loaded.animations();
     for curve in [
@@ -924,7 +924,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.general().snap().enabled());
     assert_eq!(loaded.general().snap().monitor_gap(), 24);
     assert_eq!(loaded.general().render_unfocused_fps().value(), 30);
-    // An omitted field keeps its authoritative default rather than collapsing
+    // an omitted field keeps its authoritative default rather than collapsing
     // to zero: these are independent switches, not the sides of one margin
     assert_eq!(loaded.general().snap().window_gap(), 10);
     assert!(loaded.general().snap().respect_gaps());
@@ -1134,7 +1134,7 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ snap = { respect_gaps = "yes" } })"#,
         br#"sweets.general({ snap = { enable = true } })"#,
         br#"sweets.general({ workspace_back_and_forth = 1 })"#,
-        // The cap is enforced rather than advisory: a value outside it would
+        // the cap is enforced rather than advisory: a value outside it would
         // make this an unbounded wake-up, which is the one thing it must not be
         br#"sweets.general({ render_unfocused_fps = 0 })"#,
         br#"sweets.general({ render_unfocused_fps = 61 })"#,
@@ -1584,7 +1584,7 @@ fn allow_when_locked_is_opt_in_per_binding() -> Result<(), sweets_config::Config
         binding.sequence() == [BindingTrigger::Key(unlocked)] && !binding.allows_when_locked()
     }));
 
-    // Every emergency binding stays denied, including the terminal spawn
+    // every emergency binding stays denied, including the terminal spawn
     assert!(
         loaded
             .bindings()
@@ -1643,7 +1643,7 @@ fn binding_options_follow_an_argument_and_replace_a_missing_one()
             && binding.action() == &BindingAction::Close
     }));
 
-    // An argument-taking action still reports its own argument error rather
+    // an argument-taking action still reports its own argument error rather
     // than mistaking one for options
     let error = load_source(
         source(),
@@ -1652,7 +1652,7 @@ fn binding_options_follow_an_argument_and_replace_a_missing_one()
     .expect_err("an options table must not be accepted as spawn argv");
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
 
-    // An action that takes no argument still refuses a non-table third value
+    // an action that takes no argument still refuses a non-table third value
     let error = load_source(source(), br#"sweets.bind("MOD+n", "close", "extra")"#)
         .expect_err("close must still refuse an argument");
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
@@ -1730,7 +1730,7 @@ fn four_sided_lengths_accept_a_scalar_or_a_partial_table() -> Result<(), sweets_
     Ok(())
 }
 
-/// The built-in interactive grabs, so an unconfigured session still drags and
+/// the built-in interactive grabs, so an unconfigured session still drags and
 /// resizes with the pointer
 #[test]
 fn mouse_bindings_start_from_the_built_in_grabs() -> Result<(), sweets_config::ConfigError> {
@@ -1754,7 +1754,7 @@ fn mouse_bindings_start_from_the_built_in_grabs() -> Result<(), sweets_config::C
         Some(&BindingAction::ResizeWindow)
     );
 
-    // A declaration replaces one of them, and unbind removes the gesture
+    // a declaration replaces one of them, and unbind removes the gesture
     let replaced = load_source(
         source(),
         br#"
@@ -1829,23 +1829,23 @@ fn scroll_bindings_carry_a_bounded_cooldown() -> Result<(), sweets_config::Confi
 #[test]
 fn a_trigger_is_bound_only_through_its_own_entry_point() {
     let cases: &[&[u8]] = &[
-        // A pointer trigger reports the entry point it should have used
+        // a pointer trigger reports the entry point it should have used
         br#"sweets.bind("MOD+BTN_LEFT", "close")"#,
         br#"sweets.bind("MOD+ScrollDown", "close")"#,
         br#"sweets.bind_mouse("MOD+q", "close")"#,
         br#"sweets.bind_scroll("MOD+BTN_LEFT", "close")"#,
         br#"sweets.bind_mouse("MOD+BTN_NOPE", "close")"#,
         br#"sweets.bind_scroll("MOD+ScrollSideways", "close")"#,
-        // A grab holds the button that started it
+        // a grab holds the button that started it
         br#"sweets.bind("MOD+q", "move_window")"#,
         br#"sweets.bind_scroll("MOD+ScrollDown", "resize_window")"#,
-        // Only a scroll binding is rate limited
+        // only a scroll binding is rate limited
         br#"sweets.bind_mouse("MOD+BTN_MIDDLE", "close", { cooldown = 100 })"#,
         br#"sweets.bind("MOD+q", "close", { cooldown = 100 })"#,
         br#"sweets.bind_scroll("MOD+ScrollDown", "close", { cooldown = 5001 })"#,
-        // A pointer trigger is one combination, never a sequence
+        // a pointer trigger is one combination, never a sequence
         br#"sweets.bind_mouse("MOD+b BTN_LEFT", "close")"#,
-        // A duplicate is reported whichever entry point declared it
+        // a duplicate is reported whichever entry point declared it
         br#"
             sweets.bind_mouse("MOD+BTN_MIDDLE", "close")
             sweets.bind_mouse("MOD+BTN_MIDDLE", "quit")
@@ -1864,7 +1864,7 @@ fn a_trigger_is_bound_only_through_its_own_entry_point() {
     }
 }
 
-/// A mouse binding reaches the locked session under exactly the rule a key
+/// a mouse binding reaches the locked session under exactly the rule a key
 /// binding follows
 #[test]
 fn a_mouse_spawn_may_run_while_locked() -> Result<(), sweets_config::ConfigError> {
@@ -1956,7 +1956,7 @@ fn binding_modes_replace_the_default_set_without_leaking_into_it()
         ))
     );
 
-    // Every mode inherits the emergency set, so a reload is reachable from it
+    // every mode inherits the emergency set, so a reload is reachable from it
     // even when the user's own exit binding is wrong
     let reload = BindingTrigger::Key(BindingKey::new(
         BindingModifiers::new(false, true, false, true),
@@ -2022,7 +2022,7 @@ fn binding_modes_fail_closed_on_stuck_states_and_bad_names() {
 
 #[test]
 fn a_mode_body_that_fails_does_not_capture_later_bindings() {
-    // The body is closed whether or not it succeeded, so a later declaration
+    // the body is closed whether or not it succeeded, so a later declaration
     // cannot silently land inside a mode
     let error = load_source(
         source(),

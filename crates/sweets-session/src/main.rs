@@ -105,35 +105,16 @@ fn configure_session_environment(command: &mut Command) {
     }
 }
 
-/// The filter a debug-log session runs with when the user set none.
-///
-/// The compositor's logging reads `RUST_LOG` and nothing else, so `--debug-log`
-/// only ever redirected stderr into the session log: the log was durable and
-/// empty of everything worth reading. A session started deliberately to
-/// diagnose something was therefore indistinguishable from a normal one, and a
-/// reproduction captured in it answered nothing.
-///
-/// Both `shell` and `rendering` are included, and the second was learned the
-/// hard way: a diagnostic added to the renderer was invisible for a whole round
-/// of investigation because the filter stopped at `shell`, and its absence from
-/// the log read as the code path never being taken. Neither module logs per
-/// frame; their debug lines are bounded by transitions.
-///
-/// An explicit `RUST_LOG` still wins, so this only fills a gap.
+/// the filter a debug-log session runs with when the user set none.
 const DEBUG_LOG_FILTER: &str = "sweets=info,sweets::shell=debug,sweets::rendering=debug";
 
 fn configure_debug_log_environment(command: &mut Command) {
     if env::var_os("RUST_LOG").is_none() {
         command.env("RUST_LOG", DEBUG_LOG_FILTER);
     }
-    // The settled-presentation audit is blind while a transition owns the
-    // desktop, which is exactly where a window gets drawn at a geometry its
-    // committed content does not cover - chrome and backdrop present, client
-    // pixels missing. No capture is fast enough to photograph that, so the
-    // compositor compares the two sizes on the frame itself. It is off in an
-    // ordinary session because it is per drawn view per frame; a session
-    // started deliberately to diagnose something is not an ordinary session,
-    // and it reports each distinct mismatch once rather than per frame.
+    // the settled-presentation audit is blind while a transition owns the desktop, which is exactly
+    // where a window gets drawn at a geometry its committed content does not cover - chrome and
+    // backdrop present, client pixels missing.
     if env::var_os("SWEETS_DEBUG_PRESENTATION_COVERAGE").is_none() {
         command.env("SWEETS_DEBUG_PRESENTATION_COVERAGE", "1");
     }

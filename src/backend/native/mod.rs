@@ -216,7 +216,7 @@ impl NativeBackend {
     }
 
     pub(crate) fn change_vt(&mut self, vt: i32) -> Result<(), libseat::Error> {
-        // Smithay's libseat notifier disables access before it delivers the
+        // smithay's libseat notifier disables access before it delivers the
         // pause event. Restore while this explicit switch still owns DRM, and
         // an external deactivation is instead repaired immediately after resume
         self.restore_all_gamma();

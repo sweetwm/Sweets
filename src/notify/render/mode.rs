@@ -18,12 +18,12 @@ const HORIZONTAL_PADDING: i32 = 14;
 const VERTICAL_PADDING: i32 = 7;
 const ACCENT_WIDTH: i32 = 3;
 const ACCENT_GAP: i32 = 9;
-/// Share of an output's logical width the pill may occupy before its name is
+/// share of an output's logical width the pill may occupy before its name is
 /// ellipsized, so a long mode name cannot span the screen
 const MAX_WIDTH_SHARE: i32 = 3;
 const MAX_RASTER_SCALE: i32 = 4;
 
-/// Rasterizes the binding-mode pill for one output, and places it against the
+/// rasterizes the binding-mode pill for one output, and places it against the
 /// configured edge below whatever the config-error bar already occupies
 pub(crate) fn render_indicator(
     content: &ModeIndicatorContent,
@@ -120,14 +120,14 @@ pub(crate) fn render_indicator(
     })
 }
 
-/// Rounds a physical extent up into its logical one. The raster scale is at
+/// rounds a physical extent up into its logical one. The raster scale is at
 /// least one, so the division is always defined
 pub(crate) fn logical_extent(pixels: i32, raster_scale: i32) -> i32 {
     let scale = raster_scale.max(1);
     (pixels.saturating_add(scale - 1)) / scale
 }
 
-/// Anchors the pill inside its output, clamped so a margin or an error bar
+/// anchors the pill inside its output, clamped so a margin or an error bar
 /// larger than the output cannot push it off screen
 fn place(
     style: &ModeIndicatorConfig,
@@ -175,7 +175,7 @@ mod tests {
             place(&top_center, origin, output, indicator, 0),
             origin + Point::from((400, 10))
         );
-        // A live error bar owns the top edge, so the pill sits under it
+        // a live error bar owns the top edge, so the pill sits under it
         assert_eq!(
             place(&top_center, origin, output, indicator, 120),
             origin + Point::from((400, 130))

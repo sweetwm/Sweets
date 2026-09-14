@@ -1,4 +1,4 @@
-//! The kernel's `Broadcast RGB` connector property
+//! the kernel's `Broadcast RGB` connector property
 
 use std::ffi::CString;
 
@@ -40,7 +40,7 @@ impl BroadcastRgb {
     }
 }
 
-/// Whether the connector lets Sweets choose between full and limited range
+/// whether the connector lets Sweets choose between full and limited range
 pub(in crate::backend::native) fn supports_rgb_range(
     device: &DrmDevice,
     connector: connector::Handle,
@@ -52,7 +52,7 @@ pub(in crate::backend::native) fn supports_rgb_range(
     }))
 }
 
-/// Writes `range` to the connector when it differs from the kernel's value
+/// writes `range` to the connector when it differs from the kernel's value
 pub(super) fn apply_rgb_range(
     device: &DrmDevice,
     connector: connector::Handle,
@@ -137,7 +137,7 @@ fn find(device: &DrmDevice, connector: connector::Handle) -> std::io::Result<Opt
     Ok(None)
 }
 
-/// The enum names i915, xe and vc4 register for this property
+/// the enum names i915, xe and vc4 register for this property
 fn kernel_name(range: RgbRange) -> &'static [u8] {
     match range {
         RgbRange::Auto => b"Automatic",

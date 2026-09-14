@@ -166,14 +166,14 @@ pub(crate) struct State {
     timing_surfaces: Vec<Weak<WlSurface>>,
     frame_diagnostics: crate::frame::FrameDiagnostics,
     render_unfocused: output_frame::RenderUnfocusedPacing,
-    /// Test-only explicit-sync emulation; `None` in every real session.
+    /// test-only explicit-sync emulation; `None` in every real session.
     pub(crate) deferred_commits: Option<surface::deferred_commit::DeferredCommits>,
     animation_profiler: crate::animation::AnimationProfiler,
     config_error_bars: crate::notify::ConfigErrorBars,
     mode_indicator: crate::notify::ModeIndicator,
     switcher: crate::switcher::RecentSwitcher,
     switcher_overlay: crate::notify::SwitcherOverlay,
-    /// Identifies one open switcher, so a reveal deadline outliving it is stale
+    /// identifies one open switcher, so a reveal deadline outliving it is stale
     switcher_generation: u64,
     switcher_reveal_pending: bool,
     redraw_requested: bool,

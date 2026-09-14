@@ -185,11 +185,7 @@ impl VirtualKeyboardState {
 }
 
 impl State {
-    /// Restore the seat keymap after direct virtual-keyboard delivery.
-    ///
-    /// Smithay deliberately caches the physical keymap as active. Virtual-keyboard keymaps are
-    /// sent directly because they are per protocol object, so every boundary back into Smithay's
-    /// physical keyboard machinery must put the client back on the cached physical map explicitly.
+    /// restore the seat keymap after direct virtual-keyboard delivery.
     pub(crate) fn restore_physical_keyboard_after_virtual(&mut self, reason: &'static str) -> bool {
         let Some((keymap, recipients, owner)) = self.virtual_keyboard.take_restoration() else {
             return false;
@@ -662,7 +658,7 @@ mod tests {
         assert_eq!(restored.keymap.id, 41);
         assert!(activation.take().is_none());
 
-        // Once a physical-input boundary restores the map, the same virtual source must send its
+        // once a physical-input boundary restores the map, the same virtual source must send its
         // keymap again instead of inheriting a stale "active" decision.
         assert!(activation.activate(source, keymap));
     }

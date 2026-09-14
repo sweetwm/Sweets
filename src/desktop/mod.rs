@@ -853,10 +853,10 @@ impl DesktopState {
             .map(|record| record.name.as_str())
     }
 
-    /// The output a view that is drawn nowhere is paced against
+    /// the output a view that is drawn nowhere is paced against
     pub(crate) fn pacing_output_name_for_view(&self, id: ViewId) -> Option<&str> {
         let output = match self.view(id)?.workspace {
-            // A hidden workspace is drawn nowhere, so this output is a liveness
+            // a hidden workspace is drawn nowhere, so this output is a liveness
             // token rather than a destination: any live one will do
             WorkspaceRef::Special(_) => self.special_output(),
             WorkspaceRef::Numbered(workspace) => self

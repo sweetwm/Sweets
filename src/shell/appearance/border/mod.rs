@@ -9,7 +9,7 @@ use crate::shell::ShellState;
 
 pub(crate) use fill::BorderFill;
 
-/// One view's drawn border paint, and the crossfade carrying it to a new one
+/// one view's drawn border paint, and the crossfade carrying it to a new one
 #[derive(Debug, Default)]
 pub(in crate::shell) struct BorderFade {
     sample: Option<BorderFill>,
@@ -24,7 +24,7 @@ struct LiveFade {
 }
 
 impl BorderFade {
-    /// Advances to `sampled_at`, starting or retargeting toward `target`
+    /// advances to `sampled_at`, starting or retargeting toward `target`
     pub(in crate::shell) fn prepare(
         &mut self,
         target: BorderFill,
@@ -37,7 +37,7 @@ impl BorderFade {
             return false;
         };
         if self.live.as_ref().is_none_or(|live| live.to != target) {
-            // A reversal resumes from the colour on screen rather than from a
+            // a reversal resumes from the colour on screen rather than from a
             // fresh endpoint, so focus moving away and back does not jump
             self.live = (sample != target)
                 .then(|| Timeline::from_config(master_enabled, 0.0, 1.0, sampled_at, spec))
@@ -71,7 +71,7 @@ impl BorderFade {
         self.live.is_some()
     }
 
-    /// Jumps to the target and stops, for the degraded recovery every visual
+    /// jumps to the target and stops, for the degraded recovery every visual
     /// transition takes when the desktop must stop animating
     pub(in crate::shell) fn settle(&mut self) -> bool {
         let Some(live) = self.live.take() else {
@@ -81,7 +81,7 @@ impl BorderFade {
         true
     }
 
-    /// Forgets the observed colour so the next turn adopts the new one whole
+    /// forgets the observed colour so the next turn adopts the new one whole
     pub(in crate::shell) fn forget(&mut self) {
         *self = Self::default();
     }
@@ -101,7 +101,7 @@ impl ShellState {
         )
     }
 
-    /// The paint to draw this view's border with right now
+    /// the paint to draw this view's border with right now
     pub(in crate::shell) fn border_fill(
         &self,
         id: ViewId,
@@ -118,7 +118,7 @@ impl ShellState {
             .map_or(resolved, |view| view.border_fade.fill(resolved))
     }
 
-    /// The paint to draw this view's shadow with right now
+    /// the paint to draw this view's shadow with right now
     pub(in crate::shell) fn shadow_fill(
         &self,
         id: ViewId,
@@ -131,7 +131,7 @@ impl ShellState {
             .map_or(resolved, |view| view.shadow_fade.fill(resolved))
     }
 
-    /// Advances every live border and shadow crossfade, once per compositor
+    /// advances every live border and shadow crossfade, once per compositor
     /// turn. The two are one focus change on one timeline, so a second clock
     /// over the same change could only ever disagree with the first
     pub(crate) fn prepare_border_frame(&mut self, sampled_at: Duration) -> bool {
@@ -238,7 +238,7 @@ mod tests {
             .border()
     }
 
-    /// A window must show its focus state from the first frame it is drawn
+    /// a window must show its focus state from the first frame it is drawn
     #[test]
     fn the_first_observation_takes_its_colour_whole() {
         let mut fade = BorderFade::default();
@@ -258,7 +258,7 @@ mod tests {
             .prepare(unfocused(), Duration::from_millis(80), true, spec(160))
             .then(|| fade.sample.expect("a live fade has a sample"))
             .expect("the fade is still running at its midpoint");
-        // Between the two colours on both moving channels, and at neither end.
+        // between the two colours on both moving channels, and at neither end.
         let midpoint = midpoint.stops()[0];
         assert!(midpoint[0] > 0.0 && midpoint[0] < 1.0, "{midpoint:?}");
         assert!(midpoint[2] > 0.0 && midpoint[2] < 1.0, "{midpoint:?}");

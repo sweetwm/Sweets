@@ -27,8 +27,8 @@ use smithay::{
 
 use super::State;
 
-/// A keyboard target that preserves X11 ICCCM focus delivery while sharing
-/// Sweets' one logical seat with native Wayland clients.
+/// a keyboard target that preserves X11 ICCCM focus delivery while sharing
+/// sweets' one logical seat with native Wayland clients.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum KeyboardFocusTarget {
     Wayland(WlSurface),
