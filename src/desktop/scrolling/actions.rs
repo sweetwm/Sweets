@@ -4,13 +4,43 @@ use tracing::debug;
 
 use super::{ColumnRun, order};
 use crate::desktop::{DesktopState, Direction, ViewId, WorkspaceRef};
-use crate::layout::LayoutKind;
+use crate::layout::{LayoutKind, StripAxes};
 
-/// which way a column action works along the strip
+/// which way a column action works along the strip. "Left" is toward the
+/// strip's first column whichever way the strip grows on screen
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ColumnSide {
     Left,
     Right,
+}
+
+/// where a screen direction points on a strip
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StripHeading {
+    Along(ColumnSide),
+    /// within the column, toward its later members when true
+    Across {
+        after: bool,
+    },
+}
+
+impl StripHeading {
+    fn of(axes: StripAxes, direction: Direction) -> Self {
+        let (horizontal, low) = match direction {
+            Direction::Left => (true, true),
+            Direction::Right => (true, false),
+            Direction::Up => (false, true),
+            Direction::Down => (false, false),
+        };
+        if horizontal != axes.horizontal() {
+            return Self::Across { after: !low };
+        }
+        if low == axes.reversed() {
+            Self::Along(ColumnSide::Right)
+        } else {
+            Self::Along(ColumnSide::Left)
+        }
+    }
 }
 
 /// an end of the strip
@@ -45,19 +75,15 @@ impl DesktopState {
         let Some(position) = self.strip_position(current) else {
             return StripStep::OffStrip;
         };
-        let target = match direction {
-            Direction::Left | Direction::Right => {
-                neighbor(position.column, side_of(direction), position.runs.len())
-                    .and_then(|index| position.runs.get(index))
-                    .and_then(|run| self.most_recent(run.members.iter().copied()))
-            }
-            Direction::Up | Direction::Down => {
+        let target = match StripHeading::of(self.strip_axes(), direction) {
+            StripHeading::Along(side) => neighbor(position.column, side, position.runs.len())
+                .and_then(|index| position.runs.get(index))
+                .and_then(|run| self.most_recent(run.members.iter().copied())),
+            StripHeading::Across { after } => {
                 let members = &position.runs[position.column].members;
-                let index = match direction {
-                    Direction::Up => position.member.checked_sub(1),
-                    _ => Some(position.member + 1),
-                };
-                index.and_then(|index| members.get(index)).copied()
+                member_neighbor(position.member, after)
+                    .and_then(|index| members.get(index))
+                    .copied()
             }
         };
         target.map_or(StripStep::End, StripStep::Done)
@@ -72,10 +98,10 @@ impl DesktopState {
         if !self.scrolling.wrap_focus() {
             return None;
         }
-        let edge = match direction {
-            Direction::Left => ColumnEdge::Last,
-            Direction::Right => ColumnEdge::First,
-            Direction::Up | Direction::Down => return None,
+        let edge = match StripHeading::of(self.strip_axes(), direction) {
+            StripHeading::Along(ColumnSide::Left) => ColumnEdge::Last,
+            StripHeading::Along(ColumnSide::Right) => ColumnEdge::First,
+            StripHeading::Across { .. } => return None,
         };
         let position = self.strip_position(current)?;
         if position.runs.len() < 2 {
@@ -102,16 +128,15 @@ impl DesktopState {
         let Some(position) = self.strip_position(current) else {
             return StripStep::OffStrip;
         };
-        let moved = match direction {
-            Direction::Left | Direction::Right => {
-                let side = side_of(direction);
+        let moved = match StripHeading::of(self.strip_axes(), direction) {
+            StripHeading::Along(side) => {
                 if position.runs[position.column].members.len() > 1 {
                     self.expel(&position, current, side)
                 } else {
                     self.swap_columns(&position, side)
                 }
             }
-            Direction::Up | Direction::Down => self.swap_members(&position, direction),
+            StripHeading::Across { after } => self.swap_members(&position, after),
         };
         if !moved {
             return StripStep::End;
@@ -235,15 +260,13 @@ impl DesktopState {
         true
     }
 
-    fn swap_members(&mut self, position: &StripPosition, direction: Direction) -> bool {
+    fn swap_members(&mut self, position: &StripPosition, after: bool) -> bool {
         let members = &position.runs[position.column].members;
-        let index = match direction {
-            Direction::Up => position.member.checked_sub(1),
-            _ => Some(position.member + 1),
-        };
         let (Some(own), Some(other)) = (
             members.get(position.member).copied(),
-            index.and_then(|index| members.get(index)).copied(),
+            member_neighbor(position.member, after)
+                .and_then(|index| members.get(index))
+                .copied(),
         ) else {
             return false;
         };
@@ -304,16 +327,21 @@ impl DesktopState {
         true
     }
 
+    pub(super) fn strip_axes(&self) -> StripAxes {
+        StripAxes::new(self.scrolling.direction())
+    }
+
     fn settle_strip_change(&mut self, workspace: WorkspaceRef, current: ViewId) {
         self.retile_workspace(workspace);
         self.reveal_view(current);
     }
 }
 
-fn side_of(direction: Direction) -> ColumnSide {
-    match direction {
-        Direction::Left => ColumnSide::Left,
-        Direction::Right | Direction::Up | Direction::Down => ColumnSide::Right,
+fn member_neighbor(member: usize, after: bool) -> Option<usize> {
+    if after {
+        Some(member + 1)
+    } else {
+        member.checked_sub(1)
     }
 }
 

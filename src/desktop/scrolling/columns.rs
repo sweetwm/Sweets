@@ -2,7 +2,9 @@
 
 use super::{ColumnId, ColumnWidthState, order};
 use crate::desktop::{DesktopState, ViewId, WorkspaceRef};
-use crate::layout::{LayoutRect, Strip, StripColumn, StripMember, StripWidth, WidthBounds};
+use crate::layout::{
+    LayoutRect, Strip, StripAxes, StripColumn, StripMember, StripWidth, WidthBounds,
+};
 
 /// one column of a workspace, found in its tiled order
 pub(in crate::desktop) struct ColumnRun {
@@ -57,6 +59,7 @@ impl DesktopState {
             .map_or(StripWidth::Configured(default), |view| {
                 view.column_width.strip_width(default)
             });
+        let axes = StripAxes::new(self.scrolling.direction());
         let mut bounds = WidthBounds::NONE;
         let members = members
             .iter()
@@ -64,17 +67,17 @@ impl DesktopState {
                 let hints = self.effective_size_hints(*id);
                 let frame = self.border_width(*id).saturating_mul(2);
                 let outer = |size: i32| (size > 0).then(|| size.saturating_add(frame));
-                if let Some(minimum) = hints.minimum.and_then(|(width, _)| outer(width)) {
+                if let Some(minimum) = hints.minimum.and_then(|size| outer(axes.along_size(size))) {
                     bounds.minimum = bounds.minimum.max(minimum);
                 }
-                if let Some(maximum) = hints.maximum.and_then(|(width, _)| outer(width)) {
+                if let Some(maximum) = hints.maximum.and_then(|size| outer(axes.along_size(size))) {
                     bounds.maximum = Some(bounds.maximum.map_or(maximum, |m| m.min(maximum)));
                 }
                 StripMember {
                     weight: self.view(*id).map_or(0, |view| view.column_weight),
                     minimum_height: hints
                         .minimum
-                        .and_then(|(_, height)| outer(height))
+                        .and_then(|size| outer(axes.across_size(size)))
                         .unwrap_or(0),
                 }
             })

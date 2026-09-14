@@ -840,6 +840,7 @@ impl DesktopState {
         Some(SlideTie::for_slot(
             workspace.layout,
             workspace.master_position,
+            self.scrolling.direction(),
             index,
             count,
         ))

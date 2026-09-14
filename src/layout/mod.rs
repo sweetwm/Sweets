@@ -24,8 +24,8 @@ pub(crate) use grid::{
 pub(crate) use master_stack::{arrange as master_stack, arrange_weighted as master_stack_weighted};
 pub(crate) use monocle::arrange as monocle;
 pub(crate) use scrolling::{
-    ShownColumn, Strip, StripColumn, StripDrop, StripEdge, StripMember, StripWidth, WidthBounds,
-    classify_drop, compensated_viewport, dragged_width, expanded_width, next_preset,
+    ShownColumn, Strip, StripAxes, StripColumn, StripDrop, StripEdge, StripMember, StripWidth,
+    WidthBounds, classify_drop, compensated_viewport, dragged_width, expanded_width, next_preset,
     proportion_for,
 };
 pub(crate) use sweets_config::LayoutKind;
@@ -351,6 +351,7 @@ impl SlideTie {
     pub(crate) fn for_slot(
         layout: LayoutKind,
         master_position: MasterPosition,
+        strip: sweets_config::StripDirection,
         index: usize,
         count: usize,
     ) -> Self {
@@ -372,7 +373,13 @@ impl SlideTie {
             }
             LayoutKind::Grid | LayoutKind::Monocle => Self::Horizontal,
             // column stacks its members across the scroll axis
-            LayoutKind::Scrolling => Self::Vertical,
+            LayoutKind::Scrolling => {
+                if strip.horizontal() {
+                    Self::Vertical
+                } else {
+                    Self::Horizontal
+                }
+            }
         }
     }
 }
@@ -394,6 +401,8 @@ fn rounded_div(numerator: i64, denominator: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use sweets_config::StripDirection;
+
     use super::{
         LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, MasterPosition, MasterRatio, SlideTie,
         centered, centered_weighted, columns, columns_weighted, deck, dwindle, dwindle_weighted,
@@ -439,14 +448,14 @@ mod tests {
         ] {
             for position in [MasterPosition::Left, MasterPosition::Right] {
                 assert_eq!(
-                    SlideTie::for_slot(layout, position, 2, 4),
+                    SlideTie::for_slot(layout, position, StripDirection::Right, 2, 4),
                     SlideTie::Vertical,
                     "{layout:?} with the master on the {position:?}"
                 );
             }
             for position in [MasterPosition::Top, MasterPosition::Bottom] {
                 assert_eq!(
-                    SlideTie::for_slot(layout, position, 2, 4),
+                    SlideTie::for_slot(layout, position, StripDirection::Right, 2, 4),
                     SlideTie::Horizontal,
                     "{layout:?} with the master on the {position:?}"
                 );
@@ -461,11 +470,25 @@ mod tests {
                 MasterPosition::Bottom,
             ] {
                 assert_eq!(
-                    SlideTie::for_slot(layout, position, 2, 4),
+                    SlideTie::for_slot(layout, position, StripDirection::Right, 2, 4),
                     SlideTie::Horizontal,
                     "{layout:?} with the master on the {position:?}"
                 );
             }
+        }
+
+        // a column stacks across the scroll axis, whatever master position says
+        for (strip, tie) in [
+            (StripDirection::Right, SlideTie::Vertical),
+            (StripDirection::Left, SlideTie::Vertical),
+            (StripDirection::Down, SlideTie::Horizontal),
+            (StripDirection::Up, SlideTie::Horizontal),
+        ] {
+            assert_eq!(
+                SlideTie::for_slot(LayoutKind::Scrolling, MasterPosition::Top, strip, 2, 4),
+                tie,
+                "a {strip:?} strip"
+            );
         }
     }
 
@@ -474,7 +497,13 @@ mod tests {
     #[test]
     fn a_dwindle_slot_ties_a_corner_to_the_split_that_carved_it() {
         let tie = |index, count| {
-            SlideTie::for_slot(LayoutKind::Dwindle, MasterPosition::Left, index, count)
+            SlideTie::for_slot(
+                LayoutKind::Dwindle,
+                MasterPosition::Left,
+                StripDirection::Right,
+                index,
+                count,
+            )
         };
         assert_eq!(tie(0, 4), SlideTie::Horizontal);
         assert_eq!(tie(1, 4), SlideTie::Vertical);
@@ -485,7 +514,13 @@ mod tests {
         assert_eq!(tie(1, 2), SlideTie::Horizontal);
 
         let rotated = |index, count| {
-            SlideTie::for_slot(LayoutKind::Dwindle, MasterPosition::Top, index, count)
+            SlideTie::for_slot(
+                LayoutKind::Dwindle,
+                MasterPosition::Top,
+                StripDirection::Right,
+                index,
+                count,
+            )
         };
         assert_eq!(rotated(0, 4), SlideTie::Vertical);
         assert_eq!(rotated(1, 4), SlideTie::Horizontal);

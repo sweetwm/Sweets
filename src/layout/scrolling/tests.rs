@@ -1,5 +1,6 @@
 use sweets_config::{
     ColumnWidth, CycleDirection, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,
+    StripDirection,
 };
 
 use super::{
@@ -408,4 +409,91 @@ fn a_leading_edge_at_the_strip_start_clamps_the_width_instead_of_the_view() {
         dragged_width(&strip, 0, StripEdge::Leading, 500, 0, -200),
         Some(700)
     );
+}
+
+fn oriented(slot: LayoutRect, lane: LayoutRect, direction: StripDirection) -> LayoutRect {
+    let along = slot.location.0 - lane.location.0;
+    let across = slot.location.1 - lane.location.1;
+    let (width, height) = slot.size;
+    let mirrored = lane.size.0 - along - width;
+    match direction {
+        StripDirection::Right => slot,
+        StripDirection::Left => LayoutRect::new(
+            (lane.location.0 + mirrored, slot.location.1),
+            (width, height),
+        ),
+        StripDirection::Down => LayoutRect::new(
+            (lane.location.1 + across, lane.location.0 + along),
+            (height, width),
+        ),
+        StripDirection::Up => LayoutRect::new(
+            (lane.location.1 + across, lane.location.0 + mirrored),
+            (height, width),
+        ),
+    }
+}
+
+#[test]
+fn every_direction_lays_out_the_same_strip_rotated_onto_its_axis() {
+    let mut stacked = StripColumn::single(ColumnWidth::Proportion(3_000));
+    stacked.members.push(StripMember {
+        weight: 0,
+        minimum_height: 0,
+    });
+    let columns = [
+        StripColumn::single(ColumnWidth::Proportion(5_000)),
+        stacked,
+        StripColumn::single(ColumnWidth::Fixed(420)),
+        StripColumn::single(ColumnWidth::Proportion(6_000)),
+    ];
+    let gaps = LayoutGaps::new(10, LayoutEdges::uniform(20), false);
+    let lane = LayoutRect::new((120, 70), (960, 560));
+    let resolve = |direction: StripDirection| {
+        let placement = ScrollingConfig::default().with_direction(direction);
+        let bounds = if direction.horizontal() {
+            BOUNDS
+        } else {
+            LayoutRect::new((50, 100), (600, 1000))
+        };
+        Strip::new(bounds, gaps, &columns, placement)
+            .unwrap_or_else(|| panic!("a {direction:?} strip resolves"))
+    };
+    let right = resolve(StripDirection::Right);
+    for direction in [
+        StripDirection::Right,
+        StripDirection::Left,
+        StripDirection::Down,
+        StripDirection::Up,
+    ] {
+        let strip = resolve(direction);
+        assert_eq!(strip.span(), right.span(), "{direction:?}");
+        assert_eq!(strip.extent(), right.extent(), "{direction:?}");
+        for requested in [0, 300, 10_000] {
+            let viewport = strip.place(requested);
+            assert_eq!(viewport, right.place(requested), "{direction:?}");
+            let expected = right
+                .slots(viewport)
+                .into_iter()
+                .map(|slot| oriented(slot, lane, direction))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                strip.slots(viewport),
+                expected,
+                "{direction:?} at {viewport}"
+            );
+            // a point in strip order lands where the right strip's does
+            let slot = strip.slots(viewport)[1];
+            let centre = (
+                f64::from(slot.location.0) + f64::from(slot.size.0) / 2.0,
+                f64::from(slot.location.1) + f64::from(slot.size.1) / 2.0,
+            );
+            let axes = strip.axes();
+            let (along, _) = axes.point(centre);
+            let span = axes.along_span(slot);
+            assert!(
+                f64::from(span.0) < along && along < f64::from(span.1),
+                "{direction:?}: {along} outside {span:?}"
+            );
+        }
+    }
 }

@@ -4,11 +4,14 @@ use sweets_config::{ColumnWidth, NarrowStrip, ScrollingConfig, ScrollingFocus, S
 
 use super::{
     LayoutGaps, LayoutRect,
-    master_stack::{bounded_inner_gap, outer_gap_bounds, weighted_sizes},
+    master_stack::{bounded_inner_gap, oriented_rect, outer_gap_bounds, weighted_sizes},
 };
 
+mod axes;
 mod pointer;
 mod sizing;
+
+pub(crate) use axes::StripAxes;
 
 pub(crate) use pointer::{
     ShownColumn, StripDrop, StripEdge, classify_drop, compensated_viewport, dragged_width,
@@ -98,7 +101,8 @@ impl Strip {
             return None;
         }
         let lane = outer_gap_bounds(bounds, gaps, view_count);
-        let span = lane.size.0.max(1);
+        let axes = StripAxes::new(placement.direction());
+        let span = axes.along_size(lane.size).max(1);
         let inner = bounded_inner_gap(span, 2, gaps.inner());
         let alone = columns.len() == 1 && placement.single_column() == SingleColumn::Fill;
         let widths = columns
@@ -129,13 +133,21 @@ impl Strip {
         })
     }
 
+    pub(crate) fn axes(&self) -> StripAxes {
+        StripAxes::new(self.placement.direction())
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.widths.len()
     }
 
     /// primary span of the lane the viewport shows
     pub(crate) fn span(&self) -> i32 {
-        self.lane.size.0.max(1)
+        self.axes().along_size(self.lane.size).max(1)
+    }
+
+    fn cross_span(&self) -> i32 {
+        self.axes().across_size(self.lane.size).max(0)
     }
 
     pub(crate) fn inner(&self) -> i32 {
@@ -298,7 +310,7 @@ impl Strip {
 
     /// member heights of every column and whether every columns minimums fit
     pub(crate) fn heights(&self) -> (Vec<Vec<i32>>, bool) {
-        let cross_span = self.lane.size.1.max(0);
+        let cross_span = self.cross_span();
         let mut all_fit = true;
         let heights = self
             .columns
@@ -321,20 +333,30 @@ impl Strip {
 
     /// column by column and member by member
     pub(crate) fn slots(&self, viewport: i32) -> Vec<LayoutRect> {
-        let cross_span = self.lane.size.1.max(0);
+        let axes = self.axes();
+        let cross_span = self.cross_span();
+        let (lane_start, lane_end) = axes.screen_span(self.lane);
+        let (cross_start, _) = axes.across_screen_span(self.lane);
         let (heights, _) = self.heights();
         let mut slots = Vec::with_capacity(self.columns.iter().map(|c| c.members.len()).sum());
         for ((start, width), heights) in self.starts.iter().zip(&self.widths).zip(heights) {
-            let x = self
-                .lane
-                .location
-                .0
-                .saturating_add(start.saturating_sub(viewport));
+            let offset = start.saturating_sub(viewport);
+            let primary = if axes.reversed() {
+                lane_end.saturating_sub(offset).saturating_sub(*width)
+            } else {
+                lane_start.saturating_add(offset)
+            };
             let inner = bounded_inner_gap(cross_span, heights.len(), self.inner);
-            let mut y = self.lane.location.1;
+            let mut cross = cross_start;
             for height in heights {
-                slots.push(LayoutRect::new((x, y), (*width, height)));
-                y = y.saturating_add(height).saturating_add(inner);
+                slots.push(oriented_rect(
+                    axes.horizontal(),
+                    primary,
+                    cross,
+                    *width,
+                    height,
+                ));
+                cross = cross.saturating_add(height).saturating_add(inner);
             }
         }
         slots
