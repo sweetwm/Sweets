@@ -2,14 +2,14 @@ pub(crate) mod lua;
 
 use crate::{CornerRadius, Edges, LayoutKind};
 
-/// Partial border appearance applied to tiled windows in one layout.
+/// partial border appearance applied to tiled windows in one layout.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LayoutBorderStyleConfig {
     width: Option<u16>,
 }
 
 impl LayoutBorderStyleConfig {
-    /// Layout-specific border width, or `None` to inherit `sweets.border.width`.
+    /// layout-specific border width, or `None` to inherit `sweets.border.width`.
     pub fn width(self) -> Option<u16> {
         self.width
     }
@@ -19,7 +19,7 @@ impl LayoutBorderStyleConfig {
     }
 }
 
-/// Partial gap appearance applied to tiled windows in one layout.
+/// partial gap appearance applied to tiled windows in one layout.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LayoutGapsStyleConfig {
     inner: Option<u16>,
@@ -28,17 +28,17 @@ pub struct LayoutGapsStyleConfig {
 }
 
 impl LayoutGapsStyleConfig {
-    /// Layout-specific inner gap, or `None` to inherit `sweets.gaps.inner`
+    /// layout-specific inner gap, or `None` to inherit `sweets.gaps.inner`
     pub fn inner(self) -> Option<u16> {
         self.inner
     }
 
-    /// Layout-specific per-edge outer gap, or `None` to inherit `sweets.gaps.outer`
+    /// layout-specific per-edge outer gap, or `None` to inherit `sweets.gaps.outer`
     pub fn outer(self) -> Option<Edges> {
         self.outer
     }
 
-    /// Layout-specific smart-gap policy, or `None` to inherit `sweets.gaps.smart`
+    /// layout-specific smart-gap policy, or `None` to inherit `sweets.gaps.smart`
     pub fn smart(self) -> Option<bool> {
         self.smart
     }
@@ -56,14 +56,14 @@ impl LayoutGapsStyleConfig {
     }
 }
 
-/// Partial managed-window appearance applied to tiled windows in one layout.
+/// partial managed-window appearance applied to tiled windows in one layout.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LayoutWindowStyleConfig {
     corner_radius: Option<CornerRadius>,
 }
 
 impl LayoutWindowStyleConfig {
-    /// Layout-specific corner radius, or `None` to inherit `sweets.window.corner_radius`.
+    /// layout-specific corner radius, or `None` to inherit `sweets.window.corner_radius`.
     pub fn corner_radius(self) -> Option<CornerRadius> {
         self.corner_radius
     }
@@ -73,7 +73,7 @@ impl LayoutWindowStyleConfig {
     }
 }
 
-/// Partial appearance applied to tiled windows while one layout is active.
+/// partial appearance applied to tiled windows while one layout is active.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LayoutStyleConfig {
     border: LayoutBorderStyleConfig,
@@ -82,17 +82,17 @@ pub struct LayoutStyleConfig {
 }
 
 impl LayoutStyleConfig {
-    /// Border overrides for this layout.
+    /// border overrides for this layout.
     pub fn border(self) -> LayoutBorderStyleConfig {
         self.border
     }
 
-    /// Gap overrides for this layout.
+    /// gap overrides for this layout.
     pub fn gaps(self) -> LayoutGapsStyleConfig {
         self.gaps
     }
 
-    /// Managed-window overrides for this layout.
+    /// managed-window overrides for this layout.
     pub fn window(self) -> LayoutWindowStyleConfig {
         self.window
     }
@@ -110,14 +110,14 @@ impl LayoutStyleConfig {
     }
 }
 
-/// Typed per-layout appearance overrides.
+/// typed per-layout appearance overrides.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LayoutStylesConfig {
     styles: [LayoutStyleConfig; LayoutKind::ALL.len()],
 }
 
 impl LayoutStylesConfig {
-    /// Appearance overrides for `layout`.
+    /// appearance overrides for `layout`.
     pub fn get(self, layout: LayoutKind) -> LayoutStyleConfig {
         self.styles[layout_index(layout)]
     }

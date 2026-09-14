@@ -456,7 +456,7 @@ fn tiled_drag_rehomes_into_the_workspace_under_the_drop() {
 
 #[test]
 fn cross_output_drop_lands_where_the_prospective_layout_puts_it() {
-    // The destination holds one window covering its whole work area, so every
+    // the destination holds one window covering its whole work area, so every
     // drop point is inside that window's current slot. Only the prospective
     // two-tile layout distinguishes a master-side drop from a stack-side one.
     let drop_index = |drop_x: f64| {
@@ -488,18 +488,18 @@ fn cross_output_drop_lands_where_the_prospective_layout_puts_it() {
         (dragged_target, destination_target)
     };
 
-    // Dropped on the master side: the incoming window takes the master slot.
+    // dropped on the master side: the incoming window takes the master slot.
     let (dragged_target, destination_target) = drop_index(1_000.0);
     assert_eq!(dragged_target, LayoutRect::new((800, 0), (500, 700)));
     assert_eq!(destination_target, LayoutRect::new((1_300, 0), (500, 700)));
 
-    // Dropped on the stack side: the resident window keeps master.
+    // dropped on the stack side: the resident window keeps master.
     let (dragged_target, destination_target) = drop_index(1_600.0);
     assert_eq!(dragged_target, LayoutRect::new((1_300, 0), (500, 700)));
     assert_eq!(destination_target, LayoutRect::new((800, 0), (500, 700)));
 }
 
-/// Every mapped view's presented rectangle, so a whole workspace can be
+/// every mapped view's presented rectangle, so a whole workspace can be
 /// compared before and after a move.
 fn layout_of(desktop: &DesktopState, views: &[ViewId]) -> Vec<Option<LayoutRect>> {
     views.iter().map(|id| desktop.target(*id)).collect()
@@ -525,7 +525,7 @@ fn two_outputs() -> DesktopState {
 
 #[test]
 fn a_keyboard_output_move_returns_a_tile_to_the_slot_it_left() {
-    // The report: a stack window moved to another monitor and back was given
+    // the report: a stack window moved to another monitor and back was given
     // the master slot instead of resuming its own place in the stack.
     let mut desktop = two_outputs();
     assert!(desktop.focus_output(Direction::Right));
@@ -535,7 +535,7 @@ fn a_keyboard_output_move_returns_a_tile_to_the_slot_it_left() {
     }
     let before = layout_of(&desktop, &views);
 
-    // A stack member: not the tile that owns the full height of the output.
+    // a stack member: not the tile that owns the full height of the output.
     let Some(travelling) = views
         .iter()
         .copied()
@@ -554,16 +554,14 @@ fn a_keyboard_output_move_returns_a_tile_to_the_slot_it_left() {
 
 #[test]
 fn a_first_keyboard_entry_enters_from_the_edge_it_crossed() {
-    // With the master rotated to the right of its output, a window arriving
-    // from the left enters the left stack column. The fixed direction-to-index
-    // map used to hand it the master slot, drawn at the opposite edge.
+    // a left-edge arrival belongs in the left stack, not the right-side master
     let mut desktop = two_outputs();
     assert!(desktop.focus_output(Direction::Right));
     let resident = mapped(&mut desktop, 3);
     if resident.len() != 3 {
         return;
     }
-    // Left -> Top -> Right.
+    // left -> top -> right.
     assert!(desktop.cycle_master_position(CycleDirection::Next));
     assert!(desktop.cycle_master_position(CycleDirection::Next));
     let Some(master) = resident
@@ -583,7 +581,7 @@ fn a_first_keyboard_entry_enters_from_the_edge_it_crossed() {
     assert!(desktop.move_view_to_output(*arriving, Direction::Right));
 
     assert_eq!(desktop.output_name_for_view(*arriving), Some("right"));
-    // The resident master keeps the right half; the arrival joins the column
+    // the resident master keeps the right half; the arrival joins the column
     // on the left, which is the edge it crossed.
     assert_eq!(desktop.target(master), master_rect);
     assert!(
@@ -595,11 +593,8 @@ fn a_first_keyboard_entry_enters_from_the_edge_it_crossed() {
 
 #[test]
 fn an_arrival_across_a_full_width_master_joins_the_stack() {
-    // A master at the bottom spans the whole width, so it touches the left
-    // edge exactly as the stack above it does. The outputs are deliberately
-    // different heights: the arriving window is full height on the taller
-    // one, so its centre falls inside the master's band on the shorter one.
-    // Its own centre must not be what promotes it over the resident master.
+    // a master at the bottom spans the whole width, so it touches the left edge exactly as the
+    // stack above it does.
     let mut desktop = DesktopState::default();
     desktop.sync_outputs(vec![
         OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 900))),
@@ -610,7 +605,7 @@ fn an_arrival_across_a_full_width_master_joins_the_stack() {
     if resident.len() != 3 {
         return;
     }
-    // Left -> Top -> Right -> Bottom.
+    // left -> Top -> Right -> Bottom.
     for _ in 0..3 {
         assert!(desktop.cycle_master_position(CycleDirection::Next));
     }
@@ -628,7 +623,7 @@ fn an_arrival_across_a_full_width_master_joins_the_stack() {
     let [arriving] = arriving.as_slice() else {
         return;
     };
-    // Full height on the taller output, so its centre sits in the master band.
+    // full height on the taller output, so its centre sits in the master band.
     assert_eq!(
         desktop.target(*arriving),
         Some(LayoutRect::new((0, 0), (800, 900)))
@@ -636,7 +631,7 @@ fn an_arrival_across_a_full_width_master_joins_the_stack() {
     assert!(desktop.move_view_to_output(*arriving, Direction::Right));
 
     assert_eq!(desktop.output_name_for_view(*arriving), Some("right"));
-    // The resident keeps the full-width master row along the bottom, and the
+    // the resident keeps the full-width master row along the bottom, and the
     // arrival joins the stack row above it at the edge it crossed.
     assert_eq!(desktop.target(master), master_rect);
     assert!(
@@ -662,13 +657,13 @@ fn a_move_grab_is_dragging_only_once_it_has_travelled() {
 
     assert!(desktop.mark_move_overlay_moved(view));
     assert_eq!(desktop.dragged_view(), Some(view));
-    // Only the first motion is the transition; later ones change nothing
+    // only the first motion is the transition; later ones change nothing
     assert!(!desktop.mark_move_overlay_moved(view));
     assert_eq!(desktop.dragged_view(), Some(view));
 
     assert!(desktop.clear_move_overlay(view));
     assert_eq!(desktop.dragged_view(), None);
-    // A grab that has ended cannot be marked back into dragging
+    // a grab that has ended cannot be marked back into dragging
     assert!(!desktop.mark_move_overlay_moved(view));
     assert_eq!(desktop.dragged_view(), None);
 }

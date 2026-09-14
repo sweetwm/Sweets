@@ -6,7 +6,7 @@ use crate::{animation::Timeline, desktop::ViewId};
 
 use crate::shell::{ShellState, View};
 
-/// What one view is drawn with: its whole-content opacity, the factor a drag
+/// what one view is drawn with: its whole-content opacity, the factor a drag
 /// attenuates its backdrop effect by, and how far its content is darkened
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) struct DrawnOpacity {
@@ -16,7 +16,7 @@ pub(in crate::shell) struct DrawnOpacity {
 }
 
 impl DrawnOpacity {
-    /// One content opacity with no drag attenuating its backdrop and no dim
+    /// one content opacity with no drag attenuating its backdrop and no dim
     pub(in crate::shell) const fn settled(content: ViewOpacity) -> Self {
         Self {
             content,
@@ -39,7 +39,7 @@ impl DrawnOpacity {
     }
 }
 
-/// One view's drawn opacity, and the crossfade carrying it to a new one
+/// one view's drawn opacity, and the crossfade carrying it to a new one
 #[derive(Debug, Default)]
 pub(in crate::shell) struct OpacityFade {
     sample: Option<DrawnOpacity>,
@@ -54,7 +54,7 @@ struct LiveFade {
 }
 
 impl OpacityFade {
-    /// Advances to `sampled_at`, starting or retargeting toward `target`
+    /// advances to `sampled_at`, starting or retargeting toward `target`
     pub(in crate::shell) fn prepare(
         &mut self,
         target: DrawnOpacity,
@@ -67,7 +67,7 @@ impl OpacityFade {
             return false;
         };
         if self.live.as_ref().is_none_or(|live| live.to != target) {
-            // A reversal resumes from the opacity on screen rather than from a
+            // a reversal resumes from the opacity on screen rather than from a
             // fresh endpoint, so focus moving away and back does not jump. The
             // content and the backdrop share one timeline because they are two
             // axes of one step, never two transitions.
@@ -101,7 +101,7 @@ impl OpacityFade {
         self.live.is_some()
     }
 
-    /// Jumps to the target and stops, for the degraded recovery every visual
+    /// jumps to the target and stops, for the degraded recovery every visual
     /// transition takes when the desktop must stop animating
     pub(in crate::shell) fn settle(&mut self) -> bool {
         let Some(live) = self.live.take() else {
@@ -111,7 +111,7 @@ impl OpacityFade {
         true
     }
 
-    /// Forgets the observed opacity so the next turn adopts the new one whole
+    /// forgets the observed opacity so the next turn adopts the new one whole
     pub(in crate::shell) fn forget(&mut self) {
         *self = Self::default();
     }
@@ -121,7 +121,7 @@ impl OpacityFade {
     }
 }
 
-/// The opacity pair and the dim one view's appearance resolves in a given state
+/// the opacity pair and the dim one view's appearance resolves in a given state
 fn drawn_target(
     decision: super::AppearanceDecision,
     state: OpacityState,
@@ -142,7 +142,7 @@ fn drawn_target(
 }
 
 impl ShellState {
-    /// The focus and drag state one view's configured opacity resolves through
+    /// the focus and drag state one view's configured opacity resolves through
     pub(in crate::shell) fn opacity_state_for(
         &self,
         view_id: ViewId,
@@ -154,7 +154,7 @@ impl ShellState {
         )
     }
 
-    /// The focus and cover state one view's configured dim resolves through
+    /// the focus and cover state one view's configured dim resolves through
     pub(in crate::shell) fn dim_state_for(
         &self,
         view_id: ViewId,
@@ -166,7 +166,7 @@ impl ShellState {
         )
     }
 
-    /// The opacity this view's configuration resolves for its current focus
+    /// the opacity this view's configuration resolves for its current focus
     /// and drag state, before any crossfade
     pub(in crate::shell) fn view_opacity_target(
         &self,
@@ -177,7 +177,7 @@ impl ShellState {
             .opacity_value(self.opacity_state_for(view.id(), visually_focused))
     }
 
-    /// The dim this view's configuration resolves for its current focus and
+    /// the dim this view's configuration resolves for its current focus and
     /// cover state, before any crossfade
     pub(in crate::shell) fn view_dim_target(
         &self,
@@ -188,7 +188,7 @@ impl ShellState {
             .dim_value(self.dim_state_for(view.id(), visually_focused))
     }
 
-    /// The opacity this view is drawn with right now
+    /// the opacity this view is drawn with right now
     pub(in crate::shell) fn drawn_opacity(&self, view: &View) -> DrawnOpacity {
         view.opacity_fade.opacity(DrawnOpacity::settled(
             view.appearance_decision()
@@ -196,13 +196,13 @@ impl ShellState {
         ))
     }
 
-    /// Advances every live opacity crossfade, once per compositor turn
+    /// advances every live opacity crossfade, once per compositor turn
     pub(crate) fn prepare_opacity_frame(&mut self, sampled_at: Duration) -> bool {
         let visually_focused = self.visually_focused_view();
         let dragged = self.desktop.dragged_view();
         let master_enabled = self.animations.enabled();
         let spec = self.animations.window_opacity();
-        // The desktop is borrowed for the fullscreen fact before the views are
+        // the desktop is borrowed for the fullscreen fact before the views are
         // borrowed mutably, so the loop below asks nothing of it
         let fullscreen = self
             .views
@@ -254,7 +254,7 @@ mod tests {
         DrawnOpacity::settled(opacity(value))
     }
 
-    /// A drag step: the content at its dragged opacity, and the backdrop at
+    /// a drag step: the content at its dragged opacity, and the backdrop at
     /// that step expressed as a fraction of the opacity the view would
     /// otherwise have
     fn dragged(content: f64, backdrop: f64) -> DrawnOpacity {
@@ -275,7 +275,7 @@ mod tests {
             .window_opacity()
     }
 
-    /// A window must show its focus state from the first frame it is drawn
+    /// a window must show its focus state from the first frame it is drawn
     #[test]
     fn the_first_observation_takes_its_opacity_whole() {
         let mut fade = OpacityFade::default();
@@ -308,7 +308,7 @@ mod tests {
     fn the_backdrop_follows_the_drag_step_and_not_the_focus_step() {
         let mut fade = OpacityFade::default();
         fade.prepare(settled(1.0), Duration::ZERO, true, spec(160));
-        // The first call with a new target starts the timeline; the second
+        // the first call with a new target starts the timeline; the second
         // samples it part-way
         fade.prepare(settled(0.5), Duration::ZERO, true, spec(160));
         fade.prepare(settled(0.5), Duration::from_millis(80), true, spec(160));

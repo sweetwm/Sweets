@@ -168,7 +168,7 @@ fn render_pass(
         0.5 / source_size.w.max(1) as f32,
         0.5 / source_size.h.max(1) as f32,
     );
-    // Reduced passes occupy only the allocation's top-left subrectangle, so
+    // reduced passes occupy only the allocation's top-left subrectangle, so
     // sampler edge clamping cannot protect their internal right/bottom edges.
     let sample_bounds = active_sample_bounds(full_size, source_size);
     let target_size = Size::<i32, Physical>::from((target_size.w, target_size.h));

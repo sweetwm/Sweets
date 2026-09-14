@@ -6,12 +6,12 @@ use smithay::{
 use super::{bounded_text, worker};
 use crate::shell::{SceneElement, SceneMemory, SceneOverlay};
 
-/// Bound on the displayed name. The configuration boundary already caps a mode
+/// bound on the displayed name. The configuration boundary already caps a mode
 /// name far below this, so the bound only has to be safe rather than tight
 const NAME_BYTES: usize = 64;
 const ELLIPSIS: &str = "…";
 
-/// Bounded text the indicator draws for one active mode
+/// bounded text the indicator draws for one active mode
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ModeIndicatorContent {
     pub(super) name: String,
@@ -25,7 +25,7 @@ impl ModeIndicatorContent {
     }
 }
 
-/// Compositor-owned overlay naming the active binding mode on every enabled
+/// compositor-owned overlay naming the active binding mode on every enabled
 /// output. It follows the config-error bar's contract: bounded text, off-loop
 /// rasterization, invalidation on output topology change, and exclusion from
 /// the secure session-lock scene
@@ -54,7 +54,7 @@ impl ModeIndicator {
         }
     }
 
-    /// Announces one mode, or clears the overlay for the default set. Returns
+    /// announces one mode, or clears the overlay for the default set. Returns
     /// whether the display changed and therefore owes a redraw
     pub(crate) fn show(&mut self, mode: Option<&str>) -> bool {
         let content = mode
@@ -71,7 +71,7 @@ impl ModeIndicator {
         self.render_needed || had_pixels
     }
 
-    /// Applies a reload. A restyle re-rasterizes a live indicator, and turning
+    /// applies a reload. A restyle re-rasterizes a live indicator, and turning
     /// the indicator off retires it without leaving the mode
     pub(crate) fn replace_style(&mut self, style: &sweets_config::ModeIndicatorConfig) -> bool {
         if &self.style == style {
@@ -93,7 +93,7 @@ impl ModeIndicator {
         true
     }
 
-    /// Output topology, scale, or config-error bar height changed under a live
+    /// output topology, scale, or config-error bar height changed under a live
     /// indicator, so its per-output buffers no longer describe the screen
     pub(crate) fn outputs_changed(&mut self) {
         if self.content.is_some() {
@@ -202,7 +202,7 @@ mod tests {
             indicators: vec![overlay()],
         }));
 
-        // Leaving the mode retires the overlay and owes a redraw, and the
+        // leaving the mode retires the overlay and owes a redraw, and the
         // render it had already queued must not paint it back
         assert!(indicator.show(None));
         assert!(indicator.scene_elements().is_empty());
@@ -214,7 +214,7 @@ mod tests {
         assert!(indicator.scene_elements().is_empty());
     }
 
-    /// One pixel of a rendered indicator, so a test can distinguish an overlay
+    /// one pixel of a rendered indicator, so a test can distinguish an overlay
     /// that is on screen from one that has only been requested
     fn overlay() -> super::worker::RenderedOverlay {
         super::worker::RenderedOverlay {
@@ -233,7 +233,7 @@ mod tests {
         assert!(!indicator.show(Some("resize")));
         assert!(indicator.take_render_request(Vec::new()).is_none());
 
-        // Enabling it during a reload must announce the mode already running.
+        // enabling it during a reload must announce the mode already running.
         let enabled = sweets_config::ModeIndicatorConfig::default();
         assert!(!indicator.replace_style(&enabled));
         assert!(indicator.show(Some("resize")));

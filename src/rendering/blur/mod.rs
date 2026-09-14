@@ -60,7 +60,7 @@ pub(super) fn render_element(
     let alpha_mask = if blur.alpha_mask.is_some() {
         match alpha_masks?.prepare(renderer, blur, &geometry, output_geometry, output_scale) {
             alpha_mask::AlphaMaskOutcome::Masked(mask) => Some(mask),
-            // A mask with no content must not erase the effect it qualifies.
+            // a mask with no content must not erase the effect it qualifies.
             alpha_mask::AlphaMaskOutcome::Unmasked => None,
             alpha_mask::AlphaMaskOutcome::Failed => return None,
         }

@@ -1,11 +1,11 @@
 use crate::binding::{ALT, CTRL, SHIFT, SUPER};
 
-/// Active shortcut modifiers relevant to Sweets bindings
+/// active shortcut modifiers relevant to Sweets bindings
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct BindingModifiers(u8);
 
 impl BindingModifiers {
-    /// Builds the modifier value used by the compositor hot path
+    /// builds the modifier value used by the compositor hot path
     pub const fn new(ctrl: bool, shift: bool, alt: bool, super_key: bool) -> Self {
         Self(
             ((ctrl as u8) * CTRL)
@@ -19,7 +19,7 @@ impl BindingModifiers {
         Self(bits)
     }
 
-    /// Whether no relevant modifier is held
+    /// whether no relevant modifier is held
     pub const fn is_empty(self) -> bool {
         self.0 == 0
     }
@@ -29,7 +29,7 @@ impl BindingModifiers {
     }
 }
 
-/// Canonical typed combination used for keyboard binding lookup
+/// canonical typed combination used for keyboard binding lookup
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct BindingKey {
     modifiers: BindingModifiers,
@@ -37,13 +37,13 @@ pub struct BindingKey {
 }
 
 impl BindingKey {
-    /// Builds a lookup key from active modifiers and a raw XKB keysym
+    /// builds a lookup key from active modifiers and a raw XKB keysym
     pub const fn new(modifiers: BindingModifiers, keysym: u32) -> Self {
         Self { modifiers, keysym }
     }
 }
 
-/// Canonical typed combination used for pointer-button binding lookup
+/// canonical typed combination used for pointer button binding lookup
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct BindingButton {
     modifiers: BindingModifiers,
@@ -51,13 +51,13 @@ pub struct BindingButton {
 }
 
 impl BindingButton {
-    /// Builds a lookup key from active modifiers and an evdev button code
+    /// builds a lookup key from active modifiers and an evdev button code
     pub const fn new(modifiers: BindingModifiers, button: u32) -> Self {
         Self { modifiers, button }
     }
 }
 
-/// Discrete scroll direction a binding may be attached to
+/// discrete scroll direction a binding may be attached to
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ScrollDirection {
     Up,
@@ -66,7 +66,6 @@ pub enum ScrollDirection {
     Right,
 }
 
-/// Canonical typed combination used for scroll binding lookup
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct BindingScroll {
     modifiers: BindingModifiers,
@@ -74,7 +73,6 @@ pub struct BindingScroll {
 }
 
 impl BindingScroll {
-    /// Builds a lookup key from active modifiers and a discrete scroll direction
     pub const fn new(modifiers: BindingModifiers, direction: ScrollDirection) -> Self {
         Self {
             modifiers,
@@ -82,13 +80,11 @@ impl BindingScroll {
         }
     }
 
-    /// Modifiers this scroll binding is held under
     pub const fn modifiers(self) -> BindingModifiers {
         self.modifiers
     }
 }
 
-/// One canonical input event a binding step is matched against
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BindingTrigger {
     Key(BindingKey),

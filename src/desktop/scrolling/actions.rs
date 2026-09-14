@@ -63,6 +63,37 @@ impl DesktopState {
         target.map_or(StripStep::End, StripStep::Done)
     }
 
+    /// the column at the far end of the strip, when wrap_focus is on
+    pub(in crate::desktop) fn strip_wrap_target(
+        &mut self,
+        current: ViewId,
+        direction: Direction,
+    ) -> Option<ViewId> {
+        if !self.scrolling.wrap_focus() {
+            return None;
+        }
+        let edge = match direction {
+            Direction::Left => ColumnEdge::Last,
+            Direction::Right => ColumnEdge::First,
+            Direction::Up | Direction::Down => return None,
+        };
+        let position = self.strip_position(current)?;
+        if position.runs.len() < 2 {
+            return None;
+        }
+        let run = match edge {
+            ColumnEdge::First => position.runs.first(),
+            ColumnEdge::Last => position.runs.last(),
+        };
+        let target = run.and_then(|run| self.most_recent(run.members.iter().copied()))?;
+        debug!(
+            view = target.number(),
+            ?direction,
+            "focus wrapped to the far end of the strip"
+        );
+        Some(target)
+    }
+
     pub(in crate::desktop) fn strip_move(
         &mut self,
         current: ViewId,

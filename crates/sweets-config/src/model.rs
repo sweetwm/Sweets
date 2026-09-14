@@ -11,13 +11,13 @@ use crate::{
     rule::resolve_opening_policy,
 };
 
-/// Maximum numbered workspace supported by Sweets actions and protocols
+/// maximum numbered workspace supported by Sweets actions and protocols
 pub const WORKSPACE_COUNT_MAX: u8 = 10;
 
-/// Usable workspace count when configuration does not override it.
+/// usable workspace count when configuration does not override it.
 pub const DEFAULT_WORKSPACE_COUNT: u8 = WORKSPACE_COUNT_MAX;
 
-/// Fully validated configuration owned independently of the Lua VM
+/// fully validated configuration owned independently of the Lua VM
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
     general: GeneralConfig,
@@ -51,7 +51,7 @@ pub struct Config {
     window_rule_deprecation: WindowRuleDeprecation,
 }
 
-/// Deprecated Lua window-rule entry points used while loading one configuration.
+/// deprecated Lua window-rule entry points used while loading one configuration.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct WindowRuleDeprecation {
     rule: bool,
@@ -59,7 +59,7 @@ pub struct WindowRuleDeprecation {
 }
 
 impl WindowRuleDeprecation {
-    /// One bounded migration summary, or `None` when only the canonical API was used.
+    /// one bounded migration summary, or `None` when only the canonical API was used.
     pub const fn summary(self) -> Option<&'static str> {
         match (self.rule, self.appearance_rule) {
             (false, false) => None,
@@ -73,112 +73,112 @@ impl WindowRuleDeprecation {
 }
 
 impl Config {
-    /// General visual and compositor-wide settings
+    /// general visual and compositor-wide settings
     pub fn general(&self) -> &GeneralConfig {
         &self.general
     }
 
-    /// Rootless XWayland startup policy
+    /// rootless XWayland startup policy
     pub fn xwayland(&self) -> XWaylandConfig {
         self.xwayland
     }
 
-    /// Initial layout settings
+    /// initial layout settings
     pub fn layout(&self) -> &LayoutConfig {
         &self.layout
     }
 
-    /// Partial appearance overrides selected by the active workspace layout.
+    /// partial appearance overrides selected by the active workspace layout.
     pub fn layout_styles(&self) -> LayoutStylesConfig {
         self.layout_styles
     }
 
-    /// Tiled-window gap policy
+    /// tiled-window gap policy
     pub fn gaps(&self) -> &GapsConfig {
         &self.gaps
     }
 
-    /// Compositor-side window border policy
+    /// compositor-side window border policy
     pub fn border(&self) -> &BorderConfig {
         &self.border
     }
 
-    /// Global backdrop-blur policy.
+    /// global backdrop-blur policy.
     pub fn blur(&self) -> BlurConfig {
         self.blur
     }
 
-    /// Global drop-shadow policy
+    /// global drop-shadow policy
     pub fn shadow(&self) -> ShadowConfig {
         self.shadow
     }
 
-    /// Typed animation policy. Slice 1 has no runtime presentation consumer
+    /// typed animation policy. Slice 1 has no runtime presentation consumer
     pub fn animations(&self) -> AnimationsConfig {
         self.animations
     }
 
-    /// Managed-window compositor appearance.
+    /// managed-window compositor appearance.
     pub fn window(&self) -> WindowConfig {
         self.window
     }
 
-    /// Configuration-error bar appearance.
+    /// configuration-error bar appearance.
     pub fn notify(&self) -> &NotifyConfig {
         &self.notify
     }
 
-    /// Appearance of the compositor-owned binding-mode indicator
+    /// appearance of the compositor-owned binding-mode indicator
     pub fn mode_indicator(&self) -> &ModeIndicatorConfig {
         &self.mode_indicator
     }
 
-    /// Behavior and appearance of the recent-windows switcher
+    /// behavior and appearance of the recent-windows switcher
     pub fn recent_windows(&self) -> &RecentWindowsConfig {
         &self.recent_windows
     }
 
-    /// Private special workspace overlay visuals.
+    /// private special workspace overlay visuals.
     pub fn special(&self) -> SpecialConfig {
         self.special
     }
 
-    /// Scrolling-layout policy
+    /// scrolling-layout policy
     pub fn scrolling(&self) -> ScrollingConfig {
         self.scrolling
     }
 
-    /// Compositor-owned cursor theme and logical size
+    /// compositor-owned cursor theme and logical size
     pub fn cursor(&self) -> &CursorConfig {
         &self.cursor
     }
 
-    /// Pointer behavior for explicit compositor focus actions
+    /// pointer behavior for explicit compositor focus actions
     pub fn pointer(&self) -> PointerConfig {
         self.pointer
     }
 
-    /// Keyboard map and repeat settings used when creating the seat
+    /// keyboard map and repeat settings used when creating the seat
     pub fn keyboard(&self) -> &KeyboardConfig {
         &self.keyboard
     }
 
-    /// Ordered physical input-device settings
+    /// ordered physical input-device settings
     pub fn input(&self) -> &InputConfig {
         &self.input
     }
 
-    /// Canonical key bindings and fully typed actions
+    /// canonical key bindings and fully typed actions
     pub fn bindings(&self) -> &[Binding] {
         &self.bindings
     }
 
-    /// Named binding sets, each replacing [`Self::bindings`] while it is active
+    /// named binding sets, each replacing [`Self::bindings`] while it is active
     pub fn binding_modes(&self) -> &[BindingModeSet] {
         &self.binding_modes
     }
 
-    /// Every special workspace name this configuration addresses, in first-seen
+    /// every special workspace name this configuration addresses, in first-seen
     /// order and without duplicates
     pub fn special_names(&self) -> Vec<SpecialName> {
         let mut names: Vec<SpecialName> = Vec::new();
@@ -197,57 +197,57 @@ impl Config {
         names
     }
 
-    /// Ordered hardware-switch bindings evaluated for later real transitions.
+    /// ordered hardware-switch bindings evaluated for later real transitions.
     pub fn switch_bindings(&self) -> &[SwitchBinding] {
         &self.switch_bindings
     }
 
-    /// Validated environment assignments for future Sweets-launched processes
+    /// validated environment assignments for future Sweets-launched processes
     pub fn environment(&self) -> &[EnvironmentVariable] {
         &self.environment
     }
 
-    /// Direct commands launched once when this configuration starts Sweets
+    /// direct commands launched once when this configuration starts Sweets
     pub fn startup_commands(&self) -> &[DirectCommand] {
         &self.startup_commands
     }
 
-    /// Configured logical positions matched by user-visible connector name
+    /// configured logical positions matched by user-visible connector name
     pub fn monitor_rules(&self) -> &[MonitorRule] {
         &self.monitor_rules
     }
 
-    /// Configured monitor homes for numbered workspaces
+    /// configured monitor homes for numbered workspaces
     pub fn workspace_rules(&self) -> &[WorkspaceRule] {
         &self.workspace_rules
     }
 
-    /// Ordered rules carrying one-shot opening and live appearance properties.
+    /// ordered rules carrying one-shot opening and live appearance properties.
     pub fn window_rules(&self) -> &[WindowRule] {
         &self.window_rules
     }
 
-    /// Ordered live appearance rules for layer-shell roots.
+    /// ordered live appearance rules for layer-shell roots.
     pub fn layer_rules(&self) -> &[LayerRule] {
         &self.layer_rules
     }
 
-    /// Deprecated Lua entry points encountered while constructing this config.
+    /// deprecated Lua entry points encountered while constructing this config.
     pub fn window_rule_deprecation(&self) -> WindowRuleDeprecation {
         self.window_rule_deprecation
     }
 
-    /// Resolves live compositor appearance for one immutable opening identity.
+    /// resolves live compositor appearance for one immutable opening identity.
     pub fn resolve_view_appearance(&self, identity: &ViewIdentity) -> ViewAppearance {
         resolve_view_appearance(self.window, &self.window_rules, identity)
     }
 
-    /// Resolves live compositor appearance for one layer-shell identity.
+    /// resolves live compositor appearance for one layer-shell identity.
     pub fn resolve_layer_appearance(&self, identity: &LayerIdentity) -> LayerAppearance {
         resolve_layer_appearance(&self.layer_rules, identity)
     }
 
-    /// Resolves opening properties for one bounded identity without side effects.
+    /// resolves opening properties for one bounded identity without side effects.
     pub fn resolve_opening_policy(
         &self,
         identity: &ViewIdentity,
@@ -416,14 +416,14 @@ impl Default for Config {
     }
 }
 
-/// Rootless XWayland startup policy
+/// rootless XWayland startup policy
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct XWaylandConfig {
     enabled: bool,
 }
 
 impl XWaylandConfig {
-    /// Whether Sweets should start its private rootless XWayland server
+    /// whether Sweets should start its private rootless XWayland server
     pub fn enabled(self) -> bool {
         self.enabled
     }
@@ -439,7 +439,7 @@ impl Default for XWaylandConfig {
     }
 }
 
-/// General compositor settings
+/// general compositor settings
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GeneralConfig {
     background: Rgba,
@@ -456,57 +456,57 @@ pub struct GeneralConfig {
 }
 
 impl GeneralConfig {
-    /// Background clear color
+    /// background clear color
     pub fn background(&self) -> Rgba {
         self.background
     }
 
-    /// Modifier substituted for `MOD` in key specifications
+    /// modifier substituted for `MOD` in key specifications
     pub fn mod_key(&self) -> ModKey {
         self.mod_key
     }
 
-    /// How numbered workspaces are shared between monitors
+    /// how numbered workspaces are shared between monitors
     pub fn workspace_mode(&self) -> WorkspaceMode {
         self.workspace_mode
     }
 
-    /// Number of usable numbered workspaces
+    /// number of usable numbered workspaces
     pub fn workspace_count(&self) -> u8 {
         self.workspace_count
     }
 
-    /// Whether moving a window to a workspace also selects that workspace
+    /// whether moving a window to a workspace also selects that workspace
     pub fn workspace_move_follow(&self) -> bool {
         self.workspace_move_follow
     }
 
-    /// Whether re-selecting the workspace an output already shows returns to its previous one
+    /// whether re-selecting the workspace an output already shows returns to its previous one
     pub fn workspace_back_and_forth(&self) -> bool {
         self.workspace_back_and_forth
     }
 
-    /// Whether directional focus may continue onto an adjacent monitor
+    /// whether directional focus may continue onto an adjacent monitor
     pub fn focus_cross_monitor(&self) -> bool {
         self.focus_cross_monitor
     }
 
-    /// Whether directional movement may carry a window onto an adjacent monitor
+    /// whether directional movement may carry a window onto an adjacent monitor
     pub fn move_cross_monitor(&self) -> bool {
         self.move_cross_monitor
     }
 
-    /// Whether a compositor-initiated tiled move starts centered under the pointer
+    /// whether a compositor-initiated tiled move starts centered under the pointer
     pub fn drag_center_cursor(&self) -> bool {
         self.drag_center_cursor
     }
 
-    /// Edge snapping applied to a floating window's pointer grab
+    /// edge snapping applied to a floating window's pointer grab
     pub fn snap(&self) -> SnapConfig {
         self.snap
     }
 
-    /// Enforced pacing cap for windows whose `render_unfocused` rule is set
+    /// enforced pacing cap for windows whose `render_unfocused` rule is set
     pub fn render_unfocused_fps(&self) -> RenderUnfocusedFps {
         self.render_unfocused_fps
     }
@@ -574,13 +574,13 @@ impl Default for GeneralConfig {
     }
 }
 
-/// Relationship between numbered workspaces and monitors
+/// relationship between numbered workspaces and monitors
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum WorkspaceMode {
-    /// One global set of numbered workspaces shared by every monitor
+    /// one global set of numbered workspaces shared by every monitor
     #[default]
     Shared,
-    /// Every monitor has an independent set of numbered workspaces
+    /// every monitor has an independent set of numbered workspaces
     PerMonitor,
 }
 
@@ -596,7 +596,7 @@ impl WorkspaceMode {
     }
 }
 
-/// Initial layout policy
+/// initial layout policy
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LayoutConfig {
     default: LayoutKind,
@@ -609,51 +609,51 @@ pub struct LayoutConfig {
     struts: crate::Edges,
 }
 
-/// Smallest accepted keyboard floating move and resize step, in logical pixels
+/// smallest accepted keyboard floating move and resize step, in logical pixels
 pub const FLOATING_STEP_MIN: i32 = 1;
-/// Largest accepted keyboard floating move and resize step, in logical pixels
+/// largest accepted keyboard floating move and resize step, in logical pixels
 pub const FLOATING_STEP_MAX: i32 = 1024;
 
-/// Keyboard floating step used when the configuration names none
+/// keyboard floating step used when the configuration names none
 const DEFAULT_FLOATING_STEP: u16 = 50;
 
 impl LayoutConfig {
-    /// Layout new workspaces start in
+    /// layout new workspaces start in
     pub fn default_layout(&self) -> LayoutKind {
         self.default
     }
 
-    /// Initial split-axis percentage of the master tile on every workspace
+    /// initial split-axis percentage of the master tile on every workspace
     pub fn master_percent(&self) -> u8 {
         self.master_percent
     }
 
-    /// Initial side or axis of the master area on every workspace
+    /// initial side or axis of the master area on every workspace
     pub fn master_position(&self) -> MasterPosition {
         self.master_position
     }
 
-    /// Where a newly mapped tiled window joins its workspace
+    /// where a newly mapped tiled window joins its workspace
     pub fn new_window(&self) -> NewWindowPlacement {
         self.new_window
     }
 
-    /// Fraction of a neighboring tile crossed before a drag reorders past it
+    /// fraction of a neighboring tile crossed before a drag reorders past it
     pub fn reorder_ratio(&self) -> ReorderRatio {
         self.reorder_ratio
     }
 
-    /// Logical pixels one keyboard floating move or resize action travels
+    /// logical pixels one keyboard floating move or resize action travels
     pub fn floating_step(&self) -> u16 {
         self.floating_step
     }
 
-    /// Ordered layouts visited by the layout-cycle actions
+    /// ordered layouts visited by the layout-cycle actions
     pub fn cycle(&self) -> &[LayoutKind] {
         &self.cycle
     }
 
-    /// Per-edge margin no window or layer surface may claim
+    /// per-edge margin no window or layer surface may claim
     pub fn struts(&self) -> crate::Edges {
         self.struts
     }
@@ -706,28 +706,28 @@ impl Default for LayoutConfig {
     }
 }
 
-/// Validated fraction of a neighboring tile required for drag reordering
+/// validated fraction of a neighboring tile required for drag reordering
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReorderRatio(f64);
 
 impl ReorderRatio {
-    /// Smallest accepted drag-reorder threshold
+    /// smallest accepted drag-reorder threshold
     pub const MIN: f64 = 0.1;
-    /// Largest accepted drag-reorder threshold
+    /// largest accepted drag-reorder threshold
     pub const MAX: f64 = 0.9;
 
-    /// Validates a finite drag-reorder threshold
+    /// validates a finite drag-reorder threshold
     pub fn new(value: f64) -> Option<Self> {
         (value.is_finite() && (Self::MIN..=Self::MAX).contains(&value)).then_some(Self(value))
     }
 
-    /// Returns the validated fraction
+    /// returns the validated fraction
     pub fn value(self) -> f64 {
         self.0
     }
 }
 
-// ReorderRatio can contain only finite values, so its equality is reflexive.
+// reorderRatio can contain only finite values, so its equality is reflexive.
 impl Eq for ReorderRatio {}
 
 impl Default for ReorderRatio {
@@ -736,30 +736,30 @@ impl Default for ReorderRatio {
     }
 }
 
-/// Enforced cap on how often a `render_unfocused` window that is drawn nowhere
+/// enforced cap on how often a `render_unfocused` window that is drawn nowhere
 /// is given a frame callback
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RenderUnfocusedFps(u8);
 
 impl RenderUnfocusedFps {
-    /// Slowest accepted pacing rate
+    /// slowest accepted pacing rate
     pub const MIN: u8 = 1;
-    /// Fastest accepted pacing rate
+    /// fastest accepted pacing rate
     pub const MAX: u8 = 60;
 
-    /// Validates a configured rate in frames per second
+    /// validates a configured rate in frames per second
     pub fn new(value: u8) -> Option<Self> {
         (Self::MIN..=Self::MAX)
             .contains(&value)
             .then_some(Self(value))
     }
 
-    /// Returns the validated rate in frames per second
+    /// returns the validated rate in frames per second
     pub fn value(self) -> u8 {
         self.0
     }
 
-    /// The interval one paced surface waits between frame callbacks
+    /// the interval one paced surface waits between frame callbacks
     pub fn interval(self) -> std::time::Duration {
         std::time::Duration::from_nanos(1_000_000_000 / u64::from(self.0.max(Self::MIN)))
     }
@@ -771,7 +771,7 @@ impl Default for RenderUnfocusedFps {
     }
 }
 
-/// Initial side or axis occupied by a workspace's master area
+/// initial side or axis occupied by a workspace's master area
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum MasterPosition {
     #[default]
@@ -797,13 +797,13 @@ impl MasterPosition {
     }
 }
 
-/// Placement of newly mapped tiled windows in workspace order
+/// placement of newly mapped tiled windows in workspace order
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum NewWindowPlacement {
-    /// Insert at the front so the new window becomes master
+    /// insert at the front so the new window becomes master
     #[default]
     Master,
-    /// Append after existing tiled windows so the master remains unchanged
+    /// append after existing tiled windows so the master remains unchanged
     Stack,
 }
 
@@ -819,7 +819,7 @@ impl NewWindowPlacement {
     }
 }
 
-/// Tiling algorithm selected for a workspace
+/// tiling algorithm selected for a workspace
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum LayoutKind {
     #[default]
@@ -834,7 +834,7 @@ pub enum LayoutKind {
 }
 
 impl LayoutKind {
-    /// Every layout in Sweets' canonical registry order
+    /// every layout in Sweets' canonical registry order
     pub const ALL: [Self; 8] = [
         Self::Tile,
         Self::Monocle,
@@ -868,7 +868,7 @@ impl LayoutKind {
         }
     }
 
-    /// Stable Lua name for this layout.
+    /// stable Lua name for this layout.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Tile => "tile",
@@ -882,7 +882,7 @@ impl LayoutKind {
         }
     }
 
-    /// Next layout in Sweets' canonical cycle order.
+    /// next layout in Sweets' canonical cycle order.
     pub fn next(self) -> Self {
         Self::ALL
             .iter()
@@ -893,7 +893,7 @@ impl LayoutKind {
     }
 }
 
-/// Keyboard keymap and repeat settings
+/// keyboard keymap and repeat settings
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeyboardConfig {
     rules: String,
@@ -907,42 +907,42 @@ pub struct KeyboardConfig {
 }
 
 impl KeyboardConfig {
-    /// XKB rules name, or an empty string for the XKB/environment default
+    /// xKB rules name, or an empty string for the XKB/environment default
     pub fn rules(&self) -> &str {
         &self.rules
     }
 
-    /// XKB keyboard model, or an empty string for the XKB/environment default
+    /// xKB keyboard model, or an empty string for the XKB/environment default
     pub fn model(&self) -> &str {
         &self.model
     }
 
-    /// Comma-separated XKB layouts, or an empty string for the default
+    /// comma-separated XKB layouts, or an empty string for the default
     pub fn layout(&self) -> &str {
         &self.layout
     }
 
-    /// Comma-separated XKB variants, or an empty string for the default
+    /// comma-separated XKB variants, or an empty string for the default
     pub fn variant(&self) -> &str {
         &self.variant
     }
 
-    /// Comma-separated XKB options, or an empty string for the default
+    /// comma-separated XKB options, or an empty string for the default
     pub fn options(&self) -> &str {
         &self.options
     }
 
-    /// Delay in milliseconds before key repeat begins
+    /// delay in milliseconds before key repeat begins
     pub fn repeat_delay(&self) -> i32 {
         self.repeat_delay
     }
 
-    /// Repeated key events per second; zero disables repeat
+    /// repeated key events per second; zero disables repeat
     pub fn repeat_rate(&self) -> i32 {
         self.repeat_rate
     }
 
-    /// Whether Num Lock is held as a configured locked modifier
+    /// whether Num Lock is held as a configured locked modifier
     pub fn numlock(&self) -> bool {
         self.numlock
     }
@@ -995,7 +995,7 @@ impl Default for KeyboardConfig {
     }
 }
 
-/// An 8-bit red, green, blue, and alpha color
+/// an 8-bit red, green, blue, and alpha color
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Rgba {
     channels: [u8; 4],
@@ -1008,12 +1008,12 @@ impl Rgba {
         }
     }
 
-    /// Returns the color as normalized renderer channels
+    /// returns the color as normalized renderer channels
     pub fn as_f32(self) -> [f32; 4] {
         self.channels.map(|channel| f32::from(channel) / 255.0)
     }
 
-    /// Returns the raw 8-bit RGBA channels
+    /// returns the raw 8-bit RGBA channels
     pub fn channels(self) -> [u8; 4] {
         self.channels
     }

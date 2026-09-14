@@ -1,19 +1,4 @@
-//! One geometry motion per view.
-//!
-//! Movement and resize were two state machines with the same shape: a phase
-//! that starts at the source, runs a timeline, and finishes at the target; a
-//! pending sample the renderer prepares; an accepted sample it settles on; and
-//! the generation, output, spec and damage bookkeeping around them. They were
-//! never simultaneous for one view - a relayout gives each member either a
-//! translation or a resize, never both - so the pair was a `MotionKind` written
-//! out twice.
-//!
-//! Two copies of a timing machine drift. This one already had: the resize copy
-//! grew a `Held` phase that movement never received, so holding a presentation
-//! froze one family and not the other.
-//!
-//! The shared machine lives in [`MotionCore`]; only the geometry each kind
-//! interpolates differs.
+//! one geometry motion per view.
 
 use std::time::Duration;
 
@@ -30,18 +15,18 @@ pub(in crate::shell) enum MotionPhase {
     Held(Option<Timeline>),
 }
 
-/// What accepting one prepared frame did to the motion
+/// what accepting one prepared frame did to the motion
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum MotionAccept {
-    /// The sample belonged to a superseded generation, or none was pending
+    /// the sample belonged to a superseded generation, or none was pending
     Rejected,
-    /// The timeline is now running, or continues to run
+    /// the timeline is now running, or continues to run
     Running,
-    /// The motion reached its target and should be retired
+    /// the motion reached its target and should be retired
     Endpoint,
 }
 
-/// Timing, identity and damage bookkeeping shared by every geometry motion.
+/// timing, identity and damage bookkeeping shared by every geometry motion.
 pub(in crate::shell) struct MotionCore {
     generation: TransitionGeneration,
     output_name: String,
@@ -57,7 +42,7 @@ pub(in crate::shell) struct MotionCore {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) enum MotionOutputs {
-    /// Only the output pacing it, so curve overshoot cannot enter a neighbour
+    /// only the output pacing it, so curve overshoot cannot enter a neighbour
     #[default]
     Confined,
     Crossing(String),
@@ -65,7 +50,7 @@ pub(crate) enum MotionOutputs {
 }
 
 impl MotionOutputs {
-    /// True while the motion may only be drawn on the output pacing it
+    /// true while the motion may only be drawn on the output pacing it
     pub(crate) const fn is_confined(&self) -> bool {
         matches!(self, Self::Confined)
     }
@@ -74,7 +59,7 @@ impl MotionOutputs {
         source == output_name || self.crossing_to() == Some(output_name)
     }
 
-    /// The output a crossing motion is travelling to.
+    /// the output a crossing motion is travelling to.
     pub(crate) fn crossing_to(&self) -> Option<&str> {
         match self {
             Self::Crossing(output) => Some(output),
@@ -133,7 +118,7 @@ impl MotionCore {
         }
     }
 
-    /// True when `output_name` supplies this motion's presentation timestamp
+    /// true when `output_name` supplies this motion's presentation timestamp
     pub(in crate::shell) fn paced_by(&self, output_name: &str) -> bool {
         self.pacing_output() == output_name
     }
@@ -148,7 +133,7 @@ impl MotionCore {
         }
     }
 
-    /// True while this motion may only be drawn on [`Self::output_name`]
+    /// true while this motion may only be drawn on [`Self::output_name`]
     pub(in crate::shell) const fn exclusive_output(&self) -> bool {
         self.outputs.is_confined()
     }
@@ -220,7 +205,7 @@ impl MotionCore {
         AnimationFrameSample::new(self.generation, sampled_at)
     }
 
-    /// Applies one prepared frame that the renderer accepted
+    /// applies one prepared frame that the renderer accepted
     pub(in crate::shell) fn accept_frame(
         &mut self,
         frame: AnimationFrameSample,
@@ -329,7 +314,7 @@ impl GeometryMotion {
         }
     }
 
-    /// The output this motion is drawing on
+    /// the output this motion is drawing on
     pub(in crate::shell) fn output_name(&self) -> &str {
         match self {
             Self::Move(movement) => movement.output_name(),
@@ -344,7 +329,7 @@ impl GeometryMotion {
         }
     }
 
-    /// Which outputs this motion owns while it runs
+    /// which outputs this motion owns while it runs
     pub(in crate::shell) fn outputs(&self) -> &MotionOutputs {
         match self {
             Self::Move(movement) => movement.outputs(),
@@ -456,7 +441,7 @@ pub(in crate::shell) fn whole_object_endpoint_offset(
     }
 }
 
-/// The four edges an object lies along, as one mask
+/// the four edges an object lies along, as one mask
 pub(in crate::shell) mod edges {
     pub(in crate::shell) const TOP: u8 = 1;
     pub(in crate::shell) const BOTTOM: u8 = 2;
@@ -470,7 +455,7 @@ pub(in crate::shell) mod edges {
     pub(in crate::shell) const BOTTOM_RIGHT: u8 = BOTTOM | RIGHT;
 }
 
-/// The edge these put an object against, if they put it against one
+/// the edge these put an object against, if they put it against one
 pub(in crate::shell) const fn edge_direction(
     against: u8,
     tie: SlideTie,
@@ -492,7 +477,7 @@ pub(in crate::shell) const fn edge_direction(
     }
 }
 
-/// One corner resolved along `tie`
+/// one corner resolved along `tie`
 const fn corner_direction(against: u8, tie: SlideTie) -> sweets_config::WindowAnimationDirection {
     use sweets_config::WindowAnimationDirection as Direction;
     match tie {
@@ -513,7 +498,7 @@ const fn corner_direction(against: u8, tie: SlideTie) -> sweets_config::WindowAn
     }
 }
 
-/// The work-area edge a layout slot lies along, if it lies along one
+/// the work-area edge a layout slot lies along, if it lies along one
 pub(in crate::shell) fn slot_direction(
     slot: LayoutRect,
     work_area: LayoutRect,
@@ -546,7 +531,7 @@ pub(in crate::shell) fn slot_direction(
     edge_direction(against, tie)
 }
 
-/// How far `object` must travel along `direction` to leave `output` entirely
+/// how far `object` must travel along `direction` to leave `output` entirely
 pub(in crate::shell) fn slide_clearing(
     object: LayoutRect,
     output: LayoutRect,
@@ -703,7 +688,7 @@ mod tests {
             core.begin_sample(Duration::from_millis(70)),
             unheld.begin_sample(Duration::from_millis(70))
         );
-        // Only a hold is released; a running motion is already its own owner.
+        // only a hold is released; a running motion is already its own owner.
         assert!(!core.resume());
     }
 
@@ -717,11 +702,11 @@ mod tests {
         let frame = core.frame(Duration::ZERO);
         assert_eq!(core.accept_frame(frame, false), MotionAccept::Running);
         assert!(core.begin_sample(Duration::from_millis(50)).is_some());
-        // The other monitor's prediction lands earlier, and is refused
+        // the other monitor's prediction lands earlier, and is refused
         assert!(core.begin_sample(Duration::from_millis(44)).is_none());
-        // So is the same instant offered twice
+        // so is the same instant offered twice
         assert!(core.begin_sample(Duration::from_millis(50)).is_none());
-        // Only a later one advances it
+        // only a later one advances it
         assert!(core.begin_sample(Duration::from_millis(51)).is_some());
     }
 
@@ -834,26 +819,26 @@ mod tests {
         let half = 1280 - gap;
         let derive = |slot| super::slot_direction(slot, area, SlideTie::Horizontal);
 
-        // Tile, master left, two windows: neither is against a corner, so no
+        // tile, master left, two windows: neither is against a corner, so no
         // tie is involved and each takes the one edge it lies along
         let master = LayoutRect::new((gap, gap), (half, 1440 - 2 * gap));
         assert_eq!(derive(master), Some(Direction::Left));
         let column = LayoutRect::new((1280 + gap, gap), (half, 1440 - 2 * gap));
         assert_eq!(derive(column), Some(Direction::Right));
 
-        // A corner names two edges, and the horizontal tie takes the one that
+        // a corner names two edges, and the horizontal tie takes the one that
         // gives a 2x2 grid a side per column rather than a direction per cell
         let quarter = LayoutRect::new((gap, gap), (half, 720 - 2 * gap));
         assert_eq!(derive(quarter), Some(Direction::Left));
 
-        // Master on top: one edge plus both perpendicular ones is still that
+        // master on top: one edge plus both perpendicular ones is still that
         // edge, and the stack below it derives the opposite
         let top = LayoutRect::new((gap, gap), (2560 - 2 * gap, 720 - gap));
         assert_eq!(derive(top), Some(Direction::Up));
         let bottom = LayoutRect::new((gap, 720 + gap), (2560 - 2 * gap, 720 - gap));
         assert_eq!(derive(bottom), Some(Direction::Down));
 
-        // A single window lies along all four, and a centred column along two
+        // a single window lies along all four, and a centred column along two
         // opposite ones. Neither names an edge, so both fall back
         let whole = LayoutRect::new((gap, gap), (2560 - 2 * gap, 1440 - 2 * gap));
         assert_eq!(derive(whole), None);
@@ -870,18 +855,18 @@ mod tests {
         let stack_top = LayoutRect::new((1280 + gap, gap), (half, 720 - 2 * gap));
         let stack_bottom = LayoutRect::new((1280 + gap, 720 + gap), (half, 720 - 2 * gap));
 
-        // Master left: the stack axis is vertical, so each member takes the
+        // master left: the stack axis is vertical, so each member takes the
         // horizontal edge of the work area it is nearest to along that axis
         let derive = |slot| super::slot_direction(slot, area, SlideTie::Vertical);
         assert_eq!(derive(stack_top), Some(Direction::Up));
         assert_eq!(derive(stack_bottom), Some(Direction::Down));
 
-        // A middle member is against one edge only, so there is no tie to
+        // a middle member is against one edge only, so there is no tie to
         // break and it keeps the edge it actually lies along
         let middle = LayoutRect::new((1280 + gap, 480 + gap), (half, 480 - 2 * gap));
         assert_eq!(derive(middle), Some(Direction::Right));
 
-        // Master top: the stack axis is horizontal, which is what the fixed
+        // master top: the stack axis is horizontal, which is what the fixed
         // tie already gave. This half of the table must not move
         let derive = |slot| super::slot_direction(slot, area, SlideTie::Horizontal);
         let stack_left = LayoutRect::new((gap, 720 + gap), (half, 720 - 2 * gap));

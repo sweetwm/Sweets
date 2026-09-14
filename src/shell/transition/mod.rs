@@ -1,16 +1,4 @@
-//! Cosmetic transitions over the held presentation.
-//!
-//! Between two settled desktops something holds what the user sees. These
-//! modules are the owners of that interval: a geometry motion carrying a view
-//! between two slots, a whole-object visibility transition bringing one into
-//! the scene or taking it out, and the group transitions that move a whole
-//! workspace at once.
-//!
-//! They are one family rather than one machine per feature. [`motion`] owns the
-//! geometry half for both movement and resize, [`visibility`] owns the
-//! whole-object half for opening, closing, minimize and restore, and
-//! [`ownership`] names whichever owner currently holds the presentation so that
-//! every settle path can release it without enumerating the families.
+//! cosmetic transitions over the held presentation.
 
 pub(super) mod minimize;
 pub(super) mod motion;

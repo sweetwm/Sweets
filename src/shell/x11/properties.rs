@@ -65,7 +65,7 @@ impl X11Properties {
                 || surface
                     .window_type()
                     .is_some_and(|kind| kind != WmWindowType::Normal),
-            // Smithay reports true when Motif asks the WM not to draw decorations.
+            // smithay reports true when Motif asks the WM not to draw decorations.
             borderless: surface.is_decorated(),
             urgent: surface.hints().is_some_and(|hints| hints.urgent)
                 || surface.demands_attention(),

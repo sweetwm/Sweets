@@ -17,19 +17,19 @@ const TOKEN_LIMIT: usize = 64;
 
 struct UrgentOnlyMarker;
 
-/// What one accepted activation request does to its target window
+/// what one accepted activation request does to its target window
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::protocol) enum ActivationOutcome {
-    /// Drop the request without touching focus or urgency
+    /// drop the request without touching focus or urgency
     Ignore,
-    /// Mark the target urgent
+    /// mark the target urgent
     Urgency,
-    /// Focus the target
+    /// focus the target
     Focus,
 }
 
 impl ActivationOutcome {
-    /// Resolve one request against the target's retained window rule
+    /// resolve one request against the target's retained window rule
     pub(in crate::protocol) fn resolve(rule: Option<OnActivate>, authorized: bool) -> Self {
         match rule {
             Some(OnActivate::Ignore) => Self::Ignore,
@@ -40,7 +40,7 @@ impl ActivationOutcome {
         }
     }
 
-    /// Whether a rule changed this request's outcome, for diagnostics
+    /// whether a rule changed this request's outcome, for diagnostics
     pub(in crate::protocol) fn overrode(self, authorized: bool) -> bool {
         self != Self::resolve(None, authorized)
     }
@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn a_rule_replaces_only_the_request_derived_choice() {
-        // No rule keeps today's behavior: a recognized seat serial focuses,
+        // no rule keeps today's behavior: a recognized seat serial focuses,
         // and a request without one degrades to urgency
         for authorized in [false, true] {
             let expected = if authorized {
@@ -181,7 +181,7 @@ mod tests {
             assert_eq!(ActivationOutcome::resolve(None, authorized), expected);
             assert!(!ActivationOutcome::resolve(None, authorized).overrode(authorized));
 
-            // Each rule is authoritative against both kinds of request, and
+            // each rule is authoritative against both kinds of request, and
             // reports an override exactly when it changed the outcome
             for (rule, outcome) in [
                 (OnActivate::Ignore, ActivationOutcome::Ignore),

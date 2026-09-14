@@ -2,15 +2,15 @@ use std::{error::Error, fmt};
 
 use crate::CornerRadius;
 
-/// Maximum logical-pixel value accepted by rule geometry.
+/// maximum logical-pixel value accepted by rule geometry.
 pub const WINDOW_RULE_GEOMETRY_MAX: f64 = 16_384.0;
 
-/// One finite positive geometry value from an opening rule.
+/// one finite positive geometry value from an opening rule.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RuleLength {
-    /// Fraction of the target output work area in `0 < value <= 1`.
+    /// fraction of the target output work area in `0 < value <= 1`.
     Fraction(u64),
-    /// Logical pixels in `1 < value <= 16384`.
+    /// logical pixels in `1 < value <= 16384`.
     LogicalPixels(u64),
 }
 
@@ -26,20 +26,20 @@ impl RuleLength {
         }
     }
 
-    /// Original validated numeric value.
+    /// original validated numeric value.
     pub fn value(self) -> f64 {
         match self {
             Self::Fraction(bits) | Self::LogicalPixels(bits) => f64::from_bits(bits),
         }
     }
 
-    /// Whether this value is relative to the target work area.
+    /// whether this value is relative to the target work area.
     pub fn is_fraction(self) -> bool {
         matches!(self, Self::Fraction(_))
     }
 }
 
-/// Requested floating content size.
+/// requested floating content size.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RuleSize {
     width: RuleLength,
@@ -51,73 +51,73 @@ impl RuleSize {
         Self { width, height }
     }
 
-    /// Width rule.
+    /// width rule.
     pub fn width(self) -> RuleLength {
         self.width
     }
 
-    /// Height rule.
+    /// height rule.
     pub fn height(self) -> RuleLength {
         self.height
     }
 }
 
-/// Named floating-position anchor.
+/// named floating-position anchor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WindowAnchor {
-    /// Center horizontally and vertically.
+    /// center horizontally and vertically.
     Center,
-    /// Top-left corner.
+    /// top-left corner.
     TopLeft,
-    /// Centered along the top edge.
+    /// centered along the top edge.
     Top,
-    /// Top-right corner.
+    /// top-right corner.
     TopRight,
-    /// Centered along the left edge.
+    /// centered along the left edge.
     Left,
-    /// Centered along the right edge.
+    /// centered along the right edge.
     Right,
-    /// Bottom-left corner.
+    /// bottom-left corner.
     BottomLeft,
-    /// Centered along the bottom edge.
+    /// centered along the bottom edge.
     Bottom,
-    /// Bottom-right corner.
+    /// bottom-right corner.
     BottomRight,
 }
 
-/// Requested floating position.
+/// requested floating position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RulePosition {
-    /// Place relative to a named work-area anchor.
+    /// place relative to a named work-area anchor.
     Anchor(WindowAnchor),
-    /// Work-area-relative or logical-pixel `(x, y)` coordinates.
+    /// work-area-relative or logical-pixel `(x, y)` coordinates.
     Coordinates(RuleLength, RuleLength),
 }
 
-/// Requested stacking class for an opening view
+/// requested stacking class for an opening view
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WindowStacking {
-    /// Ordinary managed stacking
+    /// ordinary managed stacking
     Normal,
-    /// Persistent above class
+    /// persistent above class
     Above,
-    /// Persistent below class
+    /// persistent below class
     Below,
 }
 
-/// What an `xdg-activation` request does for one window
+/// what an `xdg-activation` request does for one window
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OnActivate {
-    /// Drop the request without focusing or marking the window urgent
+    /// drop the request without focusing or marking the window urgent
     Ignore,
-    /// Mark the window urgent regardless of the request's seat serial
+    /// mark the window urgent regardless of the request's seat serial
     SetUrgent,
-    /// Focus the window regardless of the request's seat serial
+    /// focus the window regardless of the request's seat serial
     Focus,
 }
 
 impl OnActivate {
-    /// Parse one configured value.
+    /// parse one configured value.
     pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
             "ignore" => Some(Self::Ignore),
@@ -127,7 +127,7 @@ impl OnActivate {
         }
     }
 
-    /// Stable diagnostic name
+    /// stable diagnostic name
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Ignore => "ignore",
@@ -137,7 +137,7 @@ impl OnActivate {
     }
 }
 
-/// Optional opening properties resolved from all matching rules
+/// optional opening properties resolved from all matching rules
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct OpeningPolicy {
     pub(crate) workspace: Option<u8>,
@@ -159,78 +159,78 @@ pub struct OpeningPolicy {
 }
 
 impl OpeningPolicy {
-    /// Requested numbered workspace
+    /// requested numbered workspace
     pub fn workspace(&self) -> Option<u8> {
         self.workspace
     }
 
-    /// Requested output connector name
+    /// requested output connector name
     pub fn monitor(&self) -> Option<&str> {
         self.monitor.as_deref()
     }
 
-    /// Requested floating state
+    /// requested floating state
     pub fn floating(&self) -> Option<bool> {
         self.floating
     }
 
-    /// Requested pinned state, which keeps a floating view on its output
+    /// requested pinned state, which keeps a floating view on its output
     /// across every numbered workspace that output shows
     pub fn pinned(&self) -> Option<bool> {
         self.pinned
     }
 
-    /// Requested initial-focus participation
+    /// requested initial-focus participation
     pub fn focus(&self) -> Option<bool> {
         self.focus
     }
 
-    /// Requested floating content size
+    /// requested floating content size
     pub fn size(&self) -> Option<RuleSize> {
         self.size
     }
 
-    /// Smallest content size this window may be given
+    /// smallest content size this window may be given
     pub fn min_size(&self) -> Option<RuleSize> {
         self.min_size
     }
 
-    /// Largest content size this window may be given
+    /// largest content size this window may be given
     pub fn max_size(&self) -> Option<RuleSize> {
         self.max_size
     }
 
-    /// Requested floating position
+    /// requested floating position
     pub fn position(&self) -> Option<RulePosition> {
         self.position
     }
 
-    /// Requested maximized state
+    /// requested maximized state
     pub fn maximized(&self) -> Option<bool> {
         self.maximized
     }
 
-    /// Requested fullscreen state
+    /// requested fullscreen state
     pub fn fullscreen(&self) -> Option<bool> {
         self.fullscreen
     }
 
-    /// Whether this view may activate an on-demand adaptive-sync output
+    /// whether this view may activate an on-demand adaptive-sync output
     pub fn adaptive_sync(&self) -> Option<bool> {
         self.adaptive_sync
     }
 
-    /// Requested stacking class
+    /// requested stacking class
     pub fn stacking(&self) -> Option<WindowStacking> {
         self.stacking
     }
 
-    /// Managed-window corner radius override
+    /// managed-window corner radius override
     pub fn corner_radius(&self) -> Option<CornerRadius> {
         self.corner_radius
     }
 
-    /// Requested `xdg-activation` outcome for this window
+    /// requested `xdg-activation` outcome for this window
     pub fn on_activate(&self) -> Option<OnActivate> {
         self.on_activate
     }
@@ -309,7 +309,7 @@ impl OpeningPolicy {
         Ok(())
     }
 
-    /// The field one declaration pins against, if any
+    /// the field one declaration pins against, if any
     pub(crate) fn pinned_conflict(&self) -> Option<&'static str> {
         if self.pinned != Some(true) {
             return None;
@@ -326,7 +326,7 @@ impl OpeningPolicy {
         None
     }
 
-    /// Whether one declaration's `min_size` provably exceeds its `max_size`
+    /// whether one declaration's `min_size` provably exceeds its `max_size`
     pub(crate) fn size_bounds_conflict(&self) -> bool {
         self.min_size.zip(self.max_size).is_some_and(|(min, max)| {
             exceeds(min.width(), max.width()) || exceeds(min.height(), max.height())
@@ -348,19 +348,19 @@ impl OpeningPolicy {
     }
 }
 
-/// Whether a minimum length is provably larger than a maximum length
+/// whether a minimum length is provably larger than a maximum length
 fn exceeds(minimum: RuleLength, maximum: RuleLength) -> bool {
     minimum.is_fraction() == maximum.is_fraction() && minimum.value() > maximum.value()
 }
 
-/// Invalid effective combination produced by one or more matching rules
+/// invalid effective combination produced by one or more matching rules
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RuleResolutionError {
-    /// Workspace and monitor placement cannot both be selected
+    /// workspace and monitor placement cannot both be selected
     WorkspaceMonitorConflict,
-    /// Floating-only geometry cannot be combined with tiled placement
+    /// floating-only geometry cannot be combined with tiled placement
     TiledGeometryConflict,
-    /// A view cannot open both maximized and fullscreen
+    /// a view cannot open both maximized and fullscreen
     MaximizedFullscreenConflict,
 }
 

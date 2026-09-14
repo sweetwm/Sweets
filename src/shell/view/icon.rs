@@ -20,15 +20,15 @@ use tracing::debug;
 use crate::protocol::CommittedToplevelIcon;
 
 const MAX_ICON_BUFFERS: usize = 16;
-/// Bytes of retained icon pixels one window may own
+/// bytes of retained icon pixels one window may own
 const MAX_ICON_PIXEL_BYTES: usize = 256 * 1024;
 const BYTES_PER_PIXEL: usize = 4;
 
-/// Identifies one resolved icon, so an observation can tell two icons apart
+/// identifies one resolved icon, so an observation can tell two icons apart
 /// without hashing their pixels every turn
 static ICON_REVISION: AtomicU64 = AtomicU64::new(0);
 
-/// One managed toplevel's committed icon
+/// one managed toplevel's committed icon
 #[derive(Clone, Debug)]
 pub(crate) struct ViewIcon(Arc<ViewIconData>);
 
@@ -39,10 +39,7 @@ struct ViewIconData {
     buffers: Vec<ViewIconBuffer>,
 }
 
-/// Two icons are the same icon when they hold the same name and the same
-/// pixels. The revision is deliberately outside that comparison: it identifies a
-/// resolution, and a source that re-resolves identical content must be able to
-/// discard the new value and keep the revision an observer already saw
+/// two icons are the same icon when they hold the same name and the same pixels.
 impl PartialEq for ViewIcon {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
@@ -53,7 +50,7 @@ impl PartialEq for ViewIcon {
 impl Eq for ViewIcon {}
 
 impl ViewIcon {
-    /// Builds an icon from buffers a source has already admitted through an
+    /// builds an icon from buffers a source has already admitted through an
     /// [`IconBudget`]. An icon with neither a name nor a buffer is absent
     pub(crate) fn from_buffers(name: Option<String>, buffers: Vec<ViewIconBuffer>) -> Option<Self> {
         (name.is_some() || !buffers.is_empty()).then(|| {
@@ -65,7 +62,7 @@ impl ViewIcon {
         })
     }
 
-    /// Identifies this resolution. Two icons whose published descriptors match
+    /// identifies this resolution. Two icons whose published descriptors match
     /// can still hold different pixels — a themed name a toolkit rasterizes to
     /// the same sizes is the ordinary case — and the pixels are fetchable, so an
     /// observation compares this rather than the descriptors
@@ -73,7 +70,7 @@ impl ViewIcon {
         self.0.revision
     }
 
-    /// Themed icon name to resolve through the XDG icon theme specification
+    /// themed icon name to resolve through the XDG icon theme specification
     pub(crate) fn name(&self) -> Option<&str> {
         self.0.name.as_deref()
     }
@@ -83,7 +80,7 @@ impl ViewIcon {
     }
 }
 
-/// One square icon buffer the client declared
+/// one square icon buffer the client declared
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ViewIconBuffer {
     size: i32,
@@ -100,12 +97,12 @@ impl ViewIconBuffer {
         }
     }
 
-    /// Edge length of the square buffer in pixels
+    /// edge length of the square buffer in pixels
     pub(crate) const fn size(&self) -> i32 {
         self.size
     }
 
-    /// Buffer scale the client declared for that pixel data
+    /// buffer scale the client declared for that pixel data
     pub(crate) const fn scale(&self) -> i32 {
         self.scale
     }
@@ -115,35 +112,35 @@ impl ViewIconBuffer {
     }
 }
 
-/// Whether a declared buffer's pixels can be handed to a consumer
+/// whether a declared buffer's pixels can be handed to a consumer
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ViewIconPixels {
     /// `size * size * 4` bytes, row-major, R, G, B, premultiplied A
     Retained(Arc<[u8]>),
-    /// Larger than one response frame carries, or past this window's budget
+    /// larger than one response frame carries, or past this window's budget
     TooLarge,
-    /// A shm format or layout this compositor does not convert
+    /// a shm format or layout this compositor does not convert
     Unsupported,
 }
 
-/// The retention policy both icon sources share
+/// the retention policy both icon sources share
 pub(crate) struct IconBudget {
     remaining: usize,
 }
 
-/// What an [`IconBudget`] decided about one square image
+/// what an [`IconBudget`] decided about one square image
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum IconAdmission {
-    /// The bytes are reserved; the source may convert this image
+    /// the bytes are reserved; the source may convert this image
     Convert,
-    /// Wider than one response frame carries
+    /// wider than one response frame carries
     Oversized,
-    /// Past this window's retained-pixel budget
+    /// past this window's retained-pixel budget
     OverBudget,
 }
 
 impl IconBudget {
-    /// Buffers one window may declare, whether or not their pixels are retained
+    /// buffers one window may declare, whether or not their pixels are retained
     pub(crate) const MAX_BUFFERS: usize = MAX_ICON_BUFFERS;
 
     pub(crate) const fn new() -> Self {
@@ -152,7 +149,7 @@ impl IconBudget {
         }
     }
 
-    /// Reserves one square RGBA image's pixels
+    /// reserves one square RGBA image's pixels
     pub(crate) fn admit(&mut self, edge: i32) -> IconAdmission {
         if edge <= 0 || edge > sweets_ipc::MAX_WINDOW_ICON_PIXEL_EDGE {
             return IconAdmission::Oversized;
@@ -183,7 +180,7 @@ pub(in crate::shell) struct ToplevelIcon {
 }
 
 impl ToplevelIcon {
-    /// Re-reads the committed icon, copying pixel data only when the client
+    /// re-reads the committed icon, copying pixel data only when the client
     /// actually changed the icon
     pub(in crate::shell) fn refresh(&mut self, surface: &WlSurface) {
         let committed = with_states(surface, crate::protocol::committed_toplevel_icon);
@@ -205,7 +202,7 @@ impl ToplevelIcon {
     }
 }
 
-/// An icon carrying neither a name nor a usable buffer resets the window to its
+/// an icon carrying neither a name nor a usable buffer resets the window to its
 /// default icon, which the protocol treats exactly like a null icon
 fn resolve(
     name: Option<String>,
@@ -236,7 +233,7 @@ fn resolve(
     ViewIcon::from_buffers(name, buffers)
 }
 
-/// Reads one committed buffer's edge length and, when it is small enough and in
+/// reads one committed buffer's edge length and, when it is small enough and in
 /// a convertible format, a copy of its pixels
 fn read_buffer(
     buffer: &WlBuffer,
@@ -244,7 +241,7 @@ fn read_buffer(
     surface: &WlSurface,
 ) -> Option<(i32, ViewIconPixels)> {
     with_buffer_contents(buffer, |pointer, length, data| {
-        // Smithay rejects a non-square or non-shm buffer at `add_buffer`, so the
+        // smithay rejects a non-square or non-shm buffer at `add_buffer`, so the
         // committed width is the icon's edge length
         let size = data.width;
         let Some(opaque) = alpha_policy(data.format) else {
@@ -289,7 +286,7 @@ fn read_buffer(
     .ok()
 }
 
-/// Reports whether a supported shm format carries alpha, or `None` when this
+/// reports whether a supported shm format carries alpha, or `None` when this
 /// compositor does not convert it
 const fn alpha_policy(format: wl_shm::Format) -> Option<bool> {
     match format {
@@ -299,7 +296,7 @@ const fn alpha_policy(format: wl_shm::Format) -> Option<bool> {
     }
 }
 
-/// Copies one shm buffer into tightly packed R, G, B, A rows
+/// copies one shm buffer into tightly packed R, G, B, A rows
 fn copy_rgba(
     pointer: *const u8,
     length: usize,
@@ -320,7 +317,7 @@ fn copy_rgba(
     }
     let mut pixels = vec![0_u8; row_bytes.checked_mul(height)?];
     for row in 0..height {
-        // SAFETY: Smithay grants read access to this SHM mapping for the
+        // sAFETY: Smithay grants read access to this SHM mapping for the
         // callback's lifetime. The bounds check above proves that every row
         // starting at `offset + row * stride` holds `row_bytes` within `length`
         #[expect(
@@ -372,7 +369,7 @@ mod tests {
 
     #[test]
     fn shm_rows_convert_to_packed_rgba_across_stride_padding_and_opacity() {
-        // Two rows of two little-endian B, G, R, A pixels, padded to 12 bytes
+        // two rows of two little-endian B, G, R, A pixels, padded to 12 bytes
         let source: [u8; 24] = [
             0x10, 0x20, 0x30, 0x40, 0x11, 0x21, 0x31, 0x41, 0xFF, 0xFF, 0xFF, 0xFF, //
             0x12, 0x22, 0x32, 0x42, 0x13, 0x23, 0x33, 0x43, 0xFF, 0xFF, 0xFF, 0xFF,
@@ -405,7 +402,7 @@ mod tests {
     #[test]
     fn an_inconsistent_shm_layout_is_refused_rather_than_read() {
         let source = [0_u8; 16];
-        // A mapping one row short of what the declared stride requires
+        // a mapping one row short of what the declared stride requires
         assert!(
             copy_rgba(
                 source.as_ptr(),
@@ -424,7 +421,7 @@ mod tests {
             )
             .is_none()
         );
-        // A stride narrower than one row of pixels
+        // a stride narrower than one row of pixels
         assert!(
             copy_rgba(
                 source.as_ptr(),

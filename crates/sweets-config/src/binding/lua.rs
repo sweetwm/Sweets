@@ -12,10 +12,9 @@ use crate::{
 const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
-/// Actions whose Lua form consumes a third positional argument
+/// actions whose Lua form consumes a third positional argument
 const ACTIONS_WITH_ARGUMENT: [&str; 5] = ["spawn", "workspace", "workspace_move", "layout", "mode"];
 
-/// Which entry point declared a binding, and therefore which options it accepts
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum BindEntry {
     Key,
@@ -33,7 +32,7 @@ impl BindEntry {
     }
 }
 
-/// Optional per-binding behavior declared after the action.
+/// optional per-binding behavior declared after the action
 #[derive(Clone, Copy, Debug, Default)]
 struct BindingOptions {
     allow_when_locked: bool,
@@ -90,8 +89,8 @@ pub(crate) fn install(
                 .binding_builder_mut()
                 .begin_mode(&name)
                 .map_err(schema_error)?;
-            // The body declares through the same borrow, so it runs with none
-            // held, and the mode is closed whether or not the body succeeded
+            // the body declares through the same borrow, so it runs with none
+            // held and the mode is closed whether or not the body succeeded
             let outcome = Function::call::<()>(&body, ());
             mode_candidate.borrow_mut().binding_builder_mut().end_mode();
             outcome
@@ -133,7 +132,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
     let spec = string_value(spec, "binding trigger specification")?;
     let action = string_value(action, "binding action")?;
 
-    // An action that takes no argument would otherwise need a `nil` placeholder
+    // an action that takes no argument would otherwise need a `nil` placeholder
     // before its options, which this configuration deliberately avoids
     let takes_argument = ACTIONS_WITH_ARGUMENT
         .iter()
@@ -142,7 +141,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
         arguments.pop_front().unwrap_or(Value::Nil)
     } else {
         match arguments.front() {
-            // A table here is the options; anything else stays the argument so
+            // table here is the options, anything else stays the argument so
             // `reject_argument` reports it against the action that refused it
             Some(Value::Table(_)) => Value::Nil,
             _ => arguments.pop_front().unwrap_or(Value::Nil),
@@ -199,7 +198,7 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<BindingOptions>
 
 fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
     if name.eq_ignore_ascii_case("mode") {
-        // The named set may be declared by a later line or a later source, so
+        // the named set may be declared by a later line or a later source, so
         // the reference is resolved once the whole configuration is known
         return Ok(DeclaredAction::Mode(string_value(
             argument,
@@ -400,7 +399,7 @@ fn workspace(value: Value) -> mlua::Result<u8> {
     Ok(number as u8)
 }
 
-/// The special workspace one binding addresses
+/// the special workspace one binding addresses
 fn special_name(argument: Value, action: &'static str) -> mlua::Result<SpecialName> {
     if argument.is_nil() {
         return Ok(SpecialName::default());

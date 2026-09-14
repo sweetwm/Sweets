@@ -16,25 +16,25 @@ use super::super::State;
 
 const FRAME_CALLBACK_OVERDUE: Duration = Duration::from_millis(995);
 
-/// Why one surface tree is being given frame callbacks this round
+/// why one surface tree is being given frame callbacks this round
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum PacedFrame {
-    /// A surface drawn on this output in the scene just submitted
+    /// a surface drawn on this output in the scene just submitted
     Scene { cycle: u64 },
-    /// A configured-but-unready transaction participant, paced on its held
+    /// a configured-but-unready transaction participant, paced on its held
     /// presentation's output even though scanout attribution has moved
     Transaction { cycle: u64 },
-    /// A surface the `render_unfocused` rule paces while it is drawn nowhere
+    /// a surface the `render_unfocused` rule paces while it is drawn nowhere
     Unfocused,
 }
 
 impl PacedFrame {
-    /// Whether a stale scanout attribution may veto this send
+    /// whether a stale scanout attribution may veto this send
     fn overrides_scanout_attribution(self) -> bool {
         matches!(self, Self::Transaction { .. } | Self::Unfocused)
     }
 
-    /// The output frame cycle this send is deduplicated within, if any
+    /// the output frame cycle this send is deduplicated within, if any
     fn cycle(self) -> Option<u64> {
         match self {
             Self::Scene { cycle } | Self::Transaction { cycle } => Some(cycle),

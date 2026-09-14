@@ -1,4 +1,4 @@
-//! The held-modifier recent-windows switcher
+//! the held-modifier recent-windows switcher
 
 use std::time::Instant;
 
@@ -11,7 +11,7 @@ mod entry;
 
 pub(crate) use entry::SwitcherEntry;
 
-/// Why a switcher stopped without the user releasing the modifiers
+/// why a switcher stopped without the user releasing the modifiers
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SwitcherCancel {
     SessionLock,
@@ -20,7 +20,7 @@ pub(crate) enum SwitcherCancel {
     ShortcutsInhibited,
     BindingMode,
     ConfigReload,
-    /// Every window it listed has gone
+    /// every window it listed has gone
     Empty,
 }
 
@@ -38,7 +38,7 @@ impl SwitcherCancel {
     }
 }
 
-/// What one `recent_next` or `recent_previous` asked for
+/// what one `recent_next` or `recent_previous` asked for
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SwitcherStep {
     Selected(ViewId),
@@ -46,7 +46,7 @@ pub(crate) enum SwitcherStep {
     Refused,
 }
 
-/// One open switcher
+/// one open switcher
 struct OpenSwitcher {
     hold: BindingModifiers,
     entries: Vec<SwitcherEntry>,
@@ -55,7 +55,7 @@ struct OpenSwitcher {
     revealed: bool,
 }
 
-/// The switcher's whole state
+/// the switcher's whole state
 pub(crate) struct RecentSwitcher {
     config: RecentWindowsConfig,
     open: Option<OpenSwitcher>,
@@ -74,7 +74,7 @@ impl RecentSwitcher {
         self.open.is_some()
     }
 
-    /// The rows the overlay draws, and which of them is selected
+    /// the rows the overlay draws, and which of them is selected
     pub(crate) fn content(&self) -> Option<(&[SwitcherEntry], usize)> {
         let open = self.open.as_ref()?;
         open.revealed
@@ -89,7 +89,7 @@ impl RecentSwitcher {
         true
     }
 
-    /// Opens the switcher, or moves the selection when it is already open
+    /// opens the switcher, or moves the selection when it is already open
     pub(crate) fn advance(
         &mut self,
         direction: CycleDirection,
@@ -111,7 +111,7 @@ impl RecentSwitcher {
         let index = step(0, entries.len(), direction);
         let selected = entries[index].id();
         if hold.is_empty() {
-            // Nothing to hold, so the walk cannot continue: this is a one-shot
+            // nothing to hold, so the walk cannot continue: this is a one-shot
             // cycle rather than a switcher that opens and never closes
             debug!(
                 window = selected.number(),
@@ -134,14 +134,14 @@ impl RecentSwitcher {
         SwitcherStep::Selected(selected)
     }
 
-    /// Whether the modifiers that opened the switcher have all been released
+    /// whether the modifiers that opened the switcher have all been released
     pub(crate) fn hold_released(&self, held: BindingModifiers) -> bool {
         self.open
             .as_ref()
             .is_some_and(|open| !open.hold.intersects(held))
     }
 
-    /// When the overlay may first be drawn, while it is still held back
+    /// when the overlay may first be drawn, while it is still held back
     pub(crate) fn reveal_deadline(&self) -> Option<Instant> {
         self.open
             .as_ref()
@@ -149,7 +149,7 @@ impl RecentSwitcher {
             .map(|open| open.reveal_at)
     }
 
-    /// Draws the overlay once its delay has passed. Returns whether the display
+    /// draws the overlay once its delay has passed. Returns whether the display
     /// changed and therefore owes a redraw
     pub(crate) fn reveal(&mut self, now: Instant) -> bool {
         let Some(open) = self.open.as_mut() else {
@@ -162,7 +162,7 @@ impl RecentSwitcher {
         true
     }
 
-    /// Drops a window that disappeared while the switcher was showing it
+    /// drops a window that disappeared while the switcher was showing it
     pub(crate) fn forget_view(&mut self, id: ViewId) -> bool {
         let Some(open) = self.open.as_mut() else {
             return false;
@@ -180,7 +180,7 @@ impl RecentSwitcher {
         true
     }
 
-    /// Windows it is offering that have left the desktop
+    /// windows it is offering that have left the desktop
     pub(crate) fn stale_views(&self, live: impl Fn(ViewId) -> bool) -> Vec<ViewId> {
         self.open
             .iter()
@@ -190,14 +190,14 @@ impl RecentSwitcher {
             .collect()
     }
 
-    /// Whether the switcher has run out of windows to offer
+    /// whether the switcher has run out of windows to offer
     pub(crate) fn is_exhausted(&self) -> bool {
         self.open
             .as_ref()
             .is_some_and(|open| open.entries.is_empty())
     }
 
-    /// Closes on the modifier release. Returns the selection to focus, and
+    /// closes on the modifier release. Returns the selection to focus, and
     /// whether the overlay had been drawn
     pub(crate) fn commit(&mut self) -> Option<(Option<ViewId>, bool)> {
         let open = self.open.take()?;
@@ -271,7 +271,7 @@ mod tests {
         let mut switcher = RecentSwitcher::new(config("sweets.recent_windows({ open_delay = 0 })"));
         let now = Instant::now();
 
-        // The focused window leads the order, so one step is the runner-up
+        // the focused window leads the order, so one step is the runner-up
         assert_eq!(
             switcher.advance(CycleDirection::Next, entries(3), ALT_SHIFT, now),
             SwitcherStep::Selected(view(1))
@@ -280,7 +280,7 @@ mod tests {
             switcher.advance(CycleDirection::Next, Vec::new(), ALT_SHIFT, now),
             SwitcherStep::Selected(view(2))
         );
-        // Releasing the shift of `Alt+Shift+Tab` must not end an `Alt` walk
+        // releasing the shift of `Alt+Shift+Tab` must not end an `Alt` walk
         assert!(!switcher.hold_released(ALT));
         assert_eq!(
             switcher.advance(CycleDirection::Previous, Vec::new(), ALT, now),
@@ -324,7 +324,7 @@ mod tests {
         assert!(switcher.content().is_none());
         assert!(!switcher.reveal(now + Duration::from_millis(100)));
         assert!(switcher.content().is_none());
-        // A commit before the delay reports that it was never drawn, which is
+        // a commit before the delay reports that it was never drawn, which is
         // the common path rather than an exception
         assert_eq!(switcher.commit(), Some((Some(view(1)), false)));
 
@@ -345,7 +345,7 @@ mod tests {
         switcher.advance(CycleDirection::Next, Vec::new(), ALT, now);
         assert_eq!(switcher.stale_views(|id| id != view(0)), vec![view(0)]);
 
-        // The window ahead of the selection goes, so the index follows it back
+        // the window ahead of the selection goes, so the index follows it back
         // and the selection stays on the same window
         assert!(switcher.forget_view(view(0)));
         assert_eq!(switcher.commit(), Some((Some(view(2)), false)));

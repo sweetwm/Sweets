@@ -6,7 +6,7 @@ use crate::DirectCommand;
 
 const SWITCH_BINDING_LIMIT: usize = 64;
 
-/// Hardware-switch transition accepted by a configured switch binding.
+/// hardware-switch transition accepted by a configured switch binding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SwitchTrigger {
     LidClosed,
@@ -31,7 +31,7 @@ impl SwitchTrigger {
     }
 }
 
-/// One validated hardware-switch trigger and direct process command.
+/// one validated hardware-switch trigger and direct process command.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SwitchBinding {
     trigger: SwitchTrigger,
@@ -43,12 +43,12 @@ impl SwitchBinding {
         Self { trigger, command }
     }
 
-    /// Hardware transition matched by this binding.
+    /// hardware transition matched by this binding.
     pub fn trigger(&self) -> SwitchTrigger {
         self.trigger
     }
 
-    /// Direct argv command launched for a matching transition.
+    /// direct argv command launched for a matching transition.
     pub fn command(&self) -> &DirectCommand {
         &self.command
     }

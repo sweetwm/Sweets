@@ -24,7 +24,7 @@ impl BlurGeometry {
         scale: f64,
         expanded_radius: i32,
     ) -> Option<Self> {
-        // Scene capture stops at the effect owner and relies on texture-edge
+        // scene capture stops at the effect owner and relies on texture-edge
         // extension; optimized consumers retain their established draw extent.
         let expansion = match effect.mode {
             sweets_config::BlurMode::Scene => 0,

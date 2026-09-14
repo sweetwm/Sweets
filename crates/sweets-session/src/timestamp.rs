@@ -66,7 +66,7 @@ impl UtcComponents {
 }
 
 fn civil_date(days_since_epoch: i64) -> (i64, i64, i64) {
-    // Adapted from Howard Hinnant's public-domain civil calendar algorithm:
+    // adapted from Howard Hinnant's public-domain civil calendar algorithm:
     // https://howardhinnant.github.io/date_algorithms.html#civil_from_days
     let shifted = days_since_epoch + 719_468;
     let era = shifted.div_euclid(146_097);

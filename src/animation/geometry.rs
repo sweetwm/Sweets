@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// Checked finite interpolation failure
+/// checked finite interpolation failure
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GeometryError {
     NonFiniteProgress,
@@ -18,7 +18,7 @@ impl fmt::Display for GeometryError {
     }
 }
 
-/// Interpolates two i32 coordinates with property-safe clamped progress
+/// interpolates two i32 coordinates with property-safe clamped progress
 pub(crate) fn interpolate_i32(
     source: i32,
     target: i32,
@@ -30,11 +30,11 @@ pub(crate) fn interpolate_i32(
     let progress = progress.clamp(0.0, 1.0);
     let source = f64::from(source);
     let value = source + (f64::from(target) - source) * progress;
-    // Clamped interpolation of two i32 endpoints is always inside i32 range.
+    // clamped interpolation of two i32 endpoints is always inside i32 range.
     Ok(value.round() as i32)
 }
 
-/// Size interpolation rejects invalid endpoints and cannot become negative
+/// size interpolation rejects invalid endpoints and cannot become negative
 pub(crate) fn interpolate_nonnegative_i32(
     source: i32,
     target: i32,

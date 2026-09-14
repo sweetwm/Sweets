@@ -90,7 +90,7 @@ impl NestedBackend {
         let transform = sweets_config::MonitorTransform::default();
         output.change_current_state(
             Some(mode),
-            // Winit's framebuffer is vertically inverted relative to output
+            // winit's framebuffer is vertically inverted relative to output
             // coordinates at this Smithay revision.
             Some(nested_transform(transform)),
             Some(Scale::Fractional(scale.as_f64())),

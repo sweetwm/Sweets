@@ -212,12 +212,8 @@ pub(in crate::shell) struct SpecialWorkspaceSceneSample {
     pub(in crate::shell) effect: sweets_config::WindowAnimationType,
 }
 
-/// Showing or hiding the special workspace moves every window it holds
-/// between present and hidden together, which is the visibility transition
-/// applied to a group rather than to one image. The shared machine in
-/// [`super::visibility`] carries the timing and the whole-object sample;
-/// this type owns the membership, the output it covers, and the per-window
-/// projection of that one sample.
+/// showing or hiding the special workspace moves every window it holds between present and hidden
+/// together, which is the visibility transition applied to a group rather than to one image.
 pub(in crate::shell) struct SpecialWorkspaceTransition {
     output_name: String,
     output_bounds: LayoutRect,
@@ -235,7 +231,7 @@ impl SpecialWorkspaceTransition {
         if intent.output_bounds.size.0 <= 0 || intent.output_bounds.size.1 <= 0 {
             return None;
         }
-        // A reversal that finds a compatible transition still running resumes
+        // a reversal that finds a compatible transition still running resumes
         // from the sample the user last saw, not from a fresh endpoint.
         let from = previous
             .filter(|previous| previous.compatible_with(&intent, &visuals))
@@ -254,7 +250,7 @@ impl SpecialWorkspaceTransition {
             fade: WindowVisibilityFade::travelling(
                 generation,
                 intent.output_bounds,
-                // The overlay covers the whole output, so an `auto` slide
+                // the overlay covers the whole output, so an `auto` slide
                 // measures the output against itself and travels its own
                 // width or height to clear the edge
                 ResolvedVisibility::measured(
@@ -263,7 +259,7 @@ impl SpecialWorkspaceTransition {
                     intent.output_bounds,
                     intent.output_bounds,
                     intent.output_bounds,
-                    // The overlay lies along all four edges, so it derives
+                    // the overlay lies along all four edges, so it derives
                     // nothing and no corner is ever tied
                     crate::layout::SlideTie::Horizontal,
                 ),
@@ -277,7 +273,7 @@ impl SpecialWorkspaceTransition {
         self.fade.prepare(sampled_at)
     }
 
-    /// Returns true once the visible or hidden endpoint has been accepted.
+    /// returns true once the visible or hidden endpoint has been accepted.
     pub(in crate::shell) fn accept(&mut self) -> bool {
         self.fade.accept()
     }
@@ -313,18 +309,12 @@ impl SpecialWorkspaceTransition {
         self.visuals.iter().map(|visual| visual.id)
     }
 
-    /// The overlay's raw progress. The scene value includes the frame in
-    /// flight; the accepted one is the last the renderer took, which is what an
-    /// interruption must resume from
-    ///
-    /// This is the progress rather than the drawn alpha, because the dimmer is
-    /// not part of the object that travels: a plain slide carries its windows
-    /// out whole while the dimmer behind them still has to fade away
+    /// the overlay's raw progress.
     pub(in crate::shell) fn visibility(&self, scene: bool) -> f32 {
         self.fade.visibility(scene)
     }
 
-    /// Projects the one whole-object sample onto a member of the group. Each
+    /// projects the one whole-object sample onto a member of the group. Each
     /// window scales and slides about its own rectangle, so the shared sample
     /// supplies the progress and every window supplies its own anchor.
     pub(in crate::shell) fn scene_sample(&self, id: ViewId) -> Option<SpecialWorkspaceSceneSample> {
@@ -348,7 +338,7 @@ impl SpecialWorkspaceTransition {
         })
     }
 
-    /// The overlay covers its whole output, so its damage is the output rather
+    /// the overlay covers its whole output, so its damage is the output rather
     /// than any one window's swept extent.
     pub(in crate::shell) fn damage(&self) -> Option<SceneDamage> {
         self.fade.damage_over(
@@ -486,11 +476,11 @@ mod tests {
         assert!(!transition.accept());
         assert!(transition.prepare(Duration::from_millis(100)));
         let endpoint = transition.scene_sample(visual.id).expect("endpoint");
-        // A plain slide carries its windows out whole rather than dissolving
+        // a plain slide carries its windows out whole rather than dissolving
         // them, so the drawn alpha holds while the offset does the leaving
         assert_eq!(endpoint.visibility, 1.0);
         assert_eq!(endpoint.offset, (0, 40));
-        // The dimmer behind them still follows the raw progress, which is what
+        // the dimmer behind them still follows the raw progress, which is what
         // a reversal resumes from
         assert_eq!(transition.visibility(true), 0.0);
         assert!(transition.accept());

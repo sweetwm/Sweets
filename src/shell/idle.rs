@@ -1,4 +1,4 @@
-//! Idle inhibition contributed by `idle_inhibit` window rules
+//! idle inhibition contributed by `idle_inhibit` window rules
 
 use sweets_config::{IdleInhibitMode, IdleInhibitState};
 
@@ -10,7 +10,7 @@ impl ShellState {
         self.views.iter().any(|view| self.view_inhibits_idle(view))
     }
 
-    /// Whether one view's `idle_inhibit` rule is currently satisfied
+    /// whether one view's `idle_inhibit` rule is currently satisfied
     pub(super) fn view_inhibits_idle(&self, view: &View) -> bool {
         let mode = view.appearance_decision().idle_inhibit();
         mode != IdleInhibitMode::None && mode.satisfied(self.idle_inhibit_state(view.id()))

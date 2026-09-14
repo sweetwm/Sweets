@@ -1,10 +1,4 @@
-//! Whole-object visibility transition.
-//!
-//! Opening, closing, vacated-slot cover, minimize, and restore all animate the
-//! same thing: one presentation moving between fully present and fully hidden.
-//! They differ only in direction, in where they start, and in the policy that
-//! owns them, so the state machine lives here and the owning modules keep their
-//! own admission, barrier, and retirement rules.
+//! whole-object visibility transition.
 
 use std::time::Duration;
 
@@ -18,14 +12,14 @@ use crate::{
 
 use crate::shell::hit_test::SceneDamage;
 
-/// Which endpoint the transition is travelling towards. Visibility is always
+/// which endpoint the transition is travelling towards. Visibility is always
 /// expressed as 1.0 present and 0.0 hidden, so both directions share one
 /// timeline space and one set of whole-object transforms.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum VisibilityDirection {
-    /// Closing, vacating, or minimizing: present towards hidden.
+    /// closing, vacating, or minimizing: present towards hidden.
     Out,
-    /// Restoring a minimized window: hidden towards present.
+    /// restoring a minimized window: hidden towards present.
     In,
 }
 
@@ -38,17 +32,10 @@ impl VisibilityDirection {
     }
 }
 
-/// How a slide's direction resolved, which is what an admission log has to
-/// name: the resolved direction cannot say whether it was written down or
-/// derived, and a report is usually about an object entering from an edge
-/// nobody named
-///
-/// The derivation's own word differs by family - a layer surface answers from
-/// its anchor, a window from its slot - so the caller supplies it rather than
-/// the enum guessing
+/// records whether a slide direction was fixed, derived, or defaulted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum SlideResolution {
-    /// The origin named a direction outright, so nothing was consulted
+    /// the origin named a direction outright, so nothing was consulted
     Fixed,
     /// `auto`, and the object's own position answered
     Derived,
@@ -74,14 +61,7 @@ impl SlideResolution {
     }
 }
 
-/// One configured visual beside the direction and distance its slide resolved
-///
-/// The spec keeps the *policies* the user wrote, which stay `auto` forever;
-/// these are those policies answered once against where the object actually is.
-/// They are separate because a resolved value is not a configurable one: a
-/// derived direction has no written spelling, and a measured distance may
-/// legitimately exceed what a configuration is allowed to name - an ultrawide's
-/// horizontal clearance passes the written cap
+/// one visual with its resolved slide direction and distance.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::shell) struct ResolvedVisibility {
     spec: sweets_config::WindowAnimationSpec,
@@ -157,9 +137,9 @@ struct PendingVisibilitySample {
 
 #[derive(Clone, Copy, Debug)]
 enum VisibilityPhase {
-    /// Held at the last accepted sample until its owner releases it
+    /// held at the last accepted sample until its owner releases it
     Waiting(VisibilityDirection),
-    /// Released, presenting the exact source sample the timeline starts from
+    /// released, presenting the exact source sample the timeline starts from
     Source(VisibilityDirection),
     Running {
         timeline: Timeline,
@@ -195,7 +175,7 @@ pub(in crate::shell) struct VisibilitySceneSample {
 }
 
 impl WindowVisibilityFade {
-    /// A presentation that is fully present and held until its owner releases
+    /// a presentation that is fully present and held until its owner releases
     /// it: a closing window, a vacated slot cover, or a minimizing window
     pub(in crate::shell) fn new(
         generation: TransitionGeneration,
@@ -315,7 +295,7 @@ impl WindowVisibilityFade {
         }
         let (visibility, endpoint) = match self.phase {
             VisibilityPhase::Waiting(_) => return false,
-            // The source frame is the exact sample already on screen, so an
+            // the source frame is the exact sample already on screen, so an
             // interrupted transition reverses without a visible jump
             VisibilityPhase::Source(_) => (self.accepted_visibility, false),
             VisibilityPhase::Running {
@@ -367,7 +347,7 @@ impl WindowVisibilityFade {
             VisibilityPhase::Source(direction) => direction,
         };
         if !self.start_travel(direction, pending.frame.sampled_at()) {
-            // Nothing can carry this transition, so it is already at its
+            // nothing can carry this transition, so it is already at its
             // endpoint and its owner may retire it
             self.settle_at(direction);
             return true;
@@ -386,7 +366,7 @@ impl WindowVisibilityFade {
         true
     }
 
-    /// The timeline for the remaining travel at the configured pace
+    /// the timeline for the remaining travel at the configured pace
     fn timeline(&self, direction: VisibilityDirection, start: Duration) -> Option<Timeline> {
         let source = f64::from(self.accepted_visibility);
         self.spec.and_then(|spec| {
@@ -404,7 +384,7 @@ impl WindowVisibilityFade {
             visibility_offset(self.spec, self.direction, self.distance, endpoint);
     }
 
-    /// The sample to draw: the one in flight, or the last accepted one
+    /// the sample to draw: the one in flight, or the last accepted one
     pub(in crate::shell) fn scene_sample(&self) -> VisibilitySceneSample {
         let (alpha, scale, offset) = self.pending.map_or(
             (
@@ -578,7 +558,7 @@ mod tests {
         LayoutRect::new((10, 20), (100, 80))
     }
 
-    /// These specs all write their distance, so the measurement is inert and
+    /// these specs all write their distance, so the measurement is inert and
     /// the object stands in for its own output
     fn resolved(spec: sweets_config::WindowAnimationSpec) -> super::ResolvedVisibility {
         super::ResolvedVisibility::measured(
@@ -692,7 +672,7 @@ mod tests {
             );
             assert!(!slide.accept());
 
-            // Holding for the reverse direction must not move the image.
+            // holding for the reverse direction must not move the image.
             slide.hold_for(VisibilityDirection::In);
             assert_eq!(slide.scene_sample().offset, midpoint.offset);
             assert!(slide.begin(VisibilityDirection::In));
@@ -712,7 +692,7 @@ mod tests {
 
         let midpoint = restore.scene_sample();
 
-        // A reversal holds the exact midpoint, then travels to full presence
+        // a reversal holds the exact midpoint, then travels to full presence
         restore.hold_for(VisibilityDirection::In);
         let held = restore.scene_sample();
         assert_eq!(held.alpha, midpoint.alpha);
@@ -729,7 +709,7 @@ mod tests {
         assert_eq!(source.geometry_outer, midpoint.geometry_outer);
         assert!(!restore.accept());
 
-        // Halfway back doubles every component towards full presence
+        // halfway back doubles every component towards full presence
         assert!(restore.prepare(Duration::from_millis(100)));
         let reverse_midpoint = restore.scene_sample();
         assert!((reverse_midpoint.alpha - 0.75).abs() < f32::EPSILON);

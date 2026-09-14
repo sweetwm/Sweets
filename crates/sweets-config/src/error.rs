@@ -3,20 +3,20 @@ use std::{error::Error, fmt, fmt::Write as _, path::PathBuf};
 const MAX_DETAIL_CHARS: usize = 768;
 const MAX_FORMATTED_CHARS: usize = 4_096;
 
-/// Broad failure category for configuration diagnostics.
+/// broad failure category for configuration diagnostics.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConfigErrorKind {
-    /// The standard user configuration path could not be determined.
+    /// the standard user configuration path could not be determined.
     Path,
-    /// The configuration file could not be read.
+    /// the configuration file could not be read.
     Read,
-    /// The source exceeded the configured source-size bound.
+    /// the source exceeded the configured source-size bound.
     SourceTooLarge,
-    /// Lua evaluation or typed validation failed.
+    /// lua evaluation or typed validation failed.
     Invalid,
 }
 
-/// A bounded configuration diagnostic with its source path.
+/// a bounded configuration diagnostic with its source path.
 #[derive(Debug)]
 pub struct ConfigError {
     kind: ConfigErrorKind,
@@ -58,22 +58,22 @@ impl ConfigError {
         }
     }
 
-    /// Failure category.
+    /// failure category.
     pub fn kind(&self) -> ConfigErrorKind {
         self.kind
     }
 
-    /// Configuration source associated with the failure, when known.
+    /// configuration source associated with the failure, when known.
     pub fn path(&self) -> Option<&std::path::Path> {
         self.path.as_deref()
     }
 
-    /// Bounded, sanitized failure detail without the category or source prefix.
+    /// bounded, sanitized failure detail without the category or source prefix.
     pub fn detail(&self) -> &str {
         &self.detail
     }
 
-    /// User-facing detail without internal configuration-root context.
+    /// user-facing detail without internal configuration-root context.
     pub fn presentation_detail(&self) -> &str {
         &self.presentation_detail
     }

@@ -1,8 +1,4 @@
-/// Environment entries that must not cross into a new Sweets login session.
-///
-/// The list is deliberately limited to compositor endpoints, desktop-session
-/// identity left by another environment, and one-shot launch tokens. Toolkit
-/// preferences and shared service sockets are not session-stale state.
+/// environment entries that must not cross into a new Sweets login session.
 pub const STALE_SESSION_NAMES: &[&str] = &[
     "WAYLAND_DISPLAY",
     "WAYLAND_SOCKET",

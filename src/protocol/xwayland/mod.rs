@@ -14,7 +14,7 @@ use smithay::{
 };
 use tracing::debug;
 
-use crate::shell::SurfaceTransition;
+use crate::{desktop::RevealIntent, shell::SurfaceTransition};
 
 use super::{State, desktop::activation::ActivationOutcome};
 
@@ -193,7 +193,10 @@ impl State {
         let Some(root) = self.shell.x11_surface_root(window) else {
             return;
         };
-        let change = self.shell.focus_toplevel(&root);
+        // an accepted activation is explicit, so it scrolls the window into view
+        let change = self
+            .shell
+            .focus_toplevel_revealing(&root, Some(RevealIntent::Policy));
         self.apply_keyboard_focus(change);
         self.sync_foreign_toplevel_protocol();
         self.repair_pointer();
@@ -212,7 +215,7 @@ impl State {
         }
         let already_focused = self.shell.focused_x11_window() == Some(window);
         let startup_id = self.shell.x11_startup_id(window);
-        // Always consume the token, whatever a rule then decides, so `ignore`
+        // always consume the token, whatever a rule then decides, so `ignore`
         // cannot leak the bounded activation pool
         let token_authorized = self.consume_x11_startup_activation(startup_id);
         let same_client_handoff = currently_active

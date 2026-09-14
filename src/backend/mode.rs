@@ -4,7 +4,7 @@ use std::{env, error::Error, fmt};
 pub(crate) enum BackendMode {
     Nested,
     Native,
-    /// Offscreen multi-output backend used by automated presentation tests.
+    /// offscreen multi-output backend used by automated presentation tests.
     Headless,
 }
 
@@ -27,7 +27,7 @@ impl BackendMode {
     }
 }
 
-/// Parses `SWEETS_HEADLESS_OUTPUTS`, for example
+/// parses `SWEETS_HEADLESS_OUTPUTS`, for example
 /// `DP-1:2560x1440@1,DP-2:3840x2160@1.5`. An absent variable yields one
 /// 1920x1080 output at scale 1, which keeps the simple single-output case
 /// free of configuration.

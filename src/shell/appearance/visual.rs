@@ -45,7 +45,7 @@ struct BorderStrip {
     radius: sweets_config::CornerRadius,
 }
 
-/// The falloff cast behind this view, and what it was last drawn with
+/// the falloff cast behind this view, and what it was last drawn with
 struct ShadowFill {
     id: Id,
     commit: CommitCounter,
@@ -61,13 +61,13 @@ struct ShadowFillParameters {
     fill: BorderFill,
 }
 
-/// The opaque rectangle this view is replaced by in a blocked capture
+/// the opaque rectangle this view is replaced by in a blocked capture
 struct BlockOutFill {
     id: Id,
     commit: CommitCounter,
 }
 
-/// The overlay one view is darkened under while another view holds focus
+/// the overlay one view is darkened under while another view holds focus
 struct DimFill {
     id: Id,
     commit: CommitCounter,
@@ -152,7 +152,7 @@ impl ViewVisual {
             .collect()
     }
 
-    /// The falloff drawn behind one view, absent when no policy casts one
+    /// the falloff drawn behind one view, absent when no policy casts one
     pub(in crate::shell) fn shadow_element(
         &mut self,
         geometry: Option<shadow::ShadowGeometry>,
@@ -187,7 +187,7 @@ impl ViewVisual {
         ))
     }
 
-    /// Forgets the observed shadow so a policy that starts casting one again
+    /// forgets the observed shadow so a policy that starts casting one again
     /// is adopted whole rather than blended from a stale paint
     pub(in crate::shell) fn disable_shadow(&mut self) {
         if self.shadow.parameters.take().is_some() {
@@ -195,7 +195,7 @@ impl ViewVisual {
         }
     }
 
-    /// The dim drawn over one view's content, absent when it resolves nothing
+    /// the dim drawn over one view's content, absent when it resolves nothing
     pub(in crate::shell) fn dim_element(
         &mut self,
         content: LayoutRect,
@@ -231,14 +231,7 @@ impl ViewVisual {
         })
     }
 
-    /// The opaque rectangle that replaces this view in a blocked capture.
-    ///
-    /// Square and over the outer geometry rather than fitted to the view's
-    /// corner radius: this is a redaction, not a decoration, and a rectangle
-    /// that covers at least the whole window cannot leave a sliver of it at a
-    /// corner. Nothing else of the view reaches a blocked scene - its popups,
-    /// borders, dim and backdrop effect are removed rather than covered - so
-    /// the rectangle only has to hide the desktop the view was hiding.
+    /// the opaque rectangle that replaces this view in a blocked capture.
     pub(in crate::shell) fn block_out_element(
         &mut self,
         outer: LayoutRect,
@@ -317,16 +310,7 @@ impl ViewVisual {
     }
 }
 
-/// The four strips filling `outer` minus `content`, in top, bottom, left,
-/// right order.
-///
-/// Every edge comes from `outer` or `content` rather than from one nominal
-/// width, so the ring tiles the gap exactly however the two rectangles were
-/// rounded. A single width is only correct while `content` is `outer` inset
-/// equally on both axes: a whole-object scale rounds all four edges
-/// independently, and one logical pixel of disagreement between the
-/// horizontal and vertical insets left a transparent line above the content
-/// and below the bottom strip.
+/// the four strips filling `outer` minus `content`, in top, bottom, left, right order.
 pub(in crate::shell) fn strip_geometries(
     outer: LayoutRect,
     content: LayoutRect,
@@ -356,7 +340,7 @@ pub(in crate::shell) fn strip_geometries(
     ]
 }
 
-/// One shadow rectangle, shared by the live element and the degraded fallback
+/// one shadow rectangle, shared by the live element and the degraded fallback
 /// so that the shape has a single definition
 pub(in crate::shell) fn shadow_fill(
     id: Id,
@@ -390,7 +374,7 @@ pub(in crate::shell) fn shadow_fill(
     }
 }
 
-/// One opaque redaction rectangle, shared by every owner a block-out rule can
+/// one opaque redaction rectangle, shared by every owner a block-out rule can
 /// name so that the shape and colour have a single definition
 pub(in crate::shell) fn block_out_fill(
     id: Id,
@@ -427,7 +411,7 @@ mod tests {
 
     #[test]
     fn strips_tile_the_ring_when_the_two_insets_round_apart() {
-        // What a whole-object scale about the outer centre produces: all four
+        // what a whole-object scale about the outer centre produces: all four
         // edges rounded independently, so the horizontal inset is 5 and the
         // vertical one is 6. Deriving both from one width left the top row
         // above the content and the row below the bottom strip unpainted.

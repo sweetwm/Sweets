@@ -1,4 +1,4 @@
-//! Sweets-owned `xdg-toplevel-icon-v1` support.
+//! sweets-owned `xdg-toplevel-icon-v1` support.
 
 mod cache;
 mod dispatch;

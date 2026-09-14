@@ -33,7 +33,7 @@ pub(crate) fn install(
 
 fn parse(table: Table, config: &mut crate::Config, curves: &CurveRegistry) -> mlua::Result<()> {
     let mut next = config.animations();
-    // Lua does not order a table's fields, so `defaults` is read before the
+    // lua does not order a table's fields, so `defaults` is read before the
     // sections rather than when the iteration happens to reach it. That is
     // also what makes a section win over it
     seed_defaults(&table, &mut next, curves)?;
@@ -42,7 +42,7 @@ fn parse(table: Table, config: &mut crate::Config, curves: &CurveRegistry) -> ml
             next.set_enabled(boolean_value(value, "animations.enabled")?);
             Ok(())
         }
-        // Already applied above; reaching it here keeps it a known field
+        // already applied above. reaching it here keeps it a known field
         "defaults" => Ok(()),
         "window_move" => parse_common(
             table_value(value, "animations.window_move")?,
@@ -109,7 +109,7 @@ fn parse(table: Table, config: &mut crate::Config, curves: &CurveRegistry) -> ml
     Ok(())
 }
 
-/// Apply `animations.defaults` to every family before the sections parse
+/// apply animations.defaults to every family before the sections parse
 fn seed_defaults(
     table: &Table,
     next: &mut crate::AnimationsConfig,
@@ -143,7 +143,7 @@ fn seed_defaults(
     Ok(())
 }
 
-/// Which whole-object visuals one section accepts
+/// which whole-object visuals one section accepts
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum EffectSet {
     Whole,
@@ -151,7 +151,7 @@ enum EffectSet {
 }
 
 impl EffectSet {
-    /// One section's `type`, which also decides whether a slide fades
+    /// one section's `type`, which also decides whether a slide fades
     fn parse(self, value: &str) -> Option<(WindowAnimationType, bool)> {
         if value == "slide_fade" {
             return Some((WindowAnimationType::Slide, true));
@@ -170,10 +170,6 @@ impl EffectSet {
         }
     }
 
-    /// Whether this section has a `scale` to tune
-    ///
-    /// `scale` exists only for `zoom`, so a section that cannot zoom rejects
-    /// it rather than validating a value nothing will ever read
     const fn scales(self) -> bool {
         matches!(self, Self::Whole)
     }
@@ -188,11 +184,8 @@ fn parse_window_effect(
     parse_effect(table, section, EffectSet::Whole, spec, curves)
 }
 
-/// A layer section, which differs from a window section only in refusing
+/// layer section, which differs from a window section only in refusing
 /// `zoom`
-///
-/// Both resolve `direction = "auto"` from where the object is; a layer surface
-/// answers it from its anchor and a window from its slot
 fn parse_layer_effect(
     table: Table,
     section: &str,
@@ -211,11 +204,7 @@ fn parse_layer_effect(
     })
 }
 
-/// A section's `distance`, which is `"auto"` or a number of pixels
-///
-/// `"auto"` is the smallest travel that carries the object entirely outside the
-/// edge it slides toward. Only the compositor can answer it, because the answer
-/// is a function of that object's own size and position
+/// sections distance, which is "auto" or a number of pixels
 pub(crate) fn parse_slide_distance(value: Value, field: &str) -> mlua::Result<SlideDistance> {
     if matches!(value, Value::String(_)) {
         let text = string_value(value, field)?;
@@ -257,7 +246,7 @@ fn parse_effect(
     })
 }
 
-/// One field shared by every whole-object section
+/// one field shared by every whole-object section
 fn parse_effect_field(
     key: &str,
     value: Value,

@@ -57,7 +57,7 @@ pub struct SubscriptionAck {
     pub sequence: u64,
 }
 
-/// Requests retained events strictly newer than `after` for the selected filters.
+/// requests retained events strictly newer than `after` for the selected filters.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventReplayQuery {
@@ -65,7 +65,7 @@ pub struct EventReplayQuery {
     pub filters: Vec<EventFilter>,
 }
 
-/// A bounded event-stream slice ending at `sequence`.
+/// a bounded event-stream slice ending at `sequence`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventReplay {
@@ -75,7 +75,7 @@ pub struct EventReplay {
     pub events: Vec<Event>,
 }
 
-/// Establishes a live stream at one synchronized replay boundary.
+/// establishes a live stream at one synchronized replay boundary.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventResumeAck {
@@ -86,7 +86,7 @@ pub struct EventResumeAck {
     pub events: Vec<Event>,
 }
 
-/// Reports whether an atomic resume could cover the requested cursor.
+/// reports whether an atomic resume could cover the requested cursor.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventResumeStatus {
@@ -144,9 +144,9 @@ pub struct WindowEvent {
     pub windows: Vec<WindowId>,
 }
 
-/// Mapped windows whose descriptive metadata changed since the last observation
+/// mapped windows whose descriptive metadata changed since the last observation
 ///
-/// Windows that appeared or disappeared are reported by [`WindowEvent`] instead,
+/// windows that appeared or disappeared are reported by [`WindowEvent`] instead,
 /// so this payload only ever names windows that were already observed
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

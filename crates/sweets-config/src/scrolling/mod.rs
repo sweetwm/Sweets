@@ -97,6 +97,29 @@ impl SingleColumn {
     }
 }
 
+/// how focusing a column moves the view
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ScrollingFocus {
+    /// scroll only as far as the column needs
+    #[default]
+    Fit,
+    /// put the column in the middle of the lane
+    Center,
+    /// fit while the column and the anchor share the lane, center once they cannot
+    CenterOnOverflow,
+}
+
+impl ScrollingFocus {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "fit" => Some(Self::Fit),
+            "center" => Some(Self::Center),
+            "center_on_overflow" => Some(Self::CenterOnOverflow),
+            _ => None,
+        }
+    }
+}
+
 /// placement of strip narrower than its lane
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum NarrowStrip {
@@ -125,6 +148,9 @@ pub struct ScrollingConfig {
     single_column: SingleColumn,
     narrow_strip: NarrowStrip,
     resize_step: u16,
+    focus: ScrollingFocus,
+    follow_min_visible: u16,
+    wrap_focus: bool,
 }
 
 impl Default for ScrollingConfig {
@@ -155,6 +181,9 @@ impl ScrollingConfig {
             single_column,
             narrow_strip,
             resize_step: Self::DEFAULT_RESIZE_STEP,
+            focus: ScrollingFocus::default(),
+            follow_min_visible: 0,
+            wrap_focus: false,
         }
     }
 
@@ -168,7 +197,18 @@ impl ScrollingConfig {
         self.resize_step
     }
 
-    /// whether other would lay out any strip differently from this policy
+    pub fn focus(self) -> ScrollingFocus {
+        self.focus
+    }
+
+    pub fn follow_min_visible(self) -> u16 {
+        self.follow_min_visible
+    }
+
+    pub fn wrap_focus(self) -> bool {
+        self.wrap_focus
+    }
+
     pub fn places_differently(self, other: Self) -> bool {
         self.column_width != other.column_width
             || self.single_column != other.single_column
@@ -209,11 +249,23 @@ impl ScrollingConfig {
     pub(crate) fn set_resize_step(&mut self, step: u16) {
         self.resize_step = step;
     }
+
+    pub(crate) fn set_focus(&mut self, focus: ScrollingFocus) {
+        self.focus = focus;
+    }
+
+    pub(crate) fn set_follow_min_visible(&mut self, share: u16) {
+        self.follow_min_visible = share;
+    }
+
+    pub(crate) fn set_wrap_focus(&mut self, wrap: bool) {
+        self.wrap_focus = wrap;
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ColumnWidth, NarrowStrip, SingleColumn};
+    use super::{ColumnWidth, NarrowStrip, ScrollingFocus, SingleColumn};
     use crate::{LayoutKind, load_source};
 
     #[test]
@@ -226,6 +278,9 @@ mod tests {
                     column_width = 800,
                     column_widths = { 0.25, 1200, 1.0 },
                     resize_step = 0.05,
+                    focus = "center_on_overflow",
+                    follow_min_visible = 0.4,
+                    wrap_focus = true,
                     single_column = "center",
                     narrow_strip = "start",
                 })
@@ -247,6 +302,13 @@ mod tests {
             ]
         );
         assert_eq!(scrolling.resize_step(), 500);
+        assert_eq!(scrolling.focus(), ScrollingFocus::CenterOnOverflow);
+        assert_eq!(scrolling.follow_min_visible(), 4_000);
+        assert!(scrolling.wrap_focus());
+        let defaults = super::ScrollingConfig::default();
+        assert_eq!(defaults.focus(), ScrollingFocus::Fit);
+        assert_eq!(defaults.follow_min_visible(), 0);
+        assert!(!defaults.wrap_focus());
         let identity = crate::ViewIdentity::xdg(Some("firefox".to_owned()), None, false, false);
         let policy = config
             .resolve_opening_policy(&identity)
@@ -264,6 +326,11 @@ mod tests {
             "sweets.scrolling({ column_widths = { 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9 } })",
             "sweets.scrolling({ column_widths = { [1] = 0.5, [3] = 0.7 } })",
             "sweets.scrolling({ resize_step = 0.6 })",
+            "sweets.scrolling({ focus = \"fit_on_overflow\" })",
+            "sweets.scrolling({ focus = true })",
+            "sweets.scrolling({ follow_min_visible = 1.5 })",
+            "sweets.scrolling({ follow_min_visible = -0.1 })",
+            "sweets.scrolling({ wrap_focus = \"yes\" })",
             "sweets.scrolling({ resize_step = 0 })",
             "sweets.window_rule({ app_id = \"a\", column_width = 1.5 })",
             "sweets.appearance_rule({ app_id = \"a\", column_width = 0.5 })",

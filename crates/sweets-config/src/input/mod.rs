@@ -4,14 +4,14 @@ use std::sync::Arc;
 
 const INPUT_RULE_LIMIT: usize = 64;
 
-/// Pointer acceleration speed validated to libinput's normalized range
+/// pointer acceleration speed validated to libinput's normalized range
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AccelSpeed(u64);
 
 impl AccelSpeed {
-    /// Smallest accepted acceleration speed
+    /// smallest accepted acceleration speed
     pub const MIN: f64 = -1.0;
-    /// Largest accepted acceleration speed
+    /// largest accepted acceleration speed
     pub const MAX: f64 = 1.0;
 
     pub(crate) fn new(value: f64) -> Option<Self> {
@@ -22,20 +22,20 @@ impl AccelSpeed {
         Some(Self(value.to_bits()))
     }
 
-    /// Returns the normalized libinput acceleration speed
+    /// returns the normalized libinput acceleration speed
     pub fn as_f64(self) -> f64 {
         f64::from_bits(self.0)
     }
 }
 
-/// Libinput pointer acceleration profile
+/// libinput pointer acceleration profile
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AccelProfile {
     Adaptive,
     Flat,
 }
 
-/// Optional settings overlaid by matching input rules
+/// optional settings overlaid by matching input rules
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct InputSettings {
     tap: Option<bool>,
@@ -142,7 +142,7 @@ impl InputSettings {
     }
 }
 
-/// Selector attached to an ordered input rule.
+/// selector attached to an ordered input rule.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum InputSelector {
     Pointer,
@@ -152,7 +152,7 @@ pub enum InputSelector {
 }
 
 impl InputSelector {
-    /// Canonical user-facing selector text.
+    /// canonical user-facing selector text.
     pub fn as_str(&self) -> &str {
         match self {
             Self::Pointer => "pointer",
@@ -175,7 +175,7 @@ impl InputSelector {
     }
 }
 
-/// One ordered selector and settings overlay
+/// one ordered selector and settings overlay
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InputRule {
     selector: InputSelector,
@@ -196,7 +196,7 @@ impl InputRule {
     }
 }
 
-/// Global input defaults plus ordered device-selector overlays
+/// global input defaults plus ordered device-selector overlays
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct InputConfig {
     global: InputSettings,
@@ -212,7 +212,7 @@ impl InputConfig {
         &self.rules
     }
 
-    /// Resolves all matching rules in declaration order for one device
+    /// resolves all matching rules in declaration order for one device
     pub fn resolve(&self, name: &str, pointer: bool, touchpad: bool) -> ResolvedInputConfig {
         let mut settings = self.global;
         let mut selectors = Vec::new();
@@ -229,7 +229,7 @@ impl InputConfig {
     }
 }
 
-/// Resolved settings and the selectors that contributed to them
+/// resolved settings and the selectors that contributed to them
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedInputConfig {
     settings: InputSettings,

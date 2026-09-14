@@ -28,11 +28,8 @@ struct PendingWorkspaceSample {
     endpoint: bool,
 }
 
-/// A numbered workspace switch slides two whole memberships across one
-/// output: the outgoing workspace leaves, the incoming one arrives, and both
-/// ride one clock. The timing, identity and damage bookkeeping is the same
-/// [`MotionCore`] every geometry motion uses; only the per-view offsets and
-/// the membership are this transition's own.
+/// a numbered workspace switch slides two whole memberships across one output: the outgoing
+/// workspace leaves, the incoming one arrives, and both ride one clock.
 pub(in crate::shell) struct WorkspaceTransition {
     core: MotionCore,
     output_bounds: LayoutRect,
@@ -118,7 +115,7 @@ impl WorkspaceTransition {
         true
     }
 
-    /// Returns true once the exact destination frame has been accepted.
+    /// returns true once the exact destination frame has been accepted.
     pub(super) fn accept(&mut self) -> bool {
         let Some(pending) = self.pending.take() else {
             return false;
@@ -169,7 +166,7 @@ impl WorkspaceTransition {
             .chain(self.target.iter().map(|visual| visual.id))
     }
 
-    /// The switch sweeps the whole output, so that is its damage.
+    /// the switch sweeps the whole output, so that is its damage.
     pub(super) fn damage(&self) -> Option<SceneDamage> {
         self.pending.map(|_| SceneDamage {
             id: self.core.damage_id().clone(),

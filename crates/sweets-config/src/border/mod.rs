@@ -5,7 +5,7 @@ pub use paint::BorderPaint;
 
 use crate::Rgba;
 
-/// Compositor-side window border policy
+/// compositor-side window border policy
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BorderConfig {
     width: u16,
@@ -16,30 +16,30 @@ pub struct BorderConfig {
 }
 
 impl BorderConfig {
-    /// Largest accepted border width in logical pixels
+    /// largest accepted border width in logical pixels
     pub const MAX_WIDTH: u16 = 64;
 
-    /// Border width inset from the compositor-owned outer rectangle
+    /// border width inset from the compositor-owned outer rectangle
     pub fn width(self) -> u16 {
         self.width
     }
 
-    /// Whether the sole mapped tiled view omits its border
+    /// whether the sole mapped tiled view omits its border
     pub fn smart(self) -> bool {
         self.smart
     }
 
-    /// Border paint for the focused view
+    /// border paint for the focused view
     pub fn focused(self) -> BorderPaint {
         self.focused
     }
 
-    /// Border paint for an unfocused attention-requesting view
+    /// border paint for an unfocused attention-requesting view
     pub fn urgent(self) -> BorderPaint {
         self.urgent
     }
 
-    /// Border paint for an ordinary unfocused view
+    /// border paint for an ordinary unfocused view
     pub fn unfocused(self) -> BorderPaint {
         self.unfocused
     }

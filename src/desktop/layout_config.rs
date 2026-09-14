@@ -232,7 +232,7 @@ mod tests {
         assert!(
             !desktop.smart_gaps_suppress_corner_radius(second, LayoutRect::new((8, 8), (488, 784)))
         );
-        // A held outgoing sole-window presentation remains square until its
+        // a held outgoing sole-window presentation remains square until its
         // full-work-area geometry is replaced by the committed split.
         assert!(desktop.smart_gaps_suppress_corner_radius(tiled, bounds));
 

@@ -57,7 +57,7 @@ fn window_rule_appearance_matches_immutable_identity_and_overlays_in_order()
     Ok(())
 }
 
-/// The one rule that makes the pair impossible to set incoherently at a layer:
+/// the one rule that makes the pair impossible to set incoherently at a layer:
 /// a scalar `opacity` is both states, so a configuration that never mentions
 /// focus keeps one opacity throughout and cannot leave a window brighter
 /// unfocused than focused by writing only half of it
@@ -75,13 +75,13 @@ fn window_opacity_layers_the_focus_pair_from_the_global_through_the_rules()
 
     let opacity = |value| ViewOpacity::new(value).expect("test opacity is valid");
 
-    // Nothing matches: the global pair is what every window starts from
+    // nothing matches: the global pair is what every window starts from
     let other = ViewIdentity::xdg(Some("org.example.App".to_owned()), None, false, false);
     let other = config.resolve_view_appearance(&other);
     assert_eq!(other.opacity(), opacity(0.95));
     assert_eq!(other.unfocused_opacity(), opacity(0.7));
 
-    // A scalar replaces both, so the rule cannot invert the global step
+    // a scalar replaces both, so the rule cannot invert the global step
     let foot = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
     let foot = config.resolve_view_appearance(&foot);
     assert_eq!(foot.opacity(), opacity(0.5));
@@ -89,7 +89,7 @@ fn window_opacity_layers_the_focus_pair_from_the_global_through_the_rules()
     assert_eq!(foot.opacity_for(OpacityState::FOCUSED), opacity(0.5));
     assert_eq!(foot.opacity_for(OpacityState::UNFOCUSED), opacity(0.5));
 
-    // One named field overlays alone and leaves the other inherited
+    // one named field overlays alone and leaves the other inherited
     let mpv = ViewIdentity::xdg(Some("mpv".to_owned()), None, false, false);
     let mpv = config.resolve_view_appearance(&mpv);
     assert_eq!(mpv.opacity(), opacity(0.95));
@@ -97,7 +97,7 @@ fn window_opacity_layers_the_focus_pair_from_the_global_through_the_rules()
     Ok(())
 }
 
-/// A table naming neither state contributes nothing, which would leave a rule
+/// a table naming neither state contributes nothing, which would leave a rule
 /// claiming an appearance property it does not have
 #[test]
 fn an_opacity_table_must_name_a_state() {
@@ -130,21 +130,21 @@ fn dragged_opacity_falls_back_to_the_focus_state_until_a_layer_names_it()
     let opacity = |value| ViewOpacity::new(value).expect("test opacity is valid");
     let dragged = |focused| OpacityState::new(focused, true);
 
-    // Nothing names a dragged opacity, so each focus state keeps its own
+    // nothing names a dragged opacity, so each focus state keeps its own
     let other = ViewIdentity::xdg(Some("org.example.App".to_owned()), None, false, false);
     let other = config.resolve_view_appearance(&other);
     assert_eq!(other.dragged_opacity(), None);
     assert_eq!(other.opacity_for(dragged(true)), opacity(0.95));
     assert_eq!(other.opacity_for(dragged(false)), opacity(0.7));
 
-    // One named dragged value overlays alone and applies in both focus states
+    // one named dragged value overlays alone and applies in both focus states
     let foot = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
     let foot = config.resolve_view_appearance(&foot);
     assert_eq!(foot.opacity_for(OpacityState::FOCUSED), opacity(0.95));
     assert_eq!(foot.opacity_for(dragged(true)), opacity(0.5));
     assert_eq!(foot.opacity_for(dragged(false)), opacity(0.5));
 
-    // A scalar writes all three, which is how one window opts out of a drag
+    // a scalar writes all three, which is how one window opts out of a drag
     // step the global set for everything else
     let mpv = ViewIdentity::xdg(Some("mpv".to_owned()), None, false, false);
     let mpv = config.resolve_view_appearance(&mpv);
@@ -263,7 +263,7 @@ fn idle_inhibit_modes_resolve_against_live_state() -> Result<(), sweets_config::
             .idle_inhibit()
     };
 
-    // Drawn, unfocused, not fullscreen.
+    // drawn, unfocused, not fullscreen.
     let drawn = IdleInhibitState::new(true, false, false);
     assert!(mode("always").satisfied(drawn));
     assert!(!mode("focus").satisfied(drawn));
@@ -277,14 +277,14 @@ fn idle_inhibit_modes_resolve_against_live_state() -> Result<(), sweets_config::
     assert!(mode("film").satisfied(fullscreen));
     assert!(mode("always").satisfied(fullscreen));
 
-    // Minimized, on a hidden workspace, or occluded: nothing is drawn, so no
+    // minimized, on a hidden workspace, or occluded: nothing is drawn, so no
     // mode contributes, whatever the other two facts say
     let hidden = IdleInhibitState::new(false, true, true);
     assert!(!mode("always").satisfied(hidden));
     assert!(!mode("focus").satisfied(hidden));
     assert!(!mode("film").satisfied(hidden));
 
-    // An unmatched window resolves the default and never contributes
+    // an unmatched window resolves the default and never contributes
     assert_eq!(mode("other"), IdleInhibitMode::None);
     assert!(!mode("other").satisfied(fullscreen));
     Ok(())
@@ -354,7 +354,7 @@ fn render_unfocused_overrides_and_is_not_a_visual_change() -> Result<(), sweets_
     let paced = resolve(br#"sweets.window_rule({ app_id = "obs", render_unfocused = true })"#)?;
     assert!(paced.render_unfocused());
 
-    // A later rule overrides an earlier one, so a narrow rule can opt one
+    // a later rule overrides an earlier one, so a narrow rule can opt one
     // window back out of a broad opt-in
     let overridden = resolve(
         br#"
@@ -364,7 +364,7 @@ fn render_unfocused_overrides_and_is_not_a_visual_change() -> Result<(), sweets_
     )?;
     assert!(!overridden.render_unfocused());
 
-    // An unmatched window resolves the default, which never paces anything
+    // an unmatched window resolves the default, which never paces anything
     assert!(
         !resolve(br#"sweets.window_rule({ app_id = "other", render_unfocused = true })"#)?
             .render_unfocused()
@@ -424,19 +424,19 @@ fn dim_inactive_resolves_from_focus_and_is_overridden_by_a_rule()
         ))
     };
 
-    // The global value reaches a window no rule names
+    // the global value reaches a window no rule names
     let other = resolved("org.example.App");
     assert_eq!(other.dim_inactive(), dim(0.2));
     assert_eq!(other.dim_for(DimState::new(false, false)), dim(0.2));
 
-    // A focused window is never dimmed, whatever it configured
+    // a focused window is never dimmed, whatever it configured
     assert_eq!(
         other.dim_for(DimState::new(true, false)),
         ViewDim::NONE,
         "a focused window resolves no dim"
     );
 
-    // Neither is a fullscreen one: it is presented alone on its output, so
+    // neither is a fullscreen one: it is presented alone on its output, so
     // darkening it has nothing left beside it to contrast against
     assert_eq!(
         other.dim_for(DimState::new(false, true)),
@@ -444,7 +444,7 @@ fn dim_inactive_resolves_from_focus_and_is_overridden_by_a_rule()
         "a fullscreen window resolves no dim"
     );
 
-    // A rule overlays the global value in both directions
+    // a rule overlays the global value in both directions
     assert_eq!(
         resolved("foot").dim_for(DimState::new(false, false)),
         dim(0.45)
@@ -458,7 +458,7 @@ fn dim_inactive_resolves_from_focus_and_is_overridden_by_a_rule()
     Ok(())
 }
 
-/// A dim is a live appearance property, so a reload that changes only it must
+/// a dim is a live appearance property, so a reload that changes only it must
 /// still be seen as a visual change and reach the held presentation
 #[test]
 fn a_dim_change_alone_is_a_visual_change() -> Result<(), sweets_config::ConfigError> {
@@ -482,7 +482,7 @@ fn dim_inactive_rejects_values_outside_its_range() {
         b"sweets.window({ dim_inactive = \"half\" })".as_slice(),
         b"sweets.window({ dim_inactive = {} })".as_slice(),
         b"sweets.window_rule({ app_id = \"foot\", dim_inactive = 2 })".as_slice(),
-        // A layer surface has no focus state to resolve a dim from
+        // a layer surface has no focus state to resolve a dim from
         b"sweets.layer_rule({ namespace = \"bar\", dim_inactive = 0.2 })".as_slice(),
     ] {
         let error = load_source(source(), source_text)
@@ -535,7 +535,7 @@ fn block_out_rules_overlay_in_order_and_a_later_none_releases_an_earlier_one()
         BlockOutFrom::ScreenCapture
     );
     assert_eq!(resolve("foot"), BlockOutFrom::None);
-    // An XWayland window the broad `backend = "xdg"` rule never matched
+    // an XWayland window the broad `backend = "xdg"` rule never matched
     assert_eq!(
         config
             .resolve_view_appearance(&ViewIdentity::xwayland(

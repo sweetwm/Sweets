@@ -1,10 +1,4 @@
-//! Ownership policy for minimize and restore images.
-//!
-//! Minimize holds the last presented pixels of a window that is leaving the
-//! desktop, and restore reverses the same held image back into it. Both use the
-//! shared transition in [`super::visibility`]; this module owns admission,
-//! barrier binding, and the reversal rules that make a rapid toggle continue
-//! from the sample the user last saw.
+//! ownership policy for minimize and restore images.
 
 use smithay::wayland::compositor::Barrier;
 
@@ -143,7 +137,7 @@ impl ShellState {
         eligible
     }
 
-    /// Destruction and unmap win over restore and let an owned outgoing image
+    /// destruction and unmap win over restore and let an owned outgoing image
     /// finish without retaining a waiting state.
     pub(in crate::shell) fn close_minimize_presentation(&mut self, id: ViewId) -> bool {
         let Some(presentation) = self
@@ -186,7 +180,7 @@ impl ShellState {
         }
     }
 
-    /// Releases only minimize/restore owners attached to the transaction that
+    /// releases only minimize/restore owners attached to the transaction that
     /// actually produced the now-ready topology. A newer rapid toggle replaces
     /// the owner's barrier, so an older coalesced completion cannot expose it.
     pub(in crate::shell) fn handoff_ready_minimize_transaction(
@@ -301,7 +295,7 @@ mod tests {
             WindowVisibilityFade::new(
                 TransitionGeneration::FIRST,
                 LayoutRect::new((10, 20), (100, 80)),
-                // A fade reads no distance, so the measurement is inert here
+                // a fade reads no distance, so the measurement is inert here
                 Some(
                     crate::shell::transition::visibility::ResolvedVisibility::measured(
                         spec(),

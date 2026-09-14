@@ -10,12 +10,12 @@ pub(crate) struct ViewCaptureScene {
     pub(crate) logical_size: Size<i32, Logical>,
     pub(crate) cursor_offset: Point<f64, Logical>,
     pub(crate) elements: Vec<SceneElement>,
-    /// Whether a block-out rule replaced this view's own content
+    /// whether a block-out rule replaced this view's own content
     pub(crate) blocked: bool,
 }
 
 impl ShellState {
-    /// Whether any view drawn on one output is replaced in this scene
+    /// whether any view drawn on one output is replaced in this scene
     pub(crate) fn output_has_block_out(
         &self,
         output_name: &str,
@@ -30,7 +30,7 @@ impl ShellState {
         }) || self.any_unmanaged_x11_blocked(purpose)
     }
 
-    /// One view's own capture scene, for one purpose
+    /// one view's own capture scene, for one purpose
     pub(crate) fn view_capture_scene(
         &self,
         view_id: ViewId,

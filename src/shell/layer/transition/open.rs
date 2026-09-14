@@ -1,4 +1,4 @@
-//! The open transition for a layer-shell surface
+//! the open transition for a layer-shell surface
 
 use std::time::Duration;
 
@@ -21,21 +21,21 @@ use crate::{
     },
 };
 
-/// What the scene applies to one animating layer root for this frame
+/// what the scene applies to one animating layer root for this frame
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::shell::layer) struct LayerOpenSample {
     pub(in crate::shell::layer) alpha: f32,
     pub(in crate::shell::layer) offset: (i32, i32),
 }
 
-/// One layer-shell surface entering the scene
+/// one layer-shell surface entering the scene
 pub(in crate::shell::layer) struct LayerOpenTransition {
     fade: WindowVisibilityFade,
     output_name: String,
 }
 
 impl LayerOpenTransition {
-    /// Starts one surface travelling from hidden towards present
+    /// starts one surface travelling from hidden towards present
     pub(in crate::shell::layer) fn entering(
         generation: TransitionGeneration,
         geometry: LayoutRect,
@@ -68,7 +68,7 @@ impl LayerOpenTransition {
         self.fade.prepare(sampled_at)
     }
 
-    /// Accepts the sample the renderer just drew. Returns true once the
+    /// accepts the sample the renderer just drew. Returns true once the
     /// travelled endpoint is accepted, which is this transition's signal to be
     /// retired
     pub(in crate::shell::layer) fn accept(&mut self) -> bool {
@@ -177,7 +177,7 @@ impl LayerScene {
         true
     }
 
-    /// Advances every live transition on one output towards this frame's time
+    /// advances every live transition on one output towards this frame's time
     pub(crate) fn prepare_open_frame(&mut self, output_name: &str, sampled_at: Duration) -> bool {
         let mut prepared = false;
         for record in &mut self.records {
@@ -190,7 +190,7 @@ impl LayerScene {
         prepared
     }
 
-    /// Accepts the samples one output just drew, retiring whatever finished
+    /// accepts the samples one output just drew, retiring whatever finished
     pub(crate) fn accept_open_frame(&mut self, output_name: &str) -> bool {
         let mut accepted = false;
         let mut completed = Vec::new();
@@ -214,7 +214,7 @@ impl LayerScene {
         accepted
     }
 
-    /// Settles every live transition to its target at once
+    /// settles every live transition to its target at once
     pub(crate) fn settle_open_transitions(&mut self) -> bool {
         let mut settled = false;
         for record in &mut self.records {
@@ -225,7 +225,7 @@ impl LayerScene {
         settled
     }
 
-    /// Every live transition, for the animation profiler
+    /// every live transition, for the animation profiler
     pub(crate) fn open_animation_members(&self) -> Vec<(u64, u64, String)> {
         self.records
             .iter()
@@ -240,7 +240,7 @@ impl LayerScene {
             .collect()
     }
 
-    /// The sample one record's transition contributes to this frame
+    /// the sample one record's transition contributes to this frame
     pub(in crate::shell::layer) fn open_sample(&self, index: usize) -> Option<LayerOpenSample> {
         self.records[index]
             .open
@@ -248,7 +248,7 @@ impl LayerScene {
             .map(LayerOpenTransition::sample)
     }
 
-    /// The damage one record's transition sweeps this frame
+    /// the damage one record's transition sweeps this frame
     pub(in crate::shell::layer) fn open_damage(&self, index: usize) -> Option<SceneDamage> {
         self.records[index].open.as_ref()?.damage()
     }

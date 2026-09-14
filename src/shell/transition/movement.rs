@@ -59,17 +59,7 @@ impl WindowMovement {
         }
     }
 
-    /// Carries both ends of this movement by `offset` without touching its
-    /// clock.
-    ///
-    /// A movement normally travels to a slot that stands still. A
-    /// drag-centering residual travels to wherever the pointer currently holds
-    /// the window, and the pointer keeps moving it. Translating source, target
-    /// and every sample by the same offset leaves the interpolation - and so
-    /// the residual still owed - exactly as it was, while keeping every
-    /// absolute rectangle this movement reports truthful: the captured
-    /// presentation, the frozen source of a close, and the rectangle a drop is
-    /// released from all read them.
+    /// carries both ends of this movement by `offset` without touching its clock.
     pub(in crate::shell) fn translate(&mut self, offset: Point<i32, Logical>) {
         self.source = self.source.translated(offset);
         self.target = self.target.translated(offset);
@@ -133,7 +123,7 @@ impl WindowMovement {
         true
     }
 
-    /// Returns true once the exact destination frame has been accepted
+    /// returns true once the exact destination frame has been accepted
     pub(in crate::shell) fn accept(&mut self) -> bool {
         let Some(pending) = self.pending.take() else {
             return false;
@@ -160,15 +150,15 @@ impl WindowMovement {
         self.accepted
     }
 
-    /// Gives this movement back to its own clock; see
+    /// gives this movement back to its own clock; see
     /// [`super::motion::MotionCore::resume`].
     pub(in crate::shell) fn resume(&mut self) -> bool {
         self.core.resume()
     }
 
-    /// Where the renderer last drew this view, which a slide moves away from
+    /// where the renderer last drew this view, which a slide moves away from
     /// its slot for the whole of its travel.
-    /// The endpoint this movement is travelling to, which it settles at
+    /// the endpoint this movement is travelling to, which it settles at
     pub(in crate::shell) const fn target_presentation(&self) -> (LayoutRect, LayoutRect) {
         (self.target.outer, self.target.content)
     }
@@ -197,13 +187,13 @@ impl WindowMovement {
         self.core.output_name()
     }
 
-    /// The output this is currently presented on; see
+    /// the output this is currently presented on; see
     /// [`super::motion::MotionCore::pacing_output`].
     pub(in crate::shell) fn pacing_output(&self) -> &str {
         self.core.pacing_output()
     }
 
-    /// True while this movement is drawn on `output_name`; see
+    /// true while this movement is drawn on `output_name`; see
     /// [`super::motion::MotionOutputs::draw_on`].
     pub(in crate::shell) fn draws_on(&self, output_name: &str) -> bool {
         self.core
@@ -213,9 +203,7 @@ impl WindowMovement {
 
     fn damage(&self, special: bool) -> Option<SceneDamage> {
         let pending = self.pending?;
-        // Moving renderer elements already contribute exact old/new damage. This
-        // swept region additionally covers transparent client pixels and the
-        // largest retained blur support radius
+        // exact element damage misses transparent pixels and retained blur support
         let geometry = union(
             self.accepted.outer,
             pending.geometry.outer,
@@ -242,7 +230,7 @@ impl ShellState {
         }
         let previous = self.animations;
         let master_disabled = !animations.enabled();
-        // One family paces every geometry motion, so a change to it settles the
+        // one family paces every geometry motion, so a change to it settles the
         // relayout round whichever mechanism that round's members are using
         let settle = master_disabled || previous.window_move() != animations.window_move();
         self.animations = animations;
@@ -295,7 +283,7 @@ impl ShellState {
         prepared
     }
 
-    /// Accepts one frozen output sample and returns whether cleanup or progress needs a frame
+    /// accepts one frozen output sample and returns whether cleanup or progress needs a frame
     pub(crate) fn accept_window_move_frame(&mut self, output_name: &str) -> bool {
         let accepted = self.views.iter().any(|view| {
             view.motion
@@ -332,7 +320,7 @@ impl ShellState {
             view.motion
                 .as_ref()
                 .and_then(GeometryMotion::as_move)
-                // A held movement prepares no sample, so pacing an output for
+                // a held movement prepares no sample, so pacing an output for
                 // one asks for frames that can never advance it. The resize
                 // side already excluded them; movements could not be held at
                 // all until they were made symmetric with it.
@@ -344,20 +332,8 @@ impl ShellState {
         self.window_move_paces_output(output_name)
     }
 
-    /// Freezes every movement at its accepted sample for the round a capture is
-    /// about to install, exactly as `hold_window_resizes` does for the other
-    /// kind.
-    ///
-    /// This used to settle them instead. A capture runs before the action is
-    /// known to change anything, so an action the desktop rejects - a
-    /// directional move already at the edge of its layout is the ordinary one -
-    /// destroyed every running movement and snapped its window to the target,
-    /// while a resize in the same position was held and resumed. That is the
-    /// drift `MotionCore` exists to prevent, and it was the reported "the
-    /// animation is much more likely to be cancelled at the edge".
-    ///
-    /// A round that follows replaces these motions anyway; when none follows,
-    /// `resume_ownerless_motions` gives them back their own clock.
+    /// freezes every movement at its accepted sample for the round a capture is about to install,
+    /// exactly as `hold_window_resizes` does for the other kind.
     pub(crate) fn hold_window_movements(&mut self) -> bool {
         let dragged = self.motion_owned_by_pointer_grab();
         let mut changed = false;
@@ -374,9 +350,9 @@ impl ShellState {
     }
 
     pub(crate) fn settle_window_movements(&mut self) -> bool {
-        // Only movements settle here; a resize motion on another view keeps
+        // only movements settle here; a resize motion on another view keeps
         // running, exactly as it did when the two lived in separate fields.
-        // A window a pointer grab is dragging keeps its own, for the reason
+        // a window a pointer grab is dragging keeps its own, for the reason
         // `ShellState::motion_owned_by_pointer_grab` states.
         let dragged = self.motion_owned_by_pointer_grab();
         let endpoints = self
@@ -428,17 +404,8 @@ impl ShellState {
         ))
     }
 
-    /// How far this view is drawn from `presented`, which is where the caller
-    /// would otherwise place it.
-    ///
-    /// Measured against the presented rectangle rather than the movement's own
-    /// target, so the result is the movement's absolute sample whatever the
-    /// presented sample happens to say. Both agree while a round owns the view,
-    /// because its handoff installed the target as the hold; they differ for
-    /// the frames between a capture - which rewrites the hold to the accepted
-    /// sample - and the round that replaces the motion. Measuring from the
-    /// target there would apply the remaining travel a second time, which is
-    /// why movements used to be settled by a capture where resizes were held.
+    /// how far this view is drawn from `presented`, which is where the caller would otherwise place
+    /// it.
     pub(in crate::shell) fn movement_offset(
         &self,
         id: ViewId,
@@ -602,10 +569,10 @@ mod tests {
         let damage = movement.damage(false).expect("prepared movement damage");
         assert_eq!(damage.geometry.loc, (50, 50).into());
         assert_eq!(damage.geometry.size, (550, 380).into());
-        // An ordinary layout movement is display-owned by the output pacing it.
+        // an ordinary layout movement is display-owned by the output pacing it.
         assert!(damage.exclusive_output);
 
-        // A drag residual is not: nothing confines direct manipulation, so its
+        // a drag residual is not: nothing confines direct manipulation, so its
         // damage reaches every output the drag crosses.
         let mut unconfined = WindowMovement::new(
             TransitionGeneration::FIRST,
@@ -624,12 +591,8 @@ mod tests {
         );
     }
 
-    /// A drag-centering residual travels toward a destination the pointer keeps
-    /// moving, so both ends are carried with it. What must survive that is the
-    /// residual still owed - the interpolation - and the absolute rectangle the
-    /// movement reports, which is what a release drops from and what a capture
-    /// and a close freeze record. Losing the second one puts the dropped window
-    /// back at the anchored rectangle in a single frame.
+    /// a drag-centering residual travels toward a destination the pointer keeps moving, so both
+    /// ends are carried with it.
     #[test]
     fn retargeting_a_movement_keeps_its_residual_and_follows_its_destination() {
         let target = MoveGeometry {
@@ -710,7 +673,7 @@ mod tests {
         assert_eq!(interrupted.accepted_geometry(), accepted);
     }
 
-    /// A crossing view has one shared geometry even when its two outputs run at
+    /// a crossing view has one shared geometry even when its two outputs run at
     /// different refresh rates. The clock follows the output containing most
     /// of the view, and a target prediction older than the last source sample
     /// is ignored rather than making the window step backwards.

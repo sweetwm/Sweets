@@ -2,7 +2,7 @@ use mlua::Value;
 
 use crate::lua::{for_each_field, integer_value, schema_error};
 
-/// Logical-pixel lengths reserved on each screen edge independently
+/// logical-pixel lengths reserved on each screen edge independently
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Edges {
     top: u16,
@@ -12,10 +12,10 @@ pub struct Edges {
 }
 
 impl Edges {
-    /// Largest accepted length on one edge, in logical pixels
+    /// largest accepted length on one edge, in logical pixels
     pub const MAX: u16 = 4_096;
 
-    /// The same length on all four edges
+    /// the same length on all four edges
     pub const fn uniform(length: u16) -> Self {
         Self {
             top: length,
@@ -25,28 +25,28 @@ impl Edges {
         }
     }
 
-    /// Length reserved along the top edge
+    /// length reserved along the top edge
     pub const fn top(self) -> u16 {
         self.top
     }
 
-    /// Length reserved along the bottom edge
+    /// length reserved along the bottom edge
     pub const fn bottom(self) -> u16 {
         self.bottom
     }
 
-    /// Length reserved along the left edge
+    /// length reserved along the left edge
     pub const fn left(self) -> u16 {
         self.left
     }
 
-    /// Length reserved along the right edge
+    /// length reserved along the right edge
     pub const fn right(self) -> u16 {
         self.right
     }
 }
 
-/// Parses a number or a four-sided table into [`Edges`]
+/// parses a number or a four-sided table into [`Edges`]
 pub(crate) fn edges_value(value: Value, field: &str) -> mlua::Result<Edges> {
     if matches!(value, Value::Integer(_)) {
         let length = integer_value(value, field, 0, i32::from(Edges::MAX))?;

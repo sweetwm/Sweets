@@ -13,7 +13,7 @@ const MAX_TRACKED_NAMES: usize = 512;
 const MAX_NAME_BYTES: usize = 256;
 const MAX_MANIFEST_BYTES: u64 = (MAX_NAME_BYTES as u64 + 1) * MAX_TRACKED_NAMES as u64;
 
-/// Bounded name-only ledger for environment entries exported by real sessions.
+/// bounded name-only ledger for environment entries exported by real sessions.
 pub(super) struct ManagedEnvironment {
     tracked: Vec<String>,
     stale: Vec<String>,

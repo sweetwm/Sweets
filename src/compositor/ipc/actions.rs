@@ -349,7 +349,7 @@ fn workspace_id(workspace: WorkspaceId) -> Result<DesktopWorkspaceId, IpcError> 
     })
 }
 
-/// The special workspace an action addresses; an omitted name is the default
+/// the special workspace an action addresses; an omitted name is the default
 fn special_name(name: Option<&str>) -> Result<sweets_config::SpecialName, IpcError> {
     let Some(name) = name else {
         return Ok(sweets_config::SpecialName::default());

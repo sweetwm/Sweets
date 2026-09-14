@@ -11,7 +11,7 @@ const XSETTINGS_DPI_SCALE: f64 = 1024.0;
 const MAX_X11_CLIENT_SCALE: f64 = 2.0;
 
 impl State {
-    /// Freezes one global X11 density for the lifetime of this XWM generation.
+    /// freezes one global X11 density for the lifetime of this XWM generation.
     pub(crate) fn prepare_x11_client(&mut self, client: &Client) -> f64 {
         let scale = stable_client_scale(
             self.outputs
@@ -23,7 +23,7 @@ impl State {
             return 1.0;
         };
         data.compositor_state.set_client_scale(scale);
-        // XWayland may bind wl_output and zxdg_output_v1 before its XWM socket
+        // xWayland may bind wl_output and zxdg_output_v1 before its XWM socket
         // becomes ready. Republish the unchanged output state so Smithay also
         // sends the newly selected client-scale coordinate plane to those
         // existing resources before X11 windows can map.

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::Rgba;
 
-/// Appearance of the compositor-owned configuration-error bar.
+/// appearance of the compositor-owned configuration-error bar.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NotifyConfig {
     background: Rgba,
@@ -14,22 +14,22 @@ pub struct NotifyConfig {
 }
 
 impl NotifyConfig {
-    /// Error-bar background color.
+    /// error-bar background color.
     pub fn background(&self) -> Rgba {
         self.background
     }
 
-    /// Error-bar title, message, and hint color.
+    /// error-bar title, message, and hint color.
     pub fn text(&self) -> Rgba {
         self.text
     }
 
-    /// Error-bar leading stripe color.
+    /// error-bar leading stripe color.
     pub fn accent(&self) -> Rgba {
         self.accent
     }
 
-    /// Pango font description used for the message and derived title.
+    /// pango font description used for the message and derived title.
     pub fn font(&self) -> &str {
         &self.font
     }

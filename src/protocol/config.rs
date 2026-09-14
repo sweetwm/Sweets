@@ -109,7 +109,7 @@ impl State {
         self.redraw_requested = true;
     }
 
-    /// Applies the special workspace names an accepted configuration addresses
+    /// applies the special workspace names an accepted configuration addresses
     pub(crate) fn replace_special_names(&mut self, names: &[sweets_config::SpecialName]) {
         self.shell.replace_special_names(names);
     }

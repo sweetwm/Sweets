@@ -5,21 +5,21 @@ use tracing::{debug, info, warn};
 use super::transition::ownership::PresentationOwner;
 use crate::desktop::ViewId;
 
-/// Upper bound on retained findings. Windows are already bounded, but the
+/// upper bound on retained findings. Windows are already bounded, but the
 /// audit must never become the thing that grows without limit
 const MAX_FINDINGS: usize = 64;
 
-/// Longest a bounded transition may legitimately hold the presentation
+/// longest a bounded transition may legitimately hold the presentation
 const MAX_HELD_PRESENTATION: Duration = Duration::from_secs(20);
 
-/// Which of the two settled-sweep sites is observing
+/// which of the two settled-sweep sites is observing
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SweepKind {
     Capture,
     Drain,
 }
 
-/// What a hold past the bound reports about itself
+/// what a hold past the bound reports about itself
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct HeldReport {
     pub(super) held: Duration,
@@ -27,7 +27,7 @@ pub(super) struct HeldReport {
     pub(super) captures: u32,
 }
 
-/// One settled managed view as the audit sees it
+/// one settled managed view as the audit sees it
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct AuditSample {
     pub(super) view_id: ViewId,
@@ -69,7 +69,7 @@ const fn positive(size: (i32, i32)) -> bool {
     size.0 > 0 && size.1 > 0
 }
 
-/// True when a client's committed content fills the rectangle in question
+/// true when a client's committed content fills the rectangle in question
 pub(super) fn covers(target: (i32, i32), content: Option<(i32, i32)>) -> bool {
     content.is_some_and(|size| size.0 >= target.0 && size.1 >= target.1)
 }
@@ -83,12 +83,12 @@ struct RetainedFinding {
     reported: bool,
 }
 
-/// Bounded observation state for the settled-presentation audit
+/// bounded observation state for the settled-presentation audit
 #[derive(Default)]
 pub(super) struct PresentationAudit {
     retained: Vec<RetainedFinding>,
     coverage: CoverageProbe,
-    /// When the current uninterrupted hold began, if the desktop is held
+    /// when the current uninterrupted hold began, if the desktop is held
     held_since: Option<Instant>,
     held_reported: bool,
     held_sweeps: u32,
@@ -96,7 +96,7 @@ pub(super) struct PresentationAudit {
 }
 
 impl PresentationAudit {
-    /// Observes one settled sweep and returns the findings worth logging
+    /// observes one settled sweep and returns the findings worth logging
     pub(super) fn observe(&mut self, samples: &[AuditSample]) -> Vec<(AuditSample, AuditFinding)> {
         let mut reports = Vec::new();
         let mut next = Vec::with_capacity(self.retained.len().min(MAX_FINDINGS));
@@ -140,7 +140,7 @@ impl PresentationAudit {
         reports
     }
 
-    /// Observes one sweep that found the desktop held, and describes the hold
+    /// observes one sweep that found the desktop held, and describes the hold
     /// once it passes the bound
     fn observe_held(
         &mut self,
@@ -169,7 +169,7 @@ impl PresentationAudit {
         })
     }
 
-    /// Observes one sweep that found the desktop settled
+    /// observes one sweep that found the desktop settled
     fn release(&mut self) {
         if self.held_reported {
             debug!("held presentation released");
@@ -180,14 +180,14 @@ impl PresentationAudit {
         self.held_captures = 0;
     }
 
-    /// Drops retained state for a view that no longer exists
+    /// drops retained state for a view that no longer exists
     pub(super) fn forget(&mut self, view_id: ViewId) {
         self.retained.retain(|retained| retained.view_id != view_id);
         self.coverage.forget(view_id);
     }
 }
 
-/// One drawn view as the transition-coverage probe sees it
+/// one drawn view as the transition-coverage probe sees it
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct DrawnSample {
     pub(super) view_id: ViewId,
@@ -195,7 +195,7 @@ pub(super) struct DrawnSample {
     pub(super) committed_size: Option<(i32, i32)>,
 }
 
-/// Opt-in observation of the frames the settled audit is blind to
+/// opt-in observation of the frames the settled audit is blind to
 #[derive(Default)]
 struct CoverageProbe {
     reported: Vec<DrawnSample>,
@@ -218,7 +218,7 @@ impl CoverageProbe {
         })
     }
 
-    /// Reports each distinct mismatch once, so a transition that spans many
+    /// reports each distinct mismatch once, so a transition that spans many
     /// frames produces one line rather than one per frame
     fn observe(&mut self, sample: DrawnSample) -> bool {
         if !positive(sample.drawn_size)
@@ -238,7 +238,7 @@ impl CoverageProbe {
 }
 
 impl super::ShellState {
-    /// Audits the settled desktop and reports any confirmed divergence
+    /// audits the settled desktop and reports any confirmed divergence
     pub(super) fn audit_settled_presentation(&mut self, kind: SweepKind) {
         if let Some(owner) = self.presentation_owner() {
             if let Some(report) = self
@@ -282,12 +282,12 @@ impl super::ShellState {
         self.presentation_audit.forget(view_id);
     }
 
-    /// True when the transition-coverage probe is switched on for this session
+    /// true when the transition-coverage probe is switched on for this session
     pub(super) fn drawn_coverage_probe_is_enabled(&self) -> bool {
         CoverageProbe::enabled()
     }
 
-    /// Reports drawn views whose committed content no longer covers the
+    /// reports drawn views whose committed content no longer covers the
     /// geometry this frame is drawing them at
     pub(super) fn observe_drawn_coverage(&mut self, samples: &[DrawnSample]) {
         let held = self.presentation_owner();
@@ -356,17 +356,16 @@ mod tests {
 
     #[test]
     fn a_superseded_configure_outranks_the_coverage_it_causes() {
-        // The exact state a coalesced reversal used to leave behind.
         assert_eq!(
             classify(sample(Some((918, 1_035)), Some((918, 1_035)), 1)),
             Some(AuditFinding::StaleConfigure)
         );
-        // Correct configure, client simply has not filled the slot
+        // correct configure, client simply has not filled the slot
         assert_eq!(
             classify(sample(Some((918, 2_090)), Some((918, 1_035)), 1)),
             Some(AuditFinding::UncoveredContent)
         );
-        // A settled, covering view is silent, and so is a covering shrink
+        // a settled, covering view is silent, and so is a covering shrink
         assert_eq!(
             classify(sample(Some((918, 2_090)), Some((918, 2_090)), 1)),
             None
@@ -381,13 +380,13 @@ mod tests {
     fn a_divergence_is_reported_once_and_only_after_client_content_stops_moving() {
         let mut audit = PresentationAudit::default();
         let stuck = sample(Some((918, 1_035)), Some((918, 1_035)), 7);
-        // First observation is a candidate, never a report
+        // first observation is a candidate, never a report
         assert!(audit.observe(&[stuck]).is_empty());
-        // Confirmed by a second observation with no new content
+        // confirmed by a second observation with no new content
         assert_eq!(audit.observe(&[stuck]).len(), 1);
-        // Never repeated while it persists
+        // never repeated while it persists
         assert!(audit.observe(&[stuck]).is_empty());
-        // Recovery clears the retained entry, so a later relapse reports again
+        // recovery clears the retained entry, so a later relapse reports again
         assert!(
             audit
                 .observe(&[sample(Some((918, 2_090)), Some((918, 2_090)), 8)])
@@ -405,7 +404,7 @@ mod tests {
                 .observe(&[sample(Some((918, 2_090)), Some((918, 1_035)), 1)])
                 .is_empty()
         );
-        // New content between observations means the view is in flight
+        // new content between observations means the view is in flight
         assert!(
             audit
                 .observe(&[sample(Some((918, 2_090)), Some((918, 1_600)), 2)])
@@ -479,7 +478,7 @@ mod tests {
             report = sustained.observe_held(
                 PresentationOwner::GeometryMotion,
                 start + MAX_HELD_PRESENTATION * step / 40,
-                // Every action captures before installing its round
+                // every action captures before installing its round
                 SweepKind::Capture,
             );
         }

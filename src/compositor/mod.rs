@@ -43,7 +43,7 @@ pub fn run(config: &crate::config::StartupConfig) -> Result<(), RuntimeError> {
 }
 
 struct Runtime {
-    // Options make the late teardown order explicit and keep Drop idempotent
+    // options make the late teardown order explicit and keep Drop idempotent
     // when startup or the event loop unwinds partway through shutdown.
     state: Option<State>,
     display: Option<Display<State>>,
@@ -167,9 +167,9 @@ impl Drop for Runtime {
 }
 
 pub(crate) struct RuntimeData {
-    // Native backend devices are released explicitly before protocol state.
+    // native backend devices are released explicitly before protocol state.
     backend: Backend,
-    // Keep submitted capture jobs after the backend so Rust's declaration-order
+    // keep submitted capture jobs after the backend so Rust's declaration-order
     // field drop releases the renderer before any timed-out client buffer.
     capture_fences: capture::CaptureFenceJobs,
     capture_engine: CaptureEngine,
@@ -306,7 +306,7 @@ impl State {
                     );
                     continue;
                 }
-                // Widening the lock boundary is worth a durable record.
+                // widening the lock boundary is worth a durable record.
                 info!(
                     action = queued.action.log_name(),
                     "ran an authorized compositor action while the session is locked"
@@ -321,7 +321,7 @@ impl State {
                         );
                         continue;
                     }
-                    // Retire protocol owners and queued requests before the
+                    // retire protocol owners and queued requests before the
                     // backend restores hardware gamma and hands DRM away.
                     self.suspend_gamma_controls();
                     let result = self
@@ -340,7 +340,7 @@ impl State {
                                 %error,
                                 "failed to request native VT switch"
                             );
-                            // The seat is still active. Republish availability
+                            // the seat is still active. Republish availability
                             // so failed owners may obtain fresh controls.
                             self.sync_output_administration();
                         }
@@ -477,7 +477,7 @@ impl State {
         }
     }
 
-    /// Queues an action a protocol dispatch matched, which cannot hand one back
+    /// queues an action a protocol dispatch matched, which cannot hand one back
     /// to the backend event loop the way physical input does
     pub(crate) fn queue_action(&mut self, dispatched: input::DispatchedAction) {
         self.pending_actions.push_back(QueuedAction {
@@ -495,18 +495,15 @@ impl State {
         });
     }
 
-    /// Presents one pending redraw request through the active backend.
+    /// presents one pending redraw request through the active backend.
     fn service_redraw(
         &mut self,
         loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
         if self.presentation_swap_is_incomplete() {
-            // The desktop is mid-swap: some participants of the released round
-            // own their target buffer while others are still queued behind an
-            // acquire point, and the presentation still holds the source
-            // geometry. Every frame drawable now is a mixture, so keep the one
-            // already on screen. The request is deliberately not consumed, and
-            // the round's bounded timeout is the backstop.
+            // the desktop is mid-swap: some participants of the released round own their target
+            // buffer while others are still queued behind an acquire point, and the presentation
+            // still holds the source geometry.
             return Ok(());
         }
         if !self.take_redraw_requested() {
@@ -516,7 +513,7 @@ impl State {
             Backend::Native(_) => {
                 let _ = self.render_native_outputs_with_queue_recovery(loop_handle)?;
             }
-            // The headless backend has no display to schedule against, so its
+            // the headless backend has no display to schedule against, so its
             // frames are produced synchronously here. That is also what makes
             // an automated run deterministic.
             Backend::Headless(_) => self.render_headless_outputs()?,
@@ -525,7 +522,7 @@ impl State {
         Ok(())
     }
 
-    /// Renders every powered headless output through the ordinary per-output
+    /// renders every powered headless output through the ordinary per-output
     /// frame path used by the display backends.
     fn render_headless_outputs(&mut self) -> Result<(), RuntimeError> {
         let outputs = self
@@ -589,11 +586,9 @@ impl State {
             }
         };
         let callback_time = self.backend.elapsed();
-        // A headless frame is complete when `render` returns, so this is the
-        // same boundary the display backends use: the renderer has taken its
-        // immutable source/destination copy, which is what releases a round
-        // queued behind a live resize. Without it a queued round can never
-        // resume, and the desktop stays held with no timeout and no warning.
+        // a headless frame is complete when `render` returns, so this is the same boundary the
+        // display backends use: the renderer has taken its immutable source/destination copy, which
+        // is what releases a round queued behind a live resize.
         if status.resize_failed || status.opening_failed {
             self.settle_window_relayout();
             self.settle_window_open_fades();
@@ -1070,12 +1065,8 @@ impl State {
         self.release_unpresented_timing(crate::frame::monotonic_now());
         self.request_notify_overlay_renders();
         self.service_redraw(loop_handle)?;
-        // A deferred commit is applied only after a render has gone out, which
-        // is what an acquire fence does on real hardware. Releasing here rather
-        // than at the start of the next turn keeps the emulation self-driving:
-        // the event loop has no wakeup source of its own once every client is
-        // blocked. The second service call presents whatever the release
-        // applied.
+        // a deferred commit is applied only after a render has gone out, which is what an acquire
+        // fence does on real hardware.
         if self.deferred_commits.is_some() {
             self.release_deferred_commits();
             self.service_redraw(loop_handle)?;
@@ -1325,7 +1316,7 @@ impl State {
         Ok(())
     }
 
-    /// Registers the capped `render_unfocused` pacing tick
+    /// registers the capped `render_unfocused` pacing tick
     fn update_render_unfocused_timer(
         &mut self,
         loop_handle: &calloop::LoopHandle<'static, State>,

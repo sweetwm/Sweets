@@ -1,9 +1,4 @@
-//! Sweets-owned XDG foreign v2 lifecycle.
-//!
-//! The protocol mechanics are adapted from Smithay's MIT-licensed
-//! `wayland::xdg_foreign` implementation at the pinned revision. Sweets owns
-//! this narrow copy because Smithay does not notify existing importers when an
-//! export is revoked.
+//! sweets-owned XDG foreign v2 lifecycle.
 
 use rand::distr::{Alphanumeric, SampleString};
 use smithay::{

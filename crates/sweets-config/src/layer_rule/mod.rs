@@ -9,45 +9,45 @@ use crate::{
 
 const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
 
-/// Maximum number of layer rules retained by one resolved configuration
+/// maximum number of layer rules retained by one resolved configuration
 pub const LAYER_RULE_LIMIT: usize = 128;
-/// Maximum total UTF-8 bytes retained by one layer-rule set
+/// maximum total UTF-8 bytes retained by one layer-rule set
 pub const LAYER_RULE_AGGREGATE_BYTES: usize = 32 * 1024;
 
-/// Client-alpha threshold below which forced layer blur is suppressed
+/// client-alpha threshold below which forced layer blur is suppressed
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlurIgnoreAlpha(f32);
 
 impl BlurIgnoreAlpha {
-    /// Validates a finite value in the inclusive `0.0..=1.0` range
+    /// validates a finite value in the inclusive `0.0..=1.0` range
     pub fn new(value: f64) -> Option<Self> {
         (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(Self(value as f32))
     }
 
-    /// Renderer threshold compared with the client-composited alpha mask
+    /// renderer threshold compared with the client-composited alpha mask
     pub fn value(self) -> f32 {
         self.0
     }
 }
 
-// BlurIgnoreAlpha can contain only finite values, so its equality is reflexive.
+// blurIgnoreAlpha can contain only finite values, so its equality is reflexive.
 impl Eq for BlurIgnoreAlpha {}
 
-/// Stable layer-shell layer used by matching and diagnostics
+/// stable layer-shell layer used by matching and diagnostics
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LayerKind {
-    /// Desktop background layer
+    /// desktop background layer
     Background,
-    /// Content below ordinary windows
+    /// content below ordinary windows
     Bottom,
-    /// Content above ordinary windows
+    /// content above ordinary windows
     Top,
-    /// Highest ordinary layer-shell layer
+    /// highest ordinary layer-shell layer
     Overlay,
 }
 
 impl LayerKind {
-    /// Stable Lua-facing spelling
+    /// stable Lua-facing spelling
     pub const fn name(self) -> &'static str {
         match self {
             Self::Background => "background",
@@ -68,7 +68,7 @@ impl LayerKind {
     }
 }
 
-/// Bounded layer-shell identity used for live rule resolution
+/// bounded layer-shell identity used for live rule resolution
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LayerIdentity {
     namespace: String,
@@ -76,7 +76,7 @@ pub struct LayerIdentity {
 }
 
 impl LayerIdentity {
-    /// Builds a bounded identity from client-provided namespace and current layer
+    /// builds a bounded identity from client-provided namespace and current layer
     pub fn new(mut namespace: String, layer: LayerKind) -> Self {
         if namespace.len() > LAYER_IDENTITY_NAMESPACE_BYTES {
             let mut end = LAYER_IDENTITY_NAMESPACE_BYTES;
@@ -88,23 +88,23 @@ impl LayerIdentity {
         Self { namespace, layer }
     }
 
-    /// Retained layer-shell namespace
+    /// retained layer-shell namespace
     pub fn namespace(&self) -> &str {
         &self.namespace
     }
 
-    /// Current committed layer
+    /// current committed layer
     pub fn layer(&self) -> LayerKind {
         self.layer
     }
 
-    /// Replaces only the current layer while retaining the immutable namespace
+    /// replaces only the current layer while retaining the immutable namespace
     pub fn set_layer(&mut self, layer: LayerKind) {
         self.layer = layer;
     }
 }
 
-/// Bounded predicates for one layer-shell rule
+/// bounded predicates for one layer-shell rule
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LayerRuleMatcher {
     namespace: Option<StringMatch>,
@@ -122,17 +122,17 @@ impl LayerRuleMatcher {
         Ok(Self { namespace, layer })
     }
 
-    /// Required predicate over the namespace, or any namespace when omitted
+    /// required predicate over the namespace, or any namespace when omitted
     pub fn namespace(&self) -> Option<&StringMatch> {
         self.namespace.as_ref()
     }
 
-    /// Required current layer, or any layer when omitted
+    /// required current layer, or any layer when omitted
     pub fn layer(&self) -> Option<LayerKind> {
         self.layer
     }
 
-    /// Whether this bounded matcher accepts the layer identity
+    /// whether this bounded matcher accepts the layer identity
     pub fn matches(&self, identity: &LayerIdentity) -> bool {
         self.namespace
             .as_ref()
@@ -145,7 +145,7 @@ impl LayerRuleMatcher {
     }
 }
 
-/// Effective live compositor appearance for one layer-shell root
+/// effective live compositor appearance for one layer-shell root
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LayerAppearance {
     opacity: ViewOpacity,
@@ -162,57 +162,57 @@ pub struct LayerAppearance {
 }
 
 impl LayerAppearance {
-    /// Whole-root opacity applied to the layer root and ordinary subsurfaces
+    /// whole-root opacity applied to the layer root and ordinary subsurfaces
     pub fn opacity(self) -> ViewOpacity {
         self.opacity
     }
 
-    /// Optional compositor force or veto selected by matching rules
+    /// optional compositor force or veto selected by matching rules
     pub fn blur(self) -> Option<bool> {
         self.blur
     }
 
-    /// Optional per-layer-root blur-mode override
+    /// optional per-layer-root blur-mode override
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
     }
 
-    /// Optional client-alpha threshold for forced blur
+    /// optional client-alpha threshold for forced blur
     pub fn blur_ignore_alpha(self) -> Option<BlurIgnoreAlpha> {
         self.blur_ignore_alpha
     }
 
-    /// Whether matching rules asked this surface to cast a drop shadow
+    /// whether matching rules asked this surface to cast a drop shadow
     pub fn shadow(self) -> Option<bool> {
         self.shadow
     }
 
-    /// The visual corner radius matching rules assume for this surface
+    /// the visual corner radius matching rules assume for this surface
     pub fn corner_radius(self) -> Option<CornerRadius> {
         self.corner_radius
     }
 
-    /// Whether matching rules turned this surface's own animation off
+    /// whether matching rules turned this surface's own animation off
     pub fn animation(self) -> Option<bool> {
         self.animation
     }
 
-    /// Where matching rules say this surface's slide travels from
+    /// where matching rules say this surface's slide travels from
     pub fn animation_direction(self) -> Option<SlideOrigin> {
         self.animation_direction
     }
 
-    /// How far matching rules say this surface's slide travels
+    /// how far matching rules say this surface's slide travels
     pub fn animation_distance(self) -> Option<SlideDistance> {
         self.animation_distance
     }
 
-    /// Which capture paths replace this layer root with a solid rectangle
+    /// which capture paths replace this layer root with a solid rectangle
     pub fn block_out_from(self) -> BlockOutFrom {
         self.block_out_from
     }
 
-    /// Effective appearance inherited by this layer root's XDG popups
+    /// effective appearance inherited by this layer root's XDG popups
     pub fn popups(self) -> PopupAppearance {
         self.popups
     }
@@ -236,7 +236,7 @@ impl Default for LayerAppearance {
     }
 }
 
-/// Transition properties one rule contributes
+/// transition properties one rule contributes
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct LayerAnimationPolicy {
     enabled: Option<bool>,
@@ -262,7 +262,7 @@ impl LayerAnimationPolicy {
     }
 }
 
-/// One validated live layer-shell appearance rule
+/// one validated live layer-shell appearance rule
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LayerRule {
     matcher: LayerRuleMatcher,
@@ -292,17 +292,17 @@ impl LayerRule {
         }
     }
 
-    /// Exact predicates used by this rule
+    /// exact predicates used by this rule
     pub fn matcher(&self) -> &LayerRuleMatcher {
         &self.matcher
     }
 
-    /// Live appearance properties contributed by this rule
+    /// live appearance properties contributed by this rule
     pub fn policy(&self) -> AppearancePolicy {
         self.policy
     }
 
-    /// Live popup appearance properties contributed when this rule matches
+    /// live popup appearance properties contributed when this rule matches
     pub fn popup_policy(&self) -> PopupAppearancePolicy {
         self.popup_policy
     }
@@ -342,7 +342,7 @@ impl LayerRuleBuilder {
     }
 }
 
-/// Resolves effective live appearance from ordered layer rules
+/// resolves effective live appearance from ordered layer rules
 pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -> LayerAppearance {
     let mut resolved = LayerAppearance::default();
     for rule in rules {

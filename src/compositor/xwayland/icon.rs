@@ -1,4 +1,4 @@
-//! Reads `_NET_WM_ICON` from a second connection to Sweets' XWayland
+//! reads `_NET_WM_ICON` from a second connection to Sweets' XWayland
 
 use std::sync::Arc;
 
@@ -24,16 +24,16 @@ use crate::shell::{IconAdmission, IconBudget, ViewIcon, ViewIconBuffer, ViewIcon
 
 use super::State;
 
-/// Longest `_NET_WM_ICON` this reads, in 32-bit words. Every icon the retention
+/// longest `_NET_WM_ICON` this reads, in 32-bit words. Every icon the retention
 /// policy can keep fits far inside it; the bound exists so a client cannot make
 /// the compositor allocate without limit.
 const MAX_PROPERTY_WORDS: u32 = 256 * 1024;
-/// Refuses an image whose declared dimensions cannot describe real pixels
+/// refuses an image whose declared dimensions cannot describe real pixels
 const MAX_IMAGE_EDGE: u32 = 1024;
-/// Bounds the parse itself, independently of how many images are retained
+/// bounds the parse itself, independently of how many images are retained
 const MAX_IMAGES: usize = 64;
 
-/// A client connection to Sweets' own XWayland, used only to read icons
+/// a client connection to Sweets' own XWayland, used only to read icons
 pub(super) struct X11IconReader {
     connection: Arc<RustConnection>,
     icon_atom: u32,
@@ -41,9 +41,9 @@ pub(super) struct X11IconReader {
 }
 
 impl X11IconReader {
-    /// Connects to `display`, registers its events, and returns a reader.
+    /// connects to `display`, registers its events, and returns a reader.
     ///
-    /// The connection handshake is a round trip to a local process Sweets just
+    /// the connection handshake is a round trip to a local process Sweets just
     /// spawned, on the same path Smithay's own window manager takes; events
     /// afterwards arrive through `X11Source`'s reader thread, so no later read
     /// blocks the event loop.
@@ -81,7 +81,7 @@ impl X11IconReader {
         atom == self.icon_atom
     }
 
-    /// Selects property changes on one managed window. A window that has already
+    /// selects property changes on one managed window. A window that has already
     /// disappeared simply fails here, which is ordinary.
     pub(super) fn watch(&self, window: Window) {
         let watched = self
@@ -97,9 +97,9 @@ impl X11IconReader {
         }
     }
 
-    /// Reads and converts one window's `_NET_WM_ICON`.
+    /// reads and converts one window's `_NET_WM_ICON`.
     ///
-    /// Smithay's window manager blocks on property replies inside its own event
+    /// smithay's window manager blocks on property replies inside its own event
     /// handling, so this follows the established pattern in this stack: the
     /// reply comes from a local XWayland over a unix socket.
     pub(super) fn read(&self, window: Window) -> Option<ViewIcon> {
@@ -131,7 +131,7 @@ impl X11IconReader {
     }
 }
 
-/// Interns the atoms and creates the unmapped window `X11Source` wakes to exit
+/// interns the atoms and creates the unmapped window `X11Source` wakes to exit
 fn prepare(
     connection: &RustConnection,
     screen: usize,
@@ -169,15 +169,8 @@ fn prepare(
     Ok((icon_atom, close_atom, close_window))
 }
 
-/// Parses the concatenated images `_NET_WM_ICON` holds and converts the square
-/// ones the retention policy admits.
-///
-/// EWMH stores each image as its width and height followed by that many
-/// non-premultiplied `0xAARRGGBB` words. Images are deduplicated by edge so the
-/// list matches what `xdg-toplevel-icon-v1` guarantees: `add_buffer` replaces a
-/// buffer of the same size and scale, while a property can legally repeat one —
-/// GTK ships two 48-pixel images — and a repeat would otherwise make every
-/// request for that size ambiguous with no scale able to separate them.
+/// parses the concatenated images `_NET_WM_ICON` holds and converts the square ones the retention
+/// policy admits.
 fn convert(window: Window, words: &[u32]) -> Vec<ViewIconBuffer> {
     let mut images: Vec<(i32, &[u32])> = Vec::new();
     let mut rest = words;
@@ -224,15 +217,7 @@ fn convert(window: Window, words: &[u32]) -> Vec<ViewIconBuffer> {
         .collect()
 }
 
-/// Reports whether an image's words are already alpha-premultiplied.
-///
-/// EWMH does not say, and toolkits disagree: GTK 4 downloads its texture in
-/// GDK's premultiplied default and writes that, while Qt writes a straight
-/// `QImage::Format_ARGB32`. Premultiplied data satisfies R, G, B <= A for every
-/// pixel, so one violation anywhere proves the image is straight. Reading an
-/// image that never violates it as premultiplied is the safe half of the guess:
-/// the two conventions agree wherever alpha is opaque, and they can only differ
-/// by however far a colour already sits below its own alpha.
+/// reports whether an image's words are already alpha-premultiplied.
 fn premultiplied(image: &[u32]) -> bool {
     image.iter().all(|word| {
         let alpha = (word >> 24) & 0xFF;
@@ -240,7 +225,7 @@ fn premultiplied(image: &[u32]) -> bool {
     })
 }
 
-/// Reorders `0xAARRGGBB` words into R, G, B, A bytes, folding in alpha when the
+/// reorders `0xAARRGGBB` words into R, G, B, A bytes, folding in alpha when the
 /// source is straight, because Sweets publishes one premultiplied format for
 /// every window rather than one per window kind
 fn rgba(image: &[u32], premultiplied: bool) -> Arc<[u8]> {
@@ -275,7 +260,7 @@ impl State {
         self.set_x11_window_icon(event.window, icon);
     }
 
-    /// Watches one newly managed X11 window and adopts whatever icon it already
+    /// watches one newly managed X11 window and adopts whatever icon it already
     /// declared, since any `PropertyNotify` it sent predates the selection
     pub(crate) fn x11_watch_icon(&mut self, window: Window) {
         let Some(reader) = self.xwayland.icon_reader.as_ref() else {

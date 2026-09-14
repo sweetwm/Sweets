@@ -2,7 +2,7 @@ pub(crate) mod lua;
 
 use crate::BorderPaint;
 
-/// Global drop-shadow policy.
+/// global drop-shadow policy.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ShadowConfig {
     enabled: bool,
@@ -13,58 +13,58 @@ pub struct ShadowConfig {
     scale: ShadowScale,
     sharp: bool,
     color: BorderPaint,
-    /// The paint used while another view holds focus, absent when no
+    /// the paint used while another view holds focus, absent when no
     /// configuration layer named one so that `color` answers both states
     color_inactive: Option<BorderPaint>,
 }
 
 impl ShadowConfig {
-    /// Whether shadows may be drawn at all
+    /// whether shadows may be drawn at all
     pub const fn enabled(self) -> bool {
         self.enabled
     }
 
-    /// Whether only floating views cast a shadow
+    /// whether only floating views cast a shadow
     pub const fn floating_only(self) -> bool {
         self.floating_only
     }
 
-    /// How far the falloff reaches beyond the window's outer rectangle
+    /// how far the falloff reaches beyond the window's outer rectangle
     pub const fn range(self) -> ShadowRange {
         self.range
     }
 
-    /// Where the shadow's shape sits relative to that rectangle
+    /// where the shadow's shape sits relative to that rectangle
     pub const fn offset(self) -> ShadowOffset {
         self.offset
     }
 
-    /// The exponent the falloff is raised to
+    /// the exponent the falloff is raised to
     pub const fn power(self) -> ShadowPower {
         self.power
     }
 
-    /// How far the shape is grown or shrunk about its own centre
+    /// how far the shape is grown or shrunk about its own centre
     pub const fn scale(self) -> ShadowScale {
         self.scale
     }
 
-    /// Whether the falloff is replaced by a hard edge
+    /// whether the falloff is replaced by a hard edge
     pub const fn sharp(self) -> bool {
         self.sharp
     }
 
-    /// The paint drawn while this view holds focus
+    /// the paint drawn while this view holds focus
     pub const fn color(self) -> BorderPaint {
         self.color
     }
 
-    /// The paint drawn while another view holds focus
+    /// the paint drawn while another view holds focus
     pub fn color_inactive(self) -> BorderPaint {
         self.color_inactive.unwrap_or(self.color)
     }
 
-    /// The paint for one focus state, which is the whole of what the focus
+    /// the paint for one focus state, which is the whole of what the focus
     /// change this policy rides has to resolve
     pub fn paint_for(self, focused: bool) -> BorderPaint {
         if focused {
@@ -74,7 +74,7 @@ impl ShadowConfig {
         }
     }
 
-    /// Whether this policy can put a pixel on screen at all
+    /// whether this policy can put a pixel on screen at all
     pub fn draws_nothing(self) -> bool {
         !self.enabled || (self.range.value() == 0 && self.offset.is_zero())
     }
@@ -132,7 +132,7 @@ impl Default for ShadowConfig {
     }
 }
 
-/// Validated falloff reach in logical pixels, in the inclusive `0..=100` range
+/// validated falloff reach in logical pixels, in the inclusive `0..=100` range
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ShadowRange(u16);
 
@@ -153,7 +153,7 @@ impl ShadowRange {
     }
 }
 
-/// Validated shadow displacement in logical pixels, bounded on each axis
+/// validated shadow displacement in logical pixels, bounded on each axis
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ShadowOffset {
     x: i32,
@@ -161,9 +161,9 @@ pub struct ShadowOffset {
 }
 
 impl ShadowOffset {
-    /// Largest accepted displacement on either axis, in logical pixels
+    /// largest accepted displacement on either axis, in logical pixels
     pub const LIMIT: i32 = 512;
-    /// No displacement at all
+    /// no displacement at all
     pub const ZERO: Self = Self { x: 0, y: 0 };
 
     pub const fn new(x: i32, y: i32) -> Option<Self> {
@@ -174,23 +174,23 @@ impl ShadowOffset {
         }
     }
 
-    /// Horizontal displacement, positive to the right
+    /// horizontal displacement, positive to the right
     pub const fn x(self) -> i32 {
         self.x
     }
 
-    /// Vertical displacement, positive downward
+    /// vertical displacement, positive downward
     pub const fn y(self) -> i32 {
         self.y
     }
 
-    /// Whether this displacement moves the shape at all
+    /// whether this displacement moves the shape at all
     pub const fn is_zero(self) -> bool {
         self.x == 0 && self.y == 0
     }
 }
 
-/// Validated falloff exponent in the inclusive `1..=4` range
+/// validated falloff exponent in the inclusive `1..=4` range
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ShadowPower(u8);
 
@@ -212,7 +212,7 @@ impl ShadowPower {
     }
 }
 
-/// Validated finite shape scale in the inclusive `0.05..=2.0` range
+/// validated finite shape scale in the inclusive `0.05..=2.0` range
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShadowScale(f32);
 
@@ -231,7 +231,7 @@ impl ShadowScale {
     }
 }
 
-// ShadowScale contains only finite values, so its equality is reflexive
+// shadowScale contains only finite values, so its equality is reflexive
 impl Eq for ShadowScale {}
 
 #[cfg(test)]

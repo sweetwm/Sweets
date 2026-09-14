@@ -29,7 +29,7 @@ pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
 
-/// What one outgoing image retains beside its pixels
+/// what one outgoing image retains beside its pixels
 pub(super) struct CapturedVisuals {
     pub(super) effects: Vec<super::SceneBlur>,
     pub(super) shadow: Option<super::SceneBorder>,
@@ -70,7 +70,7 @@ impl ShellState {
         })
     }
 
-    /// The animating members of the transition, if it has handed off
+    /// the animating members of the transition, if it has handed off
     pub(in crate::shell) fn visual_batch(&self) -> Option<&super::relayout::RelayoutBatch> {
         self.presentation
             .active
@@ -87,12 +87,12 @@ impl ShellState {
             .and_then(Transition::as_visual_mut)
     }
 
-    /// Installs the visual phase of the transition that just handed off
+    /// installs the visual phase of the transition that just handed off
     pub(in crate::shell) fn install_visual_phase(&mut self, batch: super::relayout::RelayoutBatch) {
         self.presentation.active = Some(Transition::Visual(batch));
     }
 
-    /// Retires the visual phase. A protocol round is never dropped here: the
+    /// retires the visual phase. A protocol round is never dropped here: the
     /// two phases share one slot precisely because they never overlap
     pub(in crate::shell) fn clear_visual_phase(&mut self) {
         if self
@@ -225,7 +225,7 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         for (id, outer, content, output_name, output_exclusive, appearance) in targets {
-            // Read before the settle below retires the transition that knows it
+            // read before the settle below retires the transition that knows it
             let drawn = self.resize_accepted_drawn(id);
             self.presentation.presented.set_view(
                 id,
@@ -241,7 +241,7 @@ impl ShellState {
         self.hold_window_resizes();
     }
 
-    /// The covering windows of `order`, which is one half of the global sample
+    /// the covering windows of `order`, which is one half of the global sample
     fn presented_covers(&self, order: &[ViewId]) -> Vec<PresentedCover> {
         order
             .iter()
@@ -435,7 +435,7 @@ impl ShellState {
         }
         if let Some(resolved) = fade_spec {
             let spec = resolved.spec();
-            // A resolved direction cannot say where it came from, and a report
+            // a resolved direction cannot say where it came from, and a report
             // is usually about a window leaving toward an edge nobody named
             tracing::debug!(
                 id = ?view_id,
@@ -536,7 +536,7 @@ impl ShellState {
                 opening.offset,
             );
         }
-        // The image and the shadow behind it are one object, so the shadow is
+        // the image and the shadow behind it are one object, so the shadow is
         // captured here with everything else the outgoing image retains. Its
         // owner may be gone before the first frame is drawn, so nothing can
         // re-resolve it afterwards
@@ -633,7 +633,7 @@ impl ShellState {
             );
             if !active.waiting_is_empty() {
                 if is_x11 {
-                    // Every X11 root belongs to the same Wayland client
+                    // every X11 root belongs to the same Wayland client
                     return ResizeCommitAction::None;
                 }
                 if let Some(client) = surface.client() {
@@ -829,7 +829,7 @@ impl ShellState {
         }
     }
 
-    /// Records where a transformed transition last drew this view, before that
+    /// records where a transformed transition last drew this view, before that
     /// transition is retired and the rectangle is lost with it
     pub(super) fn record_motion_endpoint(
         &mut self,
@@ -868,7 +868,7 @@ impl ShellState {
             .set_view_drawn(view_id, Some(drawn));
     }
 
-    /// Where a transformed transition last drew this view, recorded before it
+    /// where a transformed transition last drew this view, recorded before it
     /// was retired so a later freeze holds the image rather than the slot
     pub(super) fn presented_drawn(
         &self,
@@ -929,7 +929,7 @@ impl ShellState {
         );
     }
 
-    /// Restyles a held view without disturbing its geometry or the round
+    /// restyles a held view without disturbing its geometry or the round
     pub(super) fn replace_presented_appearance_decision(
         &mut self,
         view_id: ViewId,
@@ -963,7 +963,7 @@ impl ShellState {
             .replace_appearance_shadow(view_id, shadow);
     }
 
-    /// The held geometry for one view, without the live fallbacks that
+    /// the held geometry for one view, without the live fallbacks that
     /// [`Self::presented_target`] applies
     pub(super) fn presented_view_target(
         &self,
@@ -1009,8 +1009,8 @@ impl ShellState {
         } else {
             self.desktop.stacking_top_to_bottom().collect()
         };
-        // A moving root can intersect a different output before ownership changes
-        // Its source output's discovery position must not decide destination stacking
+        // a moving root can intersect a different output before ownership changes
+        // its source output's discovery position must not decide destination stacking
         move_overlay_order(order.into_iter(), self.desktop.move_overlay())
             .collect::<Vec<_>>()
             .into_iter()
@@ -1065,7 +1065,7 @@ impl ShellState {
                     output_name: self.desktop.output_name_for_view(id)?.to_owned(),
                     confined: self.desktop.presentation_is_output_confined(id),
                 };
-                // Equal geometry is not sufficient when a hidden view re-enters:
+                // equal geometry is not sufficient when a hidden view re-enters:
                 // its current client buffer may no longer cover the saved slot
                 let entering_presentation = presented_order
                     .as_deref()
@@ -1134,7 +1134,7 @@ impl ShellState {
             let required_size = x11_protocol_target
                 .map(|target| target.size)
                 .unwrap_or(target.content.size);
-            // A stale configure is a size change from the client's point of
+            // a stale configure is a size change from the client's point of
             // view even when the held presentation already matches the target
             let size_changed = presented.1.size != target.content.size || *stale_configure;
             let mut emission = self.sync_toplevel_configure_to_with_x11_target(
@@ -1513,7 +1513,7 @@ impl ShellState {
     }
 
     fn clear_presented_targets(&mut self) {
-        // A minimized view keeps its geometry as a later restore source; see
+        // a minimized view keeps its geometry as a later restore source; see
         // `PresentedScene::release_held`
         let minimized = self
             .views
@@ -1744,7 +1744,7 @@ fn held_transaction_chain_is_idle(queued: bool, direct_manipulation_active: bool
     !queued && !direct_manipulation_active
 }
 
-/// Size the next configure would carry for one participant. X11 roots are
+/// size the next configure would carry for one participant. X11 roots are
 /// configured with a rectangle covering both the held and target geometry, so
 /// they cannot be compared against the target content size directly
 fn protocol_target_size(
@@ -1819,7 +1819,7 @@ mod tests {
         assert!(!shell.special_workspace_presented_at((810.0, 620.0).into()));
         assert!(!shell.special_workspace_presented_at((900.0, 100.0).into()));
 
-        // A held sample with no overlay: the special workspace was hidden
+        // a held sample with no overlay: the special workspace was hidden
         // while the sample still describes the visible desktop
         shell
             .presentation
@@ -1987,7 +1987,7 @@ mod tests {
         assert!(!recomposing.contains(&staying));
         assert!(!recomposing.contains(&maximizing));
         assert_eq!(recomposing.len(), 2);
-        // A maximized window going fullscreen recomposes in both directions,
+        // a maximized window going fullscreen recomposes in both directions,
         // even though it covered its workspace the whole time
         let maximized = [cover(entering, CoverKind::Maximized)];
         let fullscreen = [cover(entering, CoverKind::Fullscreen)];
@@ -2002,7 +2002,7 @@ mod tests {
         assert!(super::recomposing_views(&maximized, &maximized).is_empty());
     }
 
-    /// Every view has the same rectangle here; the classification under test
+    /// every view has the same rectangle here; the classification under test
     /// is about membership, and the geometry only has to be answerable
     fn test_rect() -> LayoutRect {
         LayoutRect::new((0, 0), (100, 100))
@@ -2051,7 +2051,7 @@ mod tests {
             test_presented,
         )
         .expect("prepared maximize exit");
-        // Directional: what an exiting cover uncovers is entering the
+        // directional: what an exiting cover uncovers is entering the
         // presentation, so there is nothing to retain underneath it
         assert!(exiting.is_empty());
 
@@ -2153,7 +2153,7 @@ mod tests {
         for id in [first, second, top] {
             assert!(desktop.map_view(id));
         }
-        // Mapping last leaves `top` focused, which is the tiled view monocle
+        // mapping last leaves `top` focused, which is the tiled view monocle
         // then presents alone
         let tiled = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
         assert!(desktop.set_layout(sweets_config::LayoutKind::Monocle));
@@ -2168,7 +2168,7 @@ mod tests {
         retained_ids.sort_by_key(|id| id.number());
         assert_eq!(retained_ids, [first, second]);
 
-        // Minimizing is one of the ways a view leaves the desktop rather than
+        // minimizing is one of the ways a view leaves the desktop rather than
         // being covered, and it owns a transition of its own
         assert!(desktop.set_minimized(second, true));
         let retained = super::occluded_retention(&desktop, &tiled, &occluded, test_presented);
@@ -2177,7 +2177,7 @@ mod tests {
             [first]
         );
 
-        // A rectangle that cannot be answered is left out rather than guessed
+        // a rectangle that cannot be answered is left out rather than guessed
         // at, exactly as the cover path leaves it out
         assert!(super::occluded_retention(&desktop, &tiled, &occluded, |_| None).is_empty());
     }

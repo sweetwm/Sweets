@@ -1,4 +1,4 @@
-//! Capped frame pacing for surfaces the `render_unfocused` rule keeps alive
+//! capped frame pacing for surfaces the `render_unfocused` rule keeps alive
 
 use std::time::Duration;
 
@@ -11,14 +11,14 @@ use super::{
     callbacks::{PacedFrame, send_paced_surface_tree},
 };
 
-/// Calloop timer request drained once per event-loop turn
+/// calloop timer request drained once per event-loop turn
 pub(crate) enum RenderUnfocusedTimerUpdate {
     Unchanged,
     Cancel,
     Schedule { revision: u64, delay: Duration },
 }
 
-/// Registration state for the capped pacing tick
+/// registration state for the capped pacing tick
 pub(in crate::protocol) struct RenderUnfocusedPacing {
     cap: RenderUnfocusedFps,
     armed: bool,
@@ -36,7 +36,7 @@ impl RenderUnfocusedPacing {
         }
     }
 
-    /// Replaces the configured cap, disarming when its value changed so the
+    /// replaces the configured cap, disarming when its value changed so the
     /// next arm registers at the new interval instead of the old one
     fn replace_cap(&mut self, cap: RenderUnfocusedFps) {
         if self.cap == cap {
@@ -46,7 +46,7 @@ impl RenderUnfocusedPacing {
         self.disarm();
     }
 
-    /// Arms while at least one surface is paced and cancels otherwise,
+    /// arms while at least one surface is paced and cancels otherwise,
     /// reporting whether the registration changed
     fn refresh(&mut self, paced: bool) -> bool {
         match (paced, self.armed) {
@@ -67,7 +67,7 @@ impl RenderUnfocusedPacing {
         }
     }
 
-    /// The delay a live registration reschedules itself at, or `None` when it
+    /// the delay a live registration reschedules itself at, or `None` when it
     /// has been superseded and must be dropped
     fn tick(&self, revision: u64) -> Option<Duration> {
         (self.armed && revision == self.revision).then(|| self.cap.interval())
@@ -88,7 +88,7 @@ impl RenderUnfocusedPacing {
 }
 
 impl State {
-    /// Recomputes hidden-surface pacing from live state
+    /// recomputes hidden-surface pacing from live state
     pub(crate) fn refresh_render_unfocused_pacing(&mut self, session_presenting: bool) {
         let paced = self
             .render_unfocused_paced_surfaces(session_presenting)
@@ -103,7 +103,7 @@ impl State {
         }
     }
 
-    /// Applies a reloaded cap. The next arm registers at the new interval; a
+    /// applies a reloaded cap. The next arm registers at the new interval; a
     /// live registration scheduled for the old one is superseded
     pub(crate) fn replace_render_unfocused_fps(&mut self, cap: RenderUnfocusedFps) {
         self.render_unfocused.replace_cap(cap);
@@ -113,7 +113,7 @@ impl State {
         self.render_unfocused.take_update()
     }
 
-    /// Sends one capped round of callbacks and reports the next delay, or
+    /// sends one capped round of callbacks and reports the next delay, or
     /// `None` when this registration has been superseded
     pub(crate) fn handle_render_unfocused_tick(
         &mut self,
@@ -129,14 +129,14 @@ impl State {
         Some(delay)
     }
 
-    /// Every surface the rule paces right now, with the output it is stamped
+    /// every surface the rule paces right now, with the output it is stamped
     /// against. One predicate answers both the registration and the send, so
     /// the two can never disagree about what is paced
     fn render_unfocused_paced_surfaces(
         &self,
         session_presenting: bool,
     ) -> Vec<(WlSurface, Output)> {
-        // A locked session shows no window, and a session that is not
+        // a locked session shows no window, and a session that is not
         // presenting is not driving the display at all, so no rule may keep a
         // client drawing in either state
         if !session_presenting || self.is_session_locked() {
@@ -152,7 +152,7 @@ impl State {
             .collect()
     }
 
-    /// The powered output a paced surface is stamped against
+    /// the powered output a paced surface is stamped against
     fn render_unfocused_output(&self, output_name: Option<&str>) -> Option<Output> {
         let name = output_name.or_else(|| self.shell.selected_output_name())?;
         self.outputs
@@ -181,7 +181,7 @@ mod tests {
         }
     }
 
-    /// The delay is the whole rate enforcement, so it must come from the cap
+    /// the delay is the whole rate enforcement, so it must come from the cap
     /// rather than from anything an output supplies
     #[test]
     fn the_registration_delay_is_the_configured_interval() {
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(pacing.tick(pacing.revision), Some(delay));
     }
 
-    /// An unused feature must leave no timer behind at all
+    /// an unused feature must leave no timer behind at all
     #[test]
     fn nothing_paced_registers_nothing_and_releases_what_it_had() {
         let mut pacing = RenderUnfocusedPacing::new(cap(15));
@@ -204,7 +204,7 @@ mod tests {
 
         assert!(pacing.refresh(true));
         let (revision, _) = scheduled(pacing.take_update());
-        // Repeated refreshes must not re-register the source
+        // repeated refreshes must not re-register the source
         assert!(!pacing.refresh(true));
         assert!(matches!(
             pacing.take_update(),
@@ -219,7 +219,7 @@ mod tests {
         assert_eq!(pacing.tick(revision), None, "a cancelled tick is stale");
     }
 
-    /// A registration scheduled for the previous cap would expire at the wrong
+    /// a registration scheduled for the previous cap would expire at the wrong
     /// delay, so changing the value must supersede it
     #[test]
     fn changing_the_cap_re_registers_at_the_new_interval() {
@@ -239,7 +239,7 @@ mod tests {
         assert_ne!(new_revision, revision);
         assert_eq!(delay, Duration::from_nanos(1_000_000_000 / 30));
 
-        // An unchanged value must not disturb a live registration
+        // an unchanged value must not disturb a live registration
         pacing.replace_cap(cap(30));
         assert!(matches!(
             pacing.take_update(),

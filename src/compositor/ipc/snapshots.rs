@@ -134,7 +134,7 @@ impl State {
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))
     }
 
-    /// One window's icon pixels. The window resolves through the same singular
+    /// one window's icon pixels. The window resolves through the same singular
     /// owner the `window` query uses, so the two can never disagree about which
     /// windows exist or which buffers they declared
     pub(super) fn ipc_window_icon(
@@ -167,7 +167,7 @@ impl State {
         }
     }
 
-    /// Every live special workspace, so one round trip answers which
+    /// every live special workspace, so one round trip answers which
     /// scratchpads exist and what each holds
     pub(super) fn ipc_special_workspaces(&self) -> Result<Vec<SpecialWorkspaceSnapshot>, IpcError> {
         self.special_workspaces()
@@ -535,7 +535,7 @@ fn layer_snapshot(
             }
         },
         appearance: LayerAppearanceSnapshot {
-            // The configured focused opacity, which is what this field has
+            // the configured focused opacity, which is what this field has
             // always meant: every configuration without a focus pair resolves
             // one value for both states
             opacity: snapshot.appearance.opacity().value(),
@@ -578,7 +578,7 @@ fn ipc_master_position(position: crate::layout::MasterPosition) -> MasterPositio
     }
 }
 
-/// Describes every rule that accepted `identity`, in declaration order
+/// describes every rule that accepted `identity`, in declaration order
 fn matched_rule_snapshots(
     rules: &[sweets_config::WindowRule],
     identity: &sweets_config::ViewIdentity,
@@ -951,12 +951,12 @@ mod tests {
             scale,
         };
 
-        // The default request skips the larger undeliverable buffer
+        // the default request skips the larger undeliverable buffer
         let selected = select_window_icon_buffer(&buffers, &query(None, None))
             .unwrap_or_else(|error| panic!("a retained buffer must be selected: {error:?}"));
         assert_eq!((selected.size(), selected.scale()), (32, 1));
 
-        // A named size keeps an undeliverable buffer visible so the caller
+        // a named size keeps an undeliverable buffer visible so the caller
         // learns why, and resolves an ambiguous size only with a scale
         let selected = select_window_icon_buffer(&buffers, &query(Some(256), None))
             .unwrap_or_else(|error| panic!("a declared buffer must be selected: {error:?}"));

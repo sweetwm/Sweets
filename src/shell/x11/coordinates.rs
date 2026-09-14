@@ -2,7 +2,7 @@ use smithay::utils::{Logical, Rectangle};
 
 use crate::{desktop::OutputDescriptor, layout::LayoutRect};
 
-/// Translation between Sweets' global logical plane and X11's non-negative root plane.
+/// translation between Sweets' global logical plane and X11's non-negative root plane.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(in crate::shell) struct X11CoordinateSpace {
     offset: (i32, i32),

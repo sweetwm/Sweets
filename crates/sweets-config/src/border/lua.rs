@@ -60,7 +60,7 @@ fn set_paint(value: Value, field: &str, set: impl FnOnce(BorderPaint)) -> mlua::
     Ok(())
 }
 
-/// Parses a paint, which is either one colour string or a table listing
+/// parses a paint, which is either one colour string or a table listing
 /// its gradient stops with an optional `angle`
 pub(crate) fn parse_paint(value: Value, field: &str) -> mlua::Result<BorderPaint> {
     let Value::Table(table) = value else {

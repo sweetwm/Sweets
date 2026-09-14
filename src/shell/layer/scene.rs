@@ -44,7 +44,7 @@ impl LayerScene {
         ))
     }
 
-    /// Every mapped layer root the scene places, front to back within `layers`
+    /// every mapped layer root the scene places, front to back within `layers`
     fn placed_roots(&self, layers: &[Layer]) -> Vec<PlacedLayerRoot<'_>> {
         let mut placed = Vec::new();
         for layer in layers {
@@ -141,7 +141,7 @@ impl LayerScene {
                 .then(|| self.record_index_for_surface(&surface.surface))
                 .flatten()
                 .filter(|index| xdg_popup_matches(&self.records[*index], &surface.surface));
-            // A root and its popups are one object here too, so a blocked root
+            // a root and its popups are one object here too, so a blocked root
             // takes its popups and its backdrop effect with it and one opaque
             // rectangle stands in for the whole of it
             if let Some(index) = root_index.or(popup_index)
@@ -152,7 +152,7 @@ impl LayerScene {
                 }
                 continue;
             }
-            // A root and its popups are one object, so both ride the owning
+            // a root and its popups are one object, so both ride the owning
             // record's sample. A popup left at the settled origin while its
             // root slides is the artifact this prevents
             let sample = root_index
@@ -181,7 +181,7 @@ impl LayerScene {
                             mask.location += Point::from(sample.offset);
                         }
                     }
-                    // Retained at its settled strength rather than this frame's,
+                    // retained at its settled strength rather than this frame's,
                     // for the reason a cached image carries no transition alpha
                     // either: a close re-derives its own alpha from 1.0, so a
                     // faded value here would attenuate twice
@@ -191,10 +191,10 @@ impl LayerScene {
                     }
                     elements.push(SceneElement::Blur(blur));
                 }
-                // Below the surface and below its backdrop, so nothing a root
+                // below the surface and below its backdrop, so nothing a root
                 // casts is drawn over the root casting it
                 if let Some(mut cast) = layer_shadow_element(&mut self.records[index], shadow) {
-                    // Retained at settled strength for the reason the backdrop
+                    // retained at settled strength for the reason the backdrop
                     // is: the close re-derives its own alpha from 1.0, and a
                     // faded value here would attenuate twice
                     self.records[index].presented_shadow = Some(cast.clone());
@@ -222,7 +222,7 @@ impl LayerScene {
                     )
                 });
                 if let Some(mut blur) = blur {
-                    // Its geometry already rode the sample through
+                    // its geometry already rode the sample through
                     // `popup_geometry` so this is the other half of the same
                     // object moving and blending together
                     if let Some(sample) = sample {
@@ -232,8 +232,8 @@ impl LayerScene {
                 }
             }
         }
-        // One damage element per animating root, after the content it sweeps.
-        // Sorted first: `dedup` only removes adjacent duplicates, and a root
+        // one damage element per animating root, after the content it sweeps.
+        // sorted first: `dedup` only removes adjacent duplicates, and a root
         // drawn for more than one output would otherwise damage twice
         animating.sort_unstable();
         animating.dedup();
@@ -243,7 +243,7 @@ impl LayerScene {
                 .filter_map(|index| self.open_damage(index))
                 .map(SceneElement::Damage),
         );
-        // Placed after the live roots for the same reason the fill replacing a
+        // placed after the live roots for the same reason the fill replacing a
         // window is placed where its run was: it stands exactly where the root
         // it replaces was drawn
         elements.extend(blocked_roots.into_iter().filter_map(|index| {
@@ -265,7 +265,7 @@ impl LayerScene {
         elements
     }
 
-    /// The layer surface under `point`, if any of `layers` holds one there
+    /// the layer surface under `point`, if any of `layers` holds one there
     pub(crate) fn surface_under(
         &self,
         point: Point<f64, Logical>,
@@ -290,7 +290,7 @@ impl LayerScene {
         })
     }
 
-    /// The global logical rectangle one record's root is drawn at
+    /// the global logical rectangle one record's root is drawn at
     pub(in crate::shell::layer) fn record_outer(&self, index: usize) -> Option<LayoutRect> {
         Self::outer_of(self.records[index].geometry)
     }
@@ -305,7 +305,7 @@ impl LayerScene {
         ))
     }
 
-    /// Whether any layer root drawn on one output is replaced in this scene
+    /// whether any layer root drawn on one output is replaced in this scene
     pub(crate) fn output_has_block_out(&self, output_name: &str, purpose: ScenePurpose) -> bool {
         self.records.iter().any(|record| {
             record.mapped
@@ -322,7 +322,7 @@ impl LayerScene {
             .is_some_and(|index| self.records[index].mapped)
     }
 
-    /// Whether the scene draws a layer surface whose tree contains `surface`
+    /// whether the scene draws a layer surface whose tree contains `surface`
     pub(crate) fn scene_contains_surface(
         &self,
         surface: &WlSurface,
@@ -363,7 +363,7 @@ pub(super) fn popup_constraint(
     })
 }
 
-/// One mapped layer root the scene places, before any decoration
+/// one mapped layer root the scene places, before any decoration
 struct PlacedLayerRoot<'a> {
     record: &'a LayerRecord,
     layer: Layer,
@@ -372,7 +372,7 @@ struct PlacedLayerRoot<'a> {
     output: Output,
 }
 
-/// The popups `layer_popup_surfaces` places, as surface and location alone
+/// the popups `layer_popup_surfaces` places, as surface and location alone
 fn layer_popup_placements(
     record: &LayerRecord,
     root_location: Point<i32, Logical>,
@@ -425,7 +425,7 @@ fn layer_popup_surfaces(
         .collect()
 }
 
-/// Whether `root` is a record's own root or one of the popups the scene draws
+/// whether `root` is a record's own root or one of the popups the scene draws
 fn record_owns_scene_root(record: &LayerRecord, root: &WlSurface) -> bool {
     record.surface.wl_surface() == root
         || PopupManager::popups_for_surface(record.surface.wl_surface())
@@ -518,7 +518,7 @@ fn layer_blur_element(
     if let Some(mode) = record.appearance.blur_mode() {
         blur.mode = mode;
     }
-    // The assumed radius shapes what the compositor itself draws behind this
+    // the assumed radius shapes what the compositor itself draws behind this
     // surface, so a rounded shadow is not left standing around a square blur
     let radius = record.appearance.corner_radius().unwrap_or_default();
     let parameters = super::LayerBlurParameters {
@@ -559,7 +559,7 @@ fn layer_blur_element(
     })
 }
 
-/// The falloff cast behind one layer root, absent unless a rule asked for one
+/// the falloff cast behind one layer root, absent unless a rule asked for one
 fn layer_shadow_element(
     record: &mut LayerRecord,
     shadow: sweets_config::ShadowConfig,
@@ -578,7 +578,7 @@ fn layer_shadow_element(
         (geometry.size.w, geometry.size.h),
     );
     let radius = record.appearance.corner_radius().unwrap_or_default();
-    // A layer root has no border, so its outer and content rectangles are the
+    // a layer root has no border, so its outer and content rectangles are the
     // same and the assumed radius needs no expansion
     let resolved = crate::shell::appearance::shadow::geometry(outer, outer, radius, shadow);
     let fill = crate::shell::BorderFill::from_config(shadow.paint_for(false));

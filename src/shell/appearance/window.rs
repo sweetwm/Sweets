@@ -10,7 +10,7 @@ use crate::shell::{
 };
 use crate::{desktop::ViewId, layout::LayoutRect};
 
-/// Geometry shared by every consumer of one ready managed-window presentation
+/// geometry shared by every consumer of one ready managed-window presentation
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct WindowVisualGeometry {
     outer: LayoutRect,
@@ -94,9 +94,9 @@ pub(crate) struct WindowCaptureProjection {
     pub(crate) cursor_offset: Point<f64, Logical>,
 }
 
-/// One immutable identity sample of a ready managed window
+/// one immutable identity sample of a ready managed window
 ///
-/// This object owns no policy and applies no transform. Scene generation,
+/// this object owns no policy and applies no transform. Scene generation,
 /// hit-testing, isolated capture, and the dormant animation snapshot lab all
 /// consume this same ready geometry
 #[derive(Clone, Copy)]
@@ -144,7 +144,7 @@ impl WindowVisualFrame<'_> {
         with_renderer_surface_state(self.root, |state| state.buffer().is_some()).unwrap_or(false)
     }
 
-    /// The root surface this frame contributes to the scene
+    /// the root surface this frame contributes to the scene
     pub(crate) fn root_scene_surface(
         &self,
         protocol_blur: Option<SceneProtocolBlur>,
@@ -207,7 +207,7 @@ impl ShellState {
                     )),
                 )
             } else if let Some((outer, content)) = self.retained_background_geometry(id) {
-                // A view the round retains is drawn where it was, which the
+                // a view the round retains is drawn where it was, which the
                 // round that retained it knows and the presented sample no
                 // longer does; see `RetainedBackground`.
                 (outer, content, self.presented_output_name(id)?, None)
@@ -362,7 +362,7 @@ mod tests {
     fn one_geometry_applies_csd_offset_once_for_scene_hit_capture_and_snapshot() {
         let outer = LayoutRect::new((96, 92), (328, 246));
         let content = LayoutRect::new((110, 120), (300, 200));
-        // The committed XDG geometry begins 10 by 20 logical pixels inside the
+        // the committed XDG geometry begins 10 by 20 logical pixels inside the
         // root surface, so the root is submitted at 100,100
         let geometry = WindowVisualGeometry::new(outer, content, Point::from((100, 100)));
 
@@ -390,7 +390,7 @@ mod tests {
         assert_eq!(capture.surface_location, Point::from((-10, -20)));
         assert_eq!(capture.cursor_offset, Point::from((-110.0, -120.0)));
 
-        // Re-applying the committed geometry offset would incorrectly place
+        // re-applying the committed geometry offset would incorrectly place
         // the content at 120,140; every consumer instead sees 110,120
         let committed_origin = Point::<i32, Logical>::from((10, 20));
         assert_eq!(

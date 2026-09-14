@@ -33,7 +33,7 @@ use crate::protocol::State;
 
 const MAX_DECLARED_BUFFERS: usize = 64;
 
-/// Owns the `xdg_toplevel_icon_manager_v1` global.
+/// owns the `xdg_toplevel_icon_manager_v1` global.
 #[derive(Debug)]
 pub(in crate::protocol) struct ToplevelIconState {
     _global: GlobalId,
@@ -60,7 +60,7 @@ impl GlobalDispatch2<XdgToplevelIconManagerV1, State> for ToplevelIconGlobalData
         resource: New<XdgToplevelIconManagerV1>,
         data_init: &mut DataInit<'_, State>,
     ) {
-        // Sweets has no icon size preference, so the sequence is empty. The
+        // sweets has no icon size preference, so the sequence is empty. The
         // protocol still requires the terminating `done`
         data_init.init(resource, ToplevelIconManagerData).done();
     }
@@ -128,7 +128,7 @@ impl Default for IconStage {
     }
 }
 
-/// User data of one `xdg_toplevel_icon_v1`
+/// user data of one `xdg_toplevel_icon_v1`
 #[derive(Debug, Default)]
 struct ToplevelIconData(Mutex<IconStage>);
 
@@ -203,7 +203,7 @@ fn validated_edge(icon: &XdgToplevelIconV1, buffer: &WlBuffer) -> Option<i32> {
             );
             None
         }
-        // A pool the compositor may not read cannot supply an icon either
+        // a pool the compositor may not read cannot supply an icon either
         Err(BufferAccessError::NotManaged | BufferAccessError::NotReadable) => {
             icon.post_error(
                 IconError::InvalidBuffer,

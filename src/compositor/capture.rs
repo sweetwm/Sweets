@@ -205,7 +205,7 @@ impl State {
                 icon.location += scene.cursor_offset;
             }
 
-            // A blocked scene is not the displayed one, so the reusable
+            // a blocked scene is not the displayed one, so the reusable
             // displayed frame must not serve it
             let reuse_display = !scene.blocked;
             let outcome = match request.mode {

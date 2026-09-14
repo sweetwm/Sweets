@@ -41,7 +41,7 @@ struct FailureScope {
     destination: Rectangle<i32, Physical>,
 }
 
-/// Latches the reentrancy report below
+/// latches the reentrancy report below
 #[derive(Debug, Default)]
 struct ReentrancyReported(std::cell::Cell<bool>);
 
@@ -75,7 +75,7 @@ impl SceneBlurRenderElement {
             .collect()
     }
 
-    /// Reports one dropped frame caused by the element's resources already
+    /// reports one dropped frame caused by the element's resources already
     /// being borrowed, once per element
     fn report_reentrancy(&self, cache: &UserDataMap, stage: &str) {
         if cache

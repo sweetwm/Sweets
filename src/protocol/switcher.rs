@@ -10,7 +10,7 @@ use crate::{
 };
 
 impl State {
-    /// One `recent_next` or `recent_previous`. Opening freezes the recency
+    /// one `recent_next` or `recent_previous`. Opening freezes the recency
     /// order, so committing a focus part way through cannot reorder the list
     /// under the user's hand
     pub(crate) fn advance_recent_windows(&mut self, direction: CycleDirection) {
@@ -24,7 +24,7 @@ impl State {
             return;
         }
         let was_open = self.switcher.is_open();
-        // The order is frozen at the open, so a walk reads nothing: building
+        // the order is frozen at the open, so a walk reads nothing: building
         // the list again would clone every window's icon on each press
         let entries = if was_open {
             Vec::new()
@@ -39,7 +39,7 @@ impl State {
         {
             SwitcherStep::Selected(_) => {
                 if !was_open {
-                    // One deadline per open, so a fast walk arms no extra
+                    // one deadline per open, so a fast walk arms no extra
                     // wakeups and a stale one is rejected by its generation
                     self.switcher_generation = self.switcher_generation.wrapping_add(1);
                     self.switcher_reveal_pending = true;
@@ -55,7 +55,7 @@ impl State {
         }
     }
 
-    /// Whether the desktop is in a state a switcher may be opened over
+    /// whether the desktop is in a state a switcher may be opened over
     fn recent_windows_may_open(&self) -> bool {
         if self.pointer.is_grabbed() {
             debug!("declined to open the recent-windows switcher under a pointer grab");
@@ -72,13 +72,13 @@ impl State {
         true
     }
 
-    /// Records that the focused window received input of its own. A window the
+    /// records that the focused window received input of its own. A window the
     /// user typed into is recently used however briefly it was focused
     pub(crate) fn record_focus_input(&mut self) {
         self.shell.record_focus_input();
     }
 
-    /// Closes the switcher without changing focus. Every path that can lose the
+    /// closes the switcher without changing focus. Every path that can lose the
     /// modifier release ends here
     pub(crate) fn cancel_recent_windows(&mut self, reason: SwitcherCancel) {
         if !self.switcher.cancel(reason) {
@@ -89,10 +89,8 @@ impl State {
         self.hide_switcher_overlay();
     }
 
-    /// Re-checks, once per event-loop turn, that the desktop is still in a
-    /// state a switcher may exist in. It is a fold over live state rather than
-    /// a hook per event, so a client crash, a grab, a shortcuts-inhibit change
-    /// and a session pause all converge without a cleanup path of their own
+    /// re-checks, once per event-loop turn, that the desktop is still in a state a switcher may
+    /// exist in.
     pub(crate) fn refresh_recent_windows(&mut self, rendering_active: bool) {
         if !self.switcher.is_open() {
             return;
@@ -117,7 +115,7 @@ impl State {
         }
     }
 
-    /// The modifiers that opened the switcher are all released, so its
+    /// the modifiers that opened the switcher are all released, so its
     /// selection becomes the focus. It is asked once per turn from the fold
     /// above rather than from the key event, because a modifier held through a
     /// keymap swap or a virtual keyboard never reaches the physical dispatcher
@@ -134,7 +132,7 @@ impl State {
         }
     }
 
-    /// A window the switcher was offering has gone
+    /// a window the switcher was offering has gone
     pub(crate) fn forget_recent_window(&mut self, id: ViewId) {
         if !self.switcher.forget_view(id) {
             return;
@@ -146,7 +144,7 @@ impl State {
         self.refresh_switcher_overlay();
     }
 
-    /// A reload replaces the behavior and appearance, and closes a live
+    /// a reload replaces the behavior and appearance, and closes a live
     /// switcher: its frozen order and its held modifiers were both taken under
     /// the previous configuration
     pub(crate) fn replace_recent_windows_config(
@@ -161,7 +159,7 @@ impl State {
         self.shell.replace_focus_debounce(config.debounce());
     }
 
-    /// The delay the overlay is held back for, so a quick tap commits without
+    /// the delay the overlay is held back for, so a quick tap commits without
     /// ever drawing it
     pub(crate) fn take_switcher_reveal_deadline(&mut self) -> Option<(u64, Duration)> {
         if !self.switcher_reveal_pending {
@@ -185,7 +183,7 @@ impl State {
         self.refresh_switcher_overlay();
     }
 
-    /// Output topology or scale changed under a live panel
+    /// output topology or scale changed under a live panel
     pub(crate) fn switcher_outputs_changed(&mut self) {
         self.switcher_overlay.outputs_changed();
     }
@@ -235,7 +233,7 @@ impl State {
         }
     }
 
-    /// The modifiers physically held right now
+    /// the modifiers physically held right now
     fn held_binding_modifiers(&self) -> sweets_config::BindingModifiers {
         crate::input::binding_modifiers_for(&self.keyboard().modifier_state())
     }

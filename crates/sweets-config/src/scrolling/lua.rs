@@ -2,8 +2,12 @@ use std::{cell::RefCell, rc::Rc};
 
 use mlua::{Lua, Table, Value};
 
-use super::{ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, SingleColumn};
-use crate::lua::{Candidate, for_each_field, number_value, schema_error, string_value};
+use super::{
+    ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,
+};
+use crate::lua::{
+    Candidate, boolean_value, for_each_field, number_value, schema_error, string_value,
+};
 
 pub(crate) fn install(
     lua: &Lua,
@@ -57,6 +61,32 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
                 ));
             }
             config.scrolling_mut().set_resize_step(basis as u16);
+            Ok(())
+        }
+        "focus" => {
+            let text = string_value(value, "scrolling.focus")?;
+            let focus = ScrollingFocus::parse(&text).ok_or_else(|| {
+                schema_error("scrolling.focus must be fit, center, or center_on_overflow")
+            })?;
+            config.scrolling_mut().set_focus(focus);
+            Ok(())
+        }
+        "follow_min_visible" => {
+            let number = number_value(value, "scrolling.follow_min_visible")?;
+            let basis = (number * f64::from(ColumnWidth::PROPORTION_DENOMINATOR)).round();
+            if !number.is_finite()
+                || !(0.0..=f64::from(ColumnWidth::PROPORTION_DENOMINATOR)).contains(&basis)
+            {
+                return Err(schema_error(
+                    "scrolling.follow_min_visible must be a share from 0 through 1",
+                ));
+            }
+            config.scrolling_mut().set_follow_min_visible(basis as u16);
+            Ok(())
+        }
+        "wrap_focus" => {
+            let wrap = boolean_value(value, "scrolling.wrap_focus")?;
+            config.scrolling_mut().set_wrap_focus(wrap);
             Ok(())
         }
         "single_column" => {

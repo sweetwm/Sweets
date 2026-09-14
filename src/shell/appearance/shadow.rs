@@ -1,10 +1,10 @@
-//! Where one view's drop shadow is drawn, and how far it reaches
+//! where one view's drop shadow is drawn, and how far it reaches
 
 use sweets_config::{CornerRadius, ShadowConfig};
 
 use crate::layout::LayoutRect;
 
-/// Where one view's shadow is drawn, resolved from the rectangles it belongs to
+/// where one view's shadow is drawn, resolved from the rectangles it belongs to
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ShadowGeometry {
     pub(crate) shape: LayoutRect,
@@ -15,13 +15,13 @@ pub(crate) struct ShadowGeometry {
 }
 
 impl ShadowGeometry {
-    /// The rectangle this shadow can put a pixel in
+    /// the rectangle this shadow can put a pixel in
     pub(crate) fn support(self) -> LayoutRect {
         inflate(self.shape, self.reach)
     }
 }
 
-/// Whether this policy draws a shadow for a view in one live state
+/// whether this policy draws a shadow for a view in one live state
 pub(crate) fn draws(config: ShadowConfig, rule: Option<bool>, floating: bool) -> bool {
     if config.draws_nothing() {
         return false;
@@ -32,7 +32,7 @@ pub(crate) fn draws(config: ShadowConfig, rule: Option<bool>, floating: bool) ->
     }
 }
 
-/// Where the shadow for `outer` is drawn
+/// where the shadow for `outer` is drawn
 pub(crate) fn geometry(
     outer: LayoutRect,
     content: LayoutRect,
@@ -76,7 +76,7 @@ pub(crate) fn geometry(
     }
 }
 
-/// The rectangle two others together occupy
+/// the rectangle two others together occupy
 pub(crate) fn union(first: LayoutRect, second: LayoutRect) -> LayoutRect {
     let right = first
         .location
@@ -127,7 +127,7 @@ mod tests {
     use super::{draws, geometry};
     use crate::layout::LayoutRect;
 
-    /// Builds the policy through the real Lua boundary, so these bounds are
+    /// builds the policy through the real Lua boundary, so these bounds are
     /// asserted against what a user can actually write
     fn config(fields: &str) -> ShadowConfig {
         let source = format!("sweets.shadow({{ enabled = true, range = 20, {fields} }})");
@@ -140,7 +140,7 @@ mod tests {
         LayoutRect::new((100, 200), (400, 300))
     }
 
-    /// The window's content rectangle, four logical pixels of border inside it
+    /// the window's content rectangle, four logical pixels of border inside it
     fn content() -> LayoutRect {
         LayoutRect::new((104, 204), (392, 292))
     }
@@ -157,7 +157,7 @@ mod tests {
         let config = config("offset = { -12, 40 }");
         let support = geometry(outer(), content(), CornerRadius::default(), config).support();
         assert_eq!(support, LayoutRect::new((68, 220), (440, 340)));
-        // The shadow has left the window's top edge behind, so a bound over
+        // the shadow has left the window's top edge behind, so a bound over
         // the two together has to reach back up to it
         assert_eq!(
             super::union(outer(), support),
@@ -175,7 +175,7 @@ mod tests {
         );
         assert_eq!(shadow.shape, LayoutRect::new((0, 125), (600, 450)));
         assert_eq!(shadow.radius, CornerRadius::uniform(24));
-        // Same centre as the window it belongs to
+        // same centre as the window it belongs to
         assert_eq!(
             (
                 shadow.shape.location.0 + shadow.shape.size.0 / 2,
@@ -222,7 +222,7 @@ mod tests {
         assert_eq!(scaled.radius, CornerRadius::uniform(24));
     }
 
-    /// A border does not round a square corner, so expanding one must not
+    /// a border does not round a square corner, so expanding one must not
     /// invent a radius the window itself does not have
     #[test]
     fn a_square_corner_stays_square_through_the_expansion() {
@@ -239,7 +239,7 @@ mod tests {
         assert!(draws(config, Some(true), false));
         assert!(!draws(config, Some(false), true));
 
-        // A policy that can put no pixel on screen refuses every rule
+        // a policy that can put no pixel on screen refuses every rule
         assert!(!draws(ShadowConfig::default(), Some(true), true));
     }
 }

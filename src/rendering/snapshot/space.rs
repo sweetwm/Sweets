@@ -1,16 +1,10 @@
-//! Which output space a cached view image is expressed in.
-//!
-//! Cached render elements carry output-local physical coordinates at one
-//! output's scale, because that is what the frame they were taken from was
-//! drawn in. One renderer's image store serves every output that renderer
-//! drives, so an output asking for an image taken on another one has to convert
-//! it into its own space first.
+//! which output space a cached view image is expressed in.
 
 use smithay::utils::{Logical, Physical, Point, Rectangle};
 
 use crate::rendering::{SceneOutput, geometry::physical_rect_from_precise_rounded_edges};
 
-/// The output space one cached image is expressed in.
+/// the output space one cached image is expressed in.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SnapshotOutputSpace {
     name: String,
@@ -39,13 +33,13 @@ impl SnapshotOutputSpace {
         self.scale
     }
 
-    /// True when `output_name` is the output this image was taken on, which is
+    /// true when `output_name` is the output this image was taken on, which is
     /// the one whose frame may retire or re-ring it.
     pub(super) fn owns(&self, output_name: &str) -> bool {
         self.name == output_name
     }
 
-    /// Where an output-local physical point of this space lies on the desktop.
+    /// where an output-local physical point of this space lies on the desktop.
     fn to_global(&self, point: Point<f64, Physical>) -> Point<f64, Logical> {
         point.to_logical(self.scale) + self.geometry.loc.to_f64()
     }
@@ -54,7 +48,7 @@ impl SnapshotOutputSpace {
         (point - self.geometry.loc.to_f64()).to_physical(self.scale)
     }
 
-    /// The logical offset an output-local logical rectangle moves by.
+    /// the logical offset an output-local logical rectangle moves by.
     fn logical_offset_to(&self, target: &Self) -> Point<f64, Logical> {
         (self.geometry.loc - target.geometry.loc).to_f64()
     }
@@ -67,7 +61,7 @@ impl SnapshotOutputSpace {
         target.global_to_local(self.to_global(point))
     }
 
-    /// Both endpoints are converted and the size derived from them, so a
+    /// both endpoints are converted and the size derived from them, so a
     /// relocated rectangle keeps the shared-edge discipline the rest of the
     /// renderer uses rather than rounding location and size apart.
     pub(super) fn relocate_rect(
@@ -102,10 +96,8 @@ mod tests {
     use super::SnapshotOutputSpace;
     use smithay::utils::{Point, Rectangle};
 
-    /// A cached image is expressed in the space of the output that drew it, and
-    /// a window crossing a monitor seam is asked for on the other one too. The
-    /// two monitors here are the shape that hid several cross-output defects on
-    /// real hardware: the same logical size at different densities.
+    /// a cached image is expressed in the space of the output that drew it, and a window crossing a
+    /// monitor seam is asked for on the other one too.
     #[test]
     fn one_image_lands_on_the_same_desktop_pixels_from_either_output() {
         let left = SnapshotOutputSpace::new(
@@ -119,7 +111,7 @@ mod tests {
             1.5,
         );
 
-        // A window at desktop 100,200 is 100,200 physical on the left monitor
+        // a window at desktop 100,200 is 100,200 physical on the left monitor
         // and 150,300 physical past the seam on the right one.
         let on_left = Point::<f64, _>::from((100.0, 200.0));
         assert_eq!(
@@ -131,7 +123,7 @@ mod tests {
             on_left
         );
 
-        // A rectangle converts both endpoints and derives its size from them,
+        // a rectangle converts both endpoints and derives its size from them,
         // so its far edge stays on the same desktop pixel rather than drifting
         // by the rounding of an independently scaled size.
         assert_eq!(
@@ -139,7 +131,7 @@ mod tests {
             Rectangle::new((-3690, 300).into(), (450, 600).into())
         );
 
-        // An output-local logical shape only moves by the offset between the
+        // an output-local logical shape only moves by the offset between the
         // two origins; its size is already density-independent.
         assert_eq!(
             left.relocate_logical(
@@ -149,7 +141,7 @@ mod tests {
             Rectangle::new((-2460.0, 200.0).into(), (300.0, 400.0).into())
         );
 
-        // Its own space is not a relocation, which is what keeps every
+        // its own space is not a relocation, which is what keeps every
         // single-output frame byte-identical to before.
         assert_eq!(
             left,

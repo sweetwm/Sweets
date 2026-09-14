@@ -61,7 +61,7 @@ impl State {
             .collect()
     }
 
-    /// The scene for one purpose
+    /// the scene for one purpose
     pub(crate) fn scene_elements(&mut self, purpose: ScenePurpose) -> Vec<SceneElement> {
         if self.is_session_locked() {
             self.settle_visual_presentation();
@@ -213,7 +213,7 @@ impl State {
         })
     }
 
-    /// Whether the composited scene contains `surface` anywhere in a tree
+    /// whether the composited scene contains `surface` anywhere in a tree
     pub(in crate::protocol) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
         if self.is_session_locked() {
             return self.session_lock_scene_surfaces().iter().any(|visible| {

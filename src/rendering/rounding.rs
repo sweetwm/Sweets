@@ -21,7 +21,7 @@ use crate::shell::BorderFill;
 
 use super::geometry::physical_rect_from_precise_rounded_edges;
 
-/// Texture-to-window mapping retained by the close-snapshot cache.
+/// texture-to-window mapping retained by the close-snapshot cache.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct TextureRoundingMapping {
     pub(super) buffer_size: Size<i32, Logical>,
@@ -348,7 +348,7 @@ impl Element for RoundedBorderRenderElement {
         self.commit
     }
     fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
-        // The backing buffer's physical origin plus logical size would lose the
+        // the backing buffer's physical origin plus logical size would lose the
         // original fractional-scale phase and can move the far edge by a pixel.
         self.geometry
     }
@@ -522,7 +522,7 @@ impl RenderElement<GlesRenderer> for ExtraDamage {
     }
 }
 
-/// The gradient-stop uniform names, one per accepted stop
+/// the gradient-stop uniform names, one per accepted stop
 const FILL_STOP_UNIFORMS: [&str; BorderFill::MAX_STOPS] = [
     "fill_stops[0]",
     "fill_stops[1]",
@@ -544,7 +544,7 @@ fn fill_uniform_names() -> impl Iterator<Item = UniformName<'static>> {
         ])
 }
 
-/// Only the stops the fill actually has are written. A stale value left in a
+/// only the stops the fill actually has are written. A stale value left in a
 /// higher element by an earlier draw is never read, because `fill_count`
 /// bounds the shader's loop
 pub(super) fn fill_uniforms(fill: BorderFill) -> impl Iterator<Item = Uniform<'static>> {
@@ -685,7 +685,7 @@ pub(super) fn shaders(
         .unwrap_or_default()
 }
 
-/// The shadow falloff program, compiled with the rest of the shaped fills
+/// the shadow falloff program, compiled with the rest of the shaped fills
 pub(super) fn shadow_shader(renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
     let _ = shaders(renderer);
     renderer
@@ -732,7 +732,7 @@ fn input_to_shape<E: Element>(
     shape: Rectangle<f64, Logical>,
     mapping: TextureRoundingMapping,
 ) -> Mat3 {
-    // Adapted from niri's Smithay buffer-to-window mapping (GPL-3.0-or-later).
+    // adapted from niri's Smithay buffer-to-window mapping (GPL-3.0-or-later).
     let element_geometry = element.geometry(scale.into());
     let element_location = Vec2::new(element_geometry.loc.x as f32, element_geometry.loc.y as f32);
     let element_size = Vec2::new(
@@ -863,7 +863,7 @@ mod tests {
     #[test]
     fn rounded_surface_mask_rejects_the_fractional_far_edge_overhang() {
         let shape = Rectangle::<f64, Logical>::new((1001.0, 12.0).into(), (1547.0, 1420.0).into());
-        // Smithay derives this surface width from an already rounded physical
+        // smithay derives this surface width from an already rounded physical
         // origin, so the element can be one pixel wider than the shared clip.
         let element = ExtraDamage::new(
             Id::new(),

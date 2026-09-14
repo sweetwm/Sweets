@@ -32,7 +32,7 @@ pub(crate) enum SurfaceDamagePolicy {
     FullOnFractionalScale,
 }
 
-/// What this frame does for the renderer's cached image of a view
+/// what this frame does for the renderer's cached image of a view
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum SceneViewImage {
     #[default]
@@ -42,7 +42,7 @@ pub(crate) enum SceneViewImage {
 }
 
 impl SceneViewImage {
-    /// The view whose image this frame replaces, if any
+    /// the view whose image this frame replaces, if any
     pub(crate) const fn refreshed(self) -> Option<super::ImageId> {
         match self {
             Self::Refresh(image) => Some(image),
@@ -50,7 +50,7 @@ impl SceneViewImage {
         }
     }
 
-    /// The view whose image must survive this frame, however it was produced
+    /// the view whose image must survive this frame, however it was produced
     pub(crate) const fn retained(self) -> Option<super::ImageId> {
         match self {
             Self::Refresh(image) | Self::Retain(image) => Some(image),
@@ -138,23 +138,16 @@ impl SceneSurface {
     }
 }
 
-/// Which outputs one resize transition belongs to while it runs
+/// which outputs one resize transition belongs to while it runs
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ResizeOutputOwnership {
-    /// The output this transition started on, fixed for its whole run.
-    ///
-    /// Deliberately not the pacing output. A crossing motion hands its clock
-    /// to the destination once the window's majority has moved there, so
-    /// `GeometryMotion::pacing_output` answers differently for the second half
-    /// of every crossing while this does not. Reading the two as one published
-    /// a view's cached image on the monitor being left; see
-    /// `ResizeEntry::owns_content`.
+    /// the output this transition started on, fixed for its whole run.
     source: String,
     outputs: super::transition::motion::MotionOutputs,
 }
 
 impl ResizeOutputOwnership {
-    /// A resize that may be drawn only on the output it started on
+    /// a resize that may be drawn only on the output it started on
     pub(crate) fn confined(source: String) -> Self {
         Self {
             source,
@@ -169,7 +162,7 @@ impl ResizeOutputOwnership {
         }
     }
 
-    /// True while this resize may only be drawn on the output it started on
+    /// true while this resize may only be drawn on the output it started on
     pub(crate) const fn is_confined(&self) -> bool {
         self.outputs.is_confined()
     }
@@ -189,7 +182,7 @@ impl ResizeOutputOwnership {
     }
 }
 
-/// What one shaped fill covers
+/// what one shaped fill covers
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SceneFillKind {
     Ring,
@@ -242,9 +235,9 @@ pub(crate) struct SceneSolid {
     pub(crate) output_name: String,
 }
 
-/// Which compositor overlay a [`SceneMemory`] raster is.
+/// which compositor overlay a [`SceneMemory`] raster is.
 ///
-/// Each keeps its own upload diagnostic in the renderer.
+/// each keeps its own upload diagnostic in the renderer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SceneOverlay {
     ConfigError,
@@ -530,9 +523,7 @@ impl ShellState {
                         .collect::<Vec<_>>();
                     let mut root =
                         frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
-                    // The callback/output scene has historically identified
-                    // every live managed root, independently of close-cache
-                    // eligibility in the display scene
+                    // callback scenes identify every live root, even without a display cache entry
                     root.image = SceneViewImage::Refresh(id.into());
                     surfaces.push(root);
                     Some(surfaces)
@@ -543,7 +534,7 @@ impl ShellState {
         scene
     }
 
-    /// The rectangle that replaces one outgoing image in a blocked scene, and
+    /// the rectangle that replaces one outgoing image in a blocked scene, and
     /// `None` when this scene is not blocked for it
     fn blocked_outgoing_element(
         &self,
@@ -555,11 +546,11 @@ impl ShellState {
             .then(|| SceneElement::Border(presentation.block_out_element()))
     }
 
-    /// Assembles the scene for one purpose
+    /// assembles the scene for one purpose
     pub(crate) fn scene_elements(&mut self, purpose: ScenePurpose) -> Vec<SceneElement> {
         let ids = self.visual_presentation_order();
         let visually_focused = self.visually_focused_view();
-        // Off in an ordinary session; see `audit::CoverageProbe`.
+        // off in an ordinary session; see `audit::CoverageProbe`.
         let probing = self.drawn_coverage_probe_is_enabled();
         let mut drawn = Vec::new();
         let mut elements = self
@@ -567,7 +558,7 @@ impl ShellState {
             .into_iter()
             .map(SceneElement::Surface)
             .collect::<Vec<_>>();
-        // Detached images keep the order they had in the source scene, so a
+        // detached images keep the order they had in the source scene, so a
         // closing window never jumps above a sibling it was drawn under
         let mut detached = self
             .outgoing_of(super::OutgoingKind::is_detached)
@@ -688,7 +679,7 @@ impl ShellState {
                             dim.snapshot_owner = snapshot_owner;
                             dim
                         });
-                    // The shadow follows the rectangle the renderer is drawing
+                    // the shadow follows the rectangle the renderer is drawing
                     // rather than the slot, so a window travelling to a new
                     // size carries it instead of leaving one behind
                     let shadow = self.scene_shadow_for_view(
@@ -807,7 +798,7 @@ impl ShellState {
                             dim.fill = dim.fill.scaled(sample.visibility);
                             dim
                         });
-                    // A shadow is never baked into a whole-object texture:
+                    // a shadow is never baked into a whole-object texture:
                     // that texture is bounded by the outer rectangle and the
                     // falloff reaches outside it. It is projected through the
                     // same transform instead, exactly as the backdrop is
@@ -912,7 +903,7 @@ impl ShellState {
                             dim.fill = dim.fill.scaled(sample.fade);
                             dim
                         });
-                    // A shadow is never baked into a whole-object texture:
+                    // a shadow is never baked into a whole-object texture:
                     // that texture is bounded by the outer rectangle and the
                     // falloff reaches outside it. It is projected through the
                     // same transform instead, exactly as the backdrop is
@@ -1054,7 +1045,7 @@ impl ShellState {
                         })
                         .map(SceneElement::Border),
                 );
-                // Bottom-most of the view's own run: below its ring, below
+                // bottom-most of the view's own run: below its ring, below
                 // its backdrop effect and below its content, so nothing it
                 // casts is drawn over the window casting it
                 if let Some(mut shadow) = self.scene_shadow_for_view(
@@ -1137,7 +1128,7 @@ impl ShellState {
         ))
     }
 
-    /// The shadow one view is drawn with, at its settled geometry
+    /// the shadow one view is drawn with, at its settled geometry
     #[expect(
         clippy::too_many_arguments,
         reason = "one shaped fill needs its view, its two rectangles, its radius \
@@ -1322,7 +1313,7 @@ pub(super) fn project_opening_blur(effect: &mut SceneBlur, anchor: LayoutRect, s
     project_window_blur(effect, anchor, scale, (0, 0));
 }
 
-/// The drawn rectangle of one transition grown by the shadow it carries
+/// the drawn rectangle of one transition grown by the shadow it carries
 fn shadow_grown(geometry: LayoutRect, shadow: Option<&SceneBorder>) -> Rectangle<i32, Logical> {
     let drawn = Rectangle::new(geometry.location.into(), geometry.size.into());
     shadow.map_or(drawn, |shadow| {
@@ -1337,7 +1328,7 @@ fn shadow_grown(geometry: LayoutRect, shadow: Option<&SceneBorder>) -> Rectangle
     })
 }
 
-/// Whether one output-owned transition is drawn on `output_name`
+/// whether one output-owned transition is drawn on `output_name`
 fn output_owned_animation_visible(
     owner: &str,
     output_name: &str,
@@ -1403,7 +1394,7 @@ pub(super) fn project_window_blur(
     }
 }
 
-/// Projects one view's shadow through the same whole-object transform its
+/// projects one view's shadow through the same whole-object transform its
 /// content takes, so a scaled or displaced window carries its shadow with it
 /// rather than leaving a settled one behind at the slot
 pub(super) fn project_window_shadow(
@@ -1493,7 +1484,7 @@ fn resize_fallback_borders(
         .collect()
 }
 
-/// The shadow a degraded fallback draws, with a scene identity of its own
+/// the shadow a degraded fallback draws, with a scene identity of its own
 fn fallback_shadow_element(
     outer: LayoutRect,
     content: LayoutRect,
@@ -1515,7 +1506,7 @@ fn fallback_shadow_element(
     ))
 }
 
-/// The dim a degraded fallback draws, with a scene identity of its own
+/// the dim a degraded fallback draws, with a scene identity of its own
 fn fallback_dim_element(
     content: LayoutRect,
     dim: sweets_config::ViewDim,
@@ -1669,7 +1660,7 @@ mod tests {
         let left = Rectangle::new((0, 0).into(), (100, 100).into());
         let right = Rectangle::new((100, 0).into(), (100, 100).into());
         let far = Rectangle::new((200, 0).into(), (100, 100).into());
-        // Still wholly on the monitor it is leaving.
+        // still wholly on the monitor it is leaving.
         let drawn = Rectangle::new((10, 10).into(), (40, 40).into());
         let crossing = ResizeOutputOwnership {
             source: "left".to_owned(),
@@ -1677,7 +1668,7 @@ mod tests {
         };
         assert!(crossing.visible_on(drawn, "left", left));
         assert!(crossing.visible_on(drawn, "right", right));
-        // A third monitor the transition does not own never sees it
+        // a third monitor the transition does not own never sees it
         assert!(!crossing.visible_on(drawn, "far", far));
 
         let confined = ResizeOutputOwnership::confined("left".to_owned());

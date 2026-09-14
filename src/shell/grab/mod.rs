@@ -69,7 +69,7 @@ impl ShellState {
             .map(|view| view.id())?;
         let tiled = !self.desktop.is_floating(id);
         if tiled && kind == GrabKind::Move {
-            // Preserve the last frame the user actually saw before replacing a
+            // preserve the last frame the user actually saw before replacing a
             // cosmetic relayout with direct manipulation. Resize snapshots stay
             // held until their first immutable renderer copy exists
             self.capture_resize_presentation();
@@ -98,7 +98,7 @@ impl ShellState {
                         self.finish_resize_transactions();
                         return None;
                     };
-                    // The anchor may have moved the window under the pointer in
+                    // the anchor may have moved the window under the pointer in
                     // one step. `visual_origin` is where it was actually drawn,
                     // so the grab travels from there; see `centering`.
                     self.begin_drag_centering(id, visual_origin);
@@ -181,7 +181,7 @@ impl ShellState {
             return false;
         }
         if kind == GrabKind::Move {
-            // A move grab admits its dragged appearance only once it has
+            // a move grab admits its dragged appearance only once it has
             // travelled, so a client titlebar press that never moves cannot
             // start a crossfade it immediately reverses
             self.desktop.mark_move_overlay_moved(grab.view_id());
@@ -200,7 +200,7 @@ impl ShellState {
         let mut topology_changed = false;
         if let WindowGrabStart::Tiled(grab) = grab {
             self.capture_resize_presentation();
-            // A release lets go of what is on screen, which is the anchored
+            // a release lets go of what is on screen, which is the anchored
             // rectangle plus whatever centering residual is left.
             let drawn = self.end_drag_centering(view_id);
             let finish = self.desktop.finish_tiled_move(grab, point);
@@ -212,7 +212,7 @@ impl ShellState {
             if let Some(released_outer) = released_outer {
                 self.retain_tiled_drop_release_presentation(view_id, released_outer);
             }
-            // A successful drop starts from the pointer-controlled overlay,
+            // a successful drop starts from the pointer-controlled overlay,
             // not the last tiled slot. Hand it off as complete final-size
             // movement so the general resize snapshot path remains untouched.
             self.pending_layout_reposition =

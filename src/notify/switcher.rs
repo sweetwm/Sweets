@@ -24,7 +24,7 @@ pub(crate) struct SwitcherRow {
     pub(crate) icon: Option<SwitcherIcon>,
 }
 
-/// One square icon, premultiplied R, G, B, A, row-major
+/// one square icon, premultiplied R, G, B, A, row-major
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct SwitcherIcon {
     pub(crate) edge: i32,
@@ -32,7 +32,7 @@ pub(crate) struct SwitcherIcon {
 }
 
 impl SwitcherContent {
-    /// Builds the panel content, choosing each window's icon closest to the
+    /// builds the panel content, choosing each window's icon closest to the
     /// configured edge without ever rendering a new one
     pub(crate) fn new(entries: &[SwitcherEntry], selected: usize, icon_size: i32) -> Self {
         Self {
@@ -51,7 +51,7 @@ impl SwitcherContent {
     }
 }
 
-/// The retained buffer whose edge is nearest the one the panel draws. A themed
+/// the retained buffer whose edge is nearest the one the panel draws. A themed
 /// name with no retained pixels resolves nothing rather than rasterizing an
 /// icon theme inside the compositor
 fn best_icon(entry: &SwitcherEntry, wanted: i32) -> Option<SwitcherIcon> {
@@ -97,7 +97,7 @@ impl SwitcherOverlay {
         }
     }
 
-    /// Shows the panel on one output, or clears it. Returns whether the display
+    /// shows the panel on one output, or clears it. Returns whether the display
     /// changed and therefore owes a redraw
     pub(crate) fn show(&mut self, content: Option<(SwitcherContent, String)>) -> bool {
         let (content, output) = match content {
@@ -124,11 +124,11 @@ impl SwitcherOverlay {
             return false;
         }
         self.style = style.clone();
-        // A reload closes a live switcher, so there is never a panel to restyle
+        // a reload closes a live switcher, so there is never a panel to restyle
         false
     }
 
-    /// Output topology or scale changed under a live panel, so its buffer no
+    /// output topology or scale changed under a live panel, so its buffer no
     /// longer describes the screen
     pub(crate) fn outputs_changed(&mut self) {
         if self.content.is_some() {
@@ -239,7 +239,7 @@ mod tests {
         }]
     }
 
-    /// One pixel of a rendered panel, so a test can tell a panel that is on
+    /// one pixel of a rendered panel, so a test can tell a panel that is on
     /// screen from one that has only been requested
     fn rendered() -> worker::RenderedOverlay {
         worker::RenderedOverlay {
@@ -285,7 +285,7 @@ mod tests {
             .take_render_request(&outputs())
             .expect("a live panel should request rendering");
 
-        // The walk moved on while that render was in flight
+        // the walk moved on while that render was in flight
         overlay.show(Some(content(2)));
         assert!(!overlay.apply(worker::SwitcherResult {
             revision: first.revision,

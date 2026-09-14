@@ -15,7 +15,7 @@ pub(in crate::protocol) fn rules_for_configuration(
     let mut rules = pending
         .into_iter()
         .map(|(name, head)| {
-            // The protocol cannot express an RGB range, so a head keeps the
+            // the protocol cannot express an RGB range, so a head keeps the
             // one it already has rather than resetting it to `auto`
             let rgb_range = snapshot
                 .iter()

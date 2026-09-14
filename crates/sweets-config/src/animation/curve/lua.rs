@@ -1,5 +1,4 @@
-//! The Lua syntax of a curve: declaring one by name, and reading a `curve`
-//! field that is either a name or the control points themselves
+//! Lua syntax of a curve: declaring one by name
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -11,7 +10,7 @@ use crate::{
     lua::{Candidate, number_value, schema_error, string_value},
 };
 
-/// Install `sweets.curve(NAME, { x1, y1, x2, y2 })`
+/// install `sweets.curve(NAME, { x1, y1, x2, y2 })`
 pub(crate) fn install(
     lua: &Lua,
     sweets: &Table,
@@ -21,7 +20,7 @@ pub(crate) fn install(
         "curve",
         lua.create_function(move |_, (name, points): (Value, Value)| {
             let mut candidate = candidate.borrow_mut();
-            // Not `String`: mlua coerces a number into one, so `sweets.curve(42, ..)`
+            // not `String`: mlua coerces a number into one, so `sweets.curve(42, ..)`
             // would silently declare a curve named `42`
             let name = string_value(name, "sweets.curve name")?;
             let curve = curve_points(points, &format!("sweets.curve(\"{name}\")"))?;
@@ -51,7 +50,7 @@ fn declare_error(name: &str, error: CurveNameError) -> mlua::Error {
     })
 }
 
-/// A `curve` field, which is either a declared name or the control points
+/// `curve` field, which is either a declared name or the control points
 pub(crate) fn curve_value(
     value: Value,
     field: &str,
@@ -70,7 +69,7 @@ pub(crate) fn curve_value(
     curve_points(value, field)
 }
 
-/// The four control points themselves, as `sweets.curve` and an inline
+/// the four control points themselves, as `sweets.curve` and an inline
 /// `curve = { .. }` both take them
 fn curve_points(value: Value, field: &str) -> mlua::Result<AnimationCurve> {
     let Value::Table(table) = value else {

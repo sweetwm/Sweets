@@ -1,80 +1,50 @@
-//! Who currently owns the presentation, and how each owner lets go.
-//!
-//! Between two settled desktops something holds what the user sees. Every
-//! member of that set now lives in one [`crate::shell::transaction::Presentation`],
-//! but they are still distinguishable, and deliberately so: naming which one
-//! holds the desktop is what turns a frozen screen into a one-line diagnosis.
-//!
-//! The list below is the whole set. It previously existed only as a twelve
-//! clause condition inside the settled-presentation audit, which meant every
-//! new owner had to remember to add itself there: forgetting made the audit
-//! silently stop observing during that owner's transitions, leaving a detector
-//! with a hole in it. The two questions asked of the set - who holds it, and
-//! how it settles - are now written from the same enumeration, so a new owner
-//! fails to compile until both are answered.
-//!
-//! This asks a different question from
-//! [`crate::shell::ShellState::presentation_transaction_is_active`], which is the
-//! protocol phase alone. A queued pointer-follow intent waits for that phase
-//! and deliberately not for the animation that follows it.
+//! who currently owns the presentation, and how each owner lets go.
 
 use crate::desktop::ViewId;
 use crate::shell::ShellState;
 
-/// The family a capture belongs to.
-///
-/// A capture opens a new transition, and section 4.4 of the transition design
-/// says a new transition supersedes the active one. Everything the incoming
-/// capture does not own therefore settles first, so no stale sample is carried
-/// into the round about to open. Only the family opening the round keeps its
-/// own transition, because that transition is what the round is for.
+/// the family a capture belongs to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum CaptureSource {
-    /// An ordinary topology change: layout, resize, open, close or migration.
+    /// an ordinary topology change: layout, resize, open, close or migration.
     Topology,
     NumberedWorkspace,
     SpecialWorkspace,
 }
 
-/// Which workspace transition a handoff started, if any.
-///
-/// The two families were asked separately and answered with a bool each, which
-/// left the caller holding two flags that can both be true and a branch to
-/// decide what that means. One question with one answer removes the pair: a
-/// numbered slide also cancels opening fades, a special overlay does not, and
-/// a slide wins when a round somehow started both.
+/// which workspace transition a handoff started, if any.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum WorkspaceHandoff {
     None,
-    /// A numbered workspace slid across an output.
+    /// a numbered workspace slid across an output.
     Numbered,
-    /// The special workspace overlay appeared or left.
+    /// the special workspace overlay appeared or left.
     Special,
 }
 
-/// One subsystem holding the presentation between settled states.
+/// one subsystem holding the presentation between settled states.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum PresentationOwner {
-    /// A held-presentation transaction is fencing its participants.
+    /// a held-presentation transaction is fencing its participants.
     Transaction,
-    /// A round is coalesced behind the active one.
+    /// a round is coalesced behind the active one.
     QueuedTransaction,
     Opening,
-    /// A held image of something that has left the scene: a closing window, a
+    /// a held image of something that has left the scene: a closing window, a
     /// minimizing window, or a vacated tile cover.
     Outgoing,
     WorkspaceTransition,
     SpecialWorkspace,
-    /// An interactive move overlay owns the dragged window.
+    /// an interactive move overlay owns the dragged window.
     MoveOverlay,
-    /// A pointer-driven tiled or floating resize owns the layout.
+    /// a pointer-driven tiled or floating resize owns the layout.
     InteractiveResize,
-    /// A view is animating its geometry.
+    /// a view is animating its geometry.
     GeometryMotion,
 }
 
 impl PresentationOwner {
-    /// Every owner, so the settle path can be driven from the same list the
+    /// every owner, so the settle path can be driven from the same list the
     /// owner question is answered from.
     const EVERY: [Self; 9] = [
         Self::Transaction,
@@ -88,10 +58,10 @@ impl PresentationOwner {
         Self::GeometryMotion,
     ];
 
-    /// True when this owner lets go because the desktop was told to stop
+    /// true when this owner lets go because the desktop was told to stop
     /// animating, rather than on its own terms.
     ///
-    /// A protocol round completes or reaches its deadline, and a pointer grab
+    /// a protocol round completes or reaches its deadline, and a pointer grab
     /// belongs to the user; everything else is cosmetic and settles.
     const fn settles_with_the_desktop(self) -> bool {
         match self {
@@ -107,9 +77,9 @@ impl PresentationOwner {
         }
     }
 
-    /// True when a person is holding the presentation through physical input.
+    /// true when a person is holding the presentation through physical input.
     ///
-    /// Direct manipulation has no bounded duration by design: the grab lasts
+    /// direct manipulation has no bounded duration by design: the grab lasts
     /// as long as the user drags, so it is never evidence of a stuck desktop.
     pub(in crate::shell) const fn is_direct_manipulation(self) -> bool {
         matches!(self, Self::MoveOverlay | Self::InteractiveResize)
@@ -117,9 +87,9 @@ impl PresentationOwner {
 }
 
 impl ShellState {
-    /// The subsystem currently holding the presentation, if any.
+    /// the subsystem currently holding the presentation, if any.
     ///
-    /// Order is diagnostic only: when several hold at once this names the one
+    /// order is diagnostic only: when several hold at once this names the one
     /// closest to the protocol, which is the most useful to see first.
     pub(in crate::shell) fn presentation_owner(&self) -> Option<PresentationOwner> {
         if self.presentation_transaction_is_active() {
@@ -152,28 +122,12 @@ impl ShellState {
         None
     }
 
-    /// Settles every cosmetic transition to its target at once.
-    ///
-    /// Renderer loss, session deactivation, output topology changes, output
-    /// power loss and session lock all need the desktop to stop animating and
-    /// show its target immediately. Every one of those call sites used to
-    /// enumerate the families by hand, and the lists had already drifted: one
-    /// forgot resizes, so a live resize survived an output topology change
-    /// that had just invalidated the geometry it was travelling towards.
-    ///
-    /// The enumeration now exists once, directly below the one that answers
-    /// which owner holds the presentation, because they are the same list read
-    /// two ways. Adding an owner means adding it to both, in one place.
-    ///
-    /// `Transaction`, `QueuedTransaction`, `MoveOverlay` and
-    /// `InteractiveResize` are deliberately absent: a protocol round must
-    /// complete or reach its own deadline, and a pointer grab belongs to the
-    /// user rather than to a renderer failure.
+    /// settles every cosmetic transition to its target at once.
     pub(crate) fn settle_visual_presentation(&mut self) -> bool {
         let mut changed = false;
         for owner in PresentationOwner::EVERY {
             changed |= match owner {
-                // A round and a grab are not this function's to end.
+                // a round and a grab are not this function's to end.
                 PresentationOwner::Transaction
                 | PresentationOwner::QueuedTransaction
                 | PresentationOwner::MoveOverlay
@@ -187,7 +141,7 @@ impl ShellState {
                     self.settle_numbered_workspace_transitions()
                 }
                 PresentationOwner::SpecialWorkspace => self.settle_special_workspace_transition(),
-                // Covers both geometry motions and the visual phase owning them.
+                // covers both geometry motions and the visual phase owning them.
                 PresentationOwner::GeometryMotion => self.settle_window_relayout(),
             };
         }
@@ -196,7 +150,7 @@ impl ShellState {
         changed
     }
 
-    /// Starts whichever workspace transition this round made ready
+    /// starts whichever workspace transition this round made ready
     pub(in crate::shell) fn handoff_workspace_transitions(
         &mut self,
         source_order: &[ViewId],
@@ -218,7 +172,7 @@ impl ShellState {
         }
     }
 
-    /// Hands out the next transition generation
+    /// hands out the next transition generation
     pub(crate) fn next_generation(&mut self) -> crate::animation::TransitionGeneration {
         let generation = self.presentation.next_transition_generation;
         self.presentation.next_transition_generation =
@@ -226,7 +180,7 @@ impl ShellState {
         generation
     }
 
-    /// Settles every group transition the incoming capture does not own
+    /// settles every group transition the incoming capture does not own
     pub(in crate::shell) fn settle_superseded_transitions(
         &mut self,
         source: CaptureSource,
@@ -241,10 +195,10 @@ impl ShellState {
         changed
     }
 
-    /// Settles every transition presenting a transformed sample
+    /// settles every transition presenting a transformed sample
     pub(crate) fn settle_transformed_presentations(&mut self) -> bool {
         let mut changed = false;
-        // A resize that took over an opening carries the rest of that
+        // a resize that took over an opening carries the rest of that
         // transform, so it draws away from its slot for exactly the same
         // reason and settles under exactly the same rule
         let transformed = self
@@ -268,7 +222,7 @@ impl ShellState {
             }
         }
         if !transformed.is_empty() {
-            // Its siblings keep animating, so only the batch membership drops -
+            // its siblings keep animating, so only the batch membership drops -
             // and it has to, or the visual phase holds the transition slot for
             // a member that no longer moves
             self.prune_relayout_batch();

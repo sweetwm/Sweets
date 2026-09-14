@@ -233,7 +233,7 @@ impl SceneSurface {
 }
 
 impl SceneBlur {
-    /// Project one destination protocol effect through the same target-to-current
+    /// project one destination protocol effect through the same target-to-current
     /// geometry transform as an isolated resize snapshot.
     pub(crate) fn projected_resize(
         mut self,
@@ -271,11 +271,7 @@ impl SceneBlur {
     }
 }
 
-/// Retains the protocol-effect geometry admitted with one synchronized visual
-/// transition. A later superseded client commit may carry a smaller surface
-/// tree while the renderer deliberately keeps the last covering destination
-/// texture. Effects must follow that same retained destination rather than
-/// exposing the newly uncovered area behind translucent client pixels.
+/// retains the protocol-effect geometry admitted with one synchronized visual transition.
 #[derive(Default)]
 pub(in crate::shell) struct RetainedProtocolBlurs(OnceCell<Vec<SceneBlur>>);
 

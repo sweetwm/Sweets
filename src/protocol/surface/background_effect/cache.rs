@@ -1,4 +1,4 @@
-//! Commit-synchronized, bounded background-effect region cache.
+//! commit-synchronized, bounded background-effect region cache.
 
 use std::sync::{Arc, Mutex};
 

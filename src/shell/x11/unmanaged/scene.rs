@@ -64,7 +64,7 @@ impl ShellState {
         self.unmanaged_x11_scene_surfaces_for(crate::capture::ScenePurpose::Display)
     }
 
-    /// Override-redirect surfaces for one scene purpose
+    /// override-redirect surfaces for one scene purpose
     pub(crate) fn unmanaged_x11_scene_surfaces_for(
         &self,
         purpose: crate::capture::ScenePurpose,
@@ -134,7 +134,7 @@ impl ShellState {
         })
     }
 
-    /// Whether any override-redirect window is blocked in this scene
+    /// whether any override-redirect window is blocked in this scene
     pub(crate) fn any_unmanaged_x11_blocked(&self, purpose: crate::capture::ScenePurpose) -> bool {
         purpose.may_block()
             && self.unmanaged_x11.iter().any(|window| {
@@ -143,7 +143,7 @@ impl ShellState {
             })
     }
 
-    /// Which capture paths replace one override-redirect window, resolved from
+    /// which capture paths replace one override-redirect window, resolved from
     /// the managed window it ultimately belongs to
     pub(crate) fn unmanaged_x11_block_out_from(
         &self,

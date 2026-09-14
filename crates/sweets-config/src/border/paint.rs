@@ -1,6 +1,6 @@
 use crate::Rgba;
 
-/// One border colour: a single colour, or an evenly spaced linear gradient
+/// one border colour: a single colour, or an evenly spaced linear gradient
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BorderPaint {
     stops: [Rgba; Self::MAX_STOPS],
@@ -9,13 +9,13 @@ pub struct BorderPaint {
 }
 
 impl BorderPaint {
-    /// Largest accepted number of gradient stops
+    /// largest accepted number of gradient stops
     pub const MAX_STOPS: usize = 8;
 
-    /// Largest accepted angle, one degree short of a full turn
+    /// largest accepted angle, one degree short of a full turn
     pub const MAX_ANGLE: u16 = 359;
 
-    /// The colour drawn across the whole ring
+    /// the colour drawn across the whole ring
     pub(crate) const fn solid(color: Rgba) -> Self {
         Self {
             stops: [color; Self::MAX_STOPS],
@@ -24,7 +24,7 @@ impl BorderPaint {
         }
     }
 
-    /// A gradient over `stops`, travelling `angle` degrees clockwise from left
+    /// a gradient over `stops`, travelling `angle` degrees clockwise from left
     /// to right
     pub(crate) fn gradient(stops: &[Rgba], angle: u16) -> Option<Self> {
         if stops.is_empty() || stops.len() > Self::MAX_STOPS || angle > Self::MAX_ANGLE {
@@ -40,17 +40,17 @@ impl BorderPaint {
         Some(paint)
     }
 
-    /// The gradient stops, in order, always at least one
+    /// the gradient stops, in order, always at least one
     pub fn stops(&self) -> &[Rgba] {
         &self.stops[..usize::from(self.count).clamp(1, Self::MAX_STOPS)]
     }
 
-    /// Degrees clockwise from left-to-right. Meaningless for a solid colour
+    /// degrees clockwise from left-to-right. Meaningless for a solid colour
     pub fn angle(self) -> u16 {
         self.angle
     }
 
-    /// Whether this paint is one colour rather than a gradient
+    /// whether this paint is one colour rather than a gradient
     pub fn is_solid(self) -> bool {
         self.count <= 1
     }

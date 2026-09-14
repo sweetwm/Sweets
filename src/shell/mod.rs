@@ -10,7 +10,8 @@ use tracing::{debug, info};
 use crate::{
     desktop::{
         ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction,
-        LayoutResetScope, OutputDescriptor, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
+        LayoutResetScope, OutputDescriptor, ResizeAxis, ResizeDirection, RevealIntent, ViewId,
+        WorkspaceId,
     },
     layout::LayoutRect,
 };
@@ -93,13 +94,13 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) minimized: bool,
     pub(crate) fullscreen: bool,
     pub(crate) floating: bool,
-    /// Whether this view is carried onto every numbered workspace its output shows
+    /// whether this view is carried onto every numbered workspace its output shows
     pub(crate) pinned: bool,
     pub(crate) urgent: bool,
-    /// Whether this view's `idle_inhibit` window rule is currently satisfied
+    /// whether this view's `idle_inhibit` window rule is currently satisfied
     pub(crate) idle_inhibit: bool,
     pub(crate) workspace: crate::desktop::WorkspaceRef,
-    /// Name of the special workspace holding this view, when it is in one
+    /// name of the special workspace holding this view, when it is in one
     pub(crate) special_name: Option<sweets_config::SpecialName>,
     pub(crate) output_name: Option<String>,
     pub(crate) target: Option<LayoutRect>,
@@ -135,7 +136,7 @@ pub(crate) struct ShellState {
     opening_rules: OpeningRuleSet,
     appearance_rules: AppearanceRuleSet,
     presentation_audit: audit::PresentationAudit,
-    /// Set when the shell changed presented state outside a transaction and
+    /// set when the shell changed presented state outside a transaction and
     /// nothing else will ask for the frame that shows it.
     presentation_redraw: bool,
 }
@@ -144,41 +145,35 @@ struct FloatingResize {
     view_id: crate::desktop::ViewId,
 }
 
-/// One presentation whose view is in the source scene and absent from the
-/// target, held from a renderer-owned image until a barrier releases it.
-///
-/// Closing windows, minimizing windows and vacated tile covers are the same
-/// thing seen from three policies. None can be drawn from a live surface any
-/// more, all hold still until the reflow that replaces them is ready, and all
-/// retire at a barrier. Only [`OutgoingKind`] and the policy that admits them
-/// differ, so they share one list, one frame hook and one retirement path.
+/// one presentation whose view is in the source scene and absent from the target, held from a
+/// renderer-owned image until a barrier releases it.
 pub(super) struct OutgoingPresentation {
     view_id: crate::desktop::ViewId,
     output_name: String,
     kind: OutgoingKind,
     barrier: Option<Barrier>,
-    /// Where the view sat in the source presentation order, which is the order
+    /// where the view sat in the source presentation order, which is the order
     /// these images keep among themselves once they are detached from it.
     source_rank: usize,
     special: bool,
     effects: Vec<SceneBlur>,
-    /// The shadow captured with the image, at the geometry it was frozen at.
-    /// Its owner may already be gone, so nothing can re-resolve it
+    /// the shadow captured with the image, at the geometry it was frozen at.
+    /// its owner may already be gone, so nothing can re-resolve it
     shadow: Option<SceneBorder>,
     fade: transition::visibility::WindowVisibilityFade,
     block_out_from: sweets_config::BlockOutFrom,
     block_out_id: smithay::backend::renderer::element::Id,
 }
 
-/// Which policy owns an outgoing presentation, and the state only it needs.
+/// which policy owns an outgoing presentation, and the state only it needs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum OutgoingKind {
-    /// A window that has closed. `held_focus` keeps the visual focus border on
+    /// a window that has closed. `held_focus` keeps the visual focus border on
     /// this image until the survivor's final geometry is presented.
     Closing { held_focus: bool },
-    /// A window that has minimized, and that a rapid toggle may reverse.
+    /// a window that has minimized, and that a rapid toggle may reverse.
     Minimizing,
-    /// A frozen copy of a tiled root left in its source slot while the live
+    /// a frozen copy of a tiled root left in its source slot while the live
     /// root follows an interactive move. It never travels: it holds still and
     /// retires with the sibling reflow barrier, so client configure latency
     /// cannot expose the vacated workspace area.
@@ -186,7 +181,7 @@ pub(super) enum OutgoingKind {
 }
 
 impl OutgoingKind {
-    /// True for an image detached from the scene, which draws above live
+    /// true for an image detached from the scene, which draws above live
     /// content. A vacated cover instead draws below live roots, because the
     /// window it copies is still on screen following the pointer.
     pub(super) const fn is_detached(self) -> bool {
@@ -299,7 +294,7 @@ impl ShellState {
         self.desktop.special_workspaces()
     }
 
-    /// Applies the special workspace names the accepted configuration addresses
+    /// applies the special workspace names the accepted configuration addresses
     pub(crate) fn replace_special_names(&mut self, names: &[sweets_config::SpecialName]) {
         self.desktop.replace_special_names(names);
     }
@@ -325,12 +320,12 @@ impl ShellState {
         self.desktop.sync_outputs(outputs);
     }
 
-    /// The accepted animation policy
+    /// the accepted animation policy
     pub(crate) const fn animations(&self) -> sweets_config::AnimationsConfig {
         self.animations
     }
 
-    /// Installs the work areas that close an output-topology change
+    /// installs the work areas that close an output-topology change
     pub(crate) fn finish_output_sync(&mut self, work_areas: &[(String, LayoutRect)]) {
         self.capture_resize_presentation();
         self.desktop.set_output_work_areas(work_areas);
@@ -339,10 +334,10 @@ impl ShellState {
         self.reconfigure_popups_for_output();
     }
 
-    /// Applies the work areas the layer scene reports
+    /// applies the work areas the layer scene reports
     pub(crate) fn update_work_areas(&mut self, work_areas: &[(String, LayoutRect)]) -> bool {
         if !self.desktop.work_areas_change_usable_area(work_areas) {
-            // The desktop still records the reported source, which is what a
+            // the desktop still records the reported source, which is what a
             // later strut or output change re-derives its work area from
             self.desktop.set_output_work_areas(work_areas);
             return false;
@@ -359,7 +354,7 @@ impl ShellState {
         self.desktop.set_workspace_rules(rules);
     }
 
-    /// Applies the accepted configuration's workspace-to-output assignment
+    /// applies the accepted configuration's workspace-to-output assignment
     pub(crate) fn replace_workspace_rules(
         &mut self,
         rules: &[sweets_config::WorkspaceRule],
@@ -376,6 +371,15 @@ impl ShellState {
     }
 
     pub(crate) fn focus_toplevel(&mut self, surface: &WlSurface) -> Option<KeyboardFocusChange> {
+        self.focus_toplevel_revealing(surface, None)
+    }
+
+    /// focuses surface, scrolling its column into view when reveal asks
+    pub(crate) fn focus_toplevel_revealing(
+        &mut self,
+        surface: &WlSurface,
+        reveal: Option<RevealIntent>,
+    ) -> Option<KeyboardFocusChange> {
         let view = self
             .views
             .iter()
@@ -392,7 +396,9 @@ impl ShellState {
             self.capture_resize_presentation();
         }
         self.clear_unmanaged_x11_focus();
-        if !self.desktop.focus(id) {
+        let focused = self.desktop.focus(id);
+        let revealed = reveal.is_some_and(|intent| self.desktop.reveal_view_with(id, intent));
+        if !focused && !revealed {
             if shared_slot {
                 self.finish_resize_transactions();
             }
@@ -439,7 +445,8 @@ impl ShellState {
                 })
         });
         if focusable {
-            self.focus_toplevel(surface)
+            // pointer entry scrolls only as far as `follow_min_visible` allows
+            self.focus_toplevel_revealing(surface, Some(RevealIntent::PointerEntry))
         } else {
             self.deliver_keyboard_focus()
         }
@@ -587,24 +594,22 @@ impl ShellState {
             .collect()
     }
 
-    /// Whether this view can still take keyboard focus
+    /// this view can still take keyboard focus
     pub(crate) fn can_focus(&self, id: crate::desktop::ViewId) -> bool {
         self.desktop.can_focus(id)
     }
 
-    /// Replaces how long a focus must be held before it counts as recently used
+    /// replaces how long a focus must be held before it counts as recently used
     pub(crate) fn replace_focus_debounce(&mut self, debounce: std::time::Duration) -> bool {
         self.desktop.replace_focus_debounce(debounce)
     }
 
-    /// Records that the focused window received input of its own, which makes
+    /// records that the focused window received input of its own, which makes
     /// it recently used however briefly it has been focused
     pub(crate) fn record_focus_input(&mut self) {
         self.desktop.record_focus_input();
     }
 
-    /// The windows the recent-windows switcher offers, most recently used
-    /// first and bounded by the configured list length
     pub(crate) fn recent_window_entries(
         &self,
         limit: usize,
@@ -715,7 +720,7 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
-    /// The urgent window that has waited longest, for the caller to activate
+    /// urgent window that has waited longest, for the caller to activate
     pub(crate) fn urgent_focus_target(&self) -> Option<ViewId> {
         self.desktop.urgent_focus_target()
     }
@@ -774,8 +779,37 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
-    /// Centers the focused floating window
-    pub(crate) fn center_focused_floating(&mut self) -> bool {
+    /// scrolls the focused windows column into view after a click on it
+    pub(crate) fn reveal_focused_window(&mut self) -> bool {
+        // asked on every click, so nothing is captured off a strip
+        if !self.desktop.focused_is_on_a_strip() {
+            return false;
+        }
+        let Some(id) = self.desktop.focused() else {
+            return false;
+        };
+        self.capture_resize_presentation();
+        if !self.desktop.reveal_view(id) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        self.sync_toplevel_configures();
+        true
+    }
+
+    /// centers the focused window: a scrolling column in its lane, a floating
+    /// window in its work area
+    pub(crate) fn center_focused_window(&mut self) -> bool {
+        if self.desktop.focused_is_on_a_strip() {
+            self.capture_resize_presentation();
+            if !self.desktop.center_focused_column() {
+                self.finish_resize_transactions();
+                return false;
+            }
+            self.stage_resize_transaction();
+            return true;
+        }
         if !self.desktop.center_focused_floating() {
             return false;
         }
@@ -783,7 +817,7 @@ impl ShellState {
         true
     }
 
-    /// Moves the focused floating window one configured step
+    /// moves focused floating window one configured step
     pub(crate) fn move_focused_floating(&mut self, direction: Direction) -> bool {
         if !self.desktop.move_focused_floating(direction) {
             return false;
@@ -792,7 +826,7 @@ impl ShellState {
         true
     }
 
-    /// Resizes the focused floating window one configured step
+    /// resizes the focused floating window one configured step
     pub(crate) fn resize_focused_floating(
         &mut self,
         axis: ResizeAxis,
@@ -917,7 +951,7 @@ impl ShellState {
             .then(|| self.desktop.output_name_for_view(id) != Some(output_name))
     }
 
-    /// Whether the shell needs a frame that no other path will ask for
+    /// when shell needs a frame that no other path will ask for
     pub(crate) const fn take_presentation_redraw(&mut self) -> bool {
         std::mem::replace(&mut self.presentation_redraw, false)
     }
@@ -1012,7 +1046,7 @@ impl ShellState {
         true
     }
 
-    /// Toggles the focused view's pin, naming every refusal in the log
+    /// toggles the focused views pin, naming every refusal in the log
     pub(crate) fn toggle_focused_pin(&mut self) -> bool {
         let Some(focused) = self.desktop.focused() else {
             debug!("toggle pin: nothing is focused");
@@ -1087,7 +1121,7 @@ impl ShellState {
             }
             info!(workspace = workspace.number(), "switched workspace");
         } else {
-            // The desktop rejected the action, so it says nothing about a
+            // desktop rejected the action, so it says nothing about a
             // slide already running: only the armed intents are dropped
             self.discard_workspace_switch_intents();
             self.finish_resize_transactions();
@@ -1098,12 +1132,12 @@ impl ShellState {
         }
     }
 
-    /// The workspace the selected output showed before its last switch
+    /// workspace selected output showed before its last switch
     pub(crate) fn previous_workspace(&self) -> Option<WorkspaceId> {
         self.desktop.previous_workspace_of_selected_output()
     }
 
-    /// Redirect a switch that would do nothing to the output's previous workspace
+    /// redirect a switch that would do nothing to the outputs previous workspace
     fn back_and_forth_target(&self, workspace: WorkspaceId) -> WorkspaceId {
         if !self.workspace_back_and_forth || !self.desktop.selected_output_shows(workspace) {
             return workspace;
@@ -1182,7 +1216,7 @@ impl ShellState {
     ) -> WorkspaceActionOutcome {
         self.capture_special_workspace_presentation();
         let switched = self.desktop.toggle_special_workspace(name);
-        // Read after the desktop has answered: showing a second name hides the
+        // read after the desktop has answered: showing a second name hides the
         // first, so the request is a reveal even though one was already up
         let showing = self.desktop.special_workspace_visible();
         if switched {

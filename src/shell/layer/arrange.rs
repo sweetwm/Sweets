@@ -77,7 +77,7 @@ impl LayerScene {
     }
 }
 
-/// Places one arranged layer rectangle in the global coordinate space
+/// places one arranged layer rectangle in the global coordinate space
 fn geometry_to_global(
     output: &Output,
     geometry: Rectangle<i32, Logical>,

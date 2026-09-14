@@ -35,7 +35,7 @@ pub(crate) struct ObservedWindow {
     pub(crate) target: Option<LayoutRect>,
 }
 
-/// One mapped window's descriptive metadata as a consumer can observe it
+/// one mapped window's descriptive metadata as a consumer can observe it
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ObservedWindowMetadata {
     pub(crate) id: WindowId,
@@ -179,7 +179,7 @@ impl EventTracker {
     }
 }
 
-/// Only a window observed on both sides can have *changed* its metadata; an
+/// only a window observed on both sides can have *changed* its metadata; an
 /// arrival or a departure is the `window` event's subject. Matching by ID keeps
 /// that comparison correct when the observed order moves under a removal
 fn changed_metadata(
@@ -325,7 +325,7 @@ mod tests {
         };
         assert_eq!(event.windows, vec![WindowId(1)]);
 
-        // A re-resolved icon with identical sizes still raises an event,
+        // a re-resolved icon with identical sizes still raises an event,
         // because its pixels are fetchable and may differ
         changed.metadata[0].icon = Some(7);
         let events = tracker.observe(changed);

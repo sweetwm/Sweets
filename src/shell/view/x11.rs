@@ -52,7 +52,7 @@ pub(super) struct X11View {
 
 impl X11View {
     pub(super) fn new(surface: X11Surface, coordinates: X11CoordinateSpace) -> Self {
-        // Map admission already configured the X11 window before the Wayland root could
+        // map admission already configured the X11 window before the Wayland root could
         // be published. Seed that protocol geometry so the first root commit is not
         // followed by a redundant configure and an impossible second-commit fence for
         // quiet clients such as xeyes.
@@ -178,8 +178,8 @@ impl X11View {
         })
     }
 
-    /// Size carried by the last geometry configure this view actually sent.
-    /// The held presentation cannot answer this question: a superseded
+    /// size carried by the last geometry configure this view actually sent.
+    /// the held presentation cannot answer this question: a superseded
     /// transaction can emit a configure whose round never reaches the
     /// renderer.
     pub(super) fn configured_content_size(&self) -> Option<(i32, i32)> {
@@ -206,7 +206,7 @@ impl X11View {
         }
     }
 
-    /// Adopts the `_NET_WM_ICON` the compositor's X11 reader resolved
+    /// adopts the `_NET_WM_ICON` the compositor's X11 reader resolved
     pub(super) fn set_icon(&mut self, icon: Option<super::icon::ViewIcon>) {
         if self.icon != icon {
             self.icon = icon;

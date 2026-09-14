@@ -2,7 +2,7 @@ use sweets_config::{ColumnWidth, LayoutKind, NarrowStrip, ScrollingConfig, Singl
 
 use crate::desktop::{
     ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction, OutputDescriptor,
-    ResizeAxis, ResizeDirection, ViewId, WindowSizeHints,
+    ResizeAxis, ResizeDirection, RevealIntent, ViewId, WindowSizeHints,
 };
 use crate::layout::{LayoutGaps, LayoutRect};
 
@@ -342,4 +342,108 @@ fn a_reload_resizes_only_the_columns_that_follow_the_configured_width() {
     assert_eq!(width(&desktop, first), 300);
     assert_eq!(width(&desktop, second), 300);
     assert_eq!(width(&desktop, third), 400);
+}
+
+/// every mapped view's target, as the directional resolver is given it
+fn geometry(desktop: &DesktopState, views: &[ViewId]) -> Vec<(ViewId, LayoutRect)> {
+    views
+        .iter()
+        .filter_map(|id| desktop.target(*id).map(|target| (*id, target)))
+        .collect()
+}
+
+/// the scrolling policy a configuration body declares, past the Lua boundary
+fn policy(fields: &str) -> ScrollingConfig {
+    let source = format!("sweets.scrolling({{ column_width = 0.5, {fields} }})");
+    sweets_config::load_source("scrolling.lua", source.as_bytes())
+        .unwrap_or_else(|error| panic!("{source} should load: {error}"))
+        .scrolling()
+}
+
+fn strip_desktop_with(fields: &str) -> DesktopState {
+    let mut desktop = strip_desktop();
+    desktop.replace_scrolling(policy(fields));
+    desktop
+}
+
+#[test]
+fn centering_holds_the_focused_column_in_the_middle_of_the_lane() {
+    let mut desktop = strip_desktop_with("focus = \"center\"");
+    let first = open(&mut desktop);
+    let second = open(&mut desktop);
+    let third = open(&mut desktop);
+    // half-width columns in a 1000 lane: the focused one sits at 250
+    assert!(desktop.focus_and_reveal(second));
+    assert_eq!(left_edge(&desktop, second), 250);
+    // an end column would need the lane to show what is not there
+    assert!(desktop.focus_and_reveal(first));
+    assert_eq!(left_edge(&desktop, first), 0);
+    assert!(desktop.focus_and_reveal(third));
+    assert_eq!(left_edge(&desktop, third), 500);
+}
+
+#[test]
+fn center_window_centres_a_column_that_fit_left_at_an_edge() {
+    let mut desktop = strip_desktop();
+    let _first = open(&mut desktop);
+    let second = open(&mut desktop);
+    let _third = open(&mut desktop);
+    // fit scrolls the middle column just far enough and stops there
+    assert!(desktop.focus_and_reveal(second));
+    assert_eq!(left_edge(&desktop, second), 0);
+    assert!(desktop.center_focused_column());
+    assert_eq!(left_edge(&desktop, second), 250);
+    // centring again asks for the place it already has
+    assert!(!desktop.center_focused_column());
+}
+
+#[test]
+fn pointer_entry_scrolls_only_once_enough_of_the_column_is_already_shown() {
+    let mut desktop = strip_desktop();
+    let first = open(&mut desktop);
+    let second = open(&mut desktop);
+    let third = open(&mut desktop);
+    assert!(desktop.focus_and_reveal(second));
+    // the view starts at 250, so the first column shows half of its 500
+    assert!(desktop.center_focused_column());
+    assert_eq!(left_edge(&desktop, first), -250);
+
+    // the default never scrolls, however much is shown
+    assert!(!desktop.reveal_view_with(first, RevealIntent::PointerEntry));
+    assert_eq!(left_edge(&desktop, first), -250);
+
+    desktop.replace_scrolling(policy("follow_min_visible = 0.75"));
+    // half is short of three quarters
+    assert!(!desktop.reveal_view_with(first, RevealIntent::PointerEntry));
+    desktop.replace_scrolling(policy("follow_min_visible = 0.4"));
+    assert!(desktop.reveal_view_with(first, RevealIntent::PointerEntry));
+    assert_eq!(left_edge(&desktop, first), 0);
+    let _ = third;
+}
+
+#[test]
+fn wrapping_ranks_below_the_adjacent_monitor_and_is_off_by_default() {
+    let mut desktop = strip_desktop();
+    let first = open(&mut desktop);
+    let _second = open(&mut desktop);
+    let third = open(&mut desktop);
+    let views = [first, _second, third];
+    assert_eq!(desktop.focused(), Some(third));
+    // the strip's end with nothing beyond it and wrapping off
+    assert!(!desktop.focus_direction(Direction::Right, &geometry(&desktop, &views), true));
+    assert_eq!(desktop.focused(), Some(third));
+
+    desktop.replace_scrolling(policy("wrap_focus = true"));
+    assert!(desktop.focus_direction(Direction::Right, &geometry(&desktop, &views), true));
+    assert_eq!(desktop.focused(), Some(first));
+    assert!(desktop.focus_direction(Direction::Left, &geometry(&desktop, &views), true));
+    assert_eq!(desktop.focused(), Some(third));
+
+    // a monitor that way outranks the wrap, so the selection leaves the strip
+    desktop.sync_outputs(vec![
+        OutputDescriptor::test("test", OUTPUT),
+        OutputDescriptor::test("right", LayoutRect::new((1000, 0), (1000, 600))),
+    ]);
+    assert!(desktop.focus_direction(Direction::Right, &geometry(&desktop, &views), true));
+    assert_eq!(desktop.focused(), None);
 }

@@ -59,7 +59,7 @@ struct ResizeEntry {
     pending: Option<PendingResizeTexture>,
 }
 
-/// One transition on one output. A resize that crosses the seam is prepared
+/// one transition on one output. A resize that crosses the seam is prepared
 /// once per output, because each holds the window's pixels at its own scale
 #[derive(Clone, Eq, Hash, PartialEq)]
 struct ResizeEntryKey {
@@ -71,14 +71,14 @@ struct ResizeEntryKey {
 #[derive(Default)]
 pub(super) struct ResizeRenderCache {
     entries: Vec<ResizeEntry>,
-    /// Every transition this cache has asked the snapshot store about
+    /// every transition this cache has asked the snapshot store about
     attempted: HashSet<ResizeEntryKey>,
     live: HashSet<ResizeEntryKey>,
     failed: bool,
 }
 
 impl ResizeRenderCache {
-    /// Only this output's liveness is forgotten. Another output may be part
+    /// only this output's liveness is forgotten. Another output may be part
     /// way through the same transition, and its entry is not this frame's to
     /// retire
     pub(super) fn begin_frame(&mut self, output_name: &str) {
@@ -193,7 +193,7 @@ impl ResizeRenderCache {
                 .source
                 .as_ref()
                 .ok_or(ResizeRenderError::MissingSourceFrame)?,
-            // Only here is the destination actually submitted, so only here may
+            // only here is the destination actually submitted, so only here may
             // its absence fail the round
             FrozenResizeContent::Source | FrozenResizeContent::Destination => destination
                 .as_ref()
@@ -239,7 +239,7 @@ impl ResizeRenderCache {
         .ok_or(ResizeRenderError::Shader)
     }
 
-    /// The image of where this window came from
+    /// the image of where this window came from
     fn prepare_source(
         &self,
         renderer: &mut GlesRenderer,
@@ -286,7 +286,7 @@ impl ResizeRenderCache {
             .map_err(ResizeRenderError::SourceSnapshot)
     }
 
-    /// True while this output draws any part of the resize
+    /// true while this output draws any part of the resize
     fn reaches(&self, resize: &SceneResize, output: SceneOutput<'_>) -> bool {
         let drawn = Rectangle::new(
             resize.geometry_outer.location.into(),
@@ -295,7 +295,7 @@ impl ResizeRenderCache {
         drawn.intersection(output.geometry).is_some()
     }
 
-    /// The source frame another output already prepared for this transition
+    /// the source frame another output already prepared for this transition
     fn sibling_source_frame(&self, resize: &SceneResize, output_name: &str) -> Option<GlesTexture> {
         self.entries
             .iter()
@@ -372,7 +372,7 @@ impl ResizeRenderCache {
         }
     }
 
-    /// Retires what this output stopped preparing
+    /// retires what this output stopped preparing
     pub(super) fn finish_frame(
         &mut self,
         snapshots: &mut AnimationSnapshotCache,
@@ -382,7 +382,7 @@ impl ResizeRenderCache {
         let live = &self.live;
         self.entries
             .retain(|entry| entry.key.output_name != output_name || live.contains(&entry.key));
-        // Whatever produced no entry still has to give its latch back; see
+        // whatever produced no entry still has to give its latch back; see
         // `attempted`.
         self.attempted
             .retain(|key| key.output_name != output_name || live.contains(key));
@@ -393,7 +393,7 @@ impl ResizeRenderCache {
         snapshots.maintain();
     }
 
-    /// Every transition this cache is still preparing, on any output
+    /// every transition this cache is still preparing, on any output
     fn transitions(&self) -> HashSet<(ViewId, TransitionGeneration)> {
         self.attempted
             .iter()
@@ -410,12 +410,12 @@ impl ResizeRenderCache {
     }
 }
 
-/// What one output's attempt to draw a resize produced
+/// what one output's attempt to draw a resize produced
 pub(super) enum ResizeRenderOutcome {
     Element(Box<SceneRenderElement>),
-    /// Nothing of this resize is on this output. Not a failure
+    /// nothing of this resize is on this output. Not a failure
     Absent,
-    /// This output should present the ready target instead
+    /// this output should present the ready target instead
     Failed,
 }
 
@@ -436,7 +436,7 @@ impl ResizeRenderOutcome {
     }
 }
 
-/// True when `key` is the same transition on a different output
+/// true when `key` is the same transition on a different output
 fn is_sibling_source(
     key: &ResizeEntryKey,
     view_id: ViewId,
@@ -505,7 +505,7 @@ fn snapshot_descriptor(
     }
 }
 
-/// Copies `frozen` into a `physical_size` texture, repeating its outermost row
+/// copies `frozen` into a `physical_size` texture, repeating its outermost row
 /// and column into whatever `frozen` does not cover
 fn render_frozen_content(
     renderer: &mut GlesRenderer,
@@ -728,7 +728,7 @@ mod tests {
             generation,
             "DP-4"
         ));
-        // The asking output's own entry is what the caller already failed to
+        // the asking output's own entry is what the caller already failed to
         // find, so it is never the sibling
         assert!(!is_sibling_source(
             &key("DP-4", generation),
@@ -736,7 +736,7 @@ mod tests {
             generation,
             "DP-4"
         ));
-        // Two transitions on one view are two different images; borrowing
+        // two transitions on one view are two different images; borrowing
         // across them would draw the window as it looked a round ago
         assert!(!is_sibling_source(
             &key("DP-1", generation.next()),

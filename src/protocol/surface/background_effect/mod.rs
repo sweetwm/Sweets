@@ -1,4 +1,4 @@
-//! Filtered `ext-background-effect-v1` support and committed region access.
+//! filtered `ext-background-effect-v1` support and committed region access.
 
 mod cache;
 mod dispatch;

@@ -104,8 +104,8 @@ impl RenderElement<GlesRenderer> for ScaledXwaylandCursor {
     }
 
     fn underlying_storage(&self, renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
-        // Smithay copies a cursor to KMS only when source and destination are already 1:1.
-        // Preserve that fast path; a real fractional upscale remains composited here.
+        // smithay copies a cursor to KMS only when source and destination are already 1:1.
+        // preserve that fast path; a real fractional upscale remains composited here.
         self.element.underlying_storage(renderer)
     }
 }

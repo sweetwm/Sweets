@@ -65,7 +65,7 @@ impl ShellState {
         coordinates: super::coordinates::X11CoordinateSpace,
     ) {
         for window in &mut self.unmanaged_x11 {
-            // Override-redirect geometry is X11-client authoritative and Smithay
+            // override-redirect geometry is X11-client authoritative and Smithay
             // intentionally rejects compositor configures for it. Reinterpret the
             // retained XWM rectangle whenever the normalized root origin changes.
             window.geometry = coordinates.to_sweets(window.surface.geometry());

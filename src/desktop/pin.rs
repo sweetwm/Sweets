@@ -2,7 +2,7 @@ use tracing::debug;
 
 use super::{DesktopState, OutputId, ViewId, ViewMode, ViewPresentation, WorkspaceRef};
 
-/// What one pin request did, so its caller can report a refusal it cannot see
+/// what one pin request did, so its caller can report a refusal it cannot see
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PinOutcome {
     Pinned,
@@ -16,12 +16,12 @@ pub(crate) enum PinOutcome {
 }
 
 impl PinOutcome {
-    /// Whether the request changed the view's pin
+    /// whether the request changed the view's pin
     pub(crate) const fn changed(self) -> bool {
         matches!(self, Self::Pinned | Self::Unpinned)
     }
 
-    /// Stable diagnostic name
+    /// stable diagnostic name
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Pinned => "pinned",
@@ -37,12 +37,12 @@ impl PinOutcome {
 }
 
 impl DesktopState {
-    /// Whether this view is carried onto every numbered workspace its output shows
+    /// whether this view is carried onto every numbered workspace its output shows
     pub(crate) fn is_pinned(&self, id: ViewId) -> bool {
         self.view(id).is_some_and(|view| view.pinned.is_some())
     }
 
-    /// Sets one view's pin, refusing the states a pin cannot describe
+    /// sets one view's pin, refusing the states a pin cannot describe
     pub(crate) fn set_view_pinned(&mut self, id: ViewId, pinned: bool) -> PinOutcome {
         let Some(view) = self.view(id) else {
             return PinOutcome::Unknown;
@@ -72,19 +72,19 @@ impl DesktopState {
         PinOutcome::Pinned
     }
 
-    /// Toggles one view's pin
+    /// toggles one view's pin
     pub(crate) fn toggle_view_pinned(&mut self, id: ViewId) -> PinOutcome {
         self.set_view_pinned(id, !self.is_pinned(id))
     }
 
-    /// Drops one view's pin without reporting an outcome
+    /// drops one view's pin without reporting an outcome
     pub(crate) fn clear_pin(&mut self, id: ViewId) {
         if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
             view.pinned = None;
         }
     }
 
-    /// The output a pin on this view would anchor to: the one showing its
+    /// the output a pin on this view would anchor to: the one showing its
     /// workspace, else that workspace's remembered home, else the selection
     fn pin_output_for_view(&self, id: ViewId) -> Option<OutputId> {
         let workspace = self.view(id)?.workspace;
@@ -104,7 +104,7 @@ impl DesktopState {
         self.outputs.iter().any(|live| live.id == output)
     }
 
-    /// Carries every pinned view onto the workspace its output currently shows
+    /// carries every pinned view onto the workspace its output currently shows
     pub(crate) fn carry_pinned_views(&mut self) {
         let pinned: Vec<(ViewId, OutputId)> = self
             .views
@@ -133,7 +133,7 @@ impl DesktopState {
         }
     }
 
-    /// One pin's anchor, replaced in place when the output it names is gone
+    /// one pin's anchor, replaced in place when the output it names is gone
     fn live_anchor(&mut self, id: ViewId, anchor: OutputId) -> Option<OutputId> {
         if self.is_live_output(anchor) {
             return Some(anchor);
@@ -153,7 +153,7 @@ impl DesktopState {
         Some(replacement)
     }
 
-    /// Re-anchors a pinned view after an explicit move placed it elsewhere
+    /// re-anchors a pinned view after an explicit move placed it elsewhere
     pub(super) fn rehome_pin(
         &mut self,
         id: ViewId,
@@ -181,7 +181,7 @@ impl DesktopState {
         }
     }
 
-    /// Moves one pinned view between two workspaces of the same output
+    /// moves one pinned view between two workspaces of the same output
     fn carry_pinned_view(&mut self, id: ViewId, source: WorkspaceRef, target: WorkspaceRef) {
         self.remove_from_workspace(source, id);
         if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
@@ -304,7 +304,7 @@ mod tests {
         let mut desktop = two_output_desktop();
         let view = floating_view(&mut desktop);
         assert_eq!(desktop.set_view_pinned(view, true), PinOutcome::Pinned);
-        // A client's own fullscreen request must never be silently denied
+        // a client's own fullscreen request must never be silently denied
         assert!(desktop.set_presentation(view, ViewPresentation::Fullscreen));
         assert!(!desktop.is_pinned(view));
 
@@ -341,7 +341,7 @@ mod tests {
         assert!(desktop.is_pinned(view));
         assert_eq!(desktop.output_name_for_view(view), Some("right"));
 
-        // The pin now follows the destination output, not the source. Switching
+        // the pin now follows the destination output, not the source. Switching
         // the source output's workspace must not drag the view back
         let carried = desktop.workspace_for_view(view);
         assert!(desktop.switch_workspace(workspace(5)));
@@ -361,7 +361,7 @@ mod tests {
             "left",
             LayoutRect::new((0, 0), (800, 600)),
         )]);
-        // The pin re-anchors to the surviving output and carries the view onto
+        // the pin re-anchors to the surviving output and carries the view onto
         // what that output shows, rather than stranding it with the monitor
         assert!(desktop.is_pinned(view));
         assert_eq!(desktop.output_name_for_view(view), Some("left"));

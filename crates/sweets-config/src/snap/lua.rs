@@ -5,7 +5,7 @@ use crate::{
     lua::{boolean_value, for_each_field, integer_value, schema_error},
 };
 
-/// Parses the `general.snap` table into a [`SnapConfig`]
+/// parses the `general.snap` table into a [`SnapConfig`]
 pub(crate) fn snap_value(value: Value, field: &str) -> mlua::Result<SnapConfig> {
     let Value::Table(table) = value else {
         return Err(schema_error(format!(

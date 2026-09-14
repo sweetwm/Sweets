@@ -23,7 +23,7 @@ pub(super) enum SourceChange {
     Topology,
 }
 
-/// How `elements` differs from what this state was last built from
+/// how `elements` differs from what this state was last built from
 fn classify(
     current: &[SourceState],
     elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
@@ -45,7 +45,7 @@ fn classify(
     classify_source_change(topology_matches, content_matches)
 }
 
-/// Whether `elements` is exactly what this state was built from
+/// whether `elements` is exactly what this state was built from
 pub(super) fn source_matches(
     current: &[SourceState],
     elements: &[WaylandSurfaceRenderElement<GlesRenderer>],

@@ -5,7 +5,7 @@ use crate::binding::{
 
 const POINTER_SPEC_LIMIT_BYTES: usize = 128;
 
-/// Evdev button codes reachable from a specification
+/// evdev button codes reachable from a specification
 const BUTTON_NAMES: [(&str, u32); 8] = [
     ("btn_left", 0x110),
     ("btn_right", 0x111),
@@ -24,7 +24,7 @@ const SCROLL_NAMES: [(&str, ScrollDirection); 4] = [
     ("scrollright", ScrollDirection::Right),
 ];
 
-/// Which trigger kind a specification names, decided by its final component
+/// which trigger kind a specification names, decided by its final component
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum TriggerKind {
     Key,
@@ -32,7 +32,7 @@ pub(crate) enum TriggerKind {
     Scroll,
 }
 
-/// Classifies a specification without resolving `MOD`
+/// classifies a specification without resolving `MOD`
 pub(crate) fn classify(spec: &str) -> TriggerKind {
     let mut tokens = spec.split_whitespace();
     let (Some(token), None) = (tokens.next(), tokens.next()) else {
@@ -50,7 +50,7 @@ pub(crate) fn classify(spec: &str) -> TriggerKind {
     }
 }
 
-/// One pointer combination, before `MOD` is resolved
+/// one pointer combination, before `MOD` is resolved
 #[derive(Clone, Copy)]
 pub(crate) struct PointerTemplate {
     modifiers: ModifierTemplate,
@@ -77,7 +77,7 @@ impl PointerTemplate {
     }
 }
 
-/// Parses one mouse-button specification such as `MOD+BTN_LEFT`
+/// parses one mouse button specification, for example `MOD+BTN_LEFT`
 pub(crate) fn parse_button(spec: &str) -> Result<PointerTemplate, String> {
     let (modifiers, name) = split(spec, "mouse button")?;
     let button = button_code(name)
@@ -88,7 +88,7 @@ pub(crate) fn parse_button(spec: &str) -> Result<PointerTemplate, String> {
     })
 }
 
-/// Parses one scroll specification such as `MOD+ScrollDown`
+/// parses one scroll specification, for example `MOD+ScrollDown`
 pub(crate) fn parse_scroll(spec: &str) -> Result<PointerTemplate, String> {
     let (modifiers, name) = split(spec, "scroll")?;
     let direction = scroll_direction(name).ok_or_else(|| {

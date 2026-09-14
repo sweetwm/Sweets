@@ -1,19 +1,19 @@
 use smithay::backend::renderer::Color32F;
 
-/// The paint one border ring is drawn with: a colour, or an evenly spaced
+/// the paint one border ring is drawn with: a colour, or an evenly spaced
 /// linear gradient over the window's outer rectangle
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct BorderFill {
     stops: [[f32; 4]; sweets_config::BorderPaint::MAX_STOPS],
     count: u8,
-    /// Degrees clockwise from left-to-right, in screen coordinates
+    /// degrees clockwise from left-to-right, in screen coordinates
     angle: f32,
 }
 
 impl BorderFill {
     pub(crate) const MAX_STOPS: usize = sweets_config::BorderPaint::MAX_STOPS;
 
-    /// One colour across the whole ring
+    /// one colour across the whole ring
     pub(crate) fn solid(color: Color32F) -> Self {
         Self {
             stops: [color.components(); Self::MAX_STOPS],
@@ -22,7 +22,7 @@ impl BorderFill {
         }
     }
 
-    /// The paint one configured colour resolves to
+    /// the paint one configured colour resolves to
     pub(crate) fn from_config(paint: sweets_config::BorderPaint) -> Self {
         let configured = paint.stops();
         let last = configured.len().saturating_sub(1);
@@ -33,12 +33,12 @@ impl BorderFill {
         }
     }
 
-    /// The stops, in order, always at least one
+    /// the stops, in order, always at least one
     pub(crate) fn stops(&self) -> &[[f32; 4]] {
         &self.stops[..usize::from(self.count).clamp(1, Self::MAX_STOPS)]
     }
 
-    /// The gradient's unit direction in screen coordinates, where y grows down
+    /// the gradient's unit direction in screen coordinates, where y grows down
     pub(crate) fn axis(&self) -> [f32; 2] {
         let radians = self.angle.to_radians();
         [radians.cos(), radians.sin()]
@@ -48,12 +48,12 @@ impl BorderFill {
         self.count <= 1
     }
 
-    /// The colour every path that cannot draw a gradient falls back to
+    /// the colour every path that cannot draw a gradient falls back to
     pub(crate) fn solid_color(&self) -> Color32F {
         Color32F::from(self.stops[0])
     }
 
-    /// The largest alpha any stop reaches, which is what an element reports as
+    /// the largest alpha any stop reaches, which is what an element reports as
     /// its own alpha
     pub(crate) fn alpha(&self) -> f32 {
         self.stops()
@@ -62,7 +62,7 @@ impl BorderFill {
             .fold(0.0_f32, f32::max)
     }
 
-    /// This fill scaled toward transparency, for a whole-object fade
+    /// this fill scaled toward transparency, for a whole-object fade
     pub(crate) fn scaled(self, factor: f32) -> Self {
         Self {
             stops: self.stops.map(|stop| stop.map(|channel| channel * factor)),
@@ -70,7 +70,7 @@ impl BorderFill {
         }
     }
 
-    /// This fill resampled to `count` evenly spaced stops
+    /// this fill resampled to `count` evenly spaced stops
     fn resampled(&self, count: u8) -> Self {
         let count = count.clamp(1, Self::MAX_STOPS as u8);
         if count == self.count {
@@ -92,7 +92,7 @@ impl BorderFill {
         }
     }
 
-    /// The colour this fill reaches at `position` along its axis, in `0.0..=1.0`
+    /// the colour this fill reaches at `position` along its axis, in `0.0..=1.0`
     fn sample(&self, position: f32) -> [f32; 4] {
         let stops = self.stops();
         let Some(segments) = stops.len().checked_sub(1).filter(|count| *count > 0) else {
@@ -107,7 +107,7 @@ impl BorderFill {
         })
     }
 
-    /// Straight per-channel interpolation toward `to`, in the space the
+    /// straight per-channel interpolation toward `to`, in the space the
     /// colours are written in
     pub(crate) fn blend(self, to: Self, progress: f32) -> Self {
         let count = self.count.max(to.count);
@@ -133,7 +133,7 @@ impl BorderFill {
     }
 }
 
-/// Interpolates two angles along the shorter arc, so 350 degrees reaches 10
+/// interpolates two angles along the shorter arc, so 350 degrees reaches 10
 /// through zero rather than the long way round
 fn blend_angle(from: f32, to: f32, progress: f32) -> f32 {
     let delta = (to - from).rem_euclid(360.0);
@@ -149,7 +149,7 @@ mod tests {
     const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
     const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
-    /// A gradient built from normalized channels. Only the tests need this:
+    /// a gradient built from normalized channels. Only the tests need this:
     /// the compositor always resolves a fill from a configured paint
     fn gradient(stops: &[[f32; 4]], angle: f32) -> BorderFill {
         let last = stops.len() - 1;
@@ -176,7 +176,7 @@ mod tests {
         assert!(x.abs() < 1e-5 && (y - 1.0).abs() < 1e-5, "{x} {y}");
     }
 
-    /// A two-stop gradient is linear, so resampling it at more positions must
+    /// a two-stop gradient is linear, so resampling it at more positions must
     /// reproduce it rather than approximate it
     #[test]
     fn resampling_a_linear_gradient_is_lossless() {
@@ -194,7 +194,7 @@ mod tests {
         }
     }
 
-    /// A solid must not drag a gradient's angle toward zero, in either
+    /// a solid must not drag a gradient's angle toward zero, in either
     /// direction. Resampling makes both sides look like gradients, so the
     /// solidity that decides this has to be read before it
     #[test]

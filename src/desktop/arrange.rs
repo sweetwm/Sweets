@@ -1,9 +1,9 @@
 use super::{DesktopState, ViewId, WorkspaceRecord, WorkspaceRef, resize::DEFAULT_STACK_WEIGHT};
 use crate::layout::{self, LayoutGaps, LayoutKind, LayoutRect, MasterPosition, MasterRatio};
 
-/// One workspace's tiled slot geometry, expressed only as layout inputs.
+/// one workspace's tiled slot geometry, expressed only as layout inputs.
 ///
-/// Slot geometry is a pure function of these inputs, so the same description
+/// slot geometry is a pure function of these inputs, so the same description
 /// answers both "where do the workspace's current tiles go" and "where would a
 /// tile land if the order gained one member".
 pub(super) struct TiledArrangement<'a> {
@@ -13,7 +13,7 @@ pub(super) struct TiledArrangement<'a> {
     pub(super) master_ratio: MasterRatio,
     pub(super) master_position: MasterPosition,
     pub(super) gaps: LayoutGaps,
-    /// Per-tile stack weights in tiled order, master first.
+    /// per-tile stack weights in tiled order, master first.
     pub(super) weights: &'a [u32],
     pub(super) grid_weights: &'a [u32],
     pub(super) grid_row_weights: &'a [u32],
@@ -80,7 +80,7 @@ impl TiledArrangement<'_> {
                 self.gaps,
                 self.dwindle_ratios,
             ),
-            // A prospective arrangement has no camera: every tile its own
+            // a prospective arrangement has no camera: every tile its own
             // column, seen from the strip's start
             LayoutKind::Scrolling => layout::Strip::new(
                 self.bounds,
@@ -94,7 +94,7 @@ impl TiledArrangement<'_> {
     }
 }
 
-/// The per-view weights a workspace's tiled order contributes to its layout.
+/// the per-view weights a workspace's tiled order contributes to its layout.
 pub(super) struct TiledWeights {
     pub(super) stack: Vec<u32>,
     pub(super) grid: Vec<u32>,
@@ -136,22 +136,8 @@ impl DesktopState {
         }
     }
 
-    /// The tiled-order index a point selects in the layout a workspace would
-    /// have once its order gains `entering`.
-    ///
-    /// A workspace's current slots describe the topology the insertion is about
-    /// to replace - one window there covers the whole work area, so every point
-    /// is inside it. Each candidate index is arranged with the entering view's
-    /// own weights in place instead, and the index whose own slot covers the
-    /// point wins. A point in a gap or outside the work area takes the nearest
-    /// slot, which is why this always answers when the workspace has bounds.
-    ///
-    /// `lowest` is the first index the caller will accept, which is how a
-    /// directional entry declines to displace a resident master; a drop names
-    /// its own position and passes zero.
-    ///
-    /// `None` means the workspace has no geometry or no other tile, and the
-    /// caller decides what an empty destination means.
+    /// the tiled-order index a point selects in the layout a workspace would have once its order
+    /// gains `entering`.
     pub(super) fn prospective_index_at(
         &self,
         workspace: WorkspaceRef,
@@ -185,7 +171,7 @@ impl DesktopState {
     }
 }
 
-/// Squared distance from a point to a slot; zero while the slot covers it.
+/// squared distance from a point to a slot; zero while the slot covers it.
 fn distance_squared(slot: LayoutRect, point: (f64, f64)) -> f64 {
     let axis = |coordinate: f64, location: i32, size: i32| {
         let low = f64::from(location);

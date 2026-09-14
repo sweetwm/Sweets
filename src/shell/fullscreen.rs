@@ -77,7 +77,7 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         };
         let maximized = !self.desktop.is_maximized(focused);
-        // Entry always needs a covering buffer. Slice 4 also makes exit
+        // entry always needs a covering buffer. Slice 4 also makes exit
         // transactional while discrete resize animation is enabled so an
         // opposite action can retarget from the last accepted pixels.
         let changed =
@@ -161,14 +161,7 @@ impl ShellState {
         true
     }
 
-    /// Applies a fullscreen state change through the held presentation.
-    ///
-    /// Always transactional, because a fullscreen change always crosses a
-    /// presentation boundary: content size, visible membership and the covered
-    /// siblings all move together, and the target is only shown once the
-    /// client's buffer covers it. The window itself does not animate on the way
-    /// there - see `recomposing_views` - so this no longer depends on whether
-    /// the `window_move` family is enabled.
+    /// applies a fullscreen state change through the held presentation.
     fn set_fullscreen_transactional(
         &mut self,
         id: crate::desktop::ViewId,

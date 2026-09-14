@@ -1,4 +1,6 @@
-use sweets_config::{ColumnWidth, CycleDirection, NarrowStrip, ScrollingConfig, SingleColumn};
+use sweets_config::{
+    ColumnWidth, CycleDirection, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,
+};
 
 use super::{
     Strip, StripColumn, StripMember, StripWidth, WidthBounds, expanded_width, next_preset,
@@ -213,4 +215,45 @@ fn a_proportion_written_for_a_width_resolves_back_to_it() {
 
 fn strip_of(widths: &[ColumnWidth]) -> Strip {
     strip(widths, 0)
+}
+
+#[test]
+fn centering_puts_a_column_in_the_middle_and_gives_up_on_a_wide_one() {
+    let half = ColumnWidth::Proportion(5_000);
+    let strip = strip(&[half; 6], 0);
+    for viewport in [0, 250, 1000, 2000] {
+        for column in 0..strip.len() {
+            let start = strip.start(column).unwrap_or_default();
+            let centered = strip.reveal(viewport, column, ScrollingFocus::Center, None);
+            assert_eq!(centered, start - 250, "column {column} from {viewport}");
+        }
+    }
+    // a column at least as wide as the lane has nothing to centre in
+    let wide = self::strip(&[ColumnWidth::Proportion(10_000); 3], 0);
+    for column in 0..wide.len() {
+        assert_eq!(
+            wide.reveal(0, column, ScrollingFocus::Center, None),
+            wide.start(column).unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn on_overflow_fits_while_the_anchor_and_the_target_share_the_lane() {
+    let half = ColumnWidth::Proportion(5_000);
+    let strip = strip(&[half; 6], 0);
+    let overflow = |viewport, anchor, column| {
+        strip.reveal(viewport, column, ScrollingFocus::CenterOnOverflow, anchor)
+    };
+    // the neighbour of the anchor fits beside it, so the view does not move
+    assert_eq!(overflow(0, Some(0), 1), 0);
+    assert_eq!(overflow(0, Some(1), 0), 0);
+    // two columns apart cannot be shown together, so the target is centred
+    assert_ne!(overflow(0, Some(0), 2), strip.reveal_fit(0, 2));
+    assert_eq!(
+        overflow(0, Some(0), 2),
+        strip.reveal(0, 2, ScrollingFocus::Center, None)
+    );
+    // with nothing to compare against
+    assert_eq!(overflow(0, None, 2), strip.reveal_fit(0, 2));
 }

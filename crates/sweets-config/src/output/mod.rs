@@ -6,7 +6,7 @@ const MONITOR_RULE_LIMIT: usize = 32;
 const WORKSPACE_RULE_LIMIT: usize = 10;
 pub const FRACTIONAL_SCALE_DENOMINATOR: u16 = 120;
 
-/// Advertised physical mode requested for one connector
+/// advertised physical mode requested for one connector
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MonitorMode {
     width: u16,
@@ -14,29 +14,29 @@ pub struct MonitorMode {
 }
 
 impl MonitorMode {
-    /// Physical mode width in pixels
+    /// physical mode width in pixels
     pub fn width(self) -> u16 {
         self.width
     }
 
-    /// Physical mode height in pixels
+    /// physical mode height in pixels
     pub fn height(self) -> u16 {
         self.height
     }
 }
 
-/// Refresh rate represented exactly in millihertz
+/// refresh rate represented exactly in millihertz
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RefreshRate(i32);
 
 impl RefreshRate {
-    /// Requested refresh in millihertz
+    /// requested refresh in millihertz
     pub fn millihertz(self) -> i32 {
         self.0
     }
 }
 
-/// Output scale represented in fractional-scale protocol units of 1/120
+/// output scale represented in fractional-scale protocol units of 1/120
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MonitorScale(u16);
 
@@ -47,25 +47,25 @@ impl Default for MonitorScale {
 }
 
 impl MonitorScale {
-    /// Creates a validated scale from fractional-scale protocol units.
+    /// creates a validated scale from fractional-scale protocol units.
     pub fn from_units(units: u16) -> Option<Self> {
         let minimum = FRACTIONAL_SCALE_DENOMINATOR / 10;
         let maximum = FRACTIONAL_SCALE_DENOMINATOR * 16;
         (minimum..=maximum).contains(&units).then_some(Self(units))
     }
 
-    /// Scale numerator over [`FRACTIONAL_SCALE_DENOMINATOR`]
+    /// scale numerator over [`FRACTIONAL_SCALE_DENOMINATOR`]
     pub fn units(self) -> u16 {
         self.0
     }
 
-    /// Scale as a floating-point value for Smithay protocol state
+    /// scale as a floating-point value for Smithay protocol state
     pub fn as_f64(self) -> f64 {
         f64::from(self.0) / f64::from(FRACTIONAL_SCALE_DENOMINATOR)
     }
 }
 
-/// User-visible output transform
+/// user-visible output transform
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum MonitorTransform {
     #[default]
@@ -80,7 +80,7 @@ pub enum MonitorTransform {
 }
 
 impl MonitorTransform {
-    /// Whether the transform swaps the physical width and height
+    /// whether the transform swaps the physical width and height
     pub fn swaps_axes(self) -> bool {
         matches!(
             self,
@@ -89,7 +89,7 @@ impl MonitorTransform {
     }
 }
 
-/// Configured variable-refresh policy for one output
+/// configured variable-refresh policy for one output
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum AdaptiveSyncMode {
     #[default]
@@ -98,19 +98,19 @@ pub enum AdaptiveSyncMode {
     OnDemand,
 }
 
-/// RGB quantization range the connector sends to the monitor
+/// rGB quantization range the connector sends to the monitor
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum RgbRange {
-    /// Let the driver choose: limited for CTA-861 video timings, full otherwise
+    /// let the driver choose: limited for CTA-861 video timings, full otherwise
     #[default]
     Auto,
-    /// Always send full range, 0 through 255
+    /// always send full range, 0 through 255
     Full,
-    /// Always send limited range, 16 through 235
+    /// always send limited range, 16 through 235
     Limited,
 }
 
-/// Configured desired state for one connector name
+/// configured desired state for one connector name
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MonitorRule {
     name: String,
@@ -125,7 +125,7 @@ pub struct MonitorRule {
 }
 
 impl MonitorRule {
-    /// Creates a fully typed monitor rule.
+    /// creates a fully typed monitor rule.
     pub fn new(
         name: String,
         position: Option<(i32, i32)>,
@@ -161,65 +161,65 @@ impl MonitorRule {
         })
     }
 
-    /// Returns this validated rule with an explicit adaptive-sync request
+    /// returns this validated rule with an explicit adaptive-sync request
     pub fn with_adaptive_sync(mut self, adaptive_sync: Option<AdaptiveSyncMode>) -> Self {
         self.adaptive_sync = adaptive_sync;
         self
     }
 
-    /// Returns this validated rule with an explicit RGB range request
+    /// returns this validated rule with an explicit RGB range request
     pub fn with_rgb_range(mut self, rgb_range: Option<RgbRange>) -> Self {
         self.rgb_range = rgb_range;
         self
     }
 
-    /// User-visible connector name matched by this rule
+    /// user-visible connector name matched by this rule
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// Requested logical `(x, y)` position
+    /// requested logical `(x, y)` position
     pub fn position(&self) -> Option<(i32, i32)> {
         self.position
     }
 
-    /// Requested advertised physical mode, or backend policy when omitted
+    /// requested advertised physical mode, or backend policy when omitted
     pub fn mode(&self) -> Option<MonitorMode> {
         self.mode
     }
 
-    /// Requested refresh, or backend policy when omitted
+    /// requested refresh, or backend policy when omitted
     pub fn refresh(&self) -> Option<RefreshRate> {
         self.refresh
     }
 
-    /// Requested output scale, or scale 1 when omitted
+    /// requested output scale, or scale 1 when omitted
     pub fn scale(&self) -> Option<MonitorScale> {
         self.scale
     }
 
-    /// Requested output transform, or normal when omitted
+    /// requested output transform, or normal when omitted
     pub fn transform(&self) -> Option<MonitorTransform> {
         self.transform
     }
 
-    /// Requested connector enablement, or enabled backend policy when omitted
+    /// requested connector enablement, or enabled backend policy when omitted
     pub fn enabled(&self) -> Option<bool> {
         self.enabled
     }
 
-    /// Requested variable-refresh policy, or fixed refresh when omitted.
+    /// requested variable-refresh policy, or fixed refresh when omitted.
     pub fn adaptive_sync(&self) -> Option<AdaptiveSyncMode> {
         self.adaptive_sync
     }
 
-    /// Requested RGB quantization range, or the driver's automatic choice when omitted
+    /// requested RGB quantization range, or the driver's automatic choice when omitted
     pub fn rgb_range(&self) -> Option<RgbRange> {
         self.rgb_range
     }
 }
 
-/// Fixed monitor home for one numbered workspace
+/// fixed monitor home for one numbered workspace
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorkspaceRule {
     number: u8,
@@ -231,12 +231,12 @@ impl WorkspaceRule {
         Self { number, monitor }
     }
 
-    /// Workspace number from 1 through 10
+    /// workspace number from 1 through 10
     pub fn number(&self) -> u8 {
         self.number
     }
 
-    /// User-visible connector name used as this workspace's home
+    /// user-visible connector name used as this workspace's home
     pub fn monitor(&self) -> &str {
         &self.monitor
     }

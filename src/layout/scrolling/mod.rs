@@ -1,6 +1,6 @@
 //! scrolling layout geometry
 
-use sweets_config::{ColumnWidth, NarrowStrip, ScrollingConfig, SingleColumn};
+use sweets_config::{ColumnWidth, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn};
 
 use super::{
     LayoutGaps, LayoutRect,
@@ -197,6 +197,58 @@ impl Strip {
                 **start >= viewport && start.saturating_add(**width) <= end
             })
             .map(|(index, _)| index)
+    }
+
+    /// viewport, a reveal of column asks for under policy
+    pub(crate) fn reveal(
+        &self,
+        viewport: i32,
+        column: usize,
+        policy: ScrollingFocus,
+        anchor: Option<usize>,
+    ) -> i32 {
+        match policy {
+            ScrollingFocus::Fit => self.reveal_fit(viewport, column),
+            ScrollingFocus::Center => self.reveal_center(viewport, column),
+            ScrollingFocus::CenterOnOverflow => {
+                if self.share_the_lane(anchor, column) {
+                    self.reveal_fit(viewport, column)
+                } else {
+                    self.reveal_center(viewport, column)
+                }
+            }
+        }
+    }
+
+    /// whether both columns can be shown at once
+    fn share_the_lane(&self, anchor: Option<usize>, column: usize) -> bool {
+        let Some(anchor) = anchor else {
+            return true;
+        };
+        let (Some(first), Some(second)) = (self.span_of(anchor), self.span_of(column)) else {
+            return true;
+        };
+        let start = first.0.min(second.0);
+        let end = first.1.max(second.1);
+        end.saturating_sub(start) <= self.span()
+    }
+
+    /// a column's strip start and end
+    fn span_of(&self, column: usize) -> Option<(i32, i32)> {
+        let start = self.start(column)?;
+        let width = self.width(column)?;
+        Some((start, start.saturating_add(width)))
+    }
+
+    fn reveal_center(&self, viewport: i32, column: usize) -> i32 {
+        let (Some(start), Some(width)) = (self.start(column), self.width(column)) else {
+            return viewport;
+        };
+        let span = self.span();
+        if width >= span {
+            return start;
+        }
+        start.saturating_sub((span - width) / 2)
     }
 
     pub(crate) fn reveal_fit(&self, viewport: i32, column: usize) -> i32 {

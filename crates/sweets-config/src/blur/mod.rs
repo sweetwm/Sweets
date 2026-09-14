@@ -1,6 +1,6 @@
 pub(crate) mod lua;
 
-/// Global backdrop-blur policy.
+/// global backdrop blur policy
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlurConfig {
     enabled: bool,
@@ -10,22 +10,22 @@ pub struct BlurConfig {
 }
 
 impl BlurConfig {
-    /// Whether backdrop effects may be rendered.
+    /// backdrop effects rendered
     pub const fn enabled(self) -> bool {
         self.enabled
     }
 
-    /// Default sampling mode for active effects.
+    /// default sampling mode for active effects
     pub const fn mode(self) -> BlurMode {
         self.mode
     }
 
-    /// Stable public blur-strength level.
+    /// stable public blur strength level
     pub const fn strength(self) -> BlurStrength {
         self.strength
     }
 
-    /// Premultiplied noise amount.
+    /// premultiplied noise amount
     pub const fn noise(self) -> BlurNoise {
         self.noise
     }
@@ -58,13 +58,13 @@ impl Default for BlurConfig {
     }
 }
 
-/// Backdrop source selected for an active blur effect.
+/// backdrop source selected for an active blur effect
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum BlurMode {
-    /// Reusable output background cache.
+    /// reusable output background cache
     #[default]
     Optimized,
-    /// Exact scene pixels already rendered below this effect.
+    /// exact scene pixels already rendered below this effect
     Scene,
 }
 
@@ -77,7 +77,7 @@ impl BlurMode {
         }
     }
 
-    /// Stable configuration spelling.
+    /// stable configuration spelling
     pub const fn name(self) -> &'static str {
         match self {
             Self::Optimized => "optimized",
@@ -86,7 +86,7 @@ impl BlurMode {
     }
 }
 
-/// Validated public blur strength in the inclusive `1..=15` range.
+/// validated public blur strength in the inclusive `1..=15` range.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct BlurStrength(u8);
 
@@ -108,7 +108,7 @@ impl BlurStrength {
     }
 }
 
-/// Validated finite noise amount in the inclusive `0.0..=0.25` range.
+/// validated finite noise amount in the inclusive `0.0..=0.25` range
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlurNoise(f32);
 
@@ -124,5 +124,5 @@ impl BlurNoise {
     }
 }
 
-// BlurNoise contains only finite values, so its equality is reflexive.
+// blurNoise contains only finite values, so its equality is reflexive
 impl Eq for BlurNoise {}

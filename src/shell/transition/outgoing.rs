@@ -1,16 +1,4 @@
-//! Shared mechanics for outgoing window images.
-//!
-//! A closing window, a minimizing window and a vacated tile cover are one
-//! concept: a view present in the source scene, absent from the target, and
-//! drawn from a renderer-owned image until the reflow that replaces it is
-//! ready. They were three lists with three copies of the same barrier,
-//! retirement and frame bookkeeping, which the scene builder had to zip back
-//! together by hand every frame.
-//!
-//! This module owns the one list and the mechanics every kind shares. The
-//! admission and reversal rules that genuinely differ stay with their policy:
-//! closing in [`crate::shell::transaction`], minimize and restore in
-//! [`super::minimize`].
+//! shared mechanics for outgoing window images.
 
 use std::time::Duration;
 
@@ -57,12 +45,12 @@ impl OutgoingPresentation {
         }
     }
 
-    /// The block-out this image was captured under
+    /// the block-out this image was captured under
     pub(in crate::shell) const fn block_out_from(&self) -> sweets_config::BlockOutFrom {
         self.block_out_from
     }
 
-    /// The rectangle that replaces this image in a blocked capture, at the
+    /// the rectangle that replaces this image in a blocked capture, at the
     /// rectangle the image is currently composited into
     pub(in crate::shell) fn block_out_element(&self) -> crate::shell::SceneBorder {
         let outer = self.scene_sample().geometry_outer;
@@ -140,7 +128,7 @@ impl OutgoingPresentation {
         self.fade.begin(direction)
     }
 
-    /// Binds this image to the barrier that will release it, or to none while
+    /// binds this image to the barrier that will release it, or to none while
     /// its policy holds it directly.
     pub(in crate::shell) fn rebind(&mut self, barrier: Option<Barrier>) {
         self.barrier = barrier;
@@ -181,7 +169,7 @@ impl ShellState {
             .filter(move |presentation| kind(presentation.kind))
     }
 
-    /// Moves every outgoing image waiting on one barrier onto its replacement,
+    /// moves every outgoing image waiting on one barrier onto its replacement,
     /// so a superseded round cannot retire an image the newest round still
     /// needs.
     pub(in crate::shell) fn rebind_outgoing_presentations(
@@ -204,9 +192,9 @@ impl ShellState {
         changed
     }
 
-    /// Releases the closing images and vacated covers bound to one barrier.
+    /// releases the closing images and vacated covers bound to one barrier.
     ///
-    /// A vacated cover has nowhere to travel, so it retires outright; a closing
+    /// a vacated cover has nowhere to travel, so it retires outright; a closing
     /// image starts its outward travel, bounded per output so a burst of closes
     /// cannot accumulate renderer images without limit.
     pub(in crate::shell) fn handoff_close_presentations(&mut self, barrier: &Barrier) -> bool {
@@ -291,7 +279,7 @@ impl ShellState {
         })
     }
 
-    /// Drops every closing image that has not been released yet, and lets the
+    /// drops every closing image that has not been released yet, and lets the
     /// ones already travelling finish.
     pub(in crate::shell) fn disable_window_close_fades(&mut self) -> bool {
         let before = self.presentation.outgoing.len();
@@ -309,13 +297,8 @@ impl ShellState {
         before != self.presentation.outgoing.len()
     }
 
-    /// The scene elements for one outgoing image: its held pixels, the
-    /// effects captured with it, and its damage.
-    ///
-    /// `fatal` distinguishes the two placements. A detached image draws above
-    /// live content and has no live surface left to fall back on, so a renderer
-    /// failure there is fatal; a vacated cover draws below live roots and its
-    /// window is still on screen, so losing it is only cosmetic.
+    /// the scene elements for one outgoing image: its held pixels, the effects captured with it,
+    /// and its damage.
     pub(in crate::shell) fn outgoing_scene_elements(
         &self,
         presentation: &OutgoingPresentation,
@@ -347,9 +330,9 @@ impl ShellState {
                 alpha: sample.alpha,
                 effect: sample.effect,
                 effects,
-                // The shadow itself is already in the image; only how far it
+                // the shadow itself is already in the image; only how far it
                 // reaches is still the scene's business
-                // A window's shadow is already in the image; only how far it
+                // a window's shadow is already in the image; only how far it
                 // reaches is still the scene's business
                 shadow: None,
                 shadow_bounds: presentation.shadow.clone().map(|mut shadow| {
@@ -401,7 +384,7 @@ mod tests {
         }
     }
 
-    /// A superseded round must hand its cover to the newest barrier, or the
+    /// a superseded round must hand its cover to the newest barrier, or the
     /// vacated slot is exposed while the replacement is still unready.
     #[test]
     fn vacated_slot_cover_follows_the_latest_reflow_barrier() {
@@ -422,7 +405,7 @@ mod tests {
         assert!(!shell.has_vacated_slot_presentation(view_id));
     }
 
-    /// One barrier releases every kind waiting on it, and each kind retires the
+    /// one barrier releases every kind waiting on it, and each kind retires the
     /// way its policy requires: a cover outright, a close into its travel.
     #[test]
     fn one_barrier_releases_each_kind_its_own_way() {
@@ -442,7 +425,7 @@ mod tests {
             .push(cover(OutgoingKind::Minimizing, &barrier));
 
         assert!(shell.handoff_close_presentations(&barrier));
-        // The cover is gone, the close could not animate without a spec, and
+        // the cover is gone, the close could not animate without a spec, and
         // the minimizing image is untouched because minimize owns its handoff.
         assert_eq!(shell.presentation.outgoing.len(), 1);
         assert!(shell.presentation.outgoing[0].kind.is_minimizing());

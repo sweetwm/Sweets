@@ -39,7 +39,7 @@ type ScanoutCompositor = DrmCompositor<
     DrmDeviceFd,
 >;
 
-// Smithay tests these in order and may use the matching opaque KMS format when
+// smithay tests these in order and may use the matching opaque KMS format when
 // the primary plane cannot scan out the alpha-bearing swapchain format.
 const SUPPORTED_COLOR_FORMATS: [Fourcc; 2] = [Fourcc::Argb8888, Fourcc::Abgr8888];
 
@@ -280,7 +280,7 @@ impl NativeOutput {
         self.crtc
     }
 
-    /// Whether this output can keep scanning out for the requested state
+    /// whether this output can keep scanning out for the requested state
     pub(super) fn matches_scanout(
         &self,
         candidate: &ConnectorCandidate,
@@ -297,7 +297,7 @@ impl NativeOutput {
         self.rgb_range
     }
 
-    /// Rewrites the configured range after another session may have changed it
+    /// rewrites the configured range after another session may have changed it
     pub(super) fn restore_rgb_range(&self, device: &DrmDevice) -> Result<(), ScanoutError> {
         rgb_range::apply_rgb_range(device, self.connector, &self.name, self.rgb_range)
     }
@@ -462,7 +462,7 @@ impl NativeOutput {
         source: ScanoutError,
     ) -> Result<OutputRenderResult, ScanoutError> {
         self.redraw_pending = true;
-        // Smithay consumes the prepared frame before submitting it to KMS, so
+        // smithay consumes the prepared frame before submitting it to KMS, so
         // the clock retry must render a fresh frame instead of re-queueing.
         let Some(attempt) = self.queue_recovery.record_failure() else {
             return Err(source);

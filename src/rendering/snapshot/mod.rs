@@ -37,7 +37,7 @@ use super::{
     shadow::ShadowRenderElement,
 };
 
-/// One renderer's image of each managed view, as the last frame drew it
+/// one renderer's image of each managed view, as the last frame drew it
 pub(crate) struct ViewImageCache {
     snapshots: RefCell<HashMap<ImageId, CachedSnapshot>>,
     stats: RefCell<CloseSnapshotStats>,
@@ -61,13 +61,13 @@ pub(super) struct SnapshotRefresh {
 
 pub(super) struct SnapshotSurfacePresentation {
     pub(super) clip: Rectangle<i32, Physical>,
-    /// Where this frame's window content rectangle sits, before the output
+    /// where this frame's window content rectangle sits, before the output
     /// boundary is applied to it
     pub(super) content: Option<Rectangle<i32, Physical>>,
     pub(super) rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
 }
 
-/// One renderer image of one view, ready to be cropped into a transition
+/// one renderer image of one view, ready to be cropped into a transition
 /// source.
 #[derive(Default)]
 pub(super) struct CachedContentImage {
@@ -96,7 +96,7 @@ struct CachedSnapshot {
 }
 
 impl CachedSnapshot {
-    /// The space this image has to be converted from to reach `target`, or
+    /// the space this image has to be converted from to reach `target`, or
     /// `None` when it is already expressed there
     fn relocation_from<'a>(
         &'a self,
@@ -105,7 +105,7 @@ impl CachedSnapshot {
         self.space.as_ref().filter(|held| *held != target)
     }
 
-    /// The list a resize samples, with the rectangle it is anchored at
+    /// the list a resize samples, with the rectangle it is anchored at
     fn resize_source_image(&self) -> (&[CachedRenderElement], Option<Rectangle<i32, Physical>>) {
         self.resize_source
             .as_deref()
@@ -114,7 +114,7 @@ impl CachedSnapshot {
             })
     }
 
-    /// Replaces the cached shaped fills, keeping each on the side of the
+    /// replaces the cached shaped fills, keeping each on the side of the
     /// content it belongs on
     fn replace_fills(&mut self, fills: Vec<CachedRenderElement>) {
         self.elements
@@ -204,7 +204,7 @@ impl ViewImageCache {
         )
     }
 
-    /// Retires what this output stopped drawing
+    /// retires what this output stopped drawing
     pub(super) fn finish_refresh(&self, refresh: SnapshotRefresh, space: &SnapshotOutputSpace) {
         if !refresh.enabled {
             return;
@@ -252,7 +252,7 @@ impl ViewImageCache {
         }
     }
 
-    /// Releases every image taken on an output this renderer no longer drives
+    /// releases every image taken on an output this renderer no longer drives
     pub(crate) fn retain_outputs(&self, outputs: &[String]) {
         self.snapshots.borrow_mut().retain(|_, snapshot| {
             snapshot
@@ -262,7 +262,7 @@ impl ViewImageCache {
         });
     }
 
-    /// Whether this view has a cached image at all, and the output space it
+    /// whether this view has a cached image at all, and the output space it
     /// was taken in
     pub(super) fn held_space(&self, image: ImageId) -> Option<Option<String>> {
         let snapshots = self.snapshots.borrow();
@@ -275,7 +275,7 @@ impl ViewImageCache {
         )
     }
 
-    /// The image of one view, expressed in `target`'s output space
+    /// the image of one view, expressed in `target`'s output space
     pub(super) fn content_image(
         &self,
         image: ImageId,
@@ -299,7 +299,7 @@ impl ViewImageCache {
         }
     }
 
-    /// Replaces the cached content, keeping any cached borders
+    /// replaces the cached content, keeping any cached borders
     pub(super) fn replace_accepted_content(
         &self,
         renderer: &GlesRenderer,
@@ -428,7 +428,7 @@ impl ViewImageCache {
             image,
             CachedSnapshot {
                 elements,
-                // A replacement texture is exactly the rectangle it is drawn
+                // a replacement texture is exactly the rectangle it is drawn
                 // into, so this is also its own extent; recording it keeps the
                 // crop anchored the same way whatever produced the image
                 content: Some(clip),
@@ -492,7 +492,7 @@ impl SnapshotRefresh {
         let Some(owner) = owner.filter(|_| self.enabled) else {
             return;
         };
-        // Only a ring draws through a buffer sized to its outer shape; every
+        // only a ring draws through a buffer sized to its outer shape; every
         // other fill, the shadow included, draws through its own element
         let logical_size = match border.kind {
             SceneFillKind::Ring if ring.is_some() => border.shape.size,
@@ -547,7 +547,7 @@ impl SnapshotRefresh {
     }
 }
 
-/// Borrows the element unchanged on its own output and clones a converted copy
+/// borrows the element unchanged on its own output and clones a converted copy
 /// only for the output that has to borrow it
 fn relocated<'a>(
     element: &'a CachedRenderElement,
@@ -561,7 +561,7 @@ fn relocated<'a>(
 }
 
 impl CachedRenderElement {
-    /// The same element expressed in `target`'s output space
+    /// the same element expressed in `target`'s output space
     fn relocated(&self, source: &SnapshotOutputSpace, target: &SnapshotOutputSpace) -> Self {
         match self {
             Self::Texture {
@@ -625,7 +625,7 @@ impl CachedRenderElement {
         }
     }
 
-    /// The element as a transition source: the view's own image, with no
+    /// the element as a transition source: the view's own image, with no
     /// output boundary in it and at full alpha
     fn render_source_content(&self, output_scale: f64) -> Option<SceneRenderElement> {
         match self {
@@ -644,7 +644,7 @@ impl CachedRenderElement {
                     Some(*size),
                     Kind::Unspecified,
                 );
-                // The element's own extent, so this crop removes nothing. The
+                // the element's own extent, so this crop removes nothing. The
                 // scene element type carries the crop, not a decision to clip
                 let whole = element.geometry(Scale::from(output_scale));
                 CropRenderElement::from_element(element, output_scale, whole).map(Into::into)
@@ -761,7 +761,7 @@ impl CachedRenderElement {
                 radius,
                 ring,
             } => {
-                // A held image and the fills around it are one object, so the
+                // a held image and the fills around it are one object, so the
                 // shadow behind a closing window is re-rendered beside it
                 // rather than baked into the texture
                 if let SceneFillKind::Shadow {
@@ -770,7 +770,7 @@ impl CachedRenderElement {
                     radius: shape_radius,
                 } = kind
                 {
-                    // A shadow stores its hole where a ring stores its content
+                    // a shadow stores its hole where a ring stores its content
                     let (hole, hole_radius) = ring.unwrap_or_default();
                     return shadow_shader(renderer)
                         .zip(

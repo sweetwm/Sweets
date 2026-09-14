@@ -172,7 +172,7 @@ pub(super) fn weighted_sizes(total: i64, count: usize, weights: &[u32]) -> Vec<i
     sizes
 }
 
-/// The tiled area of `bounds` once the per-edge outer gap is removed
+/// the tiled area of `bounds` once the per-edge outer gap is removed
 pub(super) fn outer_gap_bounds(
     bounds: LayoutRect,
     gaps: LayoutGaps,

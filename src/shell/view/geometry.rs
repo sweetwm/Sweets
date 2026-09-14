@@ -24,7 +24,7 @@ pub(super) fn pending_surface_size(surface: &WlSurface) -> Option<(i32, i32)> {
         };
         let buffer_size =
             buffer_size.to_logical(attributes.buffer_scale, attributes.buffer_transform.into());
-        // Smithay converts viewport destinations to compositor-logical units at the
+        // smithay converts viewport destinations to compositor-logical units at the
         // request boundary. Without one, the buffer still carries the client's
         // coordinate scale and must follow the renderer's fallback conversion.
         let size = pending_logical_size(buffer_size, viewport_size, surface_client_scale(surface));

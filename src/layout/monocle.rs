@@ -13,7 +13,7 @@ pub(crate) fn arrange(
         return Vec::new();
     }
 
-    // Monocle has one visible tiled slot regardless of how many clients are
+    // monocle has one visible tiled slot regardless of how many clients are
     // kept configured behind it, so smart gaps resolve against one slot.
     let target = outer_gap_bounds(bounds, gaps, 1);
     vec![target; view_count]

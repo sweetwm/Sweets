@@ -28,7 +28,7 @@ const MAX_HEIGHT_SHARE: f64 = 0.8;
 const PREFERRED_WIDTH: i32 = 560;
 const SELECTED_SECONDARY_ALPHA: f64 = 0.78;
 
-/// Rasterizes the switcher panel for one output and centers it there
+/// rasterizes the switcher panel for one output and centers it there
 pub(crate) fn render_switcher(
     content: &SwitcherContent,
     style: &RecentWindowsConfig,
@@ -66,7 +66,7 @@ pub(crate) fn render_switcher(
     })
 }
 
-/// The panel's physical extent, its rows laid out, and the contiguous run of
+/// the panel's physical extent, its rows laid out, and the contiguous run of
 /// them it has room for
 struct MeasuredPanel {
     scale: i32,
@@ -100,7 +100,7 @@ fn measure(
 ) -> Result<MeasuredPanel, String> {
     let scale = output.scale.ceil().clamp(1.0, f64::from(MAX_RASTER_SCALE)) as i32;
     let width = panel_width(output.size.w, scale);
-    // The column is reserved for the whole panel so the titles line up, but
+    // the column is reserved for the whole panel so the titles line up, but
     // only when some window actually has an icon: a session of terminals would
     // otherwise pay for an empty column on every row
     let icon_edge = if content.rows.iter().any(|row| row.icon.is_some()) {
@@ -264,7 +264,7 @@ fn paint_row(
     Ok(())
 }
 
-/// The contiguous run of rows the panel shows, always containing the selection
+/// the contiguous run of rows the panel shows, always containing the selection
 fn visible_rows(
     rows: usize,
     selected: usize,
@@ -313,11 +313,11 @@ mod tests {
 
     #[test]
     fn the_visible_run_always_contains_the_selection() {
-        // Four rows fit, so a selection past them scrolls the run
+        // four rows fit, so a selection past them scrolls the run
         assert_eq!(visible_rows(10, 0, 10, 40), 0..4);
         assert_eq!(visible_rows(10, 5, 10, 40), 3..7);
         assert_eq!(visible_rows(10, 9, 10, 40), 6..10);
-        // A panel with room for less than one row still draws the selection
+        // a panel with room for less than one row still draws the selection
         assert_eq!(visible_rows(10, 7, 10, 0), 7..8);
         assert_eq!(visible_rows(3, 2, 10, 400), 0..3);
     }

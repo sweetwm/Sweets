@@ -105,7 +105,7 @@ impl OutputSceneRenderer {
 }
 
 fn optimized_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> OptimizedDemand {
-    // Scene and Smithay render elements are front-to-back. Keep this pass
+    // scene and Smithay render elements are front-to-back. Keep this pass
     // conservative: an uncertain cover merely misses an optimization and can
     // never suppress pixels that Smithay would have drawn
     let mut opaque = Vec::new();

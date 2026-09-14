@@ -1,6 +1,6 @@
 use smithay::utils::{Logical, Physical, Point, Rectangle, Scale};
 
-/// Whether an output draws the cursor at `location`
+/// whether an output draws the cursor at `location`
 pub(super) fn output_holds_cursor(
     output_geometry: Rectangle<i32, Logical>,
     location: Point<f64, Logical>,
@@ -22,7 +22,7 @@ pub(super) fn physical_rect_from_rounded_edges(
     )
 }
 
-/// Preserves the logical start phase by rounding both endpoints independently
+/// preserves the logical start phase by rounding both endpoints independently
 pub(super) fn physical_rect_from_precise_rounded_edges(
     geometry: Rectangle<f64, Logical>,
     scale: impl Into<Scale<f64>>,
@@ -59,13 +59,13 @@ mod tests {
         let left = Rectangle::<i32, Logical>::new((0, 0).into(), (2560, 1440).into());
         let right = Rectangle::<i32, Logical>::new((2560, 0).into(), (2560, 1440).into());
 
-        // Rounding to the logical grid first sends this point to 2560, which
+        // rounding to the logical grid first sends this point to 2560, which
         // the left output no longer holds and the right one does
         let edge = Point::<f64, Logical>::from((2559.6, 12.0));
         assert!(output_holds_cursor(left, edge));
         assert!(!output_holds_cursor(right, edge));
 
-        // With no neighbour the same point is drawn nowhere at all
+        // with no neighbour the same point is drawn nowhere at all
         let bottom = Point::<f64, Logical>::from((12.0, 1439.7));
         assert!(output_holds_cursor(left, bottom));
 

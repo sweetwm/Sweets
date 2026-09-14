@@ -18,7 +18,7 @@ impl ShellState {
         }) else {
             return false;
         };
-        // Some synchronous toolkit dialogs omit both an XDG parent and the
+        // some synchronous toolkit dialogs omit both an XDG parent and the
         // dialog hint. Their immutable app ID plus constraint-driven floating
         // is the only stable relationship available to hover-focus policy.
         let same_client = focused

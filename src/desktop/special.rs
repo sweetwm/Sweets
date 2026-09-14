@@ -7,18 +7,18 @@ use super::{
 use crate::layout::LayoutRect;
 
 impl DesktopState {
-    /// The output hosting the special workspace that is currently shown
+    /// the output hosting the special workspace that is currently shown
     pub(super) fn special_output(&self) -> Option<OutputId> {
         self.visible_special.map(|visible| visible.output)
     }
 
-    /// The special workspace that is currently shown, as a workspace reference
+    /// the special workspace that is currently shown, as a workspace reference
     pub(super) fn visible_special_ref(&self) -> Option<WorkspaceRef> {
         self.visible_special
             .map(|visible| WorkspaceRef::Special(visible.id))
     }
 
-    /// Every live special workspace, shown or not, as workspace references
+    /// every live special workspace, shown or not, as workspace references
     pub(super) fn special_refs(&self) -> Vec<WorkspaceRef> {
         self.specials
             .iter()
@@ -50,13 +50,13 @@ impl DesktopState {
             .map(|output| (output.name.as_str(), output.bounds))
     }
 
-    /// Whether this view belongs to any special workspace, shown or not.
+    /// whether this view belongs to any special workspace, shown or not.
     pub(crate) fn special_workspace_contains(&self, id: ViewId) -> bool {
         self.workspace_for_view(id)
             .is_some_and(WorkspaceRef::is_special)
     }
 
-    /// Every live special workspace, in creation order, with the views it holds
+    /// every live special workspace, in creation order, with the views it holds
     pub(crate) fn special_workspaces(&self) -> Vec<(SpecialName, Option<&str>, Vec<ViewId>)> {
         self.specials
             .iter()
@@ -73,7 +73,7 @@ impl DesktopState {
             .collect()
     }
 
-    /// The name of the special workspace holding this view, if any
+    /// the name of the special workspace holding this view, if any
     pub(crate) fn special_name_for_view(&self, id: ViewId) -> Option<&SpecialName> {
         let special = self.workspace_for_view(id)?.special()?;
         self.specials
@@ -100,7 +100,7 @@ impl DesktopState {
             .map(|special| special.id)
     }
 
-    /// Resolves a name to its record, creating one when the bound allows it
+    /// resolves a name to its record, creating one when the bound allows it
     fn ensure_special(&mut self, name: &SpecialName) -> Option<SpecialId> {
         if let Some(id) = self.special_id(name) {
             return Some(id);
@@ -113,7 +113,7 @@ impl DesktopState {
             );
             return None;
         }
-        // Refuse rather than alias at exhaustion: handles are never reused, so
+        // refuse rather than alias at exhaustion: handles are never reused, so
         // a retained `SlotMemory` naming a retired workspace can never come
         // back matching a different name
         let Some(next) = self.next_special_id.checked_add(1) else {
@@ -135,9 +135,9 @@ impl DesktopState {
         Some(id)
     }
 
-    /// Applies the set of names the accepted configuration addresses
+    /// applies the set of names the accepted configuration addresses
     pub(crate) fn replace_special_names(&mut self, names: &[SpecialName]) {
-        // Prune before creating: a session that filled the map with ad-hoc
+        // prune before creating: a session that filled the map with ad-hoc
         // names over IPC must not be able to keep a configured one out of it
         self.configured_names = names.to_vec();
         self.prune_special_workspaces();
@@ -146,7 +146,7 @@ impl DesktopState {
         }
     }
 
-    /// Drops every record the configuration no longer names that holds nothing
+    /// drops every record the configuration no longer names that holds nothing
     /// and is not shown
     fn prune_special_workspaces(&mut self) {
         let visible = self.visible_special.map(|visible| visible.id);
@@ -172,7 +172,7 @@ impl DesktopState {
         };
         if self.visible_special.map(|visible| visible.id) == Some(id) {
             self.hide_special_workspace();
-            // Hiding is where an ad-hoc name reached over IPC stops being
+            // hiding is where an ad-hoc name reached over IPC stops being
             // reachable, so an emptied one the configuration never named goes
             // with it rather than holding a slot for the rest of the session
             self.prune_special_workspaces();
@@ -184,7 +184,7 @@ impl DesktopState {
         self.show_special_workspace_on(id, output)
     }
 
-    /// Shows the special workspace a view already belongs to
+    /// shows the special workspace a view already belongs to
     pub(crate) fn reveal_special_workspace(&mut self, workspace: WorkspaceRef) -> bool {
         let Some(id) = workspace.special() else {
             return false;
@@ -269,7 +269,7 @@ impl DesktopState {
                 );
             view.floating_geometry = Some(super::floating::clamp_recoverable(translated, bounds));
         }
-        // Showing a second one hides the first, so the previously shown views
+        // showing a second one hides the first, so the previously shown views
         // leave the scene in the same turn the incoming ones enter it
         let displaced = self
             .visible_special
@@ -295,7 +295,7 @@ impl DesktopState {
         }
     }
 
-    /// Hides the shown special workspace once its final view leaves, and drops
+    /// hides the shown special workspace once its final view leaves, and drops
     /// every emptied record the configuration no longer names
     pub(super) fn retire_empty_special_workspaces(&mut self) {
         if let Some(visible) = self.visible_special
@@ -422,7 +422,7 @@ mod tests {
         assert!(desktop.map_view(notes));
         assert!(desktop.move_focused_to_special_workspace(&named("notes")));
 
-        // Two names are two memberships: neither window is visible while both
+        // two names are two memberships: neither window is visible while both
         // overlays are hidden, and neither has an output
         assert!(!desktop.is_visible(music));
         assert!(!desktop.is_visible(notes));
@@ -433,7 +433,7 @@ mod tests {
         assert!(!desktop.is_visible(notes));
         assert_eq!(desktop.output_name_for_view(music), Some("left"));
 
-        // Showing the second hides the first in the same turn
+        // showing the second hides the first in the same turn
         assert!(desktop.toggle_special_workspace(&named("notes")));
         assert!(!desktop.is_visible(music));
         assert!(desktop.is_visible(notes));

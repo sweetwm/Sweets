@@ -46,7 +46,7 @@ pub(super) struct NativeDrmDevice {
     registration: Option<RegistrationToken>,
 }
 
-/// Why a DRM device is being retired, so one log line can say which path ran
+/// why a DRM device is being retired, so one log line can say which path ran
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum RetireReason {
     Shutdown,
@@ -55,7 +55,7 @@ pub(super) enum RetireReason {
     OpenFailed,
 }
 
-/// Hands a DRM descriptor back to the seat that issued it
+/// hands a DRM descriptor back to the seat that issued it
 fn return_to_seat(
     session: &mut libseat::LibSeatSession,
     device_fd: DeviceFd,
@@ -293,7 +293,7 @@ impl NativeDrmDevice {
         self.install_outputs(Vec::new());
     }
 
-    /// Installs this device's output set and releases the images of whatever
+    /// installs this device's output set and releases the images of whatever
     /// left it
     pub(in crate::backend::native) fn install_outputs(&mut self, outputs: Vec<NativeOutput>) {
         self.outputs = outputs;
@@ -356,7 +356,7 @@ impl NativeDrmDevice {
         self.drm.pause();
     }
 
-    /// Pauses the device, destroys its renderer and outputs, and hands the file
+    /// pauses the device, destroys its renderer and outputs, and hands the file
     /// descriptor back to the seat
     pub(super) fn retire(mut self, session: &mut libseat::LibSeatSession, reason: RetireReason) {
         let device_id = self.id();
@@ -392,7 +392,7 @@ impl NativeDrmDevice {
                 source,
             })?;
         for output in &mut self.outputs {
-            // Another session may have rewritten the connector while this one
+            // another session may have rewritten the connector while this one
             // was paused, and no page flip is in flight until `resume`
             if let Err(error) = output.restore_rgb_range(&self.drm) {
                 warn!(

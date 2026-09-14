@@ -102,7 +102,7 @@ fn destination_commit_policy(
     }
 }
 
-/// What a live-surface snapshot borrowed to build its texture, held until the
+/// what a live-surface snapshot borrowed to build its texture, held until the
 /// copy fence
 struct SurfaceSourceLease {
     elements: Vec<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
@@ -126,7 +126,7 @@ impl<L> SnapshotCopyCompletion<L> {
         }
     }
 
-    /// A copy whose inputs hold no client buffer, so nothing needs to outlive
+    /// a copy whose inputs hold no client buffer, so nothing needs to outlive
     /// it. The fence still decides when a retired entry's own texture is freed.
     const fn unleased(sync: SyncPoint) -> Self {
         Self {
@@ -139,7 +139,7 @@ impl<L> SnapshotCopyCompletion<L> {
         self.sync.is_reached()
     }
 
-    /// Releases the source lease, when there is one, only after the offscreen
+    /// releases the source lease, when there is one, only after the offscreen
     /// copy fence has completed. Retaining RendererBuffer also retains its
     /// explicit-sync release point
     fn poll_ready(&mut self) -> bool {
@@ -313,7 +313,7 @@ impl<T> SnapshotStore<T> {
         self.refresh_live_stats();
     }
 
-    /// Frees one transition's failure latches, and with them the aggregate
+    /// frees one transition's failure latches, and with them the aggregate
     /// overflow latch once the table has room again
     fn release_failures(&mut self, view_id: ViewId, transition: TransitionGeneration) {
         self.failures.retain(|(qualification, _)| {
@@ -578,7 +578,7 @@ impl AnimationSnapshotCache {
         self.maintain();
     }
 
-    /// Ends one transition's ownership without releasing imported client
+    /// ends one transition's ownership without releasing imported client
     /// buffers before an outstanding GPU copy has completed
     pub(crate) fn release_transition(&mut self, view_id: ViewId, transition: TransitionGeneration) {
         for entry in &mut self.snapshots.entries {
@@ -592,7 +592,7 @@ impl AnimationSnapshotCache {
         self.maintain();
     }
 
-    /// Polls fences only; it never waits on the compositor event loop
+    /// polls fences only; it never waits on the compositor event loop
     pub(crate) fn maintain(&mut self) {
         let before = self.snapshots.entries.len();
         let mut retained_pixels = 0;
@@ -714,11 +714,11 @@ fn merged_extent(
         .reduce(|extent, geometry| extent.merge(geometry))
 }
 
-/// How far two independently derived physical rectangles may disagree about one
+/// how far two independently derived physical rectangles may disagree about one
 /// logical extent
 pub(super) const PHYSICAL_ROUNDING_SLACK: i32 = 2;
 
-/// Where to crop a cached frame so the requested source is filled with pixels
+/// where to crop a cached frame so the requested source is filled with pixels
 fn cached_source_clip(
     geometries: impl IntoIterator<Item = Rectangle<i32, Physical>>,
     content: Option<Rectangle<i32, Physical>>,
@@ -824,7 +824,7 @@ impl Error for SnapshotRenderError {
     }
 }
 
-/// Keeps both the failing renderer operation and the driver's own error, so a
+/// keeps both the failing renderer operation and the driver's own error, so a
 /// warning about a dropped animation can say which GL step failed and why
 pub(super) trait SnapshotResultContext<T> {
     fn snapshot_context(self, operation: &'static str) -> Result<T, SnapshotRenderError>;
@@ -878,7 +878,7 @@ mod tests {
         let extent = merged_extent([root, descendant]).expect("a non-empty tree has an extent");
         assert!(extent.contains_rect(clip));
 
-        // A tree that genuinely stops short of the clip is still rejected.
+        // a tree that genuinely stops short of the clip is still rejected.
         let short = Rectangle::new((21, 21).into(), (906, 1023).into());
         let extent = merged_extent([short]).expect("a non-empty tree has an extent");
         assert!(!extent.contains_rect(clip));
@@ -894,15 +894,14 @@ mod tests {
             cached_source_clip([shifted], Some(shifted), clip),
             Some(shifted)
         );
-        // With nothing recorded, the frame's own extent is the only anchor
+        // with nothing recorded, the frame's own extent is the only anchor
         // available and is what the crop falls back to
         assert_eq!(cached_source_clip([shifted], None, clip), Some(shifted));
     }
 
     #[test]
     fn a_client_drawn_shadow_does_not_move_the_crop_off_its_window() {
-        // Measured from Nautilus on a headless 2560x1440 output: a 1256x1412
-        // window inside a surface tree hanging twenty pixels outside it
+        // the surface tree extends twenty pixels past the window on every side
         let window = Rectangle::new((14, 14).into(), (1256, 1412).into());
         let tree = Rectangle::new((-6, -6).into(), (1296, 1452).into());
 
@@ -929,7 +928,7 @@ mod tests {
         assert_eq!(cached_source_clip(std::iter::empty(), None, clip), None);
     }
 
-    /// A rounding pixel is absorbed rather than refused, and the clip stays
+    /// a rounding pixel is absorbed rather than refused, and the clip stays
     /// inside the frame
     #[test]
     fn a_rounding_pixel_is_absorbed_by_shrinking_the_clip_into_the_frame() {
@@ -940,7 +939,7 @@ mod tests {
             cached_source_clip([rounded], Some(rounded), clip),
             Some(Rectangle::new((116, 40).into(), (800, 599).into()))
         );
-        // Two pixels is the bound, and the pixel past it is not absorbed.
+        // two pixels is the bound, and the pixel past it is not absorbed.
         let two = Rectangle::new((116, 40).into(), (798, 598).into());
         assert_eq!(
             cached_source_clip([two], Some(two), clip),

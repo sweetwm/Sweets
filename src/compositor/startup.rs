@@ -87,7 +87,7 @@ impl Drop for StartupBackend {
 impl Runtime {
     pub(super) fn new(startup: &crate::config::StartupConfig) -> Result<Self, super::RuntimeError> {
         let config = startup.config();
-        // Block process signals before any worker or backend may create a
+        // block process signals before any worker or backend may create a
         // thread. Otherwise SIGCHLD can bypass signalfd on an unblocked thread
         // and completed session helpers remain unreaped until their timeout.
         let signals = Signals::new(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGCHLD])

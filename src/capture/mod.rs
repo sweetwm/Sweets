@@ -17,7 +17,7 @@ pub(crate) const MAX_CAPTURE_AREA: u64 = 33_554_432;
 pub(crate) const MAX_PENDING_CAPTURE_BYTES: u64 = 268_435_456;
 pub(crate) const MAX_PENDING_CAPTURES: usize = 8;
 
-/// What a scene is being assembled for
+/// what a scene is being assembled for
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ScenePurpose {
     Display,
@@ -25,7 +25,7 @@ pub(crate) enum ScenePurpose {
 }
 
 impl ScenePurpose {
-    /// Whether one resolved block-out rule replaces its owner in this scene
+    /// whether one resolved block-out rule replaces its owner in this scene
     pub(crate) fn blocks(self, rule: sweets_config::BlockOutFrom) -> bool {
         match self {
             Self::Display => false,

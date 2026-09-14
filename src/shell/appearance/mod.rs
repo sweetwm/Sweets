@@ -19,7 +19,7 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct AppearanceRuleSet {
     generation: u64,
-    /// The global `sweets.window` appearance every rule overlays
+    /// the global `sweets.window` appearance every rule overlays
     window: sweets_config::WindowConfig,
     rules: Arc<[WindowRule]>,
 }
@@ -58,12 +58,12 @@ pub(super) struct PresentedAppearance {
     blur_epoch: u64,
     shadow: Option<sweets_config::ShadowConfig>,
     corner_radius: sweets_config::CornerRadius,
-    /// The whole-content opacity this appearance is presented with
+    /// the whole-content opacity this appearance is presented with
     opacity: sweets_config::ViewOpacity,
-    /// The factor a drag attenuates this appearance's backdrop effect by, and
+    /// the factor a drag attenuates this appearance's backdrop effect by, and
     /// `OPAQUE` whenever no drag is carrying the view
     backdrop: sweets_config::ViewOpacity,
-    /// How far this appearance's content is darkened, `NONE` while it holds
+    /// how far this appearance's content is darkened, `NONE` while it holds
     /// focus. The backdrop effect's own alpha is never attenuated by this: the
     /// dim is one layer above the effect, so nothing reintroduces the sharp
     /// scene the effect replaced
@@ -92,7 +92,7 @@ impl PresentedAppearance {
         }
     }
 
-    /// The same appearance presented at a different drawn opacity
+    /// the same appearance presented at a different drawn opacity
     pub(super) fn with_opacity(mut self, drawn: opacity::DrawnOpacity) -> Self {
         self.opacity = drawn.content;
         self.backdrop = drawn.backdrop;
@@ -100,7 +100,7 @@ impl PresentedAppearance {
         self
     }
 
-    /// Adopts a reloaded decision, and the opacity and dim it now resolves
+    /// adopts a reloaded decision, and the opacity and dim it now resolves
     pub(super) fn replace_decision(
         &mut self,
         decision: AppearanceDecision,
@@ -117,13 +117,13 @@ impl PresentedAppearance {
         self.blur_epoch = blur_epoch;
     }
 
-    /// Adopts a reloaded shadow policy, which a held view takes at its source
+    /// adopts a reloaded shadow policy, which a held view takes at its source
     /// geometry without restarting the topology transaction
     pub(super) fn replace_shadow(&mut self, shadow: Option<sweets_config::ShadowConfig>) {
         self.shadow = shadow;
     }
 
-    /// The shadow this appearance is presented with, absent when it casts none
+    /// the shadow this appearance is presented with, absent when it casts none
     pub(super) fn shadow(self) -> Option<sweets_config::ShadowConfig> {
         self.shadow
     }
@@ -132,17 +132,17 @@ impl PresentedAppearance {
         self.opacity.value()
     }
 
-    /// The presented opacity as its validated type, for the backdrop rule
+    /// the presented opacity as its validated type, for the backdrop rule
     pub(super) fn opacity_value(self) -> sweets_config::ViewOpacity {
         self.opacity
     }
 
-    /// The drag attenuation this appearance's backdrop effects are drawn with
+    /// the drag attenuation this appearance's backdrop effects are drawn with
     pub(super) fn backdrop_attenuation(self) -> sweets_config::ViewOpacity {
         self.backdrop
     }
 
-    /// The darkening this appearance's content is drawn under
+    /// the darkening this appearance's content is drawn under
     pub(super) fn dim(self) -> sweets_config::ViewDim {
         self.dim
     }
@@ -225,12 +225,12 @@ impl AppearanceDecision {
         self.generation
     }
 
-    /// The configured opacity while this view holds focus
+    /// the configured opacity while this view holds focus
     pub(super) fn opacity(self) -> f32 {
         self.appearance.opacity().value()
     }
 
-    /// The configured opacity for one focus and drag state, before any
+    /// the configured opacity for one focus and drag state, before any
     /// crossfade
     pub(super) fn opacity_value(
         self,
@@ -239,18 +239,18 @@ impl AppearanceDecision {
         self.appearance.opacity_for(state)
     }
 
-    /// The configured opacity while a pointer move grab carries this view,
+    /// the configured opacity while a pointer move grab carries this view,
     /// absent when no configuration layer named one
     pub(super) fn dragged_opacity(self) -> Option<sweets_config::ViewOpacity> {
         self.appearance.dragged_opacity()
     }
 
-    /// The configured darkening while another view holds focus
+    /// the configured darkening while another view holds focus
     pub(super) fn dim_inactive(self) -> ViewDim {
         self.appearance.dim_inactive()
     }
 
-    /// The configured darkening for one focus and cover state, before any
+    /// the configured darkening for one focus and cover state, before any
     /// crossfade
     pub(super) fn dim_value(self, state: DimState) -> ViewDim {
         self.appearance.dim_for(state)
@@ -264,22 +264,22 @@ impl AppearanceDecision {
         self.appearance.blur_mode()
     }
 
-    /// The drop-shadow force or veto this view's rules resolve
+    /// the drop-shadow force or veto this view's rules resolve
     pub(super) fn shadow(self) -> Option<bool> {
         self.appearance.shadow()
     }
 
-    /// The idle-inhibition mode this view's rules resolve
+    /// the idle-inhibition mode this view's rules resolve
     pub(super) fn idle_inhibit(self) -> sweets_config::IdleInhibitMode {
         self.appearance.idle_inhibit()
     }
 
-    /// Whether this view's rules keep it paced while it is drawn nowhere
+    /// whether this view's rules keep it paced while it is drawn nowhere
     pub(super) fn render_unfocused(self) -> bool {
         self.appearance.render_unfocused()
     }
 
-    /// Which capture paths this view's rules replace it with a solid rectangle
+    /// which capture paths this view's rules replace it with a solid rectangle
     /// in
     pub(super) fn block_out_from(self) -> sweets_config::BlockOutFrom {
         self.appearance.block_out_from()
@@ -313,7 +313,7 @@ impl AppearanceDecision {
         self.appearance.draws_identically(other.appearance)
     }
 
-    /// Whether the two decisions hand a capture the same content, which
+    /// whether the two decisions hand a capture the same content, which
     /// `draws_identically` deliberately normalizes away
     fn captures_identically(self, other: Self) -> bool {
         self.appearance.captures_identically(other.appearance)
@@ -328,7 +328,7 @@ pub(crate) struct AppearanceUpdate {
 }
 
 impl ShellState {
-    /// The appearance a transaction records as this view's target
+    /// the appearance a transaction records as this view's target
     pub(super) fn current_presented_appearance(
         &self,
         view_id: ViewId,
@@ -347,7 +347,7 @@ impl ShellState {
         ))
     }
 
-    /// The shadow policy one view is drawn with, absent when it casts none
+    /// the shadow policy one view is drawn with, absent when it casts none
     pub(super) fn view_shadow(
         &self,
         view_id: ViewId,
@@ -368,7 +368,7 @@ impl ShellState {
         shadow::draws(self.shadow, rule, self.desktop.is_floating(view_id)).then_some(self.shadow)
     }
 
-    /// Which capture paths replace one view with a solid rectangle
+    /// which capture paths replace one view with a solid rectangle
     pub(super) fn view_block_out_from(&self, view_id: ViewId) -> sweets_config::BlockOutFrom {
         self.views
             .iter()
@@ -437,9 +437,9 @@ impl ShellState {
         visible_changed
     }
 
-    /// Adopts a reloaded shadow policy, reporting whether any presented view's
+    /// adopts a reloaded shadow policy, reporting whether any presented view's
     /// shadow changed on screen
-    /// The global drop-shadow policy, for owners that resolve their own rule
+    /// the global drop-shadow policy, for owners that resolve their own rule
     pub(crate) fn global_shadow(&self) -> sweets_config::ShadowConfig {
         self.shadow
     }
@@ -519,7 +519,7 @@ impl ShellState {
                     "updated live view appearance"
                 );
             }
-            // A reload is not a focus change. Drifting every window toward a
+            // a reload is not a focus change. Drifting every window toward a
             // new configured opacity at once reads as a glitch, so the fade is
             // dropped and the next turn adopts the new value whole
             if view

@@ -254,7 +254,7 @@ impl State {
         }
         self.sync_native_outputs();
         if !activated {
-            // Output synchronization still snapshots the retained scanout
+            // output synchronization still snapshots the retained scanout
             // objects while paused. Withdraw gamma availability afterwards so
             // clients cannot reacquire controls until activation completes.
             self.suspend_gamma_controls();
@@ -283,7 +283,7 @@ impl State {
     }
 
     fn render_native_resume_outputs(&mut self, loop_handle: &LoopHandle<'static, State>) {
-        // Output synchronization requests a normal deferred redraw. Consume it
+        // output synchronization requests a normal deferred redraw. Consume it
         // here because reset_state requires the first post-resume render to
         // queue a real frame before the VT can be considered recovered.
         let _ = self.take_redraw_requested();
@@ -499,15 +499,12 @@ impl State {
             }
             feedback.presented::<_, Monotonic>(time, refresh, sequence, flags);
         }
-        // The vblank path is the compositor's ordinary steady-state redraw, so
-        // it observes the same mid-swap hold as the request funnel: a released
-        // round whose last commits are still queued behind their acquire points
-        // has no coherent frame to draw. Recovery and queue-retry redraws
-        // deliberately do not check it; they exist to get a display working
-        // again. See `ShellState::presentation_swap_is_incomplete`.
+        // the vblank path is the compositor's ordinary steady-state redraw, so it observes the same
+        // mid-swap hold as the request funnel: a released round whose last commits are still queued
+        // behind their acquire points has no coherent frame to draw.
         if completion.redraw_pending {
             if self.presentation_swap_is_incomplete() {
-                // Keep the request rather than the frame: it is answered by the
+                // keep the request rather than the frame: it is answered by the
                 // ordinary funnel as soon as the round hands off.
                 self.request_redraw();
             } else if let Err(error) = self.render_native_outputs_with_queue_recovery(loop_handle) {

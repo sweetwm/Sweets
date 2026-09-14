@@ -5,7 +5,7 @@ const BISECTION_ITERATIONS: usize = 24;
 const SOLVE_EPSILON: f64 = 1.0e-7;
 const DERIVATIVE_EPSILON: f64 = 1.0e-7;
 
-/// Total, bounded cubic-bezier validation failure
+/// total, bounded cubic-bezier validation failure
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum BezierError {
     NonFinite,
@@ -27,7 +27,7 @@ impl fmt::Display for BezierError {
     }
 }
 
-/// Validated CSS cubic-bezier timing function
+/// validated CSS cubic-bezier timing function
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CubicBezier {
     x1: f64,
@@ -55,7 +55,7 @@ impl CubicBezier {
         Self { x1, y1, x2, y2 }
     }
 
-    /// Samples y for CSS time progress x using bounded Newton and bisection
+    /// samples y for CSS time progress x using bounded Newton and bisection
     pub(crate) fn sample(self, progress: f64) -> f64 {
         if progress <= 0.0 {
             return 0.0;
@@ -116,10 +116,10 @@ impl CubicBezier {
     }
 }
 
-// Construction rejects non-finite values, so equality is reflexive
+// construction rejects non-finite values, so equality is reflexive
 impl Eq for CubicBezier {}
 
-/// Timing captured by one immutable timeline
+/// timing captured by one immutable timeline
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum TimingFunction {
     Linear,

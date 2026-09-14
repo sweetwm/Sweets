@@ -25,7 +25,7 @@ pub(super) struct PreparedAlphaMask {
     pub(super) threshold: f32,
 }
 
-/// What one frame of alpha-mask preparation produced for a blur effect
+/// what one frame of alpha-mask preparation produced for a blur effect
 pub(super) enum AlphaMaskOutcome {
     Masked(PreparedAlphaMask),
     Unmasked,
@@ -105,7 +105,7 @@ impl From<smithay::backend::renderer::damage::Error<GlesError>> for CacheError {
 }
 
 impl Entry {
-    /// The retained mask texture, if it may still be bound in `context`
+    /// the retained mask texture, if it may still be bound in `context`
     fn reusable_mask(&mut self, context: &ContextId<GlesTexture>) -> Option<GlesTexture> {
         match self.resources.as_ref() {
             Some(resources) if resources.key.context == *context => Some(resources.texture.clone()),
@@ -132,7 +132,7 @@ impl AlphaMaskCache {
         self.entries.clear();
     }
 
-    /// The outcome for a frame whose owner surface contributed no elements
+    /// the outcome for a frame whose owner surface contributed no elements
     fn outcome_without_content(
         &mut self,
         index: usize,
@@ -289,7 +289,7 @@ pub(super) fn bind_texture(
     mask: Option<&PreparedAlphaMask>,
 ) -> Result<(), GlesError> {
     frame.with_context(|gl| {
-        // SAFETY: the mask belongs to this renderer context and is retained by
+        // sAFETY: the mask belongs to this renderer context and is retained by
         // the render element. Unit zero is restored before Smithay draws
         #[expect(
             unsafe_code,
@@ -333,7 +333,7 @@ mod tests {
         }
     }
 
-    /// An owner with no content and nothing to reuse must draw *unmasked*
+    /// an owner with no content and nothing to reuse must draw *unmasked*
     #[test]
     fn an_owner_without_content_or_a_retained_texture_draws_unmasked() {
         let mut cache = cache_with(None);
@@ -343,7 +343,7 @@ mod tests {
         ));
     }
 
-    /// A retained mask survives a close, but only inside the context that
+    /// a retained mask survives a close, but only inside the context that
     /// created it: `GlesTexture` binds by GL name, so a superseded context
     /// would bind whatever now holds that name
     #[test]

@@ -1,4 +1,4 @@
-/// Bounded dual-Kawase parameters for one public strength level.
+/// bounded dual-Kawase parameters for one public strength level.
 pub(crate) const MAX_EXPANDED_RADIUS: i32 = 150;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -10,7 +10,7 @@ pub(super) struct BlurParameters {
 
 impl BlurParameters {
     pub(super) const fn for_strength(strength: sweets_config::BlurStrength) -> Self {
-        /// One entry per level `BlurStrength` admits
+        /// one entry per level `BlurStrength` admits
         const LEVELS: usize =
             (sweets_config::BlurStrength::MAX - sweets_config::BlurStrength::MIN + 1) as usize;
         const TABLE: [BlurParameters; LEVELS] = [

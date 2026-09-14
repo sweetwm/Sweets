@@ -1,7 +1,6 @@
 //! scrolling-layout
 
 use sweets_config::ColumnWidth;
-use tracing::debug;
 
 use super::{DesktopState, ViewId, WorkspaceRef};
 use crate::layout::{LayoutKind, LayoutRect, Strip, StripColumn, StripWidth};
@@ -32,14 +31,6 @@ impl ColumnWidthState {
             StripWidth::Configured(self.width.unwrap_or(default))
         }
     }
-}
-
-/// where scrolling workspaces viewport is
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ScrollCamera {
-    anchor: ColumnId,
-    offset: i32,
-    viewport: i32,
 }
 
 impl DesktopState {
@@ -87,44 +78,6 @@ impl DesktopState {
         resolved.strip.slots(viewport)
     }
 
-    /// scrolls id's workspace so its column is shown whole
-    pub(crate) fn reveal_view(&mut self, id: ViewId) -> bool {
-        let Some(view) = self.view(id) else {
-            return false;
-        };
-        let workspace_id = view.workspace;
-        let Some(workspace) = self.workspace(workspace_id) else {
-            return false;
-        };
-        if workspace.layout != LayoutKind::Scrolling || !self.is_normal_tiled_participant(id) {
-            return false;
-        }
-        let Some(bounds) = workspace.last_bounds else {
-            debug!(
-                view = id.number(),
-                "scrolling reveal skipped: the workspace has no bounds"
-            );
-            return false;
-        };
-        let Some(resolved) = self.resolve_strip(workspace_id, bounds) else {
-            return false;
-        };
-        let Some(column) = resolved
-            .membership
-            .iter()
-            .find_map(|(member, column)| (*member == id).then_some(*column))
-        else {
-            return false;
-        };
-        let current = self.current_viewport(workspace_id, &resolved);
-        let revealed = resolved
-            .strip
-            .place(resolved.strip.reveal_fit(current, column));
-        self.store_camera(workspace_id, &resolved, revealed, Some(column));
-        self.retile_workspace(workspace_id);
-        revealed != current
-    }
-
     /// focuses id and scrolls its column into view
     pub(super) fn focus_and_reveal(&mut self, id: ViewId) -> bool {
         let focused = self.focus(id);
@@ -163,12 +116,22 @@ impl DesktopState {
         Some(end.saturating_add(1))
     }
 
-    pub(crate) fn presentation_is_output_confined(&self, id: ViewId) -> bool {
+    pub(crate) fn focused_is_on_a_strip(&self) -> bool {
+        self.focused().is_some_and(|id| self.is_on_a_strip(id))
+    }
+
+    /// whether the view is a tiled member of a scrolling strip
+    pub(crate) fn is_on_a_strip(&self, id: ViewId) -> bool {
         self.is_normal_tiled_participant(id)
             && self
                 .view(id)
                 .and_then(|view| self.workspace(view.workspace))
                 .is_some_and(|workspace| workspace.layout == LayoutKind::Scrolling)
+    }
+
+    /// a strip slot may lie past its output, so its view is clipped there
+    pub(crate) fn presentation_is_output_confined(&self, id: ViewId) -> bool {
+        self.is_on_a_strip(id)
     }
 
     pub(crate) fn output_meets(&self, output_name: &str, geometry: LayoutRect) -> bool {
@@ -213,69 +176,6 @@ impl DesktopState {
         )?;
         strip.slots(strip.place(0)).get(index).copied()
     }
-
-    /// viewport the camera asks for, placed under the configured policy
-    fn current_viewport(&self, workspace_id: WorkspaceRef, resolved: &ResolvedStrip) -> i32 {
-        let camera = self
-            .workspace(workspace_id)
-            .and_then(|workspace| workspace.scroll_camera);
-        let requested = match camera {
-            Some(camera) => resolved
-                .columns
-                .iter()
-                .position(|column| *column == camera.anchor)
-                .and_then(|index| resolved.strip.start(index))
-                .map_or(camera.viewport, |start| start.saturating_add(camera.offset)),
-            // strip seen for the first time shows its focused column
-            None => {
-                let focused = self
-                    .workspace(workspace_id)
-                    .and_then(|workspace| workspace.focused);
-                let column = resolved
-                    .membership
-                    .iter()
-                    .find_map(|(member, column)| (Some(*member) == focused).then_some(*column))
-                    .unwrap_or(0);
-                resolved.strip.reveal_fit(0, column)
-            }
-        };
-        resolved.strip.place(requested)
-    }
-
-    fn store_camera(
-        &mut self,
-        workspace_id: WorkspaceRef,
-        resolved: &ResolvedStrip,
-        viewport: i32,
-        anchor: Option<usize>,
-    ) {
-        let previous = self
-            .workspace(workspace_id)
-            .and_then(|workspace| workspace.scroll_camera);
-        let anchor = anchor
-            .or_else(|| {
-                previous.and_then(|camera| {
-                    resolved
-                        .columns
-                        .iter()
-                        .position(|column| *column == camera.anchor)
-                })
-            })
-            .unwrap_or_else(|| resolved.strip.column_at(viewport));
-        let (Some(column), Some(start)) = (
-            resolved.columns.get(anchor).copied(),
-            resolved.strip.start(anchor),
-        ) else {
-            return;
-        };
-        if let Some(workspace) = self.workspace_mut(workspace_id) {
-            workspace.scroll_camera = Some(ScrollCamera {
-                anchor: column,
-                offset: viewport.saturating_sub(start),
-                viewport,
-            });
-        }
-    }
 }
 
 fn intersects(first: LayoutRect, second: LayoutRect) -> bool {
@@ -290,12 +190,15 @@ fn intersects(first: LayoutRect, second: LayoutRect) -> bool {
 }
 
 mod actions;
+mod camera;
 mod columns;
 mod order;
 mod sizing;
 
 pub(super) use actions::StripStep;
 pub(crate) use actions::{ColumnEdge, ColumnSide};
+pub(crate) use camera::RevealIntent;
+pub(super) use camera::ScrollCamera;
 use columns::{ColumnRun, ResolvedStrip};
 pub(crate) use sizing::ColumnSizing;
 

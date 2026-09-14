@@ -1,8 +1,4 @@
-//! Ordinary-client-filtered protocol dispatch.
-//!
-//! The request flow follows the pinned Smithay implementation. Sweets keeps a
-//! local dispatcher because that revision's stock global cannot apply the
-//! ordinary-client visibility filter used by other privileged protocols.
+//! ordinary-client-filtered protocol dispatch.
 
 use std::sync::{
     Mutex,

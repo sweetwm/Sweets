@@ -3,10 +3,10 @@ pub(crate) mod lua;
 
 pub use curve::AnimationCurve;
 
-/// Maximum configured animation duration in milliseconds
+/// maximum configured animation duration in milliseconds
 pub const ANIMATION_DURATION_MAX_MS: u16 = 5_000;
 
-/// Validated animation duration in integer milliseconds
+/// validated animation duration in integer milliseconds
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct AnimationDuration(u16);
 
@@ -31,7 +31,7 @@ impl AnimationDuration {
     }
 }
 
-/// Common enabled/duration/curve settings for one transition family
+/// common enabled/duration/curve settings for one transition family
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AnimationSpec {
     enabled: bool,
@@ -79,7 +79,7 @@ impl Default for AnimationSpec {
     }
 }
 
-/// Whole-window visual selected for an opening or closing transition.
+/// whole window visual selected for an opening or closing transition
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum WindowAnimationType {
     #[default]
@@ -107,7 +107,7 @@ impl WindowAnimationType {
     }
 }
 
-/// Direction of the hidden endpoint for a whole-window slide.
+/// direction of the hidden endpoint for whole window slide
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum WindowAnimationDirection {
     Left,
@@ -148,7 +148,7 @@ impl WindowAnimationDirection {
     }
 }
 
-/// Logical-pixel distance for a whole-object slide
+/// logical pixel distance for a whole object slide
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WindowAnimationDistance(u32);
 
@@ -178,7 +178,7 @@ impl WindowAnimationDistance {
     }
 }
 
-/// Finite hidden-endpoint scale for a whole-window zoom
+/// finite hidden endpoint scale for a whole window zoom
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowAnimationScale(f64);
 
@@ -196,7 +196,7 @@ impl WindowAnimationScale {
     }
 }
 
-// Construction rejects non-finite values, so equality is reflexive.
+// construction rejects non-finite values, so equality is reflexive
 impl Eq for WindowAnimationScale {}
 
 impl Default for WindowAnimationScale {
@@ -205,19 +205,11 @@ impl Default for WindowAnimationScale {
     }
 }
 
-/// Which way a whole-object slide travels.
-///
-/// `Auto` is only answerable by the compositor, and each family answers it from
-/// where the object actually is: a layer surface from the edge its anchor puts
-/// it against, a window from the work-area edge its slot lies along. Neither is
-/// something [`WindowAnimationDirection`] could answer for, which is why the
-/// policy is its own type rather than a fifth variant of that one
+/// which way a whole object slide travels
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SlideOrigin {
-    /// Derived from where the object is
     #[default]
     Auto,
-    /// One fixed direction, wherever the object is
     Fixed(WindowAnimationDirection),
 }
 
@@ -237,23 +229,23 @@ impl SlideOrigin {
     }
 }
 
-/// Where a slide travels when nothing can be derived: the object rises from
+/// where slide travels when nothing can be derived: the object rises from
 /// below and leaves downward, which is the ordinary motion for the centred,
 /// unanchored thing this is mostly reached for
 pub const EDGELESS_DIRECTION: WindowAnimationDirection = WindowAnimationDirection::Down;
 
-/// How far a whole-object slide travels
+/// how far a whole object slide travels
 ///
-/// `Edge` is only answerable by the compositor, because it is a function of the
-/// object's own size and position: a corner-anchored notification clears its
+/// Edge is only answerable by the compositor, because it is a function of the
+/// object's own size and position: a corner anchored notification clears its
 /// edge in its own width while a centred launcher crosses half the output
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SlideDistance {
-    /// The smallest travel carrying the object entirely outside the edge it
+    /// the smallest travel carrying the object entirely outside the edge it
     /// slides toward
     #[default]
     Edge,
-    /// One fixed number of logical pixels, whatever the object is
+    /// one fixed number of logical pixels, whatever the object is
     Fixed(WindowAnimationDistance),
 }
 
@@ -265,7 +257,7 @@ impl SlideDistance {
         }
     }
 
-    /// This policy applied to one caller-measured clearing distance
+    /// this policy applied to one caller measured clearing distance
     pub const fn resolve(self, clearing: WindowAnimationDistance) -> WindowAnimationDistance {
         match self {
             Self::Edge => clearing,
@@ -274,18 +266,12 @@ impl SlideDistance {
     }
 }
 
-/// Window transition settings retain effect-specific tuning beside common timing
+/// window transition settings retain effect specific tuning beside common timing
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WindowAnimationSpec {
     animation: AnimationSpec,
     effect: WindowAnimationType,
-    /// Whether a slide also fades, which `type = "slide_fade"` asks for.
-    ///
-    /// It is one bit beside the effect rather than a fourth [`WindowAnimationType`]
-    /// variant, because that enum is read as `== Slide` or `!= Fade` to decide
-    /// whether an object travels, what its endpoint offset is, whether borders
-    /// are drawn, and whether a pointer button settles it first. A fourth
-    /// variant falls on the wrong side of each of those silently
+    /// whether a slide also fades, which `type = "slide_fade"` asks for
     slide_fades: bool,
     scale: WindowAnimationScale,
     origin: SlideOrigin,
@@ -328,8 +314,6 @@ impl WindowAnimationSpec {
         self.scale
     }
 
-    /// Which way this spec's slide travels, as the user wrote it. `Auto` is a
-    /// derivation only the compositor can make; see [`Self::resolve`]
     pub const fn origin(self) -> SlideOrigin {
         self.origin
     }
@@ -338,24 +322,11 @@ impl WindowAnimationSpec {
         self.distance
     }
 
-    /// Whether a slide also fades, which `type = "slide_fade"` asks for
     pub const fn slide_fades(self) -> bool {
         self.slide_fades
     }
 
-    /// This spec's direction and distance policies resolved against where the
-    /// object actually is
-    ///
-    /// Resolution is ordered, and that is why both halves take a closure: the
-    /// distance is measured *along* the direction, so the direction has to
-    /// settle first, and neither closure runs when its half was written out.
-    ///
-    /// `derive` answers `direction = "auto"` from the object's own position -
-    /// a layer surface's anchor, a window's slot - and `None` from it means
-    /// there was nothing to derive, which falls back to [`EDGELESS_DIRECTION`]
-    /// rather than to a fade: `type` decides whether the object travels and
-    /// `direction` only decides which way, so an origin that resolves nothing
-    /// must not overrule the effect
+    /// direction before distance because edge distance depends on chosen direction
     pub fn resolve(
         self,
         derive: impl FnOnce() -> Option<WindowAnimationDirection>,
@@ -372,9 +343,9 @@ impl WindowAnimationSpec {
         (direction, distance)
     }
 
-    /// The alpha this spec projects for one visibility sample
+    /// the alpha this spec projects for one visibility sample
     ///
-    /// A slide travels in from beyond the edge it is heading for, already
+    /// a slide travels in from beyond the edge it is heading for, already
     /// whole, so driving its alpha from the same progress that drives its
     /// offset makes `slide` read as a fade that happens to move. `slide_fade`
     /// asks for both
@@ -417,15 +388,10 @@ impl Default for WindowAnimationSpec {
     }
 }
 
-/// Compatibility name retained for the already-public opening policy
+/// compatibility name retained for the already public opening policy
 pub type WindowOpenAnimationSpec = WindowAnimationSpec;
 
-/// Layer-shell transition settings
-///
-/// Every field a layer surface has is now a field of the visual it wraps: the
-/// two families differ only in refusing `zoom` and in what answers
-/// `direction = "auto"`, neither of which is state. The wrapper stays because
-/// it is the type the rest of the tree names
+/// layer-shell transition settings using the shared whole object visual policy
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LayerAnimationSpec {
     visual: WindowAnimationSpec,
@@ -436,7 +402,7 @@ impl LayerAnimationSpec {
         self.visual.origin()
     }
 
-    /// The whole-object visual this layer spec wraps
+    /// the whole object visual this layer spec wraps
     pub const fn visual(self) -> WindowAnimationSpec {
         self.visual
     }
@@ -465,19 +431,13 @@ impl LayerAnimationSpec {
         self.visual.distance()
     }
 
-    /// Whether a slide also fades, which `type = "slide_fade"` asks for
     pub const fn slide_fades(self) -> bool {
         self.visual.slide_fades()
     }
 
     pub const EDGELESS_DIRECTION: WindowAnimationDirection = EDGELESS_DIRECTION;
 
-    /// This spec resolved against one surface's anchor and geometry: which way
-    /// its slide travels, beside how far
-    ///
-    /// Both are returned rather than written back, because the spec carries the
-    /// *policies* the user wrote. A measured distance may legitimately exceed
-    /// what a configuration is allowed to name, and `auto` stays `auto`
+    /// this layer's slide direction and distance without changing the stored policy
     pub fn resolved(
         self,
         anchor: Option<WindowAnimationDirection>,
@@ -490,7 +450,7 @@ impl LayerAnimationSpec {
         &mut self.visual
     }
 
-    /// The same spec with a `layer_rule` override replacing where a slide
+    /// the same spec with a `layer_rule` override replacing where a slide
     /// travels from
     #[must_use]
     pub fn with_origin(self, origin: SlideOrigin) -> Self {
@@ -507,7 +467,7 @@ impl LayerAnimationSpec {
     }
 }
 
-/// Whole-overlay visual settings for showing or hiding the special workspace
+/// whole overlay visual settings for showing or hiding the special workspace
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SpecialWorkspaceAnimationSpec {
     visual: WindowAnimationSpec,
@@ -563,7 +523,7 @@ impl Default for SpecialWorkspaceAnimationSpec {
     }
 }
 
-/// Direction selected for a future workspace-switch transition
+/// direction selected for a future workspace switch transition
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum WorkspaceAnimationDirection {
     #[default]
@@ -591,7 +551,7 @@ impl WorkspaceAnimationDirection {
     }
 }
 
-/// Workspace-switch settings retain direction separately from common timing
+/// workspace switch settings retain direction separately from common timing
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorkspaceAnimationSpec {
     animation: AnimationSpec,
@@ -637,7 +597,7 @@ impl Default for WorkspaceAnimationSpec {
     }
 }
 
-/// Fully validated animation policy owned independently of the Lua VM
+/// fully validated animation policy owned independently of the Lua VM
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AnimationsConfig {
     enabled: bool,
@@ -742,7 +702,7 @@ impl AnimationsConfig {
         &mut self.workspace_switch
     }
 
-    /// Seed every family from `animations.defaults`
+    /// seed every family from `animations.defaults`
     pub(crate) fn apply_defaults(
         &mut self,
         duration: Option<AnimationDuration>,
@@ -758,7 +718,7 @@ impl AnimationsConfig {
         }
     }
 
-    /// The common timing of every family, listed once beside the fields
+    /// the common timing of every family, listed once beside the fields
     fn common_mut(&mut self) -> [&mut AnimationSpec; 10] {
         [
             &mut self.window_move,
@@ -781,7 +741,7 @@ impl Default for AnimationsConfig {
             enabled: false,
             window_move: AnimationSpec::with_duration(220),
             border: AnimationSpec::with_duration(160),
-            // The other half of one focus change, so it shares the border's
+            // the other half of one focus change, so it shares the border's
             // timing by default rather than reading as a second transition.
             window_opacity: AnimationSpec::with_duration(160),
             window_open: WindowOpenAnimationSpec::default(),

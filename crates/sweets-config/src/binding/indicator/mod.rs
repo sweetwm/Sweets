@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use crate::Rgba;
 
-/// Largest distance the indicator may be pushed away from its output edge
+/// largest distance the indicator may be pushed away from its output edge
 pub(crate) const MARGIN_MAX: i32 = 512;
 
-/// Where the compositor-owned mode indicator sits on each enabled output
+/// where the compositor owned mode indicator sits on each enabled output
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ModeIndicatorPosition {
     TopLeft,
@@ -39,13 +39,13 @@ impl ModeIndicatorPosition {
         Some(position)
     }
 
-    /// Whether the config-error bar, which owns the top edge of every output,
+    /// config-error bar, which owns the top edge of every output,
     /// can cover this position
     pub fn is_top(self) -> bool {
         matches!(self, Self::TopLeft | Self::TopCenter | Self::TopRight)
     }
 
-    /// Fraction of the free horizontal space placed before the indicator
+    /// fraction of the free horizontal space placed before the indicator
     pub fn horizontal_bias(self) -> f64 {
         match self {
             Self::TopLeft | Self::BottomLeft => 0.0,
@@ -55,7 +55,7 @@ impl ModeIndicatorPosition {
     }
 }
 
-/// Appearance of the compositor-owned binding-mode indicator
+/// appearance of compositor owned binding mode indicator
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModeIndicatorConfig {
     enabled: bool,
@@ -68,7 +68,6 @@ pub struct ModeIndicatorConfig {
 }
 
 impl ModeIndicatorConfig {
-    /// Whether an active mode is announced on screen at all
     pub fn enabled(&self) -> bool {
         self.enabled
     }
@@ -81,12 +80,10 @@ impl ModeIndicatorConfig {
         self.text
     }
 
-    /// Leading stripe and mode-name color
     pub fn accent(&self) -> Rgba {
         self.accent
     }
 
-    /// Pango font description used for the indicator text
     pub fn font(&self) -> &str {
         &self.font
     }
@@ -95,7 +92,7 @@ impl ModeIndicatorConfig {
         self.position
     }
 
-    /// Logical distance kept between the indicator and its output edge
+    /// logical distance kept between the indicator and its output edge
     pub fn margin(&self) -> i32 {
         self.margin
     }
@@ -132,7 +129,7 @@ impl ModeIndicatorConfig {
 impl Default for ModeIndicatorConfig {
     fn default() -> Self {
         Self {
-            // A mode with no on-screen indicator is the trap this feature is
+            // a mode with no on-screen indicator is the trap this feature is
             // most often reported as, so it is announced unless asked not to be
             enabled: true,
             background: Rgba::new(0x1c, 0x1f, 0x26, 0xe6),

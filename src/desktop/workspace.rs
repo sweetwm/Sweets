@@ -89,13 +89,13 @@ impl DesktopState {
             .is_some_and(|output| output.workspace == Some(resolved))
     }
 
-    /// The workspace the selected output showed before its last explicit switch
+    /// the workspace the selected output showed before its last explicit switch
     pub(crate) fn previous_workspace_of_selected_output(&self) -> Option<WorkspaceId> {
         self.selected_output_record()
             .and_then(|output| output.previous_workspace)
     }
 
-    /// Forget every remembered previous workspace
+    /// forget every remembered previous workspace
     pub(crate) fn forget_previous_workspaces(&mut self) {
         for output in &mut self.outputs {
             output.previous_workspace = None;

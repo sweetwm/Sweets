@@ -193,7 +193,7 @@ impl LayoutGaps {
         }
     }
 
-    /// The same outer margin on all four edges
+    /// the same outer margin on all four edges
     #[cfg(test)]
     pub(crate) fn uniform(inner: i32, outer: i32, smart: bool) -> Self {
         Self::new(inner, LayoutEdges::uniform(outer), smart)
@@ -211,7 +211,7 @@ impl LayoutGaps {
         self.outer.inset(bounds)
     }
 
-    /// The gap inserted once between two adjacent slots
+    /// the gap inserted once between two adjacent slots
     pub(crate) fn inner(self) -> i32 {
         self.inner
     }
@@ -337,7 +337,7 @@ impl MasterPosition {
     }
 }
 
-/// Which axis a corner resolves along when a slide direction is derived from a
+/// which axis a corner resolves along when a slide direction is derived from a
 /// slot
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum SlideTie {
@@ -376,7 +376,7 @@ impl SlideTie {
     }
 }
 
-/// The dwindle split that put the slot at `index` beside a sibling
+/// the dwindle split that put the slot at `index` beside a sibling
 const fn dwindle_split_for(index: usize, count: usize) -> usize {
     let last = count.saturating_sub(2);
     if index < last { index } else { last }
@@ -419,7 +419,7 @@ mod tests {
             assert_eq!(slots, vec![tiled]);
         }
 
-        // Smart gaps hide the whole margin rather than only the sides that
+        // smart gaps hide the whole margin rather than only the sides that
         // happen to be equal.
         let smart = LayoutGaps::new(0, LayoutEdges::new(4, 12, 8, 16), true);
         assert_eq!(
@@ -468,7 +468,7 @@ mod tests {
         }
     }
 
-    /// Dwindle is the one layout whose answer changes down the tree, because
+    /// dwindle is the one layout whose answer changes down the tree, because
     /// its split axis alternates with depth
     #[test]
     fn a_dwindle_slot_ties_a_corner_to_the_split_that_carved_it() {

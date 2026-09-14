@@ -72,7 +72,7 @@ impl State {
         }
     }
 
-    /// Focuses the urgent window that has waited longest
+    /// focuses the urgent window that has waited longest
     pub(crate) fn focus_urgent(&mut self) -> bool {
         if self.is_session_locked() {
             return false;
@@ -157,7 +157,7 @@ impl State {
             return false;
         }
         self.cancel_window_grab();
-        let changed = self.shell.center_focused_floating();
+        let changed = self.shell.center_focused_window();
         if changed {
             self.repair_pointer();
             self.redraw_requested = true;
@@ -320,7 +320,7 @@ impl State {
         }
     }
 
-    /// Toggles the focused view's pin
+    /// toggles the focused view's pin
     pub(crate) fn toggle_focused_pin(&mut self) {
         if self.is_session_locked() {
             return;
