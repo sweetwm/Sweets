@@ -73,8 +73,8 @@ impl DesktopState {
             }
             return Vec::new();
         };
-        let viewport = self.current_viewport(workspace_id, &resolved);
-        self.store_camera(workspace_id, &resolved, viewport, None);
+        let (viewport, anchor) = self.retile_viewport(workspace_id, bounds, &resolved);
+        self.store_camera(workspace_id, bounds, &resolved, viewport, anchor);
         resolved.strip.slots(viewport)
     }
 
@@ -82,38 +82,6 @@ impl DesktopState {
     pub(super) fn focus_and_reveal(&mut self, id: ViewId) -> bool {
         let focused = self.focus(id);
         self.reveal_view(id) || focused
-    }
-
-    /// tiled order index a newly mapped window takes on a scrolling workspace
-    pub(super) fn scrolling_insertion_index(&self, workspace_id: WorkspaceRef) -> Option<usize> {
-        let workspace = self.workspace(workspace_id)?;
-        if workspace.layout != LayoutKind::Scrolling {
-            return None;
-        }
-        let focused = workspace
-            .focused
-            .filter(|id| {
-                workspace.tiled_order.contains(id) && self.is_normal_tiled_participant(*id)
-            })
-            .or_else(|| {
-                self.most_recent(
-                    workspace
-                        .tiled_order
-                        .iter()
-                        .copied()
-                        .filter(|id| self.is_normal_tiled_participant(*id)),
-                )
-            });
-        let Some(focused) = focused else {
-            return Some(workspace.tiled_order.len());
-        };
-        let position = workspace.tiled_order.iter().position(|id| *id == focused)?;
-        let entries = self.order_entries(&workspace.tiled_order);
-        let end = order::runs(&entries)
-            .into_iter()
-            .find(|run| run.members.contains(&position))
-            .map_or(position, |run| run.end);
-        Some(end.saturating_add(1))
     }
 
     pub(crate) fn focused_is_on_a_strip(&self) -> bool {
@@ -192,6 +160,7 @@ fn intersects(first: LayoutRect, second: LayoutRect) -> bool {
 mod actions;
 mod camera;
 mod columns;
+mod entry;
 mod order;
 mod sizing;
 

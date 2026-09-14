@@ -218,6 +218,7 @@ impl DesktopState {
         }
         if host.is_some() {
             self.remember_focus(target, view);
+            self.reveal_view(view);
         } else if let Some(source) = source {
             self.repair_workspace_focus(source);
         }

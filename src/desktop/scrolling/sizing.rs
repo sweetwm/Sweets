@@ -293,7 +293,7 @@ impl DesktopState {
         };
         if let Some(start) = resolved.strip.start(column) {
             let viewport = resolved.strip.place(start);
-            self.store_camera(workspace, &resolved, viewport, Some(column));
+            self.store_camera(workspace, bounds, &resolved, viewport, Some(column));
         }
     }
 

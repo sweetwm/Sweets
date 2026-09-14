@@ -1,7 +1,7 @@
 use tracing::debug;
 
 use crate::{
-    desktop::{DesktopState, Direction, SlotMemory, ViewId, WorkspaceRef},
+    desktop::{DesktopState, Direction, SlotMemory, ViewId, WorkspaceRef, workspace::TiledEntry},
     layout::{LayoutKind, LayoutRect, MasterPosition},
 };
 
@@ -13,9 +13,9 @@ impl DesktopState {
         view: ViewId,
         destination: WorkspaceRef,
         direction: Option<Direction>,
-    ) -> Option<usize> {
+    ) -> TiledEntry {
         if !self.participates_in_layout(view) || self.is_floating(view) {
-            return None;
+            return TiledEntry::Default;
         }
         if let Some(restored) = self.take_remembered_slot(view, destination) {
             debug!(
@@ -23,13 +23,29 @@ impl DesktopState {
                 index = restored,
                 "entering a workspace at the remembered slot"
             );
-            return Some(restored);
+            return TiledEntry::Restored(restored);
         }
         self.remember_slot(view);
-        let direction = direction?;
-        let record = self.workspace(destination)?;
-        let (bounds, layout, master) = (record.last_bounds?, record.layout, record.master_position);
-        let point = entry_point(bounds, self.target(view)?, direction);
+        let Some(record) = self.workspace(destination) else {
+            return TiledEntry::Default;
+        };
+        // a strip has no edge slots: an arrival joins after the focused
+        // column whichever way it came
+        if record.layout == LayoutKind::Scrolling {
+            debug!(
+                view = view.number(),
+                ?direction,
+                "entering a scrolling workspace after its focused column"
+            );
+            return TiledEntry::Default;
+        }
+        let (Some(direction), Some(bounds), Some(current)) =
+            (direction, record.last_bounds, self.target(view))
+        else {
+            return TiledEntry::Default;
+        };
+        let (layout, master) = (record.layout, record.master_position);
+        let point = entry_point(bounds, current, direction);
         let lowest = usize::from(!crosses_master_side(layout, master, direction));
         let index = self.prospective_index_at(destination, view, point, lowest);
         debug!(
@@ -40,7 +56,7 @@ impl DesktopState {
             index,
             "entering a workspace with no remembered slot"
         );
-        index
+        index.map_or(TiledEntry::Default, TiledEntry::At)
     }
 
     /// the remembered index for a view returning to `destination`, consuming

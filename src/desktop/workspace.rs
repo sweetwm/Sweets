@@ -11,6 +11,17 @@ pub(super) enum FloatingMigration {
     Preserve,
 }
 
+/// where a tiled view moved to another workspace enters its order
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum TiledEntry {
+    /// the destination's own rule
+    Default,
+    /// an index chosen for this move
+    At(usize),
+    /// the slot the view left there, which keeps its scrolling column
+    Restored(usize),
+}
+
 impl DesktopState {
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> bool {
         if !self.workspace_enabled(workspace) {
@@ -168,12 +179,12 @@ impl DesktopState {
         let previous_target_focus = self
             .workspace(target)
             .and_then(|workspace| workspace.focused);
-        let index = self.entry_index(view, target, entering);
+        let entry = self.entry_index(view, target, entering);
         if !self.move_view_between_workspaces_at(
             view,
             target,
             None,
-            index,
+            entry,
             FloatingMigration::Translate,
         ) {
             return false;
@@ -249,14 +260,18 @@ impl DesktopState {
         let Some(view_id) = self.focused() else {
             return false;
         };
-        let index = self.entry_index(view_id, target, entering);
-        self.move_view_between_workspaces_at(
+        let entry = self.entry_index(view_id, target, entering);
+        let moved = self.move_view_between_workspaces_at(
             view_id,
             target,
             follow_output,
-            index,
+            entry,
             FloatingMigration::Translate,
-        )
+        );
+        if moved {
+            self.reveal_view(view_id);
+        }
+        moved
     }
 
     pub(super) fn move_view_between_workspaces(
@@ -269,7 +284,7 @@ impl DesktopState {
             view_id,
             target,
             follow_output,
-            None,
+            TiledEntry::Default,
             FloatingMigration::Translate,
         )
     }
@@ -279,7 +294,7 @@ impl DesktopState {
         view_id: super::ViewId,
         target: WorkspaceRef,
         follow_output: Option<OutputId>,
-        tiled_index: Option<usize>,
+        tiled_entry: TiledEntry,
         floating_migration: FloatingMigration,
     ) -> bool {
         if target
@@ -325,8 +340,17 @@ impl DesktopState {
                     .map(|output| output.work_area)
             })
             .or_else(|| self.bounds_for_workspace(target));
+        let tiled_index = match tiled_entry {
+            TiledEntry::At(index) | TiledEntry::Restored(index) => Some(index),
+            TiledEntry::Default => self.scrolling_insertion_index(target),
+        };
         self.remove_from_workspace(source, view_id);
         self.views[index].workspace = target;
+        // an arriving window is a column of its own, even beside a window
+        // that came from its old column
+        if !matches!(tiled_entry, TiledEntry::Restored(_)) {
+            self.views[index].column = None;
+        }
         if let (Some(geometry), Some(source_bounds), Some(target_bounds)) = (
             self.views[index].floating_geometry,
             source_bounds,

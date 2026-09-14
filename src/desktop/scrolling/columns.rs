@@ -49,7 +49,7 @@ impl DesktopState {
         })
     }
 
-    fn strip_column(&self, members: &[ViewId]) -> StripColumn {
+    pub(super) fn strip_column(&self, members: &[ViewId]) -> StripColumn {
         let default = self.scrolling.column_width();
         let width = members
             .first()

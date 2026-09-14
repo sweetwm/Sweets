@@ -207,16 +207,18 @@ impl DesktopState {
         else {
             return false;
         };
-        let target_index = self
-            .entry_index(view_id, workspace.into(), Some(direction))
-            .unwrap_or(0);
-        self.move_view_between_workspaces_at(
+        let entry = self.entry_index(view_id, workspace.into(), Some(direction));
+        let moved = self.move_view_between_workspaces_at(
             view_id,
             workspace.into(),
             Some(output_id),
-            Some(target_index),
+            entry,
             FloatingMigration::Translate,
-        )
+        );
+        if moved {
+            self.reveal_view(view_id);
+        }
+        moved
     }
 
     pub(super) fn focus_across_output(
@@ -242,6 +244,7 @@ impl DesktopState {
         if let Some(target) = target {
             self.remember_focus(workspace_id.into(), target);
             self.raise_floating(workspace_id.into(), target);
+            self.reveal_view(target);
         }
         true
     }
@@ -342,7 +345,10 @@ impl DesktopState {
                 let candidate_center = center(candidate_rect);
                 let cross = direction.cross_distance(current_center, candidate_center);
                 let recency = std::cmp::Reverse(self.focus_mark(candidate));
-                Some(((cross, recency), candidate))
+                // a column scrolled away is a real slot, but not one to land on
+                // while something on screen would do
+                let hidden = !self.is_visible(candidate);
+                Some(((hidden, cross, recency), candidate))
             })
             .min_by_key(|(key, _)| *key)
             .map(|(_, candidate)| candidate)

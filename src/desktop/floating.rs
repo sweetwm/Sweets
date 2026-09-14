@@ -373,7 +373,7 @@ impl DesktopState {
             id,
             workspace.into(),
             Some(output),
-            None,
+            super::workspace::TiledEntry::Default,
             super::workspace::FloatingMigration::Preserve,
         )
     }

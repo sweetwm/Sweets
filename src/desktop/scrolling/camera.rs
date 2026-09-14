@@ -5,7 +5,7 @@ use tracing::debug;
 
 use super::{ColumnId, ResolvedStrip};
 use crate::desktop::{DesktopState, ViewId, WorkspaceRef};
-use crate::layout::LayoutKind;
+use crate::layout::{LayoutKind, LayoutRect, Strip};
 
 /// how a reveal places the column it is given
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,6 +24,8 @@ pub(in crate::desktop) struct ScrollCamera {
     anchor: ColumnId,
     offset: i32,
     viewport: i32,
+    /// work area the viewport was placed in
+    bounds: LayoutRect,
 }
 
 impl DesktopState {
@@ -90,7 +92,7 @@ impl DesktopState {
             }
         };
         let revealed = resolved.strip.place(requested);
-        self.store_camera(workspace_id, &resolved, revealed, Some(column));
+        self.store_camera(workspace_id, bounds, &resolved, revealed, Some(column));
         self.retile_workspace(workspace_id);
         revealed != current
     }
@@ -135,14 +137,7 @@ impl DesktopState {
                 .map_or(camera.viewport, |start| start.saturating_add(camera.offset)),
             // strip seen for the first time shows its focused column
             None => {
-                let focused = self
-                    .workspace(workspace_id)
-                    .and_then(|workspace| workspace.focused);
-                let column = resolved
-                    .membership
-                    .iter()
-                    .find_map(|(member, column)| (Some(*member) == focused).then_some(*column))
-                    .unwrap_or(0);
+                let column = self.focused_column(workspace_id, resolved).unwrap_or(0);
                 resolved
                     .strip
                     .reveal(0, column, self.scrolling.focus(), None)
@@ -151,9 +146,77 @@ impl DesktopState {
         resolved.strip.place(requested)
     }
 
+    /// viewport for a retile: the stored camera, plus a repair reveal of the
+    /// focused column when the work area moved under it
+    pub(super) fn retile_viewport(
+        &self,
+        workspace_id: WorkspaceRef,
+        bounds: LayoutRect,
+        resolved: &ResolvedStrip,
+    ) -> (i32, Option<usize>) {
+        let viewport = self.current_viewport(workspace_id, resolved);
+        let moved = self
+            .workspace(workspace_id)
+            .and_then(|workspace| workspace.scroll_camera)
+            // a location alone moves nothing on the strip
+            .is_some_and(|camera| camera.bounds.size != bounds.size);
+        let Some(column) = moved
+            .then(|| self.focused_column(workspace_id, resolved))
+            .flatten()
+        else {
+            return (viewport, None);
+        };
+        let anchor = self.anchor_index(workspace_id, resolved);
+        let requested = resolved
+            .strip
+            .reveal(viewport, column, self.scrolling.focus(), anchor);
+        let repaired = resolved.strip.place(requested);
+        debug!(
+            column,
+            from = viewport,
+            to = repaired,
+            ?bounds,
+            "scrolling work area changed; focused column repair-revealed"
+        );
+        (repaired, Some(column))
+    }
+
+    fn focused_column(
+        &self,
+        workspace_id: WorkspaceRef,
+        resolved: &ResolvedStrip,
+    ) -> Option<usize> {
+        let focused = self.workspace(workspace_id)?.focused?;
+        resolved
+            .membership
+            .iter()
+            .find_map(|(member, column)| (*member == focused).then_some(*column))
+    }
+
+    /// viewport the stored camera gives a strip that gained a column
+    pub(super) fn prospective_viewport(
+        &self,
+        workspace_id: WorkspaceRef,
+        columns: &[Option<ColumnId>],
+        strip: &Strip,
+    ) -> i32 {
+        let camera = self
+            .workspace(workspace_id)
+            .and_then(|workspace| workspace.scroll_camera);
+        let requested = camera.map_or(0, |camera| {
+            columns
+                .iter()
+                .position(|column| *column == Some(camera.anchor))
+                .and_then(|index| strip.start(index))
+                .map_or(camera.viewport, |start| start.saturating_add(camera.offset))
+        });
+        strip.place(requested)
+    }
+
     pub(super) fn store_camera(
         &mut self,
         workspace_id: WorkspaceRef,
+        bounds: LayoutRect,
         resolved: &ResolvedStrip,
         viewport: i32,
         anchor: Option<usize>,
@@ -182,6 +245,7 @@ impl DesktopState {
                 anchor: column,
                 offset: viewport.saturating_sub(start),
                 viewport,
+                bounds,
             });
         }
     }
