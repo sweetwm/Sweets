@@ -131,6 +131,8 @@ sweets.scrolling({
     single_column = "fill",
     -- Strip narrower than the screen: center | start
     narrow_strip = "center",
+    -- Which way the strip grows from its first column: right | left | down | up
+    direction = "right",
 })
 
 -- === Appearance ===

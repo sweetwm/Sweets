@@ -6,6 +6,7 @@ use crate::desktop::{
 };
 use crate::layout::{LayoutGaps, LayoutRect};
 
+mod direction;
 mod outputs;
 
 const OUTPUT: LayoutRect = LayoutRect {

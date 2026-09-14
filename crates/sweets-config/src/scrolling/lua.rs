@@ -4,6 +4,7 @@ use mlua::{Lua, Table, Value};
 
 use super::{
     ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,
+    StripDirection,
 };
 use crate::lua::{
     Candidate, boolean_value, for_each_field, number_value, schema_error, string_value,
@@ -87,6 +88,15 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         "wrap_focus" => {
             let wrap = boolean_value(value, "scrolling.wrap_focus")?;
             config.scrolling_mut().set_wrap_focus(wrap);
+            Ok(())
+        }
+        "direction" => {
+            let text = string_value(value, "scrolling.direction")?;
+            let direction = StripDirection::parse(&text).ok_or_else(|| {
+                schema_error("scrolling.direction must be right, left, down, or up")
+            })?;
+            let policy = config.scrolling().with_direction(direction);
+            *config.scrolling_mut() = policy;
             Ok(())
         }
         "single_column" => {

@@ -28,22 +28,23 @@ impl DesktopState {
         let bounds = record.last_bounds?;
         let output = self.full_bounds_for_workspace(workspace);
         let resolved = self.resolve_strip(workspace, bounds)?;
+        let axes = resolved.strip.axes();
         let slots = resolved
             .strip
             .slots(self.current_viewport(workspace, &resolved));
+        // every span below is in strip order, so the classifier needs no axes
         let mut shown: Vec<ShownColumn> = Vec::with_capacity(resolved.columns.len());
         for ((_, column), slot) in resolved.membership.iter().zip(slots) {
-            let primary = (slot.location.0, slot.location.0.saturating_add(slot.size.0));
-            let cross = (slot.location.1, slot.location.1.saturating_add(slot.size.1));
+            let primary = axes.along_span(slot);
+            let cross = axes.across_screen_span(slot);
             if let Some(entry) = shown.get_mut(*column) {
                 entry.members.push(cross);
                 continue;
             }
             let drawn = output.map_or(Some(primary), |output| {
-                let low = primary.0.max(output.location.0);
-                let high = primary
-                    .1
-                    .min(output.location.0.saturating_add(output.size.0));
+                let visible = axes.along_span(output);
+                let low = primary.0.max(visible.0);
+                let high = primary.1.min(visible.1);
                 (high > low).then_some((low, high))
             });
             shown.push(ShownColumn {
@@ -52,7 +53,7 @@ impl DesktopState {
                 members: vec![cross],
             });
         }
-        let drop = layout::classify_drop(&shown, point);
+        let drop = layout::classify_drop(&shown, axes.point(point));
         let runs = self.column_runs(workspace);
         let order = self.workspace(workspace)?.tiled_order.clone();
         let position = |id: ViewId| order.iter().position(|candidate| *candidate == id);

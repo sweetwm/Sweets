@@ -93,6 +93,7 @@ pub use rule::{
 };
 pub use scrolling::{
     ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,
+    StripDirection,
 };
 pub use session::EnvironmentVariable;
 pub use shadow::{ShadowConfig, ShadowOffset, ShadowPower, ShadowRange, ShadowScale};

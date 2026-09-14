@@ -6,11 +6,12 @@ use crate::desktop::{
     DesktopState, ResizeEdge, ViewId, WorkspaceRef,
     resize::{DEFAULT_STACK_WEIGHT, resized_weight_pair},
 };
-use crate::layout::{self, StripEdge};
+use crate::layout::{self, StripAxes, StripEdge};
 
 /// one pointer resize grab on a strip drags
 pub(crate) struct StripResize {
     column: ColumnId,
+    axes: StripAxes,
     width: Option<WidthDrag>,
     member: Option<MemberDrag>,
 }
@@ -28,8 +29,50 @@ struct MemberDrag {
     start_neighbor: u32,
     total_weight: u32,
     span: i32,
-    /// the neighbour lies above, dragging up grows this member
     above: bool,
+}
+
+/// resize edges named by where they lie on a strip
+#[derive(Clone, Copy, Debug, Default)]
+struct StripSides {
+    leading: bool,
+    trailing: bool,
+    before: bool,
+    after: bool,
+}
+
+impl StripSides {
+    fn from_screen(axes: StripAxes, edge: ResizeEdge) -> Self {
+        let (low, high, cross_low, cross_high) = if axes.horizontal() {
+            (edge.left, edge.right, edge.top, edge.bottom)
+        } else {
+            (edge.top, edge.bottom, edge.left, edge.right)
+        };
+        let (leading, trailing) = if axes.reversed() {
+            (high, low)
+        } else {
+            (low, high)
+        };
+        Self {
+            leading,
+            trailing,
+            before: cross_low,
+            after: cross_high,
+        }
+    }
+
+    fn to_screen(self, axes: StripAxes) -> ResizeEdge {
+        let (low, high) = if axes.reversed() {
+            (self.trailing, self.leading)
+        } else {
+            (self.leading, self.trailing)
+        };
+        if axes.horizontal() {
+            ResizeEdge::new(low, high, self.before, self.after)
+        } else {
+            ResizeEdge::new(self.before, self.after, low, high)
+        }
+    }
 }
 
 impl DesktopState {
@@ -44,22 +87,24 @@ impl DesktopState {
         let resolved = self.resolve_strip(workspace, bounds)?;
         let column = position.column;
         let run = &position.runs[column];
-        let mut edges = ResizeEdge::new(false, false, false, false);
+        let axes = resolved.strip.axes();
+        let requested = StripSides::from_screen(axes, requested);
+        let mut edges = StripSides::default();
 
         // a lone filling column is always the whole lane, whatever it stores
         let fills =
             resolved.strip.len() == 1 && self.scrolling.single_column() == SingleColumn::Fill;
-        let edge = if requested.left {
+        let edge = if requested.leading {
             Some(StripEdge::Leading)
-        } else if requested.right {
+        } else if requested.trailing {
             Some(StripEdge::Trailing)
         } else {
             None
         };
         let width = match (edge, resolved.strip.width(column)) {
             (Some(edge), Some(start_width)) if !fills => {
-                edges.left = edge == StripEdge::Leading;
-                edges.right = edge == StripEdge::Trailing;
+                edges.leading = edge == StripEdge::Leading;
+                edges.trailing = edge == StripEdge::Trailing;
                 Some(WidthDrag {
                     edge,
                     start_width,
@@ -73,10 +118,10 @@ impl DesktopState {
             _ => None,
         };
 
-        let above = requested.top;
+        let above = requested.before;
         let neighbor = if above {
             position.member.checked_sub(1)
-        } else if requested.bottom {
+        } else if requested.after {
             Some(position.member + 1)
         } else {
             None
@@ -97,10 +142,12 @@ impl DesktopState {
                 .members
                 .iter()
                 .filter_map(|id| self.target(*id))
-                .fold(0_i32, |total, target| total.saturating_add(target.size.1))
+                .fold(0_i32, |total, target| {
+                    total.saturating_add(axes.across_size(target.size))
+                })
                 .max(1);
-            edges.top = above;
-            edges.bottom = !above;
+            edges.before = above;
+            edges.after = !above;
             MemberDrag {
                 neighbor,
                 start_self: weight(id),
@@ -115,6 +162,7 @@ impl DesktopState {
             debug!(
                 view = id.number(),
                 ?requested,
+                ?axes,
                 fills,
                 "strip resize ignored: no requested edge can be dragged"
             );
@@ -123,10 +171,11 @@ impl DesktopState {
         Some((
             StripResize {
                 column: run.column,
+                axes,
                 width,
                 member,
             },
-            edges,
+            edges.to_screen(axes),
         ))
     }
 
@@ -143,12 +192,13 @@ impl DesktopState {
         else {
             return false;
         };
+        let (along, across) = grab.axes.delta(delta);
         let mut changed = false;
         if let Some(drag) = &grab.width {
-            changed |= self.drag_column_width(workspace, bounds, grab.column, drag, delta.0);
+            changed |= self.drag_column_width(workspace, bounds, grab.column, drag, along);
         }
         if let Some(drag) = &grab.member {
-            changed |= self.drag_member_height(id, drag, delta.1);
+            changed |= self.drag_member_height(id, drag, across);
         }
         if changed {
             self.retile_workspace(workspace);

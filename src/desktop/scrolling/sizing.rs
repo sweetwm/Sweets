@@ -101,21 +101,21 @@ impl DesktopState {
         let Some(position) = self.strip_position(current) else {
             return false;
         };
-        let action = match axis {
-            ResizeAxis::Horizontal => "resize column width",
-            ResizeAxis::Vertical => "resize column member",
+        // axis is physical, on a vertical strip it is the height that
+        // resizes a column
+        let along = (axis == ResizeAxis::Horizontal) == self.strip_axes().horizontal();
+        let action = if along {
+            "resize column width"
+        } else {
+            "resize column member"
         };
-        self.change_column(
-            current,
-            &position,
-            action,
-            |desktop, resolved, column| match axis {
-                ResizeAxis::Horizontal => {
-                    desktop.step_column_width(current, &position, resolved, column, direction)
-                }
-                ResizeAxis::Vertical => desktop.trade_member_height(&position, direction),
-            },
-        )
+        self.change_column(current, &position, action, |desktop, resolved, column| {
+            if along {
+                desktop.step_column_width(current, &position, resolved, column, direction)
+            } else {
+                desktop.trade_member_height(&position, direction)
+            }
+        })
     }
 
     /// restores every column of a strip to the configured width and even heights

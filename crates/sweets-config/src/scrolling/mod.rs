@@ -140,6 +140,38 @@ impl NarrowStrip {
     }
 }
 
+/// which way a strip grows from its first column
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum StripDirection {
+    #[default]
+    Right,
+    Left,
+    Down,
+    Up,
+}
+
+impl StripDirection {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "right" => Some(Self::Right),
+            "left" => Some(Self::Left),
+            "down" => Some(Self::Down),
+            "up" => Some(Self::Up),
+            _ => None,
+        }
+    }
+
+    /// whether columns are laid out along the x axis
+    pub const fn horizontal(self) -> bool {
+        matches!(self, Self::Right | Self::Left)
+    }
+
+    /// whether the strip grows toward smaller screen coordinates
+    pub const fn reversed(self) -> bool {
+        matches!(self, Self::Left | Self::Up)
+    }
+}
+
 /// policy of scrolling layout
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScrollingConfig {
@@ -151,6 +183,7 @@ pub struct ScrollingConfig {
     focus: ScrollingFocus,
     follow_min_visible: u16,
     wrap_focus: bool,
+    direction: StripDirection,
 }
 
 impl Default for ScrollingConfig {
@@ -184,6 +217,7 @@ impl ScrollingConfig {
             focus: ScrollingFocus::default(),
             follow_min_visible: 0,
             wrap_focus: false,
+            direction: StripDirection::Right,
         }
     }
 
@@ -209,8 +243,19 @@ impl ScrollingConfig {
         self.wrap_focus
     }
 
+    pub fn direction(self) -> StripDirection {
+        self.direction
+    }
+
+    /// the same policy growing `direction`
+    pub fn with_direction(mut self, direction: StripDirection) -> Self {
+        self.direction = direction;
+        self
+    }
+
     pub fn places_differently(self, other: Self) -> bool {
-        self.column_width != other.column_width
+        self.direction != other.direction
+            || self.column_width != other.column_width
             || self.single_column != other.single_column
             || self.narrow_strip != other.narrow_strip
     }
@@ -265,7 +310,7 @@ impl ScrollingConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::{ColumnWidth, NarrowStrip, ScrollingFocus, SingleColumn};
+    use super::{ColumnWidth, NarrowStrip, ScrollingFocus, SingleColumn, StripDirection};
     use crate::{LayoutKind, load_source};
 
     #[test]
@@ -283,6 +328,7 @@ mod tests {
                     wrap_focus = true,
                     single_column = "center",
                     narrow_strip = "start",
+                    direction = "up",
                 })
                 sweets.window_rule({ app_id = "firefox", column_width = 0.75 })
             "#,
@@ -305,10 +351,12 @@ mod tests {
         assert_eq!(scrolling.focus(), ScrollingFocus::CenterOnOverflow);
         assert_eq!(scrolling.follow_min_visible(), 4_000);
         assert!(scrolling.wrap_focus());
+        assert_eq!(scrolling.direction(), StripDirection::Up);
         let defaults = super::ScrollingConfig::default();
         assert_eq!(defaults.focus(), ScrollingFocus::Fit);
         assert_eq!(defaults.follow_min_visible(), 0);
         assert!(!defaults.wrap_focus());
+        assert_eq!(defaults.direction(), StripDirection::Right);
         let identity = crate::ViewIdentity::xdg(Some("firefox".to_owned()), None, false, false);
         let policy = config
             .resolve_opening_policy(&identity)
@@ -319,7 +367,7 @@ mod tests {
             "sweets.scrolling({}) sweets.scrolling({})",
             "sweets.scrolling({ column_width = 0.01 })",
             "sweets.scrolling({ single_column = \"left\" })",
-            "sweets.scrolling({ direction = \"right\" })",
+            "sweets.scrolling({ direction = \"sideways\" })",
             // equal once resolved to basis points
             "sweets.scrolling({ column_widths = { 0.5, 0.50004 } })",
             "sweets.scrolling({ column_widths = {} })",
