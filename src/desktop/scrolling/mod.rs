@@ -97,7 +97,7 @@ impl DesktopState {
                 .is_some_and(|workspace| workspace.layout == LayoutKind::Scrolling)
     }
 
-    /// a strip slot may lie past its output, so its view is clipped there
+    /// a strip slot may lie past its output, its view is clipped there
     pub(crate) fn presentation_is_output_confined(&self, id: ViewId) -> bool {
         self.is_on_a_strip(id)
     }
@@ -160,8 +160,10 @@ fn intersects(first: LayoutRect, second: LayoutRect) -> bool {
 mod actions;
 mod camera;
 mod columns;
+mod drop;
 mod entry;
 mod order;
+mod resize;
 mod sizing;
 
 pub(super) use actions::StripStep;
@@ -169,6 +171,8 @@ pub(crate) use actions::{ColumnEdge, ColumnSide};
 pub(crate) use camera::RevealIntent;
 pub(super) use camera::ScrollCamera;
 use columns::{ColumnRun, ResolvedStrip};
+pub(super) use drop::StripEntry;
+pub(crate) use resize::StripResize;
 pub(crate) use sizing::ColumnSizing;
 
 #[cfg(test)]

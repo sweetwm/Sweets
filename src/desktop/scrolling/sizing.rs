@@ -262,7 +262,7 @@ impl DesktopState {
     }
 
     /// explicit width resolving to pixels, in the unit the column already uses
-    fn explicit_width(
+    pub(super) fn explicit_width(
         &self,
         state: ColumnWidthState,
         pixels: i32,

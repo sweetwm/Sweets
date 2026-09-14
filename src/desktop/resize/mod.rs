@@ -1,5 +1,6 @@
 use super::{
     DesktopState, ResizeEdge, ViewId, ViewLifecycle, ViewMode, ViewPresentation, WorkspaceRef,
+    scrolling::StripResize,
 };
 use crate::layout::{self, MasterRatio};
 
@@ -40,6 +41,7 @@ pub(crate) struct TiledResize {
     stack: Option<StackResize>,
     grid_row: Option<GridRowResize>,
     dwindle: Vec<DwindleSplitResize>,
+    strip: Option<StripResize>,
 }
 
 #[derive(Clone, Copy)]
@@ -110,6 +112,24 @@ impl DesktopState {
         let gaps = self.layout_styles.gaps(layout_kind, self.gaps);
         if layout_kind == sweets_config::LayoutKind::Monocle {
             return None;
+        }
+        if layout_kind == sweets_config::LayoutKind::Scrolling {
+            let (strip, edges) = self.begin_strip_resize(id, requested)?;
+            self.focus(id);
+            return Some(TiledResize {
+                view_id: id,
+                workspace: workspace_id,
+                edges,
+                start_ratio,
+                split_axis: None,
+                invert_split_delta: false,
+                split_gain: 1,
+                split_span: 1,
+                stack: None,
+                grid_row: None,
+                dwindle: Vec::new(),
+                strip: Some(strip),
+            });
         }
         let workspace_bounds = workspace.last_bounds;
         let tiled = workspace
@@ -231,6 +251,7 @@ impl DesktopState {
             stack,
             grid_row,
             dwindle,
+            strip: None,
         })
     }
 
@@ -245,6 +266,9 @@ impl DesktopState {
             || view.minimized
         {
             return false;
+        }
+        if let Some(strip) = &grab.strip {
+            return self.update_strip_resize(grab.view_id, grab.workspace, strip, delta);
         }
 
         let next_ratio = grab.split_axis.map(|axis| {
@@ -500,7 +524,7 @@ fn resized_stack_pair(stack: &StackResize, delta: i32) -> (u32, u32) {
     )
 }
 
-fn resized_weight_pair(
+pub(in crate::desktop) fn resized_weight_pair(
     start_self: u32,
     start_neighbor: u32,
     total_weight: u32,

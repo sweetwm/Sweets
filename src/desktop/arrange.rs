@@ -1,11 +1,7 @@
 use super::{DesktopState, ViewId, WorkspaceRecord, WorkspaceRef, resize::DEFAULT_STACK_WEIGHT};
 use crate::layout::{self, LayoutGaps, LayoutKind, LayoutRect, MasterPosition, MasterRatio};
 
-/// one workspace's tiled slot geometry, expressed only as layout inputs.
-///
-/// slot geometry is a pure function of these inputs, so the same description
-/// answers both "where do the workspace's current tiles go" and "where would a
-/// tile land if the order gained one member".
+/// one workspaces tiled slot geometry, expressed only as layout inputs
 pub(super) struct TiledArrangement<'a> {
     pub(super) bounds: LayoutRect,
     pub(super) count: usize,
@@ -79,13 +75,13 @@ impl TiledArrangement<'_> {
                 self.gaps,
                 self.dwindle_ratios,
             ),
-            // a strip is arranged from its columns and camera, not a count
+            // strip is arranged from its columns and camera, not a count
             LayoutKind::Scrolling => Vec::new(),
         }
     }
 }
 
-/// the per-view weights a workspace's tiled order contributes to its layout.
+/// the per-view weights a workspaces tiled order contributes to its layout
 pub(super) struct TiledWeights {
     pub(super) stack: Vec<u32>,
     pub(super) grid: Vec<u32>,
@@ -126,8 +122,8 @@ impl DesktopState {
         }
     }
 
-    /// the tiled-order index a point selects in the layout a workspace would have once its order
-    /// gains `entering`.
+    /// the tiled order index a point selects in layout a workspace would have once its order
+    /// gains "entering"
     pub(super) fn prospective_index_at(
         &self,
         workspace: WorkspaceRef,
@@ -136,8 +132,9 @@ impl DesktopState {
         lowest: usize,
     ) -> Option<usize> {
         let record = self.workspace(workspace)?;
+        // a strip classifies a drop against its shown columns instead
         if record.layout == LayoutKind::Scrolling {
-            return self.scrolling_prospective_index(workspace, entering, point);
+            return None;
         }
         let bounds = record.last_bounds?;
         let others = record
@@ -164,7 +161,7 @@ impl DesktopState {
     }
 }
 
-/// squared distance from a point to a slot; zero while the slot covers it.
+/// squared distance from a point to a slot, zero while the slot covers it
 pub(super) fn distance_squared(slot: LayoutRect, point: (f64, f64)) -> f64 {
     let axis = |coordinate: f64, location: i32, size: i32| {
         let low = f64::from(location);

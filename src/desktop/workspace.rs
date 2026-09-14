@@ -1,5 +1,6 @@
 use super::{
     DesktopState, Direction, OutputId, ViewId, ViewMode, WorkspaceId, WorkspaceRef, floating,
+    scrolling::ColumnId,
 };
 #[cfg(test)]
 use super::{OutputDescriptor, WorkspaceSnapshotError};
@@ -14,12 +15,14 @@ pub(super) enum FloatingMigration {
 /// where a tiled view moved to another workspace enters its order
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum TiledEntry {
-    /// the destination's own rule
+    /// the destinations own rule
     Default,
     /// an index chosen for this move
     At(usize),
     /// the slot the view left there, which keeps its scrolling column
     Restored(usize),
+    /// an index inside this scrolling column which the view joins
+    Joined(usize, ColumnId),
 }
 
 impl DesktopState {
@@ -341,15 +344,19 @@ impl DesktopState {
             })
             .or_else(|| self.bounds_for_workspace(target));
         let tiled_index = match tiled_entry {
-            TiledEntry::At(index) | TiledEntry::Restored(index) => Some(index),
+            TiledEntry::At(index) | TiledEntry::Restored(index) | TiledEntry::Joined(index, _) => {
+                Some(index)
+            }
             TiledEntry::Default => self.scrolling_insertion_index(target),
         };
         self.remove_from_workspace(source, view_id);
         self.views[index].workspace = target;
         // an arriving window is a column of its own, even beside a window
         // that came from its old column
-        if !matches!(tiled_entry, TiledEntry::Restored(_)) {
-            self.views[index].column = None;
+        match tiled_entry {
+            TiledEntry::Restored(_) => {}
+            TiledEntry::Joined(_, column) => self.join_column(view_id, column),
+            TiledEntry::Default | TiledEntry::At(_) => self.views[index].column = None,
         }
         if let (Some(geometry), Some(source_bounds), Some(target_bounds)) = (
             self.views[index].floating_geometry,
