@@ -385,6 +385,26 @@ fn centering_holds_the_focused_column_in_the_middle_of_the_lane() {
     assert_eq!(left_edge(&desktop, third), 500);
 }
 
+/// the close round is the only animated one, unmap after it must not
+/// scroll the strip again
+#[test]
+fn closing_the_focused_column_scrolls_in_the_close_reflow_not_at_unmap() {
+    for direction in ["right", "left"] {
+        let mut desktop =
+            strip_desktop_with(&format!("focus = \"center\", direction = \"{direction}\""));
+        let views = (0..3).map(|_| open(&mut desktop)).collect::<Vec<_>>();
+        // the end column that is not the one last opened
+        assert!(desktop.focus_and_reveal(views[0]));
+        let inserted = open(&mut desktop);
+
+        assert!(desktop.begin_close_reflow(inserted));
+        let reflow = geometry(&desktop, &views);
+        assert!(desktop.unmap_view(inserted));
+        assert_eq!(desktop.focused(), Some(views[0]), "direction {direction}");
+        assert_eq!(geometry(&desktop, &views), reflow, "direction {direction}");
+    }
+}
+
 #[test]
 fn center_window_centres_a_column_that_fit_left_at_an_edge() {
     let mut desktop = strip_desktop();

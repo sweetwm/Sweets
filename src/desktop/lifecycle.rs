@@ -204,6 +204,14 @@ impl DesktopState {
         view.closing = true;
         let workspace = view.workspace;
         self.retile_workspace(workspace);
+        // focus stays until unmap, but a strip scrolls now so the close round
+        // animates the camera and the unmap has nothing left to move
+        let focused = self
+            .workspace(workspace)
+            .is_some_and(|record| record.focused == Some(id));
+        if focused && let Some(successor) = self.most_recent_focusable(workspace, Some(id)) {
+            self.reveal_view(successor);
+        }
         true
     }
 
@@ -238,18 +246,9 @@ impl DesktopState {
         let previous = self
             .workspace(workspace_id)
             .and_then(|workspace| workspace.focused);
-        let candidate = previous.filter(|id| self.is_focusable(*id)).or_else(|| {
-            let candidates = self.workspace(workspace_id).map(|workspace| {
-                workspace
-                    .tiled_order
-                    .iter()
-                    .chain(workspace.floating_stack.iter())
-                    .copied()
-                    .filter(|id| self.is_focusable(*id))
-                    .collect::<Vec<_>>()
-            });
-            self.most_recent(candidates.unwrap_or_default().into_iter())
-        });
+        let candidate = previous
+            .filter(|id| self.is_focusable(*id))
+            .or_else(|| self.most_recent_focusable(workspace_id, None));
         if let Some(workspace) = self.workspace_mut(workspace_id) {
             workspace.focused = candidate;
         }
@@ -263,6 +262,23 @@ impl DesktopState {
         if let Some(candidate) = candidate.filter(|candidate| previous != Some(*candidate)) {
             self.reveal_view(candidate);
         }
+    }
+
+    /// window focus repair falls back to, ignoring "excluding"
+    fn most_recent_focusable(
+        &self,
+        workspace_id: WorkspaceRef,
+        excluding: Option<ViewId>,
+    ) -> Option<ViewId> {
+        let workspace = self.workspace(workspace_id)?;
+        let candidates = workspace
+            .tiled_order
+            .iter()
+            .chain(workspace.floating_stack.iter())
+            .copied()
+            .filter(|id| Some(*id) != excluding && self.is_focusable(*id))
+            .collect::<Vec<_>>();
+        self.most_recent(candidates.into_iter())
     }
 
     pub(super) fn retile_workspace(&mut self, workspace_id: WorkspaceRef) {
