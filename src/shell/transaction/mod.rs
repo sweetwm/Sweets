@@ -1370,6 +1370,7 @@ impl ShellState {
         active.barrier.signal();
         self.handoff_close_presentations(&active.barrier);
         let (order, focus, special, special_overlay) = active.target.into_hold_parts();
+        let order = without_departed(order, &detached_closing);
         self.presentation
             .presented
             .hold(order, focus, target_covers, special, special_overlay);
@@ -1454,9 +1455,11 @@ impl ShellState {
                     |id| self.retainable_presentation(id),
                 ))
             };
+            // the batch owns the order once the hold drains, it must not
+            // name a window whose close this round already handed off
             self.begin_ready_relayout(
-                source_order,
-                target_order,
+                without_departed(source_order, &detached_closing),
+                without_departed(target_order, &detached_closing),
                 changed,
                 topology,
                 !timed_out,
@@ -1623,6 +1626,12 @@ fn covered_topology_removal(source: &[ViewId], target: &[ViewId], detached: &[Vi
         .filter(|id| !target.contains(id))
         .collect::<Vec<_>>();
     !removed.is_empty() && removed.iter().all(|id| detached.contains(id))
+}
+
+/// drops windows whose close a round handed off
+fn without_departed(mut order: Vec<ViewId>, departed: &[ViewId]) -> Vec<ViewId> {
+    order.retain(|id| !departed.contains(id));
+    order
 }
 
 fn covered_detached_topology_removal(
