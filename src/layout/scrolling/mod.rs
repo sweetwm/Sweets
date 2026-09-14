@@ -7,11 +7,15 @@ use super::{
     master_stack::{bounded_inner_gap, outer_gap_bounds, weighted_sizes},
 };
 
+mod pointer;
 mod sizing;
 
+pub(crate) use pointer::{
+    ShownColumn, StripDrop, StripEdge, classify_drop, compensated_viewport, dragged_width,
+};
 pub(crate) use sizing::{expanded_width, next_preset};
 
-/// width a column asks for before its members' size hints clamp it
+/// width a column asks for before its members size hints clamp it
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum StripWidth {
     Configured(ColumnWidth),
@@ -19,7 +23,7 @@ pub(crate) enum StripWidth {
     Full,
 }
 
-/// outer widths a column's members accept, in logical pixels
+/// outer widths a columns members accept, in logical pixels
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct WidthBounds {
     pub(crate) minimum: i32,
@@ -292,7 +296,7 @@ impl Strip {
         requested.clamp(0, extent.saturating_sub(span))
     }
 
-    /// member heights of every column, and whether every column's minimums fit
+    /// member heights of every column and whether every columns minimums fit
     pub(crate) fn heights(&self) -> (Vec<Vec<i32>>, bool) {
         let cross_span = self.lane.size.1.max(0);
         let mut all_fit = true;
@@ -337,7 +341,7 @@ impl Strip {
     }
 }
 
-/// asked-for width in logical pixels, never wider than the lane
+/// asked for width in logical pixels, never wider than the lane
 fn resolve_width(width: StripWidth, span: i32, inner: i32) -> i32 {
     let pixels = match width {
         StripWidth::Full => span,
@@ -353,7 +357,7 @@ fn resolve_width(width: StripWidth, span: i32, inner: i32) -> i32 {
     pixels.clamp(1, span.max(1))
 }
 
-/// proportion whose resolution is pixels, or one pixel more
+/// proportion whose resolution is pixels or one pixel more
 pub(crate) fn proportion_for(pixels: i32, span: i32, inner: i32) -> ColumnWidth {
     let denominator = i64::from(ColumnWidth::PROPORTION_DENOMINATOR);
     let whole = i64::from(span.saturating_add(inner)).max(1);

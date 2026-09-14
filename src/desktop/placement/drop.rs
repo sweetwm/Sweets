@@ -2,6 +2,7 @@ use super::{TiledMove, TiledMoveFinish};
 use crate::{
     desktop::{
         DesktopState, ViewId, WorkspaceId, WorkspaceRef,
+        scrolling::StripEntry,
         workspace::{FloatingMigration, TiledEntry},
     },
     layout::LayoutRect,
@@ -20,28 +21,38 @@ impl DesktopState {
         if !self.clear_tiled_move_visual(grab.view_id) {
             return None;
         }
+        // a press that never moved is a click, which must not re-place or reveal
+        let travelled = self.dragged_view() == Some(grab.view_id);
         self.clear_move_overlay(grab.view_id);
         let destination = self.output_workspace_at(point);
         if let Some((output, workspace, _)) = destination
             && WorkspaceRef::from(workspace) != grab.workspace
             && !grab.workspace.is_special()
         {
-            let index = self.tiled_drop_index(workspace, grab.view_id, point);
+            let entry = self.tiled_drop_entry(workspace, grab.view_id, point);
             let changed = self.move_view_between_workspaces_at(
                 grab.view_id,
                 workspace.into(),
                 Some(output),
-                TiledEntry::At(index),
+                entry,
                 FloatingMigration::Translate,
             );
+            if changed {
+                self.reveal_view(grab.view_id);
+            }
             return Some(TiledMoveFinish {
                 workspace_changed: changed,
                 released_outer: visual_target,
             });
         }
 
-        let _reordered = self.reorder_tiled_at(grab, visual_target);
-        self.retile_workspace(grab.workspace);
+        if travelled && self.drop_onto_own_strip(grab.view_id, grab.workspace, point) {
+            self.retile_workspace(grab.workspace);
+            self.reveal_view(grab.view_id);
+        } else {
+            let _reordered = self.reorder_tiled_at(grab, visual_target);
+            self.retile_workspace(grab.workspace);
+        }
         Some(TiledMoveFinish {
             workspace_changed: false,
             released_outer: visual_target,
@@ -94,18 +105,23 @@ impl DesktopState {
         true
     }
 
-    /// the tiled-order index a cross-workspace drop lands in.
-    ///
-    /// the release point is the whole query: the prospective layout answers
-    /// which slot the dragged view would occupy if it were let go there.
-    fn tiled_drop_index(
-        &self,
+    /// where a cross-workspace drop enters. The release point is the whole
+    /// query: a strip classifies it against its shown columns and any other
+    /// layout asks which slot the view would take if let go there
+    fn tiled_drop_entry(
+        &mut self,
         workspace: WorkspaceId,
         dragged: ViewId,
         point: (f64, f64),
-    ) -> usize {
-        self.prospective_index_at(workspace.into(), dragged, point, 0)
-            .unwrap_or(0)
+    ) -> TiledEntry {
+        match self.strip_drop_entry(workspace.into(), point) {
+            Some(StripEntry::Column(index)) => TiledEntry::At(index),
+            Some(StripEntry::Join { index, column }) => TiledEntry::Joined(index, column),
+            None => TiledEntry::At(
+                self.prospective_index_at(workspace.into(), dragged, point, 0)
+                    .unwrap_or(0),
+            ),
+        }
     }
 }
 

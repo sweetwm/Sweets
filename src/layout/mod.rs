@@ -24,7 +24,8 @@ pub(crate) use grid::{
 pub(crate) use master_stack::{arrange as master_stack, arrange_weighted as master_stack_weighted};
 pub(crate) use monocle::arrange as monocle;
 pub(crate) use scrolling::{
-    Strip, StripColumn, StripMember, StripWidth, WidthBounds, expanded_width, next_preset,
+    ShownColumn, Strip, StripColumn, StripDrop, StripEdge, StripMember, StripWidth, WidthBounds,
+    classify_drop, compensated_viewport, dragged_width, expanded_width, next_preset,
     proportion_for,
 };
 pub(crate) use sweets_config::LayoutKind;
@@ -376,7 +377,7 @@ impl SlideTie {
     }
 }
 
-/// the dwindle split that put the slot at `index` beside a sibling
+/// the dwindle split that put the slot at "index" beside a sibling
 const fn dwindle_split_for(index: usize, count: usize) -> usize {
     let last = count.saturating_sub(2);
     if index < last { index } else { last }
@@ -420,7 +421,7 @@ mod tests {
         }
 
         // smart gaps hide the whole margin rather than only the sides that
-        // happen to be equal.
+        // happen to be equal
         let smart = LayoutGaps::new(0, LayoutEdges::new(4, 12, 8, 16), true);
         assert_eq!(
             master_stack(bounds, 1, ratio, position, smart),

@@ -3,7 +3,8 @@ use sweets_config::{
 };
 
 use super::{
-    Strip, StripColumn, StripMember, StripWidth, WidthBounds, expanded_width, next_preset,
+    ShownColumn, Strip, StripColumn, StripDrop, StripEdge, StripMember, StripWidth, WidthBounds,
+    classify_drop, compensated_viewport, dragged_width, expanded_width, next_preset,
     proportion_for,
 };
 use crate::layout::{LayoutEdges, LayoutGaps, LayoutRect};
@@ -245,10 +246,10 @@ fn on_overflow_fits_while_the_anchor_and_the_target_share_the_lane() {
     let overflow = |viewport, anchor, column| {
         strip.reveal(viewport, column, ScrollingFocus::CenterOnOverflow, anchor)
     };
-    // the neighbour of the anchor fits beside it, so the view does not move
+    // neighbour of the anchor fits beside it, view does not move
     assert_eq!(overflow(0, Some(0), 1), 0);
     assert_eq!(overflow(0, Some(1), 0), 0);
-    // two columns apart cannot be shown together, so the target is centred
+    // two columns apart cannot be shown together, target is centred
     assert_ne!(overflow(0, Some(0), 2), strip.reveal_fit(0, 2));
     assert_eq!(
         overflow(0, Some(0), 2),
@@ -256,4 +257,155 @@ fn on_overflow_fits_while_the_anchor_and_the_target_share_the_lane() {
     );
     // with nothing to compare against
     assert_eq!(overflow(0, None, 2), strip.reveal_fit(0, 2));
+}
+
+fn shown(span: (i32, i32), drawn: (i32, i32), members: &[(i32, i32)]) -> ShownColumn {
+    ShownColumn {
+        span,
+        drawn: Some(drawn),
+        members: members.to_vec(),
+    }
+}
+
+#[test]
+fn a_drop_joins_a_column_through_its_middle_and_starts_one_at_its_edges() {
+    let stacked = [(0, 300), (300, 600)];
+    let columns = [
+        shown((0, 480), (0, 480), &[(0, 600)]),
+        shown((520, 1000), (520, 1000), &stacked),
+        // peeking: only 100 of its 500 pixels are drawn
+        shown((1040, 1540), (1040, 1140), &[(0, 600)]),
+    ];
+    let at = |x: f64, y: f64| classify_drop(&columns, (x, y));
+    assert_eq!(at(100.0, 50.0), StripDrop::Column(0));
+    assert_eq!(
+        at(240.0, 50.0),
+        StripDrop::Join {
+            column: 0,
+            member: 0
+        }
+    );
+    assert_eq!(
+        at(240.0, 550.0),
+        StripDrop::Join {
+            column: 0,
+            member: 1
+        }
+    );
+    assert_eq!(at(400.0, 50.0), StripDrop::Column(1));
+    // above or below the member the pointer is over, split at its middle
+    assert_eq!(
+        at(760.0, 100.0),
+        StripDrop::Join {
+            column: 1,
+            member: 0
+        }
+    );
+    assert_eq!(
+        at(760.0, 200.0),
+        StripDrop::Join {
+            column: 1,
+            member: 1
+        }
+    );
+    assert_eq!(
+        at(760.0, 590.0),
+        StripDrop::Join {
+            column: 1,
+            member: 2
+        }
+    );
+    assert_eq!(at(950.0, 100.0), StripDrop::Column(2));
+    // the bands of a peeking column are shares of what is drawn
+    assert_eq!(at(1060.0, 100.0), StripDrop::Column(2));
+    assert_eq!(
+        at(1090.0, 100.0),
+        StripDrop::Join {
+            column: 2,
+            member: 0
+        }
+    );
+    assert_eq!(at(1135.0, 100.0), StripDrop::Column(3));
+    // a gap or the space past the strip is the nearest column boundary
+    assert_eq!(at(500.0, 100.0), StripDrop::Column(1));
+    assert_eq!(at(1020.0, 100.0), StripDrop::Column(2));
+    assert_eq!(at(1900.0, 100.0), StripDrop::Column(3));
+    assert_eq!(classify_drop(&[], (10.0, 10.0)), StripDrop::Column(0));
+}
+
+/// strip coordinate of each column edge on screen after resizing `column`
+fn screen_edges(strip: &Strip, column: usize, width: i32, viewport: i32) -> (i32, i32) {
+    let columns = (0..strip.len())
+        .map(|index| {
+            let pixels = if index == column {
+                width
+            } else {
+                strip.width(index).unwrap_or_default()
+            };
+            StripColumn::single(ColumnWidth::Fixed(u16::try_from(pixels).unwrap_or(0)))
+        })
+        .collect::<Vec<_>>();
+    let resized = Strip::new(
+        BOUNDS,
+        LayoutGaps::default(),
+        &columns,
+        ScrollingConfig::default(),
+    )
+    .unwrap_or_else(|| panic!("a strip with columns resolves"));
+    let slot = resized.slots(resized.place(viewport))[column];
+    (slot.location.0, slot.location.0 + slot.size.0)
+}
+
+#[test]
+fn a_dragged_edge_moves_and_the_opposite_one_stays_where_it_was() {
+    let strip = strip(&[ColumnWidth::Proportion(5_000); 4], 0);
+    let viewport = 500;
+    for column in [1, 2] {
+        let before = screen_edges(&strip, column, 500, viewport);
+        for delta in (-300..=300).step_by(50) {
+            for edge in [StripEdge::Leading, StripEdge::Trailing] {
+                let width = dragged_width(&strip, column, edge, 500, viewport, delta)
+                    .unwrap_or_else(|| panic!("a column resolves a width"));
+                let moved = compensated_viewport(edge, viewport, 500, width);
+                let after = screen_edges(&strip, column, width, moved);
+                match edge {
+                    StripEdge::Leading => {
+                        assert_eq!(after.1, before.1, "{column} {delta}: trailing edge moved");
+                        assert_eq!(after.0, before.0 + delta, "{column} {delta}: leading edge");
+                    }
+                    StripEdge::Trailing => {
+                        assert_eq!(after.0, before.0, "{column} {delta}: leading edge moved");
+                        assert_eq!(after.1, before.1 + delta, "{column} {delta}: trailing edge");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_leading_edge_at_the_strip_start_clamps_the_width_instead_of_the_view() {
+    let strip = strip(&[ColumnWidth::Proportion(5_000); 4], 0);
+    // first column sits at the start, shrinking it has nowhere to move the view
+    assert_eq!(
+        dragged_width(&strip, 0, StripEdge::Leading, 500, 0, 200),
+        Some(500)
+    );
+    assert_eq!(
+        dragged_width(&strip, 1, StripEdge::Leading, 500, 700, 300),
+        Some(200)
+    );
+    assert_eq!(
+        dragged_width(&strip, 1, StripEdge::Leading, 500, 200, 300),
+        Some(300)
+    );
+    assert_eq!(
+        dragged_width(&strip, 1, StripEdge::Leading, 500, 100, 300),
+        Some(400)
+    );
+    // growing never needs room
+    assert_eq!(
+        dragged_width(&strip, 0, StripEdge::Leading, 500, 0, -200),
+        Some(700)
+    );
 }

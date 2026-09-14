@@ -5,7 +5,7 @@ use tracing::debug;
 
 use super::{ColumnId, ResolvedStrip};
 use crate::desktop::{DesktopState, ViewId, WorkspaceRef};
-use crate::layout::{LayoutKind, LayoutRect, Strip};
+use crate::layout::{LayoutKind, LayoutRect};
 
 /// how a reveal places the column it is given
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -193,26 +193,6 @@ impl DesktopState {
             .find_map(|(member, column)| (*member == focused).then_some(*column))
     }
 
-    /// viewport the stored camera gives a strip that gained a column
-    pub(super) fn prospective_viewport(
-        &self,
-        workspace_id: WorkspaceRef,
-        columns: &[Option<ColumnId>],
-        strip: &Strip,
-    ) -> i32 {
-        let camera = self
-            .workspace(workspace_id)
-            .and_then(|workspace| workspace.scroll_camera);
-        let requested = camera.map_or(0, |camera| {
-            columns
-                .iter()
-                .position(|column| *column == Some(camera.anchor))
-                .and_then(|index| strip.start(index))
-                .map_or(camera.viewport, |start| start.saturating_add(camera.offset))
-        });
-        strip.place(requested)
-    }
-
     pub(super) fn store_camera(
         &mut self,
         workspace_id: WorkspaceRef,
@@ -251,7 +231,7 @@ impl DesktopState {
     }
 }
 
-/// whether `minimum` basis points of a column already lie inside the viewport
+/// `minimum` basis points of a column already lie inside the viewport
 fn shown_enough(resolved: &ResolvedStrip, viewport: i32, column: usize, minimum: u16) -> bool {
     let (Some(start), Some(width)) = (
         resolved.strip.start(column),

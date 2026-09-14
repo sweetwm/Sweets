@@ -1,7 +1,7 @@
 use sweets_config::LayoutKind;
 
 use super::{OUTPUT, left_edge, open, rect, strip_desktop};
-use crate::desktop::{ColumnSide, DesktopState, Direction, OutputDescriptor};
+use crate::desktop::{ColumnSide, DesktopState, Direction, OutputDescriptor, TiledMoveAnchor};
 use crate::layout::LayoutRect;
 
 const RIGHT: LayoutRect = LayoutRect {
@@ -9,7 +9,7 @@ const RIGHT: LayoutRect = LayoutRect {
     size: (1000, 600),
 };
 
-/// two side-by-side monitors, each showing a scrolling workspace, with the
+/// two side-by-side monitors, each showing a scrolling workspace with the
 /// left one selected
 fn two_strips() -> DesktopState {
     let mut desktop = strip_desktop();
@@ -79,17 +79,33 @@ fn a_narrower_work_area_keeps_the_focused_column_shown() {
 }
 
 #[test]
-fn a_prospective_column_is_placed_through_the_camera() {
-    let mut desktop = two_strips();
-    let entering = open(&mut desktop);
-    assert!(desktop.focus_output(Direction::Right));
-    let far = (0..4).map(|_| open(&mut desktop)).collect::<Vec<_>>();
-    // shown: the third and fourth columns, the strip's start well off screen
-    assert_eq!(left_edge(&desktop, far[2]), 1000);
-    let workspace = desktop
-        .workspace_for_view(far[0])
-        .unwrap_or_else(|| panic!("a mapped view has a workspace"));
-    // a point near the output's right edge lies past the last shown column
-    let index = desktop.prospective_index_at(workspace, entering, (1990.0, 300.0), 0);
-    assert_eq!(index, Some(4));
+fn a_drop_on_another_strip_joins_the_column_under_it_or_starts_one_at_its_edge() {
+    for (x, joins) in [(1750.0, true), (1990.0, false)] {
+        let mut desktop = two_strips();
+        let entering = open(&mut desktop);
+        assert!(desktop.focus_output(Direction::Right));
+        let far = (0..4).map(|_| open(&mut desktop)).collect::<Vec<_>>();
+        // shown: the third and fourth columns, the strip's start well off screen
+        assert_eq!(left_edge(&desktop, far[2]), 1000);
+        assert!(desktop.focus_output(Direction::Left));
+
+        let grab = desktop
+            .begin_tiled_move(entering, TiledMoveAnchor::Preserve)
+            .unwrap_or_else(|| panic!("a tiled window starts a move"));
+        assert!(desktop.update_tiled_move(&grab, (1500, 0)));
+        let finish = desktop.finish_tiled_move(&grab, (x, 450.0));
+        assert!(finish.is_some_and(|finish| finish.workspace_changed));
+
+        let dropped = rect(&desktop, entering);
+        let last = rect(&desktop, far[3]);
+        if joins {
+            // below the member it was let go over in the same column
+            assert_eq!((dropped.location, dropped.size), ((1500, 300), (500, 300)));
+            assert_eq!(last.size.1, 300);
+        } else {
+            assert_eq!(dropped.location.0, 1500, "the new last column is shown");
+            assert_eq!(last.location.0, 1000);
+            assert_eq!(last.size.1, 600);
+        }
+    }
 }
