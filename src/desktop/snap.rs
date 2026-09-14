@@ -6,23 +6,17 @@ use crate::layout::LayoutRect;
 
 use super::{OutputId, ViewId};
 
-/// how much further than the capture distance the pointer must travel before a
-/// captured edge lets go
 const RELEASE_FACTOR: i32 = 2;
 
 /// largest number of other floating windows one grab compares against
 pub(super) const CANDIDATE_MAX: usize = 16;
 
-/// which of an interval's two edges a grab may move on one axis
+/// which of an intervals two edges a grab may move on one axis
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SnapEdges {
-    /// a move carries the whole interval, so either edge may lead
     Both,
-    /// a resize dragging the low edge
     Near,
-    /// a resize dragging the high edge
     Far,
-    /// a resize that does not move this axis at all
     Fixed,
 }
 
@@ -38,12 +32,10 @@ enum SnapEdge {
 struct SnapTarget {
     position: i32,
     edge: SnapEdge,
-    /// capture distance for the class this target came from
     threshold: i32,
 }
 
 impl SnapTarget {
-    /// how far the dragged interval must travel for this target to be met
     fn offset(self, interval: (i32, i32)) -> i32 {
         let edge = match self.edge {
             SnapEdge::Near => interval.0,
@@ -52,8 +44,6 @@ impl SnapTarget {
         self.position.saturating_sub(edge)
     }
 
-    /// whether this grab may move the edge this target names, and whether doing
-    /// so would leave the interval non-degenerate
     fn viable(self, interval: (i32, i32), edges: SnapEdges) -> bool {
         match (edges, self.edge) {
             (SnapEdges::Both, _) => true,
@@ -64,13 +54,8 @@ impl SnapTarget {
     }
 }
 
-/// the snap targets one grab compares against, collected once at grab start so
-/// no motion event scans the desktop
 pub(super) struct SnapCandidates {
-    /// where the dragged window's own edges may land, already reduced by the
-    /// outer gap when the sampled policy respects gaps
     bounds: LayoutRect,
-    /// outer rectangles of the other floating windows sharing that output
     windows: Vec<LayoutRect>,
 }
 
@@ -80,21 +65,17 @@ impl SnapCandidates {
     }
 }
 
-/// the captured target on each axis, held across motion events
+/// captured target on each axis, held across motion events
 #[derive(Default)]
 struct SnapLatch {
     horizontal: Option<SnapTarget>,
     vertical: Option<SnapTarget>,
 }
 
-/// one floating grab's sampled snap policy and its candidate set
 pub(super) struct FloatingSnap {
     pub(super) view_id: ViewId,
-    /// sampled at grab start, so a reload cannot change the rule mid-gesture
     policy: SnapConfig,
-    /// spacing a captured window edge lands at, zero unless gaps are respected
     inner_gap: i32,
-    /// the output the candidate set was collected on
     pub(super) output: Option<OutputId>,
     candidates: SnapCandidates,
     latch: SnapLatch,

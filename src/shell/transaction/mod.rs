@@ -60,6 +60,14 @@ impl ShellState {
             .is_some_and(ProtocolTransition::swap_is_incomplete)
     }
 
+    pub(in crate::shell) fn round_left_unfenced(&self, id: ViewId) -> bool {
+        self.presentation
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+            .is_some_and(|round| round.unfenced.contains(&id))
+    }
+
     pub(super) fn dropped_view_awaiting_relayout(&self) -> Option<ViewId> {
         self.pending_layout_reposition.dropped_view().or_else(|| {
             self.presentation
@@ -1065,12 +1073,18 @@ impl ShellState {
                     output_name: self.desktop.output_name_for_view(id)?.to_owned(),
                     confined: self.desktop.presentation_is_output_confined(id),
                 };
-                // equal geometry is not sufficient when a hidden view re-enters:
-                // its current client buffer may no longer cover the saved slot
+                // equal geometry is not sufficient when a hidden view re-enters
+                let held = self.presentation.presented.view(id);
                 let entering_presentation = presented_order
                     .as_deref()
-                    .is_some_and(|order| !order.contains(&id));
-                let held = self.presentation.presented.view(id);
+                    .is_some_and(|order| !order.contains(&id))
+                    || (self.desktop.is_visible(id)
+                        && held.is_some_and(|held| {
+                            held.output_exclusive()
+                                && !self
+                                    .desktop
+                                    .output_meets(held.output_name(), held.target().0)
+                        }));
                 let presented = held
                     .map(scene::PresentedView::target)
                     .or_else(|| entering_presentation.then_some((target.outer, target.content)))?;

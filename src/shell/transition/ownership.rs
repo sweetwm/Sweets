@@ -187,6 +187,12 @@ impl ShellState {
     ) -> bool {
         let mut changed = false;
         if source != CaptureSource::NumberedWorkspace {
+            if !self.presentation.workspaces.is_empty() {
+                tracing::debug!(
+                    ?source,
+                    "workspace switch settled early: a capture superseded it"
+                );
+            }
             changed |= self.settle_numbered_workspace_transitions();
         }
         if source != CaptureSource::SpecialWorkspace {

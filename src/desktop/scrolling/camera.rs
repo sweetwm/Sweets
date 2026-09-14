@@ -36,9 +36,8 @@ impl DesktopState {
 
     /// scrolls id's column into view under `intent`
     pub(crate) fn reveal_view_with(&mut self, id: ViewId, intent: RevealIntent) -> bool {
-        // pointer entry is off by default, so a session not using it asks the
-        // desktop nothing
-        if intent == RevealIntent::PointerEntry && self.scrolling.follow_min_visible() == 0 {
+        // pointer entry is off by default
+        if !self.reveal_can_scroll(intent) {
             return false;
         }
         let Some(view) = self.view(id) else {
@@ -95,6 +94,10 @@ impl DesktopState {
         self.store_camera(workspace_id, bounds, &resolved, revealed, Some(column));
         self.retile_workspace(workspace_id);
         revealed != current
+    }
+
+    pub(crate) fn reveal_can_scroll(&self, intent: RevealIntent) -> bool {
+        intent != RevealIntent::PointerEntry || self.scrolling.follow_min_visible() != 0
     }
 
     /// centres the focused window's column whatever "scrolling.focus" says
