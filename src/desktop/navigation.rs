@@ -232,14 +232,7 @@ impl DesktopState {
         else {
             return false;
         };
-        if matches!(
-            workspace.layout,
-            sweets_config::LayoutKind::Monocle
-                | sweets_config::LayoutKind::Grid
-                | sweets_config::LayoutKind::Scrolling
-        ) {
-            return false;
-        }
+        let workspace_id = workspace.id;
         workspace.master_position = match workspace.layout {
             sweets_config::LayoutKind::Tile
             | sweets_config::LayoutKind::Columns
@@ -251,16 +244,15 @@ impl DesktopState {
             sweets_config::LayoutKind::Centered => {
                 workspace.master_position.toggle_centered_orientation()
             }
-            sweets_config::LayoutKind::Monocle => {
-                unreachable!("monocle returned before rotation")
-            }
-            sweets_config::LayoutKind::Grid => unreachable!("grid returned before rotation"),
             sweets_config::LayoutKind::Scrolling => {
-                unreachable!("scrolling returned before rotation")
+                return self.cycle_strip_direction(workspace_id, direction);
+            }
+            layout @ (sweets_config::LayoutKind::Monocle | sweets_config::LayoutKind::Grid) => {
+                tracing::debug!(?layout, "master position cycle ignored: no orientation");
+                return false;
             }
         };
         workspace.master_position_overridden = true;
-        let workspace_id = workspace.id;
         self.retile_workspace(workspace_id);
         true
     }
@@ -677,14 +669,23 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 300)))
         );
-        // scrolling gives every window a half-width, full-height column and has
-        // no orientation to rotate
+        // scrolling gives every window a half-width, full-height column and
+        // rotates the strip instead of a master
         assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master).map(|target| target.size),
             Some((500, 600))
         );
-        assert!(!desktop.cycle_master_position(CycleDirection::Next));
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        assert_eq!(
+            desktop.target(master).map(|target| target.size),
+            Some((1000, 300))
+        );
+        assert!(desktop.cycle_master_position(CycleDirection::Previous));
+        assert_eq!(
+            desktop.target(master).map(|target| target.size),
+            Some((500, 600))
+        );
         assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master),

@@ -10,11 +10,8 @@ use crate::layout::{LayoutKind, LayoutRect};
 /// how a reveal places the column it is given
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RevealIntent {
-    /// configured scrolling.focus policy
     Policy,
-    /// centred whatever the policy says, for center_window
     Center,
-    /// pointer entry, which scrolls only under follow_min_visible
     PointerEntry,
 }
 
@@ -24,8 +21,8 @@ pub(in crate::desktop) struct ScrollCamera {
     anchor: ColumnId,
     offset: i32,
     viewport: i32,
-    /// work area the viewport was placed in
     bounds: LayoutRect,
+    direction: sweets_config::StripDirection,
 }
 
 impl DesktopState {
@@ -150,7 +147,7 @@ impl DesktopState {
     }
 
     /// viewport for a retile: the stored camera, plus a repair reveal of the
-    /// focused column when the work area moved under it
+    /// focused column when the lane changed size or direction under it
     pub(super) fn retile_viewport(
         &self,
         workspace_id: WorkspaceRef,
@@ -158,11 +155,14 @@ impl DesktopState {
         resolved: &ResolvedStrip,
     ) -> (i32, Option<usize>) {
         let viewport = self.current_viewport(workspace_id, resolved);
+        let direction = self.strip_direction(workspace_id);
         let moved = self
             .workspace(workspace_id)
             .and_then(|workspace| workspace.scroll_camera)
             // a location alone moves nothing on the strip
-            .is_some_and(|camera| camera.bounds.size != bounds.size);
+            .is_some_and(|camera| {
+                camera.bounds.size != bounds.size || camera.direction != direction
+            });
         let Some(column) = moved
             .then(|| self.focused_column(workspace_id, resolved))
             .flatten()
@@ -179,7 +179,8 @@ impl DesktopState {
             from = viewport,
             to = repaired,
             ?bounds,
-            "scrolling work area changed; focused column repair-revealed"
+            ?direction,
+            "scrolling lane changed; focused column repair-revealed"
         );
         (repaired, Some(column))
     }
@@ -223,12 +224,14 @@ impl DesktopState {
         ) else {
             return;
         };
+        let direction = self.strip_direction(workspace_id);
         if let Some(workspace) = self.workspace_mut(workspace_id) {
             workspace.scroll_camera = Some(ScrollCamera {
                 anchor: column,
                 offset: viewport.saturating_sub(start),
                 viewport,
                 bounds,
+                direction,
             });
         }
     }

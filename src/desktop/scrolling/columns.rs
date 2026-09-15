@@ -34,15 +34,17 @@ impl DesktopState {
             .enumerate()
             .flat_map(|(index, run)| run.members.iter().map(move |id| (*id, index)))
             .collect::<Vec<_>>();
+        let placement = self.strip_placement(workspace_id);
+        let axes = StripAxes::new(placement.direction());
         let strip_columns = runs
             .iter()
-            .map(|run| self.strip_column(&run.members))
+            .map(|run| self.strip_column(&run.members, axes))
             .collect::<Vec<_>>();
         let strip = Strip::new(
             bounds,
             self.gaps_for_workspace(workspace_id),
             &strip_columns,
-            self.scrolling,
+            placement,
         )?;
         Some(ResolvedStrip {
             strip,
@@ -51,7 +53,7 @@ impl DesktopState {
         })
     }
 
-    pub(super) fn strip_column(&self, members: &[ViewId]) -> StripColumn {
+    pub(super) fn strip_column(&self, members: &[ViewId], axes: StripAxes) -> StripColumn {
         let default = self.scrolling.column_width();
         let width = members
             .first()
@@ -59,7 +61,6 @@ impl DesktopState {
             .map_or(StripWidth::Configured(default), |view| {
                 view.column_width.strip_width(default)
             });
-        let axes = StripAxes::new(self.scrolling.direction());
         let mut bounds = WidthBounds::NONE;
         let members = members
             .iter()

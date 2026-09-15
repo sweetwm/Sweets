@@ -395,9 +395,10 @@ struct WorkspaceRecord {
     master_position_overridden: bool,
     dwindle_ratios: Vec<MasterRatio>,
     grid_row_weights: Vec<u32>,
+    strip_direction: sweets_config::StripDirection,
+    strip_direction_overridden: bool,
     home_output: Option<OutputId>,
     last_bounds: Option<LayoutRect>,
-    /// which part of the strip a scrolling workspace shows, dormant otherwise
     scroll_camera: Option<scrolling::ScrollCamera>,
 }
 
@@ -407,6 +408,7 @@ impl WorkspaceRecord {
         layout: LayoutKind,
         master_ratio: MasterRatio,
         master_position: MasterPosition,
+        strip_direction: sweets_config::StripDirection,
     ) -> Self {
         Self {
             id,
@@ -421,6 +423,8 @@ impl WorkspaceRecord {
             master_position_overridden: false,
             dwindle_ratios: Vec::new(),
             grid_row_weights: Vec::new(),
+            strip_direction,
+            strip_direction_overridden: false,
             home_output: None,
             last_bounds: None,
             scroll_camera: None,
@@ -524,6 +528,7 @@ impl DesktopState {
                             layout,
                             master_ratio,
                             master_position,
+                            sweets_config::StripDirection::default(),
                         )
                     })
                     .collect()
@@ -840,7 +845,7 @@ impl DesktopState {
         Some(SlideTie::for_slot(
             workspace.layout,
             workspace.master_position,
-            self.scrolling.direction(),
+            workspace.strip_direction,
             index,
             count,
         ))
