@@ -373,9 +373,11 @@ impl ShellState {
             );
         }
 
-        let needs_resize = changed
-            .iter()
-            .any(|member| member.primitive == RelayoutPrimitive::Resize);
+        // only a resize carries an interrupted opening's transform and fade,
+        // so a round taking one over resizes even when no size changes
+        let needs_resize = changed.iter().any(|member| {
+            member.primitive == RelayoutPrimitive::Resize || member.candidate.residual.is_some()
+        });
         let needs_move = changed
             .iter()
             .any(|member| member.primitive == RelayoutPrimitive::Move);
