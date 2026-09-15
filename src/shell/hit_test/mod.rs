@@ -618,7 +618,10 @@ impl ShellState {
                         .as_ref()
                         .and_then(crate::shell::transition::motion::GeometryMotion::as_resize)
                         .map(|resize| {
-                            resize.retained_protocol_blurs(destination.retained_protocol_blurs())
+                            resize.retained_protocol_blurs(
+                                destination.retained_protocol_blurs(),
+                                destination.protocol_blur.map(|blur| blur.alpha),
+                            )
                         })
                         .unwrap_or_default()
                         .into_iter()
@@ -874,7 +877,10 @@ impl ShellState {
                         .open
                         .as_ref()
                         .map(|open| {
-                            open.retained_protocol_blurs(destination.retained_protocol_blurs())
+                            open.retained_protocol_blurs(
+                                destination.retained_protocol_blurs(),
+                                destination.protocol_blur.map(|blur| blur.alpha),
+                            )
                         })
                         .unwrap_or_default();
                     for effect in &mut protocol_blurs {

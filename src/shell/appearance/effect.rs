@@ -271,13 +271,25 @@ impl SceneBlur {
     }
 }
 
-/// retains the protocol-effect geometry admitted with one synchronized visual transition.
+/// retains the protocol effect geometry admitted with one synchronized visual transition
 #[derive(Default)]
 pub(in crate::shell) struct RetainedProtocolBlurs(OnceCell<Vec<SceneBlur>>);
 
 impl RetainedProtocolBlurs {
-    pub(in crate::shell) fn resolve(&self, candidate: Vec<SceneBlur>) -> Vec<SceneBlur> {
-        self.0.get_or_init(|| candidate).clone()
+    /// the regions are kept from the first frame, but the alpha is the live
+    /// one, so a drag step ending mid-transition reaches the backdrop on time
+    pub(in crate::shell) fn resolve(
+        &self,
+        candidate: Vec<SceneBlur>,
+        live_alpha: Option<f32>,
+    ) -> Vec<SceneBlur> {
+        let mut effects = self.0.get_or_init(|| candidate).clone();
+        if let Some(alpha) = live_alpha {
+            for effect in &mut effects {
+                effect.alpha = alpha;
+            }
+        }
+        effects
     }
 }
 
@@ -384,19 +396,19 @@ mod tests {
     }
 
     #[test]
-    fn transition_retains_the_first_covering_protocol_effect_geometry() {
+    fn transition_retains_the_first_protocol_region_but_takes_the_live_alpha() {
         let retained = RetainedProtocolBlurs::default();
         let covering = test_blur(Rectangle::new((10, 20).into(), (600, 400).into()));
         let superseded = test_blur(Rectangle::new((10, 20).into(), (600, 180).into()));
 
-        assert_eq!(
-            retained.resolve(vec![covering.clone()])[0].geometry,
-            covering.geometry
-        );
-        assert_eq!(
-            retained.resolve(vec![superseded])[0].geometry,
-            covering.geometry
-        );
+        let first = retained.resolve(vec![covering.clone()], Some(0.7));
+        assert_eq!(first[0].geometry, covering.geometry);
+        assert_eq!(first[0].alpha, 0.7);
+
+        // a drag step that ends mid-transition must reach the kept region
+        let later = retained.resolve(vec![superseded], Some(1.0));
+        assert_eq!(later[0].geometry, covering.geometry);
+        assert_eq!(later[0].alpha, 1.0);
     }
 
     #[test]
