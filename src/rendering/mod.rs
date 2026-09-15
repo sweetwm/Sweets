@@ -103,6 +103,29 @@ render_elements! {
     SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Solid=SolidColorRenderElement,
+    ClippedFill=CropRenderElement<FillRenderElement>,
+    ClippedRoundedSurface=CropRenderElement<RoundedSurfaceRenderElement>,
+    FullDamageClippedRoundedSurface=FullCommitDamage<CropRenderElement<RoundedSurfaceRenderElement>>,
+}
+
+render_elements! {
+    /// elements one shaped fill prepares, kept apart, a crop can wrap them
+    pub(crate) FillRenderElement<=GlesRenderer>;
+    RoundedColor=RoundedColorRenderElement,
+    RoundedBorder=RoundedBorderRenderElement,
+    Shadow=ShadowRenderElement,
+    Solid=SolidColorRenderElement,
+}
+
+impl From<FillRenderElement> for SceneRenderElement {
+    fn from(element: FillRenderElement) -> Self {
+        match element {
+            FillRenderElement::RoundedColor(element) => element.into(),
+            FillRenderElement::RoundedBorder(element) => element.into(),
+            FillRenderElement::Shadow(element) => element.into(),
+            FillRenderElement::Solid(element) => element.into(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -140,7 +163,7 @@ pub(crate) struct OutputSceneRenderer {
 }
 
 struct PreparedBorder {
-    element: SceneRenderElement,
+    element: FillRenderElement,
     geometry: Rectangle<i32, Physical>,
     shape: Rectangle<f64, Logical>,
     outer_radius: [f32; 4],
@@ -364,7 +387,21 @@ fn push_dim_element(
         prepared.outer_radius,
         prepared.ring,
     );
-    elements.push(prepared.element);
+    elements.push(prepared.element.into());
+}
+
+/// a fill as the scene draws it, cropped where its owner is clipped
+fn clipped_fill(
+    element: FillRenderElement,
+    clip: Option<Rectangle<i32, Logical>>,
+    output: SceneOutput<'_>,
+) -> Option<SceneRenderElement> {
+    let Some(clip) = clip else {
+        return Some(element.into());
+    };
+    let clip = clip.intersection(output.geometry)?;
+    let crop = physical_rect_from_rounded_edges(clip, output.geometry, output.scale);
+    CropRenderElement::from_element(element, output.scale, crop).map(Into::into)
 }
 
 /// what a whole-object transition draws beside its own image, and what it
@@ -689,7 +726,7 @@ impl OutputSceneRenderer {
                             prepared.outer_radius,
                             prepared.ring,
                         );
-                        elements.push(prepared.element);
+                        elements.extend(clipped_fill(prepared.element, border.clip, output));
                     }
                 }
                 SceneElement::Solid(solid) => elements.push(
@@ -779,8 +816,10 @@ impl OutputSceneRenderer {
                     for node in surface_nodes {
                         let element = node.surface;
                         let rendered = (|| {
-                            // the rounded arms below submit the shader element alone, without the
-                            // `local_clip` crop the square path applies.
+                            // a rounded element is cropped only when it reaches past the clip,
+                            // which a workspace slide makes happen
+                            let contained =
+                                local_clip.contains_rect(element.geometry(output.scale.into()));
                             if let Some((shape, radius)) = rounding
                                 && will_clip(&element, output.scale, shape, radius)
                             {
@@ -798,6 +837,18 @@ impl OutputSceneRenderer {
                                         radius,
                                         shader,
                                     );
+                                    if contained {
+                                        return Some(if full_commit_damage {
+                                            FullCommitDamage::new(rounded).into()
+                                        } else {
+                                            rounded.into()
+                                        });
+                                    }
+                                    let rounded = CropRenderElement::from_element(
+                                        rounded,
+                                        output.scale,
+                                        local_clip,
+                                    )?;
                                     return Some(if full_commit_damage {
                                         FullCommitDamage::new(rounded).into()
                                     } else {
@@ -829,7 +880,15 @@ impl OutputSceneRenderer {
                                             output.scale,
                                             shader,
                                         );
-                                        return Some(rounded.into());
+                                        if contained {
+                                            return Some(rounded.into());
+                                        }
+                                        return CropRenderElement::from_element(
+                                            FillRenderElement::RoundedColor(rounded),
+                                            output.scale,
+                                            local_clip,
+                                        )
+                                        .map(Into::into);
                                     }
                                 }
                                 _ => {}

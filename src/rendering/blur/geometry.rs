@@ -62,14 +62,19 @@ impl BlurGeometry {
             .collect();
         let logical_radius = fitted_radius(effect.radius, effect.geometry.size.to_f64());
         let physical_radius = logical_radius.map(|value| (value * scale as f32).round() as i32);
-        let clip = effect.clip.and_then(|clip| {
-            let mut rect = physical_rect_from_rounded_edges(clip.geometry, output, scale)
-                .intersection(output_bounds)?;
-            rect.loc -= capture.loc;
-            let radius = fitted_radius(clip.radius, clip.geometry.size.to_f64())
-                .map(|value| (value * scale as f32).round() as i32);
-            Some(BlurClip { rect, radius })
-        });
+        let clip = match effect.clip {
+            // a clip that removes the whole effect draws nothing, not an unclipped effect
+            Some(clip) => {
+                let mut rect = physical_rect_from_rounded_edges(clip.geometry, output, scale)
+                    .intersection(output_bounds)
+                    .filter(|rect| !rect.is_empty())?;
+                rect.loc -= capture.loc;
+                let radius = fitted_radius(clip.radius, clip.geometry.size.to_f64())
+                    .map(|value| (value * scale as f32).round() as i32);
+                Some(BlurClip { rect, radius })
+            }
+            None => None,
+        };
         Some(Self {
             capture,
             masks,
