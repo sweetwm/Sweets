@@ -51,17 +51,20 @@ fn parse_init_config(arguments: &[OsString]) -> Result<Command, Error> {
 }
 
 pub(crate) fn help() -> &'static str {
-    "Usage: sweets [OPTIONS]\n\
-            sweets msg [--json] COMMAND [ARGUMENTS]\n\
-     \n\
-     Commands:\n\
-       msg                     Communicate with the running Sweets instance\n\
-     \n\
-     Options:\n\
-       --check-config [PATH]  Validate a named or standard sweets.lua and exit\n\
-       --init-config [--full] [PATH]  Create a starter sweets.lua; --full copies every default\n\
-       -h, --help             Print help\n\
-       -V, --version          Print version"
+    // `\n\` continuations strip leading spaces, so each line is its own literal
+    concat!(
+        "Usage: sweets [OPTIONS]\n",
+        "       sweets msg [--json] COMMAND [ARGUMENTS]\n",
+        "\n",
+        "Commands:\n",
+        "  msg                            Communicate with the running Sweets instance\n",
+        "\n",
+        "Options:\n",
+        "  --check-config [PATH]          Validate a named or standard sweets.lua and exit\n",
+        "  --init-config [--full] [PATH]  Create a starter sweets.lua; --full copies every default\n",
+        "  -h, --help                     Print help\n",
+        "  -V, --version                  Print version",
+    )
 }
 
 #[derive(Debug)]

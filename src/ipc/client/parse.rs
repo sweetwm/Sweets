@@ -423,51 +423,56 @@ fn usage(message: &str) -> Error {
 }
 
 pub(super) fn help() -> &'static str {
-    "Usage: sweets msg [--json] COMMAND [ARGUMENTS]\n\
-     \n\
-     Queries:\n\
-       version | outputs | output OUTPUT_ID\n\
-       workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n\
-       windows | window WINDOW_ID | window-rule WINDOW_ID | layers\n\
-       window-icon WINDOW_ID [SIZE [SCALE]]\n\
-       batch [--window ID] [--output ID] [--input ID] [--frame OUTPUT_ID]\n\
-             [--workspace NUMBER]\n\
-             [--workspace-at NUMBER OUTPUT_ID] ...\n\
-       replay-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n\
-       inputs | input INPUT_ID | frames | frame OUTPUT_ID\n\
-       config | status | xwayland\n\
-     Events:\n\
-       subscribe all\n\
-       subscribe FILTER [FILTER ...]\n\
-       resume-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n\
-     Actions:\n\
-       close | close-window WINDOW_ID\n\
-       focus DIRECTION | focus-output DIRECTION\n\
-       focus-window WINDOW_ID\n\
-       move DIRECTION | move-to-output DIRECTION\n\
-       move-window-to-output WINDOW_ID DIRECTION\n\
-       move-window-to-output-id WINDOW_ID OUTPUT_ID\n\
-       switch-workspace NUMBER | workspace-previous\n\
-       move-to-workspace NUMBER\n\
-       move-window-to-workspace WINDOW_ID NUMBER\n\
-       special-toggle [NAME] | special-move [NAME]\n\
-       toggle-floating | set-window-floating WINDOW_ID on|off\n\
-       set-window-minimized WINDOW_ID on|off\n\
-       set-window-maximized WINDOW_ID on|off\n\
-       set-window-fullscreen WINDOW_ID on|off\n\
-       toggle-fullscreen | toggle-maximize\n\
-       minimize | restore-minimized | reload | quit\n\
-       reset-binding-mode\n\
-       layout LAYOUT | cycle-layout [next|previous]\n\
-       reset-layout [current|all]\n\
-       cycle-master-position [next|previous]\n\
-       resize horizontal|vertical grow|shrink\n\
-       output-power OUTPUT on|off\n\
-     \n\
-     DIRECTION is left, right, up, or down.\n\
-     LAYOUT is tile, monocle, centered, grid, columns, deck, dwindle, or scrolling.\n\
-     FILTER is focus, window, window_metadata, workspace, output, input,\n\
-     config, lock, or shutdown.\n"
+    // `\n\` continuations strip leading spaces, so each line is its own literal
+    concat!(
+        "Usage: sweets msg [--json] COMMAND [ARGUMENTS]\n",
+        "\n",
+        "Queries:\n",
+        "  version | outputs | output OUTPUT_ID\n",
+        "  workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n",
+        "  windows | window WINDOW_ID | window-rule WINDOW_ID | layers\n",
+        "  window-icon WINDOW_ID [SIZE [SCALE]]\n",
+        "  batch [--window ID] [--output ID] [--input ID] [--frame OUTPUT_ID]\n",
+        "        [--workspace NUMBER]\n",
+        "        [--workspace-at NUMBER OUTPUT_ID] ...\n",
+        "  replay-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n",
+        "  inputs | input INPUT_ID | frames | frame OUTPUT_ID\n",
+        "  config | status | xwayland\n",
+        "\n",
+        "Events:\n",
+        "  subscribe all\n",
+        "  subscribe FILTER [FILTER ...]\n",
+        "  resume-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n",
+        "\n",
+        "Actions:\n",
+        "  close | close-window WINDOW_ID\n",
+        "  focus DIRECTION | focus-output DIRECTION\n",
+        "  focus-window WINDOW_ID\n",
+        "  move DIRECTION | move-to-output DIRECTION\n",
+        "  move-window-to-output WINDOW_ID DIRECTION\n",
+        "  move-window-to-output-id WINDOW_ID OUTPUT_ID\n",
+        "  switch-workspace NUMBER | workspace-previous\n",
+        "  move-to-workspace NUMBER\n",
+        "  move-window-to-workspace WINDOW_ID NUMBER\n",
+        "  special-toggle [NAME] | special-move [NAME]\n",
+        "  toggle-floating | set-window-floating WINDOW_ID on|off\n",
+        "  set-window-minimized WINDOW_ID on|off\n",
+        "  set-window-maximized WINDOW_ID on|off\n",
+        "  set-window-fullscreen WINDOW_ID on|off\n",
+        "  toggle-fullscreen | toggle-maximize\n",
+        "  minimize | restore-minimized | reload | quit\n",
+        "  reset-binding-mode\n",
+        "  layout LAYOUT | cycle-layout [next|previous]\n",
+        "  reset-layout [current|all]\n",
+        "  cycle-master-position [next|previous]\n",
+        "  resize horizontal|vertical grow|shrink\n",
+        "  output-power OUTPUT on|off\n",
+        "\n",
+        "DIRECTION is left, right, up, or down.\n",
+        "LAYOUT is tile, monocle, centered, grid, columns, deck, dwindle, or scrolling.\n",
+        "FILTER is focus, window, window_metadata, workspace, output, input,\n",
+        "config, lock, or shutdown.\n",
+    )
 }
 
 #[cfg(test)]
