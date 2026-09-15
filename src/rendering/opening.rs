@@ -23,7 +23,7 @@ use super::{
     },
     geometry::physical_rect_from_rounded_edges,
     prepare_border_element,
-    resize::resize_texture_element,
+    resize::{TransitionRenderOutcome, resize_texture_element, texture_clipped_away},
     upload::FillPixel,
 };
 
@@ -88,7 +88,7 @@ impl OpeningRenderCache {
         fill: &FillPixel,
         open: &SceneOpenFade,
         output: SceneOutput<'_>,
-    ) -> Option<SceneRenderElement> {
+    ) -> TransitionRenderOutcome {
         let key = (open.view_id, open.generation);
         self.live.insert(key);
         self.active
@@ -121,7 +121,11 @@ impl OpeningRenderCache {
                         },
                     );
                 }
-                Some(prepared.element)
+                prepared
+                    .element
+                    .map_or(TransitionRenderOutcome::Absent, |element| {
+                        TransitionRenderOutcome::Element(Box::new(element))
+                    })
             }
             Err(error) => {
                 if output.target == RenderTarget::Display {
@@ -133,7 +137,7 @@ impl OpeningRenderCache {
                         "window opening effect fell back to the complete mapped presentation"
                     );
                 }
-                None
+                TransitionRenderOutcome::Failed
             }
         }
     }
@@ -183,6 +187,7 @@ impl OpeningRenderCache {
                 open.opacity,
                 open.radius,
                 output,
+                None,
             )
             .ok_or(OpeningRenderError::Shader)?;
             // the dim is composited above the content and the border beside
@@ -232,15 +237,22 @@ impl OpeningRenderCache {
             open.geometry_outer.location.into(),
             open.geometry_outer.size.into(),
         );
-        let element = resize_texture_element(
-            renderer,
-            texture.clone(),
-            geometry,
-            open.fade,
-            sweets_config::CornerRadius::default(),
-            output,
-        )
-        .ok_or(OpeningRenderError::Shader)?;
+        let element = if texture_clipped_away(geometry, open.clip, output) {
+            None
+        } else {
+            Some(
+                resize_texture_element(
+                    renderer,
+                    texture.clone(),
+                    geometry,
+                    open.fade,
+                    sweets_config::CornerRadius::default(),
+                    output,
+                    open.clip,
+                )
+                .ok_or(OpeningRenderError::Shader)?,
+            )
+        };
         Ok(PreparedOpening {
             element,
             accepted_texture: texture,
@@ -334,7 +346,8 @@ impl OpeningRenderCache {
 }
 
 struct PreparedOpening {
-    element: SceneRenderElement,
+    /// "none" when the scenes clip leaves nothing of it on this output
+    element: Option<SceneRenderElement>,
     accepted_texture: GlesTexture,
     accepted_geometry: Rectangle<i32, Logical>,
     accepted_opacity: f32,
@@ -353,16 +366,23 @@ fn prepare_fade(
         return Err(OpeningRenderError::InvalidGeometry);
     }
     let texture = prepare_content_texture(renderer, snapshots, open, output)?;
-    let element = resize_texture_element(
-        renderer,
-        texture.clone(),
-        smithay::utils::Rectangle::new(open.content.location.into(), open.content.size.into()),
-        (open.opacity * open.fade).clamp(0.0, 1.0),
-        open.radius,
-        output,
-    )
-    .ok_or(OpeningRenderError::Shader)?;
     let content = Rectangle::new(open.content.location.into(), open.content.size.into());
+    let element = if texture_clipped_away(content, open.clip, output) {
+        None
+    } else {
+        Some(
+            resize_texture_element(
+                renderer,
+                texture.clone(),
+                content,
+                (open.opacity * open.fade).clamp(0.0, 1.0),
+                open.radius,
+                output,
+                open.clip,
+            )
+            .ok_or(OpeningRenderError::Shader)?,
+        )
+    };
     Ok(PreparedOpening {
         element,
         accepted_texture: texture.clone(),
