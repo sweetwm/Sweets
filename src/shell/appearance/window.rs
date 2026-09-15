@@ -105,6 +105,7 @@ pub(crate) struct WindowVisualFrame<'a> {
     geometry: WindowVisualGeometry,
     output_name: &'a str,
     output_clip: Option<Rectangle<i32, Logical>>,
+    slide_clip: Option<Rectangle<i32, Logical>>,
     appearance: PresentedAppearance,
     damage_policy: SurfaceDamagePolicy,
     image: SceneViewImage,
@@ -126,6 +127,10 @@ impl WindowVisualFrame<'_> {
 
     pub(crate) const fn output_clip(&self) -> Option<Rectangle<i32, Logical>> {
         self.output_clip
+    }
+
+    pub(crate) const fn slide_clip(&self) -> Option<Rectangle<i32, Logical>> {
+        self.slide_clip
     }
 
     pub(in crate::shell) const fn appearance(&self) -> PresentedAppearance {
@@ -266,6 +271,7 @@ impl ShellState {
             geometry,
             output_name,
             output_clip: clips.presentation,
+            slide_clip: workspace_output_clip,
             appearance,
             damage_policy: if view.is_x11() {
                 SurfaceDamagePolicy::FullOnFractionalScale

@@ -216,6 +216,8 @@ pub(crate) struct SceneBorder {
     pub(crate) exclusive_output: bool,
     pub(crate) snapshot_owner: Option<super::ImageId>,
     pub(crate) special: bool,
+    /// crops the fill, for an owner a workspace slide has part way off its output
+    pub(crate) clip: Option<Rectangle<i32, Logical>>,
 }
 
 #[derive(Clone)]
@@ -466,6 +468,7 @@ impl ShellState {
             .special_workspace_transition_visibility(true)
             .unwrap_or(1.0);
         Some(SceneElement::Border(SceneBorder {
+            clip: None,
             id: self.special_dim_id.clone(),
             commit: self.special_dim_commit,
             kind: SceneFillKind::Whole,
@@ -592,6 +595,7 @@ impl ShellState {
             let radius = appearance.corner_radius();
             let snapshot_owner = frame.snapshot_owner();
             let exclusive_output = frame.output_clip().is_some();
+            let slide_clip = frame.slide_clip();
             let root = frame.root().clone();
             let special = frame.special();
             let blocked = purpose.blocks(appearance.block_out_from());
@@ -1008,6 +1012,7 @@ impl ShellState {
                         );
                         if let Some(mut blur) = blur {
                             blur.exclusive_output = exclusive_output;
+                            clip_blur(&mut blur, slide_clip);
                             elements.push(SceneElement::Blur(blur));
                         }
                     }
@@ -1023,6 +1028,7 @@ impl ShellState {
                 ) {
                     dim.snapshot_owner = snapshot_owner;
                     dim.exclusive_output = exclusive_output;
+                    dim.clip = slide_clip;
                     elements.push(SceneElement::Border(dim));
                 }
                 elements.push(SceneElement::Surface(root_surface));
@@ -1030,6 +1036,7 @@ impl ShellState {
                     self.scene_blur_for_view(index, content, appearance, &output_name)
                 {
                     blur.exclusive_output = exclusive_output;
+                    clip_blur(&mut blur, slide_clip);
                     elements.push(SceneElement::Blur(blur));
                 }
                 let fill = self.border_fill(id, visually_focused);
@@ -1040,6 +1047,7 @@ impl ShellState {
                         .map(|mut border| {
                             border.snapshot_owner = snapshot_owner;
                             border.exclusive_output = exclusive_output;
+                            border.clip = slide_clip;
                             border.special = special;
                             border
                         })
@@ -1059,6 +1067,7 @@ impl ShellState {
                 ) {
                     shadow.snapshot_owner = snapshot_owner;
                     shadow.exclusive_output = exclusive_output;
+                    shadow.clip = slide_clip;
                     elements.push(SceneElement::Border(shadow));
                 }
                 if let Some(mut damage) =
@@ -1073,12 +1082,14 @@ impl ShellState {
             }
             if blocked {
                 elements.truncate(run_start);
-                elements.push(SceneElement::Border(self.views[index].block_out_element(
+                let mut block_out = self.views[index].block_out_element(
                     outer,
                     &output_name,
                     exclusive_output,
                     special,
-                )));
+                );
+                block_out.clip = slide_clip;
+                elements.push(SceneElement::Border(block_out));
             }
         }
         for presentation in self.outgoing_of(super::OutgoingKind::is_vacated_slot) {
@@ -1308,6 +1319,27 @@ impl ShellState {
     }
 }
 
+/// narrows an effect to the part of the output a workspace slide leaves its owner
+fn clip_blur(blur: &mut SceneBlur, clip: Option<Rectangle<i32, Logical>>) {
+    let Some(clip) = clip else {
+        return;
+    };
+    let geometry = blur
+        .clip
+        .map_or(Some(clip), |own| own.geometry.intersection(clip));
+    // an empty clip drops the effect rather than leaving it unclipped
+    let geometry = geometry.unwrap_or_else(|| Rectangle::new(clip.loc, (0, 0).into()));
+    match blur.clip.as_mut() {
+        Some(own) => own.geometry = geometry,
+        None => {
+            blur.clip = Some(SceneRounding {
+                geometry,
+                radius: sweets_config::CornerRadius::uniform(0),
+            });
+        }
+    }
+}
+
 #[cfg(test)]
 pub(super) fn project_opening_blur(effect: &mut SceneBlur, anchor: LayoutRect, scale: f64) {
     project_window_blur(effect, anchor, scale, (0, 0));
@@ -1466,6 +1498,7 @@ fn resize_fallback_borders(
         .into_iter()
         .enumerate()
         .map(|(index, geometry)| SceneBorder {
+            clip: None,
             id: Id::new(),
             commit: CommitCounter::default(),
             kind: SceneFillKind::Ring,
@@ -1519,6 +1552,7 @@ fn fallback_dim_element(
     }
     let rectangle = Rectangle::new(content.location.into(), content.size.into());
     Some(SceneBorder {
+        clip: None,
         id: Id::new(),
         commit: CommitCounter::default(),
         kind: SceneFillKind::Whole,
@@ -1612,6 +1646,7 @@ mod tests {
                 special: false,
             }),
             SceneElement::Border(SceneBorder {
+                clip: None,
                 id: Id::new(),
                 commit: Default::default(),
                 kind: SceneFillKind::Ring,

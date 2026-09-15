@@ -191,7 +191,7 @@ impl OpeningRenderCache {
             let mut elements = Vec::new();
             if let Some(dim) = &open.fallback_dim {
                 match prepare_border_element(renderer, fill, dim, output) {
-                    Ok(Some(prepared)) => elements.push(prepared.element),
+                    Ok(Some(prepared)) => elements.push(prepared.element.into()),
                     Ok(None) => {}
                     Err(error) => return Err(OpeningRenderError::Border(error)),
                 }
@@ -199,7 +199,7 @@ impl OpeningRenderCache {
             elements.push(content_element);
             for border in &open.fallback_borders {
                 match prepare_border_element(renderer, fill, border, output) {
-                    Ok(Some(prepared)) => elements.push(prepared.element),
+                    Ok(Some(prepared)) => elements.push(prepared.element.into()),
                     Ok(None) => {}
                     Err(error) => return Err(OpeningRenderError::Border(error)),
                 }

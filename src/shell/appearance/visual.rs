@@ -133,6 +133,7 @@ impl ViewVisual {
                     strip.commit.increment();
                 }
                 SceneBorder {
+                    clip: None,
                     id: strip.id.clone(),
                     commit: strip.commit,
                     kind: SceneFillKind::Ring,
@@ -214,6 +215,7 @@ impl ViewVisual {
         }
         let rectangle = Rectangle::new(content.location.into(), content.size.into());
         Some(SceneBorder {
+            clip: None,
             id: self.dim.id.clone(),
             commit: self.dim.commit,
             kind: SceneFillKind::Whole,
@@ -353,6 +355,7 @@ pub(in crate::shell) fn shadow_fill(
 ) -> SceneBorder {
     let support = geometry.support();
     SceneBorder {
+        clip: None,
         id,
         commit,
         kind: SceneFillKind::Shadow {
@@ -385,6 +388,7 @@ pub(in crate::shell) fn block_out_fill(
     special: bool,
 ) -> SceneBorder {
     SceneBorder {
+        clip: None,
         id,
         commit,
         kind: SceneFillKind::Whole,

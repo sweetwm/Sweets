@@ -155,8 +155,10 @@ impl WorkspaceTransition {
         scene: bool,
     ) -> Option<(LayoutRect, LayoutRect, &str, LayoutRect)> {
         let visual = self.visual(id)?;
-        let (outer, content) = visual.geometry(self.progress(scene));
-        Some((outer, content, self.core.output_name(), self.output_bounds))
+        let progress = self.progress(scene);
+        let (outer, content) = visual.geometry(progress);
+        let clip = sliding_frame_clip(self.output_bounds, visual.offset(progress));
+        Some((outer, content, self.core.output_name(), clip))
     }
 
     pub(super) fn order(&self) -> impl Iterator<Item = ViewId> + '_ {
@@ -218,6 +220,16 @@ impl WorkspaceVisual {
             translate(self.content, offset),
         )
     }
+}
+
+/// part of output a sliding workspace still covers
+fn sliding_frame_clip(output: LayoutRect, offset: Point<i32, Logical>) -> LayoutRect {
+    let bounds = Rectangle::<i32, Logical>::new(output.location.into(), output.size.into());
+    let frame = Rectangle::new(translate(output, offset).location.into(), bounds.size);
+    let clip = bounds
+        .intersection(frame)
+        .unwrap_or_else(|| Rectangle::new(frame.loc, (0, 0).into()));
+    LayoutRect::new(clip.loc.into(), clip.size.into())
 }
 
 fn axis_offset(vertical: bool, amount: i32) -> Point<i32, Logical> {
