@@ -105,8 +105,9 @@ impl OpeningPresentation {
     pub(in crate::shell) fn retained_protocol_blurs(
         &self,
         candidate: Vec<SceneBlur>,
+        live_alpha: Option<f32>,
     ) -> Vec<SceneBlur> {
-        self.protocol_blurs.resolve(candidate)
+        self.protocol_blurs.resolve(candidate, live_alpha)
     }
 
     fn has_pending(&self) -> bool {
