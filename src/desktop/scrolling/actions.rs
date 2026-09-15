@@ -4,7 +4,7 @@ use tracing::debug;
 
 use super::{ColumnRun, order};
 use crate::desktop::{DesktopState, Direction, ViewId, WorkspaceRef};
-use crate::layout::{LayoutKind, StripAxes};
+use crate::layout::{LayoutKind, LayoutRect, StripAxes};
 
 /// which way a column action works along the strip. "Left" is toward the
 /// strip's first column whichever way the strip grows on screen
@@ -327,6 +327,33 @@ impl DesktopState {
         true
     }
 
+    pub(in crate::desktop) fn column_span(
+        &self,
+        id: ViewId,
+        geometry: &[(ViewId, LayoutRect)],
+    ) -> Option<LayoutRect> {
+        let own = geometry
+            .iter()
+            .find_map(|(candidate, rect)| (*candidate == id).then_some(*rect))?;
+        let on_strip = self
+            .workspace_for_view(id)
+            .and_then(|workspace| self.workspace(workspace))
+            .is_some_and(|workspace| workspace.layout == LayoutKind::Scrolling);
+        let column = self.view(id).and_then(|view| view.column);
+        let (true, Some(column)) = (on_strip && self.is_normal_tiled_participant(id), column)
+        else {
+            return Some(own);
+        };
+        let span = geometry
+            .iter()
+            .filter(|(member, _)| {
+                self.view(*member).and_then(|view| view.column) == Some(column)
+                    && self.is_normal_tiled_participant(*member)
+            })
+            .fold(own, |span, (_, rect)| union(span, *rect));
+        Some(span)
+    }
+
     pub(super) fn strip_axes(&self) -> StripAxes {
         StripAxes::new(self.scrolling.direction())
     }
@@ -335,6 +362,16 @@ impl DesktopState {
         self.retile_workspace(workspace);
         self.reveal_view(current);
     }
+}
+
+fn union(first: LayoutRect, second: LayoutRect) -> LayoutRect {
+    let left = first.location.0.min(second.location.0);
+    let top = first.location.1.min(second.location.1);
+    let right = (first.location.0.saturating_add(first.size.0))
+        .max(second.location.0.saturating_add(second.size.0));
+    let bottom = (first.location.1.saturating_add(first.size.1))
+        .max(second.location.1.saturating_add(second.size.1));
+    LayoutRect::new((left, top), (right - left, bottom - top))
 }
 
 fn member_neighbor(member: usize, after: bool) -> Option<usize> {

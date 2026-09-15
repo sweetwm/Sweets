@@ -15,11 +15,7 @@ pub(crate) use placement::{
 };
 
 impl DesktopState {
-    /// every output that is showing a numbered workspace, with its bounds.
-    ///
-    /// a numbered switch resolves to the workspace's own output, which need not
-    /// be the selected one, so an animation cannot be armed for the selected
-    /// output alone.
+    /// every output that is showing a numbered workspace, with its bounds
     pub(crate) fn workspace_contexts(&self) -> Vec<(WorkspaceId, String, LayoutRect)> {
         self.outputs
             .iter()
@@ -341,8 +337,9 @@ impl DesktopState {
         candidates
             .into_iter()
             .filter_map(|candidate| {
-                let candidate_rect = geometry_for(geometry, candidate)?;
-                let candidate_center = center(candidate_rect);
+                // a strip column is one target, so its members tie on distance
+                // and recency picks among them
+                let candidate_center = center(self.column_span(candidate, geometry)?);
                 let cross = direction.cross_distance(current_center, candidate_center);
                 let recency = std::cmp::Reverse(self.focus_mark(candidate));
                 // a column scrolled away is a real slot, but not one to land on
