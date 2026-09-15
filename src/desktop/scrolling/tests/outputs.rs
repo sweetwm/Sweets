@@ -59,6 +59,28 @@ fn an_arrival_is_a_column_of_its_own_after_the_focused_column_and_is_shown() {
 }
 
 #[test]
+fn focus_crossing_back_onto_a_strip_returns_to_the_stacked_member_it_left() {
+    let mut desktop = two_strips();
+    let home = open(&mut desktop);
+    assert!(desktop.focus_output(Direction::Right));
+    let far = (0..3).map(|_| open(&mut desktop)).collect::<Vec<_>>();
+    desktop.focus(far[1]);
+    assert!(desktop.consume_or_expel(ColumnSide::Left));
+    assert_eq!(rect(&desktop, far[1]).size.1, 300);
+    assert_eq!(desktop.focused(), Some(far[1]));
+
+    let mut views = far.clone();
+    views.push(home);
+    let shown = super::geometry(&desktop, &views);
+    assert!(desktop.focus_direction(Direction::Left, &shown, true));
+    assert_eq!(desktop.focused(), Some(home));
+
+    let shown = super::geometry(&desktop, &views);
+    assert!(desktop.focus_direction(Direction::Right, &shown, true));
+    assert_eq!(desktop.focused(), Some(far[1]));
+}
+
+#[test]
 fn a_narrower_work_area_keeps_the_focused_column_shown() {
     let mut desktop = strip_desktop();
     let views = (0..4).map(|_| open(&mut desktop)).collect::<Vec<_>>();
