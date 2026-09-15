@@ -21,6 +21,7 @@ struct ResetPolicy {
     grid_rows: bool,
     dwindle_splits: bool,
     strip_sizing: bool,
+    strip_direction: bool,
 }
 
 impl DesktopState {
@@ -60,6 +61,7 @@ impl DesktopState {
         };
         let default_ratio = self.default_master_ratio;
         let default_position = self.default_master_position;
+        let default_direction = self.scrolling.direction();
         let mut changed = false;
         {
             let Some(workspace) = self.workspace_mut(workspace_id) else {
@@ -76,6 +78,12 @@ impl DesktopState {
                     || workspace.master_position_overridden;
                 workspace.master_position = default_position;
                 workspace.master_position_overridden = false;
+            }
+            if policy.strip_direction {
+                changed |= workspace.strip_direction != default_direction
+                    || workspace.strip_direction_overridden;
+                workspace.strip_direction = default_direction;
+                workspace.strip_direction_overridden = false;
             }
             if policy.grid_rows {
                 changed |= !workspace.grid_row_weights.is_empty();
@@ -149,6 +157,7 @@ fn reset_policy(layout: LayoutKind) -> Option<ResetPolicy> {
         },
         LayoutKind::Scrolling => ResetPolicy {
             strip_sizing: true,
+            strip_direction: true,
             ..Default::default()
         },
         LayoutKind::Monocle => return None,
@@ -212,6 +221,8 @@ mod tests {
             workspace.master_position_overridden = true;
             workspace.dwindle_ratios = vec![MasterRatio::new(40), MasterRatio::new(70)];
             workspace.grid_row_weights = vec![700, 1_300];
+            workspace.strip_direction = sweets_config::StripDirection::Down;
+            workspace.strip_direction_overridden = true;
             for (index, view) in desktop
                 .views
                 .iter_mut()
@@ -278,6 +289,15 @@ mod tests {
             );
             assert_eq!(workspace.master_position_overridden, !position_reset);
             assert_eq!(workspace.grid_row_weights.is_empty(), grid_reset);
+            assert_eq!(
+                workspace.strip_direction,
+                if strip_reset {
+                    sweets_config::StripDirection::Right
+                } else {
+                    sweets_config::StripDirection::Down
+                }
+            );
+            assert_eq!(workspace.strip_direction_overridden, !strip_reset);
             assert_eq!(
                 workspace.dwindle_ratios.is_empty(),
                 layout == LayoutKind::Dwindle

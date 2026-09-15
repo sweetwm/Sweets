@@ -1,8 +1,44 @@
 use super::{open, policy, rect, strip_desktop_with};
 use crate::desktop::{
-    ColumnSide, Direction, ResizeAxis, ResizeDirection, ResizeEdge, scrolling::StripEntry,
+    ColumnSide, CycleDirection, Direction, LayoutResetScope, ResizeAxis, ResizeDirection,
+    ResizeEdge, scrolling::StripEntry,
 };
 use crate::layout::LayoutRect;
+
+#[test]
+fn cycling_turns_one_strip_until_a_reset_restores_the_configured_direction() {
+    let mut desktop = strip_desktop_with("");
+    let first = open(&mut desktop);
+    open(&mut desktop);
+    let third = open(&mut desktop);
+    assert_eq!(rect(&desktop, third), LayoutRect::new((500, 0), (500, 600)));
+
+    // clockwise from right is down, and the focused end column stays shown
+    assert!(desktop.cycle_master_position(CycleDirection::Next));
+    assert_eq!(
+        rect(&desktop, third),
+        LayoutRect::new((0, 300), (1000, 300))
+    );
+    assert!(!desktop.is_visible(first));
+
+    // a reload changing the default leaves the cycled workspace alone
+    desktop.replace_scrolling(policy("direction = \"left\""));
+    assert_eq!(
+        rect(&desktop, third),
+        LayoutRect::new((0, 300), (1000, 300))
+    );
+
+    // counterclockwise twice from down: right, then up
+    assert!(desktop.cycle_master_position(CycleDirection::Previous));
+    assert_eq!(rect(&desktop, third), LayoutRect::new((500, 0), (500, 600)));
+    assert!(desktop.cycle_master_position(CycleDirection::Previous));
+    assert_eq!(rect(&desktop, third), LayoutRect::new((0, 0), (1000, 300)));
+
+    // reset follows the reloaded default rather than the old one
+    assert!(desktop.reset_layout(LayoutResetScope::Current));
+    assert_eq!(rect(&desktop, third), LayoutRect::new((0, 0), (500, 600)));
+    assert!(desktop.is_visible(third));
+}
 
 #[test]
 fn a_down_strip_steps_columns_vertically_and_members_sideways() {

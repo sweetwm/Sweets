@@ -130,6 +130,7 @@ impl DesktopState {
                 self.default_layout,
                 self.default_master_ratio,
                 self.default_master_position,
+                self.scrolling.direction(),
             ),
         });
         Some(id)

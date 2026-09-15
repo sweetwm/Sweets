@@ -166,9 +166,29 @@ impl StripDirection {
         matches!(self, Self::Right | Self::Left)
     }
 
-    /// whether the strip grows toward smaller screen coordinates
+    /// the strip grows toward smaller screen coordinates
     pub const fn reversed(self) -> bool {
         matches!(self, Self::Left | Self::Up)
+    }
+
+    /// the next direction clockwise, matching a master position rotating
+    /// left, top, right, bottom
+    pub const fn clockwise(self) -> Self {
+        match self {
+            Self::Right => Self::Down,
+            Self::Down => Self::Left,
+            Self::Left => Self::Up,
+            Self::Up => Self::Right,
+        }
+    }
+
+    pub const fn counterclockwise(self) -> Self {
+        match self {
+            Self::Right => Self::Up,
+            Self::Up => Self::Left,
+            Self::Left => Self::Down,
+            Self::Down => Self::Right,
+        }
     }
 }
 

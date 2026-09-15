@@ -39,19 +39,27 @@ impl DesktopState {
             return false;
         }
         let replaced = std::mem::replace(&mut self.scrolling, config);
-        if !replaced.places_differently(config) {
-            return false;
-        }
-        let scrolling = self
+        let ids = self
             .workspaces
             .iter()
             .map(|workspace| workspace.id)
             .chain(self.special_refs())
-            .filter(|id| {
-                self.workspace(*id)
-                    .is_some_and(|workspace| workspace.layout == LayoutKind::Scrolling)
-            })
             .collect::<Vec<_>>();
+        let mut scrolling = Vec::new();
+        for id in ids {
+            let Some(workspace) = self.workspace_mut(id) else {
+                continue;
+            };
+            let before = replaced.with_direction(workspace.strip_direction);
+            // a cycled direction is a runtime override, like master position
+            if !workspace.strip_direction_overridden {
+                workspace.strip_direction = config.direction();
+            }
+            let after = config.with_direction(workspace.strip_direction);
+            if workspace.layout == LayoutKind::Scrolling && before.places_differently(after) {
+                scrolling.push(id);
+            }
+        }
         for workspace in &scrolling {
             self.retile_workspace(*workspace);
             // a new width moves every column, so keep the focused one in view
@@ -140,9 +148,52 @@ impl DesktopState {
             bounds,
             self.gaps_for_workspace(workspace_id),
             &columns,
-            self.scrolling,
+            self.strip_placement(workspace_id),
         )?;
         strip.slots(strip.place(0)).get(index).copied()
+    }
+
+    /// which way the workspace's strip grows
+    pub(in crate::desktop) fn strip_direction(
+        &self,
+        workspace_id: WorkspaceRef,
+    ) -> sweets_config::StripDirection {
+        self.workspace(workspace_id)
+            .map_or(self.scrolling.direction(), |workspace| {
+                workspace.strip_direction
+            })
+    }
+
+    /// the scrolling policy with the workspace's own direction
+    fn strip_placement(&self, workspace_id: WorkspaceRef) -> sweets_config::ScrollingConfig {
+        self.scrolling
+            .with_direction(self.strip_direction(workspace_id))
+    }
+
+    /// rotates the workspace's strip direction, which master position cycling
+    /// reaches on a scrolling workspace
+    pub(in crate::desktop) fn cycle_strip_direction(
+        &mut self,
+        workspace_id: WorkspaceRef,
+        direction: super::CycleDirection,
+    ) -> bool {
+        let Some(workspace) = self.workspace_mut(workspace_id) else {
+            return false;
+        };
+        let from = workspace.strip_direction;
+        workspace.strip_direction = match direction {
+            super::CycleDirection::Next => from.clockwise(),
+            super::CycleDirection::Previous => from.counterclockwise(),
+        };
+        workspace.strip_direction_overridden = true;
+        tracing::debug!(
+            ?workspace_id,
+            ?from,
+            to = ?workspace.strip_direction,
+            "scrolling direction cycled"
+        );
+        self.retile_workspace(workspace_id);
+        true
     }
 }
 

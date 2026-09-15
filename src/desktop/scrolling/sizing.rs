@@ -103,7 +103,8 @@ impl DesktopState {
         };
         // axis is physical, on a vertical strip it is the height that
         // resizes a column
-        let along = (axis == ResizeAxis::Horizontal) == self.strip_axes().horizontal();
+        let along =
+            (axis == ResizeAxis::Horizontal) == self.strip_axes(position.workspace).horizontal();
         let action = if along {
             "resize column width"
         } else {

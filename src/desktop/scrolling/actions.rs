@@ -75,7 +75,7 @@ impl DesktopState {
         let Some(position) = self.strip_position(current) else {
             return StripStep::OffStrip;
         };
-        let target = match StripHeading::of(self.strip_axes(), direction) {
+        let target = match StripHeading::of(self.strip_axes(position.workspace), direction) {
             StripHeading::Along(side) => neighbor(position.column, side, position.runs.len())
                 .and_then(|index| position.runs.get(index))
                 .and_then(|run| self.most_recent(run.members.iter().copied())),
@@ -98,12 +98,12 @@ impl DesktopState {
         if !self.scrolling.wrap_focus() {
             return None;
         }
-        let edge = match StripHeading::of(self.strip_axes(), direction) {
+        let position = self.strip_position(current)?;
+        let edge = match StripHeading::of(self.strip_axes(position.workspace), direction) {
             StripHeading::Along(ColumnSide::Left) => ColumnEdge::Last,
             StripHeading::Along(ColumnSide::Right) => ColumnEdge::First,
             StripHeading::Across { .. } => return None,
         };
-        let position = self.strip_position(current)?;
         if position.runs.len() < 2 {
             return None;
         }
@@ -128,7 +128,7 @@ impl DesktopState {
         let Some(position) = self.strip_position(current) else {
             return StripStep::OffStrip;
         };
-        let moved = match StripHeading::of(self.strip_axes(), direction) {
+        let moved = match StripHeading::of(self.strip_axes(position.workspace), direction) {
             StripHeading::Along(side) => {
                 if position.runs[position.column].members.len() > 1 {
                     self.expel(&position, current, side)
@@ -354,8 +354,8 @@ impl DesktopState {
         Some(span)
     }
 
-    pub(super) fn strip_axes(&self) -> StripAxes {
-        StripAxes::new(self.scrolling.direction())
+    pub(super) fn strip_axes(&self, workspace: WorkspaceRef) -> StripAxes {
+        StripAxes::new(self.strip_direction(workspace))
     }
 
     fn settle_strip_change(&mut self, workspace: WorkspaceRef, current: ViewId) {
