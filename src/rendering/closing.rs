@@ -202,6 +202,7 @@ impl ClosingRenderCache {
             close.alpha,
             sweets_config::CornerRadius::default(),
             output,
+            None,
         )
         .ok_or(CloseRenderError::Mapping)
     }

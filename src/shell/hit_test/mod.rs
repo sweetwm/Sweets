@@ -324,6 +324,8 @@ pub(crate) struct SceneOpenFade {
     pub(crate) shadow: Option<SceneBorder>,
     pub(crate) fallback_shadow: Option<SceneBorder>,
     pub(crate) special: bool,
+    /// crops the transformed object, for a special overlay sliding across its output
+    pub(crate) clip: Option<Rectangle<i32, Logical>>,
 }
 
 #[derive(Clone)]
@@ -753,12 +755,22 @@ impl ShellState {
                     break 'view;
                 }
                 if let Some(sample) = self.special_workspace_scene_sample(id) {
+                    // the overlay slides as one frame, so what it carries past the
+                    // output edge must stay outside that frame
+                    let slide_clip = frame.output_clip().map(|output| {
+                        let moved =
+                            Rectangle::new(output.loc + Point::from(sample.offset), output.size);
+                        output
+                            .intersection(moved)
+                            .unwrap_or_else(|| Rectangle::new(moved.loc, (0, 0).into()))
+                    });
                     let destination =
                         frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
                     let mut protocol_blurs = destination.retained_protocol_blurs();
                     for effect in &mut protocol_blurs {
                         effect.alpha *= sample.visibility;
                         project_window_blur(effect, sample.outer, sample.scale, sample.offset);
+                        clip_blur(effect, slide_clip);
                     }
                     let fill = self.border_fill(id, visually_focused);
                     let fallback_borders = self.views[index]
@@ -776,6 +788,7 @@ impl ShellState {
                             .cloned()
                             .map(|mut border| {
                                 border.fill = border.fill.scaled(sample.visibility);
+                                border.clip = slide_clip;
                                 border
                             })
                             .collect()
@@ -787,6 +800,7 @@ impl ShellState {
                     let blur = fallback_blur.clone().map(|mut blur| {
                         blur.alpha *= sample.visibility;
                         project_window_blur(&mut blur, sample.outer, sample.scale, sample.offset);
+                        clip_blur(&mut blur, slide_clip);
                         blur
                     });
                     let fallback_dim = self.views[index]
@@ -823,6 +837,7 @@ impl ShellState {
                             sample.scale,
                             sample.offset,
                         );
+                        shadow.clip = slide_clip;
                         shadow
                     });
                     elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
@@ -848,6 +863,7 @@ impl ShellState {
                         shadow,
                         fallback_shadow,
                         special,
+                        clip: slide_clip,
                     })));
                     break 'view;
                 }
@@ -953,6 +969,7 @@ impl ShellState {
                         shadow,
                         fallback_shadow,
                         special,
+                        clip: None,
                     })));
                     if let Some(damage) = self.open_fade_damage(id) {
                         elements.push(SceneElement::Damage(damage));

@@ -70,7 +70,7 @@ use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;
 use geometry::{output_holds_cursor, physical_rect_from_rounded_edges};
 use opening::OpeningRenderCache;
-use resize::{ResizeRenderCache, ResizeRenderOutcome};
+use resize::{ResizeRenderCache, TransitionRenderOutcome};
 use rounding::{
     ExtraDamage, RoundedBorderRenderElement, RoundedColorRenderElement,
     RoundedSurfaceRenderElement, RoundedTextureRenderElement, expanded_radius, fitted_radius,
@@ -106,6 +106,7 @@ render_elements! {
     ClippedFill=CropRenderElement<FillRenderElement>,
     ClippedRoundedSurface=CropRenderElement<RoundedSurfaceRenderElement>,
     FullDamageClippedRoundedSurface=FullCommitDamage<CropRenderElement<RoundedSurfaceRenderElement>>,
+    ClippedRoundedSnapshotTexture=CropRenderElement<RoundedTextureRenderElement>,
 }
 
 render_elements! {
@@ -592,7 +593,7 @@ impl OutputSceneRenderer {
                         open,
                         output,
                     );
-                    Some((open.view_id, open.generation, rendered))
+                    Some((open.view_id, open.generation, Some(rendered)))
                 }
                 _ => None,
             })
@@ -663,12 +664,19 @@ impl OutputSceneRenderer {
                     }
                 }
                 SceneElement::OpenFade(open) => {
-                    let rendered = prepared_openings
+                    let outcome = prepared_openings
                         .iter_mut()
                         .find(|(view_id, generation, _)| {
                             *view_id == open.view_id && *generation == open.generation
                         })
-                        .and_then(|(_, _, rendered)| rendered.take());
+                        .and_then(|(_, _, outcome)| outcome.take());
+                    if outcome
+                        .as_ref()
+                        .is_some_and(TransitionRenderOutcome::is_absent)
+                    {
+                        continue;
+                    }
+                    let rendered = outcome.and_then(TransitionRenderOutcome::element);
                     let succeeded = rendered.is_some() && !animation_batch_failed;
                     if succeeded {
                         push_dim_element(
@@ -693,10 +701,13 @@ impl OutputSceneRenderer {
                             *view_id == resize.view_id && *generation == resize.generation
                         })
                         .and_then(|(_, _, outcome)| outcome.take());
-                    if outcome.as_ref().is_some_and(ResizeRenderOutcome::is_absent) {
+                    if outcome
+                        .as_ref()
+                        .is_some_and(TransitionRenderOutcome::is_absent)
+                    {
                         continue;
                     }
-                    let rendered = outcome.and_then(ResizeRenderOutcome::element);
+                    let rendered = outcome.and_then(TransitionRenderOutcome::element);
                     let succeeded = rendered.is_some() && !animation_batch_failed;
                     if succeeded {
                         push_dim_element(

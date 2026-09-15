@@ -93,21 +93,21 @@ impl ResizeRenderCache {
         views: &ViewImageCache,
         resize: &SceneResize,
         output: SceneOutput<'_>,
-    ) -> ResizeRenderOutcome {
+    ) -> TransitionRenderOutcome {
         let key = entry_key(resize, output);
         self.live.insert(key.clone());
         if output.target != super::RenderTarget::Display {
-            return ResizeRenderOutcome::from_accepted(
+            return TransitionRenderOutcome::from_accepted(
                 self.render_accepted(renderer, &key, output),
             );
         }
         if !self.reaches(resize, output) {
-            return ResizeRenderOutcome::Absent;
+            return TransitionRenderOutcome::Absent;
         }
         let prepared = self.prepare(renderer, snapshots, views, resize, output, &key);
         self.attempted.insert(key);
         match prepared {
-            Ok(element) => ResizeRenderOutcome::Element(Box::new(element)),
+            Ok(element) => TransitionRenderOutcome::Element(Box::new(element)),
             Err(error) => {
                 self.failed = true;
                 warn!(
@@ -120,7 +120,7 @@ impl ResizeRenderCache {
                     %error,
                     "window resize animation fell back to the ready presentation"
                 );
-                ResizeRenderOutcome::Failed
+                TransitionRenderOutcome::Failed
             }
         }
     }
@@ -235,6 +235,7 @@ impl ResizeRenderCache {
             resize.opacity,
             resize.radius,
             output,
+            None,
         )
         .ok_or(ResizeRenderError::Shader)
     }
@@ -325,6 +326,7 @@ impl ResizeRenderCache {
             accepted.opacity,
             accepted.radius,
             output,
+            None,
         )
     }
 
@@ -411,15 +413,15 @@ impl ResizeRenderCache {
 }
 
 /// what one output's attempt to draw a resize produced
-pub(super) enum ResizeRenderOutcome {
+pub(super) enum TransitionRenderOutcome {
     Element(Box<SceneRenderElement>),
-    /// nothing of this resize is on this output. Not a failure
+    /// nothing of this transition is drawn on this output. Not a failure
     Absent,
     /// this output should present the ready target instead
     Failed,
 }
 
-impl ResizeRenderOutcome {
+impl TransitionRenderOutcome {
     fn from_accepted(accepted: Option<SceneRenderElement>) -> Self {
         accepted.map_or(Self::Absent, |element| Self::Element(Box::new(element)))
     }
@@ -603,6 +605,34 @@ fn render_frozen_content(
     Ok((texture, sync))
 }
 
+/// the physical rectangle a texture drawn over `content` keeps, or `None` when `clip` removes it
+fn texture_crop(
+    content: Rectangle<i32, Logical>,
+    clip: Option<Rectangle<i32, Logical>>,
+    output: SceneOutput<'_>,
+) -> Option<Rectangle<i32, smithay::utils::Physical>> {
+    let physical = physical_rect_from_rounded_edges(content, output.geometry, output.scale);
+    let Some(clip) = clip else {
+        return Some(physical);
+    };
+    physical
+        .intersection(physical_rect_from_rounded_edges(
+            clip,
+            output.geometry,
+            output.scale,
+        ))
+        .filter(|crop| !crop.is_empty())
+}
+
+/// whether `clip` leaves nothing of a texture drawn over `content`, which is not a failure
+pub(super) fn texture_clipped_away(
+    content: Rectangle<i32, Logical>,
+    clip: Option<Rectangle<i32, Logical>>,
+    output: SceneOutput<'_>,
+) -> bool {
+    texture_crop(content, clip, output).is_none()
+}
+
 pub(super) fn resize_texture_element(
     renderer: &mut GlesRenderer,
     texture: GlesTexture,
@@ -610,10 +640,12 @@ pub(super) fn resize_texture_element(
     opacity: f32,
     radius: sweets_config::CornerRadius,
     output: SceneOutput<'_>,
+    clip: Option<Rectangle<i32, Logical>>,
 ) -> Option<SceneRenderElement> {
     use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
 
     let physical = physical_rect_from_rounded_edges(content, output.geometry, output.scale);
+    let crop = texture_crop(content, clip, output)?;
     let texture_size = texture.size();
     let buffer = TextureBuffer::from_texture(renderer, texture, 1, Transform::Normal, None);
     let element = TextureRenderElement::from_texture_buffer(
@@ -628,7 +660,7 @@ pub(super) fn resize_texture_element(
         Kind::Unspecified,
     );
     if radius.is_zero() {
-        return CropRenderElement::from_element(element, output.scale, physical).map(Into::into);
+        return CropRenderElement::from_element(element, output.scale, crop).map(Into::into);
     }
     let (Some(shader), _, _) = shaders(renderer) else {
         return None;
@@ -646,17 +678,18 @@ pub(super) fn resize_texture_element(
         transform: Transform::Normal,
         y_inverted: false,
     };
-    Some(
-        RoundedTextureRenderElement::from_snapshot(
-            element,
-            output.scale,
-            local_shape,
-            fitted_radius(radius, local_shape.size),
-            mapping,
-            shader,
-        )
-        .into(),
-    )
+    let rounded = RoundedTextureRenderElement::from_snapshot(
+        element,
+        output.scale,
+        local_shape,
+        fitted_radius(radius, local_shape.size),
+        mapping,
+        shader,
+    );
+    if crop == physical {
+        return Some(rounded.into());
+    }
+    CropRenderElement::from_element(rounded, output.scale, crop).map(Into::into)
 }
 
 #[derive(Debug)]
