@@ -39,6 +39,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         cli::Command::CheckConfig(path) => return check_config(path),
+        cli::Command::InitConfig(path, template) => return init_config(path, template),
         cli::Command::Msg(arguments) => return ipc::client::run(arguments),
         cli::Command::Run => {}
     }
@@ -58,6 +59,20 @@ fn main() -> ExitCode {
         }
         Err(error) => {
             tracing::error!(%error, "Sweets stopped with an error");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn init_config(path: Option<std::path::PathBuf>, template: config::init::Template) -> ExitCode {
+    let explicit = path.is_some();
+    match config::init::write(path, template) {
+        Ok(path) => {
+            println!("created {}", path.display());
+            check_config(explicit.then_some(path))
+        }
+        Err(error) => {
+            eprintln!("{error}");
             ExitCode::FAILURE
         }
     }

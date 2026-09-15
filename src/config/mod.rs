@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use sweets_config::{Config, ConfigError, ConfigOrigin};
 
+pub(crate) mod init;
 mod watch;
 mod worker;
 

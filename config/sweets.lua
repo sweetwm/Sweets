@@ -6,13 +6,13 @@
 --   ${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua
 --
 -- Sweets loads this file first, then your user file. Add only the settings you
--- want to override. To start with a full copy, run:
+-- want to override. To create your file, run one of:
 --
---   mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/sweets"
---   cp /usr/local/share/sweets/sweets.lua \
---      "${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua"
+--   sweets --init-config          # commented examples; defaults stay live
+--   sweets --init-config --full   # a copy of every default
 --
--- Adjust the source path if Sweets uses a different install prefix.
+-- A full copy overrides everything it declares, so later default changes will
+-- not reach those settings.
 -- Saving your file reloads it. Use MOD+Shift+R or `sweets msg reload` to retry.
 -- See the configuration guide for defaults and emergency bindings.
 --
