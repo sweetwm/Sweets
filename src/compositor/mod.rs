@@ -188,6 +188,7 @@ pub(crate) struct RuntimeData {
     idle_timer: Option<RegistrationToken>,
     cursor_timer: Option<RegistrationToken>,
     cursor_inactivity_timer: Option<RegistrationToken>,
+    binding_repeat_timer: Option<RegistrationToken>,
     render_unfocused_timer: Option<RegistrationToken>,
     resize_transaction_timer: Option<RegistrationToken>,
     frame_timers: HashMap<String, RegistrationToken>,
@@ -1026,6 +1027,7 @@ impl State {
         self.refresh_idle_inhibition();
         self.refresh_render_unfocused_pacing(self.backend.rendering_active());
         self.refresh_recent_windows(self.backend.rendering_active());
+        self.refresh_binding_repeat(self.backend.rendering_active());
         self.process_output_power_requests();
         self.process_output_management_requests();
         self.process_gamma_requests();
@@ -1033,6 +1035,7 @@ impl State {
         self.update_idle_timer(loop_handle)?;
         self.update_cursor_timer(loop_handle)?;
         self.update_cursor_inactivity_timer(loop_handle)?;
+        self.update_binding_repeat_timer(loop_handle)?;
         self.update_render_unfocused_timer(loop_handle)?;
         self.update_resize_transaction_timer(loop_handle)?;
         if let Some((generation, delay)) = self.take_switcher_reveal_deadline() {
@@ -1325,6 +1328,37 @@ impl State {
                 self.cursor_inactivity_timer = Some(token);
             }
         }
+        Ok(())
+    }
+
+    /// registers the tick of a binding whose key is held
+    fn update_binding_repeat_timer(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, State>,
+    ) -> Result<(), RuntimeError> {
+        let update = self.take_binding_repeat_timer_update();
+        if matches!(update, input::BindingRepeatTimerUpdate::Unchanged) {
+            return Ok(());
+        }
+        if let Some(token) = self.binding_repeat_timer.take() {
+            loop_handle.remove(token);
+        }
+        let input::BindingRepeatTimerUpdate::Schedule { revision, delay } = update else {
+            return Ok(());
+        };
+        let token = loop_handle
+            .insert_source(Timer::from_duration(delay), move |_, _, state| match state
+                .handle_binding_repeat_tick(revision)
+            {
+                Some(interval) => TimeoutAction::ToDuration(interval),
+                None => {
+                    state.binding_repeat_timer = None;
+                    TimeoutAction::Drop
+                }
+            })
+            .map_err(calloop::Error::from)
+            .context("registering binding repeat tick")?;
+        self.binding_repeat_timer = Some(token);
         Ok(())
     }
 

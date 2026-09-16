@@ -4,8 +4,8 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
     BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, LayoutKind,
-    LayoutResetScope, ResizeAxis, ResizeDirection, ScrollCooldown, SpecialName,
-    binding::{BindOptions, DeclaredAction},
+    LayoutResetScope, ResizeAxis, ResizeDirection, SpecialName,
+    binding::{BindOptions, BindingCooldown, BindingDescription, BindingOptions, DeclaredAction},
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
 
@@ -30,13 +30,6 @@ impl BindEntry {
             Self::Scroll => "sweets.bind_scroll",
         }
     }
-}
-
-/// optional per-binding behavior declared after the action
-#[derive(Clone, Copy, Debug, Default)]
-struct BindingOptions {
-    allow_when_locked: bool,
-    cooldown: ScrollCooldown,
 }
 
 pub(crate) fn install(
@@ -158,8 +151,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
         spec,
         BindOptions {
             action: parse_action(&action, argument)?,
-            allow_when_locked: options.allow_when_locked,
-            cooldown: options.cooldown,
+            options,
         },
     ))
 }
@@ -177,20 +169,25 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<BindingOptions>
             options.allow_when_locked = boolean_value(value, "binding option allow_when_locked")?;
             Ok(())
         }
-        "cooldown" if entry == BindEntry::Scroll => {
+        "cooldown" => {
             let millis = integer_value(
                 value,
                 "binding option cooldown",
                 0,
-                ScrollCooldown::MAX_MILLIS,
+                BindingCooldown::MAX_MILLIS,
             )?;
-            options.cooldown = ScrollCooldown::from_millis(millis as u16);
+            options.cooldown = BindingCooldown::from_millis(millis as u16);
             Ok(())
         }
-        "cooldown" => Err(schema_error(
-            "binding option `cooldown` rate limits a scroll binding and is accepted \
-             only by sweets.bind_scroll",
-        )),
+        "repeating" => {
+            options.repeat = boolean_value(value, "binding option repeating")?;
+            Ok(())
+        }
+        "description" => {
+            let text = string_value(value, "binding option description")?;
+            options.description = Some(BindingDescription::parse(&text).map_err(schema_error)?);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown binding option `{key}`"))),
     })?;
     Ok(options)

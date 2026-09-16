@@ -1913,6 +1913,66 @@ fn scroll_bindings_carry_a_bounded_cooldown() -> Result<(), sweets_config::Confi
 }
 
 #[test]
+fn every_binding_takes_a_cooldown_and_a_key_binding_may_repeat()
+-> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind("XF86AudioRaiseVolume", "spawn", { "wpctl" },
+                        { repeating = true, cooldown = 80, description = "Volume up" })
+            sweets.bind("MOD+d", "spawn", { "fuzzel" }, { description = "Launcher" })
+            sweets.bind_mouse("MOD+BTN_MIDDLE", "close", { cooldown = 250 })
+        "#,
+    )?;
+    let find = |trigger| {
+        loaded
+            .bindings()
+            .iter()
+            .find(|binding| binding.sequence() == [trigger])
+            .unwrap_or_else(|| panic!("the binding should be present"))
+    };
+    let none = BindingModifiers::new(false, false, false, false);
+    let logo = BindingModifiers::new(false, false, false, true);
+    let volume = find(BindingTrigger::Key(BindingKey::new(
+        none,
+        key::KEY_XF86AudioRaiseVolume,
+    )));
+    assert!(volume.repeats());
+    assert_eq!(volume.cooldown().interval(), Duration::from_millis(80));
+    assert_eq!(
+        volume.description().map(|text| text.as_str()),
+        Some("Volume up")
+    );
+    let launcher = find(BindingTrigger::Key(BindingKey::new(logo, key::KEY_d)));
+    assert!(!launcher.repeats(), "repeating is opt-in");
+    assert_eq!(launcher.cooldown().interval(), Duration::ZERO);
+    let middle = find(BindingTrigger::Button(BindingButton::new(logo, 0x112)));
+    assert_eq!(middle.cooldown().interval(), Duration::from_millis(250));
+
+    let refused: &[&[u8]] = &[
+        br#"sweets.bind_mouse("MOD+BTN_MIDDLE", "close", { repeating = true })"#,
+        br#"sweets.bind_scroll("MOD+ScrollDown", "close", { repeating = true })"#,
+        br#"sweets.bind("MOD+b f", "close", { repeating = true })"#,
+        br#"sweets.bind_mouse("MOD+BTN_LEFT", "move_window", { cooldown = 100 })"#,
+        br#"sweets.bind("MOD+q", "close", { repeating = "yes" })"#,
+        br#"sweets.bind("MOD+q", "close", { description = "" })"#,
+        br#"sweets.bind("MOD+q", "close", { description = "two\nlines" })"#,
+        br#"sweets.bind("MOD+q", "close", { description = string.rep("x", 129) })"#,
+        br#"sweets.bind("MOD+q", "close", { description = 3 })"#,
+    ];
+    for case in refused {
+        let Err(error) = load_source(source(), case) else {
+            panic!(
+                "an invalid binding option unexpectedly passed: {}",
+                String::from_utf8_lossy(case)
+            );
+        };
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_trigger_is_bound_only_through_its_own_entry_point() {
     let cases: &[&[u8]] = &[
         // a pointer trigger reports the entry point it should have used
@@ -1925,9 +1985,6 @@ fn a_trigger_is_bound_only_through_its_own_entry_point() {
         // a grab holds the button that started it
         br#"sweets.bind("MOD+q", "move_window")"#,
         br#"sweets.bind_scroll("MOD+ScrollDown", "resize_window")"#,
-        // only a scroll binding is rate limited
-        br#"sweets.bind_mouse("MOD+BTN_MIDDLE", "close", { cooldown = 100 })"#,
-        br#"sweets.bind("MOD+q", "close", { cooldown = 100 })"#,
         br#"sweets.bind_scroll("MOD+ScrollDown", "close", { cooldown = 5001 })"#,
         // a pointer trigger is one combination, never a sequence
         br#"sweets.bind_mouse("MOD+b BTN_LEFT", "close")"#,

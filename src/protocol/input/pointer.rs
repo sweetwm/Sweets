@@ -8,7 +8,7 @@ use smithay::{
     utils::{IsAlive, Logical, Point, Rectangle, SERIAL_COUNTER, Size},
     wayland::compositor::{SurfaceAttributes, get_parent, with_states},
 };
-use tracing::{info, trace};
+use tracing::{debug, info, trace};
 
 use crate::{
     cursor::{CursorLoadResult, CursorTimerUpdate},
@@ -164,6 +164,10 @@ impl State {
                         trace!(button, "consumed pointer button for window grab");
                         return None;
                     }
+                }
+                ButtonMatch::CoolingDown => {
+                    debug!(button, "declined a mouse binding inside its cooldown");
+                    return None;
                 }
                 ButtonMatch::Action(dispatched) => {
                     // a bound button acts on the window it was pressed over,
