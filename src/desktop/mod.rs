@@ -12,6 +12,7 @@ mod floating;
 mod fullscreen;
 mod layout_config;
 mod lifecycle;
+mod master;
 mod navigation;
 mod opening;
 mod output;

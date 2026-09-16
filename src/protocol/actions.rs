@@ -96,6 +96,35 @@ impl State {
         changed
     }
 
+    /// rolls the focused workspace's tiled order by one
+    pub(crate) fn rotate_stack(&mut self, direction: CycleDirection) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.rotate_stack(direction);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    /// focuses the master slot, or its stack when the master already has focus
+    pub(crate) fn focus_master(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.focus_master();
+        let focus_changed = change.is_some();
+        self.apply_keyboard_focus(change);
+        self.repair_pointer();
+        if focus_changed {
+            self.follow_focused_toplevel();
+        }
+    }
+
     /// joins the focused window to neighbouring column or moves it out of its own
     pub(crate) fn consume_or_expel(&mut self, side: ColumnSide) -> bool {
         if self.is_session_locked() {
@@ -271,6 +300,25 @@ impl State {
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.focus_output(direction);
+        let focus_changed = change.is_some();
+        self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        if focus_changed {
+            self.follow_focused_toplevel();
+        }
+        self.redraw_requested = true;
+    }
+
+    /// focuses the next or previous monitor
+    pub(crate) fn cycle_output_focus(&mut self, direction: CycleDirection) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.cycle_output_focus(direction);
         let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
         self.sync_workspace_protocol();
@@ -662,6 +710,23 @@ impl State {
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.move_focused_to_output(direction);
+        self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.redraw_requested = true;
+    }
+
+    /// moves the focused window to the next or previous monitor
+    pub(crate) fn cycle_focused_to_output(&mut self, direction: CycleDirection) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.cycle_focused_to_output(direction);
         self.apply_keyboard_focus(change);
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();

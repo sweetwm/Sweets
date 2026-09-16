@@ -368,6 +368,12 @@ impl State {
                 input::Action::SwapWithMaster => {
                     self.swap_with_master();
                 }
+                input::Action::RotateStack(direction) => {
+                    self.rotate_stack(direction);
+                }
+                input::Action::FocusMaster => {
+                    self.focus_master();
+                }
                 input::Action::CenterWindow => {
                     self.center_focused_window();
                 }
@@ -413,11 +419,17 @@ impl State {
                 input::Action::FocusOutput(direction) => {
                     self.focus_output(direction);
                 }
+                input::Action::FocusOutputCycle(direction) => {
+                    self.cycle_output_focus(direction);
+                }
                 input::Action::MoveDirection(direction) => {
                     self.move_focused(direction);
                 }
                 input::Action::MoveToOutput(direction) => {
                     self.move_focused_to_output(direction);
+                }
+                input::Action::MoveToOutputCycle(direction) => {
+                    self.cycle_focused_to_output(direction);
                 }
                 input::Action::MoveToWorkspace(workspace) => {
                     self.move_focused_to_workspace(workspace);

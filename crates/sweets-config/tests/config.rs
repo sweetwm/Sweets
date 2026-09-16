@@ -249,7 +249,34 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
         ),
         ("focus_urgent", BindingAction::FocusUrgent),
         ("swap_with_master", BindingAction::SwapWithMaster),
+        ("focus_master", BindingAction::FocusMaster),
+        (
+            "rotate_next",
+            BindingAction::RotateStack(CycleDirection::Next),
+        ),
+        (
+            "rotate_prev",
+            BindingAction::RotateStack(CycleDirection::Previous),
+        ),
         ("center_window", BindingAction::CenterWindow),
+        // cycles must win over the focus_, move_ and output direction prefixes
+        (
+            "focus_output_next",
+            BindingAction::FocusOutputCycle(CycleDirection::Next),
+        ),
+        (
+            "focus_output_prev",
+            BindingAction::FocusOutputCycle(CycleDirection::Previous),
+        ),
+        (
+            "move_output_prev",
+            BindingAction::MoveToOutputCycle(CycleDirection::Previous),
+        ),
+        (
+            "focus_output_left",
+            BindingAction::FocusOutput(Direction::Left),
+        ),
+        ("move_output_up", BindingAction::MoveToOutput(Direction::Up)),
         // column actions must win over the generic focus_ and move_ prefixes
         (
             "consume_or_expel_left",
