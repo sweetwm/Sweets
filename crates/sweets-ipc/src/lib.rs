@@ -15,17 +15,18 @@ pub use event::{
     SubscriptionAck, WindowEvent, WindowMetadataEvent, WorkspaceEvent,
 };
 pub use snapshot::{
-    AccelProfile, AdaptiveSyncMode, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot,
-    CornerRadiusSnapshot, ExcludedRuleSnapshot, ExplicitSyncSnapshot, FrameClockSnapshot,
-    InputCapabilities, InputSettings, InputSnapshot, LayerAppearanceSnapshot, LayerBlurMode,
-    LayerBlurPolicy, LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot,
-    LockSnapshot, MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot,
-    RuleAnchor, RuleBackend, RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot,
-    RuleLengthUnit, RuleMatcherSnapshot, RulePositionSnapshot, RulePredicatesSnapshot,
-    RuleSizeSnapshot, RuleStacking, RuleStringPredicate, SpecialWorkspaceSnapshot,
-    StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState, Transform,
-    WindowIconBufferSnapshot, WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot,
-    WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
+    AccelProfile, AdaptiveSyncMode, BackendSnapshot, Capabilities, ClickMethod, ConfigOrigin,
+    ConfigSnapshot, CornerRadiusSnapshot, ExcludedRuleSnapshot, ExplicitSyncSnapshot,
+    FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot, LayerAppearanceSnapshot,
+    LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind,
+    LayerSnapshot, LockSnapshot, MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot,
+    OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic, RuleIdentitySnapshot,
+    RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot, RulePositionSnapshot,
+    RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking, RuleStringPredicate, ScrollMethod,
+    SpecialWorkspaceSnapshot, StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState,
+    TapButtonMap, Transform, WindowIconBufferSnapshot, WindowIconPixelFormat,
+    WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind, WindowRuleSnapshot, WindowSnapshot,
+    WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -34,7 +35,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 32;
+pub const PROTOCOL_VERSION: u16 = 33;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -360,7 +361,7 @@ pub enum ResponseData {
     WindowRule(Box<WindowRuleSnapshot>),
     WindowIcon(WindowIconPixelsSnapshot),
     Inputs(Vec<InputSnapshot>),
-    Input(InputSnapshot),
+    Input(Box<InputSnapshot>),
     Frames(Vec<FrameClockSnapshot>),
     Frame(FrameClockSnapshot),
     Config(ConfigSnapshot),
@@ -408,7 +409,7 @@ pub enum BatchItemData {
     Window(WindowSnapshot),
     Output(OutputSnapshot),
     Workspace(WorkspaceSnapshot),
-    Input(InputSnapshot),
+    Input(Box<InputSnapshot>),
     Frame(FrameClockSnapshot),
 }
 

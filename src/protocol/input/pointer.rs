@@ -262,13 +262,17 @@ impl State {
         &mut self,
         frame: AxisFrame,
         origin: crate::input::InputOrigin,
+        scroll_factor: sweets_config::ScrollFactor,
     ) -> Option<DispatchedAction> {
         self.input.record_pointer_time(frame.time);
         self.reveal_cursor_after_pointer_activity(origin);
         self.update_pointer_focus_inner(frame.time, false);
+        // bindings read the unscaled frame, so a detent stays one detent
+        // whatever factor the device has
         if let Some(dispatched) = self.match_pointer_scroll(&frame) {
             return dispatched;
         }
+        let frame = self.input.scale_scroll(frame, scroll_factor);
         let pointer = self.pointer();
         pointer.axis(self, frame);
         pointer.frame(self);

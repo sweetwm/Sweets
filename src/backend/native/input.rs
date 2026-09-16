@@ -24,6 +24,31 @@ impl NativeBackend {
         snapshots
     }
 
+    /// scroll multiplier for the device that produced an axis event
+    pub(crate) fn scroll_factor(
+        &self,
+        event: &impl Event<LibinputInputBackend>,
+    ) -> sweets_config::ScrollFactor {
+        if self.scaled_devices.is_empty() {
+            return sweets_config::ScrollFactor::DEFAULT;
+        }
+        let device = event.device();
+        self.scaled_devices
+            .iter()
+            .find(|(scaled, _)| *scaled == device)
+            .map_or(sweets_config::ScrollFactor::DEFAULT, |(_, factor)| *factor)
+    }
+
+    fn refresh_scaled_devices(&mut self) {
+        self.scaled_devices.clear();
+        self.scaled_devices.extend(
+            self.input_devices
+                .values()
+                .filter(|record| !record.scroll_factor().is_default())
+                .map(|record| (record.device().clone(), record.scroll_factor())),
+        );
+    }
+
     pub(crate) fn handle_input_event(
         &mut self,
         event: InputEvent<LibinputInputBackend>,
@@ -40,8 +65,9 @@ impl NativeBackend {
                     record.log("removed");
                 }
             }
-            _ => {}
+            _ => return,
         }
+        self.refresh_scaled_devices();
     }
 
     pub(crate) fn handle_switch_toggle<E>(
@@ -124,6 +150,7 @@ impl NativeBackend {
             device.apply_config(config);
         }
         self.input_config = config.clone();
+        self.refresh_scaled_devices();
     }
 
     pub(crate) fn update_keyboard_leds(&mut self, leds: LedState) {

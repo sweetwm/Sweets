@@ -1,7 +1,11 @@
 use smithay::{
     backend::input::{Device as SmithayDevice, DeviceCapability},
-    reexports::input::{AccelProfile as LibinputAccelProfile, Device},
+    reexports::input::{
+        AccelProfile as LibinputAccelProfile, ClickMethod as LibinputClickMethod, Device,
+        ScrollButtonLockState, ScrollMethod as LibinputScrollMethod, SendEventsMode, TapButtonMap,
+    },
 };
+use sweets_config::ScrollFactor;
 
 #[derive(Debug)]
 pub(super) struct DeviceCapabilities {
@@ -43,25 +47,34 @@ impl DeviceCapabilities {
     }
 }
 
+/// settings read back from libinput after applying a configuration
 #[derive(Debug, Default)]
-pub(super) struct EffectiveSettings {
-    pub(super) tap: Option<bool>,
-    pub(super) tap_drag: Option<bool>,
-    pub(super) tap_drag_lock: Option<bool>,
-    pub(super) natural_scroll: Option<bool>,
-    pub(super) left_handed: Option<bool>,
-    pub(super) middle_emulation: Option<bool>,
-    pub(super) disable_while_typing: Option<bool>,
-    pub(super) accel_speed: Option<f64>,
-    pub(super) accel_profile: Option<sweets_config::AccelProfile>,
-}
+pub(super) struct EffectiveSettings(sweets_ipc::InputSettings);
 
 impl EffectiveSettings {
-    pub(super) fn read(device: &Device, touchpad: bool) -> Self {
-        Self {
+    pub(super) fn read(device: &Device, touchpad: bool, scroll_factor: ScrollFactor) -> Self {
+        let scroll_methods = device.config_scroll_methods();
+        let button_down = scroll_methods.contains(&LibinputScrollMethod::OnButtonDown);
+        Self(sweets_ipc::InputSettings {
+            enabled: device
+                .config_send_events_modes()
+                .contains(SendEventsMode::DISABLED)
+                .then(|| {
+                    !device
+                        .config_send_events_mode()
+                        .contains(SendEventsMode::DISABLED)
+                }),
             tap: touchpad.then(|| device.config_tap_enabled()),
             tap_drag: touchpad.then(|| device.config_tap_drag_enabled()),
             tap_drag_lock: touchpad.then(|| device.config_tap_drag_lock_enabled()),
+            tap_button_map: touchpad
+                .then(|| device.config_tap_button_map())
+                .flatten()
+                .and_then(|map| match map {
+                    TapButtonMap::LeftRightMiddle => Some(sweets_ipc::TapButtonMap::Lrm),
+                    TapButtonMap::LeftMiddleRight => Some(sweets_ipc::TapButtonMap::Lmr),
+                    _ => None,
+                }),
             natural_scroll: device
                 .config_scroll_has_natural_scroll()
                 .then(|| device.config_scroll_natural_scroll_enabled()),
@@ -74,11 +87,47 @@ impl EffectiveSettings {
             disable_while_typing: device
                 .config_dwt_is_available()
                 .then(|| device.config_dwt_enabled()),
+            disable_while_trackpointing: device
+                .config_dwtp_is_available()
+                .then(|| device.config_dwtp_enabled()),
             accel_speed: device
                 .config_accel_is_available()
                 .then(|| device.config_accel_speed()),
-            accel_profile: device.config_accel_profile().and_then(config_profile),
-        }
+            accel_profile: device
+                .config_accel_profile()
+                .and_then(|profile| match profile {
+                    LibinputAccelProfile::Adaptive => Some(sweets_ipc::AccelProfile::Adaptive),
+                    LibinputAccelProfile::Flat => Some(sweets_ipc::AccelProfile::Flat),
+                    _ => None,
+                }),
+            click_method: device
+                .config_click_method()
+                .and_then(|method| match method {
+                    LibinputClickMethod::ButtonAreas => Some(sweets_ipc::ClickMethod::ButtonAreas),
+                    LibinputClickMethod::Clickfinger => Some(sweets_ipc::ClickMethod::Clickfinger),
+                    _ => None,
+                }),
+            scroll_method: (!scroll_methods.is_empty())
+                .then(|| device.config_scroll_method())
+                .flatten()
+                .and_then(|method| match method {
+                    LibinputScrollMethod::NoScroll => Some(sweets_ipc::ScrollMethod::None),
+                    LibinputScrollMethod::TwoFinger => Some(sweets_ipc::ScrollMethod::TwoFinger),
+                    LibinputScrollMethod::Edge => Some(sweets_ipc::ScrollMethod::Edge),
+                    LibinputScrollMethod::OnButtonDown => {
+                        Some(sweets_ipc::ScrollMethod::OnButtonDown)
+                    }
+                    _ => None,
+                }),
+            scroll_button: button_down.then(|| device.config_scroll_button()),
+            scroll_button_lock: button_down
+                .then(|| device.config_scroll_button_lock() == ScrollButtonLockState::Enabled),
+            scroll_factor: Some(scroll_factor.as_f64()),
+        })
+    }
+
+    pub(super) fn ipc(&self) -> sweets_ipc::InputSettings {
+        self.0.clone()
     }
 }
 
@@ -89,10 +138,25 @@ pub(super) fn libinput_profile(profile: sweets_config::AccelProfile) -> Libinput
     }
 }
 
-fn config_profile(profile: LibinputAccelProfile) -> Option<sweets_config::AccelProfile> {
-    match profile {
-        LibinputAccelProfile::Adaptive => Some(sweets_config::AccelProfile::Adaptive),
-        LibinputAccelProfile::Flat => Some(sweets_config::AccelProfile::Flat),
-        _ => None,
+pub(super) fn libinput_click_method(method: sweets_config::ClickMethod) -> LibinputClickMethod {
+    match method {
+        sweets_config::ClickMethod::ButtonAreas => LibinputClickMethod::ButtonAreas,
+        sweets_config::ClickMethod::Clickfinger => LibinputClickMethod::Clickfinger,
+    }
+}
+
+pub(super) fn libinput_scroll_method(method: sweets_config::ScrollMethod) -> LibinputScrollMethod {
+    match method {
+        sweets_config::ScrollMethod::None => LibinputScrollMethod::NoScroll,
+        sweets_config::ScrollMethod::TwoFinger => LibinputScrollMethod::TwoFinger,
+        sweets_config::ScrollMethod::Edge => LibinputScrollMethod::Edge,
+        sweets_config::ScrollMethod::OnButtonDown => LibinputScrollMethod::OnButtonDown,
+    }
+}
+
+pub(super) fn libinput_tap_map(map: sweets_config::TapButtonMap) -> TapButtonMap {
+    match map {
+        sweets_config::TapButtonMap::LeftRightMiddle => TapButtonMap::LeftRightMiddle,
+        sweets_config::TapButtonMap::LeftMiddleRight => TapButtonMap::LeftMiddleRight,
     }
 }

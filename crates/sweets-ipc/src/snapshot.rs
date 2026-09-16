@@ -492,15 +492,24 @@ pub struct InputCapabilities {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputSettings {
+    pub enabled: Option<bool>,
     pub tap: Option<bool>,
     pub tap_drag: Option<bool>,
     pub tap_drag_lock: Option<bool>,
+    pub tap_button_map: Option<TapButtonMap>,
     pub natural_scroll: Option<bool>,
     pub left_handed: Option<bool>,
     pub middle_emulation: Option<bool>,
     pub disable_while_typing: Option<bool>,
+    pub disable_while_trackpointing: Option<bool>,
     pub accel_speed: Option<f64>,
     pub accel_profile: Option<AccelProfile>,
+    pub click_method: Option<ClickMethod>,
+    pub scroll_method: Option<ScrollMethod>,
+    /// evdev code of the button on_button_down scrolling holds
+    pub scroll_button: Option<u32>,
+    pub scroll_button_lock: Option<bool>,
+    pub scroll_factor: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -508,6 +517,29 @@ pub struct InputSettings {
 pub enum AccelProfile {
     Adaptive,
     Flat,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TapButtonMap {
+    Lrm,
+    Lmr,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClickMethod {
+    ButtonAreas,
+    Clickfinger,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScrollMethod {
+    None,
+    TwoFinger,
+    Edge,
+    OnButtonDown,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

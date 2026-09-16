@@ -2,10 +2,11 @@ use std::{collections::HashSet, path::Path, time::Duration};
 
 use sweets_config::{
     AccelProfile, AdaptiveSyncMode, BindingAction, BindingButton, BindingKey, BindingModifiers,
-    BindingScroll, BindingTrigger, ColumnEdge, ColumnSide, Config, ConfigErrorKind, CornerRadius,
-    CycleDirection, Direction, Edges, FollowFocusBehavior, InputSelector, LayoutKind,
+    BindingScroll, BindingTrigger, ClickMethod, ColumnEdge, ColumnSide, Config, ConfigErrorKind,
+    CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior, InputSelector, LayoutKind,
     LayoutResetScope, MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis,
-    ResizeDirection, ScrollDirection, SpecialName, SwitchTrigger, WorkspaceMode, load_source,
+    ResizeDirection, ScrollButton, ScrollDirection, ScrollFactor, ScrollMethod, SpecialName,
+    SwitchTrigger, TapButtonMap, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -922,7 +923,18 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             sweets.input("name:ELAN", {
                 accel_speed = -0.25,
                 accel_profile = "flat",
+                click_method = "clickfinger",
+                tap_button_map = "lmr",
+                disable_while_trackpointing = false,
+                scroll_method = "edge",
+                scroll_factor = 0.6,
             })
+            sweets.input("mouse", {
+                scroll_method = "on_button_down",
+                scroll_button = "BTN_SIDE",
+                scroll_button_lock = true,
+            })
+            sweets.input("name:Phantom", { enabled = false })
             sweets.env("MOZ_ENABLE_WAYLAND", "1")
             sweets.exec_once({ "waybar" })
             sweets.exec_once({ "dunst", "--startup_notification", "false" })
@@ -1096,6 +1108,34 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         Some(-0.25)
     );
     assert_eq!(elan.settings().accel_profile(), Some(AccelProfile::Flat));
+    assert_eq!(
+        elan.settings().click_method(),
+        Some(ClickMethod::Clickfinger)
+    );
+    assert_eq!(
+        elan.settings().tap_button_map(),
+        Some(TapButtonMap::LeftMiddleRight)
+    );
+    assert_eq!(elan.settings().disable_while_trackpointing(), Some(false));
+    assert_eq!(elan.settings().scroll_method(), Some(ScrollMethod::Edge));
+    assert_eq!(
+        elan.settings().scroll_factor().map(ScrollFactor::as_f64),
+        Some(0.6)
+    );
+    assert_eq!(elan.settings().enabled(), None);
+    let trackball = loaded.input().resolve("Logitech Trackball", true, false);
+    assert_eq!(
+        trackball.settings().scroll_method(),
+        Some(ScrollMethod::OnButtonDown)
+    );
+    assert_eq!(
+        trackball.settings().scroll_button().map(ScrollButton::code),
+        Some(0x113)
+    );
+    assert_eq!(trackball.settings().scroll_button_lock(), Some(true));
+    assert_eq!(trackball.settings().scroll_factor(), None);
+    let phantom = loaded.input().resolve("Phantom Pointer", true, false);
+    assert_eq!(phantom.settings().enabled(), Some(false));
     assert_eq!(loaded.environment().len(), 1);
     assert_eq!(loaded.environment()[0].name(), "MOZ_ENABLE_WAYLAND");
     assert_eq!(loaded.environment()[0].value(), "1");
@@ -1274,6 +1314,22 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.input({ accel_speed = 0/0 })"#,
         br#"sweets.input({ accel_speed = 1/0 })"#,
         br#"sweets.input({ accel_profile = "linear" })"#,
+        br#"sweets.input({ enabled = "no" })"#,
+        br#"sweets.input({ scroll_factor = 0 })"#,
+        br#"sweets.input({ scroll_factor = -1 })"#,
+        br#"sweets.input({ scroll_factor = 10.5 })"#,
+        br#"sweets.input({ scroll_factor = 0/0 })"#,
+        br#"sweets.input({ scroll_method = "wheel" })"#,
+        br#"sweets.input({ scroll_button = "BTN_NOPE" })"#,
+        br#"sweets.input({ scroll_button = 274 })"#,
+        br#"sweets.input({ scroll_button = "SUPER+BTN_MIDDLE" })"#,
+        br#"sweets.input({ click_method = "areas" })"#,
+        br#"sweets.input({ tap_button_map = "rml" })"#,
+        br#"sweets.input("mouse", { scroll_method = "two_finger" })"#,
+        br#"sweets.input("mouse", { click_method = "clickfinger" })"#,
+        br#"sweets.input("mouse", { tap_button_map = "lmr" })"#,
+        br#"sweets.input("mouse", { disable_while_trackpointing = true })"#,
+        br#"sweets.input("mouse", { tap = true })"#,
         br#"sweets.input({ typo = true })"#,
         br#"sweets.general({}); sweets.general({})"#,
         br#"sweets.keyboard({ [1] = "us" })"#,

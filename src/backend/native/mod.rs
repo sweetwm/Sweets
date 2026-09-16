@@ -46,6 +46,12 @@ pub(crate) struct NativeSources {
 pub(crate) struct NativeBackend {
     devices: HashMap<u64, NativeDrmDevice>,
     input_devices: HashMap<String, input_device::NativeInputDevice>,
+    /// devices whose scroll factor is not 1.0, matched by libinput identity
+    /// so the axis path neither allocates nor formats a device id
+    scaled_devices: Vec<(
+        smithay::reexports::input::Device,
+        sweets_config::ScrollFactor,
+    )>,
     known_drm_nodes: HashMap<u64, PathBuf>,
     libinput: Libinput,
     session: libseat::LibSeatSession,
@@ -103,6 +109,7 @@ impl NativeBackend {
         let mut backend = Self {
             devices: HashMap::new(),
             input_devices: HashMap::new(),
+            scaled_devices: Vec::new(),
             known_drm_nodes,
             libinput,
             session,
@@ -321,6 +328,7 @@ impl NativeBackend {
             input_devices = self.input_devices.len(),
             "native shutdown phase: releasing input device state"
         );
+        self.scaled_devices.clear();
         self.input_devices.clear();
         info!("native shutdown phase complete: released input device state");
 

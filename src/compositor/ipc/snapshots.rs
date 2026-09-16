@@ -91,9 +91,9 @@ impl State {
                     BatchQueryItem::Workspace(workspace) => self
                         .ipc_workspace(workspace.clone())
                         .map(BatchItemData::Workspace),
-                    BatchQueryItem::Input(input) => {
-                        self.ipc_input(input.clone()).map(BatchItemData::Input)
-                    }
+                    BatchQueryItem::Input(input) => self
+                        .ipc_input(input.clone())
+                        .map(|input| BatchItemData::Input(Box::new(input))),
                     BatchQueryItem::Frame(output) => {
                         let now = *frame_now.get_or_insert_with(crate::frame::monotonic_now);
                         self.ipc_frame_at(output.clone(), now)

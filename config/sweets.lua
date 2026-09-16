@@ -317,10 +317,20 @@ sweets.keyboard({
 --     tap_drag_lock = false,
 --     natural_scroll = true,
 --     disable_while_typing = true,
+--     disable_while_trackpointing = true,
+--     click_method = "clickfinger",
+--     tap_button_map = "lmr",
+--     scroll_factor = 0.6,
 -- })
 -- sweets.input("name:ELAN", {
 --     accel_speed = -0.25,
 -- })
+-- sweets.input("name:Trackball", {
+--     scroll_method = "on_button_down",
+--     scroll_button = "BTN_SIDE",
+--     scroll_button_lock = true,
+-- })
+-- sweets.input("name:SynPS/2 Synaptics TouchPad", { enabled = false })
 
 -- Lid and tablet switches require explicit bindings.
 -- Commands use direct argv and also run while locked.

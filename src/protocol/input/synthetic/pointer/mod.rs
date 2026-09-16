@@ -92,7 +92,11 @@ impl State {
         if !self.accept_virtual_input() {
             return;
         }
-        if let Some(dispatched) = self.pointer_axis(frame, InputOrigin::VirtualPointer) {
+        if let Some(dispatched) = self.pointer_axis(
+            frame,
+            InputOrigin::VirtualPointer,
+            sweets_config::ScrollFactor::DEFAULT,
+        ) {
             self.queue_action(dispatched);
         }
     }

@@ -31,7 +31,7 @@ use bindings::{ShortcutState, binding_modifiers};
 pub(crate) use bindings::binding_modifiers_for;
 use cursor::{CursorHidePolicies, CursorInactivity, CursorVisibility};
 pub(crate) use cursor::{CursorInactivityDeadline, CursorInactivityTimerUpdate};
-use scroll::ScrollTicks;
+use scroll::{ScrollScaler, ScrollTicks};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum InputOrigin {
@@ -43,6 +43,7 @@ pub(crate) enum InputOrigin {
 pub(crate) struct InputState {
     shortcuts: ShortcutState,
     scroll_ticks: ScrollTicks,
+    scroll_scaler: ScrollScaler,
     pointer_config: sweets_config::PointerConfig,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     pressed_pointer_buttons: Vec<u32>,
@@ -67,6 +68,7 @@ impl InputState {
         let mut state = Self {
             shortcuts: ShortcutState::new(config),
             scroll_ticks: ScrollTicks::default(),
+            scroll_scaler: ScrollScaler::default(),
             pointer_config: config.pointer(),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pressed_pointer_buttons: Vec::new(),
@@ -290,6 +292,15 @@ impl InputState {
         )
     }
 
+    /// scales a frame the bindings declined, for delivery to a client
+    pub(crate) fn scale_scroll(
+        &mut self,
+        frame: AxisFrame,
+        factor: sweets_config::ScrollFactor,
+    ) -> AxisFrame {
+        self.scroll_scaler.scale(frame, factor)
+    }
+
     pub(crate) fn forget_scroll_ticks(&mut self) {
         self.scroll_ticks.reset();
     }
@@ -317,11 +328,14 @@ impl InputState {
     }
 }
 
-pub(crate) fn handle_event<I: InputBackend>(
+/// dispatches a native event, scroll_factor belongs to the device that
+/// produced it and matters only for an axis event
+pub(crate) fn handle_native_event<I: InputBackend>(
     state: &mut State,
     event: InputEvent<I>,
+    scroll_factor: sweets_config::ScrollFactor,
 ) -> Option<DispatchedAction> {
-    handle_event_with_transform(state, event, None)
+    handle_event_with_transform(state, event, None, scroll_factor)
 }
 
 pub(crate) fn handle_nested_event<I: InputBackend>(
@@ -329,13 +343,19 @@ pub(crate) fn handle_nested_event<I: InputBackend>(
     event: InputEvent<I>,
     transform: smithay::utils::Transform,
 ) -> Option<DispatchedAction> {
-    handle_event_with_transform(state, event, Some(transform))
+    handle_event_with_transform(
+        state,
+        event,
+        Some(transform),
+        sweets_config::ScrollFactor::DEFAULT,
+    )
 }
 
 fn handle_event_with_transform<I: InputBackend>(
     state: &mut State,
     event: InputEvent<I>,
     transform: Option<smithay::utils::Transform>,
+    scroll_factor: sweets_config::ScrollFactor,
 ) -> Option<DispatchedAction> {
     if matches!(
         &event,
@@ -392,9 +412,11 @@ fn handle_event_with_transform<I: InputBackend>(
                 InputOrigin::Physical,
             )
         }
-        InputEvent::PointerAxis { event } => {
-            state.pointer_axis(axis_frame::<I>(&event), InputOrigin::Physical)
-        }
+        InputEvent::PointerAxis { event } => state.pointer_axis(
+            axis_frame::<I>(&event),
+            InputOrigin::Physical,
+            scroll_factor,
+        ),
         InputEvent::GestureSwipeBegin { event } => {
             state.pointer_gesture_swipe_begin(event.fingers(), event.time_msec());
             None

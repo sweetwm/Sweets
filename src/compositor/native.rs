@@ -208,7 +208,13 @@ impl State {
                 }
             }
             event => {
-                if let Some(action) = input::handle_event(self, event) {
+                let scroll_factor = match (&event, self.backend.native_mut()) {
+                    (InputEvent::PointerAxis { event }, Some(backend)) => {
+                        backend.scroll_factor(event)
+                    }
+                    _ => sweets_config::ScrollFactor::DEFAULT,
+                };
+                if let Some(action) = input::handle_native_event(self, event, scroll_factor) {
                     self.queue_action(action);
                 }
                 self.sync_native_keyboard_leds();

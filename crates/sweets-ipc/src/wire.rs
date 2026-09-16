@@ -112,15 +112,16 @@ impl Error for FrameError {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Action, AdaptiveSyncMode, BatchItemData, BatchItemOutcome, BatchItemResult, BatchQuery,
-        BatchQueryItem, BatchResult, ErrorCode, Event, EventFilter, EventKind, EventReplay,
-        EventReplayQuery, EventResumeAck, EventResumeStatus, FocusEvent, FocusedResize,
-        FrameClockSnapshot, InputCapabilities, InputId, InputSettings, InputSnapshot, IpcError,
-        LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerId,
-        LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LayoutKind, MasterPosition,
-        ModeSnapshot, Outcome, OutputId, OutputSnapshot, PROTOCOL_VERSION, Request, RequestKind,
-        ResizeAxis, ResizeDirection, Response, ResponseData, Transform, WindowId, WindowOutput,
-        WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
+        AccelProfile, Action, AdaptiveSyncMode, BatchItemData, BatchItemOutcome, BatchItemResult,
+        BatchQuery, BatchQueryItem, BatchResult, ClickMethod, ErrorCode, Event, EventFilter,
+        EventKind, EventReplay, EventReplayQuery, EventResumeAck, EventResumeStatus, FocusEvent,
+        FocusedResize, FrameClockSnapshot, InputCapabilities, InputId, InputSettings,
+        InputSnapshot, IpcError, LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy,
+        LayerGeometrySnapshot, LayerId, LayerKeyboardInteractivity, LayerKind, LayerSnapshot,
+        LayoutKind, MasterPosition, ModeSnapshot, Outcome, OutputId, OutputSnapshot,
+        PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection, Response,
+        ResponseData, ScrollMethod, TapButtonMap, Transform, WindowId, WindowOutput, WorkspaceId,
+        WorkspaceSelector, WorkspaceSnapshot,
     };
 
     use super::{FrameDecoder, FrameError, decode_response, encode_request, encode_response};
@@ -393,7 +394,7 @@ mod tests {
     #[test]
     fn targeted_input_and_frame_responses_round_trip() {
         for response in [
-            Response::success(16, ResponseData::Input(input_snapshot("event7"))),
+            Response::success(16, ResponseData::Input(Box::new(input_snapshot("event7")))),
             Response::success(17, ResponseData::Frame(frame_snapshot("DP-2"))),
         ] {
             let encoded = encode_response(&response)
@@ -635,8 +636,8 @@ mod tests {
                     },
                     BatchItemResult {
                         query: BatchQueryItem::Input(InputId("event7".to_owned())),
-                        outcome: BatchItemOutcome::Success(BatchItemData::Input(input_snapshot(
-                            "event7",
+                        outcome: BatchItemOutcome::Success(BatchItemData::Input(Box::new(
+                            input_snapshot("event7"),
                         ))),
                     },
                     BatchItemResult {
@@ -765,21 +766,48 @@ mod tests {
 
         let mut input = input_snapshot("event7");
         // server-produced input snapshots can contain at most 64 matched
-        // 256-byte Lua selectors and the nine fixed libinput properties.
+        // 256-byte Lua selectors and the seventeen fixed input properties
         let escaped_selector = "\u{1}".repeat(256);
         input.name = escaped.clone();
         input.syspath = Some(escaped.clone());
         input.matched_selectors = vec![escaped_selector; 64];
+        input.effective = InputSettings {
+            enabled: Some(false),
+            tap: Some(false),
+            tap_drag: Some(false),
+            tap_drag_lock: Some(false),
+            tap_button_map: Some(TapButtonMap::Lrm),
+            natural_scroll: Some(false),
+            left_handed: Some(false),
+            middle_emulation: Some(false),
+            disable_while_typing: Some(false),
+            disable_while_trackpointing: Some(false),
+            accel_speed: Some(-0.123_456_789_012_345_67),
+            accel_profile: Some(AccelProfile::Adaptive),
+            click_method: Some(ClickMethod::ButtonAreas),
+            scroll_method: Some(ScrollMethod::OnButtonDown),
+            scroll_button: Some(u32::MAX),
+            scroll_button_lock: Some(false),
+            scroll_factor: Some(0.123_456_789_012_345_67),
+        };
         let settings = [
+            "enabled",
             "tap",
             "tap_drag",
             "tap_drag_lock",
+            "tap_button_map",
             "natural_scroll",
             "left_handed",
             "middle_emulation",
             "disable_while_typing",
+            "disable_while_trackpointing",
             "accel_speed",
             "accel_profile",
+            "click_method",
+            "scroll_method",
+            "scroll_button",
+            "scroll_button_lock",
+            "scroll_factor",
         ]
         .map(str::to_owned)
         .to_vec();
@@ -792,7 +820,7 @@ mod tests {
         let input_items = (0..(crate::MAX_BATCH_COST / crate::BATCH_INPUT_COST))
             .map(|_| BatchItemResult {
                 query: BatchQueryItem::Input(input.id.clone()),
-                outcome: BatchItemOutcome::Success(BatchItemData::Input(input.clone())),
+                outcome: BatchItemOutcome::Success(BatchItemData::Input(Box::new(input.clone()))),
             })
             .collect();
         let input_response = Response::success(
