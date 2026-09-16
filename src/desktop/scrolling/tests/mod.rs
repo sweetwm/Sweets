@@ -193,6 +193,37 @@ fn moving_a_column_carries_every_member_including_a_minimized_one() {
 }
 
 #[test]
+fn rotating_a_strip_rolls_whole_columns_and_keeps_their_minimized_members() {
+    let mut desktop = strip_desktop();
+    let views = (0..4).map(|_| open(&mut desktop)).collect::<Vec<_>>();
+    // column of views 0, 1 and 2 beside view 3
+    assert!(desktop.focus_and_reveal(views[1]));
+    assert!(desktop.consume_or_expel(ColumnSide::Left));
+    assert!(desktop.focus_and_reveal(views[2]));
+    assert!(desktop.consume_or_expel(ColumnSide::Left));
+    // bottom member lies outside the columns laid-out span while minimized
+    assert!(desktop.set_minimized(views[2], true));
+
+    assert!(desktop.focus_and_reveal(views[3]));
+    assert!(desktop.rotate_stack(CycleDirection::Next));
+    assert_eq!(desktop.focused(), Some(views[3]), "rotation moved focus");
+    // the lone column led the strip, so the stacked one now follows it
+    assert_eq!(left_edge(&desktop, views[3]), 0);
+    assert_eq!(left_edge(&desktop, views[0]), 500);
+    assert_eq!(left_edge(&desktop, views[1]), 500);
+
+    // the column kept its dormant member rather than splitting around it
+    assert!(desktop.set_minimized(views[2], false));
+    let column = [views[0], views[1], views[2]].map(|id| rect(&desktop, id));
+    assert_eq!(column.map(|slot| slot.location.0), [500, 500, 500]);
+    assert_eq!(column.map(|slot| slot.location.1), [0, 200, 400]);
+
+    assert!(desktop.rotate_stack(CycleDirection::Previous));
+    assert_eq!(left_edge(&desktop, views[0]), 0);
+    assert_eq!(left_edge(&desktop, views[3]), 500);
+}
+
+#[test]
 fn directional_focus_and_moves_follow_columns_rather_than_geometry() {
     let mut desktop = strip_desktop();
     let top = open(&mut desktop);

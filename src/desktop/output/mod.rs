@@ -1,7 +1,11 @@
+use tracing::debug;
+
 #[cfg(test)]
 use super::OutputDescriptor;
 use super::workspace::FloatingMigration;
-use super::{DesktopState, Direction, OutputId, ViewId, ViewLifecycle, WorkspaceId};
+use super::{
+    CycleDirection, DesktopState, Direction, OutputId, ViewId, ViewLifecycle, WorkspaceId,
+};
 use crate::layout::LayoutRect;
 
 mod lifecycle;
@@ -113,6 +117,19 @@ impl DesktopState {
         let Some(output) = self.adjacent_output(direction) else {
             return false;
         };
+        self.focus_output_id(output)
+    }
+
+    /// focuses the next or previous monitor, wrapping at either end
+    pub(crate) fn cycle_output_focus(&mut self, direction: CycleDirection) -> bool {
+        let Some(output) = self.cycled_output(direction) else {
+            debug!(?direction, "output cycle ignored: no other monitor");
+            return false;
+        };
+        self.focus_output_id(output)
+    }
+
+    fn focus_output_id(&mut self, output: OutputId) -> bool {
         if let Some(visible) = self
             .visible_special
             .filter(|_| self.special_workspace_active())
@@ -127,6 +144,25 @@ impl DesktopState {
         let Some(output_id) = self.adjacent_output(direction) else {
             return false;
         };
+        self.move_focused_to_output_id(output_id, Some(direction))
+    }
+
+    /// moves the focused window to the next or previous monitor
+    pub(crate) fn cycle_focused_to_output(&mut self, direction: CycleDirection) -> bool {
+        let Some(output_id) = self.cycled_output(direction) else {
+            debug!(?direction, "output cycle ignored: no other monitor");
+            return false;
+        };
+        // cycle names a monitor rather than an edge, so the window enters at
+        // the destination layout's own slot
+        self.move_focused_to_output_id(output_id, None)
+    }
+
+    fn move_focused_to_output_id(
+        &mut self,
+        output_id: OutputId,
+        entering: Option<Direction>,
+    ) -> bool {
         let Some(workspace) = self
             .outputs
             .iter()
@@ -135,11 +171,27 @@ impl DesktopState {
         else {
             return false;
         };
-        self.move_focused_between_workspaces_entering(
-            workspace.into(),
-            Some(output_id),
-            Some(direction),
-        )
+        self.move_focused_between_workspaces_entering(workspace.into(), Some(output_id), entering)
+    }
+
+    /// the monitor one step along the output registry, wrapping at either end
+    fn cycled_output(&self, direction: CycleDirection) -> Option<OutputId> {
+        let current = self
+            .selected_output
+            .filter(|selected| self.outputs.iter().any(|output| output.id == *selected))
+            .or_else(|| self.outputs.first().map(|output| output.id))?;
+        let index = self
+            .outputs
+            .iter()
+            .position(|output| output.id == current)?;
+        let next = match direction {
+            CycleDirection::Next => (index + 1) % self.outputs.len(),
+            CycleDirection::Previous => (index + self.outputs.len() - 1) % self.outputs.len(),
+        };
+        self.outputs
+            .get(next)
+            .map(|output| output.id)
+            .filter(|output| *output != current)
     }
 
     pub(crate) fn move_view_to_output(&mut self, view: ViewId, direction: Direction) -> bool {

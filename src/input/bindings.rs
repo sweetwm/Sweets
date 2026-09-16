@@ -32,6 +32,8 @@ pub(crate) enum Action {
     RecentWindows(CycleDirection),
     FocusUrgent,
     SwapWithMaster,
+    RotateStack(CycleDirection),
+    FocusMaster,
     CenterWindow,
     ConsumeOrExpel(ColumnSide),
     MoveColumn(ColumnSide),
@@ -47,8 +49,10 @@ pub(crate) enum Action {
     SetLayout(sweets_config::LayoutKind),
     FocusDirection(Direction),
     FocusOutput(Direction),
+    FocusOutputCycle(CycleDirection),
     MoveDirection(Direction),
     MoveToOutput(Direction),
+    MoveToOutputCycle(CycleDirection),
     MoveToWorkspace(WorkspaceId),
     Quit,
     ReloadConfig,
@@ -80,6 +84,8 @@ impl Action {
             Self::RecentWindows(CycleDirection::Previous) => "recent-previous",
             Self::FocusUrgent => "focus-urgent",
             Self::SwapWithMaster => "swap-with-master",
+            Self::RotateStack(_) => "rotate-stack",
+            Self::FocusMaster => "focus-master",
             Self::CenterWindow => "center-window",
             Self::ConsumeOrExpel(_) => "consume-or-expel",
             Self::MoveColumn(_) => "move-column",
@@ -95,8 +101,10 @@ impl Action {
             Self::SetLayout(_) => "set-layout",
             Self::FocusDirection(_) => "focus-direction",
             Self::FocusOutput(_) => "focus-output",
+            Self::FocusOutputCycle(_) => "focus-output-cycle",
             Self::MoveDirection(_) => "move-direction",
             Self::MoveToOutput(_) => "move-to-output",
+            Self::MoveToOutputCycle(_) => "move-to-output-cycle",
             Self::MoveToWorkspace(_) => "move-to-workspace",
             Self::Quit => "quit",
             Self::ReloadConfig => "reload-config",
@@ -688,12 +696,11 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::Minimize => Action::Minimize,
         BindingAction::RestoreMinimized => Action::RestoreMinimized,
         BindingAction::FocusLast => Action::FocusLast,
-        BindingAction::RecentWindows(direction) => Action::RecentWindows(match direction {
-            ConfigCycleDirection::Next => CycleDirection::Next,
-            ConfigCycleDirection::Previous => CycleDirection::Previous,
-        }),
+        BindingAction::RecentWindows(direction) => Action::RecentWindows(runtime_cycle(*direction)),
         BindingAction::FocusUrgent => Action::FocusUrgent,
         BindingAction::SwapWithMaster => Action::SwapWithMaster,
+        BindingAction::RotateStack(direction) => Action::RotateStack(runtime_cycle(*direction)),
+        BindingAction::FocusMaster => Action::FocusMaster,
         BindingAction::CenterWindow => Action::CenterWindow,
         BindingAction::ConsumeOrExpel(side) => Action::ConsumeOrExpel(runtime_side(*side)),
         BindingAction::MoveColumn(side) => Action::MoveColumn(runtime_side(*side)),
@@ -701,40 +708,36 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
             ConfigColumnEdge::First => ColumnEdge::First,
             ConfigColumnEdge::Last => ColumnEdge::Last,
         }),
-        BindingAction::CycleColumnWidth(direction) => Action::CycleColumnWidth(match direction {
-            ConfigCycleDirection::Next => CycleDirection::Next,
-            ConfigCycleDirection::Previous => CycleDirection::Previous,
-        }),
+        BindingAction::CycleColumnWidth(direction) => {
+            Action::CycleColumnWidth(runtime_cycle(*direction))
+        }
         BindingAction::ToggleFullWidth => Action::ToggleFullWidth,
         BindingAction::ExpandColumn => Action::ExpandColumn,
-        BindingAction::FocusCycle(direction) => Action::FocusCycle(match direction {
-            ConfigCycleDirection::Next => CycleDirection::Next,
-            ConfigCycleDirection::Previous => CycleDirection::Previous,
-        }),
-        BindingAction::CycleLayout(direction) => Action::CycleLayout(match direction {
-            ConfigCycleDirection::Next => CycleDirection::Next,
-            ConfigCycleDirection::Previous => CycleDirection::Previous,
-        }),
+        BindingAction::FocusCycle(direction) => Action::FocusCycle(runtime_cycle(*direction)),
+        BindingAction::CycleLayout(direction) => Action::CycleLayout(runtime_cycle(*direction)),
         BindingAction::ResetLayout(scope) => Action::ResetLayout(match scope {
             ConfigLayoutResetScope::Current => LayoutResetScope::Current,
             ConfigLayoutResetScope::All => LayoutResetScope::All,
         }),
         BindingAction::CycleMasterPosition(direction) => {
-            Action::CycleMasterPosition(match direction {
-                ConfigCycleDirection::Next => CycleDirection::Next,
-                ConfigCycleDirection::Previous => CycleDirection::Previous,
-            })
+            Action::CycleMasterPosition(runtime_cycle(*direction))
         }
         BindingAction::SetLayout(layout) => Action::SetLayout(*layout),
         BindingAction::FocusDirection(direction) => {
             Action::FocusDirection(runtime_direction(*direction))
         }
         BindingAction::FocusOutput(direction) => Action::FocusOutput(runtime_direction(*direction)),
+        BindingAction::FocusOutputCycle(direction) => {
+            Action::FocusOutputCycle(runtime_cycle(*direction))
+        }
         BindingAction::MoveDirection(direction) => {
             Action::MoveDirection(runtime_direction(*direction))
         }
         BindingAction::MoveToOutput(direction) => {
             Action::MoveToOutput(runtime_direction(*direction))
+        }
+        BindingAction::MoveToOutputCycle(direction) => {
+            Action::MoveToOutputCycle(runtime_cycle(*direction))
         }
         BindingAction::SwitchWorkspace(number) => {
             Action::SwitchWorkspace(WorkspaceId::from_number(*number)?)
@@ -755,6 +758,13 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::MoveWindow | BindingAction::ResizeWindow => return None,
     };
     Some(BoundAction::Queued(action))
+}
+
+fn runtime_cycle(direction: ConfigCycleDirection) -> CycleDirection {
+    match direction {
+        ConfigCycleDirection::Next => CycleDirection::Next,
+        ConfigCycleDirection::Previous => CycleDirection::Previous,
+    }
 }
 
 fn runtime_direction(direction: ConfigDirection) -> Direction {

@@ -765,6 +765,13 @@ for _, binding in ipairs({
     sweets.bind("MOD+Ctrl+Shift+" .. key, "move_output_" .. direction)
 end
 
+-- Cycle monitors instead of naming a direction. Worth binding from three
+-- monitors up, where a direction runs out at the edge and these wrap.
+-- sweets.bind("MOD+Ctrl+Tab", "focus_output_next")
+-- sweets.bind("MOD+Ctrl+Shift+Tab", "focus_output_prev")
+-- sweets.bind("MOD+Ctrl+Shift+N", "move_output_next")
+-- sweets.bind("MOD+Ctrl+Shift+P", "move_output_prev")
+
 -- Switch workspaces. Add Shift to move the focused window.
 -- general.workspace_move_follow controls whether focus follows.
 for number = 1, 9 do
@@ -807,6 +814,12 @@ sweets.bind("MOD+Shift+U", "reset_all_layouts")
 
 -- Promote the focused window to the master slot, or demote it again.
 -- sweets.bind("MOD+Shift+Return", "swap_with_master")
+
+-- Roll the whole stack by one instead of swapping two windows, leaving focus
+-- where it is, and jump to the master slot or back to the stack.
+-- sweets.bind("MOD+Shift+J", "rotate_next")
+-- sweets.bind("MOD+Shift+K", "rotate_prev")
+-- sweets.bind("MOD+Return", "focus_master")
 
 -- Scrolling layout: stack a window into the neighbouring column or take it out,
 -- move a whole column, and jump to either end of the strip

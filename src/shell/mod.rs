@@ -735,6 +735,35 @@ impl ShellState {
         true
     }
 
+    pub(crate) fn rotate_stack(&mut self, direction: CycleDirection) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.rotate_stack(direction) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
+    pub(crate) fn focus_master(&mut self) -> Option<KeyboardFocusChange> {
+        let shared_slot = self
+            .desktop
+            .focused()
+            .is_some_and(|id| focus_changes_presentation(self.desktop.layout_for_view(id)));
+        if shared_slot {
+            self.capture_resize_presentation();
+        }
+        if self.desktop.focus_master() {
+            if shared_slot {
+                self.stage_resize_transaction();
+            }
+            self.sync_toplevel_configures();
+        } else if shared_slot {
+            self.finish_resize_transactions();
+        }
+        self.deliver_keyboard_focus()
+    }
+
     pub(crate) fn consume_or_expel(&mut self, side: ColumnSide) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.consume_or_expel(side) {
@@ -879,6 +908,20 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
+    pub(crate) fn cycle_output_focus(
+        &mut self,
+        direction: CycleDirection,
+    ) -> Option<KeyboardFocusChange> {
+        self.capture_resize_presentation();
+        if self.desktop.cycle_output_focus(direction) {
+            self.stage_resize_transaction();
+            self.sync_toplevel_configures();
+        } else {
+            self.finish_resize_transactions();
+        }
+        self.deliver_keyboard_focus()
+    }
+
     pub(crate) fn focus_output_at(
         &mut self,
         location: (f64, f64),
@@ -900,6 +943,24 @@ impl ShellState {
             .map(str::to_owned);
         self.capture_resize_presentation();
         if !self.desktop.move_focused_to_output(direction) {
+            self.finish_resize_transactions();
+            return self.deliver_keyboard_focus();
+        }
+        self.qualify_keyboard_output_move(moved, source_output);
+        self.stage_resize_transaction();
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn cycle_focused_to_output(
+        &mut self,
+        direction: CycleDirection,
+    ) -> Option<KeyboardFocusChange> {
+        let moved = self.desktop.focused();
+        let source_output = moved
+            .and_then(|id| self.desktop.output_name_for_view(id))
+            .map(str::to_owned);
+        self.capture_resize_presentation();
+        if !self.desktop.cycle_focused_to_output(direction) {
             self.finish_resize_transactions();
             return self.deliver_keyboard_focus();
         }
