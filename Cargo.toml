@@ -68,6 +68,8 @@ workspace = true
 [dependencies]
 calloop.workspace = true
 glam = "0.33.3"
+# Smithay pulls this in; the direct entry only enables libinput 1.21 for DWTP.
+input = { version = "0.10.0", default-features = false, features = ["libinput_1_21"] }
 nix.workspace = true
 pangocairo = "0.21.5"
 rand.workspace = true

@@ -1,5 +1,5 @@
 use smithay::{backend::input::Axis, input::pointer::AxisFrame};
-use sweets_config::ScrollDirection;
+use sweets_config::{ScrollDirection, ScrollFactor};
 
 /// value of one wheel detent in the `v120` units libinput reports
 const DETENT: i32 = 120;
@@ -83,6 +83,42 @@ fn discrete_delta(axis: Axis, frame: &AxisFrame) -> i32 {
     (amount * f64::from(DETENT) / 15.0) as i32
 }
 
+/// scales the scroll distance a client receives by a device's factor
+#[derive(Default)]
+pub(super) struct ScrollScaler {
+    remainder: (f64, f64),
+}
+
+impl ScrollScaler {
+    pub(super) fn scale(&mut self, mut frame: AxisFrame, factor: ScrollFactor) -> AxisFrame {
+        if factor.is_default() {
+            self.remainder = (0.0, 0.0);
+            return frame;
+        }
+        let factor = factor.as_f64();
+        frame.axis = (frame.axis.0 * factor, frame.axis.1 * factor);
+        frame.v120 = frame.v120.map(|(horizontal, vertical)| {
+            (
+                carry(&mut self.remainder.0, horizontal, factor),
+                carry(&mut self.remainder.1, vertical, factor),
+            )
+        });
+        frame
+    }
+}
+
+fn carry(remainder: &mut f64, value: i32, factor: f64) -> i32 {
+    // a reversal drops what the other direction had gathered
+    if value == 0 || remainder.signum() != f64::from(value).signum() {
+        *remainder = 0.0;
+    }
+    let exact = f64::from(value) * factor + *remainder;
+    // absorbs float error so 5.999... is not delivered as 5
+    let whole = (exact + exact.signum() * 1e-9).trunc();
+    *remainder = exact - whole;
+    whole as i32
+}
+
 #[cfg(test)]
 mod tests {
     use smithay::{
@@ -91,7 +127,7 @@ mod tests {
     };
     use sweets_config::ScrollDirection;
 
-    use super::ScrollTicks;
+    use super::{ScrollScaler, ScrollTicks};
 
     fn wheel(v120: i32) -> AxisFrame {
         AxisFrame::new(0)
@@ -132,5 +168,18 @@ mod tests {
             .source(AxisSource::Finger)
             .value(Axis::Vertical, 240.0);
         assert_eq!(ticks.accumulate(&frame), None);
+    }
+
+    #[test]
+    fn a_small_factor_still_scrolls_a_high_resolution_wheel() {
+        let factor = sweets_config::ScrollFactor::new(0.05).expect("0.05 is in range");
+        let mut scaler = ScrollScaler::default();
+        let delivered: i32 = (0..8)
+            .filter_map(|_| scaler.scale(wheel(15), factor).v120)
+            .map(|(_, vertical)| vertical)
+            .sum();
+        assert_eq!(delivered, 6, "one detent at 0.05 is six v120 units");
+        let reversed = scaler.scale(wheel(-120), factor).v120;
+        assert_eq!(reversed, Some((0, -6)), "a reversal starts from zero");
     }
 }

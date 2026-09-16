@@ -4,7 +4,7 @@ mod key;
 pub(crate) mod lua;
 mod mode;
 mod modifier;
-mod pointer;
+pub(crate) mod pointer;
 mod trigger;
 
 use std::{collections::HashSet, sync::Arc, time::Duration};

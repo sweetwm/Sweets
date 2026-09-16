@@ -1,0 +1,334 @@
+use smithay::reexports::input::{
+    Device, DeviceConfigError, DeviceConfigResult, DragLockState, ScrollButtonLockState,
+    ScrollMethod as LibinputScrollMethod, SendEventsMode, TapButtonMap,
+};
+use sweets_config::{InputSettings, ScrollFactor};
+use tracing::{debug, info, warn};
+
+use super::{
+    NativeInputDevice,
+    snapshot::{libinput_click_method, libinput_profile, libinput_scroll_method, libinput_tap_map},
+};
+
+impl NativeInputDevice {
+    /// applies every libinput setting, restoring the device default for each
+    /// one the configuration leaves out
+    pub(super) fn apply_settings(&mut self, settings: InputSettings) {
+        self.apply_send_events(settings);
+        self.apply_tapping(settings);
+        self.apply_boolean_settings(settings);
+        self.apply_acceleration(settings);
+        self.apply_scrolling(settings);
+        self.supported_settings.push("scroll_factor");
+        self.scroll_factor = settings.scroll_factor().unwrap_or(ScrollFactor::DEFAULT);
+    }
+
+    fn apply_send_events(&mut self, settings: InputSettings) {
+        if !self
+            .device
+            .config_send_events_modes()
+            .contains(SendEventsMode::DISABLED)
+        {
+            self.unsupported_if_configured("enabled", settings.enabled());
+            return;
+        }
+        self.supported_settings.push("enabled");
+        let enabled = settings.enabled().unwrap_or(true);
+        let current = self.device.config_send_events_mode();
+        let target = if enabled {
+            SendEventsMode::ENABLED
+        } else {
+            SendEventsMode::DISABLED
+        };
+        if current != target {
+            // a device that stops responding must be explainable from the log
+            info!(
+                id = self.id,
+                name = self.name,
+                enabled,
+                "changing native input device event delivery"
+            );
+        }
+        self.apply_value("enabled", current, target, |device, mode| {
+            device.config_send_events_set_mode(mode)
+        });
+    }
+
+    fn apply_tapping(&mut self, settings: InputSettings) {
+        if !self.touchpad {
+            self.unsupported_if_configured("tap", settings.tap());
+            self.unsupported_if_configured("tap_drag", settings.tap_drag());
+            self.unsupported_if_configured("tap_drag_lock", settings.tap_drag_lock());
+            self.unsupported_if_configured("tap_button_map", settings.tap_button_map());
+            return;
+        }
+        self.supported_settings
+            .extend(["tap", "tap_drag", "tap_drag_lock"]);
+        self.apply_value(
+            "tap",
+            self.device.config_tap_enabled(),
+            settings
+                .tap()
+                .unwrap_or_else(|| self.device.config_tap_default_enabled()),
+            |device, value| device.config_tap_set_enabled(value),
+        );
+        self.apply_value(
+            "tap_drag",
+            self.device.config_tap_drag_enabled(),
+            settings
+                .tap_drag()
+                .unwrap_or_else(|| self.device.config_tap_default_drag_enabled()),
+            |device, value| device.config_tap_set_drag_enabled(value),
+        );
+        let default_lock =
+            self.device.config_tap_default_drag_lock_enabled() != DragLockState::Disabled;
+        self.apply_value(
+            "tap_drag_lock",
+            self.device.config_tap_drag_lock_enabled(),
+            settings.tap_drag_lock().unwrap_or(default_lock),
+            |device, value| {
+                device.config_tap_set_drag_lock_enabled(if value {
+                    DragLockState::EnabledTimeout
+                } else {
+                    DragLockState::Disabled
+                })
+            },
+        );
+        let default_map = self.device.config_tap_default_button_map();
+        // libinput offers both maps on every device that has a tap map at all
+        let maps = if default_map.is_some() {
+            vec![TapButtonMap::LeftRightMiddle, TapButtonMap::LeftMiddleRight]
+        } else {
+            Vec::new()
+        };
+        self.apply_choice(
+            "tap_button_map",
+            settings.tap_button_map().map(libinput_tap_map),
+            Choice {
+                default: default_map,
+                available: maps,
+                current: self.device.config_tap_button_map(),
+            },
+            Device::config_tap_set_button_map,
+        );
+    }
+
+    fn apply_boolean_settings(&mut self, settings: InputSettings) {
+        self.apply_optional_bool(
+            "natural_scroll",
+            settings.natural_scroll(),
+            self.device.config_scroll_has_natural_scroll(),
+            self.device.config_scroll_natural_scroll_enabled(),
+            self.device.config_scroll_default_natural_scroll_enabled(),
+            |device, value| device.config_scroll_set_natural_scroll_enabled(value),
+        );
+        self.apply_optional_bool(
+            "left_handed",
+            settings.left_handed(),
+            self.device.config_left_handed_is_available(),
+            self.device.config_left_handed(),
+            self.device.config_left_handed_default(),
+            |device, value| device.config_left_handed_set(value),
+        );
+        self.apply_optional_bool(
+            "middle_emulation",
+            settings.middle_emulation(),
+            self.device.config_middle_emulation_is_available(),
+            self.device.config_middle_emulation_enabled(),
+            self.device.config_middle_emulation_default_enabled(),
+            |device, value| device.config_middle_emulation_set_enabled(value),
+        );
+        self.apply_optional_bool(
+            "disable_while_typing",
+            settings.disable_while_typing(),
+            self.device.config_dwt_is_available(),
+            self.device.config_dwt_enabled(),
+            self.device.config_dwt_default_enabled(),
+            |device, value| device.config_dwt_set_enabled(value),
+        );
+        self.apply_optional_bool(
+            "disable_while_trackpointing",
+            settings.disable_while_trackpointing(),
+            self.device.config_dwtp_is_available(),
+            self.device.config_dwtp_enabled(),
+            self.device.config_dwtp_default_enabled(),
+            |device, value| device.config_dwtp_set_enabled(value),
+        );
+    }
+
+    fn apply_acceleration(&mut self, settings: InputSettings) {
+        if self.device.config_accel_is_available() {
+            self.supported_settings.push("accel_speed");
+            self.apply_value(
+                "accel_speed",
+                self.device.config_accel_speed(),
+                settings
+                    .accel_speed()
+                    .map(sweets_config::AccelSpeed::as_f64)
+                    .unwrap_or_else(|| self.device.config_accel_default_speed()),
+                |device, value| device.config_accel_set_speed(value),
+            );
+        } else {
+            self.unsupported_if_configured("accel_speed", settings.accel_speed());
+        }
+        self.apply_choice(
+            "accel_profile",
+            settings.accel_profile().map(libinput_profile),
+            Choice {
+                default: self.device.config_accel_default_profile(),
+                available: self.device.config_accel_profiles(),
+                current: self.device.config_accel_profile(),
+            },
+            Device::config_accel_set_profile,
+        );
+        self.apply_choice(
+            "click_method",
+            settings.click_method().map(libinput_click_method),
+            Choice {
+                default: self.device.config_click_default_method(),
+                available: self.device.config_click_methods(),
+                current: self.device.config_click_method(),
+            },
+            Device::config_click_set_method,
+        );
+    }
+
+    fn apply_scrolling(&mut self, settings: InputSettings) {
+        let mut methods = self.device.config_scroll_methods();
+        // libinput encodes "no scroll" as zero, so the bitmask never lists it
+        if !methods.is_empty() {
+            methods.push(LibinputScrollMethod::NoScroll);
+        }
+        let button_down = methods.contains(&LibinputScrollMethod::OnButtonDown);
+        self.apply_choice(
+            "scroll_method",
+            settings.scroll_method().map(libinput_scroll_method),
+            Choice {
+                default: self.device.config_scroll_default_method(),
+                available: methods,
+                current: self.device.config_scroll_method(),
+            },
+            Device::config_scroll_set_method,
+        );
+        if !button_down {
+            self.unsupported_if_configured("scroll_button", settings.scroll_button());
+            self.unsupported_if_configured("scroll_button_lock", settings.scroll_button_lock());
+            return;
+        }
+        self.supported_settings
+            .extend(["scroll_button", "scroll_button_lock"]);
+        self.apply_value(
+            "scroll_button",
+            self.device.config_scroll_button(),
+            settings
+                .scroll_button()
+                .map(sweets_config::ScrollButton::code)
+                .unwrap_or_else(|| self.device.config_scroll_default_button()),
+            Device::config_scroll_set_button,
+        );
+        let default_lock =
+            self.device.config_scroll_default_button_lock() == ScrollButtonLockState::Enabled;
+        self.apply_value(
+            "scroll_button_lock",
+            self.device.config_scroll_button_lock() == ScrollButtonLockState::Enabled,
+            settings.scroll_button_lock().unwrap_or(default_lock),
+            |device, value| {
+                device.config_scroll_set_button_lock(if value {
+                    ScrollButtonLockState::Enabled
+                } else {
+                    ScrollButtonLockState::Disabled
+                })
+            },
+        );
+    }
+
+    fn apply_optional_bool(
+        &mut self,
+        property: &'static str,
+        configured: Option<bool>,
+        supported: bool,
+        current: bool,
+        default: bool,
+        set: impl FnOnce(&mut Device, bool) -> DeviceConfigResult,
+    ) {
+        if supported {
+            self.supported_settings.push(property);
+            self.apply_value(property, current, configured.unwrap_or(default), set);
+        } else {
+            self.unsupported_if_configured(property, configured);
+        }
+    }
+
+    /// picks one of the values a device offers, falling back to its default
+    fn apply_choice<T: Copy + PartialEq>(
+        &mut self,
+        property: &'static str,
+        configured: Option<T>,
+        choice: Choice<T>,
+        set: impl FnOnce(&mut Device, T) -> DeviceConfigResult,
+    ) {
+        let target = configured.or(choice.default);
+        match target.filter(|target| choice.available.contains(target)) {
+            Some(target) => {
+                self.supported_settings.push(property);
+                self.apply_value(property, choice.current, Some(target), |device, value| {
+                    value.map_or(Ok(()), |value| set(device, value))
+                });
+            }
+            None => self.unsupported_if_configured(property, configured),
+        }
+    }
+
+    fn apply_value<T: PartialEq>(
+        &mut self,
+        property: &'static str,
+        current: T,
+        target: T,
+        set: impl FnOnce(&mut Device, T) -> DeviceConfigResult,
+    ) {
+        if current == target {
+            return;
+        }
+        match set(&mut self.device, target) {
+            Ok(()) => {}
+            Err(DeviceConfigError::Unsupported) => {
+                self.unsupported_settings.push(property);
+                debug!(
+                    id = self.id,
+                    name = self.name,
+                    property,
+                    "native input setting is unsupported by this device"
+                );
+            }
+            Err(DeviceConfigError::Invalid) => {
+                let warning = format!("{property}: libinput rejected the validated value");
+                self.warnings.push(warning);
+                warn!(
+                    id = self.id,
+                    name = self.name,
+                    property,
+                    "failed to apply native input setting; preserving the previous value"
+                );
+            }
+        }
+    }
+
+    fn unsupported_if_configured<T>(&mut self, property: &'static str, value: Option<T>) {
+        if value.is_some() {
+            self.unsupported_settings.push(property);
+            debug!(
+                id = self.id,
+                name = self.name,
+                property,
+                "native input device does not offer a configured setting"
+            );
+        }
+    }
+}
+
+/// what a device reports about one multiple-choice setting
+struct Choice<T> {
+    default: Option<T>,
+    available: Vec<T>,
+    current: Option<T>,
+}

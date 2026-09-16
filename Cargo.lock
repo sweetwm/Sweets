@@ -1761,6 +1761,7 @@ version = "0.6.0-alpha.6"
 dependencies = [
  "calloop",
  "glam",
+ "input",
  "nix",
  "pangocairo",
  "rand",

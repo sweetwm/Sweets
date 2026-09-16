@@ -80,8 +80,12 @@ impl PointerTemplate {
 /// parses one mouse button specification, for example `MOD+BTN_LEFT`
 pub(crate) fn parse_button(spec: &str) -> Result<PointerTemplate, String> {
     let (modifiers, name) = split(spec, "mouse button")?;
-    let button = button_code(name)
-        .ok_or_else(|| format!("unknown mouse button `{name}`, expected one of {}", names()))?;
+    let button = button_code(name).ok_or_else(|| {
+        format!(
+            "unknown mouse button `{name}`, expected one of {}",
+            button_names()
+        )
+    })?;
     Ok(PointerTemplate {
         modifiers,
         target: PointerTarget::Button(button),
@@ -121,7 +125,7 @@ fn split<'spec>(spec: &'spec str, owner: &str) -> Result<(ModifierTemplate, &'sp
     Ok((ModifierTemplate::parse(parts)?, name))
 }
 
-fn button_code(name: &str) -> Option<u32> {
+pub(crate) fn button_code(name: &str) -> Option<u32> {
     BUTTON_NAMES
         .iter()
         .find(|(candidate, _)| name.eq_ignore_ascii_case(candidate))
@@ -135,7 +139,7 @@ fn scroll_direction(name: &str) -> Option<ScrollDirection> {
         .map(|(_, direction)| *direction)
 }
 
-fn names() -> String {
+pub(crate) fn button_names() -> String {
     BUTTON_NAMES
         .iter()
         .map(|(name, _)| name.to_uppercase())

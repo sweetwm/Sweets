@@ -241,7 +241,9 @@ impl State {
                 self.ipc_window_icon(query).map(ResponseData::WindowIcon)
             }
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),
-            RequestKind::Input(input) => self.ipc_input(input).map(ResponseData::Input),
+            RequestKind::Input(input) => self
+                .ipc_input(input)
+                .map(|input| ResponseData::Input(Box::new(input))),
             RequestKind::Frames => Ok(ResponseData::Frames(
                 self.frame_clock_snapshots(crate::frame::monotonic_now()),
             )),
