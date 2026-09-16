@@ -15,8 +15,11 @@ use sweets_config::{
     LayoutResetScope as ConfigLayoutResetScope, ResizeAxis as ConfigResizeAxis,
     ResizeDirection as ConfigResizeDirection, ScrollDirection,
 };
-use tracing::error;
+use tracing::{debug, error, trace};
 
+use super::repeat::{
+    BindingRepeat, BindingRepeatCancel, BindingRepeatTimerUpdate, HeldBinding, KeyRepeat,
+};
 use crate::desktop::{
     ColumnEdge, ColumnSide, CycleDirection, Direction, LayoutResetScope, ResizeAxis,
     ResizeDirection, WorkspaceId,
@@ -190,6 +193,8 @@ enum BoundAction {
 pub(crate) enum ButtonMatch {
     Grab(GrabRequest),
     Action(DispatchedAction),
+    /// the binding ran too recently. The press is consumed and does nothing
+    CoolingDown,
 }
 
 /// one complete binding set: the default set, or one declared mode
@@ -206,6 +211,23 @@ pub(super) struct ShortcutState {
     pending: Option<PendingSequence>,
     suppressed_keys: HashSet<Keycode>,
     suppressed_buttons: HashSet<u32>,
+    repeat: BindingRepeat,
+}
+
+/// the lock and inhibition facts a held repeat was matched under
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HeldRepeat {
+    pub(crate) keycode: Keycode,
+    pub(crate) locked: bool,
+    pub(crate) allows_inhibited: bool,
+}
+
+/// what one repeat registration firing resolved to
+pub(crate) enum RepeatTick {
+    Stale,
+    /// schedule the next tick after the interval, running the action if the
+    /// binding's cooldown allowed it
+    Continue(Duration, Option<DispatchedAction>),
 }
 
 /// one modifier set that owns scroll bindings, and whether any of them may run
@@ -222,9 +244,23 @@ struct ShortcutNode {
     action: Option<BoundAction>,
     allows_inhibited: bool,
     allows_when_locked: bool,
-    /// rate limit and last run of a scroll binding; zero for every other kind
     cooldown: Duration,
     last_run: Option<Instant>,
+    repeats: bool,
+}
+
+impl ShortcutNode {
+    /// records a run unless the binding's cooldown refuses it
+    fn try_run(&mut self, now: Instant) -> bool {
+        if self
+            .last_run
+            .is_some_and(|last| now.saturating_duration_since(last) < self.cooldown)
+        {
+            return false;
+        }
+        self.last_run = Some(now);
+        true
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -272,6 +308,7 @@ impl ShortcutState {
             pending: None,
             suppressed_keys: HashSet::new(),
             suppressed_buttons: HashSet::new(),
+            repeat: BindingRepeat::new(KeyRepeat::from_config(config.keyboard())),
         };
         state.replace_bindings(config);
         state
@@ -281,6 +318,8 @@ impl ShortcutState {
     /// the three ways out of a mode whose own exit binding is wrong
     pub(super) fn replace_bindings(&mut self, config: &sweets_config::Config) {
         self.pending = None;
+        // a held node index means nothing in the rebuilt tries
+        self.repeat.cancel(BindingRepeatCancel::BindingsReplaced);
         self.current = DEFAULT_MODE;
         self.modes.clear();
         self.modes.push(build_trie(None, config.bindings()));
@@ -318,6 +357,7 @@ impl ShortcutState {
         }
         self.current = selected;
         self.pending = None;
+        self.repeat.cancel(BindingRepeatCancel::ModeChanged);
         true
     }
 
@@ -372,6 +412,7 @@ fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> Mo
         // only the leaf is marked
         trie.nodes[node].allows_when_locked = allows_when_locked;
         trie.nodes[node].cooldown = binding.cooldown().interval();
+        trie.nodes[node].repeats = binding.repeats();
         if let [BindingTrigger::Scroll(scroll)] = binding.sequence() {
             trie.record_scroll_modifiers(scroll.modifiers(), allows_when_locked);
         }
@@ -431,19 +472,15 @@ impl ShortcutState {
         if locked && !node.allows_when_locked {
             return None;
         }
-        if node
-            .last_run
-            .is_some_and(|last| now.duration_since(last) < node.cooldown)
-        {
-            return None;
-        }
         let BoundAction::Queued(action) = node.action.clone()? else {
             // a grab holds the button that started it, and the configuration
             // boundary refuses one on any other trigger
             error!("discarding an internally invalid configured scroll binding");
             return None;
         };
-        node.last_run = Some(now);
+        if !node.try_run(now) {
+            return None;
+        }
         Some(self.dispatched(action, locked))
     }
 
@@ -454,21 +491,25 @@ impl ShortcutState {
         button: u32,
         modifiers: Option<BindingModifiers>,
         locked: bool,
+        now: Instant,
     ) -> Option<ButtonMatch> {
         let modifiers = modifiers?;
         let mode = self.resolving_mode(locked);
         let trigger = BindingTrigger::Button(BindingButton::new(modifiers, button));
-        let trie = self.modes.get(mode)?;
-        let node = trie
-            .nodes
-            .get(*trie.nodes.first()?.children.get(&trigger)?)?;
+        let trie = self.modes.get_mut(mode)?;
+        let node = *trie.nodes.first()?.children.get(&trigger)?;
+        let node = trie.nodes.get_mut(node)?;
         if locked && !node.allows_when_locked {
             return None;
         }
         match node.action.clone()? {
             BoundAction::Grab(request) => Some(ButtonMatch::Grab(request)),
             BoundAction::Queued(action) => {
+                let runs = node.try_run(now);
                 self.suppressed_buttons.insert(button);
+                if !runs {
+                    return Some(ButtonMatch::CoolingDown);
+                }
                 Some(ButtonMatch::Action(self.dispatched(action, locked)))
             }
         }
@@ -489,12 +530,60 @@ impl ShortcutState {
 
     pub(super) fn clear_suppressed_input(&mut self) {
         self.pending = None;
+        self.repeat.cancel(BindingRepeatCancel::InputCleared);
         self.suppressed_keys.clear();
         self.suppressed_buttons.clear();
     }
 
     pub(super) fn cancel_pending_sequence(&mut self) {
         self.pending = None;
+    }
+
+    pub(super) fn held_repeat(&self) -> Option<HeldRepeat> {
+        self.repeat.held().map(|held| HeldRepeat {
+            keycode: held.keycode,
+            locked: held.locked,
+            allows_inhibited: held.allows_inhibited,
+        })
+    }
+
+    pub(super) fn cancel_repeat(&mut self, reason: BindingRepeatCancel) -> bool {
+        self.repeat.cancel(reason)
+    }
+
+    pub(super) fn replace_key_repeat(&mut self, key_repeat: KeyRepeat) {
+        self.repeat.replace_key_repeat(key_repeat);
+    }
+
+    pub(super) fn take_repeat_timer_update(&mut self) -> BindingRepeatTimerUpdate {
+        self.repeat.take_update()
+    }
+
+    /// runs the held binding once more, unless its cooldown refuses it
+    pub(super) fn repeat_tick(&mut self, revision: u64, now: Instant) -> RepeatTick {
+        let Some((held, interval)) = self.repeat.tick(revision) else {
+            return RepeatTick::Stale;
+        };
+        let node = self
+            .modes
+            .get_mut(held.mode)
+            .and_then(|trie| trie.nodes.get_mut(held.node));
+        let Some(node) = node else {
+            // every rebuild and mode change cancels first, so this is unreachable
+            error!("stopped a binding repeat whose trie node no longer exists");
+            self.repeat.cancel(BindingRepeatCancel::BindingsReplaced);
+            return RepeatTick::Stale;
+        };
+        let Some(BoundAction::Queued(action)) = node.action.clone() else {
+            error!("stopped a binding repeat on a node without a queued action");
+            self.repeat.cancel(BindingRepeatCancel::BindingsReplaced);
+            return RepeatTick::Stale;
+        };
+        if !node.try_run(now) {
+            trace!(keycode = ?held.keycode, "skipped a binding repeat inside its cooldown");
+            return RepeatTick::Continue(interval, None);
+        }
+        RepeatTick::Continue(interval, Some(self.dispatched(action, held.locked)))
     }
 
     pub(super) fn filter(
@@ -555,12 +644,23 @@ impl ShortcutState {
         inhibited: bool,
         now: Instant,
     ) -> FilterResult<Option<DispatchedAction>> {
-        if event.state == KeyState::Released && self.suppressed_keys.remove(&event.keycode) {
-            return FilterResult::Intercept(None);
+        if event.state == KeyState::Released {
+            if self
+                .repeat
+                .held()
+                .is_some_and(|held| held.keycode == event.keycode)
+            {
+                self.repeat.cancel(BindingRepeatCancel::Released);
+            }
+            if self.suppressed_keys.remove(&event.keycode) {
+                return FilterResult::Intercept(None);
+            }
         }
         if event.state != KeyState::Pressed {
             return FilterResult::Forward;
         }
+        // like keyboard repeat, a new press ends whatever key was repeating
+        self.repeat.cancel(BindingRepeatCancel::OtherKeyPressed);
         if let Some(virtual_terminal) = event.virtual_terminal {
             self.pending = None;
             self.suppressed_keys.insert(event.keycode);
@@ -612,16 +712,8 @@ impl ShortcutState {
             return self.consume_mismatch(event.keycode, starting_node);
         }
 
-        if let Some(action) = child_node.action.clone() {
-            self.pending = None;
-            self.suppressed_keys.insert(event.keycode);
-            let BoundAction::Queued(action) = action else {
-                // a grab holds the button that started it, and the
-                // configuration boundary refuses one on a key binding
-                error!("discarding an internally invalid configured key binding");
-                return FilterResult::Intercept(None);
-            };
-            return FilterResult::Intercept(Some(self.dispatched(action, event.locked)));
+        if child_node.action.is_some() {
+            return self.run_key_binding(&event, mode, child, now);
         }
         if child_node.children.is_empty() {
             error!("discarding an internally incomplete configured key sequence");
@@ -634,6 +726,47 @@ impl ShortcutState {
         });
         self.suppressed_keys.insert(event.keycode);
         FilterResult::Intercept(None)
+    }
+
+    /// runs a matched key leaf and starts its repeat when it asked for one
+    fn run_key_binding(
+        &mut self,
+        event: &ShortcutEvent,
+        mode: usize,
+        node_index: usize,
+        now: Instant,
+    ) -> FilterResult<Option<DispatchedAction>> {
+        self.pending = None;
+        self.suppressed_keys.insert(event.keycode);
+        let Some(node) = self
+            .modes
+            .get_mut(mode)
+            .and_then(|trie| trie.nodes.get_mut(node_index))
+        else {
+            return FilterResult::Intercept(None);
+        };
+        let Some(BoundAction::Queued(action)) = node.action.clone() else {
+            // a grab holds the button that started it, and the configuration
+            // boundary refuses one on a key binding
+            error!("discarding an internally invalid configured key binding");
+            return FilterResult::Intercept(None);
+        };
+        let runs = node.try_run(now);
+        let held = node.repeats.then_some(HeldBinding {
+            keycode: event.keycode,
+            mode,
+            node: node_index,
+            locked: event.locked,
+            allows_inhibited: node.allows_inhibited,
+        });
+        if let Some(held) = held {
+            self.repeat.start(held);
+        }
+        if !runs {
+            debug!(keycode = ?event.keycode, "declined a key binding inside its cooldown");
+            return FilterResult::Intercept(None);
+        }
+        FilterResult::Intercept(Some(self.dispatched(action, event.locked)))
     }
 
     fn consume_mismatch(
@@ -1525,16 +1658,16 @@ mod tests {
     fn a_mouse_binding_shares_the_trie_with_the_built_in_grabs() {
         let mut shortcuts = ShortcutState::new(&pointer_config());
         assert_eq!(
-            shortcuts.match_button(0x110, SUPER, false),
+            shortcuts.match_button(0x110, SUPER, false, Instant::now()),
             Some(ButtonMatch::Grab(GrabRequest::Move)),
             "the built-in move grab survives an unrelated mouse declaration"
         );
         assert_eq!(
-            shortcuts.match_button(0x111, SUPER, false),
+            shortcuts.match_button(0x111, SUPER, false, Instant::now()),
             Some(ButtonMatch::Grab(GrabRequest::Resize))
         );
         assert_eq!(
-            shortcuts.match_button(0x112, SUPER, false),
+            shortcuts.match_button(0x112, SUPER, false, Instant::now()),
             Some(ButtonMatch::Action(DispatchedAction::denied(Action::Close)))
         );
         assert!(
@@ -1546,12 +1679,16 @@ mod tests {
             !shortcuts.release_suppressed_button(0x110),
             "a grab consumes its own release rather than the suppression table"
         );
-        assert_eq!(shortcuts.match_button(0x112, None, false), None);
+        assert_eq!(
+            shortcuts.match_button(0x112, None, false, Instant::now()),
+            None
+        );
         assert_eq!(
             shortcuts.match_button(
                 0x112,
                 Some(BindingModifiers::new(true, false, false, false)),
-                false
+                false,
+                Instant::now()
             ),
             None
         );
@@ -1561,13 +1698,17 @@ mod tests {
     #[test]
     fn only_an_authorized_mouse_binding_runs_while_locked() {
         let mut shortcuts = ShortcutState::new(&pointer_config());
-        assert_eq!(shortcuts.match_button(0x112, SUPER, true), None);
         assert_eq!(
-            shortcuts.match_button(0x110, SUPER, true),
+            shortcuts.match_button(0x112, SUPER, true, Instant::now()),
+            None
+        );
+        assert_eq!(
+            shortcuts.match_button(0x110, SUPER, true, Instant::now()),
             None,
             "a grab is never authorized because only a spawn may be"
         );
-        let Some(ButtonMatch::Action(dispatched)) = shortcuts.match_button(0x113, SUPER, true)
+        let Some(ButtonMatch::Action(dispatched)) =
+            shortcuts.match_button(0x113, SUPER, true, Instant::now())
         else {
             panic!("an authorized mouse spawn should match while locked");
         };
@@ -1651,7 +1792,7 @@ mod tests {
         );
         assert!(shortcuts.pending.is_some());
         assert_eq!(
-            shortcuts.match_button(0x112, SUPER, false),
+            shortcuts.match_button(0x112, SUPER, false, Instant::now()),
             Some(ButtonMatch::Action(DispatchedAction::denied(Action::Close)))
         );
         assert!(shortcuts.pending.is_some());
@@ -1941,6 +2082,203 @@ mod mode_tests {
             result,
             FilterResult::Intercept(Some(dispatched))
                 if matches!(dispatched.action, Action::ChangeVt(_))
+        ));
+    }
+}
+
+#[cfg(test)]
+mod repeat_tests {
+    use std::{
+        path::Path,
+        time::{Duration, Instant},
+    };
+
+    use smithay::{
+        backend::input::{KeyState, Keycode},
+        input::keyboard::{FilterResult, keysyms as key},
+    };
+    use sweets_config::{BindingAction, BindingModeIndex, BindingModifiers};
+
+    use super::{
+        Action, BindingRepeatCancel, BindingRepeatTimerUpdate, ButtonMatch, RepeatTick,
+        ShortcutEvent, ShortcutState,
+    };
+
+    const VOLUME: Keycode = Keycode::new(123);
+    const MUTE: Keycode = Keycode::new(121);
+    const NONE: Option<BindingModifiers> = Some(BindingModifiers::new(false, false, false, false));
+    const SUPER: Option<BindingModifiers> = Some(BindingModifiers::new(false, false, false, true));
+
+    fn config() -> sweets_config::Config {
+        sweets_config::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"
+                sweets.bind("XF86AudioRaiseVolume", "spawn", { "up" },
+                            { repeating = true, cooldown = 100 })
+                sweets.bind("XF86AudioMute", "spawn", { "mute" }, { cooldown = 300 })
+                sweets.bind_mouse("MOD+BTN_MIDDLE", "close", { cooldown = 300 })
+                sweets.bind("MOD+r", "mode", "resize")
+                sweets.mode("resize", function()
+                    sweets.bind("Escape", "mode", "default")
+                end)
+            "#,
+        )
+        .expect("test repeat configuration should load")
+    }
+
+    fn key(
+        shortcuts: &mut ShortcutState,
+        keycode: Keycode,
+        state: KeyState,
+        keysym: u32,
+        now: Instant,
+    ) -> FilterResult<Option<Action>> {
+        let event = ShortcutEvent {
+            keycode,
+            state,
+            modifiers: NONE,
+            keysym: Some(keysym),
+            virtual_terminal: None,
+            locked: false,
+        };
+        match shortcuts.filter_key(event, false, now) {
+            FilterResult::Forward => FilterResult::Forward,
+            FilterResult::Intercept(dispatched) => {
+                FilterResult::Intercept(dispatched.map(|dispatched| dispatched.action))
+            }
+        }
+    }
+
+    fn scheduled(shortcuts: &mut ShortcutState) -> u64 {
+        match shortcuts.take_repeat_timer_update() {
+            BindingRepeatTimerUpdate::Schedule { revision, .. } => revision,
+            _ => panic!("expected a scheduled repeat"),
+        }
+    }
+
+    fn ticks(shortcuts: &mut ShortcutState, revision: u64, at: Instant) -> Option<bool> {
+        match shortcuts.repeat_tick(revision, at) {
+            RepeatTick::Stale => None,
+            RepeatTick::Continue(_, dispatched) => Some(dispatched.is_some()),
+        }
+    }
+
+    #[test]
+    fn a_held_binding_repeats_inside_its_cooldown_until_released() {
+        let mut shortcuts = ShortcutState::new(&config());
+        let start = Instant::now();
+        let volume = key::KEY_XF86AudioRaiseVolume;
+        assert!(matches!(
+            key(&mut shortcuts, VOLUME, KeyState::Pressed, volume, start),
+            FilterResult::Intercept(Some(Action::Spawn(_)))
+        ));
+        let revision = scheduled(&mut shortcuts);
+        assert_eq!(
+            ticks(&mut shortcuts, revision, start + Duration::from_millis(50)),
+            Some(false),
+            "a tick inside the cooldown keeps the repeat but runs nothing"
+        );
+        assert_eq!(
+            ticks(&mut shortcuts, revision, start + Duration::from_millis(100)),
+            Some(true)
+        );
+        assert!(matches!(
+            key(&mut shortcuts, VOLUME, KeyState::Released, volume, start),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            shortcuts.take_repeat_timer_update(),
+            BindingRepeatTimerUpdate::Cancel
+        ));
+        assert_eq!(ticks(&mut shortcuts, revision, start), None);
+    }
+
+    #[test]
+    fn only_an_opted_in_binding_repeats_and_another_press_ends_it() {
+        let mut shortcuts = ShortcutState::new(&config());
+        let now = Instant::now();
+        let _ = key(
+            &mut shortcuts,
+            MUTE,
+            KeyState::Pressed,
+            key::KEY_XF86AudioMute,
+            now,
+        );
+        assert!(shortcuts.held_repeat().is_none());
+
+        let volume = key::KEY_XF86AudioRaiseVolume;
+        let _ = key(&mut shortcuts, VOLUME, KeyState::Pressed, volume, now);
+        assert!(shortcuts.held_repeat().is_some());
+        let _ = key(
+            &mut shortcuts,
+            Keycode::new(38),
+            KeyState::Pressed,
+            key::KEY_a,
+            now,
+        );
+        assert!(shortcuts.held_repeat().is_none());
+    }
+
+    #[test]
+    fn a_mode_change_or_rebuild_ends_a_repeat() {
+        let config = config();
+        let mut shortcuts = ShortcutState::new(&config);
+        let volume = key::KEY_XF86AudioRaiseVolume;
+        let now = Instant::now();
+        let _ = key(&mut shortcuts, VOLUME, KeyState::Pressed, volume, now);
+        let resize = config
+            .bindings()
+            .iter()
+            .find_map(|binding| match binding.action() {
+                BindingAction::SetMode(index) if *index != BindingModeIndex::DEFAULT => {
+                    Some(*index)
+                }
+                _ => None,
+            })
+            .expect("the configuration enters one mode");
+        assert!(shortcuts.set_mode(resize));
+        assert!(shortcuts.held_repeat().is_none());
+
+        assert!(shortcuts.reset_mode());
+        let _ = key(&mut shortcuts, VOLUME, KeyState::Pressed, volume, now);
+        shortcuts.replace_bindings(&config);
+        assert!(shortcuts.held_repeat().is_none());
+        assert!(!shortcuts.cancel_repeat(BindingRepeatCancel::Released));
+    }
+
+    #[test]
+    fn a_cooldown_consumes_a_key_or_button_without_running_it() {
+        let mut shortcuts = ShortcutState::new(&config());
+        let start = Instant::now();
+        let mute = key::KEY_XF86AudioMute;
+        let _ = key(&mut shortcuts, MUTE, KeyState::Pressed, mute, start);
+        let _ = key(&mut shortcuts, MUTE, KeyState::Released, mute, start);
+        let soon = start + Duration::from_millis(299);
+        assert!(matches!(
+            key(&mut shortcuts, MUTE, KeyState::Pressed, mute, soon),
+            FilterResult::Intercept(None)
+        ));
+        assert!(
+            matches!(
+                key(&mut shortcuts, MUTE, KeyState::Released, mute, soon),
+                FilterResult::Intercept(None)
+            ),
+            "a refused press still balances its release"
+        );
+
+        assert!(matches!(
+            shortcuts.match_button(0x112, SUPER, false, start),
+            Some(ButtonMatch::Action(_))
+        ));
+        assert!(shortcuts.release_suppressed_button(0x112));
+        assert_eq!(
+            shortcuts.match_button(0x112, SUPER, false, soon),
+            Some(ButtonMatch::CoolingDown)
+        );
+        assert!(shortcuts.release_suppressed_button(0x112));
+        assert!(matches!(
+            shortcuts.match_button(0x112, SUPER, false, start + Duration::from_millis(300)),
+            Some(ButtonMatch::Action(_))
         ));
     }
 }

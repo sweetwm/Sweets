@@ -23,14 +23,18 @@ use crate::protocol::State;
 
 mod bindings;
 mod cursor;
+mod repeat;
 mod scroll;
 
-pub(crate) use bindings::{Action, ButtonMatch, DispatchedAction, GrabRequest, LockAuthority};
+pub(crate) use bindings::{
+    Action, ButtonMatch, DispatchedAction, GrabRequest, HeldRepeat, LockAuthority, RepeatTick,
+};
 use bindings::{ShortcutState, binding_modifiers};
 
 pub(crate) use bindings::binding_modifiers_for;
 use cursor::{CursorHidePolicies, CursorInactivity, CursorVisibility};
 pub(crate) use cursor::{CursorInactivityDeadline, CursorInactivityTimerUpdate};
+pub(crate) use repeat::{BindingRepeatCancel, BindingRepeatTimerUpdate};
 use scroll::{ScrollScaler, ScrollTicks};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -153,6 +157,28 @@ impl InputState {
         self.shortcuts.reset_mode()
     }
 
+    /// the binding a held key is repeating, if any
+    pub(crate) fn held_binding_repeat(&self) -> Option<HeldRepeat> {
+        self.shortcuts.held_repeat()
+    }
+
+    pub(crate) fn cancel_binding_repeat(&mut self, reason: BindingRepeatCancel) -> bool {
+        self.shortcuts.cancel_repeat(reason)
+    }
+
+    pub(crate) fn replace_key_repeat(&mut self, config: &sweets_config::KeyboardConfig) {
+        self.shortcuts
+            .replace_key_repeat(repeat::KeyRepeat::from_config(config));
+    }
+
+    pub(crate) fn take_binding_repeat_timer_update(&mut self) -> BindingRepeatTimerUpdate {
+        self.shortcuts.take_repeat_timer_update()
+    }
+
+    pub(crate) fn binding_repeat_tick(&mut self, revision: u64) -> RepeatTick {
+        self.shortcuts.repeat_tick(revision, Instant::now())
+    }
+
     pub(crate) fn pointer_config(&self) -> sweets_config::PointerConfig {
         self.pointer_config
     }
@@ -259,7 +285,7 @@ impl InputState {
         locked: bool,
     ) -> Option<ButtonMatch> {
         self.shortcuts
-            .match_button(button, binding_modifiers(modifiers), locked)
+            .match_button(button, binding_modifiers(modifiers), locked, Instant::now())
     }
 
     pub(crate) fn release_suppressed_button(&mut self, button: u32) -> bool {

@@ -45,11 +45,11 @@ pub use appearance::{
     ViewOpacity, resolve_view_appearance,
 };
 pub use binding::{
-    BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingKey, BindingModeIndex,
-    BindingModeName, BindingModeSet, BindingModifiers, BindingScroll, BindingTrigger, ColumnEdge,
-    ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, DirectCommand, Direction, LayoutResetScope,
-    ModKey, ModeIndicatorConfig, ModeIndicatorPosition, ResizeAxis, ResizeDirection,
-    ScrollCooldown, ScrollDirection,
+    BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingCooldown, BindingDescription,
+    BindingKey, BindingModeIndex, BindingModeName, BindingModeSet, BindingModifiers, BindingScroll,
+    BindingTrigger, ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, DirectCommand,
+    Direction, LayoutResetScope, ModKey, ModeIndicatorConfig, ModeIndicatorPosition, ResizeAxis,
+    ResizeDirection, ScrollDirection,
 };
 pub use blur::{BlurConfig, BlurMode, BlurNoise, BlurStrength};
 pub use border::{BorderConfig, BorderPaint};

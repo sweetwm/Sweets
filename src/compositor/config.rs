@@ -741,4 +741,13 @@ mod tests {
         );
         assert!(!bindings_differ(&before, &before));
     }
+
+    #[test]
+    fn editing_only_a_binding_option_still_rebuilds_the_bindings() {
+        let plain = config(r#"sweets.bind("XF86AudioRaiseVolume", "spawn", { "up" })"#);
+        let repeating = config(
+            r#"sweets.bind("XF86AudioRaiseVolume", "spawn", { "up" }, { repeating = true })"#,
+        );
+        assert!(bindings_differ(&repeating, &plain));
+    }
 }

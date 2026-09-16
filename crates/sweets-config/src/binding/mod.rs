@@ -203,11 +203,11 @@ impl BindingAction {
     }
 }
 
-/// rate limit applied to one scroll binding
+/// minimum interval between two runs of one binding
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct ScrollCooldown(u16);
+pub struct BindingCooldown(u16);
 
-impl ScrollCooldown {
+impl BindingCooldown {
     pub const MAX_MILLIS: i32 = 5_000;
 
     pub(crate) const fn from_millis(millis: u16) -> Self {
@@ -217,6 +217,50 @@ impl ScrollCooldown {
     pub const fn interval(self) -> Duration {
         Duration::from_millis(self.0 as u64)
     }
+
+    const fn is_set(self) -> bool {
+        self.0 != 0
+    }
+}
+
+/// plain text label for one binding, retained for a cheat sheet
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BindingDescription(Arc<str>);
+
+impl BindingDescription {
+    pub const MAX_BYTES: usize = 128;
+
+    pub(crate) fn parse(text: &str) -> Result<Self, String> {
+        if text.trim().is_empty() {
+            return Err("binding option description must not be empty".to_owned());
+        }
+        if text.len() > Self::MAX_BYTES {
+            return Err(format!(
+                "binding option description exceeds the {}-byte limit",
+                Self::MAX_BYTES
+            ));
+        }
+        if text.chars().any(char::is_control) {
+            return Err(
+                "binding option description must be one line without control characters".to_owned(),
+            );
+        }
+        Ok(Self(Arc::from(text)))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// behavior declared after a bindings action. A redeclaration replaces all of
+/// it together with the action
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct BindingOptions {
+    pub(crate) allow_when_locked: bool,
+    pub(crate) cooldown: BindingCooldown,
+    pub(crate) repeat: bool,
+    pub(crate) description: Option<BindingDescription>,
 }
 
 /// one canonical trigger sequence and its typed action
@@ -224,8 +268,7 @@ impl ScrollCooldown {
 pub struct Binding {
     sequence: Arc<[BindingTrigger]>,
     action: BindingAction,
-    allow_when_locked: bool,
-    cooldown: ScrollCooldown,
+    options: BindingOptions,
 }
 
 impl Binding {
@@ -233,8 +276,7 @@ impl Binding {
         Self {
             sequence: Arc::from([trigger]),
             action,
-            allow_when_locked: false,
-            cooldown: ScrollCooldown::default(),
+            options: BindingOptions::default(),
         }
     }
 
@@ -243,8 +285,7 @@ impl Binding {
         Self {
             sequence: sequence.into(),
             action: bind.action,
-            allow_when_locked: bind.allow_when_locked,
-            cooldown: bind.cooldown,
+            options: bind.options,
         }
     }
 
@@ -257,11 +298,20 @@ impl Binding {
     }
 
     pub fn allows_when_locked(&self) -> bool {
-        self.allow_when_locked
+        self.options.allow_when_locked
     }
 
-    pub fn cooldown(&self) -> ScrollCooldown {
-        self.cooldown
+    pub fn cooldown(&self) -> BindingCooldown {
+        self.options.cooldown
+    }
+
+    /// whether holding the key runs the action again at the keyboard repeat rate
+    pub fn repeats(&self) -> bool {
+        self.options.repeat
+    }
+
+    pub fn description(&self) -> Option<&BindingDescription> {
+        self.options.description.as_ref()
     }
 }
 
@@ -272,8 +322,7 @@ pub(crate) enum DeclaredAction {
 
 pub(crate) struct BindOptions {
     pub(crate) action: DeclaredAction,
-    pub(crate) allow_when_locked: bool,
-    pub(crate) cooldown: ScrollCooldown,
+    pub(crate) options: BindingOptions,
 }
 
 enum PendingKind {
@@ -284,8 +333,7 @@ enum PendingKind {
 /// one declaration after its action has been resolved and validated
 struct ResolvedBind {
     action: BindingAction,
-    allow_when_locked: bool,
-    cooldown: ScrollCooldown,
+    options: BindingOptions,
 }
 
 enum PendingTrigger {
@@ -496,8 +544,7 @@ fn build_set(
                 leaves_mode |= action == BindingAction::SetMode(BindingModeIndex::DEFAULT);
                 let resolved = ResolvedBind {
                     action,
-                    allow_when_locked: bind.allow_when_locked,
-                    cooldown: bind.cooldown,
+                    options: bind.options,
                 };
                 validate(&declaration, &resolved, &sequence)
                     .map_err(|error| (pending.layer, error))?;
@@ -606,7 +653,8 @@ fn validate(
              because it ends when the mouse button holding it is released"
         ));
     }
-    if bind.allow_when_locked {
+    let options = &bind.options;
+    if options.allow_when_locked {
         if !matches!(bind.action, BindingAction::Spawn(_)) {
             return Err(format!(
                 "{declaration} may not set allow_when_locked \
@@ -620,12 +668,26 @@ fn validate(
             ));
         }
     }
-    if bind.cooldown != ScrollCooldown::default()
-        && !matches!(sequence, [BindingTrigger::Scroll(_)])
-    {
+    if options.cooldown.is_set() && bind.action.requires_button() {
         return Err(format!(
-            "{declaration} may not set a cooldown because only a scroll binding is rate limited"
+            "{declaration} may not set a cooldown \
+             because an interactive pointer action lasts until its button is released"
         ));
+    }
+    if options.repeat {
+        let refusal = match sequence {
+            [BindingTrigger::Key(_)] => None,
+            [BindingTrigger::Button(_)] => {
+                Some("a held mouse button starts a grab or a click, never a repeated action")
+            }
+            [BindingTrigger::Scroll(_)] => Some("a scroll binding already runs once per detent"),
+            _ => Some("only the last key of a sequence is held, so a sequence cannot repeat"),
+        };
+        if let Some(refusal) = refusal {
+            return Err(format!(
+                "{declaration} may not set repeating because {refusal}"
+            ));
+        }
     }
     Ok(())
 }

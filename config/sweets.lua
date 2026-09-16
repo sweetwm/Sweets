@@ -888,14 +888,19 @@ sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 -- The lock screen ignores every binding unless it sets allow_when_locked. Only
 -- a single-key spawn may set it, so nothing here can be used to get past the
 -- lock. Remove it from a key you would rather not have working while locked.
-sweets.bind("XF86AudioRaiseVolume", "spawn", { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+", }, { allow_when_locked = true })
-sweets.bind("XF86AudioLowerVolume", "spawn", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-", }, { allow_when_locked = true })
+--
+-- repeating = true runs a binding again while its key is held, at the
+-- sweets.keyboard repeat_delay and repeat_rate. It is off unless set, and the
+-- toggles below leave it off. cooldown is the smallest gap in milliseconds
+-- between two runs of any binding, and description is a short label for it.
+sweets.bind("XF86AudioRaiseVolume", "spawn", { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+", }, { allow_when_locked = true, repeating = true })
+sweets.bind("XF86AudioLowerVolume", "spawn", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-", }, { allow_when_locked = true, repeating = true })
 sweets.bind("XF86AudioMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle", }, { allow_when_locked = true })
 sweets.bind("XF86AudioMicMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle", }, { allow_when_locked = true })
 
 -- Backlight brightness: step 5%.
-sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+", }, { allow_when_locked = true })
-sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-", }, { allow_when_locked = true })
+sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+", }, { allow_when_locked = true, repeating = true })
+sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-", }, { allow_when_locked = true, repeating = true })
 
 -- Media playback control.
 sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause", }, { allow_when_locked = true })
@@ -942,7 +947,8 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { allow_when_loc
 -- Buttons that are not bound reach the application normally.
 
 -- Scroll bindings read discrete wheel notches; a touchpad is left alone.
--- cooldown is the smallest gap in milliseconds between two runs.
+-- cooldown is the smallest gap in milliseconds between two runs, and works on
+-- mouse and key bindings too.
 --
 -- While a modifier that has any scroll binding is held, no scrolling under it
 -- reaches the application, in any direction.

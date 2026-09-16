@@ -54,6 +54,8 @@ impl State {
         let keyboard = self.keyboard.clone();
         let previous_modifiers = keyboard.modifier_state();
         if keymap_changed {
+            self.input
+                .cancel_binding_repeat(crate::input::BindingRepeatCancel::KeymapChanged);
             let physical_keymap = self.virtual_keyboard.prepare_physical_keymap(config)?;
             self.restore_physical_keyboard_after_virtual("physical-keymap-replaced");
             let xkb_config = XkbConfig {
@@ -77,6 +79,7 @@ impl State {
         }
         if repeat_changed {
             keyboard.change_repeat_info(config.repeat_rate(), config.repeat_delay());
+            self.input.replace_key_repeat(config);
         }
         Ok(())
     }

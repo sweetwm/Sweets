@@ -1,6 +1,7 @@
 use super::State;
 use crate::protocol::session::security;
 
+mod binding_repeat;
 mod cursor_visibility;
 pub(in crate::protocol) mod dnd;
 pub(in crate::protocol) mod extensions;
