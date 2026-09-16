@@ -346,9 +346,20 @@ sweets.keyboard({
 
 -- Monitors
 
--- Use connector names from the Sweets log.
+-- Run `sweets msg outputs` for connector names and monitor identities.
 -- Positions are logical; modes are physical. Each rule needs one field.
 -- Unlisted monitors use backend defaults and automatic placement.
+--
+-- Name a monitor by what it reports about itself and the rule survives moving
+-- the cable to another port. Every field you give must match. A connector rule
+-- wins over this one; two identical panels differ only in `serial`.
+--
+-- sweets.monitor({ make = "DEL", model = "S2719DGF" }, {
+--     -- "preferred", "highest", or "highest_refresh" instead of a size.
+--     -- A keyword still picks correctly after a firmware update.
+--     mode = "highest_refresh",
+--     scale = 1.5,
+-- })
 --
 -- sweets.monitor("DP-1", {
 --     position = { -2560, 0 },

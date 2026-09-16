@@ -6,7 +6,8 @@ use tracing::{debug, info, warn};
 use super::{NativeBackend, NativeBackendError};
 use crate::{
     backend::output_config::{
-        ConnectedOutput, DesiredOutputState, OutputConfigError, resolve_desired_outputs,
+        ConnectedOutput, DesiredOutputState, OutputConfigError, log_monitor_resolution,
+        resolve_desired_outputs, resolve_monitor_rules,
     },
     desktop::{OutputPlacement, OutputPlacementInput},
 };
@@ -72,8 +73,9 @@ impl NativeBackend {
     ) -> Result<bool, NativeBackendError> {
         let previous_rules = self.effective_monitor_rules();
         let previous_handles = self.output_handles();
-        let desired = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
-        let placements = placements_for(&desired, rules)?;
+        let resolved = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
+        let desired = resolved.desired;
+        let placements = placements_for(&desired, &resolved.rules)?;
         for device in self.devices.values() {
             device.validate_crtc_allocation(&desired)?;
         }
@@ -119,10 +121,10 @@ impl NativeBackend {
         &self,
         rules: &[sweets_config::MonitorRule],
     ) -> Result<(), NativeBackendError> {
-        let desired = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
-        placements_for(&desired, rules)?;
+        let resolved = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
+        placements_for(&resolved.desired, &resolved.rules)?;
         for device in self.devices.values() {
-            device.validate_crtc_allocation(&desired)?;
+            device.validate_crtc_allocation(&resolved.desired)?;
         }
         Ok(())
     }
@@ -135,10 +137,14 @@ impl NativeBackend {
         &self,
     ) -> Result<Vec<crate::backend::OutputHeadSnapshot>, NativeBackendError> {
         let rules = self.effective_monitor_rules();
-        let desired = resolve_desired_outputs(&self.connected_outputs()?, &rules)?;
+        let resolved = resolve_desired_outputs(&self.connected_outputs()?, &rules)?;
         let mut snapshots = Vec::new();
         for device in self.devices.values() {
-            snapshots.extend(device.output_head_snapshots(&desired, &rules, &self.power_states)?);
+            snapshots.extend(device.output_head_snapshots(
+                &resolved.desired,
+                &resolved.rules,
+                &self.power_states,
+            )?);
         }
         snapshots.sort_by(|first, second| first.name.cmp(&second.name));
         Ok(snapshots)
@@ -195,10 +201,10 @@ impl NativeBackend {
         rules: &[sweets_config::MonitorRule],
         preserved_handles: &HashMap<String, Output>,
     ) -> Result<(), NativeBackendError> {
-        let desired = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
-        let placements = placements_for(&desired, rules)?;
-        self.rebuild_to(&desired, Some(preserved_handles))?;
-        self.apply_desired_output_states(&desired)?;
+        let resolved = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
+        let placements = placements_for(&resolved.desired, &resolved.rules)?;
+        self.rebuild_to(&resolved.desired, Some(preserved_handles))?;
+        self.apply_desired_output_states(&resolved.desired)?;
         self.apply_output_placements(&placements);
         Ok(())
     }
@@ -208,11 +214,19 @@ impl NativeBackend {
         recovery: bool,
     ) -> Result<bool, NativeBackendError> {
         let requested_rules = self.requested_monitor_rules();
-        let mut rules = requested_rules.clone();
+        let connected = self.connected_outputs()?;
+        // degrade over the resolved rules: one rule per output, so dropping a
+        // capability for the panel that lacks it cannot reach the identical
+        // panel a description rule also covers
+        let baseline = resolve_monitor_rules(&connected, &requested_rules);
+        let mut rules = baseline.clone();
         loop {
             match self.apply_effective_monitor_rules(&rules) {
                 Ok(changed) => {
-                    self.recovery_monitor_rules = (rules != requested_rules).then_some(rules);
+                    if changed {
+                        log_monitor_resolution(&connected, &requested_rules);
+                    }
+                    self.recovery_monitor_rules = (rules != baseline).then_some(rules);
                     self.adaptive_sync_transition_failures.clear();
                     return Ok(changed);
                 }
@@ -246,7 +260,8 @@ impl NativeBackend {
                             %error,
                             "configured monitor rules leave no recovery output; enabling backend defaults"
                         );
-                        let desired = resolve_desired_outputs(&self.connected_outputs()?, &[])?;
+                        let resolved = resolve_desired_outputs(&self.connected_outputs()?, &[])?;
+                        let desired = resolved.desired;
                         let placements = placements_for(&desired, &[])?;
                         let changed = self.rebuild_to(&desired, None)?;
                         let state_changed = self.apply_desired_output_states(&desired)?;
@@ -380,7 +395,7 @@ fn merge_monitor_rules(
     for rule in runtime {
         match effective
             .iter()
-            .position(|configured| configured.name() == rule.name())
+            .position(|configured| configured.selector() == rule.selector())
         {
             Some(index) => effective[index] = rule.clone(),
             None => effective.push(rule.clone()),
@@ -406,7 +421,7 @@ fn adaptive_sync_failure_output(error: &NativeBackendError) -> Option<&str> {
 
 fn disable_adaptive_sync(rules: &mut [sweets_config::MonitorRule], output: &str) -> bool {
     let Some(index) = rules.iter().position(|rule| {
-        rule.name() == output
+        rule.connector() == Some(output)
             && rule
                 .adaptive_sync()
                 .is_some_and(|mode| mode != sweets_config::AdaptiveSyncMode::Disabled)
@@ -436,7 +451,7 @@ fn rgb_range_failure_output(error: &NativeBackendError) -> Option<&str> {
 
 fn reset_rgb_range(rules: &mut [sweets_config::MonitorRule], output: &str) -> bool {
     let Some(index) = rules.iter().position(|rule| {
-        rule.name() == output
+        rule.connector() == Some(output)
             && rule
                 .rgb_range()
                 .is_some_and(|range| range != sweets_config::RgbRange::Auto)
@@ -501,7 +516,7 @@ mod tests {
         assert_eq!(
             effective
                 .iter()
-                .find(|rule| rule.name() == "DP-1")
+                .find(|rule| rule.connector() == Some("DP-1"))
                 .and_then(sweets_config::MonitorRule::scale)
                 .map(sweets_config::MonitorScale::units),
             Some(150)
@@ -509,7 +524,7 @@ mod tests {
         assert_eq!(
             effective
                 .iter()
-                .find(|rule| rule.name() == "HDMI-A-1")
+                .find(|rule| rule.connector() == Some("HDMI-A-1"))
                 .and_then(sweets_config::MonitorRule::scale)
                 .map(sweets_config::MonitorScale::units),
             Some(180)

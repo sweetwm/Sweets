@@ -1,6 +1,7 @@
 mod config;
 mod connector;
 mod device;
+mod edid;
 mod error;
 mod frame_security;
 mod gpu;

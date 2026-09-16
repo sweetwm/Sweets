@@ -1146,9 +1146,12 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         ["dunst", "--startup_notification", "false"]
     );
     assert_eq!(loaded.monitor_rules().len(), 2);
-    assert_eq!(loaded.monitor_rules()[0].name(), "DP-1");
+    assert_eq!(loaded.monitor_rules()[0].connector(), Some("DP-1"));
     assert_eq!(loaded.monitor_rules()[0].position(), Some((-2560, 0)));
     let mode = loaded.monitor_rules()[0].mode().expect("configured mode");
+    let mode = mode
+        .exact()
+        .unwrap_or_else(|| panic!("mode must be an exact size"));
     assert_eq!((mode.width(), mode.height()), (2560, 1440));
     assert_eq!(
         loaded.monitor_rules()[0]
@@ -1173,7 +1176,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         loaded.monitor_rules()[0].adaptive_sync(),
         Some(AdaptiveSyncMode::Always)
     );
-    assert_eq!(loaded.monitor_rules()[1].name(), "eDP-1");
+    assert_eq!(loaded.monitor_rules()[1].connector(), Some("eDP-1"));
     assert_eq!(loaded.monitor_rules()[1].position(), Some((0, 320)));
     assert_eq!(loaded.monitor_rules()[1].enabled(), Some(false));
     assert_eq!(loaded.monitor_rules()[1].adaptive_sync(), None);
@@ -1366,6 +1369,17 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.monitor("DP-1", { enabled = 1 })"#,
         br#"sweets.monitor("DP-1", { adaptive_sync = "yes" })"#,
         br#"sweets.monitor("DP-1", { position = { 0, 0 } }); sweets.monitor("DP-1", { position = { 1, 0 } })"#,
+        br#"sweets.monitor("DP-1", { mode = "highest_resolution" })"#,
+        br#"sweets.monitor("DP-1", { mode = true })"#,
+        // a keyword ranks the whole list, so a refresh beside it is ambiguous
+        br#"sweets.monitor("DP-1", { mode = "highest", refresh_hz = 60 })"#,
+        br#"sweets.monitor("DP-1", { mode = "highest_refresh", refresh_hz = 60 })"#,
+        br#"sweets.monitor({}, { scale = 1.5 })"#,
+        br#"sweets.monitor({ make = "" }, { scale = 1.5 })"#,
+        br#"sweets.monitor({ make = 1 }, { scale = 1.5 })"#,
+        br#"sweets.monitor({ vendor = "GSM" }, { scale = 1.5 })"#,
+        br#"sweets.monitor({ make = "GSM" }, {})"#,
+        br#"sweets.monitor({ make = "GSM" }, { scale = 1.5 }); sweets.monitor({ make = "GSM" }, { scale = 2.0 })"#,
         br#"sweets.workspace(0, { monitor = "DP-1" })"#,
         br#"sweets.workspace(1, {})"#,
         br#"sweets.workspace(1, { monitor = "" })"#,

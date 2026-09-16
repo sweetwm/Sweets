@@ -14,8 +14,12 @@ use crate::backend::{
     },
     output_config::{
         AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError, OutputHeadSnapshot,
+        OutputIdentity,
     },
 };
+
+/// what the wlr-output-management protocol shows for a field no monitor gave
+const UNKNOWN: &str = "Unknown";
 
 impl NativeDrmDevice {
     pub(in crate::backend::native) fn connected_outputs(
@@ -39,6 +43,11 @@ impl NativeDrmDevice {
                         }
                     })?;
                 Ok(ConnectedOutput {
+                    identity: OutputIdentity {
+                        make: candidate.identity.make.clone(),
+                        model: candidate.identity.model.clone(),
+                        serial: candidate.identity.serial.clone(),
+                    },
                     name: candidate.name,
                     modes: candidate
                         .modes
@@ -81,7 +90,7 @@ impl NativeDrmDevice {
                     || {
                         rules
                             .iter()
-                            .find(|rule| rule.name() == candidate.name)
+                            .find(|rule| rule.connector() == Some(candidate.name.as_str()))
                             .and_then(sweets_config::MonitorRule::position)
                             .unwrap_or_default()
                     },
@@ -94,12 +103,27 @@ impl NativeDrmDevice {
                     .and_then(|output| self.drm.get_crtc(output.crtc()).ok())
                     .and_then(|info| (info.gamma_length() != 0).then_some(info.gamma_length()));
                 let physical_size = candidate.physical_size_mm.unwrap_or_default();
+                let make = candidate
+                    .identity
+                    .make
+                    .clone()
+                    .unwrap_or_else(|| UNKNOWN.to_owned());
+                let model = candidate
+                    .identity
+                    .model
+                    .clone()
+                    .unwrap_or_else(|| candidate.name.clone());
+                let serial_number = candidate
+                    .identity
+                    .serial
+                    .clone()
+                    .unwrap_or_else(|| UNKNOWN.to_owned());
                 Some(Ok(OutputHeadSnapshot {
+                    description: format!("{make} - {model} - {}", candidate.name),
                     name: candidate.name.clone(),
-                    description: format!("Unknown - {} - {}", candidate.name, candidate.name),
-                    make: "Unknown".to_owned(),
-                    model: candidate.name.clone(),
-                    serial_number: "Unknown".to_owned(),
+                    make,
+                    model,
+                    serial_number,
                     physical_size_mm: (
                         physical_size.0.min(i32::MAX as u32) as i32,
                         physical_size.1.min(i32::MAX as u32) as i32,
