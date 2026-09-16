@@ -267,6 +267,9 @@ sweets.cursor({
 
 -- Follow explicit focus, workspace changes, and newly focused windows.
 sweets.pointer({
+    -- Moving the pointer into a window focuses it. Set false for click-to-focus.
+    -- Moving onto another monitor still selects it either way.
+    focus_follows_mouse = true,
     follow_focus = true,
     -- Restore the last position. false centers the pointer.
     follow_focus_restore = true,

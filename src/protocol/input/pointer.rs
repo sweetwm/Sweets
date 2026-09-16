@@ -572,6 +572,10 @@ impl State {
     }
 
     fn focus_toplevel_on_pointer_entry(&mut self, target: Option<&PointerTarget>) {
+        // outermost, so a disabled policy cannot reorder the guards below it
+        if !self.input.pointer_config().focus_follows_mouse() {
+            return;
+        }
         if self.is_session_locked() || self.pointer().is_grabbed() {
             return;
         }

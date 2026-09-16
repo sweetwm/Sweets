@@ -1,18 +1,17 @@
 pub(crate) mod lua;
 
-/// placement used when pointer focus-following selects a managed window.
+/// placement used when pointer focus following selects a managed window
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum FollowFocusBehavior {
-    /// place the pointer at the center of the presented window.
     #[default]
     Center,
-    /// restore the last physical pointer position recorded within the window.
     Remember,
 }
 
-/// pointer-following policy for focus, workspace, and window lifecycle changes.
+/// pointer following policy for focus, workspace and window lifecycle changes
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PointerConfig {
+    focus_follows_mouse: bool,
     follow_focus: bool,
     follow_focus_behavior: FollowFocusBehavior,
     follow_workspace: bool,
@@ -24,6 +23,7 @@ pub struct PointerConfig {
 impl Default for PointerConfig {
     fn default() -> Self {
         Self {
+            focus_follows_mouse: true,
             follow_focus: false,
             follow_focus_behavior: FollowFocusBehavior::Center,
             follow_workspace: false,
@@ -35,34 +35,43 @@ impl Default for PointerConfig {
 }
 
 impl PointerConfig {
-    /// whether successful explicit focus actions move the pointer onto the focused window.
+    /// moving the pointer into a managed window focuses it
+    pub fn focus_follows_mouse(self) -> bool {
+        self.focus_follows_mouse
+    }
+
+    /// successful explicit focus actions move the pointer onto the focused window
     pub fn follow_focus(self) -> bool {
         self.follow_focus
     }
 
-    /// placement used by successful explicit focus actions.
+    /// placement used by successful explicit focus actions
     pub fn follow_focus_behavior(self) -> FollowFocusBehavior {
         self.follow_focus_behavior
     }
 
-    /// whether successful explicit workspace changes move the pointer to the destination.
+    /// successful explicit workspace changes move the pointer to the destination
     pub fn follow_workspace(self) -> bool {
         self.follow_workspace
     }
 
-    /// whether newly focused managed toplevels receive the pointer after their first map.
+    /// newly focused managed toplevels receive the pointer after their first map
     pub fn follow_new_window(self) -> bool {
         self.follow_new_window
     }
 
-    /// whether new-window following also applies to managed dialogs and transients.
+    /// new window following also applies to managed dialogs and transients
     pub fn follow_new_window_dialogs(self) -> bool {
         self.follow_new_window_dialogs
     }
 
-    /// whether automatic pointer following hides the cursor until physical pointer input.
+    /// automatic pointer following hides the cursor until physical pointer input
     pub fn hide_when_following(self) -> bool {
         self.hide_when_following
+    }
+
+    pub(crate) fn set_focus_follows_mouse(&mut self, follow: bool) {
+        self.focus_follows_mouse = follow;
     }
 
     pub(crate) fn set_follow_focus(&mut self, follow: bool) {
