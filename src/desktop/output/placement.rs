@@ -31,9 +31,17 @@ impl OutputPlacement {
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum OutputPlacementError {
     DuplicateOutput(String),
-    InvalidSize { output: String, size: (i32, i32) },
-    CoordinateOverflow { output: String },
-    Overlap { first: String, second: String },
+    InvalidSize {
+        output: String,
+        size: (i32, i32),
+    },
+    CoordinateOverflow {
+        output: String,
+    },
+    Overlap {
+        first: OverlappingOutput,
+        second: OverlappingOutput,
+    },
 }
 
 impl fmt::Display for OutputPlacementError {
@@ -55,9 +63,27 @@ impl fmt::Display for OutputPlacementError {
             }
             Self::Overlap { first, second } => write!(
                 formatter,
-                "configured output `{first}` overlaps configured output `{second}`"
+                "configured output {first} overlaps configured output {second}"
             ),
         }
+    }
+}
+
+/// one side of an overlap, with the logical rectangle it actually occupies
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct OverlappingOutput {
+    name: String,
+    location: (i32, i32),
+    size: (i32, i32),
+}
+
+impl fmt::Display for OverlappingOutput {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "`{}` at ({}, {}) sized {}x{} logical",
+            self.name, self.location.0, self.location.1, self.size.0, self.size.1
+        )
     }
 }
 
@@ -96,13 +122,21 @@ pub(crate) fn resolve_output_placements(
     for input in inputs {
         if let Some(position) = rule_for(rules, &input.name).and_then(|rule| rule.position()) {
             let rectangle = CheckedRectangle::new(&input.name, position, input.size)?;
-            if let Some((other, _)) = explicit_rectangles
+            if let Some((other, overlapped)) = explicit_rectangles
                 .iter()
                 .find(|(_, candidate)| rectangle.overlaps(*candidate))
             {
                 return Err(OutputPlacementError::Overlap {
-                    first: other.clone(),
-                    second: input.name,
+                    first: OverlappingOutput {
+                        name: other.clone(),
+                        location: (overlapped.left, overlapped.top),
+                        size: overlapped.size(),
+                    },
+                    second: OverlappingOutput {
+                        name: input.name,
+                        location: position,
+                        size: input.size,
+                    },
                 });
             }
             automatic_x =
@@ -142,6 +176,10 @@ struct CheckedRectangle {
 }
 
 impl CheckedRectangle {
+    fn size(self) -> (i32, i32) {
+        (self.right - self.left, self.bottom - self.top)
+    }
+
     fn new(
         output: &str,
         location: (i32, i32),
@@ -238,10 +276,19 @@ mod tests {
             OutputPlacementInput::new("one".to_owned(), (800, 600)),
             OutputPlacementInput::new("two".to_owned(), (800, 600)),
         ];
+        let rejected = resolve_output_placements(inputs, overlapping.monitor_rules());
         assert!(matches!(
-            resolve_output_placements(inputs, overlapping.monitor_rules()),
+            rejected,
             Err(OutputPlacementError::Overlap { .. })
         ));
+        let Err(error) = rejected else {
+            panic!("overlapping placement must be rejected");
+        };
+        assert_eq!(
+            error.to_string(),
+            "configured output `one` at (0, 0) sized 800x600 logical \
+             overlaps configured output `two` at (500, 0) sized 800x600 logical"
+        );
 
         let overflow = rules(br#"sweets.monitor("one", { position = { 2147483647, 0 } })"#);
         assert!(matches!(

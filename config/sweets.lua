@@ -358,7 +358,14 @@ sweets.keyboard({
 --     -- "preferred", "highest", or "highest_refresh" instead of a size.
 --     -- A keyword still picks correctly after a firmware update.
 --     mode = "highest_refresh",
+--     -- A number, or "auto" to derive one from the monitor's size. "auto"
+--     -- picks what GNOME would; write a number if you prefer another.
 --     scale = 1.5,
+--     -- This monitor's own colour behind windows, overriding
+--     -- general.background.
+--     background = "#101018",
+--     -- Start the session selected on this monitor. Applies once.
+--     focus_at_startup = true,
 -- })
 --
 -- sweets.monitor("DP-1", {

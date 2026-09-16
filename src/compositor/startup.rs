@@ -177,6 +177,9 @@ impl Runtime {
                     .resolve_output_placements(config.monitor_rules())
                     .context("resolving configured output positions")?;
                 backend.apply_output_placements(&placements);
+                compositor.replace_startup_focus_output(
+                    backend.startup_focus_output(config.monitor_rules()),
+                );
                 compositor.sync_outputs(&display.handle(), backend.outputs());
                 compositor.sync_output_power_modes(&backend.output_power_states());
                 backend.request_redraw();
@@ -193,6 +196,9 @@ impl Runtime {
                     resolve_output_placements(backend.placement_inputs(), config.monitor_rules())
                         .context("resolving configured output positions")?;
                 backend.apply_output_placements(&placements);
+                compositor.replace_startup_focus_output(
+                    backend.startup_focus_output(config.monitor_rules()),
+                );
                 compositor.sync_outputs(&display.handle(), backend.outputs());
                 compositor.sync_output_power_modes(&backend.output_power_states());
                 native_sources = Some(native::install_sources(

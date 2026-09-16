@@ -15,6 +15,7 @@ pub(crate) struct OutputIdentity {
 pub(crate) struct ConnectedOutput {
     pub(crate) name: String,
     pub(crate) identity: OutputIdentity,
+    pub(crate) physical_size_mm: (i32, i32),
     pub(crate) modes: Vec<AdvertisedMode>,
     pub(crate) adaptive_sync_supported: bool,
     pub(crate) rgb_range_supported: bool,
@@ -50,6 +51,17 @@ pub(crate) fn resolve_monitor_rules(
             Some(rule.resolved_to(&output.name))
         })
         .collect()
+}
+
+/// the connector whose rule asks to hold the initial selection
+pub(crate) fn startup_focus_output(
+    outputs: &[ConnectedOutput],
+    rules: &[sweets_config::MonitorRule],
+) -> Option<String> {
+    resolve_monitor_rules(outputs, rules)
+        .into_iter()
+        .find(sweets_config::MonitorRule::focus_at_startup)
+        .and_then(|rule| rule.connector().map(str::to_owned))
 }
 
 /// says which rule each output resolved to and which rules matched nothing
@@ -113,7 +125,7 @@ mod tests {
     use std::path::Path;
 
     use super::super::AdvertisedMode;
-    use super::{ConnectedOutput, OutputIdentity, resolve_monitor_rules};
+    use super::{ConnectedOutput, OutputIdentity, resolve_monitor_rules, startup_focus_output};
 
     fn modes() -> Vec<AdvertisedMode> {
         vec![
@@ -144,6 +156,7 @@ mod tests {
     fn panel(name: &str, make: &str, model: &str, serial: &str) -> ConnectedOutput {
         ConnectedOutput {
             name: name.to_owned(),
+            physical_size_mm: (0, 0),
             identity: OutputIdentity {
                 make: Some(make.to_owned()),
                 model: Some(model.to_owned()),
@@ -170,7 +183,9 @@ mod tests {
             .map(|rule| {
                 (
                     rule.connector().unwrap_or_default().to_owned(),
-                    rule.scale().map(sweets_config::MonitorScale::as_f64),
+                    rule.scale()
+                        .and_then(sweets_config::MonitorScaleRequest::fixed)
+                        .map(sweets_config::MonitorScale::as_f64),
                 )
             })
             .collect()
@@ -257,6 +272,7 @@ mod tests {
         // an output with no EDID can only be named by its connector
         let headless = vec![ConnectedOutput {
             name: "HL-1".to_owned(),
+            physical_size_mm: (0, 0),
             identity: OutputIdentity::default(),
             modes: modes(),
             adaptive_sync_supported: false,
@@ -269,6 +285,44 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn startup_focus_resolves_through_a_description_rule() {
+        let outputs = rig();
+        // the whole point of resolving first: a description rule names no
+        // connector until it has been matched
+        assert_eq!(
+            startup_focus_output(
+                &outputs,
+                &rules(br#"sweets.monitor({ serial = "CCC0" }, { focus_at_startup = true })"#),
+            ),
+            Some("DP-4".to_owned())
+        );
+        assert_eq!(
+            startup_focus_output(
+                &outputs,
+                &rules(br#"sweets.monitor("DP-2", { focus_at_startup = true })"#),
+            ),
+            Some("DP-2".to_owned())
+        );
+
+        // a rule that sets it false, or names nothing connected, asks for nothing
+        assert_eq!(
+            startup_focus_output(
+                &outputs,
+                &rules(br#"sweets.monitor("DP-2", { focus_at_startup = false, scale = 2.0 })"#),
+            ),
+            None
+        );
+        assert_eq!(
+            startup_focus_output(
+                &outputs,
+                &rules(br#"sweets.monitor("DP-9", { focus_at_startup = true })"#),
+            ),
+            None
+        );
+        assert_eq!(startup_focus_output(&outputs, &[]), None);
     }
 
     #[test]

@@ -45,6 +45,8 @@ pub(crate) struct NestedBackend {
     scene_renderer: OutputSceneRenderer,
     view_images: ViewImageCache,
     clear_color: [f32; 4],
+    global_background: [f32; 4],
+    background_override: Option<[f32; 4]>,
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
     logical_size: Size<i32, Logical>,
@@ -105,6 +107,8 @@ impl NestedBackend {
                 scene_renderer: OutputSceneRenderer::new(),
                 view_images: ViewImageCache::new(crate::rendering::profile_render()),
                 clear_color,
+                global_background: clear_color,
+                background_override: None,
                 scale,
                 transform,
                 logical_size: mode.size.to_logical(1),
@@ -139,8 +143,12 @@ impl NestedBackend {
         &mut self,
         desired: &crate::backend::output_config::DesiredOutputState,
     ) -> bool {
+        // before the early return: a background-only change moves neither scale
+        // nor transform and would otherwise never reach the scene
+        self.background_override = desired.background.map(|color| color.as_f32());
+        let background_changed = self.refresh_clear_color();
         if self.scale == desired.scale && self.transform == desired.transform {
-            return false;
+            return background_changed;
         }
         self.scale = desired.scale;
         self.transform = desired.transform;
@@ -268,8 +276,17 @@ impl NestedBackend {
         }
     }
 
+    /// replaces the desktop-wide background this output falls back to
     pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
-        self.clear_color = clear_color;
+        self.global_background = clear_color;
+        self.refresh_clear_color();
+    }
+
+    fn refresh_clear_color(&mut self) -> bool {
+        let effective = self.background_override.unwrap_or(self.global_background);
+        let changed = self.clear_color != effective;
+        self.clear_color = effective;
+        changed
     }
 
     pub(crate) fn dmabuf_feedback(&mut self) -> Option<DmabufFeedback> {

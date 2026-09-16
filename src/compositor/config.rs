@@ -279,7 +279,13 @@ impl State {
             let result = self.backend.apply_monitor_rules(candidate.monitor_rules());
             self.sync_retired_gamma_controls();
             match result {
-                Ok(changed) => changed,
+                Ok(changed) => {
+                    // inert once a selection exists, so this only matters when a
+                    // reload lands before the first output is chosen
+                    let startup = self.backend.startup_focus_output(candidate.monitor_rules());
+                    self.replace_startup_focus_output(startup);
+                    changed
+                }
                 Err(error) => {
                     if let Err(rollback) = self.apply_keyboard_config(
                         previous.keyboard(),

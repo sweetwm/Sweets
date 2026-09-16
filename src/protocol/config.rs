@@ -44,6 +44,10 @@ impl State {
         self.shell.replace_snap(snap);
     }
 
+    pub(crate) fn replace_startup_focus_output(&mut self, output: Option<String>) {
+        self.shell.replace_startup_focus_output(output);
+    }
+
     pub(crate) fn apply_keyboard_config(
         &mut self,
         config: &sweets_config::KeyboardConfig,

@@ -1164,6 +1164,8 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         loaded.monitor_rules()[0]
             .scale()
             .expect("configured scale")
+            .fixed()
+            .expect("fixed scale")
             .units(),
         180
     );
@@ -1369,6 +1371,12 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.monitor("DP-1", { enabled = 1 })"#,
         br#"sweets.monitor("DP-1", { adaptive_sync = "yes" })"#,
         br#"sweets.monitor("DP-1", { position = { 0, 0 } }); sweets.monitor("DP-1", { position = { 1, 0 } })"#,
+        br#"sweets.monitor("DP-1", { scale = "automatic" })"#,
+        br#"sweets.monitor("DP-1", { scale = true })"#,
+        br#"sweets.monitor("DP-1", { background = "101018" })"#,
+        br##"sweets.monitor("DP-1", { background = "#10101" })"##,
+        br#"sweets.monitor("DP-1", { background = 0x101018 })"#,
+        br#"sweets.monitor("DP-1", { focus_at_startup = "yes" })"#,
         br#"sweets.monitor("DP-1", { mode = "highest_resolution" })"#,
         br#"sweets.monitor("DP-1", { mode = true })"#,
         // a keyword ranks the whole list, so a refresh beside it is ambiguous

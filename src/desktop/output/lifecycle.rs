@@ -330,12 +330,18 @@ impl DesktopState {
     }
 
     fn migrate_selected_workspace(
-        &self,
+        &mut self,
         outputs: &mut [OutputRecord],
         workspace: Option<WorkspaceId>,
         old_bounds: Option<LayoutRect>,
     ) -> Option<OutputId> {
-        let target = nearest_output(outputs, old_bounds)?;
+        // one-shot: taking the name means a later repair keeps whatever the
+        // user has selected since, rather than jumping back
+        let requested = self
+            .startup_focus_output
+            .take()
+            .and_then(|name| outputs.iter().position(|output| output.name == name));
+        let target = requested.or_else(|| nearest_output(outputs, old_bounds))?;
         if let Some(workspace) = workspace {
             for output in outputs.iter_mut() {
                 if output.workspace == Some(workspace) {

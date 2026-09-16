@@ -42,7 +42,12 @@ impl NativeDrmDevice {
                             source,
                         }
                     })?;
+                let physical_size = candidate.physical_size_mm.unwrap_or_default();
                 Ok(ConnectedOutput {
+                    physical_size_mm: (
+                        physical_size.0.min(i32::MAX as u32) as i32,
+                        physical_size.1.min(i32::MAX as u32) as i32,
+                    ),
                     identity: OutputIdentity {
                         make: candidate.identity.make.clone(),
                         model: candidate.identity.model.clone(),
