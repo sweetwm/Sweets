@@ -1,4 +1,10 @@
+mod resolution;
+
 use std::{error::Error, fmt};
+
+pub(crate) use resolution::{
+    ConnectedOutput, OutputIdentity, ResolvedOutputs, log_monitor_resolution, resolve_monitor_rules,
+};
 
 const REFRESH_TOLERANCE_MILLIHERTZ: i32 = 500;
 
@@ -7,14 +13,6 @@ pub(crate) struct AdvertisedMode {
     pub(crate) size: (i32, i32),
     pub(crate) refresh_millihertz: i32,
     pub(crate) preferred: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ConnectedOutput {
-    pub(crate) name: String,
-    pub(crate) modes: Vec<AdvertisedMode>,
-    pub(crate) adaptive_sync_supported: bool,
-    pub(crate) rgb_range_supported: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,10 +146,11 @@ impl Error for OutputConfigError {}
 pub(crate) fn resolve_desired_outputs(
     outputs: &[ConnectedOutput],
     rules: &[sweets_config::MonitorRule],
-) -> Result<Vec<DesiredOutputState>, OutputConfigError> {
+) -> Result<ResolvedOutputs, OutputConfigError> {
+    let resolved = resolve_monitor_rules(outputs, rules);
     let mut desired = outputs
         .iter()
-        .map(|output| resolve_output(output, rule_for(rules, &output.name)))
+        .map(|output| resolve_output(output, rule_for(&resolved, &output.name)))
         .collect::<Result<Vec<_>, _>>()?;
     desired.sort_by(|first, second| first.name.cmp(&second.name));
     if let Some(duplicate) = desired
@@ -164,7 +163,10 @@ pub(crate) fn resolve_desired_outputs(
     if !desired.is_empty() && desired.iter().all(|output| !output.enabled) {
         return Err(OutputConfigError::AllConnectedDisabled);
     }
-    Ok(desired)
+    Ok(ResolvedOutputs {
+        desired,
+        rules: resolved,
+    })
 }
 
 fn resolve_output(
@@ -174,14 +176,17 @@ fn resolve_output(
     if output.modes.is_empty() {
         return Err(OutputConfigError::NoModes(output.name.clone()));
     }
-    let configured_mode = rule.and_then(|rule| rule.mode());
+    let request = rule
+        .and_then(sweets_config::MonitorRule::mode)
+        .unwrap_or_default();
+    let configured_size = request.exact();
     let configured_refresh = rule.and_then(|rule| rule.refresh());
     let candidates = output
         .modes
         .iter()
         .copied()
         .filter(|mode| {
-            configured_mode.is_none_or(|configured| {
+            configured_size.is_none_or(|configured| {
                 mode.size
                     == (
                         i32::from(configured.width()),
@@ -191,7 +196,7 @@ fn resolve_output(
         })
         .collect::<Vec<_>>();
     if candidates.is_empty() {
-        let Some(configured) = configured_mode else {
+        let Some(configured) = configured_size else {
             return Err(OutputConfigError::NoModes(output.name.clone()));
         };
         return Err(OutputConfigError::UnsupportedMode {
@@ -214,21 +219,13 @@ fn resolve_output(
             })
             .ok_or_else(|| OutputConfigError::UnsupportedRefresh {
                 output: output.name.clone(),
-                size: configured_mode
+                size: configured_size
                     .map(|mode| (mode.width(), mode.height()))
                     .unwrap_or_default(),
                 refresh_millihertz: refresh.millihertz(),
             })?
     } else {
-        candidates
-            .into_iter()
-            .max_by_key(|mode| {
-                (
-                    mode.preferred,
-                    i64::from(mode.size.0) * i64::from(mode.size.1),
-                    mode.refresh_millihertz,
-                )
-            })
+        select_ranked_mode(&candidates, request)
             .ok_or_else(|| OutputConfigError::NoModes(output.name.clone()))?
     };
     let scale = rule.and_then(|rule| rule.scale()).unwrap_or_default();
@@ -266,6 +263,33 @@ fn resolve_output(
     })
 }
 
+/// ranks the surviving modes the way `request` asks.
+///
+/// `Exact` still ranks, because a size can be advertised at several refreshes;
+/// there it ranks exactly as `Preferred` does, which is what an exact `mode`
+/// with no `refresh_hz` used to get.
+fn select_ranked_mode(
+    candidates: &[AdvertisedMode],
+    request: sweets_config::MonitorModeRequest,
+) -> Option<AdvertisedMode> {
+    use sweets_config::MonitorModeRequest as Request;
+    let area = |mode: &AdvertisedMode| i64::from(mode.size.0) * i64::from(mode.size.1);
+    match request {
+        Request::Highest => candidates
+            .iter()
+            .copied()
+            .max_by_key(|mode| (area(mode), mode.refresh_millihertz)),
+        Request::HighestRefresh => candidates
+            .iter()
+            .copied()
+            .max_by_key(|mode| (mode.refresh_millihertz, area(mode))),
+        Request::Preferred | Request::Exact(_) => candidates
+            .iter()
+            .copied()
+            .max_by_key(|mode| (mode.preferred, area(mode), mode.refresh_millihertz)),
+    }
+}
+
 pub(crate) fn logical_output_size(
     physical: (i32, i32),
     scale: sweets_config::MonitorScale,
@@ -301,11 +325,12 @@ pub(crate) fn smithay_transform(
     }
 }
 
+/// looks one resolved rule up by connector; every rule here already names one
 fn rule_for<'a>(
     rules: &'a [sweets_config::MonitorRule],
     name: &str,
 ) -> Option<&'a sweets_config::MonitorRule> {
-    rules.iter().find(|rule| rule.name() == name)
+    rules.iter().find(|rule| rule.connector() == Some(name))
 }
 
 #[cfg(test)]
@@ -315,7 +340,7 @@ mod tests {
     use crate::desktop::{OutputPlacementError, OutputPlacementInput, resolve_output_placements};
 
     use super::{
-        AdvertisedMode, ConnectedOutput, OutputConfigError, logical_output_size,
+        AdvertisedMode, ConnectedOutput, OutputConfigError, OutputIdentity, logical_output_size,
         resolve_desired_outputs,
     };
 
@@ -346,15 +371,56 @@ mod tests {
     }
 
     #[test]
+    fn mode_keywords_rank_the_advertised_list() {
+        let connected = vec![ConnectedOutput {
+            name: "DP-1".to_owned(),
+            identity: OutputIdentity::default(),
+            modes: modes(),
+            adaptive_sync_supported: false,
+            rgb_range_supported: false,
+        }];
+        let selected = |source: &[u8]| {
+            resolve_desired_outputs(&connected, &rules(source))
+                .unwrap_or_default()
+                .desired
+                .first()
+                .map(|output| (output.mode.size, output.mode.refresh_millihertz))
+        };
+
+        // the fixture's preferred mode is the smaller 1920x1080 at 60, so each
+        // keyword has to disagree with at least one other
+        assert_eq!(selected(b""), Some(((1920, 1080), 59_940)));
+        assert_eq!(
+            selected(br#"sweets.monitor("DP-1", { mode = "preferred" })"#),
+            Some(((1920, 1080), 59_940))
+        );
+        assert_eq!(
+            selected(br#"sweets.monitor("DP-1", { mode = "highest" })"#),
+            Some(((2560, 1440), 59_951))
+        );
+        assert_eq!(
+            selected(br#"sweets.monitor("DP-1", { mode = "highest_refresh" })"#),
+            Some(((1920, 1080), 143_997))
+        );
+        // an exact size still picks among the refreshes advertised at it
+        assert_eq!(
+            selected(br#"sweets.monitor("DP-1", { mode = { 1920, 1080 } })"#),
+            Some(((1920, 1080), 59_940))
+        );
+    }
+
+    #[test]
     fn resolution_refresh_enablement_and_no_op_state_resolve_deterministically() {
         let connected = vec![
             ConnectedOutput {
+                identity: OutputIdentity::default(),
                 name: "DP-1".to_owned(),
                 modes: modes(),
                 adaptive_sync_supported: true,
                 rgb_range_supported: false,
             },
             ConnectedOutput {
+                identity: OutputIdentity::default(),
                 name: "DP-2".to_owned(),
                 modes: modes(),
                 adaptive_sync_supported: false,
@@ -372,8 +438,12 @@ mod tests {
                 sweets.monitor("DP-2", { enabled = false })
             "#,
         );
-        let first = resolve_desired_outputs(&connected, &configured).unwrap_or_default();
-        let second = resolve_desired_outputs(&connected, &configured).unwrap_or_default();
+        let first = resolve_desired_outputs(&connected, &configured)
+            .unwrap_or_default()
+            .desired;
+        let second = resolve_desired_outputs(&connected, &configured)
+            .unwrap_or_default()
+            .desired;
         assert_eq!(first, second);
         assert_eq!(first[0].mode.refresh_millihertz, 143_997);
         assert_eq!(first[0].logical_size(), (720, 1280));
@@ -387,6 +457,7 @@ mod tests {
     #[test]
     fn unsupported_and_last_disabled_candidates_fail_as_a_unit() {
         let connected = vec![ConnectedOutput {
+            identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
             modes: modes(),
             adaptive_sync_supported: false,
@@ -421,6 +492,7 @@ mod tests {
     #[test]
     fn adaptive_sync_modes_require_connector_capability_and_default_off() {
         let mut connected = vec![ConnectedOutput {
+            identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
             modes: modes(),
             adaptive_sync_supported: false,
@@ -442,7 +514,9 @@ mod tests {
         );
 
         connected[0].adaptive_sync_supported = true;
-        let enabled = resolve_desired_outputs(&connected, &requested).unwrap_or_default();
+        let enabled = resolve_desired_outputs(&connected, &requested)
+            .unwrap_or_default()
+            .desired;
         assert_eq!(
             enabled[0].adaptive_sync_mode,
             sweets_config::AdaptiveSyncMode::Always
@@ -450,14 +524,18 @@ mod tests {
         assert!(enabled[0].initial_adaptive_sync_enabled());
         assert!(enabled[0].adaptive_sync_supported);
 
-        let on_demand = resolve_desired_outputs(&connected, &on_demand).unwrap_or_default();
+        let on_demand = resolve_desired_outputs(&connected, &on_demand)
+            .unwrap_or_default()
+            .desired;
         assert_eq!(
             on_demand[0].adaptive_sync_mode,
             sweets_config::AdaptiveSyncMode::OnDemand
         );
         assert!(!on_demand[0].initial_adaptive_sync_enabled());
 
-        let defaults = resolve_desired_outputs(&connected, &[]).unwrap_or_default();
+        let defaults = resolve_desired_outputs(&connected, &[])
+            .unwrap_or_default()
+            .desired;
         assert_eq!(
             defaults[0].adaptive_sync_mode,
             sweets_config::AdaptiveSyncMode::Disabled
@@ -467,6 +545,7 @@ mod tests {
     #[test]
     fn rgb_range_requires_the_connector_property_and_defaults_to_auto() {
         let mut connected = vec![ConnectedOutput {
+            identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
             modes: modes(),
             adaptive_sync_supported: false,
@@ -478,21 +557,28 @@ mod tests {
             Err(OutputConfigError::UnsupportedRgbRange("DP-1".to_owned()))
         );
         let auto = rules(br#"sweets.monitor("DP-1", { rgb_range = "auto" })"#);
-        let auto = resolve_desired_outputs(&connected, &auto).unwrap_or_default();
+        let auto = resolve_desired_outputs(&connected, &auto)
+            .unwrap_or_default()
+            .desired;
         assert_eq!(auto[0].rgb_range, sweets_config::RgbRange::Auto);
 
         connected[0].rgb_range_supported = true;
-        let full = resolve_desired_outputs(&connected, &full).unwrap_or_default();
+        let full = resolve_desired_outputs(&connected, &full)
+            .unwrap_or_default()
+            .desired;
         assert_eq!(full[0].rgb_range, sweets_config::RgbRange::Full);
         // omission is `auto`, not "leave the kernel value alone": KMS keeps the
         // previous session's range, and Sweets must not inherit it.
-        let omitted = resolve_desired_outputs(&connected, &[]).unwrap_or_default();
+        let omitted = resolve_desired_outputs(&connected, &[])
+            .unwrap_or_default()
+            .desired;
         assert_eq!(omitted[0].rgb_range, sweets_config::RgbRange::Auto);
     }
 
     #[test]
     fn removing_explicit_fields_restores_backend_defaults() {
         let connected = vec![ConnectedOutput {
+            identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
             modes: modes(),
             adaptive_sync_supported: true,
@@ -508,10 +594,14 @@ mod tests {
                 })
             "#,
         );
-        let configured = resolve_desired_outputs(&connected, &explicit).unwrap_or_default();
+        let configured = resolve_desired_outputs(&connected, &explicit)
+            .unwrap_or_default()
+            .desired;
         assert_eq!(configured[0].mode.refresh_millihertz, 143_997);
 
-        let defaults = resolve_desired_outputs(&connected, &[]).unwrap_or_default();
+        let defaults = resolve_desired_outputs(&connected, &[])
+            .unwrap_or_default()
+            .desired;
         assert_eq!(defaults[0].mode.refresh_millihertz, 59_940);
         assert!(defaults[0].enabled);
         assert_eq!(defaults[0].logical_size(), (1920, 1080));
@@ -542,7 +632,7 @@ mod tests {
                 logical_output_size((3840, 2160), scale, rule.transform().unwrap_or_default()),
                 Some(expected),
                 "{}",
-                rule.name()
+                rule.connector().unwrap_or_default()
             );
         }
     }
@@ -551,12 +641,14 @@ mod tests {
     fn mixed_scale_placement_uses_transformed_logical_rectangles() {
         let connected = vec![
             ConnectedOutput {
+                identity: OutputIdentity::default(),
                 name: "DP-1".to_owned(),
                 modes: modes(),
                 adaptive_sync_supported: false,
                 rgb_range_supported: false,
             },
             ConnectedOutput {
+                identity: OutputIdentity::default(),
                 name: "DP-2".to_owned(),
                 modes: modes(),
                 adaptive_sync_supported: false,
@@ -569,7 +661,9 @@ mod tests {
                 sweets.monitor("DP-2", { scale = 1.5, transform = "90" })
             "#,
         );
-        let desired = resolve_desired_outputs(&connected, &configured).unwrap_or_default();
+        let desired = resolve_desired_outputs(&connected, &configured)
+            .unwrap_or_default()
+            .desired;
         let placements = resolve_output_placements(
             desired
                 .iter()
@@ -591,7 +685,9 @@ mod tests {
                 })
             "#,
         );
-        let desired = resolve_desired_outputs(&connected, &overlapping).unwrap_or_default();
+        let desired = resolve_desired_outputs(&connected, &overlapping)
+            .unwrap_or_default()
+            .desired;
         assert!(matches!(
             resolve_output_placements(
                 desired

@@ -39,7 +39,7 @@ pub(in crate::protocol) fn rules_for_configuration(
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    rules.sort_by(|first, second| first.name().cmp(second.name()));
+    rules.sort_by(|first, second| first.connector().cmp(&second.connector()));
     Some(rules)
 }
 

@@ -42,8 +42,10 @@ pub(super) fn discover_connectors(
 
         let name = connector_name(&connector);
         log_connector(device_id, path, &name, &connector, default_mode);
+        let identity = super::edid::read(drm, *handle, &name);
         connectors.push(ConnectorCandidate {
             handle: *handle,
+            identity,
             name,
             physical_size_mm: connector.size(),
             subpixel: connector.subpixel().into(),

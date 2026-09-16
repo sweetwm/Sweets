@@ -51,6 +51,7 @@ struct DisplayFrameCapture {
 pub(super) struct ConnectorCandidate {
     pub(super) handle: connector::Handle,
     pub(super) name: String,
+    pub(super) identity: super::edid::EdidIdentity,
     pub(super) physical_size_mm: Option<(u32, u32)>,
     pub(super) subpixel: Subpixel,
     pub(super) modes: Vec<Mode>,

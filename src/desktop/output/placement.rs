@@ -130,7 +130,7 @@ fn rule_for<'a>(
     rules: &'a [sweets_config::MonitorRule],
     name: &str,
 ) -> Option<&'a sweets_config::MonitorRule> {
-    rules.iter().find(|rule| rule.name() == name)
+    rules.iter().find(|rule| rule.connector() == Some(name))
 }
 
 #[derive(Clone, Copy)]

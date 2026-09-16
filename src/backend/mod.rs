@@ -476,7 +476,24 @@ fn apply_nested_monitor_rules(
     let state_changed = desired
         .first()
         .is_some_and(|desired| backend.apply_output_state(desired));
-    Ok(backend.apply_output_placements(&placements) || state_changed)
+    let changed = backend.apply_output_placements(&placements) || state_changed;
+    if changed {
+        log_nested_monitor_resolution(backend, rules);
+    }
+    Ok(changed)
+}
+
+/// a nested output has no EDID, so a description rule can only ever miss here,
+/// saying so is the whole point of the resolution log
+fn log_nested_monitor_resolution(backend: &NestedBackend, rules: &[sweets_config::MonitorRule]) {
+    let connected = [output_config::ConnectedOutput {
+        name: backend.output().name(),
+        identity: output_config::OutputIdentity::default(),
+        modes: Vec::new(),
+        adaptive_sync_supported: false,
+        rgb_range_supported: false,
+    }];
+    output_config::log_monitor_resolution(&connected, rules);
 }
 
 fn nested_monitor_candidate(
@@ -493,6 +510,9 @@ fn nested_monitor_candidate(
         });
     let connected = [output_config::ConnectedOutput {
         name: backend.output().name(),
+        // a nested or headless output has no monitor behind it, so only a
+        // connector rule can ever name one
+        identity: output_config::OutputIdentity::default(),
         modes: vec![output_config::AdvertisedMode {
             size: (mode.size.w, mode.size.h),
             refresh_millihertz: mode.refresh,
@@ -501,14 +521,15 @@ fn nested_monitor_candidate(
         adaptive_sync_supported: false,
         rgb_range_supported: false,
     }];
-    let desired = output_config::resolve_desired_outputs(&connected, rules)
+    let resolved = output_config::resolve_desired_outputs(&connected, rules)
         .map_err(BackendOutputConfigError::Policy)?;
-    let inputs = desired
+    let inputs = resolved
+        .desired
         .iter()
         .filter(|output| output.enabled)
         .map(|output| OutputPlacementInput::new(output.name.clone(), output.logical_size()))
         .collect();
-    let placements =
-        resolve_output_placements(inputs, rules).map_err(BackendOutputConfigError::Placement)?;
-    Ok((desired, placements))
+    let placements = resolve_output_placements(inputs, &resolved.rules)
+        .map_err(BackendOutputConfigError::Placement)?;
+    Ok((resolved.desired, placements))
 }

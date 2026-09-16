@@ -3,7 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    AdaptiveSyncMode, MonitorRule, MonitorTransform, RgbRange,
+    AdaptiveSyncMode, MonitorDescription, MonitorMode, MonitorModeRequest, MonitorRule,
+    MonitorSelector, MonitorTransform, RgbRange,
     lua::{Candidate, boolean_value, integer_value, schema_error, string_value},
     output::FRACTIONAL_SCALE_DENOMINATOR,
 };
@@ -51,11 +52,10 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
             "sweets.monitor expects exactly a name and rule table",
         ));
     }
-    let name = string_value(
+    let selector = parse_selector(
         arguments
             .pop_front()
             .ok_or_else(|| schema_error("sweets.monitor requires a name"))?,
-        "monitor name",
     )?;
     let table = table_value(
         arguments
@@ -106,8 +106,8 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
         }
         _ => Err(schema_error(format!("unknown monitor field `{key}`"))),
     })?;
-    MonitorRule::new(
-        name,
+    MonitorRule::with_selector(
+        selector,
         position,
         mode,
         refresh_millihertz,
@@ -120,6 +120,43 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
             .with_rgb_range(rgb_range)
     })
     .ok_or_else(|| schema_error("monitor rule is outside supported bounds"))
+}
+
+/// a bare string names a connector, a table names the monitor's own identity
+fn parse_selector(value: Value) -> mlua::Result<MonitorSelector> {
+    let Value::Table(table) = value else {
+        return Ok(MonitorSelector::Connector(string_value(
+            value,
+            "monitor name",
+        )?));
+    };
+    let mut make = None;
+    let mut model = None;
+    let mut serial = None;
+    for_each_string_field(table, "monitor description", |key, value| {
+        match key.as_str() {
+            "make" => {
+                make = Some(string_value(value, "monitor make")?);
+                Ok(())
+            }
+            "model" => {
+                model = Some(string_value(value, "monitor model")?);
+                Ok(())
+            }
+            "serial" => {
+                serial = Some(string_value(value, "monitor serial")?);
+                Ok(())
+            }
+            _ => Err(schema_error(format!(
+                "unknown monitor description field `{key}`"
+            ))),
+        }
+    })?;
+    MonitorDescription::new(make, model, serial)
+        .map(MonitorSelector::Description)
+        .ok_or_else(|| {
+            schema_error("monitor description requires a non-empty make, model, or serial")
+        })
 }
 
 fn parse_rgb_range(value: Value) -> mlua::Result<RgbRange> {
@@ -225,7 +262,17 @@ fn validate_pair_shape(table: &Table, field: &str) -> mlua::Result<()> {
     Ok(())
 }
 
-fn parse_mode(value: Value) -> mlua::Result<(u16, u16)> {
+fn parse_mode(value: Value) -> mlua::Result<MonitorModeRequest> {
+    if !matches!(value, Value::Table(_)) {
+        return match string_value(value, "monitor mode")?.as_str() {
+            "preferred" => Ok(MonitorModeRequest::Preferred),
+            "highest" => Ok(MonitorModeRequest::Highest),
+            "highest_refresh" => Ok(MonitorModeRequest::HighestRefresh),
+            _ => Err(schema_error(
+                "monitor mode must be { width, height }, preferred, highest, or highest_refresh",
+            )),
+        };
+    }
     let table = table_value(value, "monitor mode")?;
     validate_pair_shape(&table, "monitor mode")?;
     let width = integer_value(
@@ -240,7 +287,9 @@ fn parse_mode(value: Value) -> mlua::Result<(u16, u16)> {
         1,
         MODE_DIMENSION_MAX,
     )?;
-    Ok((width as u16, height as u16))
+    MonitorMode::new(width as u16, height as u16)
+        .map(MonitorModeRequest::Exact)
+        .ok_or_else(|| schema_error("monitor mode is outside supported bounds"))
 }
 
 fn parse_refresh(value: Value) -> mlua::Result<i32> {
