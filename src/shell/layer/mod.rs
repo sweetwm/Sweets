@@ -92,7 +92,7 @@ pub(crate) struct LayerScene {
 struct LayerBlurParameters {
     mode: sweets_config::BlurMode,
     strength: sweets_config::BlurStrength,
-    noise: sweets_config::BlurNoise,
+    finish: sweets_config::BlurFinish,
     opacity: sweets_config::ViewOpacity,
     blur_ignore_alpha: Option<sweets_config::BlurIgnoreAlpha>,
     radius: sweets_config::CornerRadius,

@@ -104,6 +104,10 @@ fn compile(
             UniformName::new("clip_radius", UniformType::_4f),
             UniformName::new("sweets_scale", UniformType::_1f),
             UniformName::new("noise", UniformType::_1f),
+            UniformName::new("saturation", UniformType::_1f),
+            UniformName::new("brightness", UniformType::_1f),
+            UniformName::new("contrast", UniformType::_1f),
+            UniformName::new("color_enabled", UniformType::_1f),
             UniformName::new("alpha_mask", UniformType::_1i),
             UniformName::new("alpha_mask_enabled", UniformType::_1f),
             UniformName::new("alpha_mask_size", UniformType::_2f),
@@ -111,6 +115,22 @@ fn compile(
         ],
     )?;
     Ok(BlurShaders { down, up, finish })
+}
+
+/// the finish-pass uniforms that tint the blurred colour
+pub(super) fn finish_uniforms(finish: sweets_config::BlurFinish) -> [Uniform<'static>; 5] {
+    let color_enabled = if finish.is_neutral_color() {
+        0.0_f32
+    } else {
+        1.0
+    };
+    [
+        Uniform::new("noise", finish.noise().value()),
+        Uniform::new("saturation", finish.saturation()),
+        Uniform::new("brightness", finish.brightness()),
+        Uniform::new("contrast", finish.contrast()),
+        Uniform::new("color_enabled", color_enabled),
+    ]
 }
 
 #[cfg(test)]

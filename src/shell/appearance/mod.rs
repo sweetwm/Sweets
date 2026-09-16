@@ -202,8 +202,8 @@ impl PresentedAppearance {
         self.blur.strength()
     }
 
-    pub(super) fn blur_noise(self) -> sweets_config::BlurNoise {
-        self.blur.noise()
+    pub(super) fn blur_finish(self) -> sweets_config::BlurFinish {
+        self.blur.finish()
     }
 
     pub(super) fn visual_epoch(self) -> u64 {
@@ -408,7 +408,7 @@ impl ShellState {
         self.blur.enabled().then_some(super::SceneProtocolBlur {
             mode: self.blur.mode(),
             strength: self.blur.strength(),
-            noise: self.blur.noise(),
+            finish: self.blur.finish(),
             alpha: 1.0,
             radius: Default::default(),
             visual_epoch: self.blur_epoch,
@@ -554,13 +554,13 @@ fn effective_blur(
 ) -> Option<(
     sweets_config::BlurMode,
     sweets_config::BlurStrength,
-    sweets_config::BlurNoise,
+    sweets_config::BlurFinish,
 )> {
     if !global.enabled() || appearance.blur() != Some(true) {
         return None;
     }
     let mode = appearance.blur_mode().unwrap_or(global.mode());
-    Some((mode, global.strength(), global.noise()))
+    Some((mode, global.strength(), global.finish()))
 }
 
 fn effective_popup_blur(
@@ -569,7 +569,7 @@ fn effective_popup_blur(
 ) -> Option<(
     sweets_config::BlurMode,
     sweets_config::BlurStrength,
-    sweets_config::BlurNoise,
+    sweets_config::BlurFinish,
 )> {
     if !global.enabled() || appearance.popup_blur() != Some(true) {
         return None;
@@ -578,7 +578,7 @@ fn effective_popup_blur(
         .popup_blur_mode()
         .or_else(|| appearance.blur_mode())
         .unwrap_or(global.mode());
-    Some((mode, global.strength(), global.noise()))
+    Some((mode, global.strength(), global.finish()))
 }
 
 #[cfg(test)]

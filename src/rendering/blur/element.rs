@@ -18,7 +18,7 @@ use super::{
     geometry::BlurGeometry,
     parameters::BlurParameters,
     resources::BlurResources,
-    shaders::{BlurShaders, FinishSourceMapping},
+    shaders::{BlurShaders, FinishSourceMapping, finish_uniforms},
 };
 
 #[derive(Debug)]
@@ -27,7 +27,7 @@ pub(crate) struct SceneBlurRenderElement {
     commit: CommitCounter,
     geometry: BlurGeometry,
     parameters: BlurParameters,
-    noise: f32,
+    finish: sweets_config::BlurFinish,
     alpha: f32,
     shaders: BlurShaders,
     output_name: String,
@@ -58,7 +58,7 @@ impl SceneBlurRenderElement {
             commit: blur.commit,
             geometry,
             parameters,
-            noise: blur.noise.value(),
+            finish: blur.finish,
             alpha: blur.alpha,
             shaders,
             output_name: blur.output_name.clone(),
@@ -281,7 +281,6 @@ impl RenderElement<GlesRenderer> for SceneBlurRenderElement {
                 ),
                 Uniform::new("clip_radius", clip.radius.map(|value| value as f32)),
                 Uniform::new("sweets_scale", 1.0_f32),
-                Uniform::new("noise", self.noise),
                 Uniform::new("alpha_mask", 1_i32),
                 Uniform::new(
                     "alpha_mask_enabled",
@@ -303,6 +302,7 @@ impl RenderElement<GlesRenderer> for SceneBlurRenderElement {
                     self.alpha_mask.as_ref().map_or(0.0, |mask| mask.threshold),
                 ),
             ]);
+            uniforms.extend(finish_uniforms(self.finish));
             frame.override_default_tex_program(self.shaders.finish.clone(), uniforms);
             if let Err(error) = bind_texture(frame, self.alpha_mask.as_ref()) {
                 frame.clear_tex_program_override();

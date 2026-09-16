@@ -59,8 +59,26 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             let noise = BlurNoise::new(value).ok_or_else(|| {
                 schema_error("blur.noise must be finite and between 0.0 and 0.25")
             })?;
-            next.set_noise(noise);
+            next.finish_mut().set_noise(noise);
             Ok(())
+        }
+        "saturation" => {
+            let value = number_value(value, "blur.saturation")?;
+            next.finish_mut().set_saturation(value).ok_or_else(|| {
+                schema_error("blur.saturation must be finite and between 0.0 and 4.0")
+            })
+        }
+        "brightness" => {
+            let value = number_value(value, "blur.brightness")?;
+            next.finish_mut().set_brightness(value).ok_or_else(|| {
+                schema_error("blur.brightness must be finite and between 0.0 and 2.0")
+            })
+        }
+        "contrast" => {
+            let value = number_value(value, "blur.contrast")?;
+            next.finish_mut()
+                .set_contrast(value)
+                .ok_or_else(|| schema_error("blur.contrast must be finite and between 0.0 and 2.0"))
         }
         _ => Err(schema_error(format!("unknown blur field `{key}`"))),
     })?;

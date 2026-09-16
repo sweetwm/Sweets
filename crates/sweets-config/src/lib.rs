@@ -51,7 +51,7 @@ pub use binding::{
     Direction, LayoutResetScope, ModKey, ModeIndicatorConfig, ModeIndicatorPosition, ResizeAxis,
     ResizeDirection, ScrollDirection,
 };
-pub use blur::{BlurConfig, BlurMode, BlurNoise, BlurStrength};
+pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
 pub use border::{BorderConfig, BorderPaint};
 pub use cursor::CursorConfig;
 pub use edges::Edges;
