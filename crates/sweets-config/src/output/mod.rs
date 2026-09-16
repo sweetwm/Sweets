@@ -1,6 +1,11 @@
 pub(crate) mod lua;
+mod request;
 mod selector;
 
+pub use request::{
+    AdaptiveSyncMode, MonitorMode, MonitorModeRequest, MonitorScale, MonitorScaleRequest,
+    MonitorTransform, RefreshRate, RgbRange,
+};
 pub use selector::{MonitorDescription, MonitorIdentity, MonitorSelector, applicable_monitor_rule};
 
 use std::{collections::HashSet, sync::Arc};
@@ -12,140 +17,6 @@ const DESCRIPTION_FIELD_LIMIT: usize = 128;
 const WORKSPACE_RULE_LIMIT: usize = 10;
 pub const FRACTIONAL_SCALE_DENOMINATOR: u16 = 120;
 
-/// advertised physical mode requested for one connector
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct MonitorMode {
-    width: u16,
-    height: u16,
-}
-
-impl MonitorMode {
-    /// creates a mode inside the advertised dimension bounds
-    pub fn new(width: u16, height: u16) -> Option<Self> {
-        let sane = |value: u16| (1..=MODE_DIMENSION_MAX).contains(&value);
-        (sane(width) && sane(height)).then_some(Self { width, height })
-    }
-
-    /// physical mode width in pixels
-    pub fn width(self) -> u16 {
-        self.width
-    }
-
-    /// physical mode height in pixels
-    pub fn height(self) -> u16 {
-        self.height
-    }
-}
-
-/// which advertised mode a monitor rule asks the backend to select
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub enum MonitorModeRequest {
-    /// the mode the monitor itself flags preferred, built-in behavior
-    #[default]
-    Preferred,
-    /// the largest mode, whatever the monitor prefers
-    Highest,
-    /// the highest refresh the monitor advertises, then its largest mode there
-    HighestRefresh,
-    /// exactly this size, leaving refresh to refresh_hz or backend policy
-    Exact(MonitorMode),
-}
-
-impl MonitorModeRequest {
-    /// the size this request pins, or None when it ranks the whole mode list
-    pub fn exact(self) -> Option<MonitorMode> {
-        match self {
-            Self::Exact(mode) => Some(mode),
-            _ => None,
-        }
-    }
-}
-
-/// refresh rate represented exactly in millihertz
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct RefreshRate(i32);
-
-impl RefreshRate {
-    /// requested refresh in millihertz
-    pub fn millihertz(self) -> i32 {
-        self.0
-    }
-}
-
-/// output scale represented in fractional-scale protocol units of 1/120
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MonitorScale(u16);
-
-impl Default for MonitorScale {
-    fn default() -> Self {
-        Self(FRACTIONAL_SCALE_DENOMINATOR)
-    }
-}
-
-impl MonitorScale {
-    /// creates a validated scale from fractional-scale protocol units.
-    pub fn from_units(units: u16) -> Option<Self> {
-        let minimum = FRACTIONAL_SCALE_DENOMINATOR / 10;
-        let maximum = FRACTIONAL_SCALE_DENOMINATOR * 16;
-        (minimum..=maximum).contains(&units).then_some(Self(units))
-    }
-
-    /// scale numerator over [`FRACTIONAL_SCALE_DENOMINATOR`]
-    pub fn units(self) -> u16 {
-        self.0
-    }
-
-    /// scale as a floating-point value for Smithay protocol state
-    pub fn as_f64(self) -> f64 {
-        f64::from(self.0) / f64::from(FRACTIONAL_SCALE_DENOMINATOR)
-    }
-}
-
-/// user-visible output transform
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum MonitorTransform {
-    #[default]
-    Normal,
-    Rotate90,
-    Rotate180,
-    Rotate270,
-    Flipped,
-    Flipped90,
-    Flipped180,
-    Flipped270,
-}
-
-impl MonitorTransform {
-    /// whether the transform swaps the physical width and height
-    pub fn swaps_axes(self) -> bool {
-        matches!(
-            self,
-            Self::Rotate90 | Self::Rotate270 | Self::Flipped90 | Self::Flipped270
-        )
-    }
-}
-
-/// configured variable-refresh policy for one output
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum AdaptiveSyncMode {
-    #[default]
-    Disabled,
-    Always,
-    OnDemand,
-}
-
-/// rGB quantization range the connector sends to the monitor
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum RgbRange {
-    /// let the driver choose: limited for CTA-861 video timings, full otherwise
-    #[default]
-    Auto,
-    /// always send full range, 0 through 255
-    Full,
-    /// always send limited range, 16 through 235
-    Limited,
-}
-
 /// configured desired state for one connector name
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MonitorRule {
@@ -153,11 +24,13 @@ pub struct MonitorRule {
     position: Option<(i32, i32)>,
     mode: Option<MonitorModeRequest>,
     refresh: Option<RefreshRate>,
-    scale: Option<MonitorScale>,
+    scale: Option<MonitorScaleRequest>,
     transform: Option<MonitorTransform>,
     enabled: Option<bool>,
     adaptive_sync: Option<AdaptiveSyncMode>,
     rgb_range: Option<RgbRange>,
+    background: Option<crate::Rgba>,
+    focus_at_startup: bool,
 }
 
 impl MonitorRule {
@@ -177,12 +50,17 @@ impl MonitorRule {
             }
             None => None,
         };
+        // the output-management protocol can only ever ask for a fixed scale
+        let scale = match scale_units {
+            Some(units) => Some(MonitorScaleRequest::Fixed(MonitorScale::from_units(units)?)),
+            None => None,
+        };
         Self::with_selector(
             MonitorSelector::Connector(name),
             position,
             mode,
             refresh_millihertz,
-            scale_units,
+            scale,
             transform,
             enabled,
         )
@@ -194,7 +72,7 @@ impl MonitorRule {
         position: Option<(i32, i32)>,
         mode: Option<MonitorModeRequest>,
         refresh_millihertz: Option<i32>,
-        scale_units: Option<u16>,
+        scale: Option<MonitorScaleRequest>,
         transform: Option<MonitorTransform>,
         enabled: Option<bool>,
     ) -> Option<Self> {
@@ -206,20 +84,18 @@ impl MonitorRule {
         {
             return None;
         }
-        let scale = match scale_units {
-            Some(units) => Some(MonitorScale::from_units(units)?),
-            None => None,
-        };
         Some(Self {
             selector,
             position,
             mode,
-            refresh: refresh_millihertz.map(RefreshRate),
+            refresh: refresh_millihertz.map(RefreshRate::from_millihertz),
             scale,
             transform,
             enabled,
             adaptive_sync: None,
             rgb_range: None,
+            background: None,
+            focus_at_startup: false,
         })
     }
 
@@ -241,6 +117,27 @@ impl MonitorRule {
     pub fn with_rgb_range(mut self, rgb_range: Option<RgbRange>) -> Self {
         self.rgb_range = rgb_range;
         self
+    }
+
+    /// returns this validated rule with an explicit background and startup focus
+    pub fn with_presentation(
+        mut self,
+        background: Option<crate::Rgba>,
+        focus_at_startup: bool,
+    ) -> Self {
+        self.background = background;
+        self.focus_at_startup = focus_at_startup;
+        self
+    }
+
+    /// this output's own clear color, or general.background when omitted
+    pub fn background(&self) -> Option<crate::Rgba> {
+        self.background
+    }
+
+    /// whether this output should hold the initial selection
+    pub fn focus_at_startup(&self) -> bool {
+        self.focus_at_startup
     }
 
     /// how this rule names the output it applies to
@@ -269,7 +166,7 @@ impl MonitorRule {
     }
 
     /// requested output scale, or scale 1 when omitted
-    pub fn scale(&self) -> Option<MonitorScale> {
+    pub fn scale(&self) -> Option<MonitorScaleRequest> {
         self.scale
     }
 
@@ -365,6 +262,8 @@ impl OutputBuilder {
             && rule.enabled.is_none()
             && rule.adaptive_sync.is_none()
             && rule.rgb_range.is_none()
+            && rule.background.is_none()
+            && !rule.focus_at_startup
         {
             return Err("monitor rule requires at least one field".to_owned());
         }

@@ -480,6 +480,8 @@ pub(crate) struct DesktopState {
     border: LayoutBorder,
     layout_styles: LayoutStyleOverrides,
     selected_output: Option<OutputId>,
+    /// consumed by the first selection, so a later hotplug never re-applies it
+    startup_focus_output: Option<String>,
     visible_special: Option<VisibleSpecial>,
     minimized_order: Vec<ViewId>,
     tiled_move_visual: Option<placement::TiledMoveVisual>,
@@ -560,6 +562,7 @@ impl DesktopState {
             border,
             layout_styles: LayoutStyleOverrides::default(),
             selected_output: None,
+            startup_focus_output: None,
             visible_special: None,
             minimized_order: Vec::new(),
             tiled_move_visual: None,
@@ -609,6 +612,13 @@ impl DesktopState {
         }
         view.rule_size_bounds = bounds;
         true
+    }
+
+    /// names the output that should hold the initial selection
+    pub(crate) fn replace_startup_focus_output(&mut self, output: Option<String>) {
+        if self.selected_output.is_none() {
+            self.startup_focus_output = output;
+        }
     }
 
     pub(crate) fn replace_snap(&mut self, snap: sweets_config::SnapConfig) -> bool {

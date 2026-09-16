@@ -1,9 +1,11 @@
 mod resolution;
+mod scale;
 
 use std::{error::Error, fmt};
 
 pub(crate) use resolution::{
-    ConnectedOutput, OutputIdentity, ResolvedOutputs, log_monitor_resolution, resolve_monitor_rules,
+    ConnectedOutput, OutputIdentity, ResolvedOutputs, log_monitor_resolution,
+    resolve_monitor_rules, startup_focus_output,
 };
 
 const REFRESH_TOLERANCE_MILLIHERTZ: i32 = 500;
@@ -47,6 +49,8 @@ pub(crate) struct DesiredOutputState {
     pub(crate) adaptive_sync_supported: bool,
     pub(crate) adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
     pub(crate) rgb_range: sweets_config::RgbRange,
+    /// this output's own clear color; `general.background` applies when absent
+    pub(crate) background: Option<sweets_config::Rgba>,
     logical_size: (i32, i32),
 }
 
@@ -228,7 +232,13 @@ fn resolve_output(
         select_ranked_mode(&candidates, request)
             .ok_or_else(|| OutputConfigError::NoModes(output.name.clone()))?
     };
-    let scale = rule.and_then(|rule| rule.scale()).unwrap_or_default();
+    let scale = match rule.and_then(sweets_config::MonitorRule::scale) {
+        Some(sweets_config::MonitorScaleRequest::Fixed(scale)) => scale,
+        Some(sweets_config::MonitorScaleRequest::Auto) => {
+            scale::guess_monitor_scale(output.physical_size_mm, mode.size)
+        }
+        None => sweets_config::MonitorScale::default(),
+    };
     let transform = rule.and_then(|rule| rule.transform()).unwrap_or_default();
     let adaptive_sync_mode = rule
         .and_then(sweets_config::MonitorRule::adaptive_sync)
@@ -259,6 +269,7 @@ fn resolve_output(
         adaptive_sync_supported: output.adaptive_sync_supported,
         adaptive_sync_mode,
         rgb_range,
+        background: rule.and_then(sweets_config::MonitorRule::background),
         logical_size,
     })
 }
@@ -373,6 +384,7 @@ mod tests {
     #[test]
     fn mode_keywords_rank_the_advertised_list() {
         let connected = vec![ConnectedOutput {
+            physical_size_mm: (0, 0),
             name: "DP-1".to_owned(),
             identity: OutputIdentity::default(),
             modes: modes(),
@@ -413,6 +425,7 @@ mod tests {
     fn resolution_refresh_enablement_and_no_op_state_resolve_deterministically() {
         let connected = vec![
             ConnectedOutput {
+                physical_size_mm: (0, 0),
                 identity: OutputIdentity::default(),
                 name: "DP-1".to_owned(),
                 modes: modes(),
@@ -420,6 +433,7 @@ mod tests {
                 rgb_range_supported: false,
             },
             ConnectedOutput {
+                physical_size_mm: (0, 0),
                 identity: OutputIdentity::default(),
                 name: "DP-2".to_owned(),
                 modes: modes(),
@@ -457,6 +471,7 @@ mod tests {
     #[test]
     fn unsupported_and_last_disabled_candidates_fail_as_a_unit() {
         let connected = vec![ConnectedOutput {
+            physical_size_mm: (0, 0),
             identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
             modes: modes(),
@@ -492,6 +507,7 @@ mod tests {
     #[test]
     fn adaptive_sync_modes_require_connector_capability_and_default_off() {
         let mut connected = vec![ConnectedOutput {
+            physical_size_mm: (0, 0),
             identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
             modes: modes(),
@@ -545,6 +561,7 @@ mod tests {
     #[test]
     fn rgb_range_requires_the_connector_property_and_defaults_to_auto() {
         let mut connected = vec![ConnectedOutput {
+            physical_size_mm: (0, 0),
             identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
             modes: modes(),
@@ -578,6 +595,7 @@ mod tests {
     #[test]
     fn removing_explicit_fields_restores_backend_defaults() {
         let connected = vec![ConnectedOutput {
+            physical_size_mm: (0, 0),
             identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
             modes: modes(),
@@ -621,7 +639,10 @@ mod tests {
                 sweets.monitor("flipped-270", { scale = 1.5, transform = "flipped-270" })
             "#,
         );
-        let scale = configured[0].scale().unwrap_or_default();
+        let scale = configured[0]
+            .scale()
+            .and_then(sweets_config::MonitorScaleRequest::fixed)
+            .unwrap_or_default();
         for rule in configured {
             let expected = if rule.transform().is_some_and(|value| value.swaps_axes()) {
                 (1440, 2560)
@@ -641,6 +662,7 @@ mod tests {
     fn mixed_scale_placement_uses_transformed_logical_rectangles() {
         let connected = vec![
             ConnectedOutput {
+                physical_size_mm: (0, 0),
                 identity: OutputIdentity::default(),
                 name: "DP-1".to_owned(),
                 modes: modes(),
@@ -648,6 +670,7 @@ mod tests {
                 rgb_range_supported: false,
             },
             ConnectedOutput {
+                physical_size_mm: (0, 0),
                 identity: OutputIdentity::default(),
                 name: "DP-2".to_owned(),
                 modes: modes(),

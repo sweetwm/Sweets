@@ -163,6 +163,19 @@ impl NativeBackend {
         )
     }
 
+    /// the connector whose rule asks to hold the initial selection
+    pub(crate) fn startup_focus_output(
+        &self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Option<String> {
+        crate::backend::output_config::startup_focus_output(&self.connected_for_resolution(), rules)
+    }
+
+    /// the connected outputs for rule resolution, empty when DRM cannot be read
+    pub(crate) fn connected_for_resolution(&self) -> Vec<ConnectedOutput> {
+        self.connected_outputs().unwrap_or_default()
+    }
+
     fn connected_outputs(&self) -> Result<Vec<ConnectedOutput>, NativeBackendError> {
         let mut outputs = Vec::new();
         for device in self.devices.values() {
@@ -518,6 +531,7 @@ mod tests {
                 .iter()
                 .find(|rule| rule.connector() == Some("DP-1"))
                 .and_then(sweets_config::MonitorRule::scale)
+                .and_then(sweets_config::MonitorScaleRequest::fixed)
                 .map(sweets_config::MonitorScale::units),
             Some(150)
         );
@@ -526,6 +540,7 @@ mod tests {
                 .iter()
                 .find(|rule| rule.connector() == Some("HDMI-A-1"))
                 .and_then(sweets_config::MonitorRule::scale)
+                .and_then(sweets_config::MonitorScaleRequest::fixed)
                 .map(sweets_config::MonitorScale::units),
             Some(180)
         );
@@ -544,7 +559,10 @@ mod tests {
             Some(sweets_config::AdaptiveSyncMode::Disabled)
         );
         assert_eq!(
-            rules[0].scale().map(sweets_config::MonitorScale::units),
+            rules[0]
+                .scale()
+                .and_then(sweets_config::MonitorScaleRequest::fixed)
+                .map(sweets_config::MonitorScale::units),
             Some(150)
         );
         assert_eq!(

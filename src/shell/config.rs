@@ -53,6 +53,10 @@ impl ShellState {
         self.drag_center_cursor = enabled;
     }
 
+    pub(crate) fn replace_startup_focus_output(&mut self, output: Option<String>) {
+        self.desktop.replace_startup_focus_output(output);
+    }
+
     pub(crate) fn replace_snap(&mut self, snap: sweets_config::SnapConfig) {
         self.desktop.replace_snap(snap);
     }

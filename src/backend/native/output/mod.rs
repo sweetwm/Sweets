@@ -145,6 +145,8 @@ pub(super) struct NativeOutput {
     compositor: ScanoutCompositor,
     dmabuf_feedback: SurfaceDmabufFeedback,
     clear_color: [f32; 4],
+    global_background: [f32; 4],
+    background_override: Option<[f32; 4]>,
     page_flip: PendingPageFlip,
     redraw_pending: bool,
     queue_recovery: QueueRecovery,
@@ -246,6 +248,8 @@ impl NativeOutput {
             compositor,
             dmabuf_feedback,
             clear_color,
+            global_background: clear_color,
+            background_override: None,
             page_flip: PendingPageFlip::default(),
             redraw_pending: false,
             queue_recovery: QueueRecovery::default(),
@@ -347,8 +351,16 @@ impl NativeOutput {
         let adaptive_sync_changed =
             self.apply_adaptive_sync(desired.initial_adaptive_sync_enabled())?;
         self.adaptive_sync_mode = desired.adaptive_sync_mode;
+        // before the early return below: a background-only change moves neither
+        // scale nor transform and would otherwise never reach the scene
+        self.background_override = desired.background.map(|color| color.as_f32());
+        let background_changed = self.refresh_clear_color();
+        if background_changed {
+            self.redraw_pending = self.powered;
+        }
+        let unchanged = adaptive_sync_changed || background_changed;
         if self.scale == desired.scale && self.transform == desired.transform {
-            return Ok(adaptive_sync_changed);
+            return Ok(unchanged);
         }
         self.scale = desired.scale;
         self.transform = desired.transform;
@@ -381,8 +393,17 @@ impl NativeOutput {
             .change_current_state(None, None, None, Some(position.into()));
     }
 
+    /// replaces the desktop-wide background this output falls back to
     pub(super) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
-        self.clear_color = clear_color;
+        self.global_background = clear_color;
+        self.refresh_clear_color();
+    }
+
+    fn refresh_clear_color(&mut self) -> bool {
+        let effective = self.background_override.unwrap_or(self.global_background);
+        let changed = self.clear_color != effective;
+        self.clear_color = effective;
+        changed
     }
 
     pub(super) fn pause(&mut self) {

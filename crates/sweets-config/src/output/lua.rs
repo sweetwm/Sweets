@@ -4,8 +4,8 @@ use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
     AdaptiveSyncMode, MonitorDescription, MonitorMode, MonitorModeRequest, MonitorRule,
-    MonitorSelector, MonitorTransform, RgbRange,
-    lua::{Candidate, boolean_value, integer_value, schema_error, string_value},
+    MonitorScale, MonitorScaleRequest, MonitorSelector, MonitorTransform, RgbRange,
+    lua::{Candidate, boolean_value, integer_value, parse_color, schema_error, string_value},
     output::FRACTIONAL_SCALE_DENOMINATOR,
 };
 
@@ -66,11 +66,13 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     let mut position = None;
     let mut mode = None;
     let mut refresh_millihertz = None;
-    let mut scale_units = None;
+    let mut scale = None;
     let mut transform = None;
     let mut enabled = None;
     let mut adaptive_sync = None;
     let mut rgb_range = None;
+    let mut background = None;
+    let mut focus_at_startup = false;
     for_each_string_field(table, "monitor", |key, value| match key.as_str() {
         "position" => {
             position = Some(parse_position(value)?);
@@ -85,7 +87,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
             Ok(())
         }
         "scale" => {
-            scale_units = Some(parse_scale(value)?);
+            scale = Some(parse_scale(value)?);
             Ok(())
         }
         "transform" => {
@@ -104,6 +106,18 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
             rgb_range = Some(parse_rgb_range(value)?);
             Ok(())
         }
+        "background" => {
+            let text = string_value(value, "monitor background")?;
+            background =
+                Some(parse_color(&text).ok_or_else(|| {
+                    schema_error("monitor background must be #RRGGBB or #RRGGBBAA")
+                })?);
+            Ok(())
+        }
+        "focus_at_startup" => {
+            focus_at_startup = boolean_value(value, "monitor focus_at_startup")?;
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown monitor field `{key}`"))),
     })?;
     MonitorRule::with_selector(
@@ -111,13 +125,14 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
         position,
         mode,
         refresh_millihertz,
-        scale_units,
+        scale,
         transform,
         enabled,
     )
     .map(|rule| {
         rule.with_adaptive_sync(adaptive_sync)
             .with_rgb_range(rgb_range)
+            .with_presentation(background, focus_at_startup)
     })
     .ok_or_else(|| schema_error("monitor rule is outside supported bounds"))
 }
@@ -311,13 +326,19 @@ fn parse_refresh(value: Value) -> mlua::Result<i32> {
     Ok((hz * 1_000.0).round() as i32)
 }
 
-fn parse_scale(value: Value) -> mlua::Result<u16> {
+fn parse_scale(value: Value) -> mlua::Result<MonitorScaleRequest> {
     let scale = match value {
         Value::Integer(value) => value as f64,
         Value::Number(value) => value,
+        Value::String(_) => {
+            return match string_value(value, "monitor scale")?.as_str() {
+                "auto" => Ok(MonitorScaleRequest::Auto),
+                _ => Err(schema_error("monitor scale must be a number or auto")),
+            };
+        }
         value => {
             return Err(schema_error(format!(
-                "monitor scale must be a number, got {}",
+                "monitor scale must be a number or auto, got {}",
                 value.type_name()
             )));
         }
@@ -334,7 +355,9 @@ fn parse_scale(value: Value) -> mlua::Result<u16> {
             "monitor scale must be representable in increments of 1/120",
         ));
     }
-    Ok(units as u16)
+    MonitorScale::from_units(units as u16)
+        .map(MonitorScaleRequest::Fixed)
+        .ok_or_else(|| schema_error("monitor scale is outside supported bounds"))
 }
 
 fn parse_transform(value: Value) -> mlua::Result<MonitorTransform> {

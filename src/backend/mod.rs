@@ -340,6 +340,38 @@ impl Backend {
         }
     }
 
+    /// the connector whose rule asks to hold the initial selection
+    pub(crate) fn startup_focus_output(
+        &self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Option<String> {
+        output_config::startup_focus_output(&self.connected_for_resolution(), rules)
+    }
+
+    /// the connected outputs as monitor-rule resolution sees them
+    ///
+    /// Only the native backend has an EDID to match a description against, the
+    /// others carry their connector name and nothing else
+    fn connected_for_resolution(&self) -> Vec<output_config::ConnectedOutput> {
+        let bare = |name: String| output_config::ConnectedOutput {
+            name,
+            identity: output_config::OutputIdentity::default(),
+            physical_size_mm: (0, 0),
+            modes: Vec::new(),
+            adaptive_sync_supported: false,
+            rgb_range_supported: false,
+        };
+        match self {
+            Self::Native(backend) => backend.connected_for_resolution(),
+            Self::Nested(backend) => vec![bare(backend.output().name())],
+            Self::Headless(backend) => backend
+                .outputs()
+                .into_iter()
+                .map(|(output, _)| bare(output.name()))
+                .collect(),
+        }
+    }
+
     pub(crate) fn outputs(&self) -> Vec<(Output, Size<i32, Logical>)> {
         match self {
             Self::Headless(backend) => backend.outputs(),
@@ -489,6 +521,7 @@ fn log_nested_monitor_resolution(backend: &NestedBackend, rules: &[sweets_config
     let connected = [output_config::ConnectedOutput {
         name: backend.output().name(),
         identity: output_config::OutputIdentity::default(),
+        physical_size_mm: (0, 0),
         modes: Vec::new(),
         adaptive_sync_supported: false,
         rgb_range_supported: false,
@@ -511,8 +544,9 @@ fn nested_monitor_candidate(
     let connected = [output_config::ConnectedOutput {
         name: backend.output().name(),
         // a nested or headless output has no monitor behind it, so only a
-        // connector rule can ever name one
+        // connector rule can ever name one and `scale = "auto"` stays at 1
         identity: output_config::OutputIdentity::default(),
+        physical_size_mm: (0, 0),
         modes: vec![output_config::AdvertisedMode {
             size: (mode.size.w, mode.size.h),
             refresh_millihertz: mode.refresh,
