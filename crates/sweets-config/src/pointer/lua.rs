@@ -24,6 +24,11 @@ pub(crate) fn install(
 
 fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
     for_each_field(table, "pointer", |key, value| match key.as_str() {
+        "focus_follows_mouse" => {
+            let follow = boolean_value(value, "pointer.focus_follows_mouse")?;
+            config.pointer_mut().set_focus_follows_mouse(follow);
+            Ok(())
+        }
         "follow_focus" => {
             let follow = boolean_value(value, "pointer.follow_focus")?;
             config.pointer_mut().set_follow_focus(follow);
