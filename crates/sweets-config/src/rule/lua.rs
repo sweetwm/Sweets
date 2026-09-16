@@ -4,7 +4,7 @@ use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
     AppearancePolicy, BlurMode, IdleInhibitMode, OnActivate, OpeningPolicy, PopupAppearancePolicy,
-    RuleLength, RuleMatcher, RulePosition, RuleSize, StringMatch, ViewBackend, WindowAnchor,
+    RuleLength, RuleMatcher, RulePosition, RulePredicates, RuleSize, ViewBackend, WindowAnchor,
     WindowRule, WindowStacking,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
     string_match::string_match_value,
@@ -372,11 +372,8 @@ fn parse_backend(value: Value, context: &str) -> mlua::Result<ViewBackend> {
 
 #[derive(Default)]
 pub(crate) struct MatcherBuilder {
-    backend: Option<ViewBackend>,
-    app_id: Option<StringMatch>,
-    title: Option<StringMatch>,
-    dialog: Option<bool>,
-    transient: Option<bool>,
+    require: RulePredicates,
+    exclude: Vec<RulePredicates>,
 }
 
 impl MatcherBuilder {
@@ -386,44 +383,109 @@ impl MatcherBuilder {
         value: &Value,
         context: &str,
     ) -> mlua::Result<bool> {
-        match key {
-            "backend" => self.backend = Some(parse_backend(value.clone(), context)?),
-            "app_id" => {
-                self.app_id = Some(string_match_value(
-                    value.clone(),
-                    &format!("{context} app_id"),
-                )?)
-            }
-            "title" => {
-                self.title = Some(string_match_value(
-                    value.clone(),
-                    &format!("{context} title"),
-                )?)
-            }
-            "dialog" => {
-                self.dialog = Some(boolean_value(value.clone(), &format!("{context} dialog"))?)
-            }
-            "transient" => {
-                self.transient = Some(boolean_value(
-                    value.clone(),
-                    &format!("{context} transient"),
-                )?)
-            }
-            _ => return Ok(false),
+        if key == "exclude" {
+            self.exclude = parse_exclusions(value.clone(), context)?;
+            return Ok(true);
         }
-        Ok(true)
+        parse_predicate(&mut self.require, key, value, context)
     }
 
     pub(crate) fn finish(self, context: &str) -> mlua::Result<RuleMatcher> {
-        RuleMatcher::new(
-            self.backend,
-            self.app_id,
-            self.title,
-            self.dialog,
-            self.transient,
-        )
-        .map_err(|_| schema_error(format!("{context} requires at least one matcher")))
+        RuleMatcher::new(self.require, self.exclude)
+            .map_err(|error| schema_error(format!("{context} {error}")))
     }
+}
+
+/// parses one predicate into target, answering whether key named one
+fn parse_predicate(
+    target: &mut RulePredicates,
+    key: &str,
+    value: &Value,
+    context: &str,
+) -> mlua::Result<bool> {
+    match key {
+        "backend" => target.backend = Some(parse_backend(value.clone(), context)?),
+        "app_id" => {
+            target.app_id = Some(string_match_value(
+                value.clone(),
+                &format!("{context} app_id"),
+            )?)
+        }
+        "title" => {
+            target.title = Some(string_match_value(
+                value.clone(),
+                &format!("{context} title"),
+            )?)
+        }
+        "dialog" => {
+            target.dialog = Some(boolean_value(value.clone(), &format!("{context} dialog"))?)
+        }
+        "transient" => {
+            target.transient = Some(boolean_value(
+                value.clone(),
+                &format!("{context} transient"),
+            )?)
+        }
+        "at_startup" => {
+            target.at_startup = Some(boolean_value(
+                value.clone(),
+                &format!("{context} at_startup"),
+            )?)
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn parse_exclusions(value: Value, context: &str) -> mlua::Result<Vec<RulePredicates>> {
+    parse_clauses(value, &format!("{context} exclude"), |table, context| {
+        let mut clause = RulePredicates::default();
+        for_each_field(table, context, |key, value| {
+            if parse_predicate(&mut clause, &key, &value, context)? {
+                return Ok(());
+            }
+            Err(schema_error(format!("unknown {context} field `{key}`")))
+        })?;
+        if clause.is_empty() {
+            return Err(schema_error(format!(
+                "{context} requires at least one matcher"
+            )));
+        }
+        Ok(clause)
+    })
+}
+
+/// parses one clause table or a list of them
+pub(crate) fn parse_clauses<T>(
+    value: Value,
+    context: &str,
+    mut parse: impl FnMut(Table, &str) -> mlua::Result<T>,
+) -> mlua::Result<Vec<T>> {
+    let table = table_value(value, context)?;
+    let length = table.raw_len();
+    if length == 0 {
+        return Ok(vec![parse(table, context)?]);
+    }
+    let mut clauses = Vec::with_capacity(length);
+    for index in 1..=length {
+        let clause = table_value(table.raw_get::<Value>(index)?, context)?;
+        clauses.push(parse(clause, context)?);
+    }
+    if clauses.len() != table_field_count(&table)? {
+        return Err(schema_error(format!(
+            "{context} must be one clause or a list of clauses, not both"
+        )));
+    }
+    Ok(clauses)
+}
+
+fn table_field_count(table: &Table) -> mlua::Result<usize> {
+    let mut fields = 0;
+    table.for_each::<Value, Value>(|_, _| {
+        fields += 1;
+        Ok(())
+    })?;
+    Ok(fields)
 }
 
 fn parse_size(value: Value, context: &str) -> mlua::Result<RuleSize> {

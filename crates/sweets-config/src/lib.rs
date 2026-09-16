@@ -62,8 +62,9 @@ pub use input::{
     ResolvedInputConfig,
 };
 pub use layer_rule::{
-    BlurIgnoreAlpha, LAYER_RULE_AGGREGATE_BYTES, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity,
-    LayerKind, LayerRule, LayerRuleMatcher, resolve_layer_appearance,
+    BlurIgnoreAlpha, LAYER_RULE_AGGREGATE_BYTES, LAYER_RULE_EXCLUDE_LIMIT, LAYER_RULE_LIMIT,
+    LayerAppearance, LayerIdentity, LayerKind, LayerRule, LayerRuleMatcher, LayerRulePredicates,
+    resolve_layer_appearance,
 };
 pub use layout_style::{
     LayoutBorderStyleConfig, LayoutGapsStyleConfig, LayoutStyleConfig, LayoutStylesConfig,
@@ -87,9 +88,10 @@ pub use output::{
 pub use pointer::{FollowFocusBehavior, PointerConfig};
 pub use recent_windows::RecentWindowsConfig;
 pub use rule::{
-    OnActivate, OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleResolutionError,
-    RuleSize, ViewBackend, ViewIdentity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_GEOMETRY_MAX,
-    WINDOW_RULE_LIMIT, WindowAnchor, WindowRule, WindowStacking, resolve_opening_policy,
+    OnActivate, OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RulePredicates,
+    RuleResolutionError, RuleSize, ViewBackend, ViewIdentity, WINDOW_RULE_AGGREGATE_BYTES,
+    WINDOW_RULE_EXCLUDE_LIMIT, WINDOW_RULE_GEOMETRY_MAX, WINDOW_RULE_LIMIT, WindowAnchor,
+    WindowRule, WindowStacking, resolve_opening_policy,
 };
 pub use scrolling::{
     ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,

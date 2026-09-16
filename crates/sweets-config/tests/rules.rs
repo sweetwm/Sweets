@@ -2,8 +2,8 @@ use std::path::Path;
 
 use sweets_config::{
     BlurMode, ConfigErrorKind, OnActivate, RulePosition, RuleResolutionError, StringMatch,
-    StringPredicate, ViewBackend, ViewIdentity, WINDOW_RULE_LIMIT, WindowAnchor, WindowStacking,
-    load_source,
+    StringPredicate, ViewBackend, ViewIdentity, WINDOW_RULE_EXCLUDE_LIMIT, WINDOW_RULE_LIMIT,
+    WindowAnchor, WindowStacking, load_source,
 };
 
 fn source() -> &'static Path {
@@ -279,6 +279,177 @@ fn parser_rejects_invalid_and_unbounded_rules() {
     let error = load_source(source(), excessive_patterns.as_bytes())
         .expect_err("pattern matchers must be counted against the same aggregate cap");
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+
+    // an exclusion is a pattern like any other, so it must cost the same
+    let excessive_exclusions = (0..WINDOW_RULE_LIMIT)
+        .map(|index| {
+            format!(
+                "sweets.window_rule({{ app_id = {:?}, exclude = {{ title = {:?} }}, focus = true }})",
+                format!("{index:03}"),
+                "t".repeat(512)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let error = load_source(source(), excessive_exclusions.as_bytes())
+        .expect_err("exclusion patterns must be counted against the same aggregate cap");
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+
+    let excessive_clauses = format!(
+        "sweets.window_rule({{ app_id = \"app\", focus = true, exclude = {{ {} }} }})",
+        (0..=WINDOW_RULE_EXCLUDE_LIMIT)
+            .map(|index| format!("{{ title = \"t{index}\" }}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let error = load_source(source(), excessive_clauses.as_bytes())
+        .expect_err("one rule's exclusion count must be bounded");
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    // the message must name the bound that failed, not the other one
+    assert!(error.to_string().contains("exclusions exceed"), "{error}");
+}
+
+#[test]
+fn an_exclusion_skips_a_rule_its_required_predicates_accepted()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({
+                app_id = { suffix = "term" },
+                exclude = { title = { contains = "mpv" } },
+                blur = true,
+            })
+            sweets.window_rule({
+                app_id = "chromium",
+                exclude = { { dialog = true }, { title = "Save File" } },
+                workspace = 2,
+            })
+            sweets.window_rule({
+                app_id = "editor",
+                -- the opening identity carries no X11 instance for an XDG view,
+                -- so this exclusion can never fire
+                exclude = { backend = "xwayland" },
+                workspace = 3,
+            })
+        "#,
+    )?;
+    let rules = config.window_rules();
+
+    let plain = ViewIdentity::xdg(
+        Some("foot-term".to_owned()),
+        Some("fish".to_owned()),
+        false,
+        false,
+    );
+    let player = ViewIdentity::xdg(
+        Some("foot-term".to_owned()),
+        Some("mpv video".to_owned()),
+        false,
+        false,
+    );
+    assert!(rules[0].matcher().matches(&plain));
+    assert!(!rules[0].matcher().matches(&player));
+    assert_eq!(rules[0].matcher().excluded_by(&player), Some(0));
+    // a rule the required predicates never accepted was not excluded
+    assert_eq!(
+        rules[0].matcher().excluded_by(&ViewIdentity::xdg(
+            Some("chromium".to_owned()),
+            None,
+            false,
+            false
+        )),
+        None
+    );
+
+    let dialog = ViewIdentity::xdg(Some("chromium".to_owned()), None, true, true);
+    let save = ViewIdentity::xdg(
+        Some("chromium".to_owned()),
+        Some("Save File".to_owned()),
+        false,
+        false,
+    );
+    assert_eq!(rules[1].matcher().excluded_by(&dialog), Some(0));
+    assert_eq!(rules[1].matcher().excluded_by(&save), Some(1));
+    assert!(rules[1].matcher().matches(&ViewIdentity::xdg(
+        Some("chromium".to_owned()),
+        Some("Downloads".to_owned()),
+        false,
+        false,
+    )));
+
+    let editor = ViewIdentity::xdg(Some("editor".to_owned()), None, false, false);
+    assert!(rules[2].matcher().matches(&editor));
+    assert_eq!(rules[2].matcher().excluded_by(&editor), None);
+    Ok(())
+}
+
+#[test]
+fn a_rule_may_declare_only_exclusions() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"sweets.window_rule({ exclude = { app_id = "mpv" }, blur = true })"#,
+    )?;
+    let matcher = config.window_rules()[0].matcher();
+
+    assert!(matcher.require().app_id().is_none());
+    assert_eq!(matcher.exclude().len(), 1);
+    assert!(matcher.matches(&ViewIdentity::xdg(
+        Some("foot".to_owned()),
+        None,
+        false,
+        false
+    )));
+    assert!(!matcher.matches(&ViewIdentity::xdg(
+        Some("mpv".to_owned()),
+        None,
+        false,
+        false
+    )));
+    Ok(())
+}
+
+#[test]
+fn at_startup_resolves_against_the_stamped_identity() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ app_id = "chat", at_startup = true, workspace = 4 })
+            sweets.window_rule({ app_id = "chat", at_startup = false, floating = true })
+        "#,
+    )?;
+    let identity = ViewIdentity::xdg(Some("chat".to_owned()), None, false, false);
+
+    let started = config
+        .resolve_opening_policy(&identity.clone().with_at_startup(true))
+        .unwrap_or_else(|error| panic!("rule should resolve: {error}"));
+    assert_eq!(started.workspace(), Some(4));
+    assert_eq!(started.floating(), None);
+
+    // an identity that never had the flag stamped is not a startup window
+    let later = config
+        .resolve_opening_policy(&identity)
+        .unwrap_or_else(|error| panic!("rule should resolve: {error}"));
+    assert_eq!(later.workspace(), None);
+    assert_eq!(later.floating(), Some(true));
+    Ok(())
+}
+
+#[test]
+fn malformed_exclusions_are_rejected() {
+    for invalid in [
+        r#"sweets.window_rule({ app_id = "a", exclude = {}, focus = true })"#,
+        r#"sweets.window_rule({ app_id = "a", exclude = { {} }, focus = true })"#,
+        r#"sweets.window_rule({ app_id = "a", exclude = { workspace = 2 }, focus = true })"#,
+        r#"sweets.window_rule({ app_id = "a", exclude = { exclude = { title = "b" } }, focus = true })"#,
+        r#"sweets.window_rule({ app_id = "a", exclude = { app_id = "b", { title = "c" } }, focus = true })"#,
+        r#"sweets.window_rule({ app_id = "a", exclude = "b", focus = true })"#,
+        r#"sweets.window_rule({ app_id = "a", at_startup = "yes", focus = true })"#,
+    ] {
+        let error = load_source(source(), invalid.as_bytes())
+            .expect_err("malformed exclusion must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
+    }
 }
 
 #[test]
@@ -471,13 +642,14 @@ fn a_bare_matcher_string_still_means_exact() -> Result<(), sweets_config::Config
     )?;
     let matcher = config.window_rules()[0].matcher();
     let app_id = matcher
+        .require()
         .app_id()
         .unwrap_or_else(|| panic!("app_id predicate should be retained"));
     assert_eq!(app_id.predicate(), StringPredicate::Exact);
     assert_eq!(app_id.pattern(), "firefox");
     assert!(!app_id.ignore_case());
     assert_eq!(
-        matcher.title().map(StringMatch::predicate),
+        matcher.require().title().map(StringMatch::predicate),
         Some(StringPredicate::Exact)
     );
 

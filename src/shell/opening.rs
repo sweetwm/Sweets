@@ -1,5 +1,8 @@
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use sweets_config::{
     OnActivate, OpeningPolicy, RuleResolutionError, ViewIdentity, WindowRule,
     resolve_opening_policy,
@@ -22,10 +25,15 @@ pub(crate) struct OpeningRuleSnapshot {
     pub(crate) geometry_deferred: bool,
 }
 
+/// how long after compositor start a view still counts as a startup window
+const STARTUP_WINDOW: Duration = Duration::from_secs(60);
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct OpeningRuleSet {
     generation: u64,
     rules: Arc<[WindowRule]>,
+    /// measured from compositor start, so a reload can never extend it
+    started: Instant,
 }
 
 impl OpeningRuleSet {
@@ -33,13 +41,27 @@ impl OpeningRuleSet {
         Self {
             generation,
             rules: rules.into(),
+            started: Instant::now(),
         }
+    }
+
+    /// adopts a reloaded rule set while retaining the startup instant
+    pub(super) fn replace(&mut self, generation: u64, rules: &[WindowRule]) {
+        self.generation = generation;
+        self.rules = rules.into();
+    }
+
+    #[cfg(test)]
+    fn started_at(mut self, started: Instant) -> Self {
+        self.started = started;
+        self
     }
 
     pub(super) fn resolve(
         &self,
         identity: ViewIdentity,
     ) -> (OpeningDecision, Option<RuleResolutionError>) {
+        let identity = identity.with_at_startup(self.started.elapsed() < STARTUP_WINDOW);
         OpeningDecision::resolve(self.generation, Arc::clone(&self.rules), identity)
     }
 }
@@ -70,7 +92,8 @@ impl OpeningDecision {
                     && (rule.policy().workspace().is_some() || rule.policy().monitor().is_some())
             })
             .is_some_and(|rule| {
-                rule.matcher().dialog().is_some() || rule.matcher().transient().is_some()
+                rule.matcher().require().dialog().is_some()
+                    || rule.matcher().require().transient().is_some()
             });
         match resolve_opening_policy(&rules, &identity) {
             Ok(policy) => (
@@ -138,7 +161,7 @@ impl OpeningDecision {
 
 impl ShellState {
     pub(crate) fn replace_opening_rules(&mut self, generation: u64, rules: &[WindowRule]) {
-        self.opening_rules = OpeningRuleSet::new(generation, rules);
+        self.opening_rules.replace(generation, rules);
     }
 
     pub(crate) fn opening_rule_snapshot(&self, number: u64) -> Option<OpeningRuleSnapshot> {
@@ -224,6 +247,7 @@ impl ShellState {
             app_id = identity.app_id(),
             dialog = identity.is_dialog(),
             transient = identity.is_transient(),
+            at_startup = identity.is_at_startup(),
             policy = ?decision.policy(),
             "resolved immutable opening policy"
         );
@@ -232,11 +256,11 @@ impl ShellState {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::{path::Path, time::Instant};
 
     use sweets_config::{ViewIdentity, load_source};
 
-    use super::OpeningDecision;
+    use super::{OpeningDecision, OpeningRuleSet, STARTUP_WINDOW};
 
     #[test]
     fn generic_placement_keeps_transient_with_parent_but_explicit_rule_can_reassign() {
@@ -312,5 +336,32 @@ mod tests {
                 .map(|radius| radius.corners()),
             Some([10, 20, 30, 40])
         );
+    }
+
+    /// the window is measured from compositor start, so reloading cannot reopen it
+    #[test]
+    fn a_reload_does_not_extend_the_startup_window() {
+        let config = load_source(
+            Path::new("/test/startup.lua"),
+            br#"sweets.window_rule({ app_id = "chat", at_startup = true, workspace = 4 })"#,
+        )
+        .unwrap_or_else(|error| panic!("startup rule should load: {error}"));
+        let identity = ViewIdentity::xdg(Some("chat".to_owned()), None, false, false);
+
+        let mut rules = OpeningRuleSet::new(0, config.window_rules());
+        let (decision, _) = rules.resolve(identity.clone());
+        assert_eq!(decision.policy().workspace(), Some(4));
+
+        let elapsed = STARTUP_WINDOW + STARTUP_WINDOW;
+        rules = rules.started_at(
+            Instant::now()
+                .checked_sub(elapsed)
+                .unwrap_or_else(|| panic!("the test clock should reach {elapsed:?} ago")),
+        );
+        rules.replace(1, config.window_rules());
+
+        let (decision, _) = rules.resolve(identity);
+        assert!(!decision.identity().is_at_startup());
+        assert_eq!(decision.policy().workspace(), None);
     }
 }

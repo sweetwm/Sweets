@@ -13,6 +13,8 @@ const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
 pub const LAYER_RULE_LIMIT: usize = 128;
 /// maximum total UTF-8 bytes retained by one layer-rule set
 pub const LAYER_RULE_AGGREGATE_BYTES: usize = 32 * 1024;
+/// maximum exclusion clauses one layer rule may declare
+pub const LAYER_RULE_EXCLUDE_LIMIT: usize = 16;
 
 /// client-alpha threshold below which forced layer blur is suppressed
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,24 +106,14 @@ impl LayerIdentity {
     }
 }
 
-/// bounded predicates for one layer-shell rule
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LayerRuleMatcher {
-    namespace: Option<StringMatch>,
-    layer: Option<LayerKind>,
+/// bounded predicates for one clause of a layer-shell rule
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct LayerRulePredicates {
+    pub(crate) namespace: Option<StringMatch>,
+    pub(crate) layer: Option<LayerKind>,
 }
 
-impl LayerRuleMatcher {
-    pub(crate) fn new(
-        namespace: Option<StringMatch>,
-        layer: Option<LayerKind>,
-    ) -> Result<Self, String> {
-        if namespace.is_none() && layer.is_none() {
-            return Err("layer rule requires at least one matcher".to_owned());
-        }
-        Ok(Self { namespace, layer })
-    }
-
+impl LayerRulePredicates {
     /// required predicate over the namespace, or any namespace when omitted
     pub fn namespace(&self) -> Option<&StringMatch> {
         self.namespace.as_ref()
@@ -132,7 +124,7 @@ impl LayerRuleMatcher {
         self.layer
     }
 
-    /// whether this bounded matcher accepts the layer identity
+    /// whether every predicate this clause declares accepts the layer identity
     pub fn matches(&self, identity: &LayerIdentity) -> bool {
         self.namespace
             .as_ref()
@@ -140,8 +132,64 @@ impl LayerRuleMatcher {
             && self.layer.is_none_or(|layer| layer == identity.layer())
     }
 
-    fn owned_bytes(&self) -> usize {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.namespace.is_none() && self.layer.is_none()
+    }
+
+    pub(crate) fn owned_bytes(&self) -> usize {
         self.namespace.as_ref().map_or(0, StringMatch::owned_bytes)
+    }
+}
+
+/// the required and excluded predicates of one layer-shell rule
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LayerRuleMatcher {
+    require: LayerRulePredicates,
+    exclude: Box<[LayerRulePredicates]>,
+}
+
+impl LayerRuleMatcher {
+    pub(crate) fn new(
+        require: LayerRulePredicates,
+        exclude: Vec<LayerRulePredicates>,
+    ) -> Result<Self, String> {
+        if require.is_empty() && exclude.is_empty() {
+            return Err("layer rule requires at least one matcher".to_owned());
+        }
+        if exclude.len() > LAYER_RULE_EXCLUDE_LIMIT {
+            return Err(format!(
+                "layer rule exclusions exceed {LAYER_RULE_EXCLUDE_LIMIT}"
+            ));
+        }
+        Ok(Self {
+            require,
+            exclude: exclude.into(),
+        })
+    }
+
+    /// predicates an identity must satisfy for this rule to apply
+    pub fn require(&self) -> &LayerRulePredicates {
+        &self.require
+    }
+
+    /// clauses that skip this rule, each complete in itself
+    pub fn exclude(&self) -> &[LayerRulePredicates] {
+        &self.exclude
+    }
+
+    /// whether this bounded matcher accepts the layer identity
+    pub fn matches(&self, identity: &LayerIdentity) -> bool {
+        self.require.matches(identity)
+            && !self.exclude.iter().any(|clause| clause.matches(identity))
+    }
+
+    fn owned_bytes(&self) -> usize {
+        self.require.owned_bytes()
+            + self
+                .exclude
+                .iter()
+                .map(LayerRulePredicates::owned_bytes)
+                .sum::<usize>()
     }
 }
 
