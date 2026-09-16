@@ -1,12 +1,13 @@
 use crate::backend::OutputHeadSnapshot;
 use sweets_ipc::{
     BatchItemData, BatchItemOutcome, BatchItemResult, BatchQuery, BatchQueryItem, BatchResult,
-    Capabilities, CornerRadiusSnapshot, ErrorCode, InputId, IpcError, LayerAppearanceSnapshot,
-    LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerId, LayerKeyboardInteractivity,
-    LayerKind, LayerSnapshot, LayoutKind, MasterPosition, MatchedRuleSnapshot, ModeSnapshot,
-    OpeningPolicySnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend,
-    RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
-    RulePositionSnapshot, RuleSizeSnapshot, RuleStacking, RuleStringPredicate,
+    Capabilities, CornerRadiusSnapshot, ErrorCode, ExcludedRuleSnapshot, InputId, IpcError,
+    LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerId,
+    LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LayoutKind, MasterPosition,
+    MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputId, OutputSnapshot,
+    PROTOCOL_VERSION, RuleAnchor, RuleBackend, RuleDiagnostic, RuleIdentitySnapshot,
+    RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot, RulePositionSnapshot,
+    RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking, RuleStringPredicate,
     SpecialWorkspaceSnapshot, StringMatchSnapshot, Transform, WindowIconBufferSnapshot,
     WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconQuery, WindowIconSnapshot, WindowId,
     WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceId, WorkspaceSelector,
@@ -230,9 +231,11 @@ impl State {
                 instance: identity.instance().map(bounded),
                 dialog: identity.is_dialog(),
                 transient: identity.is_transient(),
+                at_startup: identity.is_at_startup(),
             },
             policy: opening_policy_snapshot(&snapshot.policy),
             matched: matched_rule_snapshots(&snapshot.rules, &identity),
+            excluded: excluded_rule_snapshots(&snapshot.rules, &identity),
             diagnostics,
         })
     }
@@ -594,16 +597,47 @@ fn matched_rule_snapshots(
         .collect()
 }
 
+/// describes every rule an exclusion skipped, in declaration order
+fn excluded_rule_snapshots(
+    rules: &[sweets_config::WindowRule],
+    identity: &sweets_config::ViewIdentity,
+) -> Vec<ExcludedRuleSnapshot> {
+    rules
+        .iter()
+        .enumerate()
+        .filter_map(|(index, rule)| {
+            let exclusion = rule.matcher().excluded_by(identity)?;
+            Some(ExcludedRuleSnapshot {
+                index: index as u32,
+                exclusion: exclusion as u32,
+                matcher: rule_matcher_snapshot(rule.matcher()),
+            })
+        })
+        .collect()
+}
+
 fn rule_matcher_snapshot(matcher: &sweets_config::RuleMatcher) -> RuleMatcherSnapshot {
     RuleMatcherSnapshot {
-        backend: matcher.backend().map(|backend| match backend {
+        require: rule_predicates_snapshot(matcher.require()),
+        exclude: matcher
+            .exclude()
+            .iter()
+            .map(rule_predicates_snapshot)
+            .collect(),
+    }
+}
+
+fn rule_predicates_snapshot(predicates: &sweets_config::RulePredicates) -> RulePredicatesSnapshot {
+    RulePredicatesSnapshot {
+        backend: predicates.backend().map(|backend| match backend {
             sweets_config::ViewBackend::Xdg => RuleBackend::Xdg,
             sweets_config::ViewBackend::XWayland => RuleBackend::Xwayland,
         }),
-        app_id: matcher.app_id().map(string_match_snapshot),
-        title: matcher.title().map(string_match_snapshot),
-        dialog: matcher.dialog(),
-        transient: matcher.transient(),
+        app_id: predicates.app_id().map(string_match_snapshot),
+        title: predicates.title().map(string_match_snapshot),
+        dialog: predicates.dialog(),
+        transient: predicates.transient(),
+        at_startup: predicates.at_startup(),
     }
 }
 

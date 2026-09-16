@@ -3,7 +3,7 @@ use std::path::Path;
 use sweets_config::{
     BlurIgnoreAlpha, BlurMode, ConfigErrorKind, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity,
     LayerKind, SlideDistance, SlideOrigin, ViewOpacity, WindowAnimationDirection,
-    WindowAnimationDistance, load_source,
+    WindowAnimationDistance, load_source, resolve_layer_appearance,
 };
 
 fn source() -> &'static Path {
@@ -423,4 +423,51 @@ fn a_block_out_only_layer_rule_is_valid() -> Result<(), sweets_config::ConfigErr
     )?;
     assert_eq!(config.layer_rules().len(), 1);
     Ok(())
+}
+
+#[test]
+fn an_exclusion_skips_a_layer_rule_its_required_predicates_accepted()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.layer_rule({
+                layer = "top",
+                exclude = { { namespace = "notifications" }, { namespace = "osd" } },
+                blur = true,
+            })
+            sweets.layer_rule({ exclude = { namespace = "waybar" }, shadow = true })
+        "#,
+    )?;
+    let rules = config.layer_rules();
+
+    let blurred = LayerIdentity::new("waybar".to_owned(), LayerKind::Top);
+    assert_eq!(resolve_layer_appearance(rules, &blurred).blur(), Some(true));
+    assert_eq!(resolve_layer_appearance(rules, &blurred).shadow(), None);
+
+    let notifications = LayerIdentity::new("notifications".to_owned(), LayerKind::Top);
+    assert_eq!(
+        resolve_layer_appearance(rules, &notifications).blur(),
+        None,
+        "an excluded namespace keeps the rule from applying"
+    );
+    assert_eq!(
+        resolve_layer_appearance(rules, &notifications).shadow(),
+        Some(true)
+    );
+    Ok(())
+}
+
+#[test]
+fn malformed_layer_exclusions_are_rejected() {
+    for invalid in [
+        r#"sweets.layer_rule({ namespace = "a", exclude = {}, blur = true })"#,
+        r#"sweets.layer_rule({ namespace = "a", exclude = { {} }, blur = true })"#,
+        r#"sweets.layer_rule({ namespace = "a", exclude = { opacity = 0.5 }, blur = true })"#,
+        r#"sweets.layer_rule({ namespace = "a", exclude = { layer = "middle" }, blur = true })"#,
+    ] {
+        let error = load_source(source(), invalid.as_bytes())
+            .expect_err("malformed layer exclusion must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
+    }
 }

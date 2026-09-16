@@ -269,6 +269,8 @@ pub struct WindowRuleSnapshot {
     pub identity: RuleIdentitySnapshot,
     pub policy: OpeningPolicySnapshot,
     pub matched: Vec<MatchedRuleSnapshot>,
+    /// rules an exclusion skipped, which a plain miss is indistinguishable from
+    pub excluded: Vec<ExcludedRuleSnapshot>,
     pub diagnostics: Vec<RuleDiagnostic>,
 }
 
@@ -281,15 +283,35 @@ pub struct MatchedRuleSnapshot {
     pub matcher: RuleMatcherSnapshot,
 }
 
-/// predicates one matched rule declared
+/// one rule whose required predicates accepted but whose exclusion skipped it
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExcludedRuleSnapshot {
+    /// zero-based declaration order within the generation that resolved it
+    pub index: u32,
+    /// zero-based position of the exclusion clause that skipped this rule
+    pub exclusion: u32,
+    pub matcher: RuleMatcherSnapshot,
+}
+
+/// predicates one rule declared
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleMatcherSnapshot {
+    pub require: RulePredicatesSnapshot,
+    pub exclude: Vec<RulePredicatesSnapshot>,
+}
+
+/// predicates one rule clause declared
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RulePredicatesSnapshot {
     pub backend: Option<RuleBackend>,
     pub app_id: Option<StringMatchSnapshot>,
     pub title: Option<StringMatchSnapshot>,
     pub dialog: Option<bool>,
     pub transient: Option<bool>,
+    pub at_startup: Option<bool>,
 }
 
 /// one bounded string predicate as it was configured
@@ -320,6 +342,7 @@ pub struct RuleIdentitySnapshot {
     pub instance: Option<String>,
     pub dialog: bool,
     pub transient: bool,
+    pub at_startup: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -224,6 +224,10 @@ sweets.window({
 --     corner_radius = { bottom_right = 14, bottom_left = 14 },
 -- })
 
+-- Layer rules take exclude too, over namespace and layer.
+--
+-- sweets.layer_rule({ layer = "top", exclude = { namespace = "mako" }, blur = true })
+
 -- Dim color behind the special workspace overlay.
 sweets.special({
     dim = colors.dim,
@@ -472,6 +476,29 @@ sweets.animations({
 -- sweets.window_rule({
 --     title = { contains = "Picture-in-Picture" },
 --     floating = true,
+-- })
+--
+-- exclude carves a hole in a rule, taking the same matcher fields. Several
+-- exclusions go in a list, and each clause is complete in itself.
+--
+-- sweets.window_rule({
+--     app_id = { suffix = "term" },
+--     exclude = { title = { contains = "mpv" } },
+--     blur = true,
+-- })
+-- sweets.window_rule({
+--     app_id = "chromium",
+--     exclude = { { dialog = true }, { title = "Save File" } },
+--     workspace = 2,
+-- })
+--
+-- at_startup matches a window mapped within 60 seconds of compositor start,
+-- measured from start rather than from config load.
+--
+-- sweets.window_rule({
+--     app_id = "org.gnome.Fractal",
+--     at_startup = true,
+--     workspace = 4,
 -- })
 --
 -- sweets.window_rule({

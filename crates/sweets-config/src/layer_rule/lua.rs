@@ -4,10 +4,10 @@ use mlua::{Lua, MultiValue, Table};
 
 use crate::{
     AppearancePolicy, BlurIgnoreAlpha, BlurMode, LayerKind, LayerRule, LayerRuleMatcher,
-    PopupAppearancePolicy, SlideOrigin, ViewOpacity,
+    LayerRulePredicates, PopupAppearancePolicy, SlideOrigin, ViewOpacity,
     layer_rule::LayerAnimationPolicy,
     lua::{Candidate, boolean_value, for_each_field, number_value, schema_error, string_value},
-    rule::lua::table_value,
+    rule::lua::{parse_clauses, table_value},
     string_match::string_match_value,
 };
 
@@ -41,8 +41,8 @@ pub(crate) fn install(
 }
 
 fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
-    let mut namespace = None;
-    let mut layer = None;
+    let mut require = LayerRulePredicates::default();
+    let mut exclude = Vec::new();
     let mut opacity = None;
     let mut blur = None;
     let mut blur_mode = None;
@@ -56,15 +56,20 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     let mut popup_policy = PopupAppearancePolicy::default();
 
     for_each_field(table, "layer rule", |key, value| match key.as_str() {
-        "namespace" => {
-            namespace = Some(string_match_value(value, "layer rule namespace")?);
-            Ok(())
-        }
-        "layer" => {
-            let value = string_value(value, "layer rule layer")?;
-            layer = Some(LayerKind::parse(&value).ok_or_else(|| {
-                schema_error("layer rule layer must be background, bottom, top, or overlay")
-            })?);
+        "namespace" | "layer" => parse_predicate(&mut require, &key, value, "layer rule"),
+        "exclude" => {
+            exclude = parse_clauses(value, "layer rule exclude", |table, context| {
+                let mut clause = LayerRulePredicates::default();
+                for_each_field(table, context, |key, value| {
+                    parse_predicate(&mut clause, &key, value, context)
+                })?;
+                if clause.is_empty() {
+                    return Err(schema_error(format!(
+                        "{context} requires at least one matcher"
+                    )));
+                }
+                Ok(clause)
+            })?;
             Ok(())
         }
         "opacity" => {
@@ -138,7 +143,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         _ => Err(schema_error(format!("unknown layer rule field `{key}`"))),
     })?;
 
-    let matcher = LayerRuleMatcher::new(namespace, layer).map_err(schema_error)?;
+    let matcher = LayerRuleMatcher::new(require, exclude).map_err(schema_error)?;
     // a layer surface has no focus state and no pointer move grab, so it contributes neither an
     // unfocused nor a dragged opacity, and no unfocused darkening either, and it is not a managed
     // window, so it contributes no idle-inhibition mode.
@@ -175,4 +180,28 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         animation,
         popup_policy,
     ))
+}
+
+/// parses one layer-rule predicate into `target`.
+fn parse_predicate(
+    target: &mut LayerRulePredicates,
+    key: &str,
+    value: mlua::Value,
+    context: &str,
+) -> mlua::Result<()> {
+    match key {
+        "namespace" => {
+            target.namespace = Some(string_match_value(value, &format!("{context} namespace"))?);
+        }
+        "layer" => {
+            let value = string_value(value, &format!("{context} layer"))?;
+            target.layer = Some(LayerKind::parse(&value).ok_or_else(|| {
+                schema_error(format!(
+                    "{context} layer must be background, bottom, top, or overlay"
+                ))
+            })?);
+        }
+        key => return Err(schema_error(format!("unknown {context} field `{key}`"))),
+    }
+    Ok(())
 }
