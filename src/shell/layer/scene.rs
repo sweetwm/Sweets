@@ -524,7 +524,7 @@ fn layer_blur_element(
     let parameters = super::LayerBlurParameters {
         mode: blur.mode,
         strength: blur.strength,
-        noise: blur.noise,
+        finish: blur.finish,
         radius,
         opacity: record.appearance.opacity(),
         blur_ignore_alpha: record.appearance.blur_ignore_alpha(),
@@ -550,7 +550,7 @@ fn layer_blur_element(
         clip: None,
         mode: parameters.mode,
         strength: parameters.strength,
-        noise: parameters.noise,
+        finish: parameters.finish,
         alpha: backdrop_blur_alpha(parameters.opacity, sweets_config::ViewOpacity::OPAQUE),
         alpha_mask,
         output_name: output.name(),

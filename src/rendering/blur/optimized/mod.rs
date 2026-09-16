@@ -15,7 +15,7 @@ use crate::shell::SceneBlur;
 use super::{
     alpha_mask::{PreparedAlphaMask, bind_texture},
     geometry::BlurGeometry,
-    shaders::{BlurShaders, FinishSourceMapping},
+    shaders::{BlurShaders, FinishSourceMapping, finish_uniforms},
 };
 
 mod cache;
@@ -30,7 +30,7 @@ pub(crate) struct OptimizedBlurRenderElement {
     id: Id,
     commit: CommitCounter,
     geometry: BlurGeometry,
-    noise: f32,
+    finish: sweets_config::BlurFinish,
     alpha: f32,
     shaders: BlurShaders,
     texture: GlesTexture,
@@ -63,7 +63,7 @@ impl OptimizedBlurRenderElement {
             id: blur.id.clone(),
             commit,
             geometry,
-            noise: blur.noise.value(),
+            finish: blur.finish,
             alpha: blur.alpha,
             shaders,
             texture: prepared.texture.clone(),
@@ -204,7 +204,6 @@ impl RenderElement<GlesRenderer> for OptimizedBlurRenderElement {
                 ),
                 Uniform::new("clip_radius", clip.radius.map(|value| value as f32)),
                 Uniform::new("sweets_scale", 1.0_f32),
-                Uniform::new("noise", self.noise),
                 Uniform::new("alpha_mask", 1_i32),
                 Uniform::new(
                     "alpha_mask_enabled",
@@ -226,6 +225,7 @@ impl RenderElement<GlesRenderer> for OptimizedBlurRenderElement {
                     self.alpha_mask.as_ref().map_or(0.0, |mask| mask.threshold),
                 ),
             ]);
+            uniforms.extend(finish_uniforms(self.finish));
             frame.override_default_tex_program(self.shaders.finish.clone(), uniforms);
             if let Err(error) = bind_texture(frame, self.alpha_mask.as_ref()) {
                 frame.clear_tex_program_override();

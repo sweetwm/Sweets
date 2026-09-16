@@ -558,6 +558,9 @@ sweets.animations({
 --     mode = "optimized",
 --     strength = 8, -- 1 through 15
 --     noise = 0.02, -- 0.0 through 0.25
+--     saturation = 1.0, -- 0.0 (grey) through 4.0
+--     brightness = 1.0, -- 0.0 through 2.0
+--     contrast = 1.0, -- 0.0 (flat grey) through 2.0
 -- })
 --
 -- sweets.window_rule({

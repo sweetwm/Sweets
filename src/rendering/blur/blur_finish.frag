@@ -22,6 +22,10 @@ uniform vec2 clip_size;
 uniform vec4 clip_radius;
 uniform float sweets_scale;
 uniform float noise;
+uniform float saturation;
+uniform float brightness;
+uniform float contrast;
+uniform float color_enabled;
 uniform sampler2D alpha_mask;
 uniform float alpha_mask_enabled;
 uniform vec2 alpha_mask_size;
@@ -58,6 +62,14 @@ void main() {
         return;
     }
     mask *= sweets_rounding_alpha(clip_local, clip_size, clip_radius);
+    // every step is linear in the colour, so it applies to premultiplied
+    // values directly with half alpha as mid-grey
+    if (color_enabled == 1.0 && color.a > 0.0) {
+        vec3 rgb = (color.rgb - vec3(0.5 * color.a)) * contrast + vec3(0.5 * color.a);
+        float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+        rgb = mix(vec3(luma), rgb, saturation) * brightness;
+        color.rgb = clamp(rgb, vec3(0.0), vec3(color.a));
+    }
     if (noise > 0.0 && color.a > 0.0) {
         float delta = (sweets_noise(point) - 0.5) * noise * color.a;
         color.rgb = clamp(color.rgb + vec3(delta), vec3(0.0), vec3(color.a));

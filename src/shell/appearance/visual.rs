@@ -33,7 +33,7 @@ pub(in crate::shell) struct ViewBlurParameters {
     pub(in crate::shell) radius: sweets_config::CornerRadius,
     pub(in crate::shell) mode: sweets_config::BlurMode,
     pub(in crate::shell) strength: sweets_config::BlurStrength,
-    pub(in crate::shell) noise: sweets_config::BlurNoise,
+    pub(in crate::shell) finish: sweets_config::BlurFinish,
     pub(in crate::shell) alpha: sweets_config::ViewOpacity,
 }
 
@@ -296,7 +296,7 @@ impl ViewVisual {
             clip: None,
             mode: parameters.mode,
             strength: parameters.strength,
-            noise: parameters.noise,
+            finish: parameters.finish,
             alpha: parameters.alpha.value(),
             alpha_mask: None,
             output_name: output_name.to_owned(),
@@ -527,12 +527,11 @@ mod tests {
         let geometry = LayoutRect::new((10, 20), (300, 200));
         let radius = sweets_config::CornerRadius::uniform(12);
         let strength = sweets_config::BlurStrength::new(8).expect("valid strength");
-        let noise = sweets_config::BlurNoise::new(0.02).expect("valid noise");
         let scene = ViewBlurParameters {
             radius,
             mode: sweets_config::BlurMode::Scene,
             strength,
-            noise,
+            finish: sweets_config::BlurFinish::DEFAULT,
             alpha: sweets_config::ViewOpacity::OPAQUE,
         };
 

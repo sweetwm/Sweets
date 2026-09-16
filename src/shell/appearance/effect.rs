@@ -27,7 +27,7 @@ pub(in crate::shell) fn backdrop_blur_alpha(
 struct PopupBlurParameters {
     mode: sweets_config::BlurMode,
     strength: sweets_config::BlurStrength,
-    noise: sweets_config::BlurNoise,
+    finish: sweets_config::BlurFinish,
     alpha_bits: u32,
     radius: sweets_config::CornerRadius,
 }
@@ -75,7 +75,7 @@ pub(in crate::shell) fn popup_blur_element(
         let parameters = PopupBlurParameters {
             mode: config.mode,
             strength: config.strength,
-            noise: config.noise,
+            finish: config.finish,
             alpha_bits: config.alpha.to_bits(),
             radius: config.radius,
         };
@@ -99,7 +99,7 @@ pub(in crate::shell) fn popup_blur_element(
             clip: None,
             mode: parameters.mode,
             strength: parameters.strength,
-            noise: parameters.noise,
+            finish: parameters.finish,
             alpha: f32::from_bits(parameters.alpha_bits),
             alpha_mask: None,
             output_name: output_name.to_owned(),
@@ -189,7 +189,7 @@ impl SceneSurface {
             }),
             mode: config.mode,
             strength: config.strength,
-            noise: config.noise,
+            finish: config.finish,
             alpha: config.alpha,
             alpha_mask: None,
             output_name: self.output_name.clone(),
@@ -206,7 +206,15 @@ impl SceneSurface {
         };
         if let Some(config) = self.protocol_blur {
             mix(u64::from(config.strength.value()));
-            mix(u64::from(config.noise.value().to_bits()));
+            let finish = config.finish;
+            for value in [
+                finish.noise().value(),
+                finish.saturation(),
+                finish.brightness(),
+                finish.contrast(),
+            ] {
+                mix(u64::from(value.to_bits()));
+            }
             mix(match config.mode {
                 sweets_config::BlurMode::Optimized => 0,
                 sweets_config::BlurMode::Scene => 1,
@@ -428,7 +436,7 @@ mod tests {
             }),
             mode: sweets_config::BlurMode::Scene,
             strength: sweets_config::BlurStrength::new(8).expect("valid strength"),
-            noise: sweets_config::BlurNoise::new(0.0).expect("valid noise"),
+            finish: sweets_config::BlurFinish::DEFAULT,
             alpha: 1.0,
             alpha_mask: None,
             output_name: "test".to_owned(),
@@ -493,7 +501,7 @@ mod tests {
             clip: None,
             mode: sweets_config::BlurMode::Scene,
             strength: sweets_config::BlurStrength::new(8).expect("valid strength"),
-            noise: sweets_config::BlurNoise::new(0.0).expect("valid noise"),
+            finish: sweets_config::BlurFinish::DEFAULT,
             alpha: 1.0,
             alpha_mask: None,
             output_name: "test".to_owned(),
