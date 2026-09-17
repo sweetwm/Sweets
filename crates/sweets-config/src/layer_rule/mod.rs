@@ -3,8 +3,8 @@ pub(crate) mod lua;
 use std::sync::Arc;
 
 use crate::{
-    AppearancePolicy, BlockOutFrom, BlurMode, CornerRadius, PopupAppearance, PopupAppearancePolicy,
-    SlideDistance, SlideOrigin, StringMatch, ViewOpacity,
+    AppearancePolicy, BlockOutFrom, BlurMode, CornerRadius, DimAround, PopupAppearance,
+    PopupAppearancePolicy, SlideDistance, SlideOrigin, StringMatch, ViewOpacity,
 };
 
 const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
@@ -201,6 +201,7 @@ pub struct LayerAppearance {
     blur_mode: Option<BlurMode>,
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
     shadow: Option<bool>,
+    dim_around: DimAround,
     corner_radius: Option<CornerRadius>,
     animation: Option<bool>,
     animation_direction: Option<SlideOrigin>,
@@ -233,6 +234,11 @@ impl LayerAppearance {
     /// whether matching rules asked this surface to cast a drop shadow
     pub fn shadow(self) -> Option<bool> {
         self.shadow
+    }
+
+    /// the dimmer matching rules draw behind this surface
+    pub fn dim_around(self) -> DimAround {
+        self.dim_around
     }
 
     /// the visual corner radius matching rules assume for this surface
@@ -274,6 +280,7 @@ impl Default for LayerAppearance {
             blur_mode: None,
             blur_ignore_alpha: None,
             shadow: None,
+            dim_around: DimAround::NONE,
             corner_radius: None,
             animation: None,
             animation_direction: None,
@@ -412,6 +419,9 @@ pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -
         }
         if let Some(shadow) = policy.shadow() {
             resolved.shadow = Some(shadow);
+        }
+        if let Some(dim) = policy.dim_around() {
+            resolved.dim_around = dim;
         }
         if let Some(radius) = rule.corner_radius {
             resolved.corner_radius = Some(radius);

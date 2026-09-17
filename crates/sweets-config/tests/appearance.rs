@@ -561,6 +561,71 @@ fn a_dim_change_alone_is_a_visual_change() -> Result<(), sweets_config::ConfigEr
     Ok(())
 }
 
+/// the one realistic mistake here is a later false failing to clear an
+/// earlier colour, which leaves a narrow rule unable to opt a window out
+#[test]
+fn dim_around_overlays_in_order_for_both_rule_kinds() -> Result<(), sweets_config::ConfigError> {
+    use sweets_config::{LayerIdentity, LayerKind};
+
+    let config = load_source(
+        source(),
+        br##"
+            sweets.window_rule({ dialog = true, dim_around = "#00000099" })
+            sweets.window_rule({ app_id = "quiet", dim_around = false })
+            sweets.layer_rule({ layer = "overlay", dim_around = "#10203040" })
+            sweets.layer_rule({ namespace = "osd", dim_around = false })
+        "##,
+    )?;
+    let window = |app_id: &str| {
+        config
+            .resolve_view_appearance(&ViewIdentity::xdg(
+                Some(app_id.to_owned()),
+                None,
+                true,
+                false,
+            ))
+            .dim_around()
+            .color()
+            .map(|color| color.channels())
+    };
+    let layer = |namespace: &str| {
+        config
+            .resolve_layer_appearance(&LayerIdentity::new(
+                namespace.to_owned(),
+                LayerKind::Overlay,
+            ))
+            .dim_around()
+            .color()
+            .map(|color| color.channels())
+    };
+
+    assert_eq!(window("prompt"), Some([0, 0, 0, 0x99]));
+    assert_eq!(window("quiet"), None);
+    assert_eq!(layer("fuzzel"), Some([0x10, 0x20, 0x30, 0x40]));
+    assert_eq!(layer("osd"), None);
+
+    let identity = ViewIdentity::xdg(Some("prompt".to_owned()), None, true, false);
+    let plain = load_source(source(), b"")?.resolve_view_appearance(&identity);
+    assert!(
+        !plain.draws_identically(config.resolve_view_appearance(&identity)),
+        "a dimmer is visual, so a reload that adds one must redraw"
+    );
+
+    for source_text in [
+        br#"sweets.window_rule({ app_id = "a", dim_around = true })"#.as_slice(),
+        br#"sweets.window_rule({ app_id = "a", dim_around = 0.5 })"#.as_slice(),
+        br#"sweets.window_rule({ app_id = "a", dim_around = "black" })"#.as_slice(),
+        br##"sweets.layer_rule({ namespace = "a", dim_around = "#0000" })"##.as_slice(),
+        // a window-wide default would dim the output behind every window
+        br##"sweets.window({ dim_around = "#00000080" })"##.as_slice(),
+    ] {
+        let error = load_source(source(), source_text)
+            .expect_err("a malformed or misplaced dimmer must reject the candidate");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{error}");
+    }
+    Ok(())
+}
+
 #[test]
 fn dim_inactive_rejects_values_outside_its_range() {
     for source_text in [

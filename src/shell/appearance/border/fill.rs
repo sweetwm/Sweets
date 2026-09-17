@@ -1,19 +1,23 @@
 use smithay::backend::renderer::Color32F;
 
+/// one configured colour in the space the renderer blends in
+pub(crate) fn premultiplied(color: sweets_config::Rgba) -> [f32; 4] {
+    let [red, green, blue, alpha] = color.as_f32();
+    [red * alpha, green * alpha, blue * alpha, alpha]
+}
+
 /// the paint one border ring is drawn with: a colour, or an evenly spaced
-/// linear gradient over the window's outer rectangle
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct BorderFill {
     stops: [[f32; 4]; sweets_config::BorderPaint::MAX_STOPS],
     count: u8,
-    /// degrees clockwise from left-to-right, in screen coordinates
     angle: f32,
 }
 
 impl BorderFill {
     pub(crate) const MAX_STOPS: usize = sweets_config::BorderPaint::MAX_STOPS;
 
-    /// one colour across the whole ring
+    /// one premultiplied colour across the whole ring
     pub(crate) fn solid(color: Color32F) -> Self {
         Self {
             stops: [color.components(); Self::MAX_STOPS],
@@ -22,12 +26,13 @@ impl BorderFill {
         }
     }
 
-    /// the paint one configured colour resolves to
+    /// the paint one configured colour resolves to, premultiplied here
+    /// because this is the one boundary a straight colour crosses
     pub(crate) fn from_config(paint: sweets_config::BorderPaint) -> Self {
         let configured = paint.stops();
         let last = configured.len().saturating_sub(1);
         Self {
-            stops: std::array::from_fn(|index| configured[index.min(last)].as_f32()),
+            stops: std::array::from_fn(|index| premultiplied(configured[index.min(last)])),
             count: configured.len().clamp(1, Self::MAX_STOPS) as u8,
             angle: f32::from(paint.angle()),
         }
@@ -70,7 +75,7 @@ impl BorderFill {
         }
     }
 
-    /// this fill resampled to `count` evenly spaced stops
+    /// this fill resampled to count evenly spaced stops
     fn resampled(&self, count: u8) -> Self {
         let count = count.clamp(1, Self::MAX_STOPS as u8);
         if count == self.count {
@@ -92,7 +97,7 @@ impl BorderFill {
         }
     }
 
-    /// the colour this fill reaches at `position` along its axis, in `0.0..=1.0`
+    /// the colour this fill reaches at position along its axis, in `0.0..=1.0`
     fn sample(&self, position: f32) -> [f32; 4] {
         let stops = self.stops();
         let Some(segments) = stops.len().checked_sub(1).filter(|count| *count > 0) else {
@@ -107,8 +112,6 @@ impl BorderFill {
         })
     }
 
-    /// straight per-channel interpolation toward `to`, in the space the
-    /// colours are written in
     pub(crate) fn blend(self, to: Self, progress: f32) -> Self {
         let count = self.count.max(to.count);
         let solid = (self.is_solid(), to.is_solid());
@@ -168,6 +171,38 @@ mod tests {
         assert_eq!(fill.solid_color().components(), RED);
     }
 
+    /// configured colour a border, a shadow or a dimmer resolves to
+    #[test]
+    fn a_configured_colour_arrives_premultiplied() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/fill.lua"),
+            br##"sweets.border({ focused = "#FF000080", unfocused = { "#00FF0040", "#0000FFFF" } })"##
+                .as_slice(),
+        )
+        .expect("the test border configuration must load");
+        let half = 128.0 / 255.0;
+
+        let solid = BorderFill::from_config(config.border().focused()).stops()[0];
+        assert!((solid[0] - half).abs() < 1e-3, "{solid:?}");
+        assert!((solid[3] - half).abs() < 1e-3, "{solid:?}");
+
+        // and every stop of a gradient, not only the first
+        let gradient = BorderFill::from_config(config.border().unfocused());
+        let quarter = 64.0 / 255.0;
+        assert!(
+            (gradient.stops()[0][1] - quarter).abs() < 1e-3,
+            "{gradient:?}"
+        );
+        assert_eq!(gradient.stops()[1], [0.0, 0.0, 1.0, 1.0]);
+
+        // an opaque colour is its own premultiplied form, which is why the
+        // defaults never showed this
+        assert_eq!(
+            BorderFill::from_config(sweets_config::BorderConfig::default().focused()).stops()[0][3],
+            1.0
+        );
+    }
+
     #[test]
     fn an_axis_points_the_way_the_angle_names() {
         let [x, y] = gradient(&[RED, BLUE], 0.0).axis();
@@ -176,8 +211,6 @@ mod tests {
         assert!(x.abs() < 1e-5 && (y - 1.0).abs() < 1e-5, "{x} {y}");
     }
 
-    /// a two-stop gradient is linear, so resampling it at more positions must
-    /// reproduce it rather than approximate it
     #[test]
     fn resampling_a_linear_gradient_is_lossless() {
         let fill = gradient(&[RED, BLUE], 30.0);
@@ -194,9 +227,6 @@ mod tests {
         }
     }
 
-    /// a solid must not drag a gradient's angle toward zero, in either
-    /// direction. Resampling makes both sides look like gradients, so the
-    /// solidity that decides this has to be read before it
     #[test]
     fn a_solid_adopts_the_gradient_angle_it_crossfades_with() {
         let solid = BorderFill::solid(Color32F::from(RED));

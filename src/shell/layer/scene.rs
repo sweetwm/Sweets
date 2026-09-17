@@ -207,6 +207,9 @@ impl LayerScene {
                     }
                     elements.push(SceneElement::Border(cast));
                 }
+                if let Some(request) = layer_dim_around(&self.records[index]) {
+                    elements.extend(request.at(sample.map_or(1.0, |sample| sample.visibility)));
+                }
             } else if let Some(index) = popup_index {
                 let record = &self.records[index];
                 let forced = layer_popup_forced_blur_enabled(record, &popup_surface, global_blur);
@@ -610,6 +613,20 @@ fn layer_root_location(
     geometry: Rectangle<i32, Logical>,
 ) -> Point<i32, Logical> {
     output.current_location() + geometry.loc - layer.geometry().loc
+}
+
+/// the dimmer one layer root draws behind it, absent unless a rule names one
+pub(super) fn layer_dim_around(record: &LayerRecord) -> Option<crate::shell::DimAroundRequest> {
+    let dim = record.appearance.dim_around();
+    dim.color()?;
+    let output = record.resolved_output.as_ref()?;
+    let bounds = output_bounds(output);
+    crate::shell::DimAroundRequest::new(
+        dim,
+        &output.name(),
+        LayoutRect::new((bounds.loc.x, bounds.loc.y), (bounds.size.w, bounds.size.h)),
+        false,
+    )
 }
 
 pub(super) fn output_bounds(output: &Output) -> Rectangle<i32, Logical> {

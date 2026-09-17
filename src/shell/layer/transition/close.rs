@@ -36,6 +36,7 @@ pub(crate) struct PendingLayerClose {
     outer: LayoutRect,
     effects: Vec<SceneBlur>,
     shadow: Option<crate::shell::SceneBorder>,
+    dim_around: Option<crate::shell::DimAroundRequest>,
     spec: WindowAnimationSpec,
     direction: WindowAnimationDirection,
     travel: WindowAnimationDistance,
@@ -60,6 +61,7 @@ pub(in crate::shell::layer) struct LayerCloseTransition {
     output_name: String,
     effects: Vec<SceneBlur>,
     shadow: Option<crate::shell::SceneBorder>,
+    dim_around: Option<crate::shell::DimAroundRequest>,
     fade: WindowVisibilityFade,
     block_out_from: sweets_config::BlockOutFrom,
 }
@@ -135,6 +137,13 @@ impl LayerCloseTransition {
         }))
     }
 
+    /// the dimmer this surface drew, fading with the close's progress
+    pub(in crate::shell::layer) fn dim_around_element(&self) -> Option<SceneElement> {
+        self.dim_around
+            .as_ref()?
+            .at(self.fade.scene_sample().visibility)
+    }
+
     pub(in crate::shell::layer) fn damage(&self) -> Option<SceneDamage> {
         self.fade.damage(&self.output_name, false)
     }
@@ -194,6 +203,7 @@ impl LayerScene {
             outer,
             effects: record.presented_blur.take().into_iter().collect(),
             shadow: record.presented_shadow.take(),
+            dim_around: crate::shell::layer::scene::layer_dim_around(record),
             spec: resolved.spec,
             direction: resolved.direction,
             travel: resolved.travel,
@@ -280,6 +290,7 @@ impl LayerScene {
             output_name: pending.output_name,
             effects: pending.effects,
             shadow: pending.shadow,
+            dim_around: pending.dim_around,
             fade: WindowVisibilityFade::travelling(
                 generation,
                 pending.outer,
@@ -390,8 +401,11 @@ impl LayerScene {
                 .filter(|close| layers.contains(&close.layer()))
                 .filter(move |close| !purpose.blocks(close.block_out_from))
         };
+        // each dimmer directly below the image it belongs to
         let mut elements = closing()
-            .map(LayerCloseTransition::scene_element)
+            .flat_map(|close| {
+                std::iter::once(close.scene_element()).chain(close.dim_around_element())
+            })
             .collect::<Vec<_>>();
         elements.extend(
             closing()

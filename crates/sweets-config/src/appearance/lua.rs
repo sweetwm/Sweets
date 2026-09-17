@@ -1,7 +1,7 @@
 use mlua::Value;
 
 use crate::{
-    BlockOutFrom, BlurMode, OpacityStates, PopupAppearancePolicy, ViewDim, ViewOpacity,
+    BlockOutFrom, BlurMode, DimAround, OpacityStates, PopupAppearancePolicy, ViewDim, ViewOpacity,
     lua::{boolean_value, for_each_field, number_value, schema_error, string_value},
     rule::lua::table_value,
     window::lua::parse_corner_radius,
@@ -52,6 +52,21 @@ pub(crate) fn parse_dim(value: Value, field: &str) -> mlua::Result<ViewDim> {
     let value = number_value(value, field)?;
     ViewDim::new(value)
         .ok_or_else(|| schema_error(format!("{field} must be finite and between 0.0 and 1.0")))
+}
+
+/// a colour, or false to clear a dimmer an earlier rule asked for
+pub(crate) fn parse_dim_around(value: Value, field: &str) -> mlua::Result<DimAround> {
+    if let Value::Boolean(false) = value {
+        return Ok(DimAround::NONE);
+    }
+    let message = || schema_error(format!("{field} must be #RRGGBB, #RRGGBBAA, or false"));
+    let Value::String(text) = value else {
+        return Err(message());
+    };
+    let text = text.to_str().map_err(|_| message())?;
+    crate::lua::parse_color(&text)
+        .map(DimAround::new)
+        .ok_or_else(message)
 }
 
 pub(crate) fn parse_block_out_from(value: Value, field: &str) -> mlua::Result<BlockOutFrom> {

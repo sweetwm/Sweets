@@ -50,7 +50,8 @@ pub(crate) fn take_presentation_feedback(
         | SceneElement::CloseFade(_)
         | SceneElement::OpenFade(_)
         | SceneElement::Resize(_)
-        | SceneElement::Damage(_) => None,
+        | SceneElement::Damage(_)
+        | SceneElement::DimAround(_) => None,
     }) {
         take_surface_feedback(&scene_surface.surface, output, render_states, &mut feedback);
     }

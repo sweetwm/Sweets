@@ -111,6 +111,7 @@ impl State {
                 .into_iter()
                 .filter(|element| !on_fullscreen_output(element)),
         );
+        self.shell.resolve_dim_around(&mut elements);
         elements
     }
 

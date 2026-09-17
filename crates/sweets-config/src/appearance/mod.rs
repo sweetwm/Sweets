@@ -1,6 +1,6 @@
 pub(crate) mod lua;
 
-use crate::{BlurMode, BorderOverride, CornerRadius, ViewIdentity, WindowConfig, WindowRule};
+use crate::{BlurMode, BorderOverride, CornerRadius, Rgba, ViewIdentity, WindowConfig, WindowRule};
 
 /// finite whole content opacity selected by Sweets policy
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,6 +73,25 @@ impl Eq for ViewDim {}
 impl Default for ViewDim {
     fn default() -> Self {
         Self::NONE
+    }
+}
+
+/// the colour one owner darkens the rest of its output with, absent drawing
+/// nothing
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DimAround(Option<Rgba>);
+
+impl DimAround {
+    /// no dimmer, which is also how a later rule clears an earlier one
+    pub const NONE: Self = Self(None);
+
+    pub const fn new(color: Rgba) -> Self {
+        Self(Some(color))
+    }
+
+    /// the colour to draw, absent when it would draw nothing
+    pub fn color(self) -> Option<Rgba> {
+        self.0.filter(|color| color.channels()[3] > 0)
     }
 }
 
@@ -342,6 +361,7 @@ pub struct ViewAppearance {
     unfocused_opacity: ViewOpacity,
     dragged_opacity: Option<ViewOpacity>,
     dim_inactive: ViewDim,
+    dim_around: DimAround,
     border: BorderOverride,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
@@ -389,6 +409,11 @@ impl ViewAppearance {
             return ViewDim::NONE;
         }
         self.dim_inactive
+    }
+
+    /// the dimmer this view's rules draw behind it while it floats
+    pub fn dim_around(self) -> DimAround {
+        self.dim_around
     }
 
     /// the border overlay this view's rules resolve over the global and
@@ -449,6 +474,7 @@ pub struct AppearancePolicy {
     unfocused_opacity: Option<ViewOpacity>,
     dragged_opacity: Option<ViewOpacity>,
     dim_inactive: Option<ViewDim>,
+    dim_around: Option<DimAround>,
     border: BorderOverride,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
@@ -479,6 +505,7 @@ impl AppearancePolicy {
             unfocused_opacity: opacity.unfocused,
             dragged_opacity: opacity.dragged,
             dim_inactive,
+            dim_around: None,
             border,
             blur,
             blur_mode,
@@ -487,6 +514,12 @@ impl AppearancePolicy {
             render_unfocused,
             block_out_from,
         }
+    }
+
+    /// the same policy, also contributing a dimmer
+    pub(crate) const fn with_dim_around(mut self, dim_around: Option<DimAround>) -> Self {
+        self.dim_around = dim_around;
+        self
     }
 
     pub fn opacity(self) -> Option<ViewOpacity> {
@@ -503,6 +536,10 @@ impl AppearancePolicy {
 
     pub fn dim_inactive(self) -> Option<ViewDim> {
         self.dim_inactive
+    }
+
+    pub fn dim_around(self) -> Option<DimAround> {
+        self.dim_around
     }
 
     /// border fields this rule contributes
@@ -539,6 +576,7 @@ impl AppearancePolicy {
             && self.unfocused_opacity.is_none()
             && self.dragged_opacity.is_none()
             && self.dim_inactive.is_none()
+            && self.dim_around.is_none()
             && self.border.is_empty()
             && self.blur.is_none()
             && self.blur_mode.is_none()
@@ -575,6 +613,9 @@ pub fn resolve_view_appearance(
             }
             if let Some(dim) = policy.dim_inactive {
                 resolved.dim_inactive = dim;
+            }
+            if let Some(dim) = policy.dim_around {
+                resolved.dim_around = dim;
             }
             resolved.border.overlay(policy.border);
             if let Some(blur) = policy.blur {

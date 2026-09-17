@@ -30,9 +30,11 @@ pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
 
 /// what one outgoing image retains beside its pixels
+#[derive(Default)]
 pub(super) struct CapturedVisuals {
     pub(super) effects: Vec<super::SceneBlur>,
     pub(super) shadow: Option<super::SceneBorder>,
+    pub(super) dim_around: Option<super::DimAroundRequest>,
 }
 
 impl ShellState {
@@ -358,6 +360,9 @@ impl ShellState {
         for effect in &mut captured.effects {
             effect.id = smithay::backend::renderer::element::Id::new();
         }
+        // the window is still drawn live while its slot is covered, and that
+        // run already carries its dimmer
+        captured.dim_around = None;
         let special = self.presented_is_special(view_id);
         let generation = self.next_generation();
         let barrier = self.presentation.queue_latest_with_blocker(None);
@@ -370,8 +375,7 @@ impl ShellState {
                 Some(barrier),
                 0,
                 special,
-                captured.effects,
-                captured.shadow,
+                captured,
                 super::transition::visibility::WindowVisibilityFade::new(generation, outer, None),
                 self.view_block_out_from(view_id),
                 smithay::backend::renderer::element::Id::new(),
@@ -481,8 +485,7 @@ impl ShellState {
                 Some(barrier.clone()),
                 source_rank,
                 special,
-                captured.effects,
-                captured.shadow,
+                captured,
                 super::transition::visibility::WindowVisibilityFade::new(
                     generation, outer, fade_spec,
                 ),
@@ -579,7 +582,17 @@ impl ShellState {
                 );
                 shadow
             });
-        Some(CapturedVisuals { effects, shadow })
+        let dim_around = self.view_dim_around(
+            view_id,
+            appearance,
+            output_name,
+            self.presented_is_special(view_id),
+        );
+        Some(CapturedVisuals {
+            effects,
+            shadow,
+            dim_around,
+        })
     }
 
     pub(super) fn finish_resize_transactions(&mut self) {
