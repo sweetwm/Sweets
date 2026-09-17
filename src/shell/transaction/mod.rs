@@ -432,9 +432,19 @@ impl ShellState {
         let block_out_from = self.view_block_out_from(view_id);
         let captured = self.capture_closing_visuals(view_id, &output_name, &opening)?;
         let close_spec = self.animations.window_close();
-        let fade_spec =
-            (self.animations.enabled() && close_spec.enabled() && !close_spec.duration().is_zero())
-                .then(|| self.resolve_visibility(close_spec, outer, &output_name, view_id));
+        let family_enabled =
+            self.animations.enabled() && close_spec.enabled() && !close_spec.duration().is_zero();
+        // asked after the family, so a globally disabled close does not blame
+        // the rule for a refusal it had no part in
+        let rule_animates = self.view_animations_enabled(view_id);
+        if family_enabled && !rule_animates {
+            debug!(
+                id = ?view_id,
+                "window closing skipped because a window rule turned its animations off"
+            );
+        }
+        let fade_spec = (family_enabled && rule_animates)
+            .then(|| self.resolve_visibility(close_spec, outer, &output_name, view_id));
         let generation = self.next_generation();
 
         if !self.desktop.begin_close_reflow(view_id) {

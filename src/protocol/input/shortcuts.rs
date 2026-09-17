@@ -33,6 +33,8 @@ impl State {
         if inhibitor.is_active() {
             inhibitor.inactivate();
             debug!("disabled keyboard-shortcut inhibition for the focused surface");
+        } else if !self.shell.shortcuts_inhibit_allowed(inhibitor.wl_surface()) {
+            debug!("window rule refused keyboard-shortcut inhibition for the focused surface");
         } else {
             self.input.cancel_pending_shortcut_sequence();
             inhibitor.activate();
@@ -47,6 +49,13 @@ impl KeyboardShortcutsInhibitHandler for State {
     }
 
     fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
+        if !self.shell.shortcuts_inhibit_allowed(inhibitor.wl_surface()) {
+            // tell the client its request was seen and declined rather than
+            // leaving it waiting for an `active` that never arrives
+            inhibitor.inactivate();
+            debug!("window rule refused a keyboard-shortcut inhibitor");
+            return;
+        }
         if self
             .keyboard
             .current_focus()

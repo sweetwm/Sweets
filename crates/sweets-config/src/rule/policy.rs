@@ -156,6 +156,8 @@ pub struct OpeningPolicy {
     pub(crate) corner_radius: Option<CornerRadius>,
     pub(crate) on_activate: Option<OnActivate>,
     pub(crate) column_width: Option<crate::ColumnWidth>,
+    pub(crate) animation: Option<bool>,
+    pub(crate) shortcuts_inhibit: Option<bool>,
 }
 
 impl OpeningPolicy {
@@ -240,6 +242,16 @@ impl OpeningPolicy {
         self.column_width
     }
 
+    /// window keeps its own whole-object animations
+    pub fn animation(&self) -> Option<bool> {
+        self.animation
+    }
+
+    /// window may inhibit the compositor's keyboard shortcuts
+    pub fn shortcuts_inhibit(&self) -> Option<bool> {
+        self.shortcuts_inhibit
+    }
+
     pub(crate) fn validated(self) -> Result<Self, RuleResolutionError> {
         self.validate()?;
         Ok(self)
@@ -293,6 +305,12 @@ impl OpeningPolicy {
         }
         if later.column_width.is_some() {
             self.column_width = later.column_width;
+        }
+        if later.animation.is_some() {
+            self.animation = later.animation;
+        }
+        if later.shortcuts_inhibit.is_some() {
+            self.shortcuts_inhibit = later.shortcuts_inhibit;
         }
     }
 

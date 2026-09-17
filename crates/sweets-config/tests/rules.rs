@@ -782,3 +782,59 @@ fn a_pin_rule_implies_floating_and_rejects_the_states_it_cannot_describe()
     assert_eq!(resolved.floating(), None);
     Ok(())
 }
+
+/// both opt-outs overlay in declaration order, so a narrow rule can re-enable
+/// what a broad one turned off. neither is an appearance property: they are
+/// read once at admission from the retained opening decision
+#[test]
+fn opt_outs_are_overlaid_opening_properties() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ app_id = "gcr-prompter", animation = false })
+            sweets.window_rule({ app_id = "com.obsproject.Studio", shortcuts_inhibit = false })
+            sweets.window_rule({ app_id = "gcr-prompter", title = "Unlock", animation = true })
+        "#,
+    )?;
+
+    let resolve = |app_id: &str, title: Option<&str>| {
+        let policy = config
+            .resolve_opening_policy(&ViewIdentity::xdg(
+                Some(app_id.to_owned()),
+                title.map(str::to_owned),
+                false,
+                false,
+            ))
+            .unwrap_or_else(|error| panic!("rule should resolve: {error}"));
+        (policy.animation(), policy.shortcuts_inhibit())
+    };
+
+    assert_eq!(resolve("gcr-prompter", None), (Some(false), None));
+    assert_eq!(resolve("gcr-prompter", Some("Unlock")), (Some(true), None));
+    assert_eq!(resolve("com.obsproject.Studio", None), (None, Some(false)));
+    // an unmatched window keeps both global defaults
+    assert_eq!(resolve("foot", None), (None, None));
+    Ok(())
+}
+
+/// each opt-out is an opening property in its own right, so a rule may carry
+/// nothing else, and the appearance-only API must not accept either
+#[test]
+fn opt_outs_stand_alone_and_stay_out_of_the_appearance_api() {
+    for source_text in [
+        br#"sweets.window_rule({ app_id = "gcr-prompter", animation = false })"#.as_slice(),
+        br#"sweets.window_rule({ app_id = "obs", shortcuts_inhibit = false })"#.as_slice(),
+    ] {
+        load_source(source(), source_text).expect("an opt-out alone is a complete rule");
+    }
+    for rejected in [
+        r#"sweets.appearance_rule({ app_id = "obs", animation = false })"#.to_owned(),
+        r#"sweets.appearance_rule({ app_id = "obs", shortcuts_inhibit = false })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "obs", animation = "no" })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "obs", shortcuts_inhibit = 0 })"#.to_owned(),
+    ] {
+        let error = load_source(source(), rejected.as_bytes())
+            .expect_err("invalid or misplaced opt-out must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{rejected}");
+    }
+}

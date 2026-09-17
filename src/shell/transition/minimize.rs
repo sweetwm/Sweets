@@ -63,6 +63,13 @@ impl ShellState {
         {
             return false;
         }
+        if !self.view_animations_enabled(id) {
+            tracing::debug!(
+                ?id,
+                "window minimize skipped because a window rule turned its animations off"
+            );
+            return false;
+        }
         let reversed = self
             .outgoing_of_mut(OutgoingKind::is_minimizing)
             .find(|presentation| presentation.view_id() == id)
