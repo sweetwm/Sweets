@@ -141,6 +141,10 @@ impl State {
                 self.toggle_focused_fullscreen();
                 None
             }
+            Action::ToggleWindowedFullscreen => {
+                self.toggle_focused_windowed_fullscreen();
+                None
+            }
             Action::ToggleMaximize => {
                 self.toggle_focused_maximized();
                 None

@@ -22,30 +22,36 @@ mod geometry;
 use geometry::{pending_window_size, window_geometry};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FullscreenConfigure {
+    None,
+    Output,
+    Windowed,
+}
+
+impl FullscreenConfigure {
+    fn sent(self) -> bool {
+        self != Self::None
+    }
+
+    fn covers_output(self) -> bool {
+        self == Self::Output
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct XdgConfiguration {
     size: Option<Size<i32, Logical>>,
     active: bool,
     maximized: bool,
-    fullscreen: bool,
+    fullscreen: FullscreenConfigure,
     resizing: bool,
-}
-
-impl From<ViewConfiguration> for XdgConfiguration {
-    fn from(configuration: ViewConfiguration) -> Self {
-        Self {
-            size: protocol_size(configuration.target),
-            active: configuration.active,
-            maximized: configuration.maximized,
-            fullscreen: configuration.fullscreen,
-            resizing: configuration.resizing,
-        }
-    }
 }
 
 pub(super) struct XdgView {
     surface: ToplevelSurface,
     configured: Option<XdgConfiguration>,
     icon: ToplevelIcon,
+    windowed_fullscreen: bool,
 }
 
 impl XdgView {
@@ -54,7 +60,22 @@ impl XdgView {
             surface,
             configured: None,
             icon: ToplevelIcon::default(),
+            windowed_fullscreen: false,
         }
+    }
+
+    pub(super) fn windowed_fullscreen(&self) -> bool {
+        self.windowed_fullscreen
+    }
+
+    pub(super) fn set_windowed_fullscreen(&mut self, windowed: bool) -> bool {
+        let changed = self.windowed_fullscreen != windowed;
+        self.windowed_fullscreen = windowed;
+        changed
+    }
+
+    fn configuration(&self, configuration: ViewConfiguration) -> XdgConfiguration {
+        xdg_configuration(self.windowed_fullscreen, configuration)
     }
 
     /// the icon protocol is double-buffered, so the committed value is only
@@ -75,7 +96,7 @@ impl XdgView {
         if self.surface.is_initial_configure_sent() {
             return;
         }
-        let configuration = XdgConfiguration::from(configuration);
+        let configuration = self.configuration(configuration);
         self.apply_pending_state(configuration);
         let serial = self.surface.send_configure();
         trace!(
@@ -87,7 +108,7 @@ impl XdgView {
     }
 
     pub(super) fn sync_configure(&mut self, configuration: ViewConfiguration) -> Option<Serial> {
-        let configuration = XdgConfiguration::from(configuration);
+        let configuration = self.configuration(configuration);
         if self.configured == Some(configuration) {
             return None;
         }
@@ -99,7 +120,7 @@ impl XdgView {
             .flatten()
     }
 
-    /// size carried by the last configure this view actually sent.
+    /// size carried by the last configure this view actually sent
     pub(super) fn configured_content_size(&self) -> Option<(i32, i32)> {
         self.configured
             .and_then(|configuration| configuration.size)
@@ -216,7 +237,7 @@ impl XdgView {
             set_state(
                 &mut state.states,
                 xdg_toplevel::State::Fullscreen,
-                configuration.fullscreen,
+                configuration.fullscreen.sent(),
             );
             let tiled = managed_tiled_edges(configuration);
             set_state(&mut state.states, xdg_toplevel::State::TiledTop, tiled);
@@ -239,7 +260,7 @@ impl XdgView {
 }
 
 fn managed_tiled_edges(configuration: XdgConfiguration) -> bool {
-    !configuration.fullscreen && !configuration.maximized
+    !configuration.fullscreen.covers_output() && !configuration.maximized
 }
 
 fn set_state(
@@ -254,6 +275,25 @@ fn set_state(
     }
 }
 
+/// the desktop's own fullscreen state wins over the windowed one, so the two can
+/// never be sent together whatever order the requests arrive in
+fn xdg_configuration(windowed: bool, configuration: ViewConfiguration) -> XdgConfiguration {
+    let fullscreen = if configuration.fullscreen {
+        FullscreenConfigure::Output
+    } else if windowed {
+        FullscreenConfigure::Windowed
+    } else {
+        FullscreenConfigure::None
+    };
+    XdgConfiguration {
+        size: protocol_size(configuration.target),
+        active: configuration.active,
+        maximized: configuration.maximized && !fullscreen.sent(),
+        fullscreen,
+        resizing: configuration.resizing,
+    }
+}
+
 fn protocol_size(target: Option<crate::layout::LayoutRect>) -> Option<Size<i32, Logical>> {
     target
         .filter(|target| target.size.0 > 0 && target.size.1 > 0)
@@ -264,11 +304,13 @@ fn protocol_size(target: Option<crate::layout::LayoutRect>) -> Option<Size<i32, 
 mod tests {
     use crate::layout::LayoutRect;
 
-    use super::{ViewConfiguration, XdgConfiguration, managed_tiled_edges};
+    use super::{
+        FullscreenConfigure, ViewConfiguration, XdgConfiguration, managed_tiled_edges,
+        xdg_configuration,
+    };
 
-    #[test]
-    fn xdg_configure_payload_ignores_position_but_tracks_size_and_state() {
-        let base = ViewConfiguration {
+    fn base() -> ViewConfiguration {
+        ViewConfiguration {
             target: Some(LayoutRect::new((0, 0), (800, 600))),
             active: false,
             maximized: false,
@@ -277,7 +319,16 @@ mod tests {
             minimized: false,
             stacking: crate::desktop::StackingClass::Normal,
             urgent: false,
-        };
+        }
+    }
+
+    fn sent(windowed: bool, configuration: ViewConfiguration) -> XdgConfiguration {
+        xdg_configuration(windowed, configuration)
+    }
+
+    #[test]
+    fn xdg_configure_payload_ignores_position_but_tracks_size_and_state() {
+        let base = base();
         let moved = ViewConfiguration {
             target: Some(LayoutRect::new((2_000, 100), (800, 600))),
             ..base
@@ -291,29 +342,15 @@ mod tests {
             ..moved
         };
 
-        assert_eq!(XdgConfiguration::from(base), XdgConfiguration::from(moved));
-        assert_ne!(
-            XdgConfiguration::from(moved),
-            XdgConfiguration::from(activated)
-        );
-        assert_ne!(
-            XdgConfiguration::from(moved),
-            XdgConfiguration::from(resized)
-        );
+        assert_eq!(sent(false, base), sent(false, moved));
+        assert_ne!(sent(false, moved), sent(false, activated));
+        assert_ne!(sent(false, moved), sent(false, resized));
+        assert_ne!(sent(false, moved), sent(true, moved));
     }
 
     #[test]
     fn normal_managed_toplevels_always_advertise_tiled_edges() {
-        let normal = XdgConfiguration::from(ViewConfiguration {
-            target: Some(LayoutRect::new((0, 0), (800, 600))),
-            active: false,
-            maximized: false,
-            fullscreen: false,
-            resizing: false,
-            minimized: false,
-            stacking: crate::desktop::StackingClass::Normal,
-            urgent: false,
-        });
+        let normal = sent(false, base());
 
         assert!(managed_tiled_edges(normal));
         assert!(!managed_tiled_edges(XdgConfiguration {
@@ -321,8 +358,40 @@ mod tests {
             ..normal
         }));
         assert!(!managed_tiled_edges(XdgConfiguration {
-            fullscreen: true,
+            fullscreen: FullscreenConfigure::Output,
             ..normal
         }));
+    }
+
+    #[test]
+    fn windowed_fullscreen_is_sent_without_covering_the_output() {
+        let windowed = sent(true, base());
+        assert_eq!(windowed.fullscreen, FullscreenConfigure::Windowed);
+        assert!(windowed.fullscreen.sent());
+        assert!(!windowed.fullscreen.covers_output());
+        assert!(managed_tiled_edges(windowed));
+
+        let maximized = sent(
+            true,
+            ViewConfiguration {
+                maximized: true,
+                ..base()
+            },
+        );
+        assert!(!maximized.maximized);
+        assert!(managed_tiled_edges(maximized));
+    }
+
+    #[test]
+    fn real_fullscreen_wins_over_a_windowed_flag() {
+        let configuration = ViewConfiguration {
+            fullscreen: true,
+            ..base()
+        };
+        let covering = sent(true, configuration);
+        assert_eq!(covering.fullscreen, FullscreenConfigure::Output);
+        assert!(covering.fullscreen.covers_output());
+        assert!(!managed_tiled_edges(covering));
+        assert_eq!(covering, sent(false, configuration));
     }
 }

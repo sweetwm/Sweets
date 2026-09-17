@@ -133,12 +133,11 @@ pub struct WindowSnapshot {
     pub output: Option<OutputId>,
     pub active: bool,
     pub floating: bool,
-    /// whether this floating window is carried onto every numbered workspace
-    /// its output shows. `workspace` reports the one it is currently on
     pub pinned: bool,
     pub maximized: bool,
     pub minimized: bool,
     pub fullscreen: bool,
+    pub windowed_fullscreen: bool,
     pub urgent: bool,
     pub idle_inhibit: bool,
     pub icon: Option<WindowIconSnapshot>,
@@ -156,11 +155,8 @@ pub struct WindowIconSnapshot {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowIconBufferSnapshot {
-    /// edge length of the square buffer in pixels
     pub size: i32,
-    /// buffer scale the client declared for that pixel data
     pub scale: i32,
-    /// whether `window_icon` can deliver this buffer's pixels
     pub retained: bool,
 }
 
@@ -169,9 +165,7 @@ pub struct WindowIconBufferSnapshot {
 #[serde(deny_unknown_fields)]
 pub struct WindowIconPixelsSnapshot {
     pub window: WindowId,
-    /// edge length of the square buffer in pixels
     pub size: i32,
-    /// buffer scale the client declared for that pixel data
     pub scale: i32,
     pub format: WindowIconPixelFormat,
     /// `size * size * 4` bytes, row-major, base64 with padding
@@ -269,7 +263,6 @@ pub struct WindowRuleSnapshot {
     pub identity: RuleIdentitySnapshot,
     pub policy: OpeningPolicySnapshot,
     pub matched: Vec<MatchedRuleSnapshot>,
-    /// rules an exclusion skipped, which a plain miss is indistinguishable from
     pub excluded: Vec<ExcludedRuleSnapshot>,
     pub diagnostics: Vec<RuleDiagnostic>,
 }
@@ -278,7 +271,6 @@ pub struct WindowRuleSnapshot {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatchedRuleSnapshot {
-    /// zero-based declaration order within the generation that resolved it
     pub index: u32,
     pub matcher: RuleMatcherSnapshot,
 }
@@ -287,9 +279,7 @@ pub struct MatchedRuleSnapshot {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExcludedRuleSnapshot {
-    /// zero-based declaration order within the generation that resolved it
     pub index: u32,
-    /// zero-based position of the exclusion clause that skipped this rule
     pub exclusion: u32,
     pub matcher: RuleMatcherSnapshot,
 }

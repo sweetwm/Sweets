@@ -797,6 +797,12 @@ sweets.bind("MOD+Shift+F", "toggle_maximize")
 sweets.bind("MOD+M", "minimize")
 sweets.bind("MOD+Shift+M", "restore_minimized")
 
+-- Tell the focused window it is fullscreen without moving it: the window hides
+-- its own chrome and keeps its slot, border and gaps. Useful for sharing a
+-- browser presentation while your notes stay on screen beside it. MOD+F is
+-- ordinary fullscreen. XWayland windows refuse, and not every client reacts.
+-- sweets.bind("MOD+Ctrl+Shift+F", "toggle_windowed_fullscreen")
+
 -- Recenter the focused floating window. Tiled windows are unaffected.
 -- sweets.bind("MOD+C", "center_window")
 

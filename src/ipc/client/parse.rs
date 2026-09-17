@@ -149,6 +149,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             }))
         }
         ["toggle-fullscreen"] => action(Action::ToggleFullscreen),
+        ["toggle-windowed-fullscreen"] => action(Action::ToggleWindowedFullscreen),
         ["toggle-maximize"] => action(Action::ToggleMaximize),
         ["minimize"] => action(Action::Minimize),
         ["restore-minimized"] => action(Action::RestoreMinimized),
@@ -459,7 +460,7 @@ pub(super) fn help() -> &'static str {
         "  set-window-minimized WINDOW_ID on|off\n",
         "  set-window-maximized WINDOW_ID on|off\n",
         "  set-window-fullscreen WINDOW_ID on|off\n",
-        "  toggle-fullscreen | toggle-maximize\n",
+        "  toggle-fullscreen | toggle-windowed-fullscreen | toggle-maximize\n",
         "  minimize | restore-minimized | reload | quit\n",
         "  reset-binding-mode\n",
         "  layout LAYOUT | cycle-layout [next|previous]\n",
