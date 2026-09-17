@@ -649,6 +649,26 @@ sweets.animations({
 --
 -- sweets.window_rule({ app_id = "org.mozilla.firefox", render_unfocused = true })
 
+-- Per-window opt-outs
+
+-- animation = false excludes one window from its own open, close and minimize
+-- animations, for a prompt that should just appear or a helper that opens and
+-- closes constantly. Moving and resizing are not covered: a relayout moves
+-- every affected window on one clock, so excluding one would leave it jumping
+-- while its neighbours travel. Its neighbours still reflow around it normally.
+--
+-- sweets.window_rule({ app_id = "gcr-prompter", animation = false })
+
+-- shortcuts_inhibit = false refuses that window's requests to take over the
+-- keyboard, so your bindings keep working while it has focus. Only a client
+-- that actually asks is affected: a VM viewer, a remote desktop client, or a
+-- browser page using the Keyboard Lock API. Most applications never ask, and
+-- the rule does nothing for those. The window is told its request was
+-- declined, and toggle_shortcuts_inhibit cannot grant it either - remove the
+-- rule and relaunch to allow it again.
+--
+-- sweets.window_rule({ app_id = "org.gnome.Boxes", shortcuts_inhibit = false })
+
 -- Capture privacy
 
 -- block_out_from replaces a window with a solid black rectangle in screen

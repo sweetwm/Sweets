@@ -182,14 +182,32 @@ impl ShellState {
         })
     }
 
-    /// retained `xdg-activation` policy for the managed view owning `surface`
+    /// retained xdg-activation policy for the managed view owning surface
     pub(crate) fn activation_policy(&self, surface: &WlSurface) -> Option<OnActivate> {
         self.view_activation_policy(|view| view.root_surface() == surface)
     }
 
-    /// retained `xdg-activation` policy for the managed view owning an X11 window
+    /// retained xdg-activation policy for the managed view owning an X11 window
     pub(crate) fn x11_activation_policy(&self, window: u32) -> Option<OnActivate> {
         self.view_activation_policy(|view| view.x11_window_id() == Some(window))
+    }
+
+    pub(in crate::shell) fn view_animations_enabled(&self, id: crate::desktop::ViewId) -> bool {
+        self.views
+            .iter()
+            .find(|view| view.id() == id)
+            .and_then(|view| view.opening_decision())
+            .and_then(|decision| decision.policy().animation())
+            != Some(false)
+    }
+
+    pub(crate) fn shortcuts_inhibit_allowed(&self, surface: &WlSurface) -> bool {
+        self.views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+            .and_then(|view| view.opening_decision())
+            .and_then(|decision| decision.policy().shortcuts_inhibit())
+            != Some(false)
     }
 
     fn view_activation_policy(

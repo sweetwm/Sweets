@@ -261,6 +261,16 @@ impl ShellState {
             if !family_enabled {
                 continue;
             }
+            // one member's refusal is never a decision about the round, so this
+            // is read per view rather than folded into the pending membership
+            if !self.view_animations_enabled(*id) {
+                tracing::debug!(
+                    ?id,
+                    restore = restoring,
+                    "window opening skipped because a window rule turned its animations off"
+                );
+                continue;
+            }
             let Some((outer, content, output_name)) =
                 self.presented_view_target(*id)
                     .and_then(|(outer, content)| {

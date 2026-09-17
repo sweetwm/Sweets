@@ -109,6 +109,8 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut corner_radius = None;
     let mut on_activate = None;
     let mut column_width = None;
+    let mut animation = None;
+    let mut shortcuts_inhibit = None;
     let mut opacity = crate::OpacityStates::default();
     let mut dim_inactive = None;
     let mut blur = None;
@@ -214,6 +216,22 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 on_activate = Some(OnActivate::parse(&value).ok_or_else(|| {
                     schema_error("window rule on_xdg_activate must be ignore, set_urgent, or focus")
                 })?);
+                Ok(())
+            }
+            "animation" if api.accepts_opening() => {
+                opening_property = true;
+                animation = Some(boolean_value(
+                    value,
+                    &format!("{} animation", api.context()),
+                )?);
+                Ok(())
+            }
+            "shortcuts_inhibit" if api.accepts_opening() => {
+                opening_property = true;
+                shortcuts_inhibit = Some(boolean_value(
+                    value,
+                    &format!("{} shortcuts_inhibit", api.context()),
+                )?);
                 Ok(())
             }
             "opacity" if api.accepts_appearance() => {
@@ -322,6 +340,8 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
         corner_radius,
         on_activate,
         column_width,
+        animation,
+        shortcuts_inhibit,
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;
