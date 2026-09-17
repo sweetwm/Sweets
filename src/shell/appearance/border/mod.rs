@@ -107,15 +107,15 @@ impl ShellState {
         id: ViewId,
         visually_focused: Option<ViewId>,
     ) -> BorderFill {
+        let view = self.views.iter().find(|view| view.id() == id);
         let resolved = BorderFill::from_config(resolved_border_paint(
             self.border,
+            view.map(|view| view.appearance_decision().border())
+                .unwrap_or_default(),
             visually_focused == Some(id),
             self.desktop.is_urgent(id),
         ));
-        self.views
-            .iter()
-            .find(|view| view.id() == id)
-            .map_or(resolved, |view| view.border_fade.fill(resolved))
+        view.map_or(resolved, |view| view.border_fade.fill(resolved))
     }
 
     /// the paint to draw this view's shadow with right now
@@ -147,6 +147,7 @@ impl ShellState {
             let focused = visually_focused == Some(id);
             let target = BorderFill::from_config(resolved_border_paint(
                 border,
+                view.appearance_decision().border(),
                 focused,
                 desktop.is_urgent(id),
             ));
@@ -198,11 +199,17 @@ fn resolved_visual_focus(
         .or_else(|| presented.unwrap_or(current))
 }
 
+/// a matching rule's paint for this focus state wins over the global one and
+/// a rule naming only one state leaves the others inherited
 fn resolved_border_paint(
     config: sweets_config::BorderConfig,
+    overlay: sweets_config::BorderOverride,
     focused: bool,
     urgent: bool,
 ) -> sweets_config::BorderPaint {
+    if let Some(paint) = overlay.paint_for(focused, urgent) {
+        return paint;
+    }
     if focused {
         config.focused()
     } else if urgent {
@@ -336,17 +343,78 @@ mod tests {
     #[test]
     fn focused_paint_takes_precedence_over_urgent() {
         let config = sweets_config::BorderConfig::default();
+        let none = sweets_config::BorderOverride::default();
         assert_eq!(
-            super::resolved_border_paint(config, true, true),
+            super::resolved_border_paint(config, none, true, true),
             config.focused()
         );
         assert_eq!(
-            super::resolved_border_paint(config, false, true),
+            super::resolved_border_paint(config, none, false, true),
             config.urgent()
         );
         assert_eq!(
-            super::resolved_border_paint(config, false, false),
+            super::resolved_border_paint(config, none, false, false),
             config.unfocused()
         );
+    }
+
+    /// a rule naming one state leaves every other state inherited, which is
+    /// what separates the border from opacity, where a scalar sets them all
+    #[test]
+    fn a_rule_paint_overrides_only_the_state_it_names() {
+        let config = sweets_config::BorderConfig::default();
+        let overlay = rule_border(
+            "sweets.window_rule({ app_id = \"a\", border = { focused = \"#00ff00\" } })",
+        );
+        assert_eq!(
+            super::resolved_border_paint(config, overlay, true, false).stops()[0].as_f32(),
+            [0.0, 1.0, 0.0, 1.0]
+        );
+        assert_eq!(
+            super::resolved_border_paint(config, overlay, false, false),
+            config.unfocused()
+        );
+        assert_eq!(
+            super::resolved_border_paint(config, overlay, false, true),
+            config.urgent()
+        );
+    }
+
+    /// the three-level chain: a rule wins over the layout style, which wins
+    /// over the global width
+    #[test]
+    fn a_rule_width_is_authoritative_in_either_direction() {
+        assert_eq!(
+            rule_border("sweets.window_rule({ app_id = \"a\", border = false })").fixed_width(),
+            Some(0)
+        );
+        assert_eq!(
+            rule_border("sweets.window_rule({ app_id = \"a\", border = { width = 6 } })")
+                .fixed_width(),
+            Some(6)
+        );
+        // `true` restores the inherited width rather than pinning one
+        assert_eq!(
+            rule_border("sweets.window_rule({ app_id = \"a\", border = true })").fixed_width(),
+            None
+        );
+        assert_eq!(
+            rule_border(
+                "sweets.window_rule({ app_id = \"a\", border = { unfocused = \"#111111\" } })"
+            )
+            .fixed_width(),
+            None
+        );
+    }
+
+    fn rule_border(source: &str) -> sweets_config::BorderOverride {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/border-rule.lua"),
+            source.as_bytes(),
+        )
+        .expect("the test rule must load");
+        let identity = sweets_config::ViewIdentity::xdg(Some("a".to_owned()), None, false, false);
+        sweets_config::resolve_view_appearance(config.window(), config.window_rules(), &identity)
+            .border()
     }
 }

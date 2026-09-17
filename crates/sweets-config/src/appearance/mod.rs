@@ -1,6 +1,6 @@
 pub(crate) mod lua;
 
-use crate::{BlurMode, CornerRadius, ViewIdentity, WindowConfig, WindowRule};
+use crate::{BlurMode, BorderOverride, CornerRadius, ViewIdentity, WindowConfig, WindowRule};
 
 /// finite whole content opacity selected by Sweets policy
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -342,6 +342,7 @@ pub struct ViewAppearance {
     unfocused_opacity: ViewOpacity,
     dragged_opacity: Option<ViewOpacity>,
     dim_inactive: ViewDim,
+    border: BorderOverride,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
     shadow: Option<bool>,
@@ -388,6 +389,12 @@ impl ViewAppearance {
             return ViewDim::NONE;
         }
         self.dim_inactive
+    }
+
+    /// the border overlay this view's rules resolve over the global and
+    /// layout policy
+    pub fn border(self) -> BorderOverride {
+        self.border
     }
 
     pub fn blur(self) -> Option<bool> {
@@ -442,6 +449,7 @@ pub struct AppearancePolicy {
     unfocused_opacity: Option<ViewOpacity>,
     dragged_opacity: Option<ViewOpacity>,
     dim_inactive: Option<ViewDim>,
+    border: BorderOverride,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
     shadow: Option<bool>,
@@ -458,6 +466,7 @@ impl AppearancePolicy {
     pub(crate) fn new(
         opacity: OpacityStates,
         dim_inactive: Option<ViewDim>,
+        border: BorderOverride,
         blur: Option<bool>,
         blur_mode: Option<BlurMode>,
         shadow: Option<bool>,
@@ -470,6 +479,7 @@ impl AppearancePolicy {
             unfocused_opacity: opacity.unfocused,
             dragged_opacity: opacity.dragged,
             dim_inactive,
+            border,
             blur,
             blur_mode,
             shadow,
@@ -493,6 +503,11 @@ impl AppearancePolicy {
 
     pub fn dim_inactive(self) -> Option<ViewDim> {
         self.dim_inactive
+    }
+
+    /// border fields this rule contributes
+    pub fn border(self) -> BorderOverride {
+        self.border
     }
 
     pub fn blur(self) -> Option<bool> {
@@ -524,6 +539,7 @@ impl AppearancePolicy {
             && self.unfocused_opacity.is_none()
             && self.dragged_opacity.is_none()
             && self.dim_inactive.is_none()
+            && self.border.is_empty()
             && self.blur.is_none()
             && self.blur_mode.is_none()
             && self.shadow.is_none()
@@ -560,6 +576,7 @@ pub fn resolve_view_appearance(
             if let Some(dim) = policy.dim_inactive {
                 resolved.dim_inactive = dim;
             }
+            resolved.border.overlay(policy.border);
             if let Some(blur) = policy.blur {
                 resolved.blur = Some(blur);
             }

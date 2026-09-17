@@ -54,6 +54,7 @@ impl DesktopState {
             urgent: None,
             focus_mark: None,
             borderless: false,
+            rule_border_width: None,
             size_hints: super::WindowSizeHints::default(),
             rule_size_bounds: super::RuleSizeBounds::default(),
             stacking: super::StackingClass::Normal,

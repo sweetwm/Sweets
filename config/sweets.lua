@@ -613,6 +613,19 @@ sweets.animations({
 --     shadow = false,
 -- })
 -- sweets.window_rule({
+--     app_id = "org.keepassxc.KeePassXC",
+--     -- Overrides sweets.border for this window. Each field is independent, so
+--     -- naming one state leaves the others inherited.
+--     border = { focused = "#F7768E", unfocused = "#7D0D2D" },
+-- })
+-- -- No border at all. A later rule's border = true gives the width back.
+-- sweets.window_rule({ app_id = "mpv", border = false })
+-- sweets.window_rule({
+--     app_id = "foot",
+--     -- A rule width wins over layout_style and sweets.border alike.
+--     border = { width = 2, focused = { "#C27AFF", "#7AA2F7", angle = 45 } },
+-- })
+-- sweets.window_rule({
 --     app_id = "org.gnome.Nautilus",
 --     popups = {
 --         opacity = 0.9,
