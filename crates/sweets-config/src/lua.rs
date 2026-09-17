@@ -501,6 +501,27 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_snap(snap);
             Ok(())
         }
+        "resize_on_border" => {
+            let enabled = boolean_value(value, "general.resize_on_border")?;
+            config
+                .general_mut()
+                .border_resize_mut()
+                .set_enabled(enabled);
+            Ok(())
+        }
+        "resize_border_grab" => {
+            let grab = integer_value(
+                value,
+                "general.resize_border_grab",
+                0,
+                i32::from(crate::BorderResize::GRAB_MAX),
+            )?;
+            config
+                .general_mut()
+                .border_resize_mut()
+                .set_grab(grab as u16);
+            Ok(())
+        }
         "render_unfocused_fps" => {
             let fps = integer_value(
                 value,

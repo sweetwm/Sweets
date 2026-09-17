@@ -452,6 +452,7 @@ pub struct GeneralConfig {
     move_cross_monitor: bool,
     drag_center_cursor: bool,
     snap: SnapConfig,
+    border_resize: crate::BorderResize,
     render_unfocused_fps: RenderUnfocusedFps,
 }
 
@@ -461,7 +462,7 @@ impl GeneralConfig {
         self.background
     }
 
-    /// modifier substituted for `MOD` in key specifications
+    /// modifier substituted for MOD in key specifications
     pub fn mod_key(&self) -> ModKey {
         self.mod_key
     }
@@ -504,6 +505,12 @@ impl GeneralConfig {
     /// edge snapping applied to a floating window's pointer grab
     pub fn snap(&self) -> SnapConfig {
         self.snap
+    }
+
+    /// bare pointer press on a windows border resizes it, and how
+    /// far outside that border the grab area reaches
+    pub fn border_resize(&self) -> crate::BorderResize {
+        self.border_resize
     }
 
     /// enforced pacing cap for windows whose `render_unfocused` rule is set
@@ -551,6 +558,10 @@ impl GeneralConfig {
         self.snap = snap;
     }
 
+    pub(crate) fn border_resize_mut(&mut self) -> &mut crate::BorderResize {
+        &mut self.border_resize
+    }
+
     pub(crate) fn set_render_unfocused_fps(&mut self, fps: RenderUnfocusedFps) {
         self.render_unfocused_fps = fps;
     }
@@ -569,6 +580,7 @@ impl Default for GeneralConfig {
             move_cross_monitor: true,
             drag_center_cursor: true,
             snap: SnapConfig::default(),
+            border_resize: crate::BorderResize::default(),
             render_unfocused_fps: RenderUnfocusedFps::default(),
         }
     }
@@ -577,10 +589,8 @@ impl Default for GeneralConfig {
 /// relationship between numbered workspaces and monitors
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum WorkspaceMode {
-    /// one global set of numbered workspaces shared by every monitor
     #[default]
     Shared,
-    /// every monitor has an independent set of numbered workspaces
     PerMonitor,
 }
 

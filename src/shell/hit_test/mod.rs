@@ -20,9 +20,15 @@ use super::{
         visual::ViewBlurParameters,
     },
 };
-use crate::{capture::ScenePurpose, desktop::ViewId, layout::LayoutRect};
+use crate::{
+    capture::ScenePurpose,
+    desktop::{ResizeEdge, ViewId},
+    layout::LayoutRect,
+};
 
+mod border_resize;
 mod output;
+pub(crate) use border_resize::resize_edge_at;
 pub(crate) use output::SurfaceOutputAssignment;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -237,9 +243,7 @@ pub(crate) struct SceneSolid {
     pub(crate) output_name: String,
 }
 
-/// which compositor overlay a [`SceneMemory`] raster is.
-///
-/// each keeps its own upload diagnostic in the renderer.
+/// which compositor overlay a [`SceneMemory`] raster is
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SceneOverlay {
     ConfigError,
@@ -451,6 +455,9 @@ pub(crate) struct PointerTarget {
     pub(crate) surface: Option<WlSurface>,
     pub(crate) location: Point<f64, Logical>,
     pub(crate) focus_surface: WlSurface,
+    /// set only on compositor-owned window space `general.resize_on_border`
+    /// lets a bare press resize; see [`border_resize`]
+    pub(crate) resize_edge: Option<ResizeEdge>,
 }
 
 impl ShellState {
@@ -1298,6 +1305,11 @@ impl ShellState {
         let order = self
             .retained_background_input_order()
             .unwrap_or_else(|| self.visual_presentation_order());
+        // hoisted so a session with the policy off pays nothing per view
+        let border_resize = self.border_resize.enabled();
+        // the front-most window whose grab margin reaches this point, kept
+        // until every window has declined it outright
+        let mut margin: Option<PointerTarget> = None;
         for id in order {
             if !include(id) {
                 continue;
@@ -1312,6 +1324,9 @@ impl ShellState {
             {
                 continue;
             }
+            let resize_edge = border_resize
+                .then(|| self.border_resize_edge(id, &frame, point))
+                .flatten();
             let root = frame.root().clone();
             let content_rect = geometry.content_rectangle();
             let mut surfaces = PopupManager::popups_for_surface(&root)
@@ -1339,6 +1354,7 @@ impl ShellState {
                         surface: Some(surface),
                         location: location.to_f64(),
                         focus_surface: root.clone(),
+                        resize_edge: None,
                     },
                 )
             }) {
@@ -1350,10 +1366,47 @@ impl ShellState {
                     surface: None,
                     location: point,
                     focus_surface: root,
+                    resize_edge,
+                });
+            }
+            if margin.is_none()
+                && let Some(edge) = resize_edge
+            {
+                margin = Some(PointerTarget {
+                    surface: None,
+                    location: point,
+                    focus_surface: root,
+                    resize_edge: Some(edge),
                 });
             }
         }
-        None
+        margin
+    }
+
+    /// the edge a bare press at `point` would resize on this view's border or
+    /// on the gap beside it
+    fn border_resize_edge(
+        &self,
+        id: ViewId,
+        frame: &super::appearance::window::WindowVisualFrame<'_>,
+        point: Point<f64, Logical>,
+    ) -> Option<ResizeEdge> {
+        // a covering window is presented edge to edge and has no grabbable side
+        if self.desktop.is_covering(id) {
+            return None;
+        }
+        let geometry = frame.geometry();
+        let bounds = self
+            .desktop
+            .output_bounds(frame.output_name())
+            .map(|bounds| Rectangle::new(bounds.location.into(), bounds.size.into()));
+        resize_edge_at(
+            geometry.outer_rectangle(),
+            geometry.content_rectangle(),
+            self.border_resize.grab(),
+            bounds,
+            point,
+        )
     }
 }
 

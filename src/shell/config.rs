@@ -53,6 +53,10 @@ impl ShellState {
         self.drag_center_cursor = enabled;
     }
 
+    pub(crate) fn replace_border_resize(&mut self, policy: sweets_config::BorderResize) {
+        self.border_resize = policy;
+    }
+
     pub(crate) fn replace_startup_focus_output(&mut self, output: Option<String>) {
         self.desktop.replace_startup_focus_output(output);
     }

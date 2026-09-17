@@ -51,15 +51,14 @@ pub(crate) struct InputState {
     pointer_config: sweets_config::PointerConfig,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     pressed_pointer_buttons: Vec<u32>,
-    /// button whose release reveals what its press focused
     click_reveal: Option<u32>,
     pointer_time: u32,
     pub(crate) pointer_location: Point<f64, Logical>,
     pub(crate) pointer_focus: Option<(ObjectId, Point<f64, Logical>)>,
     pub(crate) pointer_target_root: Option<ObjectId>,
     pub(crate) cursor_image: CursorImageStatus,
+    border_resize_cursor: Option<crate::desktop::ResizeEdge>,
     cursor_visibility: CursorVisibility,
-    /// `cursor.hide_on_key_press` from the accepted configuration
     hide_on_key_press: bool,
     inactivity: CursorInactivity,
 }
@@ -82,6 +81,7 @@ impl InputState {
             pointer_focus: None,
             pointer_target_root: None,
             cursor_image: CursorImageStatus::default_named(),
+            border_resize_cursor: None,
             cursor_visibility: CursorVisibility::Visible,
             hide_on_key_press: config.cursor().hide_on_key_press(),
             inactivity: CursorInactivity::new(config.cursor().inactive_timeout()),
@@ -89,6 +89,25 @@ impl InputState {
         // the cursor starts visible, so a configured timeout is already running
         state.refresh_cursor_inactivity();
         state
+    }
+
+    /// records the resize shape the border hover installed, and reports
+    /// whether it replaces a different one
+    pub(crate) fn set_border_resize_cursor(
+        &mut self,
+        edge: Option<crate::desktop::ResizeEdge>,
+    ) -> bool {
+        if self.border_resize_cursor == edge {
+            return false;
+        }
+        self.border_resize_cursor = edge;
+        true
+    }
+
+    /// gives up the hover shape without restoring anything, for a grab that
+    /// has taken the cursor for itself
+    pub(crate) fn forget_border_resize_cursor(&mut self) {
+        self.border_resize_cursor = None;
     }
 
     pub(crate) fn record_serial(&mut self, serial: Serial, focus: ObjectId) {

@@ -289,6 +289,7 @@ impl LayerScene {
                 surface: Some(surface),
                 location: location.to_f64(),
                 focus_surface: root.clone(),
+                resize_edge: None,
             })
         })
     }

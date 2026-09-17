@@ -86,6 +86,10 @@ sweets.general({
         -- Land a gap short of flush, where a tiled window would sit.
         respect_gaps = false,
     },
+    -- Resize a window by dragging its border, with no modifier held.
+    resize_on_border = false,
+    -- Extra logical pixels outside the border that still count as the border.
+    resize_border_grab = 8,
     -- Frame rate for windows kept drawing by the render_unfocused window rule
     -- below. A cap from 1 to 60; nothing is paced unless a rule asks for it.
     render_unfocused_fps = 15,

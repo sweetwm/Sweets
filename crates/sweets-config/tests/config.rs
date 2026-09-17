@@ -528,6 +528,9 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert_eq!(loaded.general().snap().monitor_gap(), 10);
     assert_eq!(loaded.general().snap().window_gap(), 10);
     assert!(!loaded.general().snap().respect_gaps());
+    assert!(!loaded.general().border_resize().enabled());
+    // the margin is inert while the switch is off, whatever it was written as
+    assert_eq!(loaded.general().border_resize().grab(), 0);
     assert_eq!(loaded.general().render_unfocused_fps().value(), 15);
     assert!(loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
@@ -843,6 +846,8 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 drag_center_cursor = false,
                 workspace_back_and_forth = true,
                 snap = { enabled = true, monitor_gap = 24, respect_gaps = true },
+                resize_on_border = true,
+                resize_border_grab = 12,
                 render_unfocused_fps = 30,
             })
             sweets.layout({
@@ -965,6 +970,8 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.general().workspace_back_and_forth());
     assert!(loaded.general().snap().enabled());
     assert_eq!(loaded.general().snap().monitor_gap(), 24);
+    assert!(loaded.general().border_resize().enabled());
+    assert_eq!(loaded.general().border_resize().grab(), 12);
     assert_eq!(loaded.general().render_unfocused_fps().value(), 30);
     // an omitted field keeps its authoritative default rather than collapsing
     // to zero: these are independent switches, not the sides of one margin
@@ -1209,6 +1216,11 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ snap = { respect_gaps = "yes" } })"#,
         br#"sweets.general({ snap = { enable = true } })"#,
         br#"sweets.general({ workspace_back_and_forth = 1 })"#,
+        br#"sweets.general({ resize_on_border = 1 })"#,
+        br#"sweets.general({ resize_border_grab = -1 })"#,
+        br#"sweets.general({ resize_border_grab = 65 })"#,
+        br#"sweets.general({ resize_border_grab = 8.5 })"#,
+        br#"sweets.general({ resize_border_grab = "8" })"#,
         // the cap is enforced rather than advisory: a value outside it would
         // make this an unbounded wake-up, which is the one thing it must not be
         br#"sweets.general({ render_unfocused_fps = 0 })"#,
