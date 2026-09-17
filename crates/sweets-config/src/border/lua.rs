@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    BorderConfig, BorderPaint, Rgba,
+    BorderConfig, BorderOverride, BorderPaint, BorderWidthOverride, Rgba,
     lua::{
         Candidate, boolean_value, for_each_field, integer_value, parse_color, schema_error,
         string_value,
@@ -53,6 +53,59 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         }),
         _ => Err(schema_error(format!("unknown border field `{key}`"))),
     })
+}
+
+/// parses a rule's border, which is either a boolean or a table naming any
+/// of width, focused, unfocused and urgent
+pub(crate) fn parse_override(value: Value, field: &str) -> mlua::Result<BorderOverride> {
+    if let Value::Boolean(enabled) = value {
+        return Ok(BorderOverride {
+            width: Some(if enabled {
+                BorderWidthOverride::Inherit
+            } else {
+                BorderWidthOverride::Fixed(0)
+            }),
+            ..Default::default()
+        });
+    }
+    let Value::Table(table) = value else {
+        return Err(schema_error(format!(
+            "{field} must be false, true, or a table naming width, focused, \
+             unfocused, or urgent"
+        )));
+    };
+    let mut resolved = BorderOverride::default();
+    for_each_field(table, field, |key, value| match key.as_str() {
+        "width" => {
+            let width = integer_value(
+                value,
+                &format!("{field}.width"),
+                0,
+                i32::from(BorderConfig::MAX_WIDTH),
+            )?;
+            resolved.width = Some(BorderWidthOverride::Fixed(width as u16));
+            Ok(())
+        }
+        "focused" => {
+            resolved.focused = Some(parse_paint(value, &format!("{field}.focused"))?);
+            Ok(())
+        }
+        "unfocused" => {
+            resolved.unfocused = Some(parse_paint(value, &format!("{field}.unfocused"))?);
+            Ok(())
+        }
+        "urgent" => {
+            resolved.urgent = Some(parse_paint(value, &format!("{field}.urgent"))?);
+            Ok(())
+        }
+        _ => Err(schema_error(format!("unknown {field} field `{key}`"))),
+    })?;
+    if resolved.is_empty() {
+        return Err(schema_error(format!(
+            "{field} requires a width, focused, unfocused, or urgent field"
+        )));
+    }
+    Ok(resolved)
 }
 
 fn set_paint(value: Value, field: &str, set: impl FnOnce(BorderPaint)) -> mlua::Result<()> {

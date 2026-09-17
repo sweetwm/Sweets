@@ -391,6 +391,57 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_border_width_wins_over_the_layout_style_and_the_global_width() {
+        let mut desktop = DesktopState::default();
+        let bounds = LayoutRect::new((0, 0), (1000, 800));
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
+        assert!(desktop.update_layout_config(
+            None,
+            None,
+            None,
+            None,
+            Some(LayoutBorder {
+                width: 4,
+                smart: false,
+            }),
+            Some(LayoutStyleOverrides::with_border_widths(&[(
+                LayoutKind::Tile,
+                10,
+            )])),
+        ));
+
+        let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(tiled));
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(floating));
+        assert_eq!(desktop.border_width(tiled), 10);
+        assert_eq!(desktop.border_width(floating), 4);
+
+        assert!(desktop.set_rule_border_width(tiled, Some(6)));
+        assert!(desktop.set_rule_border_width(floating, Some(6)));
+        assert_eq!(desktop.border_width(tiled), 6);
+        assert_eq!(desktop.border_width(floating), 6);
+        assert_eq!(
+            desktop.content_target(tiled),
+            desktop.target(tiled).map(|target| target.inset(6))
+        );
+
+        // `border = false` removes the ring, so the content fills the slot
+        assert!(desktop.set_rule_border_width(tiled, Some(0)));
+        assert_eq!(desktop.content_target(tiled), desktop.target(tiled));
+
+        // `border = true` gives the inherited width back
+        assert!(desktop.set_rule_border_width(tiled, None));
+        assert_eq!(desktop.border_width(tiled), 10);
+        assert!(!desktop.set_rule_border_width(tiled, None));
+
+        // a client that draws its own X11 decoration still wins
+        assert_eq!(desktop.border_width(floating), 6);
+        assert!(desktop.set_borderless(floating, true));
+        assert_eq!(desktop.border_width(floating), 0);
+    }
+
+    #[test]
     fn layout_gap_overrides_merge_fields_and_follow_layout_switches() {
         let mut desktop = DesktopState::default();
         let bounds = LayoutRect::new((0, 0), (1000, 800));

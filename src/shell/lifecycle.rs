@@ -84,6 +84,10 @@ impl ShellState {
             let appearance = self.appearance_rules.resolve(decision.identity());
             self.views[index].set_opening_decision(decision);
             self.views[index].set_appearance_decision(appearance);
+            // the ring width is geometry, so it has to reach the desktop
+            // before the initial content target below is derived
+            self.desktop
+                .set_rule_border_width(id, appearance.border_width());
             let visually_focused = self.visually_focused_view();
             let state = self.opacity_state_for(id, visually_focused);
             let dim_state = self.dim_state_for(id, visually_focused);

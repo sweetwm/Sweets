@@ -230,8 +230,6 @@ impl AppearanceDecision {
         self.appearance.opacity().value()
     }
 
-    /// the configured opacity for one focus and drag state, before any
-    /// crossfade
     pub(super) fn opacity_value(
         self,
         state: sweets_config::OpacityState,
@@ -239,8 +237,6 @@ impl AppearanceDecision {
         self.appearance.opacity_for(state)
     }
 
-    /// the configured opacity while a pointer move grab carries this view,
-    /// absent when no configuration layer named one
     pub(super) fn dragged_opacity(self) -> Option<sweets_config::ViewOpacity> {
         self.appearance.dragged_opacity()
     }
@@ -250,10 +246,16 @@ impl AppearanceDecision {
         self.appearance.dim_inactive()
     }
 
-    /// the configured darkening for one focus and cover state, before any
-    /// crossfade
     pub(super) fn dim_value(self, state: DimState) -> ViewDim {
         self.appearance.dim_for(state)
+    }
+
+    pub(super) fn border(self) -> sweets_config::BorderOverride {
+        self.appearance.border()
+    }
+
+    pub(super) fn border_width(self) -> Option<u16> {
+        self.appearance.border().fixed_width()
     }
 
     pub(super) fn blur(self) -> Option<bool> {
@@ -313,8 +315,8 @@ impl AppearanceDecision {
         self.appearance.draws_identically(other.appearance)
     }
 
-    /// whether the two decisions hand a capture the same content, which
-    /// `draws_identically` deliberately normalizes away
+    /// two decisions hand a capture the same content, which
+    /// draws_identically deliberately normalizes away
     fn captures_identically(self, other: Self) -> bool {
         self.appearance.captures_identically(other.appearance)
     }
@@ -437,9 +439,6 @@ impl ShellState {
         visible_changed
     }
 
-    /// adopts a reloaded shadow policy, reporting whether any presented view's
-    /// shadow changed on screen
-    /// the global drop-shadow policy, for owners that resolve their own rule
     pub(crate) fn global_shadow(&self) -> sweets_config::ShadowConfig {
         self.shadow
     }
@@ -494,6 +493,12 @@ impl ShellState {
             update.effective_changed = true;
             update.visible_changed |= self.presented_target(self.views[*index].id()).is_some();
         }
+        let geometry_changed = resolved.iter().any(|(index, decision)| {
+            self.views[*index].appearance_decision().border_width() != decision.border_width()
+        });
+        if geometry_changed {
+            self.capture_resize_presentation();
+        }
 
         self.appearance_rules = next;
         for (index, decision) in resolved {
@@ -509,6 +514,10 @@ impl ShellState {
                     unfocused_opacity = decision.opacity_value(OpacityState::UNFOCUSED).value(),
                     dragged_opacity = ?decision.dragged_opacity().map(ViewOpacity::value),
                     dim_inactive = decision.dim_inactive().value(),
+                    border_width = ?decision.border_width(),
+                    border_focused = decision.border().focused().is_some(),
+                    border_unfocused = decision.border().unfocused().is_some(),
+                    border_urgent = decision.border().urgent().is_some(),
                     popup_opacity = decision.popup_opacity(),
                     popup_blur = ?decision.popup_blur(),
                     popup_blur_mode = ?decision.popup_blur_mode(),
@@ -519,9 +528,6 @@ impl ShellState {
                     "updated live view appearance"
                 );
             }
-            // a reload is not a focus change. Drifting every window toward a
-            // new configured opacity at once reads as a glitch, so the fade is
-            // dropped and the next turn adopts the new value whole
             if view
                 .appearance_decision()
                 .opacity_value(OpacityState::FOCUSED)
@@ -535,6 +541,11 @@ impl ShellState {
             {
                 view.opacity_fade.forget();
             }
+            // the same rule one family over: the border crossfade paces a
+            // focus change, and a reload is not one
+            if view.appearance_decision().border() != decision.border() {
+                view.border_fade.forget();
+            }
             view.set_appearance_decision(decision);
             updated.push((view.id(), decision));
         }
@@ -543,6 +554,16 @@ impl ShellState {
             let opacity = decision.opacity_value(self.opacity_state_for(view_id, visually_focused));
             let dim = decision.dim_value(self.dim_state_for(view_id, visually_focused));
             self.replace_presented_appearance_decision(view_id, decision, opacity, dim);
+            if geometry_changed {
+                self.desktop
+                    .set_rule_border_width(view_id, decision.border_width());
+            }
+        }
+        if geometry_changed {
+            self.stage_resize_transaction();
+            if self.sync_toplevel_configures() {
+                self.reconfigure_popups_for_output();
+            }
         }
         update
     }

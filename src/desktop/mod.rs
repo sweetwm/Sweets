@@ -361,6 +361,7 @@ struct ViewRecord {
     urgent: Option<UrgencyMark>,
     focus_mark: Option<recency::FocusMark>,
     borderless: bool,
+    rule_border_width: Option<u16>,
     size_hints: WindowSizeHints,
     rule_size_bounds: RuleSizeBounds,
     stacking: StackingClass,

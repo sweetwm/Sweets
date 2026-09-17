@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use sweets_config::{
-    BlurMode, ConfigErrorKind, DimState, IdleInhibitMode, IdleInhibitState, OpacityState,
-    ViewAppearance, ViewDim, ViewIdentity, ViewOpacity, WINDOW_RULE_AGGREGATE_BYTES,
+    BlurMode, BorderWidthOverride, ConfigErrorKind, DimState, IdleInhibitMode, IdleInhibitState,
+    OpacityState, ViewAppearance, ViewDim, ViewIdentity, ViewOpacity, WINDOW_RULE_AGGREGATE_BYTES,
     WINDOW_RULE_LIMIT, load_source,
 };
 
@@ -57,10 +57,6 @@ fn window_rule_appearance_matches_immutable_identity_and_overlays_in_order()
     Ok(())
 }
 
-/// the one rule that makes the pair impossible to set incoherently at a layer:
-/// a scalar `opacity` is both states, so a configuration that never mentions
-/// focus keeps one opacity throughout and cannot leave a window brighter
-/// unfocused than focused by writing only half of it
 #[test]
 fn window_opacity_layers_the_focus_pair_from_the_global_through_the_rules()
 -> Result<(), sweets_config::ConfigError> {
@@ -195,12 +191,74 @@ fn window_rule_appearance_rejects_invalid_shapes_and_values() {
         r#"sweets.window_rule({ app_id = "foot", opacity = 0/0 })"#,
         r#"sweets.window_rule({ app_id = "foot", opacity = "dim" })"#,
         r#"sweets.window_rule({ app_id = "foot", blur_mode = "fast" })"#,
+        r#"sweets.window_rule({ app_id = "foot", border = {} })"#,
+        r##"sweets.window_rule({ app_id = "foot", border = "#c27aff" })"##,
+        r##"sweets.window_rule({ app_id = "foot", border = { colour = "#c27aff" } })"##,
+        r#"sweets.window_rule({ app_id = "foot", border = { width = -1 } })"#,
+        r#"sweets.window_rule({ app_id = "foot", border = { width = 65 } })"#,
+        r##"sweets.window_rule({ app_id = "foot", border = { focused = "c27aff" } })"##,
+        r##"sweets.window_rule({ app_id = "foot", border = { focused = { "#1", angle = 360 } } })"##,
         r#"sweets.window_rule({}, {})"#,
     ] {
         let error = load_source(source(), invalid.as_bytes())
             .expect_err("invalid window rule must reject the complete candidate");
         assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
     }
+}
+
+/// the rule's paint wins for the state it names, its width for every state,
+/// and `border = true` gives an earlier `false` its width back
+#[test]
+fn window_rule_border_overlays_field_by_field() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br##"
+            sweets.window_rule({ app_id = "foot", border = false })
+            sweets.window_rule({ app_id = "foot", border = { focused = "#00ff00" } })
+            sweets.window_rule({ title = "keep", border = true })
+            sweets.window_rule({ app_id = "mpv", border = { width = 6, unfocused = { "#112233", "#445566", angle = 45 } } })
+        "##,
+    )?;
+
+    let foot = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
+    let border = config.resolve_view_appearance(&foot).border();
+    assert_eq!(border.fixed_width(), Some(0));
+    assert_eq!(
+        border
+            .paint_for(true, false)
+            .map(|paint| paint.stops()[0].as_f32()),
+        Some([0.0, 1.0, 0.0, 1.0])
+    );
+    // a rule naming one state leaves the others inherited
+    assert_eq!(border.paint_for(false, false), None);
+    assert_eq!(border.paint_for(false, true), None);
+
+    let kept = ViewIdentity::xdg(
+        Some("foot".to_owned()),
+        Some("keep".to_owned()),
+        false,
+        false,
+    );
+    let border = config.resolve_view_appearance(&kept).border();
+    assert_eq!(border.width(), Some(BorderWidthOverride::Inherit));
+    assert_eq!(border.fixed_width(), None);
+
+    let mpv = ViewIdentity::xdg(Some("mpv".to_owned()), None, false, false);
+    let border = config.resolve_view_appearance(&mpv).border();
+    assert_eq!(border.fixed_width(), Some(6));
+    let unfocused = border
+        .unfocused()
+        .expect("the rule names an unfocused paint");
+    assert_eq!(unfocused.stops().len(), 2);
+    assert_eq!(unfocused.angle(), 45);
+    assert_eq!(border.focused(), None);
+
+    // a window no rule names keeps the global policy
+    let other = ViewIdentity::xdg(Some("other".to_owned()), None, false, false);
+    let border = config.resolve_view_appearance(&other).border();
+    assert_eq!(border.width(), None);
+    assert_eq!(border.paint_for(true, false), None);
+    Ok(())
 }
 
 #[test]
@@ -379,6 +437,36 @@ fn render_unfocused_overrides_and_is_not_a_visual_change() -> Result<(), sweets_
         before.draws_identically(after),
         "a pacing change must not invalidate captures or schedule a redraw"
     );
+    Ok(())
+}
+
+#[test]
+fn a_border_only_rule_is_an_appearance_rule() -> Result<(), sweets_config::ConfigError> {
+    for text in [
+        br#"sweets.window_rule({ app_id = "a", border = false })"#.as_slice(),
+        br#"sweets.appearance_rule({ app_id = "a", border = true })"#.as_slice(),
+    ] {
+        assert_eq!(load_source(source(), text)?.window_rules().len(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_border_rule_is_a_visual_change() -> Result<(), sweets_config::ConfigError> {
+    let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
+    let resolve = |source_text: &[u8]| {
+        load_source(source(), source_text).map(|config| config.resolve_view_appearance(&identity))
+    };
+
+    let before =
+        resolve(br##"sweets.window_rule({ app_id = "foot", border = { focused = "#00ff00" } })"##)?;
+    let after =
+        resolve(br##"sweets.window_rule({ app_id = "foot", border = { focused = "#0000ff" } })"##)?;
+    assert!(!before.draws_identically(after));
+
+    let narrower =
+        resolve(br##"sweets.window_rule({ app_id = "foot", border = { width = 1 } })"##)?;
+    assert!(!before.draws_identically(narrower));
     Ok(())
 }
 

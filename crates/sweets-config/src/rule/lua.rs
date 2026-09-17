@@ -113,6 +113,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut shortcuts_inhibit = None;
     let mut opacity = crate::OpacityStates::default();
     let mut dim_inactive = None;
+    let mut border = crate::BorderOverride::default();
     let mut blur = None;
     let mut blur_mode = None;
     let mut shadow = None;
@@ -250,6 +251,14 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 )?);
                 Ok(())
             }
+            "border" if api.accepts_appearance() => {
+                appearance_property = true;
+                border = crate::border::lua::parse_override(
+                    value,
+                    &format!("{} border", api.context()),
+                )?;
+                Ok(())
+            }
             "blur" if api.accepts_appearance() => {
                 appearance_property = true;
                 blur = Some(boolean_value(value, &format!("{} blur", api.context()))?);
@@ -360,6 +369,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let appearance_policy = AppearancePolicy::new(
         opacity,
         dim_inactive,
+        border,
         blur,
         blur_mode,
         shadow,

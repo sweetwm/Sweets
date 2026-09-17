@@ -82,12 +82,28 @@ impl DesktopState {
     }
 
     fn configured_border_width(&self, view: &super::ViewRecord) -> i32 {
+        if let Some(width) = view.rule_border_width {
+            return i32::from(width);
+        }
         if view.mode != ViewMode::Tiled {
             return self.border.width;
         }
         self.workspace(view.workspace)
             .and_then(|workspace| self.layout_styles.border_width(workspace.layout))
             .unwrap_or(self.border.width)
+    }
+
+    pub(crate) fn set_rule_border_width(&mut self, id: ViewId, width: Option<u16>) -> bool {
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.rule_border_width == width {
+            return false;
+        }
+        view.rule_border_width = width;
+        let workspace = view.workspace;
+        self.retile_workspace(workspace);
+        true
     }
 
     pub(crate) fn set_borderless(&mut self, id: ViewId, borderless: bool) -> bool {

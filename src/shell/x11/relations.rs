@@ -227,6 +227,9 @@ impl ShellState {
         let root = pending.root?;
         let opening = pending.opening?;
         let appearance = self.appearance_rules.resolve(opening.identity());
+        // a reload may have landed between the map request and here
+        self.desktop
+            .set_rule_border_width(pending.id, appearance.border_width());
         let mut view = View::new_x11(
             pending.id,
             pending.surface.clone(),

@@ -52,7 +52,7 @@ pub use binding::{
     ResizeDirection, ScrollDirection,
 };
 pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
-pub use border::{BorderConfig, BorderPaint};
+pub use border::{BorderConfig, BorderOverride, BorderPaint, BorderWidthOverride};
 pub use cursor::CursorConfig;
 pub use edges::Edges;
 pub use error::{ConfigError, ConfigErrorKind};
