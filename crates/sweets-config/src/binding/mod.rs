@@ -155,6 +155,8 @@ pub enum BindingAction {
     MoveToSpecialWorkspace(SpecialName),
     SwitchToPreviousWorkspace,
     ToggleFullscreen,
+    /// tells the focused window it is fullscreen without moving it
+    ToggleWindowedFullscreen,
     ToggleMaximize,
     Minimize,
     RestoreMinimized,

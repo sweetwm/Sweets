@@ -23,6 +23,7 @@ mod config;
 mod configure;
 mod dialog;
 mod fullscreen;
+pub(crate) use fullscreen::WindowedFullscreen;
 mod grab;
 mod hit_test;
 mod idle;
@@ -93,14 +94,12 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) maximized: bool,
     pub(crate) minimized: bool,
     pub(crate) fullscreen: bool,
+    pub(crate) windowed_fullscreen: bool,
     pub(crate) floating: bool,
-    /// whether this view is carried onto every numbered workspace its output shows
     pub(crate) pinned: bool,
     pub(crate) urgent: bool,
-    /// whether this view's `idle_inhibit` window rule is currently satisfied
     pub(crate) idle_inhibit: bool,
     pub(crate) workspace: crate::desktop::WorkspaceRef,
-    /// name of the special workspace holding this view, when it is in one
     pub(crate) special_name: Option<sweets_config::SpecialName>,
     pub(crate) output_name: Option<String>,
     pub(crate) target: Option<LayoutRect>,
@@ -136,8 +135,6 @@ pub(crate) struct ShellState {
     opening_rules: OpeningRuleSet,
     appearance_rules: AppearanceRuleSet,
     presentation_audit: audit::PresentationAudit,
-    /// set when the shell changed presented state outside a transaction and
-    /// nothing else will ask for the frame that shows it.
     presentation_redraw: bool,
 }
 
@@ -146,19 +143,15 @@ struct FloatingResize {
 }
 
 /// one presentation whose view is in the source scene and absent from the target, held from a
-/// renderer-owned image until a barrier releases it.
+/// renderer-owned image until a barrier releases it
 pub(super) struct OutgoingPresentation {
     view_id: crate::desktop::ViewId,
     output_name: String,
     kind: OutgoingKind,
     barrier: Option<Barrier>,
-    /// where the view sat in the source presentation order, which is the order
-    /// these images keep among themselves once they are detached from it.
     source_rank: usize,
     special: bool,
     effects: Vec<SceneBlur>,
-    /// the shadow captured with the image, at the geometry it was frozen at.
-    /// its owner may already be gone, so nothing can re-resolve it
     shadow: Option<SceneBorder>,
     fade: transition::visibility::WindowVisibilityFade,
     block_out_from: sweets_config::BlockOutFrom,
@@ -168,22 +161,12 @@ pub(super) struct OutgoingPresentation {
 /// which policy owns an outgoing presentation, and the state only it needs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum OutgoingKind {
-    /// a window that has closed. `held_focus` keeps the visual focus border on
-    /// this image until the survivor's final geometry is presented.
     Closing { held_focus: bool },
-    /// a window that has minimized, and that a rapid toggle may reverse.
     Minimizing,
-    /// a frozen copy of a tiled root left in its source slot while the live
-    /// root follows an interactive move. It never travels: it holds still and
-    /// retires with the sibling reflow barrier, so client configure latency
-    /// cannot expose the vacated workspace area.
     VacatedSlot,
 }
 
 impl OutgoingKind {
-    /// true for an image detached from the scene, which draws above live
-    /// content. A vacated cover instead draws below live roots, because the
-    /// window it copies is still on screen following the pointer.
     pub(super) const fn is_detached(self) -> bool {
         matches!(self, Self::Closing { .. } | Self::Minimizing)
     }
@@ -658,6 +641,7 @@ impl ShellState {
             maximized: self.desktop.is_maximized(view.id()),
             minimized: self.desktop.is_minimized(view.id()),
             fullscreen: self.desktop.is_fullscreen(view.id()),
+            windowed_fullscreen: view.windowed_fullscreen(),
             floating: self.desktop.is_floating(view.id()),
             pinned: self.desktop.is_pinned(view.id()),
             urgent: self.desktop.is_urgent(view.id()),

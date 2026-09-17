@@ -474,6 +474,9 @@ impl State {
                 input::Action::ToggleFullscreen => {
                     self.toggle_focused_fullscreen();
                 }
+                input::Action::ToggleWindowedFullscreen => {
+                    self.toggle_focused_windowed_fullscreen();
+                }
                 input::Action::ToggleMaximize => {
                     self.toggle_focused_maximized();
                 }

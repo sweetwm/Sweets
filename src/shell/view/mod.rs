@@ -156,6 +156,16 @@ impl View {
         self.kind() == ViewKind::X11
     }
 
+    /// this view is told it is fullscreen while the desktop leaves it in
+    /// its slot. Only the state sent to the client changes
+    pub(super) fn windowed_fullscreen(&self) -> bool {
+        self.backend.windowed_fullscreen()
+    }
+
+    pub(super) fn set_windowed_fullscreen(&mut self, windowed: bool) -> bool {
+        self.backend.set_windowed_fullscreen(windowed)
+    }
+
     pub(super) fn root_surface(&self) -> &WlSurface {
         &self.root_surface
     }
@@ -315,7 +325,7 @@ impl View {
     }
 
     /// size carried by the last configure this view actually sent, which the
-    /// held presentation deliberately does not track.
+    /// held presentation deliberately does not track
     pub(super) fn configured_content_size(&self) -> Option<(i32, i32)> {
         self.backend.configured_content_size()
     }
@@ -324,10 +334,6 @@ impl View {
         self.content_revision
     }
 
-    /// evidence from the commit Smithay has already applied. Unlike
-    /// [`Self::pending_commit_evidence`] this cannot be invalidated by another
-    /// blocker holding the same commit, so it is the only proof that the
-    /// renderer may sample the client's new content.
     pub(super) fn applied_commit_evidence(&self) -> Option<CommitEvidence> {
         self.backend.applied_commit_evidence(self.committed_size())
     }

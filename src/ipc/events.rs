@@ -31,6 +31,7 @@ pub(crate) struct ObservedWindow {
     pub(crate) maximized: bool,
     pub(crate) minimized: bool,
     pub(crate) fullscreen: bool,
+    pub(crate) windowed_fullscreen: bool,
     pub(crate) urgent: bool,
     pub(crate) target: Option<LayoutRect>,
 }
@@ -365,6 +366,7 @@ mod tests {
                 maximized: false,
                 minimized: false,
                 fullscreen: false,
+                windowed_fullscreen: false,
                 urgent: false,
                 target: Some(crate::layout::LayoutRect::new((0, 0), (100, 100))),
             }],

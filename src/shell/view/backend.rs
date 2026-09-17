@@ -69,6 +69,22 @@ impl ViewBackend {
         }
     }
 
+    pub(super) fn windowed_fullscreen(&self) -> bool {
+        match self {
+            Self::Xdg(view) => view.windowed_fullscreen(),
+            Self::X11(_) => false,
+        }
+    }
+
+    /// X11 has no equivalent handshake worth the complexity, state only
+    /// exists on the XDG backend and a refusal there is unrepresentable
+    pub(super) fn set_windowed_fullscreen(&mut self, windowed: bool) -> bool {
+        match self {
+            Self::Xdg(view) => view.set_windowed_fullscreen(windowed),
+            Self::X11(_) => false,
+        }
+    }
+
     pub(super) fn set_x11_icon(&mut self, icon: Option<super::icon::ViewIcon>) {
         if let Self::X11(view) = self {
             view.set_icon(icon);

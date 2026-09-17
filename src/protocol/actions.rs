@@ -458,6 +458,29 @@ impl State {
         self.redraw_requested = true;
     }
 
+    pub(crate) fn toggle_focused_windowed_fullscreen(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        // only the conversion out of real fullscreen moves the view, so only it
+        // takes the grab away from the user.
+        if self.shell.focused_is_fullscreen() {
+            self.cancel_window_grab();
+        }
+        let (outcome, focus) = self.shell.toggle_focused_windowed_fullscreen();
+        if outcome == crate::shell::WindowedFullscreen::Unchanged {
+            return;
+        }
+        self.apply_keyboard_focus(focus);
+        if outcome == crate::shell::WindowedFullscreen::LeftFullscreen {
+            self.sync_foreign_toplevel_protocol();
+            self.sync_surface_output_membership();
+            self.repair_popup_grab();
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
     pub(crate) fn toggle_focused_maximized(&mut self) {
         if self.is_session_locked() {
             return;

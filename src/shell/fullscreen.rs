@@ -4,16 +4,100 @@ use smithay::{
     utils::{Logical, Point},
 };
 
+use tracing::debug;
+
 use super::{KeyboardFocusChange, ShellState, View};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WindowedFullscreen {
+    Unchanged,
+    Sent,
+    LeftFullscreen,
+}
 
 impl ShellState {
     pub(crate) fn toggle_focused_fullscreen(&mut self) -> (bool, Option<KeyboardFocusChange>) {
         let Some(focused) = self.desktop.focused() else {
             return (false, self.deliver_keyboard_focus());
         };
+        let resolved = self.resolve_windowed_fullscreen_request(focused);
         let fullscreen = !self.desktop.is_fullscreen(focused);
         let changed = self.set_fullscreen_transactional(focused, None, fullscreen);
+        let changed = self.settle_resolved_windowed_fullscreen(focused, resolved, changed);
         (changed, self.deliver_keyboard_focus())
+    }
+
+    pub(crate) fn toggle_focused_windowed_fullscreen(
+        &mut self,
+    ) -> (WindowedFullscreen, Option<KeyboardFocusChange>) {
+        let Some(focused) = self.desktop.focused() else {
+            return (WindowedFullscreen::Unchanged, self.deliver_keyboard_focus());
+        };
+        let windowed = !self
+            .views
+            .iter()
+            .find(|view| view.id() == focused)
+            .is_some_and(View::windowed_fullscreen);
+        let outcome = self.set_windowed_fullscreen(focused, windowed);
+        (outcome, self.deliver_keyboard_focus())
+    }
+
+    fn set_windowed_fullscreen(
+        &mut self,
+        id: crate::desktop::ViewId,
+        windowed: bool,
+    ) -> WindowedFullscreen {
+        if !self.desktop.is_mapped(id) {
+            debug!(view = ?id, "refused windowed fullscreen for an unmapped view");
+            return WindowedFullscreen::Unchanged;
+        }
+        let Some(view) = self.views.iter_mut().find(|view| view.id() == id) else {
+            return WindowedFullscreen::Unchanged;
+        };
+        if view.is_x11() {
+            debug!(view = ?id, "refused windowed fullscreen for an X11 view");
+            return WindowedFullscreen::Unchanged;
+        }
+        if !view.set_windowed_fullscreen(windowed) {
+            return WindowedFullscreen::Unchanged;
+        }
+        // the view keeps its geometry, so the only thing that has to reach the
+        // client is the state itself. Leaving real fullscreen does move it
+        if windowed && self.desktop.is_fullscreen(id) {
+            let left = self.set_fullscreen_transactional(id, None, false);
+            debug!(view = ?id, left, "converted real fullscreen to windowed fullscreen");
+            // a refused desktop change sends no configure of its own, so the
+            // state still has to be pushed and the outcome is only Sent
+            if !left {
+                self.sync_toplevel_configure(id);
+                return WindowedFullscreen::Sent;
+            }
+            return WindowedFullscreen::LeftFullscreen;
+        }
+        self.sync_toplevel_configure(id);
+        debug!(view = ?id, windowed, "changed windowed fullscreen state");
+        WindowedFullscreen::Sent
+    }
+
+    /// a cleared windowed state still has to reach the client when the desktop
+    /// itself did not change, or the configure carrying it never goes out
+    fn settle_resolved_windowed_fullscreen(
+        &mut self,
+        id: crate::desktop::ViewId,
+        resolved: bool,
+        changed: bool,
+    ) -> bool {
+        if resolved && !changed {
+            self.sync_toplevel_configure(id);
+        }
+        changed || resolved
+    }
+
+    fn resolve_windowed_fullscreen_request(&mut self, id: crate::desktop::ViewId) -> bool {
+        self.views
+            .iter_mut()
+            .find(|view| view.id() == id)
+            .is_some_and(|view| view.set_windowed_fullscreen(false))
     }
 
     pub(crate) fn set_toplevel_fullscreen(
@@ -31,6 +115,7 @@ impl ShellState {
         else {
             return (false, self.deliver_keyboard_focus());
         };
+        let resolved = self.resolve_windowed_fullscreen_request(id);
         let presentation_changes = self.desktop.is_fullscreen(id) != fullscreen
             || requested_output
                 .is_some_and(|requested| self.desktop.output_name_for_view(id) != Some(requested));
@@ -43,6 +128,7 @@ impl ShellState {
                     .filter(|_| self.desktop.is_mapped(id))
                     .map(View::send_configure);
             }
+            let changed = self.settle_resolved_windowed_fullscreen(id, resolved, changed);
             return (changed, self.deliver_keyboard_focus());
         }
         let configured = self.sync_toplevel_configure(id);
@@ -53,7 +139,8 @@ impl ShellState {
                 .filter(|_| self.desktop.is_mapped(id))
                 .map(View::send_configure);
         }
-        (false, self.deliver_keyboard_focus())
+        let changed = self.settle_resolved_windowed_fullscreen(id, resolved, false);
+        (changed, self.deliver_keyboard_focus())
     }
 
     pub(crate) fn set_toplevel_fullscreen_by_id(
@@ -77,9 +164,6 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         };
         let maximized = !self.desktop.is_maximized(focused);
-        // entry always needs a covering buffer. Slice 4 also makes exit
-        // transactional while discrete resize animation is enabled so an
-        // opposite action can retarget from the last accepted pixels.
         let changed =
             if maximized || self.presentation.is_active() || self.geometry_animation_enabled() {
                 self.set_maximized_transactional(focused, maximized)
@@ -161,7 +245,7 @@ impl ShellState {
         true
     }
 
-    /// applies a fullscreen state change through the held presentation.
+    /// applies a fullscreen state change through the held presentation
     fn set_fullscreen_transactional(
         &mut self,
         id: crate::desktop::ViewId,
@@ -298,6 +382,12 @@ impl ShellState {
         }
         self.sync_toplevel_configures();
         true
+    }
+
+    pub(crate) fn focused_is_fullscreen(&self) -> bool {
+        self.desktop
+            .focused()
+            .is_some_and(|id| self.desktop.is_fullscreen(id))
     }
 
     pub(crate) fn fullscreen_output_names(&self) -> Vec<&str> {

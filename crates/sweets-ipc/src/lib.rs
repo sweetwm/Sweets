@@ -35,7 +35,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 33;
+pub const PROTOCOL_VERSION: u16 = 34;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -166,6 +166,8 @@ pub enum Action {
     SetWindowMaximized(WindowMaximized),
     SetWindowFullscreen(WindowFullscreen),
     ToggleFullscreen,
+    /// tells the focused window it is fullscreen without moving it
+    ToggleWindowedFullscreen,
     ToggleMaximize,
     Minimize,
     RestoreMinimized,

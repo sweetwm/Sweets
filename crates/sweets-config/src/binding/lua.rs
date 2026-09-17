@@ -256,6 +256,8 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
         BindingAction::SwitchToPreviousWorkspace
     } else if name.eq_ignore_ascii_case("toggle_fullscreen") {
         BindingAction::ToggleFullscreen
+    } else if name.eq_ignore_ascii_case("toggle_windowed_fullscreen") {
+        BindingAction::ToggleWindowedFullscreen
     } else if name.eq_ignore_ascii_case("toggle_maximize") {
         BindingAction::ToggleMaximize
     } else if name.eq_ignore_ascii_case("minimize") {
