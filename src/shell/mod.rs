@@ -1,5 +1,4 @@
 use smithay::{
-    backend::renderer::{Color32F, element::Id, utils::CommitCounter},
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
     wayland::compositor::Barrier,
@@ -22,6 +21,7 @@ mod capture;
 mod config;
 mod configure;
 mod dialog;
+mod dim_around;
 mod fullscreen;
 pub(crate) use fullscreen::WindowedFullscreen;
 mod grab;
@@ -43,6 +43,7 @@ mod x11;
 pub(crate) use appearance::border::BorderFill;
 pub(crate) use capture::ViewCaptureScene;
 pub(crate) use config::LayoutConfigUpdate;
+pub(crate) use dim_around::{DimAroundFills, DimAroundRequest, SceneDimAround};
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
     PointerTarget, SceneBlur, SceneBlurAlphaMask, SceneBorder, SceneCloseFade, SceneElement,
@@ -124,9 +125,8 @@ pub(crate) struct ShellState {
     blur_epoch: u64,
     shadow: sweets_config::ShadowConfig,
     animations: sweets_config::AnimationsConfig,
-    special_dim: Color32F,
-    special_dim_id: Id,
-    special_dim_commit: CommitCounter,
+    special_dim: sweets_config::Rgba,
+    dim_around: DimAroundFills,
     workspace_move_follow: bool,
     workspace_back_and_forth: bool,
     focus_cross_monitor: bool,
@@ -153,6 +153,7 @@ pub(super) struct OutgoingPresentation {
     special: bool,
     effects: Vec<SceneBlur>,
     shadow: Option<SceneBorder>,
+    dim_around: Option<DimAroundRequest>,
     fade: transition::visibility::WindowVisibilityFade,
     block_out_from: sweets_config::BlockOutFrom,
     block_out_id: smithay::backend::renderer::element::Id,
@@ -236,9 +237,8 @@ impl ShellState {
             blur_epoch: 0,
             shadow: config.shadow(),
             animations: config.animations(),
-            special_dim: config.special().dim().as_f32().into(),
-            special_dim_id: Id::new(),
-            special_dim_commit: CommitCounter::default(),
+            special_dim: config.special().dim(),
+            dim_around: DimAroundFills::default(),
             workspace_move_follow: config.general().workspace_move_follow(),
             workspace_back_and_forth: config.general().workspace_back_and_forth(),
             focus_cross_monitor: config.general().focus_cross_monitor(),
@@ -283,11 +283,7 @@ impl ShellState {
     }
 
     pub(crate) fn replace_special_config(&mut self, config: sweets_config::SpecialConfig) {
-        let color: Color32F = config.dim().as_f32().into();
-        if self.special_dim != color {
-            self.special_dim = color;
-            self.special_dim_commit.increment();
-        }
+        self.special_dim = config.dim();
     }
 
     pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {
@@ -301,6 +297,9 @@ impl ShellState {
             }
         }
         self.desktop.sync_outputs(outputs);
+        let desktop = &self.desktop;
+        self.dim_around
+            .retain_outputs(|name| desktop.output_bounds(name).is_some());
     }
 
     /// the accepted animation policy

@@ -48,6 +48,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     let mut blur_mode = None;
     let mut blur_ignore_alpha = None;
     let mut shadow = None;
+    let mut dim_around = None;
     let mut corner_radius = None;
     let mut animation = None;
     let mut animation_direction = None;
@@ -100,6 +101,13 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         }
         "shadow" => {
             shadow = Some(boolean_value(value, "layer rule shadow")?);
+            Ok(())
+        }
+        "dim_around" => {
+            dim_around = Some(crate::appearance::lua::parse_dim_around(
+                value,
+                "layer rule dim_around",
+            )?);
             Ok(())
         }
         "corner_radius" => {
@@ -161,7 +169,8 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         None,
         None,
         block_out_from,
-    );
+    )
+    .with_dim_around(dim_around);
     let animation = LayerAnimationPolicy::new(animation, animation_direction, animation_distance);
     if policy.is_empty()
         && blur_ignore_alpha.is_none()

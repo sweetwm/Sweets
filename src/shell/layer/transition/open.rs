@@ -25,6 +25,7 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::shell::layer) struct LayerOpenSample {
     pub(in crate::shell::layer) alpha: f32,
+    pub(in crate::shell::layer) visibility: f32,
     pub(in crate::shell::layer) offset: (i32, i32),
 }
 
@@ -85,6 +86,7 @@ impl LayerOpenTransition {
         let sample = self.fade.scene_sample();
         LayerOpenSample {
             alpha: sample.alpha,
+            visibility: sample.visibility,
             offset: sample.offset,
         }
     }

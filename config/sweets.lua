@@ -228,6 +228,15 @@ sweets.window({
 --
 -- sweets.layer_rule({ layer = "top", exclude = { namespace = "mako" }, blur = true })
 
+-- dim_around darkens the rest of the output behind one surface, which makes a
+-- launcher or a prompt stand out. A window only draws one while it floats.
+-- Several on one output never stack: it is darkened once, in the strongest
+-- colour asked for, the special workspace's dim below included. `false`
+-- clears an earlier rule.
+--
+-- sweets.layer_rule({ namespace = "fuzzel", dim_around = "#00000099" })
+-- sweets.window_rule({ app_id = "gcr-prompter", floating = true, dim_around = "#000000B3" })
+
 -- Dim color behind the special workspace overlay.
 sweets.special({
     dim = colors.dim,

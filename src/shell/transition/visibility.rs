@@ -169,6 +169,7 @@ pub(in crate::shell) struct VisibilitySceneSample {
     pub(in crate::shell) outer: LayoutRect,
     pub(in crate::shell) geometry_outer: LayoutRect,
     pub(in crate::shell) alpha: f32,
+    pub(in crate::shell) visibility: f32,
     pub(in crate::shell) scale: f64,
     pub(in crate::shell) offset: (i32, i32),
     pub(in crate::shell) effect: sweets_config::WindowAnimationType,
@@ -434,6 +435,7 @@ impl WindowVisibilityFade {
             )
             .unwrap_or(self.outer),
             alpha: self.spec.map_or(alpha, |spec| spec.projected_alpha(alpha)),
+            visibility: alpha,
             scale,
             offset,
             effect: self.effect(),

@@ -339,6 +339,8 @@ pub(crate) enum SceneElement {
     OpenFade(Box<SceneOpenFade>),
     Resize(Box<SceneResize>),
     Damage(SceneDamage),
+    /// resolved into one dimmer per output before the renderer sees the scene
+    DimAround(super::SceneDimAround),
 }
 
 impl SceneElement {
@@ -353,6 +355,7 @@ impl SceneElement {
             Self::OpenFade(open) => &open.destination.output_name,
             Self::Resize(resize) => &resize.destination.output_name,
             Self::Damage(damage) => &damage.output_name,
+            Self::DimAround(dim) => dim.output_name(),
         }
     }
 
@@ -406,6 +409,7 @@ impl SceneElement {
                 (!damage.exclusive_output || damage.output_name == output_name)
                     && damage.geometry.overlaps(output_geometry)
             }
+            Self::DimAround(dim) => dim.output_name() == output_name,
         }
     }
 
@@ -420,6 +424,7 @@ impl SceneElement {
             Self::OpenFade(open) => open.special,
             Self::Resize(resize) => resize.special,
             Self::Damage(damage) => damage.special,
+            Self::DimAround(dim) => dim.is_special(),
         }
     }
 
@@ -464,28 +469,25 @@ impl ShellState {
             && point.y < f64::from(bottom)
     }
 
+    /// the special workspace's dimmer, which composes with every other
+    /// dimmer on its output rather than stacking under it
     pub(crate) fn special_dim_element(&self) -> Option<SceneElement> {
         let (output_name, bounds) = self.presented_special_output()?;
         let visibility = self
             .special_workspace_transition_visibility(true)
             .unwrap_or(1.0);
-        Some(SceneElement::Border(SceneBorder {
-            clip: None,
-            id: self.special_dim_id.clone(),
-            commit: self.special_dim_commit,
-            kind: SceneFillKind::Whole,
-            fill: BorderFill::solid(self.special_dim * visibility),
-            geometry: Rectangle::new(bounds.location.into(), bounds.size.into()),
-            output_name: output_name.to_owned(),
-            exclusive_output: false,
-            snapshot_owner: None,
-            shape: Rectangle::new(bounds.location.into(), bounds.size.into()),
-            content: Rectangle::new(bounds.location.into(), bounds.size.into()),
-            content_radius: sweets_config::CornerRadius::default(),
-            width: 0,
-            primary: true,
-            special: false,
-        }))
+        super::DimAroundRequest::new(
+            sweets_config::DimAround::new(self.special_dim),
+            output_name,
+            bounds,
+            false,
+        )?
+        .at(visibility)
+    }
+
+    /// replaces every dimmer request in elements with one dimmer per output
+    pub(crate) fn resolve_dim_around(&mut self, elements: &mut Vec<SceneElement>) {
+        self.dim_around.resolve(elements);
     }
 
     pub(crate) fn scene_surfaces(&self) -> Vec<SceneSurface> {
@@ -540,7 +542,7 @@ impl ShellState {
     }
 
     /// the rectangle that replaces one outgoing image in a blocked scene, and
-    /// `None` when this scene is not blocked for it
+    /// None when this scene is not blocked for it
     fn blocked_outgoing_element(
         &self,
         presentation: &super::OutgoingPresentation,
@@ -602,6 +604,10 @@ impl ShellState {
             let special = frame.special();
             let blocked = purpose.blocks(appearance.block_out_from());
             let run_start = elements.len();
+            let dim_around = self.view_dim_around(id, appearance, &output_name, special);
+            // the dimmer is not part of the object, so it follows a
+            // transition's progress rather than the alpha the object is drawn at
+            let mut dim_strength = 1.0;
             'view: {
                 if let Some(sample) = self.resize_scene_sample(id) {
                     let mut destination =
@@ -758,6 +764,9 @@ impl ShellState {
                     break 'view;
                 }
                 if let Some(sample) = self.special_workspace_scene_sample(id) {
+                    dim_strength = self
+                        .special_workspace_transition_visibility(true)
+                        .unwrap_or(1.0);
                     // the overlay slides as one frame, so what it carries past the
                     // output edge must stay outside that frame
                     let slide_clip = frame.output_clip().map(|output| {
@@ -871,6 +880,7 @@ impl ShellState {
                     break 'view;
                 }
                 if let Some(sample) = self.open_fade_scene_sample(id) {
+                    dim_strength = sample.visibility;
                     let destination =
                         frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
                     let mut protocol_blurs = self.views[index]
@@ -1102,6 +1112,11 @@ impl ShellState {
                 if let Some(damage) = self.movement_damage(id) {
                     elements.push(SceneElement::Damage(damage));
                 }
+            }
+            // below everything the view draws, and inside the run so a
+            // blocked capture drops it with the rest of the owner
+            if let Some(request) = &dim_around {
+                elements.extend(request.at(dim_strength));
             }
             if blocked {
                 elements.truncate(run_start);

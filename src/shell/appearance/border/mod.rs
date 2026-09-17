@@ -7,7 +7,7 @@ use crate::desktop::ViewId;
 
 use crate::shell::ShellState;
 
-pub(crate) use fill::BorderFill;
+pub(crate) use fill::{BorderFill, premultiplied};
 
 /// one view's drawn border paint, and the crossfade carrying it to a new one
 #[derive(Debug, Default)]

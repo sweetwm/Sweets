@@ -123,6 +123,11 @@ impl PresentedAppearance {
         self.shadow = shadow;
     }
 
+    /// the dimmer this appearance's rules draw behind the view
+    pub(super) fn dim_around(self) -> sweets_config::DimAround {
+        self.decision.appearance.dim_around()
+    }
+
     /// the shadow this appearance is presented with, absent when it casts none
     pub(super) fn shadow(self) -> Option<sweets_config::ShadowConfig> {
         self.shadow
@@ -371,6 +376,27 @@ impl ShellState {
     }
 
     /// which capture paths replace one view with a solid rectangle
+    /// the dimmer one view draws behind it, which only a floating view that
+    /// does not cover its output may ask for
+    pub(super) fn view_dim_around(
+        &self,
+        view_id: ViewId,
+        appearance: PresentedAppearance,
+        output_name: &str,
+        special: bool,
+    ) -> Option<super::DimAroundRequest> {
+        let dim = appearance.dim_around();
+        dim.color()?;
+        if !self.desktop.is_floating(view_id)
+            || self.desktop.is_fullscreen(view_id)
+            || self.desktop.is_maximized(view_id)
+        {
+            return None;
+        }
+        let bounds = self.desktop.output_bounds(output_name)?;
+        super::DimAroundRequest::new(dim, output_name, bounds, special)
+    }
+
     pub(super) fn view_block_out_from(&self, view_id: ViewId) -> sweets_config::BlockOutFrom {
         self.views
             .iter()
@@ -514,6 +540,7 @@ impl ShellState {
                     unfocused_opacity = decision.opacity_value(OpacityState::UNFOCUSED).value(),
                     dragged_opacity = ?decision.dragged_opacity().map(ViewOpacity::value),
                     dim_inactive = decision.dim_inactive().value(),
+                    dim_around = ?decision.appearance.dim_around().color(),
                     border_width = ?decision.border_width(),
                     border_focused = decision.border().focused().is_some(),
                     border_unfocused = decision.border().unfocused().is_some(),

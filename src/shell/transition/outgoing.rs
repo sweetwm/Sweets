@@ -17,15 +17,14 @@ impl OutgoingPresentation {
         clippy::too_many_arguments,
         reason = "one image needs its identity, its policy, its barrier and its captured visuals"
     )]
-    pub(in crate::shell) const fn new(
+    pub(in crate::shell) fn new(
         view_id: ViewId,
         output_name: String,
         kind: OutgoingKind,
         barrier: Option<Barrier>,
         source_rank: usize,
         special: bool,
-        effects: Vec<crate::shell::SceneBlur>,
-        shadow: Option<crate::shell::SceneBorder>,
+        captured: crate::shell::transaction::CapturedVisuals,
         fade: super::visibility::WindowVisibilityFade,
         block_out_from: sweets_config::BlockOutFrom,
         block_out_id: smithay::backend::renderer::element::Id,
@@ -37,8 +36,9 @@ impl OutgoingPresentation {
             barrier,
             source_rank,
             special,
-            effects,
-            shadow,
+            effects: captured.effects,
+            shadow: captured.shadow,
+            dim_around: captured.dim_around,
             fade,
             block_out_from,
             block_out_id,
@@ -330,8 +330,6 @@ impl ShellState {
                 alpha: sample.alpha,
                 effect: sample.effect,
                 effects,
-                // the shadow itself is already in the image; only how far it
-                // reaches is still the scene's business
                 // a window's shadow is already in the image; only how far it
                 // reaches is still the scene's business
                 shadow: None,
@@ -348,6 +346,11 @@ impl ShellState {
                 failure_is_fatal: fatal,
             },
         ))];
+        // directly below the image, fading with the transition's progress
+        // rather than with the alpha the image is drawn at
+        if let Some(request) = &presentation.dim_around {
+            elements.extend(request.at(sample.visibility));
+        }
         if fatal && let Some(damage) = presentation.damage() {
             elements.push(crate::shell::hit_test::SceneElement::Damage(damage));
         }
@@ -374,6 +377,7 @@ mod tests {
             special: false,
             effects: Vec::new(),
             shadow: None,
+            dim_around: None,
             block_out_from: sweets_config::BlockOutFrom::None,
             block_out_id: smithay::backend::renderer::element::Id::new(),
             fade: WindowVisibilityFade::new(

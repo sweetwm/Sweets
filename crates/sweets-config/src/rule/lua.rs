@@ -113,6 +113,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut shortcuts_inhibit = None;
     let mut opacity = crate::OpacityStates::default();
     let mut dim_inactive = None;
+    let mut dim_around = None;
     let mut border = crate::BorderOverride::default();
     let mut blur = None;
     let mut blur_mode = None;
@@ -251,6 +252,14 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 )?);
                 Ok(())
             }
+            "dim_around" if api.accepts_appearance() => {
+                appearance_property = true;
+                dim_around = Some(crate::appearance::lua::parse_dim_around(
+                    value,
+                    &format!("{} dim_around", api.context()),
+                )?);
+                Ok(())
+            }
             "border" if api.accepts_appearance() => {
                 appearance_property = true;
                 border = crate::border::lua::parse_override(
@@ -376,7 +385,8 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
         idle_inhibit,
         render_unfocused,
         block_out_from,
-    );
+    )
+    .with_dim_around(dim_around);
     debug_assert_eq!(
         appearance_property,
         !appearance_policy.is_empty() || !popup_policy.is_empty()

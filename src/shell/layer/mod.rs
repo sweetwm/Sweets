@@ -187,6 +187,7 @@ impl LayerScene {
                 popup_blur_mode = ?appearance.popups().blur_mode(),
                 popup_corner_radius = ?appearance.popups().corner_radius(),
                 block_out_from = appearance.block_out_from().as_str(),
+                dim_around = ?appearance.dim_around().color(),
                 blur = ?appearance.blur(),
                 blur_mode = ?appearance.blur_mode(),
                 blur_ignore_alpha = ?appearance.blur_ignore_alpha().map(|value| value.value()),

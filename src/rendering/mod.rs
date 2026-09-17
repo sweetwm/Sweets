@@ -930,6 +930,9 @@ impl OutputSceneRenderer {
                     elements
                         .push(ExtraDamage::new(damage.id.clone(), damage.commit, geometry).into());
                 }
+                // the scene resolves every request into a dimmer before it is
+                // rendered, so one left over has no identity to damage with
+                SceneElement::DimAround(_) => {}
             }
         }
         if owns_frame {
