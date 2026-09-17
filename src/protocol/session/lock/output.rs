@@ -121,6 +121,7 @@ impl LockOutput {
             surface: Some(surface),
             location: location.to_f64(),
             focus_surface: root,
+            resize_edge: None,
         })
     }
 

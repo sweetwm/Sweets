@@ -44,6 +44,12 @@ impl State {
         self.shell.replace_snap(snap);
     }
 
+    pub(crate) fn replace_border_resize(&mut self, policy: sweets_config::BorderResize) {
+        self.shell.replace_border_resize(policy);
+        // a reload that switches the policy off owes the cursor back
+        self.sync_border_resize_cursor();
+    }
+
     pub(crate) fn replace_startup_focus_output(&mut self, output: Option<String>) {
         self.shell.replace_startup_focus_output(output);
     }

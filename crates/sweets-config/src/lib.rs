@@ -5,6 +5,7 @@ mod appearance;
 mod binding;
 mod blur;
 mod border;
+mod border_resize;
 mod cursor;
 mod edges;
 mod error;
@@ -53,6 +54,7 @@ pub use binding::{
 };
 pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
 pub use border::{BorderConfig, BorderOverride, BorderPaint, BorderWidthOverride};
+pub use border_resize::BorderResize;
 pub use cursor::CursorConfig;
 pub use edges::Edges;
 pub use error::{ConfigError, ConfigErrorKind};

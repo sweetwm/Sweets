@@ -48,6 +48,35 @@ impl State {
         let Some(kind) = self.compositor_grab_kind(target, request) else {
             return false;
         };
+        self.start_compositor_grab(target, kind, button, serial)
+    }
+
+    /// starts the resize a bare press on a window's border or on the gap
+    /// beside it asked for
+    pub(in crate::protocol) fn try_border_resize_grab(
+        &mut self,
+        target: &PointerTarget,
+        edge: ResizeEdge,
+        button: u32,
+        serial: Serial,
+    ) -> bool {
+        if self.is_session_locked() || self.pointer.is_grabbed() {
+            return false;
+        }
+        let started = self.start_compositor_grab(target, GrabKind::Resize(edge), button, serial);
+        if !started {
+            debug!(?edge, "declined a border resize this layout cannot make");
+        }
+        started
+    }
+
+    fn start_compositor_grab(
+        &mut self,
+        target: &PointerTarget,
+        kind: GrabKind,
+        button: u32,
+        serial: Serial,
+    ) -> bool {
         let change = self.shell.focus_toplevel(&target.focus_surface);
         self.apply_keyboard_focus(change);
         let pointer = self.input.pointer_location;
@@ -78,6 +107,8 @@ impl State {
         self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
         let pointer = self.pointer.clone();
         pointer.set_grab(self, grab, serial, Focus::Clear);
+        // the grab owns the cursor now, so the hover shape is no longer ours
+        self.forget_border_resize_cursor();
         self.set_cursor_image(CursorImageStatus::Named(cursor_for_grab(kind)));
         self.redraw_requested = true;
         // a grab owns every button until it ends, so no held press reveals
@@ -141,6 +172,7 @@ impl State {
         };
         self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
         pointer.set_grab(self, grab, serial, Focus::Clear);
+        self.forget_border_resize_cursor();
         self.set_cursor_image(CursorImageStatus::Named(cursor_for_grab(requested)));
         self.redraw_requested = true;
         // the press this grab was asked for read as a click until now
@@ -211,17 +243,21 @@ impl State {
 fn cursor_for_grab(kind: GrabKind) -> CursorIcon {
     match kind {
         GrabKind::Move => CursorIcon::Grabbing,
-        GrabKind::Resize(edge) => match (edge.left, edge.right, edge.top, edge.bottom) {
-            (true, false, true, false) => CursorIcon::NwResize,
-            (false, true, true, false) => CursorIcon::NeResize,
-            (true, false, false, true) => CursorIcon::SwResize,
-            (false, true, false, true) => CursorIcon::SeResize,
-            (true, false, false, false) => CursorIcon::WResize,
-            (false, true, false, false) => CursorIcon::EResize,
-            (false, false, true, false) => CursorIcon::NResize,
-            (false, false, false, true) => CursorIcon::SResize,
-            _ => CursorIcon::Default,
-        },
+        GrabKind::Resize(edge) => cursor_for_resize(edge),
+    }
+}
+
+pub(in crate::protocol) fn cursor_for_resize(edge: ResizeEdge) -> CursorIcon {
+    match (edge.left, edge.right, edge.top, edge.bottom) {
+        (true, false, true, false) => CursorIcon::NwResize,
+        (false, true, true, false) => CursorIcon::NeResize,
+        (true, false, false, true) => CursorIcon::SwResize,
+        (false, true, false, true) => CursorIcon::SeResize,
+        (true, false, false, false) => CursorIcon::WResize,
+        (false, true, false, false) => CursorIcon::EResize,
+        (false, false, true, false) => CursorIcon::NResize,
+        (false, false, false, true) => CursorIcon::SResize,
+        _ => CursorIcon::Default,
     }
 }
 

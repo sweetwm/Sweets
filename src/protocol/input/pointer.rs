@@ -182,6 +182,15 @@ impl State {
                 }
             }
         }
+        if state == ButtonState::Pressed
+            && button == super::grab::BTN_LEFT
+            && let Some(target) = target.as_ref()
+            && let Some(edge) = target.resize_edge
+            && self.try_border_resize_grab(target, edge, button, serial)
+        {
+            trace!(button, "consumed pointer button for a border resize");
+            return None;
+        }
         if state == ButtonState::Pressed {
             // a click reveals on release. a press that becomes a window grab
             // disarms this from the grab itself
@@ -347,6 +356,33 @@ impl State {
             };
             focused = parent;
         }
+    }
+
+    /// re-reads the border-resize hover from wherever the pointer now is
+    pub(in crate::protocol) fn sync_border_resize_cursor(&mut self) {
+        let location = self.input.pointer_location;
+        let edge = self
+            .surface_under(location)
+            .and_then(|target| target.resize_edge);
+        self.sync_border_resize_cursor_for(edge);
+    }
+
+    /// owns the cursor shape over a window's border and hands it back on leave
+    fn sync_border_resize_cursor_for(&mut self, edge: Option<crate::desktop::ResizeEdge>) {
+        if self.pointer.is_grabbed() {
+            return;
+        }
+        if !self.input.set_border_resize_cursor(edge) {
+            return;
+        }
+        let image = edge.map_or_else(CursorImageStatus::default_named, |edge| {
+            CursorImageStatus::Named(super::grab::cursor_for_resize(edge))
+        });
+        self.set_cursor_image(image);
+    }
+
+    pub(in crate::protocol) fn forget_border_resize_cursor(&mut self) {
+        self.input.forget_border_resize_cursor();
     }
 
     pub(in crate::protocol) fn set_cursor_image(&mut self, image: CursorImageStatus) {
@@ -530,6 +566,7 @@ impl State {
             .iter()
             .any(|geometry| geometry.to_f64().contains(location));
         let target = on_output.then(|| self.surface_under(location)).flatten();
+        self.sync_border_resize_cursor_for(target.as_ref().and_then(|target| target.resize_edge));
         let target_root = target.as_ref().map(|target| target.focus_surface.id());
         let target_root_changed = self.input.pointer_target_root != target_root;
         self.input.pointer_target_root = target_root;
