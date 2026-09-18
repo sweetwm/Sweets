@@ -97,27 +97,18 @@ impl DesktopState {
         true
     }
 
+    /// the window the focused one trades places with: the most recent master
+    /// for a stack member, the most recent stack member for a master
     fn master_swap_target(
         &self,
         workspace_id: super::WorkspaceRef,
         current: ViewId,
     ) -> Option<ViewId> {
-        let workspace = self.workspace(workspace_id)?;
-        let master = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .find(|id| self.is_normal_tiled_participant(*id))?;
-        if master != current {
-            return Some(master);
+        let (masters, stack) = self.master_area_split(workspace_id);
+        if masters.contains(&current) {
+            return self.most_recent(stack.into_iter());
         }
-        let candidates = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|id| *id != current && self.is_normal_tiled_participant(*id))
-            .collect::<Vec<_>>();
-        self.most_recent(candidates.into_iter())
+        self.most_recent(masters.into_iter())
     }
 
     fn previous_focus_target(&self, current: ViewId) -> Option<ViewId> {

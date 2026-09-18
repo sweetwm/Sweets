@@ -597,6 +597,20 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.layout_mut().set_master_percent(master as u8);
             Ok(())
         }
+        "master_count" => {
+            let count = integer_value(
+                value,
+                "layout.master_count",
+                i32::from(crate::MasterCount::MIN),
+                i32::from(crate::MasterCount::MAX),
+            )?;
+            let count = u8::try_from(count)
+                .ok()
+                .and_then(crate::MasterCount::new)
+                .ok_or_else(|| schema_error("layout.master_count is outside its accepted range"))?;
+            config.layout_mut().set_master_count(count);
+            Ok(())
+        }
         "master_position" => {
             let text = string_value(value, "layout.master_position")?;
             let position = crate::MasterPosition::parse(&text).ok_or_else(|| {

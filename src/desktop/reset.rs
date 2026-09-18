@@ -16,6 +16,7 @@ enum ResetWeight {
 #[derive(Clone, Copy, Default)]
 struct ResetPolicy {
     master_ratio: bool,
+    master_count: bool,
     master_position: bool,
     weight: Option<ResetWeight>,
     grid_rows: bool,
@@ -60,6 +61,7 @@ impl DesktopState {
             return false;
         };
         let default_ratio = self.default_master_ratio;
+        let default_count = self.default_master_count;
         let default_position = self.default_master_position;
         let default_direction = self.scrolling.direction();
         let mut changed = false;
@@ -72,6 +74,12 @@ impl DesktopState {
                     workspace.master_ratio != default_ratio || workspace.master_ratio_overridden;
                 workspace.master_ratio = default_ratio;
                 workspace.master_ratio_overridden = false;
+            }
+            if policy.master_count {
+                changed |=
+                    workspace.master_count != default_count || workspace.master_count_overridden;
+                workspace.master_count = default_count;
+                workspace.master_count_overridden = false;
             }
             if policy.master_position {
                 changed |= workspace.master_position != default_position
@@ -130,6 +138,7 @@ fn reset_policy(layout: LayoutKind) -> Option<ResetPolicy> {
     let policy = match layout {
         LayoutKind::Tile | LayoutKind::Centered => ResetPolicy {
             master_ratio: true,
+            master_count: true,
             master_position: true,
             weight: Some(ResetWeight::Stack),
             ..Default::default()
@@ -146,6 +155,7 @@ fn reset_policy(layout: LayoutKind) -> Option<ResetPolicy> {
         },
         LayoutKind::Deck => ResetPolicy {
             master_ratio: true,
+            master_count: true,
             master_position: true,
             ..Default::default()
         },

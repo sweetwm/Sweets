@@ -50,6 +50,7 @@ pub(crate) enum Action {
     CycleLayout(CycleDirection),
     ResetLayout(LayoutResetScope),
     CycleMasterPosition(CycleDirection),
+    ChangeMasterCount(sweets_config::MasterCountChange),
     SetLayout(sweets_config::LayoutKind),
     FocusDirection(Direction),
     FocusOutput(Direction),
@@ -104,6 +105,8 @@ impl Action {
             Self::CycleLayout(_) => "cycle-layout",
             Self::ResetLayout(_) => "reset-layout",
             Self::CycleMasterPosition(_) => "cycle-master-position",
+            Self::ChangeMasterCount(sweets_config::MasterCountChange::Add) => "add-master",
+            Self::ChangeMasterCount(sweets_config::MasterCountChange::Remove) => "remove-master",
             Self::SetLayout(_) => "set-layout",
             Self::FocusDirection(_) => "focus-direction",
             Self::FocusOutput(_) => "focus-output",
@@ -861,6 +864,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::CycleMasterPosition(direction) => {
             Action::CycleMasterPosition(runtime_cycle(*direction))
         }
+        BindingAction::ChangeMasterCount(change) => Action::ChangeMasterCount(*change),
         BindingAction::SetLayout(layout) => Action::SetLayout(*layout),
         BindingAction::FocusDirection(direction) => {
             Action::FocusDirection(runtime_direction(*direction))

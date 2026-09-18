@@ -1,5 +1,7 @@
 use super::{DesktopState, ViewId, WorkspaceRecord, WorkspaceRef, resize::DEFAULT_STACK_WEIGHT};
-use crate::layout::{self, LayoutGaps, LayoutKind, LayoutRect, MasterPosition, MasterRatio};
+use crate::layout::{
+    self, LayoutGaps, LayoutKind, LayoutRect, MasterCount, MasterPosition, MasterRatio,
+};
 
 /// one workspaces tiled slot geometry, expressed only as layout inputs
 pub(super) struct TiledArrangement<'a> {
@@ -7,6 +9,7 @@ pub(super) struct TiledArrangement<'a> {
     pub(super) count: usize,
     pub(super) layout: LayoutKind,
     pub(super) master_ratio: MasterRatio,
+    pub(super) master_count: MasterCount,
     pub(super) master_position: MasterPosition,
     pub(super) gaps: LayoutGaps,
     /// per-tile stack weights in tiled order, master first.
@@ -18,15 +21,15 @@ pub(super) struct TiledArrangement<'a> {
 
 impl TiledArrangement<'_> {
     pub(super) fn slots(&self) -> Vec<LayoutRect> {
-        let stack_weights = self.weights.get(1..).unwrap_or_default();
         match self.layout {
             LayoutKind::Tile => layout::master_stack_weighted(
                 self.bounds,
                 self.count,
                 self.master_ratio,
                 self.master_position,
+                self.master_count,
                 self.gaps,
-                stack_weights,
+                self.weights,
             ),
             LayoutKind::Monocle => layout::monocle(
                 self.bounds,
@@ -40,8 +43,9 @@ impl TiledArrangement<'_> {
                 self.count,
                 self.master_ratio,
                 self.master_position,
+                self.master_count,
                 self.gaps,
-                stack_weights,
+                self.weights,
             ),
             LayoutKind::Grid => layout::grid_weighted(
                 self.bounds,
@@ -65,6 +69,7 @@ impl TiledArrangement<'_> {
                 self.count,
                 self.master_ratio,
                 self.master_position,
+                self.master_count,
                 self.gaps,
             ),
             LayoutKind::Dwindle => layout::dwindle_weighted(
@@ -113,6 +118,7 @@ impl DesktopState {
             count,
             layout: workspace.layout,
             master_ratio: workspace.master_ratio,
+            master_count: workspace.master_count,
             master_position: workspace.master_position,
             gaps: self.layout_styles.gaps(workspace.layout, self.gaps),
             weights: &weights.stack,

@@ -1,8 +1,8 @@
 use sweets_config::SpecialName;
 
 use crate::layout::{
-    self, LayoutBorder, LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, LayoutStyleOverrides,
-    MasterPosition, MasterRatio, SlideTie,
+    LayoutBorder, LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, LayoutStyleOverrides,
+    MasterCount, MasterPosition, MasterRatio, SlideTie,
 };
 
 mod arrange;
@@ -13,6 +13,9 @@ mod fullscreen;
 mod layout_config;
 mod lifecycle;
 mod master;
+mod master_area;
+#[cfg(test)]
+mod master_area_tests;
 mod navigation;
 mod opening;
 mod output;
@@ -395,6 +398,8 @@ struct WorkspaceRecord {
     layout_overridden: bool,
     master_ratio: MasterRatio,
     master_ratio_overridden: bool,
+    master_count: MasterCount,
+    master_count_overridden: bool,
     master_position: MasterPosition,
     master_position_overridden: bool,
     dwindle_ratios: Vec<MasterRatio>,
@@ -411,6 +416,7 @@ impl WorkspaceRecord {
         id: WorkspaceRef,
         layout: LayoutKind,
         master_ratio: MasterRatio,
+        master_count: MasterCount,
         master_position: MasterPosition,
         strip_direction: sweets_config::StripDirection,
     ) -> Self {
@@ -423,6 +429,8 @@ impl WorkspaceRecord {
             layout_overridden: false,
             master_ratio,
             master_ratio_overridden: false,
+            master_count,
+            master_count_overridden: false,
             master_position,
             master_position_overridden: false,
             dwindle_ratios: Vec::new(),
@@ -470,6 +478,7 @@ pub(crate) struct DesktopState {
     workspace_mode: sweets_config::WorkspaceMode,
     default_layout: LayoutKind,
     default_master_ratio: MasterRatio,
+    default_master_count: MasterCount,
     default_master_position: MasterPosition,
     new_window: sweets_config::NewWindowPlacement,
     reorder_ratio: sweets_config::ReorderRatio,
@@ -533,6 +542,7 @@ impl DesktopState {
                             WorkspaceId::shared(number).into(),
                             layout,
                             master_ratio,
+                            MasterCount::ONE,
                             master_position,
                             sweets_config::StripDirection::default(),
                         )
@@ -548,6 +558,7 @@ impl DesktopState {
             workspace_mode,
             default_layout: layout,
             default_master_ratio: master_ratio,
+            default_master_count: MasterCount::ONE,
             default_master_position: master_position,
             new_window: sweets_config::NewWindowPlacement::default(),
             reorder_ratio: sweets_config::ReorderRatio::default(),
@@ -724,31 +735,29 @@ impl DesktopState {
             .filter(|id| self.participates_in_tiled_layout(**id))
             .count();
         let workspace = self.workspace(view.workspace)?;
-        let gaps = self.layout_styles.gaps(workspace.layout, self.gaps);
-        let arrange = match workspace.layout {
-            LayoutKind::Tile => layout::master_stack,
-            LayoutKind::Monocle => layout::monocle,
-            LayoutKind::Centered => layout::centered,
-            LayoutKind::Grid => layout::grid,
-            LayoutKind::Columns => layout::columns,
-            LayoutKind::Deck => layout::deck,
-            LayoutKind::Dwindle => layout::dwindle,
-            LayoutKind::Scrolling => {
-                return self.scrolling_initial_target(
-                    view.workspace,
-                    bounds,
-                    mapped_count,
-                    view.column_width,
-                );
-            }
-        };
-        let targets = arrange(
+        if workspace.layout == LayoutKind::Scrolling {
+            return self.scrolling_initial_target(
+                view.workspace,
+                bounds,
+                mapped_count,
+                view.column_width,
+            );
+        }
+        // a view that has never mapped is placed by the unweighted layout
+        let targets = arrange::TiledArrangement {
             bounds,
-            mapped_count.saturating_add(1),
-            workspace.master_ratio,
-            workspace.master_position,
-            gaps,
-        );
+            count: mapped_count.saturating_add(1),
+            layout: workspace.layout,
+            master_ratio: workspace.master_ratio,
+            master_count: workspace.master_count,
+            master_position: workspace.master_position,
+            gaps: self.layout_styles.gaps(workspace.layout, self.gaps),
+            weights: &[],
+            grid_weights: &[],
+            grid_row_weights: &[],
+            dwindle_ratios: &[],
+        }
+        .slots();
         match self.new_window {
             sweets_config::NewWindowPlacement::Master => targets.into_iter().next(),
             sweets_config::NewWindowPlacement::Stack => targets.into_iter().last(),
@@ -820,8 +829,8 @@ impl DesktopState {
                             self.monocle_tiled_top(view.workspace) == Some(id)
                         }
                         Some(LayoutKind::Deck) => {
-                            let (master, stack) = self.deck_tiled_slots(view.workspace);
-                            master == Some(id) || stack == Some(id)
+                            let (masters, stack) = self.deck_tiled_slots(view.workspace);
+                            masters.contains(&id) || stack == Some(id)
                         }
                         Some(LayoutKind::Scrolling) => self.scrolling_slot_is_shown(id),
                         _ => true,
@@ -1036,14 +1045,14 @@ impl DesktopState {
             if workspace.layout == LayoutKind::Monocle {
                 ordered.extend(self.monocle_tiled_top(workspace.id));
             } else if workspace.layout == LayoutKind::Deck {
-                let (master, stack) = self.deck_tiled_slots(workspace.id);
-                let visible = [master, stack];
+                let (mut visible, stack) = self.deck_tiled_slots(workspace.id);
+                visible.extend(stack);
                 ordered.extend(
                     self.recent_in_workspace(workspace.id)
                         .into_iter()
-                        .filter(|id| visible.contains(&Some(*id))),
+                        .filter(|id| visible.contains(id)),
                 );
-                for id in visible.into_iter().flatten() {
+                for id in visible {
                     if !ordered[start..].contains(&id) {
                         ordered.push(id);
                     }
@@ -1199,26 +1208,29 @@ impl DesktopState {
         self.most_recent(candidates.into_iter())
     }
 
-    fn deck_tiled_slots(&self, workspace_id: WorkspaceRef) -> (Option<ViewId>, Option<ViewId>) {
-        let Some(workspace) = self.workspace(workspace_id) else {
-            return (None, None);
-        };
-        if workspace.layout != LayoutKind::Deck {
-            return (None, None);
+    /// a deck's drawn masters and the one stack member it shows
+    fn deck_tiled_slots(&self, workspace_id: WorkspaceRef) -> (Vec<ViewId>, Option<ViewId>) {
+        if self
+            .workspace(workspace_id)
+            .map(|workspace| workspace.layout)
+            != Some(LayoutKind::Deck)
+        {
+            return (Vec::new(), None);
         }
-        let master = workspace
-            .tiled_order
+        let tiles = self.laid_out_tiles(workspace_id);
+        let (masters, stack) = tiles.split_at(self.master_area_len(workspace_id, tiles.len()));
+        let masters = masters
             .iter()
             .copied()
-            .find(|id| self.is_normal_tiled_participant(*id));
-        let candidates = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|id| Some(*id) != master && self.is_normal_tiled_participant(*id))
-            .collect::<Vec<_>>();
-        let stack = self.most_recent(candidates.into_iter());
-        (master, stack)
+            .filter(|id| self.is_normal_tiled_participant(*id))
+            .collect();
+        let stack = self.most_recent(
+            stack
+                .iter()
+                .copied()
+                .filter(|id| self.is_normal_tiled_participant(*id)),
+        );
+        (masters, stack)
     }
 
     fn is_normal_tiled_participant(&self, id: ViewId) -> bool {

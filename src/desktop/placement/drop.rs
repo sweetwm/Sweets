@@ -173,11 +173,14 @@ impl DesktopState {
             return None;
         }
         if grab.layout == LayoutKind::Deck {
-            return match (from, to, crossed) {
-                (0, 1.., true) => Some(1),
-                (1.., 0, true) => Some(0),
-                _ => None,
-            };
+            // every stack member shares one slot, so only the divider reorders
+            let masters = self.master_area_len(grab.workspace, live_order.len());
+            match (from < masters, to < masters, crossed) {
+                (true, false, true) => return Some(masters),
+                (false, true, true) => return Some(to),
+                (true, true, _) => {}
+                _ => return None,
+            }
         }
         let after_target = if from < to { crossed } else { !crossed };
         let target_after_removal = if from < to { to - 1 } else { to };

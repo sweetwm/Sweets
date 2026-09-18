@@ -4,23 +4,31 @@ mod deck;
 mod dwindle;
 mod edges;
 mod grid;
+#[cfg(test)]
+mod master_count_tests;
 mod master_stack;
 mod monocle;
 mod scrolling;
 
+#[cfg(test)]
+pub(crate) use centered::arrange as centered;
 pub(crate) use centered::{
-    arrange as centered, arrange_weighted as centered_weighted, resize_span as centered_resize_span,
+    arrange_weighted as centered_weighted, resize_span as centered_resize_span,
 };
-pub(crate) use columns::{arrange as columns, arrange_weighted as columns_weighted};
+#[cfg(test)]
+pub(crate) use columns::arrange as columns;
+pub(crate) use columns::arrange_weighted as columns_weighted;
 pub(crate) use deck::arrange as deck;
+#[cfg(test)]
+pub(crate) use dwindle::arrange as dwindle;
 pub(crate) use dwindle::{
-    arrange as dwindle, arrange_weighted as dwindle_weighted, split_side as dwindle_split_side,
+    arrange_weighted as dwindle_weighted, split_side as dwindle_split_side,
     split_span as dwindle_split_span,
 };
 pub(crate) use edges::LayoutEdges;
-pub(crate) use grid::{
-    arrange as grid, arrange_weighted as grid_weighted, dimensions as grid_dimensions,
-};
+#[cfg(test)]
+pub(crate) use grid::arrange as grid;
+pub(crate) use grid::{arrange_weighted as grid_weighted, dimensions as grid_dimensions};
 pub(crate) use master_stack::{arrange as master_stack, arrange_weighted as master_stack_weighted};
 pub(crate) use monocle::arrange as monocle;
 pub(crate) use scrolling::{
@@ -274,6 +282,42 @@ impl Default for MasterRatio {
     }
 }
 
+/// how many tiled slots a master/stack layout gives its master area
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct MasterCount(u8);
+
+impl MasterCount {
+    pub(crate) const ONE: Self = Self(sweets_config::MasterCount::MIN);
+
+    pub(crate) fn new(count: u8) -> Self {
+        Self(count.clamp(
+            sweets_config::MasterCount::MIN,
+            sweets_config::MasterCount::MAX,
+        ))
+    }
+
+    pub(crate) fn get(self) -> usize {
+        usize::from(self.0)
+    }
+
+    /// the masters view_count tiles actually have, no master slot is empty
+    pub(crate) fn effective(self, view_count: usize) -> usize {
+        self.get().min(view_count)
+    }
+}
+
+impl Default for MasterCount {
+    fn default() -> Self {
+        Self::ONE
+    }
+}
+
+impl From<sweets_config::MasterCount> for MasterCount {
+    fn from(count: sweets_config::MasterCount) -> Self {
+        Self::new(count.get())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum MasterPosition {
     #[default]
@@ -404,9 +448,9 @@ mod tests {
     use sweets_config::StripDirection;
 
     use super::{
-        LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, MasterPosition, MasterRatio, SlideTie,
-        centered, centered_weighted, columns, columns_weighted, deck, dwindle, dwindle_weighted,
-        grid, grid_weighted, master_stack, monocle,
+        LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, MasterCount, MasterPosition, MasterRatio,
+        SlideTie, centered, centered_weighted, columns, columns_weighted, deck, dwindle,
+        dwindle_weighted, grid, grid_weighted, master_stack, monocle,
     };
 
     #[test]
@@ -418,12 +462,12 @@ mod tests {
         let tiled = LayoutRect::new((108, 204), (976, 784));
 
         for slots in [
-            master_stack(bounds, 1, ratio, position, gaps),
-            centered(bounds, 1, ratio, position, gaps),
+            master_stack(bounds, 1, ratio, position, MasterCount::ONE, gaps),
+            centered(bounds, 1, ratio, position, MasterCount::ONE, gaps),
             columns(bounds, 1, ratio, position, gaps),
             grid(bounds, 1, ratio, position, gaps),
             dwindle(bounds, 1, ratio, position, gaps),
-            deck(bounds, 1, ratio, position, gaps),
+            deck(bounds, 1, ratio, position, MasterCount::ONE, gaps),
             monocle(bounds, 1, ratio, position, gaps),
         ] {
             assert_eq!(slots, vec![tiled]);
@@ -433,7 +477,7 @@ mod tests {
         // happen to be equal
         let smart = LayoutGaps::new(0, LayoutEdges::new(4, 12, 8, 16), true);
         assert_eq!(
-            master_stack(bounds, 1, ratio, position, smart),
+            master_stack(bounds, 1, ratio, position, MasterCount::ONE, smart),
             vec![bounds]
         );
     }
@@ -534,6 +578,7 @@ mod tests {
             4,
             MasterRatio::default(),
             MasterPosition::Left,
+            MasterCount::ONE,
             LayoutGaps::default(),
         );
 
@@ -552,6 +597,7 @@ mod tests {
                 5,
                 MasterRatio::default(),
                 MasterPosition::Left,
+                MasterCount::ONE,
                 LayoutGaps::default(),
             ),
             vec![
@@ -573,6 +619,7 @@ mod tests {
                 5,
                 MasterRatio::default(),
                 MasterPosition::Top,
+                MasterCount::ONE,
                 LayoutGaps::default(),
             ),
             vec![
@@ -594,6 +641,7 @@ mod tests {
                 2,
                 MasterRatio::default(),
                 MasterPosition::Left,
+                MasterCount::ONE,
                 LayoutGaps::default(),
             ),
             vec![
@@ -610,8 +658,9 @@ mod tests {
             5,
             MasterRatio::default(),
             MasterPosition::Left,
+            MasterCount::ONE,
             LayoutGaps::default(),
-            &[3, 1, 1, 3],
+            &[1, 3, 1, 1, 3],
         );
         assert_eq!(tiles[1].size.1, 600);
         assert_eq!(tiles[3].size.1, 200);
@@ -795,6 +844,7 @@ mod tests {
                     4,
                     MasterRatio::default(),
                     position,
+                    MasterCount::ONE,
                     LayoutGaps::default(),
                 ),
                 vec![master, stack, stack, stack],
@@ -888,6 +938,7 @@ mod tests {
                     0,
                     MasterRatio::default(),
                     MasterPosition::Left,
+                    MasterCount::ONE,
                     LayoutGaps::uniform(8, 8, false)
                 )
                 .is_empty()
@@ -898,6 +949,7 @@ mod tests {
                     count,
                     MasterRatio::default(),
                     MasterPosition::Left,
+                    MasterCount::ONE,
                     LayoutGaps::uniform(8, 8, false),
                 );
                 assert_eq!(tiles.len(), count);
@@ -946,6 +998,7 @@ mod tests {
             3,
             ratio,
             MasterPosition::Left,
+            MasterCount::ONE,
             LayoutGaps::default(),
         );
         assert_eq!(tiles[0], LayoutRect::new((10, 20), (550, 600)));
@@ -960,6 +1013,7 @@ mod tests {
                 2,
                 ratio,
                 MasterPosition::Left,
+                MasterCount::ONE,
                 LayoutGaps::default(),
             )[0],
             LayoutRect::new((10, 20), (900, 600))
@@ -973,6 +1027,7 @@ mod tests {
                 2,
                 ratio,
                 MasterPosition::Left,
+                MasterCount::ONE,
                 LayoutGaps::default(),
             )[0],
             LayoutRect::new((10, 20), (100, 600))
@@ -988,6 +1043,7 @@ mod tests {
             4,
             MasterRatio::default(),
             MasterPosition::Left,
+            MasterCount::ONE,
             gaps,
         );
 
@@ -1006,6 +1062,7 @@ mod tests {
                 1,
                 MasterRatio::default(),
                 MasterPosition::Left,
+                MasterCount::ONE,
                 LayoutGaps::uniform(8, 8, true)
             ),
             vec![bounds]
@@ -1016,6 +1073,7 @@ mod tests {
                 1,
                 MasterRatio::default(),
                 MasterPosition::Left,
+                MasterCount::ONE,
                 gaps,
             ),
             vec![LayoutRect::new((18, 28), (785, 585))]
@@ -1067,6 +1125,7 @@ mod tests {
                     3,
                     MasterRatio::default(),
                     position,
+                    MasterCount::ONE,
                     LayoutGaps::default(),
                 ),
                 expected

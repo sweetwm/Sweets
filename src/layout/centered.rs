@@ -1,39 +1,56 @@
 use super::{
-    LayoutGaps, LayoutRect, MasterPosition, MasterRatio,
-    master_stack::{bounded_inner_gap, oriented_rect, outer_gap_bounds, weighted_sizes},
+    LayoutGaps, LayoutRect, MasterCount, MasterPosition, MasterRatio,
+    master_stack::{
+        Run, bounded_inner_gap, oriented_rect, outer_gap_bounds, split_weights, weighted_sizes,
+    },
 };
 
+#[cfg(test)]
 pub(crate) fn arrange(
     bounds: LayoutRect,
     view_count: usize,
     master_ratio: MasterRatio,
     master_position: MasterPosition,
+    masters: MasterCount,
     gaps: LayoutGaps,
 ) -> Vec<LayoutRect> {
-    arrange_weighted(bounds, view_count, master_ratio, master_position, gaps, &[])
+    arrange_weighted(
+        bounds,
+        view_count,
+        master_ratio,
+        master_position,
+        masters,
+        gaps,
+        &[],
+    )
 }
 
+/// weights is one per tile in tiled order, masters first
 pub(crate) fn arrange_weighted(
     bounds: LayoutRect,
     view_count: usize,
     master_ratio: MasterRatio,
     master_position: MasterPosition,
+    masters: MasterCount,
     gaps: LayoutGaps,
-    stack_weights: &[u32],
+    weights: &[u32],
 ) -> Vec<LayoutRect> {
     let width = bounds.size.0.max(0);
     let height = bounds.size.1.max(0);
     if view_count == 0 || width == 0 || height == 0 {
         return Vec::new();
     }
-    if view_count <= 2 {
+    let master_count = masters.effective(view_count);
+    // one side stack or none: the column cannot be centred between two
+    if view_count - master_count <= 1 {
         return super::master_stack_weighted(
             bounds,
             view_count,
             master_ratio,
             master_position.centered_orientation(),
+            masters,
             gaps,
-            stack_weights,
+            weights,
         );
     }
 
@@ -77,7 +94,8 @@ pub(crate) fn arrange_weighted(
         .saturating_add(master_extent)
         .saturating_add(side_gap);
 
-    let stack_count = view_count - 1;
+    let (master_weights, stack_weights) = split_weights(weights, master_count);
+    let stack_count = view_count - master_count;
     let high_count = stack_count.div_ceil(2);
     let low_count = stack_count / 2;
     let mut high_weights = Vec::with_capacity(high_count);
@@ -99,13 +117,15 @@ pub(crate) fn arrange_weighted(
     let mut high_index = 0;
     let mut low_index = 0;
     let mut tiles = Vec::with_capacity(view_count);
-    tiles.push(oriented_rect(
-        vertical,
-        master_primary,
+    Run {
+        horizontal_split: vertical,
+        primary: master_primary,
+        extent: master_extent,
         cross_origin,
-        master_extent,
         cross_span,
-    ));
+        inner_gap: gaps.inner,
+    }
+    .push(&mut tiles, master_count, master_weights);
 
     for index in 0..stack_count {
         if index % 2 == 0 {

@@ -144,7 +144,10 @@ impl DesktopState {
         }
 
         let split_axis = ResizeAxis::split(master_position);
-        let centered = layout_kind == sweets_config::LayoutKind::Centered && tiled.len() >= 3;
+        let masters = self.master_area_len(workspace_id, tiled.len());
+        let has_split = masters < tiled.len();
+        let centered =
+            layout_kind == sweets_config::LayoutKind::Centered && tiled.len() >= masters + 2;
         let columns = layout_kind == sweets_config::LayoutKind::Columns;
         let grid = layout_kind == sweets_config::LayoutKind::Grid;
         let deck = layout_kind == sweets_config::LayoutKind::Deck;
@@ -157,9 +160,9 @@ impl DesktopState {
         let split = if columns || grid || dwindle_layout {
             None
         } else if centered {
-            centered_split(position, requested, split_axis)
-        } else if split_axis.requested(requested) {
-            let edge_is_low = if position == 0 {
+            centered_split(position, masters, requested, split_axis)
+        } else if has_split && split_axis.requested(requested) {
+            let edge_is_low = if position < masters {
                 !master_position.master_low()
             } else {
                 master_position.master_low()
@@ -190,14 +193,20 @@ impl DesktopState {
             )
         } else if deck || dwindle_layout {
             (None, None)
-        } else if centered {
+        } else if centered && position >= masters {
             (
-                self.centered_stack_resize(&tiled, position, requested, split_axis.cross()),
+                self.centered_stack_resize(
+                    &tiled,
+                    position,
+                    masters,
+                    requested,
+                    split_axis.cross(),
+                ),
                 None,
             )
         } else {
             (
-                self.stack_resize(&tiled, position, requested, split_axis.cross()),
+                self.stack_resize(&tiled, position, masters, requested, split_axis.cross()),
                 None,
             )
         };
@@ -229,7 +238,7 @@ impl DesktopState {
                 .unwrap_or(1)
         } else {
             self.target(tiled[0])
-                .zip(self.target(tiled[1]))
+                .zip(tiled.get(masters).and_then(|stack| self.target(*stack)))
                 .map(|(master, stack)| {
                     split_axis
                         .extent(master)
@@ -401,34 +410,38 @@ impl DesktopState {
         true
     }
 
+    /// a boundary inside the run holding `position`: the master area or the stack
     fn stack_resize(
         &self,
         tiled: &[ViewId],
         position: usize,
+        masters: usize,
         edges: ResizeEdge,
         axis: ResizeAxis,
     ) -> Option<StackResize> {
-        if position == 0 {
-            return None;
-        }
-        let (neighbor_position, invert_delta) = if axis.low_requested(edges) && position >= 2 {
+        let run = if position < masters {
+            0..masters
+        } else {
+            masters..tiled.len()
+        };
+        let (neighbor_position, invert_delta) = if axis.low_requested(edges) && position > run.start
+        {
             (position - 1, true)
-        } else if axis.high_requested(edges) && position + 1 < tiled.len() {
+        } else if axis.high_requested(edges) && position + 1 < run.end {
             (position + 1, false)
         } else {
             return None;
         };
+        let run = tiled.get(run)?;
         let view = self.view(tiled[position])?;
         let neighbor = self.view(tiled[neighbor_position])?;
-        let total_weight = tiled
+        let total_weight = run
             .iter()
-            .skip(1)
             .filter_map(|id| self.view(*id))
             .fold(0_u32, |total, view| total.saturating_add(view.stack_weight))
             .max(1);
-        let span = tiled
+        let span = run
             .iter()
-            .skip(1)
             .filter_map(|id| self.target(*id))
             .fold(0_i32, |total, target| {
                 total.saturating_add(axis.extent(target))
@@ -450,27 +463,29 @@ impl DesktopState {
         &self,
         tiled: &[ViewId],
         position: usize,
+        masters: usize,
         edges: ResizeEdge,
         axis: ResizeAxis,
     ) -> Option<StackResize> {
-        if position == 0 {
+        if position < masters {
             return None;
         }
-        let (neighbor_position, invert_delta) = if axis.low_requested(edges) && position >= 3 {
-            (position - 2, true)
-        } else if axis.high_requested(edges) && position + 2 < tiled.len() {
-            (position + 2, false)
-        } else {
-            return None;
-        };
-        let parity = (position - 1) % 2;
+        let (neighbor_position, invert_delta) =
+            if axis.low_requested(edges) && position >= masters + 2 {
+                (position - 2, true)
+            } else if axis.high_requested(edges) && position + 2 < tiled.len() {
+                (position + 2, false)
+            } else {
+                return None;
+            };
+        let parity = (position - masters) % 2;
         let view = self.view(tiled[position])?;
         let neighbor = self.view(tiled[neighbor_position])?;
         let column = tiled
             .iter()
             .enumerate()
-            .skip(1)
-            .filter(|(index, _)| (index - 1) % 2 == parity)
+            .skip(masters)
+            .filter(|(index, _)| (index - masters) % 2 == parity)
             .filter_map(|(_, id)| self.view(*id))
             .collect::<Vec<_>>();
         let total_weight = column
@@ -497,8 +512,13 @@ impl DesktopState {
     }
 }
 
-fn centered_split(position: usize, edges: ResizeEdge, axis: ResizeAxis) -> Option<(bool, bool)> {
-    if position == 0 {
+fn centered_split(
+    position: usize,
+    masters: usize,
+    edges: ResizeEdge,
+    axis: ResizeAxis,
+) -> Option<(bool, bool)> {
+    if position < masters {
         if axis.low_requested(edges) {
             Some((true, true))
         } else if axis.high_requested(edges) {
@@ -506,7 +526,7 @@ fn centered_split(position: usize, edges: ResizeEdge, axis: ResizeAxis) -> Optio
         } else {
             None
         }
-    } else if (position - 1).is_multiple_of(2) {
+    } else if (position - masters).is_multiple_of(2) {
         axis.low_requested(edges).then_some((true, false))
     } else {
         axis.high_requested(edges).then_some((false, true))
