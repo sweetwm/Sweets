@@ -11,6 +11,7 @@ use crate::{
         CycleDirection, Direction as DesktopDirection, LayoutResetScope, ResizeAxis,
         ResizeDirection, WorkspaceId as DesktopWorkspaceId, WorkspaceRef,
     },
+    protocol::ForceCloseOutcome,
 };
 
 use super::{State, bounded, validate_output_id};
@@ -51,6 +52,15 @@ impl State {
                 let view = self.mapped_view_id(view)?;
                 let accepted = self.close_view(view);
                 Some((accepted, "close request sent"))
+            }
+            Action::ForceClose => {
+                let outcome = self.force_close_focused_window();
+                return force_close_result(outcome);
+            }
+            Action::ForceCloseWindow(view) => {
+                let view = self.mapped_view_id(view)?;
+                let outcome = self.force_close_view(view);
+                return force_close_result(outcome);
             }
             Action::Focus(direction) => {
                 self.focus_direction(direction.into());
@@ -371,6 +381,25 @@ fn action_result(changed: bool, message: &str) -> ActionResult {
         changed,
         message: message.to_owned(),
     }
+}
+
+/// a refusal is an error rather than a no-op, because a caller must be able to
+/// tell a window that could not be ended from one that was
+fn force_close_result(outcome: ForceCloseOutcome) -> Result<ActionResult, IpcError> {
+    let code = match outcome {
+        ForceCloseOutcome::Terminated { .. } => {
+            return Ok(action_result(true, outcome.message()));
+        }
+        ForceCloseOutcome::AlreadyTerminating { .. } => {
+            return Ok(action_result(false, outcome.message()));
+        }
+        ForceCloseOutcome::NoWindow => ErrorCode::NotFound,
+        ForceCloseOutcome::X11
+        | ForceCloseOutcome::NoProcess
+        | ForceCloseOutcome::Compositor
+        | ForceCloseOutcome::SignalFailed { .. } => ErrorCode::Unavailable,
+    };
+    Err(IpcError::new(code, outcome.message()))
 }
 
 fn action_message(changed: bool) -> &'static str {

@@ -545,6 +545,7 @@ impl ShellState {
                     border_focused = decision.border().focused().is_some(),
                     border_unfocused = decision.border().unfocused().is_some(),
                     border_urgent = decision.border().urgent().is_some(),
+                    border_unresponsive = decision.border().unresponsive().is_some(),
                     popup_opacity = decision.popup_opacity(),
                     popup_blur = ?decision.popup_blur(),
                     popup_blur_mode = ?decision.popup_blur_mode(),

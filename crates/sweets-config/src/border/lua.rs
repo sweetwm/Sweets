@@ -51,12 +51,15 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         "urgent" => set_paint(value, "border.urgent", |paint| {
             config.border_mut().set_urgent(paint);
         }),
+        "unresponsive" => set_paint(value, "border.unresponsive", |paint| {
+            config.border_mut().set_unresponsive(paint);
+        }),
         _ => Err(schema_error(format!("unknown border field `{key}`"))),
     })
 }
 
 /// parses a rule's border, which is either a boolean or a table naming any
-/// of width, focused, unfocused and urgent
+/// of width, focused, unfocused, urgent and unresponsive
 pub(crate) fn parse_override(value: Value, field: &str) -> mlua::Result<BorderOverride> {
     if let Value::Boolean(enabled) = value {
         return Ok(BorderOverride {
@@ -71,7 +74,7 @@ pub(crate) fn parse_override(value: Value, field: &str) -> mlua::Result<BorderOv
     let Value::Table(table) = value else {
         return Err(schema_error(format!(
             "{field} must be false, true, or a table naming width, focused, \
-             unfocused, or urgent"
+             unfocused, urgent, or unresponsive"
         )));
     };
     let mut resolved = BorderOverride::default();
@@ -98,11 +101,15 @@ pub(crate) fn parse_override(value: Value, field: &str) -> mlua::Result<BorderOv
             resolved.urgent = Some(parse_paint(value, &format!("{field}.urgent"))?);
             Ok(())
         }
+        "unresponsive" => {
+            resolved.unresponsive = Some(parse_paint(value, &format!("{field}.unresponsive"))?);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown {field} field `{key}`"))),
     })?;
     if resolved.is_empty() {
         return Err(schema_error(format!(
-            "{field} requires a width, focused, unfocused, or urgent field"
+            "{field} requires a width, focused, unfocused, urgent, or unresponsive field"
         )));
     }
     Ok(resolved)

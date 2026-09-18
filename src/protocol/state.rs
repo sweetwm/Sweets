@@ -267,6 +267,7 @@ impl State {
                 layer_close_animation(config.animations()),
             ),
             disconnect_pending: Arc::new(AtomicBool::new(false)),
+            responsiveness: super::responsiveness::Responsiveness::default(),
             display_handle: display.clone(),
             data_device: DataDeviceState::new::<Self>(display),
             seat_state,
@@ -331,6 +332,7 @@ impl State {
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
             self.cancel_window_grab_for_dead_surface();
             self.cancel_dnd_grab_for_dead_owner();
+            self.prune_responsiveness();
             let shell_removed = self.shell.prune_dead();
             let layer_removed = self.layers.prune_dead();
             if layer_removed {

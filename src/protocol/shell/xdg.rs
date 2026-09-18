@@ -9,7 +9,8 @@ use smithay::{
     },
     utils::Serial,
     wayland::shell::xdg::{
-        PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+        PopupSurface, PositionerState, ShellClient, ToplevelSurface, XdgShellHandler,
+        XdgShellState,
         dialog::{ToplevelDialogHint, XdgDialogHandler},
     },
 };
@@ -34,6 +35,10 @@ impl State {
 impl XdgShellHandler for State {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell
+    }
+
+    fn client_pong(&mut self, client: ShellClient) {
+        self.handle_client_pong(client);
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {

@@ -15,6 +15,31 @@ pub struct BorderConfig {
     focused: BorderPaint,
     unfocused: BorderPaint,
     urgent: BorderPaint,
+    unresponsive: BorderPaint,
+}
+
+/// which of a view's paints its border takes. A hung window is marked even
+/// while focused, because that is the window a user is trying to close
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BorderState {
+    Unresponsive,
+    Focused,
+    Urgent,
+    Unfocused,
+}
+
+impl BorderState {
+    pub fn resolve(focused: bool, urgent: bool, unresponsive: bool) -> Self {
+        if unresponsive {
+            Self::Unresponsive
+        } else if focused {
+            Self::Focused
+        } else if urgent {
+            Self::Urgent
+        } else {
+            Self::Unfocused
+        }
+    }
 }
 
 impl BorderConfig {
@@ -46,6 +71,20 @@ impl BorderConfig {
         self.unfocused
     }
 
+    /// border paint for a view whose client stopped answering pings
+    pub fn unresponsive(self) -> BorderPaint {
+        self.unresponsive
+    }
+
+    pub fn paint_for(self, state: BorderState) -> BorderPaint {
+        match state {
+            BorderState::Unresponsive => self.unresponsive,
+            BorderState::Focused => self.focused,
+            BorderState::Urgent => self.urgent,
+            BorderState::Unfocused => self.unfocused,
+        }
+    }
+
     pub(crate) fn set_width(&mut self, width: u16) {
         self.width = width;
     }
@@ -65,6 +104,10 @@ impl BorderConfig {
     pub(crate) fn set_urgent(&mut self, paint: BorderPaint) {
         self.urgent = paint;
     }
+
+    pub(crate) fn set_unresponsive(&mut self, paint: BorderPaint) {
+        self.unresponsive = paint;
+    }
 }
 
 impl Default for BorderConfig {
@@ -75,6 +118,7 @@ impl Default for BorderConfig {
             focused: BorderPaint::solid(Rgba::new(0xc2, 0x7a, 0xff, 0xff)),
             unfocused: BorderPaint::solid(Rgba::new(0x33, 0x33, 0x38, 0xff)),
             urgent: BorderPaint::solid(Rgba::new(0xf7, 0x76, 0x8e, 0xff)),
+            unresponsive: BorderPaint::solid(Rgba::new(0xe0, 0xaf, 0x68, 0xff)),
         }
     }
 }

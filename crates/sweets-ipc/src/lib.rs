@@ -35,7 +35,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 34;
+pub const PROTOCOL_VERSION: u16 = 35;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -145,6 +145,9 @@ impl BatchQueryItem {
 pub enum Action {
     Close,
     CloseWindow(WindowId),
+    /// ends the focused window's process: SIGTERM, then SIGKILL
+    ForceClose,
+    ForceCloseWindow(WindowId),
     Focus(Direction),
     FocusWindow(WindowId),
     FocusOutput(Direction),

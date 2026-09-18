@@ -354,6 +354,9 @@ impl State {
                 input::Action::Close => {
                     self.close_focused_window();
                 }
+                input::Action::ForceClose => {
+                    self.force_close_focused_window();
+                }
                 input::Action::FocusCycle(direction) => {
                     self.cycle_focus(direction);
                 }
@@ -1059,11 +1062,35 @@ impl State {
                 .map_err(calloop::Error::from)
                 .context("registering session-lock surface deadline")?;
         }
+        for (client, generation) in self.take_ping_deadlines() {
+            loop_handle
+                .insert_source(
+                    Timer::from_duration(crate::protocol::PING_TIMEOUT),
+                    move |_, _, state| {
+                        state.handle_ping_timeout(client.clone(), generation);
+                        TimeoutAction::Drop
+                    },
+                )
+                .map_err(calloop::Error::from)
+                .context("registering a ping deadline")?;
+        }
+        for (client, generation) in self.take_force_close_deadlines() {
+            loop_handle
+                .insert_source(
+                    Timer::from_duration(crate::protocol::TERMINATE_GRACE),
+                    move |_, _, state| {
+                        state.handle_force_close_timeout(client.clone(), generation);
+                        TimeoutAction::Drop
+                    },
+                )
+                .map_err(calloop::Error::from)
+                .context("registering a force-close deadline")?;
+        }
         for (source, context) in self.take_pending_security_contexts() {
             loop_handle
                 .insert_source(source, move |stream, _, state| {
                     trace!(?context, "accepted restricted security-context client");
-                    let data = state.new_restricted_connection_data();
+                    let data = state.new_restricted_connection_data(&stream);
                     if let Err(error) = state.display_handle.insert_client(stream, Arc::new(data)) {
                         error!(%error, "failed to register restricted Wayland client");
                     }

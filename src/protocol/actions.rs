@@ -8,18 +8,30 @@ use super::State;
 use super::pointer_extensions::PointerSuspension;
 
 impl State {
-    pub(crate) fn close_focused_window(&self) {
+    pub(crate) fn close_focused_window(&mut self) {
         if self.is_session_locked() {
             return;
         }
-        self.shell.close_focused();
+        if let Some(id) = self.shell.close_focused() {
+            self.ping_view_owner(id);
+        }
     }
 
-    pub(crate) fn close_view(&self, id: ViewId) -> bool {
+    pub(crate) fn close_view(&mut self, id: ViewId) -> bool {
         if self.is_session_locked() {
             return false;
         }
-        self.shell.close_toplevel_by_id(id)
+        let accepted = self.shell.close_toplevel_by_id(id);
+        if accepted {
+            self.ping_view_owner(id);
+        }
+        accepted
+    }
+
+    pub(crate) fn close_toplevel_surface(&mut self, surface: &WlSurface) {
+        if let Some(id) = self.shell.close_toplevel(surface) {
+            self.ping_view_owner(id);
+        }
     }
 
     pub(crate) fn focus_view(&mut self, id: ViewId) -> bool {

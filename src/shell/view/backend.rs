@@ -2,6 +2,7 @@ use smithay::xwayland::X11Surface;
 use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Rectangle},
+    wayland::shell::xdg::ToplevelSurface,
 };
 
 use crate::layout::LayoutRect;
@@ -95,6 +96,13 @@ impl ViewBackend {
         match self {
             Self::Xdg(_) => None,
             Self::X11(view) => Some(view.window_id()),
+        }
+    }
+
+    pub(super) fn xdg_toplevel(&self) -> Option<&ToplevelSurface> {
+        match self {
+            Self::Xdg(view) => Some(view.surface()),
+            Self::X11(_) => None,
         }
     }
 

@@ -60,6 +60,8 @@ mod desktop;
 mod input;
 pub(crate) use input::KeyboardFocusTarget;
 mod output;
+mod responsiveness;
+pub(crate) use responsiveness::{ForceCloseOutcome, PING_TIMEOUT, TERMINATE_GRACE};
 mod scene;
 mod session;
 mod shell;
@@ -140,6 +142,7 @@ pub(crate) struct State {
     shell: ShellState,
     layers: LayerScene,
     disconnect_pending: Arc<AtomicBool>,
+    responsiveness: responsiveness::Responsiveness,
     pub(crate) display_handle: DisplayHandle,
     data_device: DataDeviceState,
     seat_state: SeatState<Self>,

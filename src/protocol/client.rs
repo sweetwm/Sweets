@@ -1,6 +1,9 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    os::unix::net::UnixStream,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use smithay::{
@@ -14,13 +17,15 @@ use smithay::{
 };
 use tracing::{debug, trace};
 
-use super::State;
+use super::{State, responsiveness::ClientProcess};
 use crate::compositor::xwayland::InternalXWaylandIdentity;
 
 pub(crate) struct ConnectionData {
     pub(in crate::protocol) compositor: CompositorClientState,
     pub(in crate::protocol) disconnect_pending: Arc<AtomicBool>,
     pub(in crate::protocol) restricted: bool,
+    /// the process that connected, which a force close signals
+    pub(in crate::protocol) process: Option<ClientProcess>,
 }
 
 pub(crate) fn compositor_state_for_client(client: &Client) -> &CompositorClientState {
@@ -49,19 +54,20 @@ pub(crate) fn surface_client_scale(surface: &WlSurface) -> f64 {
 }
 
 impl State {
-    pub(crate) fn new_connection_data(&self) -> ConnectionData {
-        self.connection_data(false)
+    pub(crate) fn new_connection_data(&self, stream: &UnixStream) -> ConnectionData {
+        self.connection_data(stream, false)
     }
 
-    pub(crate) fn new_restricted_connection_data(&self) -> ConnectionData {
-        self.connection_data(true)
+    pub(crate) fn new_restricted_connection_data(&self, stream: &UnixStream) -> ConnectionData {
+        self.connection_data(stream, true)
     }
 
-    fn connection_data(&self, restricted: bool) -> ConnectionData {
+    fn connection_data(&self, stream: &UnixStream, restricted: bool) -> ConnectionData {
         ConnectionData {
             compositor: CompositorClientState::default(),
             disconnect_pending: Arc::clone(&self.disconnect_pending),
             restricted,
+            process: ClientProcess::from_stream(stream),
         }
     }
 }

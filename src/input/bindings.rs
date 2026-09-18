@@ -30,6 +30,7 @@ pub(crate) enum Action {
     ChangeVt(VirtualTerminal),
     Spawn(sweets_config::DirectCommand),
     Close,
+    ForceClose,
     FocusCycle(CycleDirection),
     FocusLast,
     RecentWindows(CycleDirection),
@@ -82,6 +83,7 @@ impl Action {
             Self::ChangeVt(_) => "change-vt",
             Self::Spawn(_) => "spawn",
             Self::Close => "close",
+            Self::ForceClose => "force-close",
             Self::FocusCycle(_) => "focus-cycle",
             Self::FocusLast => "focus-last",
             Self::RecentWindows(CycleDirection::Next) => "recent-next",
@@ -816,6 +818,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
     let action = match action {
         BindingAction::Spawn(command) => Action::Spawn(command.clone()),
         BindingAction::Close => Action::Close,
+        BindingAction::ForceClose => Action::ForceClose,
         BindingAction::Quit => Action::Quit,
         BindingAction::ReloadConfig => Action::ReloadConfig,
         BindingAction::DismissError => Action::DismissError,

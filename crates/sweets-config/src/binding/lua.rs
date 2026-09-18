@@ -240,6 +240,8 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
 
     let action = if name.eq_ignore_ascii_case("close") {
         BindingAction::Close
+    } else if name.eq_ignore_ascii_case("force_close") {
+        BindingAction::ForceClose
     } else if name.eq_ignore_ascii_case("quit") {
         BindingAction::Quit
     } else if name.eq_ignore_ascii_case("reload") {

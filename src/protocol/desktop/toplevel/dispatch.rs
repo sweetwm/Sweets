@@ -177,7 +177,7 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
                 state.activate_from_foreign_toplevel(&surface);
             }
             zwlr_foreign_toplevel_handle_v1::Request::Close => {
-                state.shell.close_toplevel(&surface);
+                state.close_toplevel_surface(&surface);
             }
             zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { output } => {
                 let requested_output = output
