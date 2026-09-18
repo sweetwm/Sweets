@@ -109,7 +109,7 @@ impl DesktopState {
             if candidates.is_empty() {
                 self.workspaces.push(WorkspaceRecord::new(
                     WorkspaceId::shared(number).into(),
-                    self.default_layout,
+                    self.configured_layout(WorkspaceId::shared(number).into()),
                     self.default_master_ratio,
                     self.default_master_count,
                     self.default_master_position,

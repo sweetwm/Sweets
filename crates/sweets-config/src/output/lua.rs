@@ -3,10 +3,13 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    AdaptiveSyncMode, MonitorDescription, MonitorMode, MonitorModeRequest, MonitorRule,
-    MonitorScale, MonitorScaleRequest, MonitorSelector, MonitorTransform, RgbRange,
+    AdaptiveSyncMode, LayoutKind, MonitorDescription, MonitorMode, MonitorModeRequest, MonitorRule,
+    MonitorScale, MonitorScaleRequest, MonitorSelector, MonitorTransform, RgbRange, StyleOverride,
+    WorkspaceRule,
+    edges::edges_value,
     lua::{Candidate, boolean_value, integer_value, parse_color, schema_error, string_value},
     output::FRACTIONAL_SCALE_DENOMINATOR,
+    style::lua::parse_section,
 };
 
 const MODE_DIMENSION_MAX: i32 = 16_384;
@@ -36,11 +39,11 @@ pub(crate) fn install(
     sweets.set(
         "workspace",
         lua.create_function(move |_, arguments: MultiValue| {
-            let (number, monitor) = parse_workspace(arguments)?;
+            let rule = parse_workspace(arguments)?;
             candidate
                 .borrow_mut()
                 .output_builder_mut()
-                .push_workspace(number, monitor)
+                .push_workspace(rule)
                 .map_err(schema_error)
         })?,
     )
@@ -73,6 +76,8 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     let mut rgb_range = None;
     let mut background = None;
     let mut focus_at_startup = false;
+    let mut style = StyleOverride::default();
+    let mut struts = None;
     for_each_string_field(table, "monitor", |key, value| match key.as_str() {
         "position" => {
             position = Some(parse_position(value)?);
@@ -118,7 +123,12 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
             focus_at_startup = boolean_value(value, "monitor focus_at_startup")?;
             Ok(())
         }
-        _ => Err(schema_error(format!("unknown monitor field `{key}`"))),
+        "struts" => {
+            struts = Some(edges_value(value, "monitor.struts")?);
+            Ok(())
+        }
+        _ => parse_section(&key, value, &mut style, "monitor")
+            .unwrap_or_else(|| Err(schema_error(format!("unknown monitor field `{key}`")))),
     })?;
     MonitorRule::with_selector(
         selector,
@@ -133,6 +143,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
         rule.with_adaptive_sync(adaptive_sync)
             .with_rgb_range(rgb_range)
             .with_presentation(background, focus_at_startup)
+            .with_layout(style, struts)
     })
     .ok_or_else(|| schema_error("monitor rule is outside supported bounds"))
 }
@@ -200,7 +211,7 @@ fn parse_adaptive_sync(value: Value) -> mlua::Result<AdaptiveSyncMode> {
     }
 }
 
-fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<(u8, String)> {
+fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
     if arguments.len() != 2 {
         return Err(schema_error(
             "sweets.workspace expects exactly a number and rule table",
@@ -221,15 +232,24 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<(u8, String)> {
         "workspace rule",
     )?;
     let mut monitor = None;
+    let mut layout = None;
+    let mut style = StyleOverride::default();
     for_each_string_field(table, "workspace", |key, value| match key.as_str() {
         "monitor" => {
             monitor = Some(string_value(value, "workspace monitor")?);
             Ok(())
         }
-        _ => Err(schema_error(format!("unknown workspace field `{key}`"))),
+        "layout" => {
+            let name = string_value(value, "workspace layout")?;
+            layout = Some(LayoutKind::parse(&name).ok_or_else(|| {
+                schema_error(format!("unknown layout `{name}` in sweets.workspace"))
+            })?);
+            Ok(())
+        }
+        _ => parse_section(&key, value, &mut style, "workspace")
+            .unwrap_or_else(|| Err(schema_error(format!("unknown workspace field `{key}`")))),
     })?;
-    let monitor = monitor.ok_or_else(|| schema_error("workspace rule requires a monitor field"))?;
-    Ok((number, monitor))
+    Ok(WorkspaceRule::new(number, monitor, layout, style))
 }
 
 fn parse_position(value: Value) -> mlua::Result<(i32, i32)> {

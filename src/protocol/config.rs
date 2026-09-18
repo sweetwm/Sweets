@@ -59,6 +59,12 @@ impl State {
         self.spawn_origin = policy;
     }
 
+    /// installs the per-output style overrides resolved from monitor rules
+    pub(crate) fn replace_output_overrides(&mut self, rules: &[sweets_config::MonitorRule]) {
+        let overrides = crate::desktop::OutputOverrides::from_resolved_rules(rules);
+        self.redraw_requested |= self.shell.replace_output_overrides(overrides);
+    }
+
     pub(crate) fn replace_startup_focus_output(&mut self, output: Option<String>) {
         self.shell.replace_startup_focus_output(output);
     }

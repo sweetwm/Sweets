@@ -419,7 +419,9 @@ impl State {
             || gaps_changed
             || struts_changed
             || scrolling_changed
-            || border_changed)
+            || border_changed
+            || monitor_rules_changed
+            || workspace_rules_changed)
             && self.update_layout_config(crate::shell::LayoutConfigUpdate {
                 layout: default_layout_changed.then(|| candidate.layout().default_layout()),
                 master_percent: master_default_changed.then(|| candidate.layout().master_percent()),
@@ -432,6 +434,16 @@ impl State {
                 border: border_changed.then(|| candidate.border()),
                 layout_styles: layout_styles_changed.then(|| candidate.layout_styles()),
                 scrolling: scrolling_changed.then(|| candidate.scrolling()),
+                output_overrides: monitor_rules_changed.then(|| {
+                    crate::desktop::OutputOverrides::from_resolved_rules(
+                        &self
+                            .backend
+                            .resolve_monitor_rules(candidate.monitor_rules()),
+                    )
+                }),
+                workspace_overrides: workspace_rules_changed.then(|| {
+                    crate::desktop::WorkspaceOverrides::from_rules(candidate.workspace_rules())
+                }),
             });
         let workspace_placement_changed = if output_positions_changed {
             let display = self.display_handle.clone();

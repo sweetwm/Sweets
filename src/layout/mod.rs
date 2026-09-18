@@ -9,6 +9,7 @@ mod master_count_tests;
 mod master_stack;
 mod monocle;
 mod scrolling;
+mod style;
 
 #[cfg(test)]
 pub(crate) use centered::arrange as centered;
@@ -36,6 +37,7 @@ pub(crate) use scrolling::{
     WidthBounds, classify_drop, compensated_viewport, dragged_width, drop_shape, expanded_width,
     next_preset, proportion_for,
 };
+pub(crate) use style::{LayoutStyleOverrides, StyleLayer};
 pub(crate) use sweets_config::LayoutKind;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -88,101 +90,6 @@ impl Default for LayoutBorder {
             width: 2,
             smart: false,
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-struct LayoutStyleOverride {
-    border_width: Option<i32>,
-    gaps_inner: Option<i32>,
-    gaps_outer: Option<LayoutEdges>,
-    gaps_smart: Option<bool>,
-    corner_radius: Option<sweets_config::CornerRadius>,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct LayoutStyleOverrides {
-    styles: [LayoutStyleOverride; LayoutKind::ALL.len()],
-}
-
-impl LayoutStyleOverrides {
-    pub(crate) fn from_config(config: sweets_config::LayoutStylesConfig) -> Self {
-        Self {
-            styles: LayoutKind::ALL.map(|layout| {
-                let style = config.get(layout);
-                LayoutStyleOverride {
-                    border_width: style.border().width().map(i32::from),
-                    gaps_inner: style.gaps().inner().map(i32::from),
-                    gaps_outer: style.gaps().outer().map(LayoutEdges::from_config),
-                    gaps_smart: style.gaps().smart(),
-                    corner_radius: style.window().corner_radius(),
-                }
-            }),
-        }
-    }
-
-    pub(crate) fn border_width(self, layout: LayoutKind) -> Option<i32> {
-        self.styles[layout_index(layout)].border_width
-    }
-
-    pub(crate) fn gaps(self, layout: LayoutKind, fallback: LayoutGaps) -> LayoutGaps {
-        let style = self.styles[layout_index(layout)];
-        LayoutGaps::new(
-            style.gaps_inner.unwrap_or(fallback.inner),
-            style.gaps_outer.unwrap_or(fallback.outer),
-            style.gaps_smart.unwrap_or(fallback.smart),
-        )
-    }
-
-    pub(crate) fn corner_radius(self, layout: LayoutKind) -> Option<sweets_config::CornerRadius> {
-        self.styles[layout_index(layout)].corner_radius
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_border_widths(widths: &[(LayoutKind, i32)]) -> Self {
-        let mut overrides = Self::default();
-        for (layout, width) in widths {
-            overrides.styles[layout_index(*layout)].border_width = Some((*width).max(0));
-        }
-        overrides
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_gaps(
-        mut self,
-        layout: LayoutKind,
-        inner: Option<i32>,
-        outer: Option<LayoutEdges>,
-        smart: Option<bool>,
-    ) -> Self {
-        let style = &mut self.styles[layout_index(layout)];
-        style.gaps_inner = inner.map(|value| value.max(0));
-        style.gaps_outer = outer;
-        style.gaps_smart = smart;
-        self
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_corner_radius(
-        mut self,
-        layout: LayoutKind,
-        radius: sweets_config::CornerRadius,
-    ) -> Self {
-        self.styles[layout_index(layout)].corner_radius = Some(radius);
-        self
-    }
-}
-
-const fn layout_index(layout: LayoutKind) -> usize {
-    match layout {
-        LayoutKind::Tile => 0,
-        LayoutKind::Monocle => 1,
-        LayoutKind::Centered => 2,
-        LayoutKind::Grid => 3,
-        LayoutKind::Columns => 4,
-        LayoutKind::Deck => 5,
-        LayoutKind::Dwindle => 6,
-        LayoutKind::Scrolling => 7,
     }
 }
 

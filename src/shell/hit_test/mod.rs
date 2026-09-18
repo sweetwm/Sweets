@@ -1274,7 +1274,7 @@ impl ShellState {
             .and_then(|decision| decision.policy().corner_radius());
         resolved_corner_radius(
             self.window.corner_radius(),
-            self.desktop.layout_corner_radius(id),
+            self.desktop.style_corner_radius(id),
             rule,
             self.desktop.is_fullscreen(id),
             self.desktop

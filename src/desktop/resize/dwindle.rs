@@ -77,7 +77,7 @@ impl DesktopState {
         let Some(bounds) = workspace.last_bounds else {
             return empty_resize();
         };
-        let gaps = self.layout_styles.gaps(workspace.layout, self.gaps);
+        let gaps = self.gaps_for(workspace);
         let mut splits = Vec::with_capacity(2);
         let mut edges = ResizeEdge::new(false, false, false, false);
         for (selected, axis, edge_low) in [

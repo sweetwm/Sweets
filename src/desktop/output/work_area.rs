@@ -21,7 +21,9 @@ impl DesktopState {
         work_areas: &[(String, LayoutRect)],
     ) -> bool {
         self.outputs.iter().any(|output| {
-            self.struts.inset(work_area_source(output, work_areas)) != output.work_area
+            self.struts_for_output(&output.name)
+                .inset(work_area_source(output, work_areas))
+                != output.work_area
         })
     }
 
@@ -40,22 +42,31 @@ impl DesktopState {
     }
 
     /// applies struts to each output's reported work area and retiles what moved
-    fn apply_work_area_sources(&mut self, sources: Vec<(OutputId, LayoutRect)>) -> bool {
+    pub(in crate::desktop) fn apply_work_area_sources(
+        &mut self,
+        sources: Vec<(OutputId, LayoutRect)>,
+    ) -> bool {
         let mut changes = Vec::new();
         for (output_id, source) in sources {
-            let Some(output) = self
+            let struts = self
                 .outputs
-                .iter_mut()
+                .iter()
                 .find(|output| output.id == output_id)
-            else {
+                .map(|output| self.struts_for_output(&output.name));
+            let (Some(struts), Some(output)) = (
+                struts,
+                self.outputs
+                    .iter_mut()
+                    .find(|output| output.id == output_id),
+            ) else {
                 continue;
             };
-            let area = self.struts.inset(source);
+            let area = struts.inset(source);
             output.work_area_source = source;
             if area == output.work_area {
                 continue;
             }
-            if !self.struts.fits(source) {
+            if !struts.fits(source) {
                 debug!(
                     output = output.name,
                     ?source,

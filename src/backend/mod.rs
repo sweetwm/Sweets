@@ -340,6 +340,14 @@ impl Backend {
         }
     }
 
+    /// every rule that applies to a connected output, rewritten to name it
+    pub(crate) fn resolve_monitor_rules(
+        &self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Vec<sweets_config::MonitorRule> {
+        output_config::resolve_monitor_rules(&self.connected_for_resolution(), rules)
+    }
+
     /// the connector whose rule asks to hold the initial selection
     pub(crate) fn startup_focus_output(
         &self,
