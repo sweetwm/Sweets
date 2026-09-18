@@ -122,6 +122,22 @@ impl DesktopState {
         }
     }
 
+    /// the slots a workspace's layout gives tiled, in that order
+    pub(super) fn tiled_slots(
+        &self,
+        workspace: WorkspaceRef,
+        bounds: LayoutRect,
+        tiled: &[ViewId],
+    ) -> Vec<LayoutRect> {
+        let weights = self.tiled_weights(tiled);
+        self.workspace(workspace)
+            .map(|record| {
+                self.arrangement(record, bounds, tiled.len(), &weights)
+                    .slots()
+            })
+            .unwrap_or_default()
+    }
+
     /// the tiled order index a point selects in layout a workspace would have once its order
     /// gains "entering"
     pub(super) fn prospective_index_at(
@@ -131,6 +147,34 @@ impl DesktopState {
         point: (f64, f64),
         lowest: usize,
     ) -> Option<usize> {
+        let prospect = self.prospect(workspace, entering)?;
+        if prospect.others.is_empty() {
+            return None;
+        }
+        (lowest.min(prospect.others.len())..=prospect.others.len())
+            .filter_map(|index| {
+                Some((
+                    distance_squared(self.prospective_slot_in(&prospect, index)?, point),
+                    index,
+                ))
+            })
+            .min_by(|(first, _), (second, _)| first.total_cmp(second))
+            .map(|(_, index)| index)
+    }
+
+    /// the slot "entering" would take at "index" among the views already
+    /// laid out on a workspace
+    pub(super) fn prospective_slot(
+        &self,
+        workspace: WorkspaceRef,
+        entering: ViewId,
+        index: usize,
+    ) -> Option<LayoutRect> {
+        let prospect = self.prospect(workspace, entering)?;
+        self.prospective_slot_in(&prospect, index.min(prospect.others.len()))
+    }
+
+    fn prospect(&self, workspace: WorkspaceRef, entering: ViewId) -> Option<Prospect<'_>> {
         let record = self.workspace(workspace)?;
         // a strip classifies a drop against its shown columns instead
         if record.layout == LayoutKind::Scrolling {
@@ -143,22 +187,36 @@ impl DesktopState {
             .copied()
             .filter(|id| *id != entering && self.participates_in_tiled_layout(*id))
             .collect::<Vec<_>>();
-        if others.is_empty() {
-            return None;
-        }
-        let entering_weights = self.tiled_weights(std::slice::from_ref(&entering));
-        let others_weights = self.tiled_weights(&others);
-        (lowest.min(others.len())..=others.len())
-            .filter_map(|index| {
-                let weights = insert_weights(&others_weights, &entering_weights, index);
-                let slots = self
-                    .arrangement(record, bounds, others.len() + 1, &weights)
-                    .slots();
-                Some((distance_squared(*slots.get(index)?, point), index))
-            })
-            .min_by(|(first, _), (second, _)| first.total_cmp(second))
-            .map(|(_, index)| index)
+        Some(Prospect {
+            record,
+            bounds,
+            entering_weights: self.tiled_weights(std::slice::from_ref(&entering)),
+            others_weights: self.tiled_weights(&others),
+            others,
+        })
     }
+
+    fn prospective_slot_in(&self, prospect: &Prospect<'_>, index: usize) -> Option<LayoutRect> {
+        let weights = insert_weights(&prospect.others_weights, &prospect.entering_weights, index);
+        self.arrangement(
+            prospect.record,
+            prospect.bounds,
+            prospect.others.len() + 1,
+            &weights,
+        )
+        .slots()
+        .get(index)
+        .copied()
+    }
+}
+
+/// a workspace's laid-out views, ready to be asked where one more would go
+struct Prospect<'a> {
+    record: &'a WorkspaceRecord,
+    bounds: LayoutRect,
+    others: Vec<ViewId>,
+    others_weights: TiledWeights,
+    entering_weights: TiledWeights,
 }
 
 /// squared distance from a point to a slot, zero while the slot covers it

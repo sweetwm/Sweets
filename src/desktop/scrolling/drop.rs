@@ -4,7 +4,7 @@ use tracing::debug;
 
 use super::ColumnId;
 use crate::desktop::{DesktopState, ViewId, WorkspaceRef};
-use crate::layout::{self, LayoutKind, ShownColumn, StripDrop};
+use crate::layout::{self, LayoutKind, LayoutRect, ShownColumn, StripAxes, StripDrop};
 
 /// drop resolved to a place in a strips tiled order
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -15,12 +15,47 @@ pub(in crate::desktop) enum StripEntry {
     Join { index: usize, column: ColumnId },
 }
 
+/// a point classified against a strip as its viewport shows it
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::desktop) struct StripTarget {
+    pub(in crate::desktop) drop: StripDrop,
+    shown: Vec<ShownColumn>,
+    axes: StripAxes,
+    lane: LayoutRect,
+    visible: (i32, i32),
+}
+
+impl StripTarget {
+    /// the column a join enters, or the gap a new column opens in
+    pub(in crate::desktop) fn shape(&self) -> LayoutRect {
+        let lane = (
+            self.axes.along_span(self.lane),
+            self.axes.across_screen_span(self.lane),
+        );
+        let (along, across) = layout::drop_shape(&self.shown, self.drop, lane, self.visible);
+        self.axes.screen_rect(along, across)
+    }
+}
+
 impl DesktopState {
+    /// where a view let go at point would enter this workspace's strip
+    #[cfg(test)]
     pub(in crate::desktop) fn strip_drop_entry(
         &mut self,
         workspace: WorkspaceRef,
         point: (f64, f64),
     ) -> Option<StripEntry> {
+        let target = self.strip_target(workspace, point)?;
+        self.strip_entry(workspace, target.drop)
+    }
+
+    /// classifies point against the strip's shown columns. Views that do
+    /// not take part in the layout, a dragged one among them, form no column
+    pub(in crate::desktop) fn strip_target(
+        &mut self,
+        workspace: WorkspaceRef,
+        point: (f64, f64),
+    ) -> Option<StripTarget> {
         let record = self.workspace(workspace)?;
         if record.layout != LayoutKind::Scrolling {
             return None;
@@ -54,6 +89,21 @@ impl DesktopState {
             });
         }
         let drop = layout::classify_drop(&shown, axes.point(point));
+        Some(StripTarget {
+            drop,
+            shown,
+            axes,
+            lane: bounds,
+            visible: axes.along_span(output.unwrap_or(bounds)),
+        })
+    }
+
+    /// the place in the tiled order a classified drop names
+    pub(in crate::desktop) fn strip_entry(
+        &mut self,
+        workspace: WorkspaceRef,
+        drop: StripDrop,
+    ) -> Option<StripEntry> {
         let runs = self.column_runs(workspace);
         let order = self.workspace(workspace)?.tiled_order.clone();
         let position = |id: ViewId| order.iter().position(|candidate| *candidate == id);
@@ -73,16 +123,17 @@ impl DesktopState {
                 }
             }
         };
-        debug!(?point, ?drop, ?entry, "window dropped onto a strip");
+        debug!(?drop, ?entry, "window dropped onto a strip");
         Some(entry)
     }
 
-    /// lets `id` go at `point` on its own strip. False when it is not on one
+    /// lets id go on its own strip where drop classified it. False when
+    /// it is not on one
     pub(in crate::desktop) fn drop_onto_own_strip(
         &mut self,
         id: ViewId,
         workspace: WorkspaceRef,
-        point: (f64, f64),
+        drop: Option<StripDrop>,
     ) -> bool {
         if self
             .workspace(workspace)
@@ -97,7 +148,7 @@ impl DesktopState {
             return false;
         };
         record.tiled_order.remove(from);
-        let entry = self.strip_drop_entry(workspace, point);
+        let entry = drop.and_then(|drop| self.strip_entry(workspace, drop));
         let index = match entry {
             Some(StripEntry::Column(index)) => {
                 self.leave_column(id);

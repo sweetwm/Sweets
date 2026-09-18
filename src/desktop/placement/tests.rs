@@ -667,3 +667,61 @@ fn a_move_grab_is_dragging_only_once_it_has_travelled() {
     assert!(!desktop.mark_move_overlay_moved(view));
     assert_eq!(desktop.dragged_view(), None);
 }
+
+#[test]
+fn insert_hint_names_the_slot_the_drop_lands_in() {
+    let hint_then_drop = |delta: (i32, i32), point: (f64, f64)| {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            OutputDescriptor::test("left", LayoutRect::new((0, 0), (1000, 600))),
+            OutputDescriptor::test("right", LayoutRect::new((1000, 0), (1000, 700))),
+        ]);
+        let views = (0..3)
+            .map(|_| {
+                let id = desktop.create_view(false).expect("view");
+                assert!(desktop.map_view(id));
+                id
+            })
+            .collect::<Vec<_>>();
+        assert!(desktop.focus_output(Direction::Right));
+        let resident = desktop.create_view(false).expect("resident");
+        assert!(desktop.map_view(resident));
+        assert!(desktop.focus_output(Direction::Left));
+        // new windows enter as master, so the first one is the bottom of the stack
+        let dragged = views[0];
+        assert_eq!(
+            desktop.target(dragged),
+            Some(LayoutRect::new((500, 300), (500, 300)))
+        );
+        desktop.focus(dragged);
+
+        let grab = desktop
+            .begin_tiled_move(dragged, TiledMoveAnchor::Preserve)
+            .expect("tiled grab");
+        assert!(desktop.update_tiled_move(&grab, delta));
+        assert!(desktop.mark_move_overlay_moved(dragged));
+        let hint = desktop.tiled_drop_hint(&grab, point);
+        assert!(desktop.finish_tiled_move(&grab, point).is_some());
+        let landed = desktop
+            .output_name_for_view(dragged)
+            .map(str::to_owned)
+            .zip(desktop.target(dragged));
+        (hint, landed)
+    };
+
+    for (delta, point) in [
+        // up past the stack slot above
+        ((0, -250), (750.0, 200.0)),
+        // across into the master
+        ((-450, 0), (300.0, 450.0)),
+        // not far enough to cross anything
+        ((3, 0), (760.0, 450.0)),
+        // onto the other output, on the master side and the stack side
+        ((500, 0), (1_200.0, 350.0)),
+        ((1_100, 0), (1_800.0, 350.0)),
+    ] {
+        let (hint, landed) = hint_then_drop(delta, point);
+        assert!(hint.is_some(), "a drag at {point:?} resolves a hint");
+        assert_eq!(hint, landed, "the hint at {point:?} is where it landed");
+    }
+}

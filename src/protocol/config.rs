@@ -50,6 +50,10 @@ impl State {
         self.sync_border_resize_cursor();
     }
 
+    pub(crate) fn replace_insert_hint(&mut self, paint: Option<sweets_config::BorderPaint>) {
+        self.shell.replace_insert_hint(paint);
+    }
+
     pub(crate) fn replace_startup_focus_output(&mut self, output: Option<String>) {
         self.shell.replace_startup_focus_output(output);
     }

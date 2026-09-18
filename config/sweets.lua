@@ -91,6 +91,9 @@ sweets.general({
     resize_on_border = false,
     -- Extra logical pixels outside the border that still count as the border.
     resize_border_grab = 8,
+    -- Where a MOD+left dragged tiled window would land. A colour, a gradient
+    -- table like a border colour, or false.
+    insert_hint = false,
     -- Frame rate for windows kept drawing by the render_unfocused window rule
     -- below. A cap from 1 to 60; nothing is paced unless a rule asks for it.
     render_unfocused_fps = 15,

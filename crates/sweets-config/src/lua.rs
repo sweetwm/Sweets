@@ -522,6 +522,22 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
                 .set_grab(grab as u16);
             Ok(())
         }
+        "insert_hint" => {
+            let paint = match value {
+                Value::Boolean(false) => None,
+                Value::Boolean(true) => {
+                    return Err(schema_error(
+                        "general.insert_hint must be a colour, a gradient table, or false",
+                    ));
+                }
+                value => Some(crate::border::lua::parse_paint(
+                    value,
+                    "general.insert_hint",
+                )?),
+            };
+            config.general_mut().set_insert_hint(paint);
+            Ok(())
+        }
         "render_unfocused_fps" => {
             let fps = integer_value(
                 value,

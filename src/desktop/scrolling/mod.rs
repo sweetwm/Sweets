@@ -222,7 +222,7 @@ pub(crate) use actions::{ColumnEdge, ColumnSide};
 pub(crate) use camera::RevealIntent;
 pub(super) use camera::ScrollCamera;
 use columns::{ColumnRun, ResolvedStrip};
-pub(super) use drop::StripEntry;
+pub(super) use drop::{StripEntry, StripTarget};
 pub(crate) use resize::StripResize;
 pub(crate) use sizing::ColumnSizing;
 

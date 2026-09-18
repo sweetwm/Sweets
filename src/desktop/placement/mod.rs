@@ -1,6 +1,7 @@
 use super::{DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation, WorkspaceRef};
 use crate::layout::LayoutRect;
 
+mod candidate;
 mod drop;
 mod entry;
 

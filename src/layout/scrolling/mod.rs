@@ -15,6 +15,7 @@ pub(crate) use axes::StripAxes;
 
 pub(crate) use pointer::{
     ShownColumn, StripDrop, StripEdge, classify_drop, compensated_viewport, dragged_width,
+    drop_shape,
 };
 pub(crate) use sizing::{expanded_width, next_preset};
 

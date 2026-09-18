@@ -58,6 +58,73 @@ pub(crate) fn classify_drop(columns: &[ShownColumn], point: (f64, f64)) -> Strip
     StripDrop::Column(nearest_gap(columns, x))
 }
 
+/// thinnest bar marking where a new column would open
+const NEW_COLUMN_HINT: i32 = 12;
+
+pub(crate) fn drop_shape(
+    columns: &[ShownColumn],
+    drop: StripDrop,
+    lane: ((i32, i32), (i32, i32)),
+    visible: (i32, i32),
+) -> ((i32, i32), (i32, i32)) {
+    let members = |column: &ShownColumn| {
+        column
+            .members
+            .iter()
+            .copied()
+            .reduce(|first, second| (first.0.min(second.0), first.1.max(second.1)))
+    };
+    if let StripDrop::Join { column, .. } = drop
+        && let Some(shown) = columns.get(column)
+    {
+        return (shown.span, members(shown).unwrap_or(lane.1));
+    }
+    let StripDrop::Column(index) = drop else {
+        return lane;
+    };
+    let Some(across) = columns
+        .iter()
+        .filter_map(members)
+        .reduce(|first, second| (first.0.min(second.0), first.1.max(second.1)))
+    else {
+        return lane;
+    };
+    let along = match (
+        index.checked_sub(1).and_then(|i| columns.get(i)),
+        columns.get(index),
+    ) {
+        (Some(previous), Some(next)) => {
+            let (low, high) = (previous.span.1, next.span.0);
+            if high.saturating_sub(low) >= NEW_COLUMN_HINT {
+                (low, high)
+            } else {
+                let middle = low.saturating_add(high) / 2;
+                let low = middle.saturating_sub(NEW_COLUMN_HINT / 2);
+                (low, low.saturating_add(NEW_COLUMN_HINT))
+            }
+        }
+        (None, Some(next)) => (next.span.0.saturating_sub(NEW_COLUMN_HINT), next.span.0),
+        (Some(previous), None) => (
+            previous.span.1,
+            previous.span.1.saturating_add(NEW_COLUMN_HINT),
+        ),
+        (None, None) => return lane,
+    };
+    (clamp_span(along, visible), across)
+}
+
+/// slides span into bounds without resizing it, when it fits
+fn clamp_span(span: (i32, i32), bounds: (i32, i32)) -> (i32, i32) {
+    let shift = if span.0 < bounds.0 {
+        bounds.0.saturating_sub(span.0)
+    } else if span.1 > bounds.1 {
+        bounds.1.saturating_sub(span.1)
+    } else {
+        0
+    };
+    (span.0.saturating_add(shift), span.1.saturating_add(shift))
+}
+
 fn nearest_gap(columns: &[ShownColumn], x: f64) -> usize {
     (0..=columns.len())
         .map(|boundary| {
