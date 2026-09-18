@@ -567,6 +567,8 @@ impl ShellState {
         // off in an ordinary session; see `audit::CoverageProbe`.
         let probing = self.drawn_coverage_probe_is_enabled();
         let mut drawn = Vec::new();
+        // below the window it is resolved for and above everything else
+        let mut insert_hint = self.insert_hint_element().zip(self.desktop.dragged_view());
         let mut elements = self
             .unmanaged_x11_scene_surfaces_for(purpose)
             .into_iter()
@@ -1136,7 +1138,15 @@ impl ShellState {
                 block_out.clip = slide_clip;
                 elements.push(SceneElement::Border(block_out));
             }
+            if insert_hint.as_ref().is_some_and(|(_, owner)| *owner == id) {
+                elements.extend(
+                    insert_hint
+                        .take()
+                        .map(|(hint, _)| SceneElement::Border(hint)),
+                );
+            }
         }
+        elements.extend(insert_hint.map(|(hint, _)| SceneElement::Border(hint)));
         for presentation in self.outgoing_of(super::OutgoingKind::is_vacated_slot) {
             if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
                 elements.push(replacement);

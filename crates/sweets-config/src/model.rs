@@ -454,6 +454,7 @@ pub struct GeneralConfig {
     snap: SnapConfig,
     border_resize: crate::BorderResize,
     render_unfocused_fps: RenderUnfocusedFps,
+    insert_hint: Option<crate::BorderPaint>,
 }
 
 impl GeneralConfig {
@@ -518,6 +519,11 @@ impl GeneralConfig {
         self.render_unfocused_fps
     }
 
+    /// paint for where a dragged tiled window would land, None when off
+    pub fn insert_hint(&self) -> Option<crate::BorderPaint> {
+        self.insert_hint
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
     }
@@ -565,6 +571,10 @@ impl GeneralConfig {
     pub(crate) fn set_render_unfocused_fps(&mut self, fps: RenderUnfocusedFps) {
         self.render_unfocused_fps = fps;
     }
+
+    pub(crate) fn set_insert_hint(&mut self, paint: Option<crate::BorderPaint>) {
+        self.insert_hint = paint;
+    }
 }
 
 impl Default for GeneralConfig {
@@ -582,6 +592,7 @@ impl Default for GeneralConfig {
             snap: SnapConfig::default(),
             border_resize: crate::BorderResize::default(),
             render_unfocused_fps: RenderUnfocusedFps::default(),
+            insert_hint: Some(crate::BorderPaint::solid(Rgba::new(0xc2, 0x7a, 0xff, 0x80))),
         }
     }
 }

@@ -63,6 +63,23 @@ impl StripAxes {
         }
     }
 
+    /// the screen rectangle an extent along the strip, in strip order and one
+    /// across it cover
+    pub(crate) fn screen_rect(self, along: (i32, i32), across: (i32, i32)) -> LayoutRect {
+        let along = if self.reversed() {
+            (along.1.saturating_neg(), along.0.saturating_neg())
+        } else {
+            along
+        };
+        let along_size = along.1.saturating_sub(along.0).max(0);
+        let across_size = across.1.saturating_sub(across.0).max(0);
+        if self.horizontal() {
+            LayoutRect::new((along.0, across.0), (along_size, across_size))
+        } else {
+            LayoutRect::new((across.0, along.0), (across_size, along_size))
+        }
+    }
+
     /// a screen point in strip order: along the strip, then across it
     pub(crate) fn point(self, point: (f64, f64)) -> (f64, f64) {
         let (along, across) = if self.horizontal() {

@@ -28,6 +28,7 @@ mod grab;
 mod hit_test;
 mod idle;
 mod image;
+mod insert_hint;
 mod layer;
 mod lifecycle;
 mod opening;
@@ -135,6 +136,7 @@ pub(crate) struct ShellState {
     move_cross_monitor: bool,
     drag_center_cursor: bool,
     border_resize: sweets_config::BorderResize,
+    insert_hint: insert_hint::InsertHint,
     opening_rules: OpeningRuleSet,
     appearance_rules: AppearanceRuleSet,
     presentation_audit: audit::PresentationAudit,
@@ -248,6 +250,7 @@ impl ShellState {
             move_cross_monitor: config.general().move_cross_monitor(),
             drag_center_cursor: config.general().drag_center_cursor(),
             border_resize: config.general().border_resize(),
+            insert_hint: insert_hint::InsertHint::new(config.general().insert_hint()),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
             appearance_rules: AppearanceRuleSet::new(0, config.window(), config.window_rules()),
             presentation_audit: audit::PresentationAudit::default(),

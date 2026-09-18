@@ -25,8 +25,8 @@ pub(crate) use master_stack::{arrange as master_stack, arrange_weighted as maste
 pub(crate) use monocle::arrange as monocle;
 pub(crate) use scrolling::{
     ShownColumn, Strip, StripAxes, StripColumn, StripDrop, StripEdge, StripMember, StripWidth,
-    WidthBounds, classify_drop, compensated_viewport, dragged_width, expanded_width, next_preset,
-    proportion_for,
+    WidthBounds, classify_drop, compensated_viewport, dragged_width, drop_shape, expanded_width,
+    next_preset, proportion_for,
 };
 pub(crate) use sweets_config::LayoutKind;
 

@@ -185,6 +185,9 @@ impl ShellState {
             // travelled, so a client titlebar press that never moves cannot
             // start a crossfade it immediately reverses
             self.desktop.mark_move_overlay_moved(grab.view_id());
+            if let WindowGrabStart::Tiled(grab) = grab {
+                self.refresh_insert_hint(grab, point);
+            }
         }
         self.reconfigure_popups_for_output();
         true
@@ -199,6 +202,7 @@ impl ShellState {
         let view_id = grab.view_id();
         let mut topology_changed = false;
         if let WindowGrabStart::Tiled(grab) = grab {
+            self.clear_insert_hint();
             self.capture_resize_presentation();
             // a release lets go of what is on screen, which is the anchored
             // rectangle plus whatever centering residual is left.
@@ -261,6 +265,7 @@ impl ShellState {
     pub(crate) fn cancel_window_grab_state(&mut self, grab: &WindowGrabStart, kind: GrabKind) {
         let view_id = grab.view_id();
         if let WindowGrabStart::Tiled(grab) = grab {
+            self.clear_insert_hint();
             self.capture_resize_presentation();
             self.end_drag_centering(view_id);
             self.desktop.cancel_tiled_move(grab);

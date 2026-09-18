@@ -174,6 +174,7 @@ impl State {
             drag_center_cursor_changed = report.drag_center_cursor_changed,
             snap_changed = report.snap_changed,
             border_resize_changed = report.border_resize_changed,
+            insert_hint_changed = report.insert_hint_changed,
             render_unfocused_fps_changed = report.render_unfocused_fps_changed,
             visible_layout_changed = report.visible_layout_changed,
             monitor_rules_changed = report.monitor_rules_changed,
@@ -257,6 +258,8 @@ impl State {
         let snap_changed = candidate.general().snap() != previous.general().snap();
         let border_resize_changed =
             candidate.general().border_resize() != previous.general().border_resize();
+        let insert_hint_changed =
+            candidate.general().insert_hint() != previous.general().insert_hint();
         let render_unfocused_fps_changed =
             candidate.general().render_unfocused_fps() != previous.general().render_unfocused_fps();
         let monitor_rules_changed =
@@ -380,6 +383,9 @@ impl State {
         }
         if border_resize_changed {
             self.replace_border_resize(candidate.general().border_resize());
+        }
+        if insert_hint_changed {
+            self.replace_insert_hint(candidate.general().insert_hint());
         }
         if render_unfocused_fps_changed {
             self.replace_render_unfocused_fps(candidate.general().render_unfocused_fps());
@@ -510,6 +516,7 @@ impl State {
             drag_center_cursor_changed,
             snap_changed,
             border_resize_changed,
+            insert_hint_changed,
             render_unfocused_fps_changed,
             visible_layout_changed,
             monitor_rules_changed,
@@ -571,6 +578,7 @@ struct ConfigApplyReport {
     drag_center_cursor_changed: bool,
     snap_changed: bool,
     border_resize_changed: bool,
+    insert_hint_changed: bool,
     render_unfocused_fps_changed: bool,
     visible_layout_changed: bool,
     monitor_rules_changed: bool,
@@ -629,6 +637,7 @@ impl ConfigApplyReport {
             || self.drag_center_cursor_changed
             || self.snap_changed
             || self.border_resize_changed
+            || self.insert_hint_changed
             || self.render_unfocused_fps_changed
             || self.monitor_rules_changed
             || self.workspace_rules_changed

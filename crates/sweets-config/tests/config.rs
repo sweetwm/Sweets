@@ -103,6 +103,22 @@ fn border_colors_accept_gradients() -> Result<(), sweets_config::ConfigError> {
     assert!(loaded.border().unfocused().is_solid());
     assert_eq!(loaded.border().unfocused().angle(), 0);
     assert!(loaded.border().urgent().is_solid());
+
+    // the insert hint shares that paint and false is what turns it off
+    let loaded = load_source(
+        source(),
+        br##"sweets.general({ insert_hint = { "#112233", "#44556680" } })"##,
+    )?;
+    let hint = loaded.general().insert_hint().map(stops);
+    assert_eq!(
+        hint,
+        Some(vec![[0x11, 0x22, 0x33, 0xff], [0x44, 0x55, 0x66, 0x80]])
+    );
+    let loaded = load_source(source(), br#"sweets.general({ insert_hint = false })"#)?;
+    assert_eq!(loaded.general().insert_hint(), None);
+    assert!(
+        load_source(source(), b"").is_ok_and(|config| config.general().insert_hint().is_some())
+    );
     Ok(())
 }
 
@@ -1223,6 +1239,10 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ resize_border_grab = "8" })"#,
         // the cap is enforced rather than advisory: a value outside it would
         // make this an unbounded wake-up, which is the one thing it must not be
+        // `true` names no colour, so it is not a way to turn the hint on
+        br#"sweets.general({ insert_hint = true })"#,
+        br#"sweets.general({ insert_hint = "purple" })"#,
+        br#"sweets.general({ insert_hint = 1 })"#,
         br#"sweets.general({ render_unfocused_fps = 0 })"#,
         br#"sweets.general({ render_unfocused_fps = 61 })"#,
         br#"sweets.general({ render_unfocused_fps = 15.5 })"#,

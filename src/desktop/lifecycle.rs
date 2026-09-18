@@ -304,15 +304,7 @@ impl DesktopState {
         let maximized_target = self.maximized_target(workspace_id);
         let targets = match bounds {
             Some(bounds) if scrolling => self.scrolling_slots(workspace_id, bounds),
-            Some(bounds) => {
-                let weights = self.tiled_weights(&tiled);
-                self.workspace(workspace_id)
-                    .map(|workspace| {
-                        self.arrangement(workspace, bounds, tiled.len(), &weights)
-                            .slots()
-                    })
-                    .unwrap_or_default()
-            }
+            Some(bounds) => self.tiled_slots(workspace_id, bounds, &tiled),
             None => Vec::new(),
         };
         let assignments = tiled.into_iter().zip(targets).collect::<Vec<_>>();
