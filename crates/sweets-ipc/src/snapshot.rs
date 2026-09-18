@@ -139,6 +139,8 @@ pub struct WindowSnapshot {
     pub fullscreen: bool,
     pub windowed_fullscreen: bool,
     pub urgent: bool,
+    /// the client missed its ping deadline and has not answered since
+    pub unresponsive: bool,
     pub idle_inhibit: bool,
     pub icon: Option<WindowIconSnapshot>,
 }

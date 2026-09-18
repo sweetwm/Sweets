@@ -247,7 +247,7 @@ impl Runtime {
         let wayland_socket_token = event_loop
             .handle()
             .insert_source(socket, |stream, _, state| {
-                let connection_data = state.new_connection_data();
+                let connection_data = state.new_connection_data(&stream);
                 match state
                     .display_handle
                     .insert_client(stream, Arc::new(connection_data))

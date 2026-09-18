@@ -144,6 +144,8 @@ impl DirectCommand {
 pub enum BindingAction {
     Spawn(DirectCommand),
     Close,
+    /// ends the focused window's process: SIGTERM, then SIGKILL
+    ForceClose,
     Quit,
     ReloadConfig,
     DismissError,

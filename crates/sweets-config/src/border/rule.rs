@@ -1,4 +1,4 @@
-use crate::BorderPaint;
+use crate::{BorderPaint, BorderState};
 
 /// what one rule's border says about the ring's width
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -14,6 +14,7 @@ pub struct BorderOverride {
     pub(crate) focused: Option<BorderPaint>,
     pub(crate) unfocused: Option<BorderPaint>,
     pub(crate) urgent: Option<BorderPaint>,
+    pub(crate) unresponsive: Option<BorderPaint>,
 }
 
 impl BorderOverride {
@@ -44,15 +45,18 @@ impl BorderOverride {
         self.urgent
     }
 
-    /// the paint for one focus state, None inheriting it. Focus wins over
-    /// urgency here exactly as it does in the global policy
-    pub fn paint_for(self, focused: bool, urgent: bool) -> Option<BorderPaint> {
-        if focused {
-            self.focused
-        } else if urgent {
-            self.urgent
-        } else {
-            self.unfocused
+    /// paint for a view whose client stopped answering pings
+    pub fn unresponsive(self) -> Option<BorderPaint> {
+        self.unresponsive
+    }
+
+    /// the paint for one state, None inheriting it
+    pub fn paint_for(self, state: BorderState) -> Option<BorderPaint> {
+        match state {
+            BorderState::Unresponsive => self.unresponsive,
+            BorderState::Focused => self.focused,
+            BorderState::Urgent => self.urgent,
+            BorderState::Unfocused => self.unfocused,
         }
     }
 
@@ -70,6 +74,9 @@ impl BorderOverride {
         if let Some(paint) = other.urgent {
             self.urgent = Some(paint);
         }
+        if let Some(paint) = other.unresponsive {
+            self.unresponsive = Some(paint);
+        }
     }
 
     pub(crate) fn is_empty(self) -> bool {
@@ -77,13 +84,14 @@ impl BorderOverride {
             && self.focused.is_none()
             && self.unfocused.is_none()
             && self.urgent.is_none()
+            && self.unresponsive.is_none()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{BorderOverride, BorderWidthOverride};
-    use crate::{BorderPaint, Rgba};
+    use crate::{BorderPaint, BorderState, Rgba};
 
     const RED: Rgba = Rgba::new(0xff, 0, 0, 0xff);
     const BLUE: Rgba = Rgba::new(0, 0, 0xff, 0xff);
@@ -120,18 +128,32 @@ mod tests {
         assert_eq!(resolved.fixed_width(), None);
     }
 
+    /// the marker is only useful on the window being closed, which is
+    /// usually the focused one, so it wins over focus
     #[test]
-    fn focus_wins_over_urgency() {
+    fn unresponsive_wins_over_focus_which_wins_over_urgency() {
+        assert_eq!(
+            BorderState::resolve(true, true, true),
+            BorderState::Unresponsive
+        );
+        assert_eq!(
+            BorderState::resolve(true, true, false),
+            BorderState::Focused
+        );
+        assert_eq!(
+            BorderState::resolve(false, true, false),
+            BorderState::Urgent
+        );
         let overlay = BorderOverride {
             focused: Some(BorderPaint::solid(RED)),
             urgent: Some(BorderPaint::solid(BLUE)),
             ..Default::default()
         };
-        assert_eq!(overlay.paint_for(true, true), Some(BorderPaint::solid(RED)));
         assert_eq!(
-            overlay.paint_for(false, true),
-            Some(BorderPaint::solid(BLUE))
+            overlay.paint_for(BorderState::Unresponsive),
+            None,
+            "a rule naming only focus leaves the unresponsive paint inherited"
         );
-        assert_eq!(overlay.paint_for(false, false), None);
+        assert_eq!(overlay.paint_for(BorderState::Unfocused), None);
     }
 }

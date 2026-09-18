@@ -1,9 +1,9 @@
 use std::path::Path;
 
 use sweets_config::{
-    BlurMode, BorderWidthOverride, ConfigErrorKind, DimState, IdleInhibitMode, IdleInhibitState,
-    OpacityState, ViewAppearance, ViewDim, ViewIdentity, ViewOpacity, WINDOW_RULE_AGGREGATE_BYTES,
-    WINDOW_RULE_LIMIT, load_source,
+    BlurMode, BorderState, BorderWidthOverride, ConfigErrorKind, DimState, IdleInhibitMode,
+    IdleInhibitState, OpacityState, ViewAppearance, ViewDim, ViewIdentity, ViewOpacity,
+    WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_LIMIT, load_source,
 };
 
 fn source() -> &'static Path {
@@ -225,13 +225,13 @@ fn window_rule_border_overlays_field_by_field() -> Result<(), sweets_config::Con
     assert_eq!(border.fixed_width(), Some(0));
     assert_eq!(
         border
-            .paint_for(true, false)
+            .paint_for(BorderState::Focused)
             .map(|paint| paint.stops()[0].as_f32()),
         Some([0.0, 1.0, 0.0, 1.0])
     );
     // a rule naming one state leaves the others inherited
-    assert_eq!(border.paint_for(false, false), None);
-    assert_eq!(border.paint_for(false, true), None);
+    assert_eq!(border.paint_for(BorderState::Unfocused), None);
+    assert_eq!(border.paint_for(BorderState::Urgent), None);
 
     let kept = ViewIdentity::xdg(
         Some("foot".to_owned()),
@@ -257,7 +257,7 @@ fn window_rule_border_overlays_field_by_field() -> Result<(), sweets_config::Con
     let other = ViewIdentity::xdg(Some("other".to_owned()), None, false, false);
     let border = config.resolve_view_appearance(&other).border();
     assert_eq!(border.width(), None);
-    assert_eq!(border.paint_for(true, false), None);
+    assert_eq!(border.paint_for(BorderState::Focused), None);
     Ok(())
 }
 

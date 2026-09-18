@@ -112,8 +112,11 @@ impl ShellState {
             self.border,
             view.map(|view| view.appearance_decision().border())
                 .unwrap_or_default(),
-            visually_focused == Some(id),
-            self.desktop.is_urgent(id),
+            sweets_config::BorderState::resolve(
+                visually_focused == Some(id),
+                self.desktop.is_urgent(id),
+                view.is_some_and(|view| view.unresponsive),
+            ),
         ));
         view.map_or(resolved, |view| view.border_fade.fill(resolved))
     }
@@ -148,8 +151,11 @@ impl ShellState {
             let target = BorderFill::from_config(resolved_border_paint(
                 border,
                 view.appearance_decision().border(),
-                focused,
-                desktop.is_urgent(id),
+                sweets_config::BorderState::resolve(
+                    focused,
+                    desktop.is_urgent(id),
+                    view.unresponsive,
+                ),
             ));
             live |= view
                 .border_fade
@@ -199,24 +205,16 @@ fn resolved_visual_focus(
         .or_else(|| presented.unwrap_or(current))
 }
 
-/// a matching rule's paint for this focus state wins over the global one and
-/// a rule naming only one state leaves the others inherited
+/// a matching rule's paint for this state wins over the global one and a
+/// rule naming only one state leaves the others inherited
 fn resolved_border_paint(
     config: sweets_config::BorderConfig,
     overlay: sweets_config::BorderOverride,
-    focused: bool,
-    urgent: bool,
+    state: sweets_config::BorderState,
 ) -> sweets_config::BorderPaint {
-    if let Some(paint) = overlay.paint_for(focused, urgent) {
-        return paint;
-    }
-    if focused {
-        config.focused()
-    } else if urgent {
-        config.urgent()
-    } else {
-        config.unfocused()
-    }
+    overlay
+        .paint_for(state)
+        .unwrap_or_else(|| config.paint_for(state))
 }
 
 #[cfg(test)]
@@ -226,6 +224,7 @@ mod tests {
     use super::{BorderFade, BorderFill};
     use crate::desktop::DesktopState;
     use smithay::backend::renderer::Color32F;
+    use sweets_config::BorderState;
 
     fn focused() -> BorderFill {
         BorderFill::solid(Color32F::new(1.0, 0.0, 0.0, 1.0))
@@ -345,15 +344,15 @@ mod tests {
         let config = sweets_config::BorderConfig::default();
         let none = sweets_config::BorderOverride::default();
         assert_eq!(
-            super::resolved_border_paint(config, none, true, true),
+            super::resolved_border_paint(config, none, BorderState::resolve(true, true, false)),
             config.focused()
         );
         assert_eq!(
-            super::resolved_border_paint(config, none, false, true),
+            super::resolved_border_paint(config, none, BorderState::Urgent),
             config.urgent()
         );
         assert_eq!(
-            super::resolved_border_paint(config, none, false, false),
+            super::resolved_border_paint(config, none, BorderState::Unfocused),
             config.unfocused()
         );
     }
@@ -367,15 +366,15 @@ mod tests {
             "sweets.window_rule({ app_id = \"a\", border = { focused = \"#00ff00\" } })",
         );
         assert_eq!(
-            super::resolved_border_paint(config, overlay, true, false).stops()[0].as_f32(),
+            super::resolved_border_paint(config, overlay, BorderState::Focused).stops()[0].as_f32(),
             [0.0, 1.0, 0.0, 1.0]
         );
         assert_eq!(
-            super::resolved_border_paint(config, overlay, false, false),
+            super::resolved_border_paint(config, overlay, BorderState::Unfocused),
             config.unfocused()
         );
         assert_eq!(
-            super::resolved_border_paint(config, overlay, false, true),
+            super::resolved_border_paint(config, overlay, BorderState::Urgent),
             config.urgent()
         );
     }

@@ -128,6 +128,7 @@ fn observed_window(view: &ToplevelSnapshot) -> ObservedWindow {
         fullscreen: view.fullscreen,
         windowed_fullscreen: view.windowed_fullscreen,
         urgent: view.urgent,
+        unresponsive: view.unresponsive,
         target: view.target,
     }
 }

@@ -303,6 +303,8 @@ pub(super) fn capabilities() -> Capabilities {
         actions: [
             "close",
             "close_window",
+            "force_close",
+            "force_close_window",
             "focus",
             "focus_window",
             "focus_output",
@@ -422,6 +424,7 @@ fn window_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> WindowSnapshot {
         fullscreen: snapshot.fullscreen,
         windowed_fullscreen: snapshot.windowed_fullscreen,
         urgent: snapshot.urgent,
+        unresponsive: snapshot.unresponsive,
         idle_inhibit: snapshot.idle_inhibit,
         icon: snapshot.icon.as_ref().map(window_icon_snapshot),
     }

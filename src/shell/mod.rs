@@ -31,6 +31,7 @@ mod image;
 mod layer;
 mod lifecycle;
 mod opening;
+mod owner;
 mod pointer;
 mod popup;
 mod relayout;
@@ -99,6 +100,7 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) floating: bool,
     pub(crate) pinned: bool,
     pub(crate) urgent: bool,
+    pub(crate) unresponsive: bool,
     pub(crate) idle_inhibit: bool,
     pub(crate) workspace: crate::desktop::WorkspaceRef,
     pub(crate) special_name: Option<sweets_config::SpecialName>,
@@ -508,27 +510,20 @@ impl ShellState {
         (true, self.desktop.set_urgent(id))
     }
 
-    pub(crate) fn close_focused(&self) -> bool {
-        let Some(focused) = self.desktop.focused() else {
-            return false;
-        };
-        let Some(view) = self.views.iter().find(|view| view.id() == focused) else {
-            return false;
-        };
+    pub(crate) fn close_focused(&self) -> Option<ViewId> {
+        let focused = self.desktop.focused()?;
+        let view = self.views.iter().find(|view| view.id() == focused)?;
         view.send_close();
-        true
+        Some(focused)
     }
 
-    pub(crate) fn close_toplevel(&self, surface: &WlSurface) -> bool {
-        let Some(view) = self
+    pub(crate) fn close_toplevel(&self, surface: &WlSurface) -> Option<ViewId> {
+        let view = self
             .views
             .iter()
-            .find(|view| view.root_surface() == surface && self.desktop.is_mapped(view.id()))
-        else {
-            return false;
-        };
+            .find(|view| view.root_surface() == surface && self.desktop.is_mapped(view.id()))?;
         view.send_close();
-        true
+        Some(view.id())
     }
 
     pub(crate) fn close_toplevel_by_id(&self, id: ViewId) -> bool {
@@ -646,6 +641,7 @@ impl ShellState {
             floating: self.desktop.is_floating(view.id()),
             pinned: self.desktop.is_pinned(view.id()),
             urgent: self.desktop.is_urgent(view.id()),
+            unresponsive: view.unresponsive,
             idle_inhibit: self.view_inhibits_idle(view),
             workspace,
             special_name: self.desktop.special_name_for_view(view.id()).cloned(),

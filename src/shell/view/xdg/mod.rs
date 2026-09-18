@@ -64,6 +64,10 @@ impl XdgView {
         }
     }
 
+    pub(super) fn surface(&self) -> &ToplevelSurface {
+        &self.surface
+    }
+
     pub(super) fn windowed_fullscreen(&self) -> bool {
         self.windowed_fullscreen
     }

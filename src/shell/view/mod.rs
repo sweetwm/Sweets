@@ -65,6 +65,8 @@ pub(super) struct View {
     pub(super) motion: Option<super::transition::motion::GeometryMotion>,
     pub(super) open: Option<super::transition::open::OpeningPresentation>,
     content_revision: u64,
+    /// the owning client missed its ping deadline and has not answered since
+    pub(super) unresponsive: bool,
 }
 
 impl View {
@@ -90,6 +92,7 @@ impl View {
             motion: None,
             open: None,
             content_revision: 0,
+            unresponsive: false,
         }
     }
 
@@ -121,6 +124,7 @@ impl View {
             motion: None,
             open: None,
             content_revision: 0,
+            unresponsive: false,
         }
     }
 
@@ -150,6 +154,10 @@ impl View {
 
     pub(super) fn x11_surface(&self) -> Option<X11Surface> {
         self.backend.x11_surface()
+    }
+
+    pub(super) fn xdg_toplevel(&self) -> Option<&ToplevelSurface> {
+        self.backend.xdg_toplevel()
     }
 
     pub(super) fn is_x11(&self) -> bool {

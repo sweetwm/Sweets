@@ -32,6 +32,7 @@ local colors = {
     magenta = "#C27AFF",
     gray = "#333338",
     red = "#F7768E",
+    yellow = "#E0AF68",
     background = "#12121c",
     dim = "#000000A6",
 }
@@ -163,6 +164,8 @@ sweets.border({
     focused = colors.magenta,
     unfocused = colors.gray,
     urgent = colors.red,
+    -- A window that ignored a close for five seconds; see force_close.
+    unresponsive = colors.yellow,
 })
 
 -- Managed window corner radius in logical pixels.
@@ -815,6 +818,11 @@ sweets.bind("MOD+Shift+M", "restore_minimized")
 -- browser presentation while your notes stay on screen beside it. MOD+F is
 -- ordinary fullscreen. XWayland windows refuse, and not every client reacts.
 -- sweets.bind("MOD+Ctrl+Shift+F", "toggle_windowed_fullscreen")
+
+-- End the focused window's application when it will not close: SIGTERM, then
+-- SIGKILL three seconds later. Its other windows close too. XWayland windows
+-- refuse, because they all share one Xwayland process.
+-- sweets.bind("MOD+Ctrl+Q", "force_close")
 
 -- Recenter the focused floating window. Tiled windows are unaffected.
 -- sweets.bind("MOD+C", "center_window")

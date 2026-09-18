@@ -33,6 +33,7 @@ pub(crate) struct ObservedWindow {
     pub(crate) fullscreen: bool,
     pub(crate) windowed_fullscreen: bool,
     pub(crate) urgent: bool,
+    pub(crate) unresponsive: bool,
     pub(crate) target: Option<LayoutRect>,
 }
 
@@ -368,6 +369,7 @@ mod tests {
                 fullscreen: false,
                 windowed_fullscreen: false,
                 urgent: false,
+                unresponsive: false,
                 target: Some(crate::layout::LayoutRect::new((0, 0), (100, 100))),
             }],
             metadata: vec![ObservedWindowMetadata {
