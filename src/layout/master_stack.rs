@@ -1,22 +1,33 @@
-use super::{LayoutGaps, LayoutRect, MasterPosition, MasterRatio};
+use super::{LayoutGaps, LayoutRect, MasterCount, MasterPosition, MasterRatio};
 
 pub(crate) fn arrange(
     bounds: LayoutRect,
     view_count: usize,
     master_ratio: MasterRatio,
     master_position: MasterPosition,
+    masters: MasterCount,
     gaps: LayoutGaps,
 ) -> Vec<LayoutRect> {
-    arrange_weighted(bounds, view_count, master_ratio, master_position, gaps, &[])
+    arrange_weighted(
+        bounds,
+        view_count,
+        master_ratio,
+        master_position,
+        masters,
+        gaps,
+        &[],
+    )
 }
 
+/// `weights` is one per tile in tiled order, masters first
 pub(crate) fn arrange_weighted(
     bounds: LayoutRect,
     view_count: usize,
     master_ratio: MasterRatio,
     master_position: MasterPosition,
+    masters: MasterCount,
     gaps: LayoutGaps,
-    stack_weights: &[u32],
+    weights: &[u32],
 ) -> Vec<LayoutRect> {
     let width = bounds.size.0.max(0);
     let height = bounds.size.1.max(0);
@@ -24,21 +35,39 @@ pub(crate) fn arrange_weighted(
         return Vec::new();
     }
     let tiled_bounds = outer_gap_bounds(bounds, gaps, view_count);
-    if view_count == 1 {
-        return vec![tiled_bounds];
+    let horizontal_split = master_position.horizontal_split();
+    let (primary_origin, primary_span, cross_origin, cross_span) = if horizontal_split {
+        (
+            tiled_bounds.location.0,
+            tiled_bounds.size.0,
+            tiled_bounds.location.1,
+            tiled_bounds.size.1,
+        )
+    } else {
+        (
+            tiled_bounds.location.1,
+            tiled_bounds.size.1,
+            tiled_bounds.location.0,
+            tiled_bounds.size.0,
+        )
+    };
+    let master_count = masters.effective(view_count);
+    let stack_count = view_count - master_count;
+    let run = |primary, extent| Run {
+        horizontal_split,
+        primary,
+        extent,
+        cross_origin,
+        cross_span,
+        inner_gap: gaps.inner,
+    };
+    let mut tiles = Vec::with_capacity(view_count);
+    // every tile is a master, so the master area is the whole tiled area
+    if stack_count == 0 {
+        run(primary_origin, primary_span).push(&mut tiles, master_count, weights);
+        return tiles;
     }
 
-    let horizontal_split = master_position.horizontal_split();
-    let primary_span = if horizontal_split {
-        tiled_bounds.size.0
-    } else {
-        tiled_bounds.size.1
-    };
-    let cross_span = if horizontal_split {
-        tiled_bounds.size.1
-    } else {
-        tiled_bounds.size.0
-    };
     let split_gap = bounded_inner_gap(primary_span, 2, gaps.inner);
     let partition_span = primary_span.saturating_sub(split_gap);
     let master_extent = if partition_span <= 1 {
@@ -52,22 +81,6 @@ pub(crate) fn arrange_weighted(
         .clamp(1, partition_span - 1)
     };
     let stack_extent = partition_span.saturating_sub(master_extent);
-    let stack_count = view_count - 1;
-    let stack_gap = bounded_inner_gap(cross_span, stack_count, gaps.inner);
-    let total_stack_gaps = i64::from(stack_gap)
-        .saturating_mul(i64::try_from(stack_count.saturating_sub(1)).unwrap_or(i64::MAX));
-    let stack_cross_span = i64::from(cross_span).saturating_sub(total_stack_gaps);
-    let stack_sizes = weighted_sizes(stack_cross_span, stack_count, stack_weights);
-    let primary_origin = if horizontal_split {
-        tiled_bounds.location.0
-    } else {
-        tiled_bounds.location.1
-    };
-    let cross_origin = if horizontal_split {
-        tiled_bounds.location.1
-    } else {
-        tiled_bounds.location.0
-    };
     let (master_primary, stack_primary) = if master_position.master_low() {
         (
             primary_origin,
@@ -83,30 +96,53 @@ pub(crate) fn arrange_weighted(
             primary_origin,
         )
     };
-    let mut stack_cross = cross_origin;
-    let mut tiles = Vec::with_capacity(view_count);
-
-    tiles.push(oriented_rect(
-        horizontal_split,
-        master_primary,
-        cross_origin,
-        master_extent,
-        cross_span,
-    ));
-    for stack_size in stack_sizes {
-        tiles.push(oriented_rect(
-            horizontal_split,
-            stack_primary,
-            stack_cross,
-            stack_extent,
-            stack_size,
-        ));
-        stack_cross = stack_cross
-            .saturating_add(stack_size)
-            .saturating_add(stack_gap);
-    }
-
+    let (master_weights, stack_weights) = split_weights(weights, master_count);
+    run(master_primary, master_extent).push(&mut tiles, master_count, master_weights);
+    run(stack_primary, stack_extent).push(&mut tiles, stack_count, stack_weights);
     tiles
+}
+
+/// splits per tile weights into the master area's and the stack's
+pub(super) fn split_weights(weights: &[u32], master_count: usize) -> (&[u32], &[u32]) {
+    (
+        weights.get(..master_count).unwrap_or_default(),
+        weights.get(master_count..).unwrap_or_default(),
+    )
+}
+
+/// one band of tiles sharing a primary extent, stacked along the cross axis
+#[derive(Clone, Copy)]
+pub(super) struct Run {
+    pub(super) horizontal_split: bool,
+    pub(super) primary: i32,
+    pub(super) extent: i32,
+    pub(super) cross_origin: i32,
+    pub(super) cross_span: i32,
+    pub(super) inner_gap: i32,
+}
+
+impl Run {
+    pub(super) fn push(self, tiles: &mut Vec<LayoutRect>, count: usize, weights: &[u32]) {
+        let gap = bounded_inner_gap(self.cross_span, count, self.inner_gap);
+        let total_gaps = i64::from(gap)
+            .saturating_mul(i64::try_from(count.saturating_sub(1)).unwrap_or(i64::MAX));
+        let sizes = weighted_sizes(
+            i64::from(self.cross_span).saturating_sub(total_gaps),
+            count,
+            weights,
+        );
+        let mut cross = self.cross_origin;
+        for size in sizes {
+            tiles.push(oriented_rect(
+                self.horizontal_split,
+                self.primary,
+                cross,
+                self.extent,
+                size,
+            ));
+            cross = cross.saturating_add(size).saturating_add(gap);
+        }
+    }
 }
 
 pub(super) fn oriented_rect(

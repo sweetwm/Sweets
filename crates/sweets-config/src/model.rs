@@ -633,6 +633,7 @@ impl WorkspaceMode {
 pub struct LayoutConfig {
     default: LayoutKind,
     master_percent: u8,
+    master_count: MasterCount,
     master_position: MasterPosition,
     new_window: NewWindowPlacement,
     reorder_ratio: ReorderRatio,
@@ -658,6 +659,11 @@ impl LayoutConfig {
     /// initial split-axis percentage of the master tile on every workspace
     pub fn master_percent(&self) -> u8 {
         self.master_percent
+    }
+
+    /// initial number of windows in the master area on every workspace
+    pub fn master_count(&self) -> MasterCount {
+        self.master_count
     }
 
     /// initial side or axis of the master area on every workspace
@@ -698,6 +704,10 @@ impl LayoutConfig {
         self.master_percent = master_percent;
     }
 
+    pub(crate) fn set_master_count(&mut self, master_count: MasterCount) {
+        self.master_count = master_count;
+    }
+
     pub(crate) fn set_master_position(&mut self, master_position: MasterPosition) {
         self.master_position = master_position;
     }
@@ -728,6 +738,7 @@ impl Default for LayoutConfig {
         Self {
             default: LayoutKind::Tile,
             master_percent: 50,
+            master_count: MasterCount::default(),
             master_position: MasterPosition::default(),
             new_window: NewWindowPlacement::default(),
             reorder_ratio: ReorderRatio::default(),
@@ -735,6 +746,35 @@ impl Default for LayoutConfig {
             cycle: LayoutKind::ALL.to_vec(),
             struts: crate::Edges::default(),
         }
+    }
+}
+
+/// validated number of windows a master/stack layout puts in its master area
+#[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
+pub struct MasterCount(u8);
+
+impl MasterCount {
+    /// one master, which is every layout's behavior without the setting
+    pub const MIN: u8 = 1;
+    /// largest accepted master count
+    pub const MAX: u8 = 16;
+
+    /// validates a master count
+    pub fn new(value: u8) -> Option<Self> {
+        (Self::MIN..=Self::MAX)
+            .contains(&value)
+            .then_some(Self(value))
+    }
+
+    /// returns the validated count
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for MasterCount {
+    fn default() -> Self {
+        Self(Self::MIN)
     }
 }
 

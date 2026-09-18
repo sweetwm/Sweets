@@ -60,24 +60,31 @@ impl DesktopState {
         self.focus_and_reveal(target)
     }
 
-    /// the master or the most recent stack member when it holds focus
+    /// the most recent master, or the most recent stack member when a master
+    /// holds focus
     fn master_focus_target(&self, workspace_id: WorkspaceRef) -> Option<ViewId> {
-        let workspace = self.workspace(workspace_id)?;
-        let master = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .find(|id| self.is_normal_tiled_participant(*id))?;
-        if self.focused() != Some(master) {
-            return Some(master);
+        let (masters, stack) = self.master_area_split(workspace_id);
+        if self.focused().is_some_and(|id| masters.contains(&id)) {
+            return self.most_recent(stack.into_iter());
         }
-        let stack = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|id| *id != master && self.is_normal_tiled_participant(*id))
-            .collect::<Vec<_>>();
-        self.most_recent(stack.into_iter())
+        self.most_recent(masters.into_iter())
+    }
+
+    /// a workspace's normal tiled windows, split into its master area and its stack
+    pub(super) fn master_area_split(
+        &self,
+        workspace_id: WorkspaceRef,
+    ) -> (Vec<ViewId>, Vec<ViewId>) {
+        let tiles = self.laid_out_tiles(workspace_id);
+        let masters = self.master_area_len(workspace_id, tiles.len());
+        let (master_area, stack) = tiles.split_at(masters);
+        let normal = |ids: &[ViewId]| {
+            ids.iter()
+                .copied()
+                .filter(|id| self.is_normal_tiled_participant(*id))
+                .collect::<Vec<_>>()
+        };
+        (normal(master_area), normal(stack))
     }
 
     /// what a rotation moves: whole columns on a strip, single slots elsewhere

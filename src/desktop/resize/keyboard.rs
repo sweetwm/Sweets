@@ -33,22 +33,28 @@ impl DesktopState {
             return false;
         }
         let split_axis = ResizeAxis::split(master_position);
+        let masters = self.master_area_len(workspace_id, tiled.len());
+        let focused_master = position < masters;
+        let has_split = masters < tiled.len();
         let follows_single_axis = axis == split_axis || axis == ResizeAxis::Horizontal;
         let changed = match layout {
             sweets_config::LayoutKind::Tile => {
-                let horizontal_single_boundary_fallback =
-                    axis == ResizeAxis::Horizontal && tiled.len() == 2;
-                if axis == split_axis || horizontal_single_boundary_fallback {
-                    self.resize_master_ratio(workspace_id, position == 0, direction)
+                let axis = single_axis_topology(tiled.len(), masters, split_axis)
+                    .filter(|_| axis == ResizeAxis::Horizontal)
+                    .unwrap_or(axis);
+                if axis == split_axis {
+                    has_split && self.resize_master_ratio(workspace_id, focused_master, direction)
                 } else {
-                    self.resize_tile_stack(&tiled, position, axis, direction)
+                    self.resize_tile_stack(&tiled, position, masters, axis, direction)
                 }
             }
             sweets_config::LayoutKind::Centered => {
                 if axis == split_axis {
-                    self.resize_master_ratio(workspace_id, position == 0, direction)
+                    has_split && self.resize_master_ratio(workspace_id, focused_master, direction)
+                } else if focused_master || tiled.len() - masters < 2 {
+                    self.resize_tile_stack(&tiled, position, masters, axis, direction)
                 } else {
-                    self.resize_centered_stack(&tiled, position, axis, direction)
+                    self.resize_centered_stack(&tiled, position, masters, axis, direction)
                 }
             }
             sweets_config::LayoutKind::Dwindle => {
@@ -67,9 +73,11 @@ impl DesktopState {
                         direction,
                     )
             }
+            // deck's masters stay equal, so its divider is its only boundary
             sweets_config::LayoutKind::Deck => {
                 follows_single_axis
-                    && self.resize_master_ratio(workspace_id, position == 0, direction)
+                    && has_split
+                    && self.resize_master_ratio(workspace_id, focused_master, direction)
             }
             sweets_config::LayoutKind::Monocle | sweets_config::LayoutKind::Scrolling => false,
         };
@@ -103,6 +111,7 @@ impl DesktopState {
         &mut self,
         tiled: &[ViewId],
         position: usize,
+        masters: usize,
         axis: ResizeAxis,
         direction: ResizeDirection,
     ) -> bool {
@@ -110,8 +119,8 @@ impl DesktopState {
             return false;
         };
         let resize = self
-            .stack_resize(tiled, position, axis.edge(false), axis)
-            .or_else(|| self.stack_resize(tiled, position, axis.edge(true), axis));
+            .stack_resize(tiled, position, masters, axis.edge(false), axis)
+            .or_else(|| self.stack_resize(tiled, position, masters, axis.edge(true), axis));
         resize.is_some_and(|resize| self.apply_stack_resize(focused, resize, direction))
     }
 
@@ -119,6 +128,7 @@ impl DesktopState {
         &mut self,
         tiled: &[ViewId],
         position: usize,
+        masters: usize,
         axis: ResizeAxis,
         direction: ResizeDirection,
     ) -> bool {
@@ -126,8 +136,10 @@ impl DesktopState {
             return false;
         };
         let resize = self
-            .centered_stack_resize(tiled, position, axis.edge(false), axis)
-            .or_else(|| self.centered_stack_resize(tiled, position, axis.edge(true), axis));
+            .centered_stack_resize(tiled, position, masters, axis.edge(false), axis)
+            .or_else(|| {
+                self.centered_stack_resize(tiled, position, masters, axis.edge(true), axis)
+            });
         resize.is_some_and(|resize| self.apply_stack_resize(focused, resize, direction))
     }
 
@@ -220,6 +232,17 @@ impl DesktopState {
         workspace.grid_row_weights[resize.row] = focused_weight;
         workspace.grid_row_weights[resize.neighbor_row] = neighbor_weight;
         true
+    }
+}
+
+/// the one axis every boundary of a Tile workspace runs along, if there is one
+fn single_axis_topology(tiles: usize, masters: usize, split: ResizeAxis) -> Option<ResizeAxis> {
+    if masters >= tiles {
+        Some(split.cross())
+    } else if tiles == 2 {
+        Some(split)
+    } else {
+        None
     }
 }
 

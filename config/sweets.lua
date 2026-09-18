@@ -111,6 +111,8 @@ sweets.layout({
     master = 50,
     -- Initial layout for new workspaces.
     default = "tile",
+    -- Windows in the master area of tile, centered and deck, from 1 to 16.
+    master_count = 1,
     -- Side occupied by the master area.
     master_position = "left", -- left | right | top | bottom
     -- Insert new tiled windows into the master or stack.
@@ -941,6 +943,10 @@ sweets.bind("MOD+Shift+U", "reset_all_layouts")
 
 -- Promote the focused window to the master slot, or demote it again.
 -- sweets.bind("MOD+Shift+Return", "swap_with_master")
+
+-- Add a window to the master area, or give one back to the stack.
+-- sweets.bind("MOD+bracketright", "add_master")
+-- sweets.bind("MOD+bracketleft", "remove_master")
 
 -- Roll the whole stack by one instead of swapping two windows, leaving focus
 -- where it is, and jump to the master slot or back to the stack.

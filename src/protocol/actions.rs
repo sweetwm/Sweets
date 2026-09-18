@@ -251,6 +251,19 @@ impl State {
         changed
     }
 
+    pub(crate) fn change_master_count(&mut self, change: sweets_config::MasterCountChange) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.change_master_count(change);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
     pub(crate) fn cycle_layout(&mut self, direction: CycleDirection) -> bool {
         if self.is_session_locked() {
             return false;

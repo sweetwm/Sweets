@@ -49,8 +49,8 @@ pub use binding::{
     BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingCooldown, BindingDescription,
     BindingKey, BindingModeIndex, BindingModeName, BindingModeSet, BindingModifiers, BindingScroll,
     BindingTrigger, ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, DirectCommand,
-    Direction, LayoutResetScope, ModKey, ModeIndicatorConfig, ModeIndicatorPosition, ResizeAxis,
-    ResizeDirection, ScrollDirection,
+    Direction, LayoutResetScope, MasterCountChange, ModKey, ModeIndicatorConfig,
+    ModeIndicatorPosition, ResizeAxis, ResizeDirection, ScrollDirection,
 };
 pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
 pub use border::{BorderConfig, BorderOverride, BorderPaint, BorderState, BorderWidthOverride};
@@ -78,7 +78,7 @@ pub use loader::{
 };
 pub use model::{
     Config, DEFAULT_WORKSPACE_COUNT, FLOATING_STEP_MAX, FLOATING_STEP_MIN, GeneralConfig,
-    KeyboardConfig, LayoutConfig, LayoutKind, MasterPosition, NewWindowPlacement,
+    KeyboardConfig, LayoutConfig, LayoutKind, MasterCount, MasterPosition, NewWindowPlacement,
     RenderUnfocusedFps, ReorderRatio, Rgba, SpawnOrigin, WORKSPACE_COUNT_MAX,
     WindowRuleDeprecation, WorkspaceMode, XWaylandConfig,
 };

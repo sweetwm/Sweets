@@ -146,6 +146,7 @@ impl State {
             default_layout_changed = report.default_layout_changed,
             master_default_changed = report.master_default_changed,
             master_position_default_changed = report.master_position_default_changed,
+            master_count_default_changed = report.master_count_default_changed,
             new_window_changed = report.new_window_changed,
             reorder_ratio_changed = report.reorder_ratio_changed,
             floating_step_changed = report.floating_step_changed,
@@ -219,6 +220,8 @@ impl State {
             candidate.layout().master_percent() != previous.layout().master_percent();
         let master_position_default_changed =
             candidate.layout().master_position() != previous.layout().master_position();
+        let master_count_default_changed =
+            candidate.layout().master_count() != previous.layout().master_count();
         let default_layout_changed =
             candidate.layout().default_layout() != previous.layout().default_layout();
         let new_window_changed = candidate.layout().new_window() != previous.layout().new_window();
@@ -411,6 +414,7 @@ impl State {
         let visible_layout_changed = (default_layout_changed
             || master_default_changed
             || master_position_default_changed
+            || master_count_default_changed
             || layout_styles_changed
             || gaps_changed
             || struts_changed
@@ -421,6 +425,8 @@ impl State {
                 master_percent: master_default_changed.then(|| candidate.layout().master_percent()),
                 master_position: master_position_default_changed
                     .then(|| candidate.layout().master_position()),
+                master_count: master_count_default_changed
+                    .then(|| candidate.layout().master_count()),
                 gaps: gaps_changed.then(|| candidate.gaps()),
                 struts: struts_changed.then(|| candidate.layout().struts()),
                 border: border_changed.then(|| candidate.border()),
@@ -494,6 +500,7 @@ impl State {
             default_layout_changed,
             master_default_changed,
             master_position_default_changed,
+            master_count_default_changed,
             new_window_changed,
             reorder_ratio_changed,
             floating_step_changed,
@@ -557,6 +564,7 @@ struct ConfigApplyReport {
     default_layout_changed: bool,
     master_default_changed: bool,
     master_position_default_changed: bool,
+    master_count_default_changed: bool,
     new_window_changed: bool,
     reorder_ratio_changed: bool,
     floating_step_changed: bool,
@@ -618,6 +626,7 @@ impl ConfigApplyReport {
             || self.default_layout_changed
             || self.master_default_changed
             || self.master_position_default_changed
+            || self.master_count_default_changed
             || self.new_window_changed
             || self.reorder_ratio_changed
             || self.floating_step_changed

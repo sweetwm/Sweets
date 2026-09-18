@@ -5,6 +5,7 @@ pub(crate) struct LayoutConfigUpdate<'a> {
     pub(crate) layout: Option<sweets_config::LayoutKind>,
     pub(crate) master_percent: Option<u8>,
     pub(crate) master_position: Option<sweets_config::MasterPosition>,
+    pub(crate) master_count: Option<sweets_config::MasterCount>,
     pub(crate) gaps: Option<&'a sweets_config::GapsConfig>,
     pub(crate) struts: Option<sweets_config::Edges>,
     pub(crate) border: Option<&'a sweets_config::BorderConfig>,
@@ -96,6 +97,7 @@ impl ShellState {
             layout,
             master_percent,
             master_position,
+            master_count,
             gaps,
             struts,
             border,
@@ -136,6 +138,11 @@ impl ShellState {
         );
         if let Some(scrolling) = scrolling {
             desktop_changed |= self.desktop.replace_scrolling(scrolling);
+        }
+        if let Some(count) = master_count {
+            desktop_changed |= self
+                .desktop
+                .update_default_master_count(crate::layout::MasterCount::from(count));
         }
         if let Some(struts) = struts {
             desktop_changed |= self

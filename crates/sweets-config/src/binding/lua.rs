@@ -4,7 +4,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
     BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, LayoutKind,
-    LayoutResetScope, ResizeAxis, ResizeDirection, SpecialName,
+    LayoutResetScope, MasterCountChange, ResizeAxis, ResizeDirection, SpecialName,
     binding::{BindOptions, BindingCooldown, BindingDescription, BindingOptions, DeclaredAction},
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -312,6 +312,10 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
         BindingAction::CycleMasterPosition(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_master_position_reverse") {
         BindingAction::CycleMasterPosition(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("add_master") {
+        BindingAction::ChangeMasterCount(MasterCountChange::Add)
+    } else if name.eq_ignore_ascii_case("remove_master") {
+        BindingAction::ChangeMasterCount(MasterCountChange::Remove)
     } else if name.eq_ignore_ascii_case("consume_or_expel_left") {
         BindingAction::ConsumeOrExpel(ColumnSide::Left)
     } else if name.eq_ignore_ascii_case("consume_or_expel_right") {

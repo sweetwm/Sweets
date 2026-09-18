@@ -46,7 +46,18 @@ impl DesktopState {
         };
         let (layout, master) = (record.layout, record.master_position);
         let point = entry_point(bounds, current, direction);
-        let lowest = usize::from(!crosses_master_side(layout, master, direction));
+        // an arrival joins the stack unless it crosses the master area's own edge
+        let lowest = if crosses_master_side(layout, master, direction) {
+            0
+        } else {
+            let arriving = self
+                .laid_out_tiles(destination)
+                .iter()
+                .filter(|id| **id != view)
+                .count()
+                .saturating_add(1);
+            self.master_area_len(destination, arriving)
+        };
         let index = self.prospective_index_at(destination, view, point, lowest);
         debug!(
             view = view.number(),

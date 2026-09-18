@@ -5,6 +5,7 @@ use super::{
 
 const DEFAULT_WEIGHT: u32 = 1_000;
 
+#[cfg(test)]
 pub(crate) fn arrange(
     bounds: LayoutRect,
     view_count: usize,

@@ -3,6 +3,7 @@ use super::{
     master_stack::{bounded_inner_gap, outer_gap_bounds},
 };
 
+#[cfg(test)]
 pub(crate) fn arrange(
     bounds: LayoutRect,
     view_count: usize,

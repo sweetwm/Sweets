@@ -110,6 +110,13 @@ pub enum LayoutResetScope {
     All,
 }
 
+/// which way a master-count action moves a workspace's master area
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MasterCountChange {
+    Add,
+    Remove,
+}
+
 /// validated direct process argv. No shell interpretation is performed
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DirectCommand {
@@ -179,6 +186,7 @@ pub enum BindingAction {
     CycleLayout(CycleDirection),
     ResetLayout(LayoutResetScope),
     CycleMasterPosition(CycleDirection),
+    ChangeMasterCount(MasterCountChange),
     SetLayout(LayoutKind),
     FocusDirection(Direction),
     FocusOutput(Direction),

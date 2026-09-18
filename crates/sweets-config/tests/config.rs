@@ -4,9 +4,9 @@ use sweets_config::{
     AccelProfile, AdaptiveSyncMode, BindingAction, BindingButton, BindingKey, BindingModifiers,
     BindingScroll, BindingTrigger, ClickMethod, ColumnEdge, ColumnSide, Config, ConfigErrorKind,
     CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior, InputSelector, LayoutKind,
-    LayoutResetScope, MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis,
-    ResizeDirection, ScrollButton, ScrollDirection, ScrollFactor, ScrollMethod, SpecialName,
-    SwitchTrigger, TapButtonMap, WorkspaceMode, load_source,
+    LayoutResetScope, MasterCountChange, MasterPosition, ModKey, MonitorTransform,
+    NewWindowPlacement, ResizeAxis, ResizeDirection, ScrollButton, ScrollDirection, ScrollFactor,
+    ScrollMethod, SpecialName, SwitchTrigger, TapButtonMap, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -267,6 +267,14 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
         ("focus_urgent", BindingAction::FocusUrgent),
         ("swap_with_master", BindingAction::SwapWithMaster),
         ("focus_master", BindingAction::FocusMaster),
+        (
+            "add_master",
+            BindingAction::ChangeMasterCount(MasterCountChange::Add),
+        ),
+        (
+            "remove_master",
+            BindingAction::ChangeMasterCount(MasterCountChange::Remove),
+        ),
         (
             "rotate_next",
             BindingAction::RotateStack(CycleDirection::Next),
@@ -555,6 +563,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert!(loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.layout().master_position(), MasterPosition::Left);
+    assert_eq!(loaded.layout().master_count().get(), 1);
     assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Master);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert_eq!(loaded.gaps().inner(), 8);
@@ -875,6 +884,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             sweets.layout({
                 master = master,
                 master_position = "right",
+                master_count = 3,
                 new_window = "stack",
                 reorder_ratio = 0.6,
                 floating_step = 24,
@@ -1003,6 +1013,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.general().snap().respect_gaps());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.layout().master_position(), MasterPosition::Right);
+    assert_eq!(loaded.layout().master_count().get(), 3);
     assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Stack);
     assert_eq!(loaded.layout().reorder_ratio().value(), 0.6);
     assert_eq!(loaded.layout().floating_step(), 24);
@@ -1261,6 +1272,10 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ spawn_origin_timeout = 1.5 })"#,
         br#"sweets.layout({ master = "50" })"#,
         br#"sweets.layout({ master = 91 })"#,
+        br#"sweets.layout({ master_count = 0 })"#,
+        br#"sweets.layout({ master_count = 17 })"#,
+        br#"sweets.layout({ master_count = 1.5 })"#,
+        br#"sweets.layout({ master_count = "2" })"#,
         br#"sweets.layout({ master_position = true })"#,
         br#"sweets.layout({ master_position = "center" })"#,
         br#"sweets.layout({ new_window = true })"#,

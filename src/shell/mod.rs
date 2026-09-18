@@ -211,6 +211,9 @@ impl ShellState {
         desktop.replace_struts(crate::layout::LayoutEdges::from_config(
             config.layout().struts(),
         ));
+        desktop.update_default_master_count(crate::layout::MasterCount::from(
+            config.layout().master_count(),
+        ));
         desktop.replace_new_window(config.layout().new_window());
         desktop.replace_reorder_ratio(config.layout().reorder_ratio());
         desktop.replace_floating_step(config.layout().floating_step());
@@ -1048,6 +1051,18 @@ impl ShellState {
         self.capture_resize_presentation();
         self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.cycle_master_position(direction) {
+            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
+    pub(crate) fn change_master_count(&mut self, change: sweets_config::MasterCountChange) -> bool {
+        self.capture_resize_presentation();
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
+        if !self.desktop.change_master_count(change) {
             self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;

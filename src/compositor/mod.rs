@@ -418,6 +418,9 @@ impl State {
                 input::Action::CycleMasterPosition(direction) => {
                     self.cycle_master_position(direction);
                 }
+                input::Action::ChangeMasterCount(change) => {
+                    self.change_master_count(change);
+                }
                 input::Action::SetLayout(layout) => {
                     self.set_layout(layout);
                 }
