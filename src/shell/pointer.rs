@@ -120,6 +120,11 @@ impl ShellState {
         {
             return self.toplevel_pointer_location(focused, outer, behavior);
         }
+        self.selected_output_center()
+    }
+
+    /// the logical centre of the selected output
+    pub(crate) fn selected_output_center(&self) -> Option<Point<f64, Logical>> {
         NormalizedPointerPosition { x: 0.5, y: 0.5 }.restore(self.desktop.selected_output_bounds()?)
     }
 

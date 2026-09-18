@@ -391,7 +391,8 @@ sweets.keyboard({
 --     -- This monitor's own colour behind windows, overriding
 --     -- general.background.
 --     background = "#101018",
---     -- Start the session selected on this monitor. Applies once.
+--     -- Start the session selected on this monitor, with the pointer
+--     -- in its middle. Applies once.
 --     focus_at_startup = true,
 -- })
 --
