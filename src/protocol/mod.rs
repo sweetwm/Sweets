@@ -123,6 +123,8 @@ pub(crate) struct State {
     keyboard_shortcuts_inhibit: KeyboardShortcutsInhibitState,
     capture: capture::CaptureProtocolState,
     activation: XdgActivationState,
+    /// the policy a spawn binding mints its activation token under
+    spawn_origin: sweets_config::SpawnOrigin,
     dmabuf: DmabufState,
     dmabuf_global: Option<DmabufGlobal>,
     explicit_sync: surface::explicit_sync::ExplicitSyncState,

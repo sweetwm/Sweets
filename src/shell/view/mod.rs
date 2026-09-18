@@ -67,6 +67,8 @@ pub(super) struct View {
     content_revision: u64,
     /// the owning client missed its ping deadline and has not answered since
     pub(super) unresponsive: bool,
+    /// a spawn origin redeemed before the opening decision could read it
+    pub(super) spawn_origin: Option<crate::desktop::WorkspaceRef>,
 }
 
 impl View {
@@ -93,6 +95,7 @@ impl View {
             open: None,
             content_revision: 0,
             unresponsive: false,
+            spawn_origin: None,
         }
     }
 
@@ -125,6 +128,7 @@ impl View {
             open: None,
             content_revision: 0,
             unresponsive: false,
+            spawn_origin: None,
         }
     }
 
@@ -188,6 +192,11 @@ impl View {
 
     pub(super) fn opening_size_hints(&self) -> crate::desktop::WindowSizeHints {
         self.backend.opening_size_hints()
+    }
+
+    /// where this view has ever been mapped, which a remap does not undo
+    pub(super) fn has_mapped(&self) -> bool {
+        self.mapped_once
     }
 
     pub(super) fn opening_decision(&self) -> Option<&OpeningDecision> {

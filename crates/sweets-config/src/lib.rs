@@ -79,8 +79,8 @@ pub use loader::{
 pub use model::{
     Config, DEFAULT_WORKSPACE_COUNT, FLOATING_STEP_MAX, FLOATING_STEP_MIN, GeneralConfig,
     KeyboardConfig, LayoutConfig, LayoutKind, MasterPosition, NewWindowPlacement,
-    RenderUnfocusedFps, ReorderRatio, Rgba, WORKSPACE_COUNT_MAX, WindowRuleDeprecation,
-    WorkspaceMode, XWaylandConfig,
+    RenderUnfocusedFps, ReorderRatio, Rgba, SpawnOrigin, WORKSPACE_COUNT_MAX,
+    WindowRuleDeprecation, WorkspaceMode, XWaylandConfig,
 };
 pub use notify::NotifyConfig;
 pub use output::{

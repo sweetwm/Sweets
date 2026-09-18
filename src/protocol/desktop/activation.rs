@@ -11,11 +11,30 @@ use sweets_config::OnActivate;
 use tracing::debug;
 
 use super::State;
+use crate::desktop::WorkspaceRef;
 
 const TOKEN_MAX_AGE: Duration = Duration::from_secs(10);
 const TOKEN_LIMIT: usize = 64;
+/// share of the pool spawn may hold, launching cannot starve clients
+const SPAWN_TOKEN_LIMIT: usize = 16;
 
 struct UrgentOnlyMarker;
+
+/// the workspace a spawn binding ran on, carried by the token it exported
+#[derive(Clone, Copy, Debug)]
+struct SpawnOrigin {
+    workspace: WorkspaceRef,
+    lifetime: Duration,
+}
+
+/// a spawn token lives as long as its policy said when it was minted
+fn token_is_live(data: &XdgActivationTokenData) -> bool {
+    let lifetime = data
+        .user_data
+        .get::<SpawnOrigin>()
+        .map_or(TOKEN_MAX_AGE, |origin| origin.lifetime);
+    data.timestamp.elapsed() <= lifetime
+}
 
 /// what one accepted activation request does to its target window
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,6 +66,42 @@ impl ActivationOutcome {
 }
 
 impl State {
+    /// mints the token a spawn binding exports, recording where it ran
+    pub(crate) fn mint_spawn_token(&mut self) -> Option<XdgActivationToken> {
+        let lifetime = self.spawn_origin.timeout()?;
+        if self.is_session_locked() {
+            debug!("minted no spawn token while the session is locked");
+            return None;
+        }
+        self.activation.retain_tokens(|_, data| token_is_live(data));
+        let spawned = self
+            .activation
+            .tokens()
+            .filter(|(_, data)| data.user_data.get::<SpawnOrigin>().is_some())
+            .count();
+        if spawned >= SPAWN_TOKEN_LIMIT || self.activation.tokens().count() >= TOKEN_LIMIT {
+            debug!(
+                spawned,
+                "minted no spawn token because the bounded pool is full"
+            );
+            return None;
+        }
+        let workspace = self.shell.spawn_origin_workspace();
+        let data = XdgActivationTokenData::default();
+        data.user_data.insert_if_missing(|| UrgentOnlyMarker);
+        data.user_data.insert_if_missing(|| SpawnOrigin {
+            workspace,
+            lifetime,
+        });
+        let (token, _) = self.activation.create_external_token(data);
+        debug!(
+            ?workspace,
+            lifetime_s = lifetime.as_secs(),
+            "minted a spawn activation token"
+        );
+        Some(token.clone())
+    }
+
     pub(in crate::protocol) fn consume_x11_startup_activation(
         &mut self,
         startup_id: Option<String>,
@@ -56,8 +111,7 @@ impl State {
         };
         let token = XdgActivationToken::from(startup_id);
         let accepted = self.activation.data_for_token(&token).is_some_and(|data| {
-            data.timestamp.elapsed() <= TOKEN_MAX_AGE
-                && data.user_data.get::<UrgentOnlyMarker>().is_none()
+            token_is_live(data) && data.user_data.get::<UrgentOnlyMarker>().is_none()
         });
         self.activation.remove_token(&token);
         accepted
@@ -75,7 +129,7 @@ impl XdgActivationHandler for State {
             return false;
         }
         self.activation
-            .retain_tokens(|_, known| known.timestamp.elapsed() <= TOKEN_MAX_AGE);
+            .retain_tokens(|_, known| token_is_live(known));
         if self.activation.tokens().count() >= TOKEN_LIMIT {
             debug!("denied XDG activation token because the bounded pool is full");
             return false;
@@ -114,8 +168,17 @@ impl XdgActivationHandler for State {
             debug!(surface = ?surface.id(), "ignored XDG activation while the session is locked");
             return;
         }
-        if token_data.timestamp.elapsed() > TOKEN_MAX_AGE {
+        if !token_is_live(&token_data) {
             debug!(surface = ?surface.id(), "ignored stale XDG activation request");
+            return;
+        }
+        if let Some(origin) = token_data.user_data.get::<SpawnOrigin>()
+            && self
+                .shell
+                .claim_spawn_origin(&surface, origin.workspace)
+                .is_some()
+        {
+            // a pending window: the token places it and does nothing else
             return;
         }
         let rule = self.shell.activation_policy(&surface);

@@ -455,6 +455,7 @@ pub struct GeneralConfig {
     border_resize: crate::BorderResize,
     render_unfocused_fps: RenderUnfocusedFps,
     insert_hint: Option<crate::BorderPaint>,
+    spawn_origin: SpawnOrigin,
 }
 
 impl GeneralConfig {
@@ -524,6 +525,11 @@ impl GeneralConfig {
         self.insert_hint
     }
 
+    /// where a launched window opens and for how long
+    pub fn spawn_origin(&self) -> SpawnOrigin {
+        self.spawn_origin
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
     }
@@ -575,6 +581,10 @@ impl GeneralConfig {
     pub(crate) fn set_insert_hint(&mut self, paint: Option<crate::BorderPaint>) {
         self.insert_hint = paint;
     }
+
+    pub(crate) fn spawn_origin_mut(&mut self) -> &mut SpawnOrigin {
+        &mut self.spawn_origin
+    }
 }
 
 impl Default for GeneralConfig {
@@ -593,6 +603,7 @@ impl Default for GeneralConfig {
             border_resize: crate::BorderResize::default(),
             render_unfocused_fps: RenderUnfocusedFps::default(),
             insert_hint: Some(crate::BorderPaint::solid(Rgba::new(0xc2, 0x7a, 0xff, 0x80))),
+            spawn_origin: SpawnOrigin::default(),
         }
     }
 }
@@ -789,6 +800,45 @@ impl RenderUnfocusedFps {
 impl Default for RenderUnfocusedFps {
     fn default() -> Self {
         Self(15)
+    }
+}
+
+/// places a window launched by a `spawn` binding on the workspace the binding
+/// ran on, for as long as its activation token lives
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SpawnOrigin {
+    enabled: bool,
+    timeout_seconds: u16,
+}
+
+impl SpawnOrigin {
+    /// shortest accepted token lifetime, in seconds
+    pub const TIMEOUT_MIN: u16 = 1;
+    /// longest accepted token lifetime, in seconds
+    pub const TIMEOUT_MAX: u16 = 600;
+
+    /// how long a launched window may take to claim its origin, None when off
+    pub fn timeout(self) -> Option<std::time::Duration> {
+        self.enabled
+            .then(|| std::time::Duration::from_secs(u64::from(self.timeout_seconds)))
+    }
+
+    pub(crate) fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    /// the caller has already bounded the value to the accepted range
+    pub(crate) fn set_timeout_seconds(&mut self, seconds: u16) {
+        self.timeout_seconds = seconds;
+    }
+}
+
+impl Default for SpawnOrigin {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            timeout_seconds: 30,
+        }
     }
 }
 

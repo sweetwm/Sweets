@@ -533,6 +533,23 @@ fn axis_snap_edges(near: bool, far: bool) -> SnapEdges {
     }
 }
 
+/// carries a floating rectangle from one area to another at the same offset
+pub(super) fn translate_recoverable(
+    geometry: LayoutRect,
+    from: LayoutRect,
+    to: LayoutRect,
+) -> LayoutRect {
+    let location = (
+        to.location
+            .0
+            .saturating_add(geometry.location.0.saturating_sub(from.location.0)),
+        to.location
+            .1
+            .saturating_add(geometry.location.1.saturating_sub(from.location.1)),
+    );
+    clamp_recoverable(LayoutRect::new(location, geometry.size), to)
+}
+
 pub(super) fn clamp_recoverable(geometry: LayoutRect, bounds: LayoutRect) -> LayoutRect {
     let visible_x = RECOVERABLE_EDGE.min(geometry.size.0.max(1));
     let visible_y = RECOVERABLE_EDGE.min(geometry.size.1.max(1));

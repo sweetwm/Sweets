@@ -1,0 +1,130 @@
+use super::{DesktopState, ViewId, ViewLifecycle, ViewMode, WorkspaceRef, floating};
+
+/// what a spawn origin did to a window that has not mapped yet
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum OriginPlacement {
+    /// the window now opens on the origin workspace
+    Moved,
+    /// it was already going to open there
+    AlreadyThere,
+    /// the origin workspace, or the output it belonged to, is gone
+    Stale,
+}
+
+impl DesktopState {
+    /// the workspace a window created right now would open on
+    pub(crate) fn spawn_origin_workspace(&self) -> WorkspaceRef {
+        self.active_workspace_id()
+    }
+
+    /// moves a pending view onto the workspace its launch recorded
+    pub(crate) fn place_unmapped_at_origin(
+        &mut self,
+        id: ViewId,
+        origin: WorkspaceRef,
+    ) -> Option<OriginPlacement> {
+        let view = self.view(id)?;
+        if view.lifecycle != ViewLifecycle::Unmapped {
+            return None;
+        }
+        let current = view.workspace;
+        if current == origin {
+            return Some(OriginPlacement::AlreadyThere);
+        }
+        if !self.origin_is_live(origin) {
+            return Some(OriginPlacement::Stale);
+        }
+        let from = self.bounds_for_workspace(current);
+        let to = self.bounds_for_workspace(origin);
+        let view = self
+            .views
+            .iter_mut()
+            .find(|view| view.id == id && view.lifecycle == ViewLifecycle::Unmapped)?;
+        view.workspace = origin;
+        if view.mode == ViewMode::Floating {
+            // a rule size or position was resolved against the old area, so
+            // keep its offset rather than dropping it
+            view.floating_geometry = match (view.floating_geometry, from, to) {
+                (Some(geometry), Some(from), Some(to)) => {
+                    Some(floating::translate_recoverable(geometry, from, to))
+                }
+                _ => None,
+            };
+        }
+        Some(OriginPlacement::Moved)
+    }
+
+    fn origin_is_live(&self, origin: WorkspaceRef) -> bool {
+        if self.workspace(origin).is_none() {
+            return false;
+        }
+        let Some(numbered) = origin.numbered() else {
+            return true;
+        };
+        self.workspace_enabled(numbered)
+            && numbered
+                .output()
+                .is_none_or(|output| self.outputs.iter().any(|record| record.id == output))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OriginPlacement;
+    use crate::desktop::{DesktopState, OutputDescriptor, WorkspaceId};
+    use crate::layout::LayoutRect;
+
+    fn workspace(number: u8) -> WorkspaceId {
+        WorkspaceId::from_number(number).expect("valid workspace number")
+    }
+
+    fn desktop() -> DesktopState {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "only",
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        desktop
+    }
+
+    #[test]
+    fn a_pending_window_opens_hidden_where_its_launch_ran() {
+        let mut desktop = desktop();
+        let origin = desktop.spawn_origin_workspace();
+        assert!(desktop.switch_workspace(workspace(2)));
+        let resident = desktop.create_view(false).expect("view");
+        assert!(desktop.map_view(resident));
+
+        let launched = desktop.create_view(false).expect("view");
+        assert_eq!(
+            desktop.place_unmapped_at_origin(launched, origin),
+            Some(OriginPlacement::Moved)
+        );
+        assert!(desktop.map_view(launched));
+        assert_eq!(desktop.workspace_for_view(launched), Some(origin));
+        // placement is not focus: the workspace the user moved to stays shown
+        assert!(!desktop.is_visible(launched));
+        assert_eq!(desktop.focused(), Some(resident));
+        // and a mapped window is no longer the token's to place
+        assert_eq!(desktop.place_unmapped_at_origin(launched, origin), None);
+    }
+
+    #[test]
+    fn an_origin_that_no_longer_exists_keeps_the_current_selection() {
+        let mut desktop = desktop();
+        assert!(desktop.switch_workspace(workspace(5)));
+        let origin = desktop.spawn_origin_workspace();
+        assert!(desktop.switch_workspace(workspace(2)));
+        assert!(desktop.replace_workspace_count(3));
+
+        let launched = desktop.create_view(false).expect("view");
+        assert_eq!(
+            desktop.place_unmapped_at_origin(launched, origin),
+            Some(OriginPlacement::Stale)
+        );
+        assert_eq!(
+            desktop.workspace_for_view(launched),
+            Some(workspace(2).into())
+        );
+    }
+}

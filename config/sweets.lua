@@ -97,6 +97,12 @@ sweets.general({
     -- Frame rate for windows kept drawing by the render_unfocused window rule
     -- below. A cap from 1 to 60; nothing is paced unless a rule asks for it.
     render_unfocused_fps = 15,
+    -- Open a window started by a spawn binding on the workspace the binding
+    -- ran on, even if you switched away while it started. Works for apps that
+    -- read XDG_ACTIVATION_TOKEN, such as GTK 4 apps and foot.
+    spawn_origin_placement = true,
+    -- Seconds a launched app has to open its window, from 1 to 600.
+    spawn_origin_timeout = 30,
 })
 
 -- === Layout ===

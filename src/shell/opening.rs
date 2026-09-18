@@ -154,6 +154,14 @@ impl OpeningDecision {
         self.geometry_deferred
     }
 
+    /// whether a rule already decided where this window opens, which a spawn
+    /// origin must not override
+    pub(super) fn places_window(&self) -> bool {
+        self.policy.workspace().is_some()
+            || self.policy.monitor().is_some()
+            || self.policy.pinned() == Some(true)
+    }
+
     fn allows_workspace_reassignment(&self) -> bool {
         !self.identity.is_transient() || self.allow_transient_reassignment
     }

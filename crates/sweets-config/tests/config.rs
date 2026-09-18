@@ -548,6 +548,10 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     // the margin is inert while the switch is off, whatever it was written as
     assert_eq!(loaded.general().border_resize().grab(), 0);
     assert_eq!(loaded.general().render_unfocused_fps().value(), 15);
+    assert_eq!(
+        loaded.general().spawn_origin().timeout(),
+        Some(std::time::Duration::from_secs(30))
+    );
     assert!(loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.layout().master_position(), MasterPosition::Left);
@@ -865,6 +869,8 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 resize_on_border = true,
                 resize_border_grab = 12,
                 render_unfocused_fps = 30,
+                spawn_origin_placement = false,
+                spawn_origin_timeout = 90,
             })
             sweets.layout({
                 master = master,
@@ -989,6 +995,8 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.general().border_resize().enabled());
     assert_eq!(loaded.general().border_resize().grab(), 12);
     assert_eq!(loaded.general().render_unfocused_fps().value(), 30);
+    // off wins over the timeout it keeps, so a timeout alone never enables it
+    assert_eq!(loaded.general().spawn_origin().timeout(), None);
     // an omitted field keeps its authoritative default rather than collapsing
     // to zero: these are independent switches, not the sides of one margin
     assert_eq!(loaded.general().snap().window_gap(), 10);
@@ -1247,6 +1255,10 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ render_unfocused_fps = 61 })"#,
         br#"sweets.general({ render_unfocused_fps = 15.5 })"#,
         br#"sweets.general({ render_unfocused_fps = "15" })"#,
+        br#"sweets.general({ spawn_origin_placement = "yes" })"#,
+        br#"sweets.general({ spawn_origin_timeout = 0 })"#,
+        br#"sweets.general({ spawn_origin_timeout = 601 })"#,
+        br#"sweets.general({ spawn_origin_timeout = 1.5 })"#,
         br#"sweets.layout({ master = "50" })"#,
         br#"sweets.layout({ master = 91 })"#,
         br#"sweets.layout({ master_position = true })"#,
