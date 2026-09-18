@@ -54,6 +54,11 @@ impl State {
         self.shell.replace_insert_hint(paint);
     }
 
+    pub(crate) fn replace_spawn_origin(&mut self, policy: sweets_config::SpawnOrigin) {
+        // tokens already minted keep the lifetime they were issued with
+        self.spawn_origin = policy;
+    }
+
     pub(crate) fn replace_startup_focus_output(&mut self, output: Option<String>) {
         self.shell.replace_startup_focus_output(output);
     }

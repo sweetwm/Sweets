@@ -245,6 +245,7 @@ impl State {
             keyboard_shortcuts_inhibit: KeyboardShortcutsInhibitState::new::<Self>(display),
             capture: capture::CaptureProtocolState::new(display),
             activation: XdgActivationState::new::<Self>(display),
+            spawn_origin: config.general().spawn_origin(),
             dmabuf: DmabufState::new(),
             dmabuf_global: None,
             explicit_sync: super::surface::explicit_sync::ExplicitSyncState::new(),

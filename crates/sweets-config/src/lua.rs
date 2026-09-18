@@ -558,6 +558,24 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_render_unfocused_fps(fps);
             Ok(())
         }
+        "spawn_origin_placement" => {
+            let enabled = boolean_value(value, "general.spawn_origin_placement")?;
+            config.general_mut().spawn_origin_mut().set_enabled(enabled);
+            Ok(())
+        }
+        "spawn_origin_timeout" => {
+            let seconds = integer_value(
+                value,
+                "general.spawn_origin_timeout",
+                i32::from(crate::SpawnOrigin::TIMEOUT_MIN),
+                i32::from(crate::SpawnOrigin::TIMEOUT_MAX),
+            )?;
+            config
+                .general_mut()
+                .spawn_origin_mut()
+                .set_timeout_seconds(seconds as u16);
+            Ok(())
+        }
         _ => Err(unknown_field("general", &key)),
     })
 }

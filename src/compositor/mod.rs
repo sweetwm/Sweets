@@ -348,8 +348,12 @@ impl State {
                     }
                 }
                 input::Action::Spawn(command) => {
-                    self.processes
-                        .launch(&command, queued.requested_at.elapsed());
+                    let token = self.mint_spawn_token();
+                    self.processes.launch(
+                        &command,
+                        token.as_ref().map(|token| token.as_str()),
+                        queued.requested_at.elapsed(),
+                    );
                 }
                 input::Action::Close => {
                     self.close_focused_window();

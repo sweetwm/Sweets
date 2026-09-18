@@ -24,6 +24,7 @@ mod reset;
 mod resize;
 mod scrolling;
 mod snap;
+mod spawn_origin;
 mod special;
 mod workspace;
 
@@ -36,6 +37,7 @@ pub(crate) use placement::{TiledMove, TiledMoveAnchor};
 pub(crate) use reset::LayoutResetScope;
 pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};
 pub(crate) use scrolling::{ColumnEdge, ColumnSide, ColumnSizing, RevealIntent};
+pub(crate) use spawn_origin::OriginPlacement;
 
 const WORKSPACE_COUNT: u8 = sweets_config::WORKSPACE_COUNT_MAX;
 const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId::shared(1);

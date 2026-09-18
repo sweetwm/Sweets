@@ -176,6 +176,7 @@ impl State {
             border_resize_changed = report.border_resize_changed,
             insert_hint_changed = report.insert_hint_changed,
             render_unfocused_fps_changed = report.render_unfocused_fps_changed,
+            spawn_origin_changed = report.spawn_origin_changed,
             visible_layout_changed = report.visible_layout_changed,
             monitor_rules_changed = report.monitor_rules_changed,
             output_positions_changed = report.output_positions_changed,
@@ -262,6 +263,8 @@ impl State {
             candidate.general().insert_hint() != previous.general().insert_hint();
         let render_unfocused_fps_changed =
             candidate.general().render_unfocused_fps() != previous.general().render_unfocused_fps();
+        let spawn_origin_changed =
+            candidate.general().spawn_origin() != previous.general().spawn_origin();
         let monitor_rules_changed =
             candidate.monitor_rules() != previous.monitor_rules() || runtime_output_override;
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
@@ -389,6 +392,9 @@ impl State {
         }
         if render_unfocused_fps_changed {
             self.replace_render_unfocused_fps(candidate.general().render_unfocused_fps());
+        }
+        if spawn_origin_changed {
+            self.replace_spawn_origin(candidate.general().spawn_origin());
         }
         if new_window_changed {
             self.replace_new_window(candidate.layout().new_window());
@@ -518,6 +524,7 @@ impl State {
             border_resize_changed,
             insert_hint_changed,
             render_unfocused_fps_changed,
+            spawn_origin_changed,
             visible_layout_changed,
             monitor_rules_changed,
             output_positions_changed,
@@ -580,6 +587,7 @@ struct ConfigApplyReport {
     border_resize_changed: bool,
     insert_hint_changed: bool,
     render_unfocused_fps_changed: bool,
+    spawn_origin_changed: bool,
     visible_layout_changed: bool,
     monitor_rules_changed: bool,
     output_positions_changed: bool,
@@ -639,6 +647,7 @@ impl ConfigApplyReport {
             || self.border_resize_changed
             || self.insert_hint_changed
             || self.render_unfocused_fps_changed
+            || self.spawn_origin_changed
             || self.monitor_rules_changed
             || self.workspace_rules_changed
             || self.window_rules_changed

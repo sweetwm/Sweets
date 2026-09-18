@@ -37,6 +37,7 @@ mod pointer;
 mod popup;
 mod relayout;
 mod render_unfocused;
+mod spawn_origin;
 mod transaction;
 mod transition;
 mod view;

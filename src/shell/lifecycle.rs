@@ -98,6 +98,15 @@ impl ShellState {
                 appearance.dim_value(dim_state),
             );
         }
+        if !was_mapped && self.views[index].spawn_origin.is_some() {
+            // redeemed before the rules resolved, the configure below follows it
+            let placement = self.apply_held_spawn_origin(index);
+            debug!(
+                ?id,
+                placement = placement.as_str(),
+                "applied a held spawn origin"
+            );
+        }
         if !was_mapped {
             let explicit_floating = self.views[index]
                 .opening_decision()

@@ -105,11 +105,28 @@ impl ProcessLauncher {
         }
     }
 
-    pub(crate) fn launch(&mut self, direct: &sweets_config::DirectCommand, queued_for: Duration) {
-        if let Some(process) = self.spawn_direct(direct, ProcessTag::Ordinary, false) {
+    /// launches a configured command, exporting its activation token if any
+    pub(crate) fn launch(
+        &mut self,
+        direct: &sweets_config::DirectCommand,
+        activation_token: Option<&str>,
+        queued_for: Duration,
+    ) {
+        let mut command = Command::new(direct.program());
+        command.args(direct.arguments());
+        self.configure(&mut command, false);
+        if let Some(token) = activation_token {
+            command
+                .env("XDG_ACTIVATION_TOKEN", token)
+                .env("DESKTOP_STARTUP_ID", token);
+        }
+        if let Some(process) =
+            Self::start(command, OsStr::new(direct.program()), ProcessTag::Ordinary)
+        {
             info!(
                 command = process.program.as_str(),
                 pid = process.pid,
+                activation_token = activation_token.is_some(),
                 queue_us = queued_for.as_micros(),
                 wayland_display = ?self.wayland_display,
                 "launched configured command"
@@ -275,6 +292,10 @@ impl ProcessLauncher {
         new_session: bool,
     ) -> Option<LaunchedProcess> {
         self.configure(&mut command, new_session);
+        Self::start(command, program, tag)
+    }
+
+    fn start(mut command: Command, program: &OsStr, tag: ProcessTag) -> Option<LaunchedProcess> {
         match command.spawn() {
             Ok(child) => Some(LaunchedProcess {
                 program: program.to_string_lossy().into_owned(),
@@ -309,6 +330,9 @@ impl ProcessLauncher {
             .env("DESKTOP_SESSION", "sweets")
             .env("XDG_SESSION_TYPE", "wayland")
             .env_remove("WAYLAND_SOCKET")
+            // only a token Sweets minted for this launch means anything here
+            .env_remove("XDG_ACTIVATION_TOKEN")
+            .env_remove("DESKTOP_STARTUP_ID")
             .stdin(Stdio::null())
             .stdout(Stdio::null());
         command.env_remove("DISPLAY");
@@ -402,7 +426,7 @@ mod tests {
             config.cursor(),
         );
         for _ in 0..16 {
-            launcher.launch(command, Duration::ZERO);
+            launcher.launch(command, None, Duration::ZERO);
         }
 
         for _ in 0..2_000 {
