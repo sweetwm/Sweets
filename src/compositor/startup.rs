@@ -148,6 +148,9 @@ impl Runtime {
                 backend
                     .apply_monitor_rules(config.monitor_rules())
                     .context("applying nested monitor configuration")?;
+                compositor.replace_output_overrides(
+                    &backend.resolve_monitor_rules(config.monitor_rules()),
+                );
                 let mut outputs = backend.outputs();
                 let (output, size) = outputs.pop().ok_or_else(|| {
                     super::RuntimeError::message(
@@ -180,6 +183,9 @@ impl Runtime {
                 compositor.replace_startup_focus_output(
                     backend.startup_focus_output(config.monitor_rules()),
                 );
+                compositor.replace_output_overrides(
+                    &backend.resolve_monitor_rules(config.monitor_rules()),
+                );
                 compositor.sync_outputs(&display.handle(), backend.outputs());
                 compositor.sync_output_power_modes(&backend.output_power_states());
                 backend.request_redraw();
@@ -198,6 +204,9 @@ impl Runtime {
                 backend.apply_output_placements(&placements);
                 compositor.replace_startup_focus_output(
                     backend.startup_focus_output(config.monitor_rules()),
+                );
+                compositor.replace_output_overrides(
+                    &backend.resolve_monitor_rules(config.monitor_rules()),
                 );
                 compositor.sync_outputs(&display.handle(), backend.outputs());
                 compositor.sync_output_power_modes(&backend.output_power_states());

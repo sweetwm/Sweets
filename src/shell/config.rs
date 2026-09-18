@@ -1,6 +1,6 @@
 use super::ShellState;
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct LayoutConfigUpdate<'a> {
     pub(crate) layout: Option<sweets_config::LayoutKind>,
     pub(crate) master_percent: Option<u8>,
@@ -11,6 +11,8 @@ pub(crate) struct LayoutConfigUpdate<'a> {
     pub(crate) border: Option<&'a sweets_config::BorderConfig>,
     pub(crate) layout_styles: Option<sweets_config::LayoutStylesConfig>,
     pub(crate) scrolling: Option<sweets_config::ScrollingConfig>,
+    pub(crate) output_overrides: Option<crate::desktop::OutputOverrides>,
+    pub(crate) workspace_overrides: Option<crate::desktop::WorkspaceOverrides>,
 }
 
 impl ShellState {
@@ -58,6 +60,23 @@ impl ShellState {
         self.border_resize = policy;
     }
 
+    /// installs the output level of the style chain outside a configuration reload
+    pub(crate) fn replace_output_overrides(
+        &mut self,
+        overrides: crate::desktop::OutputOverrides,
+    ) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.replace_output_overrides(overrides) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        if self.sync_toplevel_configures() {
+            self.reconfigure_popups_for_output();
+        }
+        true
+    }
+
     pub(crate) fn replace_startup_focus_output(&mut self, output: Option<String>) {
         self.desktop.replace_startup_focus_output(output);
     }
@@ -103,6 +122,8 @@ impl ShellState {
             border,
             layout_styles,
             scrolling,
+            output_overrides,
+            workspace_overrides,
         } = update;
         let visible_targets = self
             .views
@@ -148,6 +169,12 @@ impl ShellState {
             desktop_changed |= self
                 .desktop
                 .replace_struts(crate::layout::LayoutEdges::from_config(struts));
+        }
+        if let Some(overrides) = output_overrides {
+            desktop_changed |= self.desktop.replace_output_overrides(overrides);
+        }
+        if let Some(overrides) = workspace_overrides {
+            desktop_changed |= self.desktop.replace_workspace_overrides(overrides);
         }
         if !desktop_changed {
             self.finish_resize_transactions();

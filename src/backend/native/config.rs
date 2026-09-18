@@ -171,6 +171,17 @@ impl NativeBackend {
         crate::backend::output_config::startup_focus_output(&self.connected_for_resolution(), rules)
     }
 
+    /// every rule that applies to a connected output, rewritten to name it
+    pub(crate) fn resolve_monitor_rules(
+        &self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Vec<sweets_config::MonitorRule> {
+        crate::backend::output_config::resolve_monitor_rules(
+            &self.connected_for_resolution(),
+            rules,
+        )
+    }
+
     /// the connected outputs for rule resolution, empty when DRM cannot be read
     pub(crate) fn connected_for_resolution(&self) -> Vec<ConnectedOutput> {
         self.connected_outputs().unwrap_or_default()

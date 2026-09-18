@@ -17,6 +17,7 @@ mod workspace_pin;
 pub(crate) use placement::{
     OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
 };
+pub(super) use workspace_pin::workspace_pins;
 
 impl DesktopState {
     /// every output that is showing a numbered workspace, with its bounds

@@ -247,13 +247,16 @@ impl DesktopState {
         let work_area_source = previous_output
             .map(|output| translated_work_area(output, descriptor.bounds))
             .unwrap_or(descriptor.bounds);
+        let work_area = self
+            .struts_for_output(&descriptor.name)
+            .inset(work_area_source);
         OutputRecord {
             id,
             identity: descriptor.identity,
             name: descriptor.name,
             bounds: descriptor.bounds,
             work_area_source,
-            work_area: self.struts.inset(work_area_source),
+            work_area,
             workspace: previous_output.and_then(|output| output.workspace),
             previous_workspace: previous_output.and_then(|output| output.previous_workspace),
         }
@@ -289,7 +292,7 @@ impl DesktopState {
                 }
                 let mut workspace = super::super::WorkspaceRecord::new(
                     id.into(),
-                    self.default_layout,
+                    self.configured_layout(id.into()),
                     self.default_master_ratio,
                     self.default_master_count,
                     self.default_master_position,

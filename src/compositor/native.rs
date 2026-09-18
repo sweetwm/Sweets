@@ -411,6 +411,9 @@ impl State {
                 );
             }
         }
+        // a connector that just appeared may be the one a description rule names
+        let resolved = self.backend.resolve_monitor_rules(config.monitor_rules());
+        self.replace_output_overrides(&resolved);
         let outputs = self.backend.outputs();
         let display = self.display_handle.clone();
         let power_states = self.backend.output_power_states();

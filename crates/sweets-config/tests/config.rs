@@ -984,9 +984,19 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 enabled = true,
                 adaptive_sync = true,
             })
-            sweets.monitor("eDP-1", { position = { 0, 320 }, enabled = false })
+            sweets.monitor("eDP-1", {
+                position = { 0, 320 },
+                enabled = false,
+                gaps = { inner = 4, outer = { left = 2 } },
+                struts = { top = 0 },
+            })
             sweets.workspace(1, { monitor = "eDP-1" })
             sweets.workspace(4, { monitor = "DP-1" })
+            sweets.workspace(6, {
+                layout = "monocle",
+                border = { width = 0 },
+                window = { corner_radius = 0 },
+            })
         "##,
     )?;
 
@@ -1224,11 +1234,26 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.monitor_rules()[1].position(), Some((0, 320)));
     assert_eq!(loaded.monitor_rules()[1].enabled(), Some(false));
     assert_eq!(loaded.monitor_rules()[1].adaptive_sync(), None);
-    assert_eq!(loaded.workspace_rules().len(), 2);
+    let panel = loaded.monitor_rules()[1].style();
+    assert_eq!(panel.gaps().inner(), Some(4));
+    let outer = panel.gaps().outer().unwrap_or_default();
+    assert_eq!((outer.top(), outer.left(), outer.right()), (0, 2, 0));
+    assert_eq!(panel.gaps().smart(), None);
+    assert_eq!(panel.border().width(), None);
+    assert_eq!(loaded.monitor_rules()[1].struts(), Some(Edges::default()));
+    assert_eq!(loaded.monitor_rules()[0].struts(), None);
+    assert!(loaded.monitor_rules()[0].style().is_empty());
+    assert_eq!(loaded.workspace_rules().len(), 3);
     assert_eq!(loaded.workspace_rules()[0].number(), 1);
-    assert_eq!(loaded.workspace_rules()[0].monitor(), "eDP-1");
+    assert_eq!(loaded.workspace_rules()[0].monitor(), Some("eDP-1"));
     assert_eq!(loaded.workspace_rules()[1].number(), 4);
-    assert_eq!(loaded.workspace_rules()[1].monitor(), "DP-1");
+    assert_eq!(loaded.workspace_rules()[1].monitor(), Some("DP-1"));
+    let sixth = &loaded.workspace_rules()[2];
+    assert_eq!(sixth.monitor(), None);
+    assert_eq!(sixth.layout(), Some(LayoutKind::Monocle));
+    assert_eq!(sixth.style().border().width(), Some(0));
+    assert!(sixth.style().window().corner_radius().is_some());
+    assert_eq!(sixth.style().gaps(), Default::default());
     Ok(())
 }
 
@@ -1452,6 +1477,14 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.workspace(1, { monitor = "" })"#,
         br#"sweets.workspace(1, { monitor = "DP-1", typo = true })"#,
         br#"sweets.workspace(1, { monitor = "DP-1" }); sweets.workspace(1, { monitor = "DP-2" })"#,
+        br#"sweets.workspace(1, { layout = "diagonal" })"#,
+        br#"sweets.workspace(1, { gaps = {} })"#,
+        br#"sweets.workspace(1, { gaps = { inner = -1 } })"#,
+        br#"sweets.workspace(1, { border = { width = 65 } })"#,
+        br#"sweets.workspace(1, { struts = { top = 4 } })"#,
+        br#"sweets.monitor("DP-1", { gaps = { typo = 1 } })"#,
+        br#"sweets.monitor("DP-1", { struts = { top = -1 } })"#,
+        br#"sweets.monitor("DP-1", { window = true })"#,
     ];
 
     for case in cases {

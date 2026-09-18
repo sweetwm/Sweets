@@ -29,6 +29,9 @@ mod scrolling;
 mod snap;
 mod spawn_origin;
 mod special;
+mod style;
+#[cfg(test)]
+mod style_tests;
 mod workspace;
 
 pub(crate) use floating::{GrabKind, ResizeEdge};
@@ -41,6 +44,7 @@ pub(crate) use reset::LayoutResetScope;
 pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};
 pub(crate) use scrolling::{ColumnEdge, ColumnSide, ColumnSizing, RevealIntent};
 pub(crate) use spawn_origin::OriginPlacement;
+pub(crate) use style::{OutputOverrides, WorkspaceOverrides};
 
 const WORKSPACE_COUNT: u8 = sweets_config::WORKSPACE_COUNT_MAX;
 const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId::shared(1);
@@ -491,6 +495,8 @@ pub(crate) struct DesktopState {
     struts: LayoutEdges,
     border: LayoutBorder,
     layout_styles: LayoutStyleOverrides,
+    output_overrides: style::OutputOverrides,
+    workspace_overrides: style::WorkspaceOverrides,
     selected_output: Option<OutputId>,
     /// consumed by the first selection, so a later hotplug never re-applies it
     startup_focus_output: Option<String>,
@@ -575,6 +581,8 @@ impl DesktopState {
             struts: LayoutEdges::default(),
             border,
             layout_styles: LayoutStyleOverrides::default(),
+            output_overrides: style::OutputOverrides::default(),
+            workspace_overrides: style::WorkspaceOverrides::default(),
             selected_output: None,
             startup_focus_output: None,
             visible_special: None,
@@ -661,17 +669,7 @@ impl DesktopState {
     }
 
     pub(crate) fn set_workspace_rules(&mut self, rules: &[sweets_config::WorkspaceRule]) {
-        self.workspace_pins = rules
-            .iter()
-            .filter_map(|rule| {
-                WorkspaceId::from_number(rule.number()).map(|workspace| WorkspacePin {
-                    workspace,
-                    monitor: rule.monitor().to_owned(),
-                })
-            })
-            .collect();
-        self.workspace_pins
-            .sort_by_key(|pin| pin.workspace.number());
+        self.workspace_pins = output::workspace_pins(rules);
     }
 
     pub(crate) fn focus(&mut self, id: ViewId) -> bool {
@@ -751,7 +749,7 @@ impl DesktopState {
             master_ratio: workspace.master_ratio,
             master_count: workspace.master_count,
             master_position: workspace.master_position,
-            gaps: self.layout_styles.gaps(workspace.layout, self.gaps),
+            gaps: self.gaps_for(workspace),
             weights: &[],
             grid_weights: &[],
             grid_row_weights: &[],

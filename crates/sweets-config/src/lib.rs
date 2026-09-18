@@ -30,6 +30,7 @@ mod snap;
 mod source;
 mod special;
 mod string_match;
+mod style;
 mod switch;
 mod window;
 
@@ -68,10 +69,7 @@ pub use layer_rule::{
     LayerAppearance, LayerIdentity, LayerKind, LayerRule, LayerRuleMatcher, LayerRulePredicates,
     resolve_layer_appearance,
 };
-pub use layout_style::{
-    LayoutBorderStyleConfig, LayoutGapsStyleConfig, LayoutStyleConfig, LayoutStylesConfig,
-    LayoutWindowStyleConfig,
-};
+pub use layout_style::LayoutStylesConfig;
 pub use loader::{
     ConfigLoad, ConfigLoadAttempt, ConfigOrigin, load_explicit, load_explicit_attempt, load_source,
     load_user, load_user_attempt, resolve_user_path, resolve_watch_paths,
@@ -110,5 +108,6 @@ pub use source::{
 };
 pub use special::{MAX_SPECIAL_WORKSPACES, SpecialConfig, SpecialName};
 pub use string_match::{StringMatch, StringPredicate};
+pub use style::{BorderStyleOverride, GapsStyleOverride, StyleOverride, WindowStyleOverride};
 pub use switch::{SwitchBinding, SwitchTrigger};
 pub use window::{CornerRadius, WindowConfig};

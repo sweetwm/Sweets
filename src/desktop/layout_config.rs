@@ -17,11 +17,15 @@ impl DesktopState {
         let mut retile = Vec::new();
         if let Some(layout) = layout {
             self.default_layout = layout;
-            for workspace in self
+            let configured = self
                 .workspaces
-                .iter_mut()
-                .filter(|workspace| !workspace.layout_overridden && workspace.layout != layout)
-            {
+                .iter()
+                .map(|workspace| self.configured_layout(workspace.id))
+                .collect::<Vec<_>>();
+            for (workspace, layout) in self.workspaces.iter_mut().zip(configured) {
+                if workspace.layout_overridden || workspace.layout == layout {
+                    continue;
+                }
                 workspace.layout = layout;
                 retile.push(workspace.id);
                 changed = true;
@@ -155,20 +159,8 @@ impl DesktopState {
 
     pub(super) fn gaps_for_workspace(&self, workspace: super::WorkspaceRef) -> LayoutGaps {
         self.workspace(workspace)
-            .map(|workspace| self.layout_styles.gaps(workspace.layout, self.gaps))
+            .map(|workspace| self.gaps_for(workspace))
             .unwrap_or(self.gaps)
-    }
-
-    pub(crate) fn layout_corner_radius(
-        &self,
-        id: super::ViewId,
-    ) -> Option<sweets_config::CornerRadius> {
-        let view = self.view(id)?;
-        if view.mode != super::ViewMode::Tiled {
-            return None;
-        }
-        self.workspace(view.workspace)
-            .and_then(|workspace| self.layout_styles.corner_radius(workspace.layout))
     }
 }
 
@@ -528,15 +520,15 @@ mod tests {
         let floating = desktop.create_view(true).unwrap_or(ViewId(0));
         assert!(desktop.map_view(tiled));
         assert!(desktop.map_view(floating));
-        assert_eq!(desktop.layout_corner_radius(tiled), Some(tile_radius));
-        assert_eq!(desktop.layout_corner_radius(floating), None);
+        assert_eq!(desktop.style_corner_radius(tiled), Some(tile_radius));
+        assert_eq!(desktop.style_corner_radius(floating), None);
 
         assert!(desktop.set_layout(LayoutKind::Monocle));
-        assert_eq!(desktop.layout_corner_radius(tiled), Some(monocle_radius));
-        assert_eq!(desktop.layout_corner_radius(floating), None);
+        assert_eq!(desktop.style_corner_radius(tiled), Some(monocle_radius));
+        assert_eq!(desktop.style_corner_radius(floating), None);
 
         assert!(desktop.set_layout(LayoutKind::Grid));
-        assert_eq!(desktop.layout_corner_radius(tiled), None);
+        assert_eq!(desktop.style_corner_radius(tiled), None);
     }
 
     #[test]

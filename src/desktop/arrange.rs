@@ -120,7 +120,7 @@ impl DesktopState {
             master_ratio: workspace.master_ratio,
             master_count: workspace.master_count,
             master_position: workspace.master_position,
-            gaps: self.layout_styles.gaps(workspace.layout, self.gaps),
+            gaps: self.gaps_for(workspace),
             weights: &weights.stack,
             grid_weights: &weights.grid,
             grid_row_weights: &workspace.grid_row_weights,

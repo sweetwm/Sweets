@@ -40,10 +40,7 @@ impl DesktopState {
         let Some(workspace) = self.workspace(view.workspace) else {
             return false;
         };
-        self.layout_styles
-            .gaps(workspace.layout, self.gaps)
-            .smart_enabled()
-            && workspace.last_bounds == Some(presented_outer)
+        self.gaps_for(workspace).smart_enabled() && workspace.last_bounds == Some(presented_outer)
     }
 
     pub(crate) fn initial_content_target(&self, id: ViewId) -> Option<LayoutRect> {
@@ -85,12 +82,7 @@ impl DesktopState {
         if let Some(width) = view.rule_border_width {
             return i32::from(width);
         }
-        if view.mode != ViewMode::Tiled {
-            return self.border.width;
-        }
-        self.workspace(view.workspace)
-            .and_then(|workspace| self.layout_styles.border_width(workspace.layout))
-            .unwrap_or(self.border.width)
+        self.style_border_width(view)
     }
 
     pub(crate) fn set_rule_border_width(&mut self, id: ViewId, width: Option<u16>) -> bool {

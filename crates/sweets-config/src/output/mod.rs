@@ -31,6 +31,8 @@ pub struct MonitorRule {
     rgb_range: Option<RgbRange>,
     background: Option<crate::Rgba>,
     focus_at_startup: bool,
+    style: crate::StyleOverride,
+    struts: Option<crate::Edges>,
 }
 
 impl MonitorRule {
@@ -96,6 +98,8 @@ impl MonitorRule {
             rgb_range: None,
             background: None,
             focus_at_startup: false,
+            style: crate::StyleOverride::default(),
+            struts: None,
         })
     }
 
@@ -128,6 +132,27 @@ impl MonitorRule {
         self.background = background;
         self.focus_at_startup = focus_at_startup;
         self
+    }
+
+    /// returns this validated rule with this output's layout overrides
+    pub fn with_layout(
+        mut self,
+        style: crate::StyleOverride,
+        struts: Option<crate::Edges>,
+    ) -> Self {
+        self.style = style;
+        self.struts = struts;
+        self
+    }
+
+    /// the appearance this output overrides over the global values
+    pub fn style(&self) -> crate::StyleOverride {
+        self.style
+    }
+
+    /// this output's reserved margin, replacing layout.struts when present
+    pub fn struts(&self) -> Option<crate::Edges> {
+        self.struts
     }
 
     /// this output's own clear color, or general.background when omitted
@@ -191,16 +216,28 @@ impl MonitorRule {
     }
 }
 
-/// fixed monitor home for one numbered workspace
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// what one numbered workspace declares: a monitor home, a layout, overrides
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorkspaceRule {
     number: u8,
-    monitor: String,
+    monitor: Option<String>,
+    layout: Option<crate::LayoutKind>,
+    style: crate::StyleOverride,
 }
 
 impl WorkspaceRule {
-    fn new(number: u8, monitor: String) -> Self {
-        Self { number, monitor }
+    pub(crate) fn new(
+        number: u8,
+        monitor: Option<String>,
+        layout: Option<crate::LayoutKind>,
+        style: crate::StyleOverride,
+    ) -> Self {
+        Self {
+            number,
+            monitor,
+            layout,
+            style,
+        }
     }
 
     /// workspace number from 1 through 10
@@ -208,9 +245,19 @@ impl WorkspaceRule {
         self.number
     }
 
-    /// user-visible connector name used as this workspace's home
-    pub fn monitor(&self) -> &str {
-        &self.monitor
+    /// user-visible connector name used as this workspace's home, if pinned
+    pub fn monitor(&self) -> Option<&str> {
+        self.monitor.as_deref()
+    }
+
+    /// the layout this workspace starts in, or layout.default when omitted
+    pub fn layout(&self) -> Option<crate::LayoutKind> {
+        self.layout
+    }
+
+    /// the appearance this workspace overrides over its output's values
+    pub fn style(&self) -> crate::StyleOverride {
+        self.style
     }
 }
 
@@ -264,6 +311,8 @@ impl OutputBuilder {
             && rule.rgb_range.is_none()
             && rule.background.is_none()
             && !rule.focus_at_startup
+            && rule.style.is_empty()
+            && rule.struts.is_none()
         {
             return Err("monitor rule requires at least one field".to_owned());
         }
@@ -285,9 +334,13 @@ impl OutputBuilder {
         Ok(())
     }
 
-    pub(crate) fn push_workspace(&mut self, number: u8, monitor: String) -> Result<(), String> {
-        if monitor.is_empty() {
+    pub(crate) fn push_workspace(&mut self, rule: WorkspaceRule) -> Result<(), String> {
+        let number = rule.number();
+        if rule.monitor().is_some_and(str::is_empty) {
             return Err("workspace monitor name must not be empty".to_owned());
+        }
+        if rule.monitor.is_none() && rule.layout.is_none() && rule.style.is_empty() {
+            return Err("workspace rule requires at least one field".to_owned());
         }
         if !self.layer_workspaces.insert(number) {
             return Err(format!("duplicate workspace rule `{number}`"));
@@ -295,9 +348,9 @@ impl OutputBuilder {
         if let Some(existing) = self
             .workspaces
             .iter_mut()
-            .find(|rule| rule.number() == number)
+            .find(|existing| existing.number() == number)
         {
-            *existing = WorkspaceRule::new(number, monitor);
+            *existing = rule;
             return Ok(());
         }
         if self.workspaces.len() == WORKSPACE_RULE_LIMIT {
@@ -305,7 +358,7 @@ impl OutputBuilder {
                 "workspace rule count exceeds {WORKSPACE_RULE_LIMIT}"
             ));
         }
-        self.workspaces.push(WorkspaceRule::new(number, monitor));
+        self.workspaces.push(rule);
         Ok(())
     }
 

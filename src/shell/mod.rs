@@ -227,6 +227,9 @@ impl ShellState {
         desktop.replace_workspace_count(config.general().workspace_count());
         desktop.replace_special_names(&config.special_names());
         desktop.set_workspace_rules(config.workspace_rules());
+        desktop.replace_workspace_overrides(crate::desktop::WorkspaceOverrides::from_rules(
+            config.workspace_rules(),
+        ));
         Self {
             desktop,
             views: Vec::new(),

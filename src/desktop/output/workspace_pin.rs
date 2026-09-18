@@ -216,13 +216,15 @@ impl DesktopState {
     }
 }
 
-pub(super) fn workspace_pins(rules: &[sweets_config::WorkspaceRule]) -> Vec<WorkspacePin> {
+pub(in crate::desktop) fn workspace_pins(
+    rules: &[sweets_config::WorkspaceRule],
+) -> Vec<WorkspacePin> {
     let mut pins = rules
         .iter()
         .filter_map(|rule| {
-            WorkspaceId::from_number(rule.number()).map(|workspace| WorkspacePin {
-                workspace,
-                monitor: rule.monitor().to_owned(),
+            Some(WorkspacePin {
+                workspace: WorkspaceId::from_number(rule.number())?,
+                monitor: rule.monitor()?.to_owned(),
             })
         })
         .collect::<Vec<_>>();
