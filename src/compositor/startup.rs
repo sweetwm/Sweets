@@ -209,6 +209,7 @@ impl Runtime {
                 Backend::Native(Box::new(backend))
             }
         };
+        compositor.place_pointer_at_startup();
         compositor.deferred_commits =
             crate::protocol::surface::deferred_commit::DeferredCommits::from_env(matches!(
                 mode,

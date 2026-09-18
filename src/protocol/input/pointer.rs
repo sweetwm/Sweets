@@ -317,6 +317,20 @@ impl State {
         Some(dispatched)
     }
 
+    /// starts the pointer in the middle of the output the desktop selected,
+    /// which is the one focus_at_startup names when a rule sets it
+    pub(crate) fn place_pointer_at_startup(&mut self) {
+        let Some(location) = self.shell.selected_output_center() else {
+            return;
+        };
+        self.input.pointer_location = location;
+        debug!(
+            x = location.x,
+            y = location.y,
+            "placed the pointer on the selected output"
+        );
+    }
+
     pub(in crate::protocol) fn repair_pointer(&mut self) {
         self.repair_cursor_image();
         if let Some(location) = clamp_to_outputs(
