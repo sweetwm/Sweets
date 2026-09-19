@@ -11,11 +11,13 @@ use calloop::channel;
 use smithay::utils::{Logical, Point, Size};
 use tracing::{debug, info, warn};
 
-use super::{ConfigErrorBarContent, ModeIndicatorContent, SwitcherContent, render};
+use super::{
+    BindingsContent, ConfigErrorBarContent, ModeIndicatorContent, SwitcherContent, render,
+};
 
 /// one slot per overlay kind, so a mode-indicator render can never displace a
 /// config-error render waiting behind it
-const NOTIFY_KINDS: usize = 3;
+const NOTIFY_KINDS: usize = 4;
 const REQUEST_CAPACITY: usize = NOTIFY_KINDS;
 const RESULT_CAPACITY: usize = NOTIFY_KINDS * 2;
 
@@ -34,6 +36,7 @@ pub(crate) enum NotifyRequest {
     ConfigError(ConfigErrorBarRequest),
     ModeIndicator(ModeIndicatorRequest),
     Switcher(SwitcherRequest),
+    Bindings(BindingsRequest),
 }
 
 impl NotifyRequest {
@@ -42,6 +45,7 @@ impl NotifyRequest {
             Self::ConfigError(_) => 0,
             Self::ModeIndicator(_) => 1,
             Self::Switcher(_) => 2,
+            Self::Bindings(_) => 3,
         }
     }
 
@@ -50,6 +54,7 @@ impl NotifyRequest {
             Self::ConfigError(request) => request.revision,
             Self::ModeIndicator(request) => request.revision,
             Self::Switcher(request) => request.revision,
+            Self::Bindings(request) => request.revision,
         }
     }
 
@@ -81,6 +86,20 @@ impl NotifyRequest {
                     }
                 },
             }),
+            Self::Bindings(request) => NotifyResult::Bindings(BindingsResult {
+                revision: request.revision,
+                panel: match render::render_bindings(
+                    &request.content,
+                    &request.style,
+                    request.output,
+                ) {
+                    Ok(panel) => Some(panel),
+                    Err(error) => {
+                        warn!(revision = request.revision, %error, "could not render the bindings overlay");
+                        None
+                    }
+                },
+            }),
         }
     }
 }
@@ -89,6 +108,7 @@ pub(crate) enum NotifyResult {
     ConfigError(ConfigErrorBarResult),
     ModeIndicator(ModeIndicatorResult),
     Switcher(SwitcherResult),
+    Bindings(BindingsResult),
 }
 
 impl NotifyResult {
@@ -97,6 +117,7 @@ impl NotifyResult {
             Self::ConfigError(result) => result.revision,
             Self::ModeIndicator(result) => result.revision,
             Self::Switcher(result) => result.revision,
+            Self::Bindings(result) => result.revision,
         }
     }
 }
@@ -122,6 +143,18 @@ pub(crate) struct SwitcherRequest {
     pub(crate) output: OutputSpec,
 }
 
+pub(crate) struct BindingsRequest {
+    pub(crate) revision: u64,
+    pub(crate) content: BindingsContent,
+    pub(crate) style: sweets_config::BindingsOverlayConfig,
+    pub(crate) output: IndicatorOutputSpec,
+}
+
+pub(crate) struct BindingsResult {
+    pub(crate) revision: u64,
+    pub(crate) panel: Option<RenderedOverlay>,
+}
+
 pub(crate) struct SwitcherResult {
     pub(crate) revision: u64,
     pub(crate) panel: Option<RenderedOverlay>,
@@ -134,8 +167,8 @@ pub(crate) struct OutputSpec {
     pub(crate) scale: f64,
 }
 
-/// an output plus the space a config-error bar already occupies on it, so a
-/// top-anchored indicator is placed below that bar rather than behind it
+/// an output plus the space a config-error bar already occupies on it, so an
+/// overlay is placed below that bar rather than behind it
 pub(crate) struct IndicatorOutputSpec {
     pub(crate) output: OutputSpec,
     pub(crate) top_inset: i32,
@@ -262,7 +295,7 @@ fn worker_loop(requests: Receiver<NotifyRequest>, results: channel::SyncSender<N
     while let Ok(request) = requests.recv() {
         // coalescing is per kind: the newest request of each kind is rendered
         // and older ones of that kind alone are dropped
-        let mut pending: [Option<NotifyRequest>; NOTIFY_KINDS] = [None, None, None];
+        let mut pending: [Option<NotifyRequest>; NOTIFY_KINDS] = [None, None, None, None];
         let kind = request.kind();
         pending[kind] = Some(request);
         while let Ok(newer) = requests.try_recv() {

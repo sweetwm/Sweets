@@ -137,6 +137,9 @@ impl State {
         self.input.record_pointer_time(time);
         self.reveal_cursor_after_pointer_activity(origin);
         self.input.record_pointer_button(button, state);
+        if state == ButtonState::Pressed {
+            self.note_bindings_overlay_input();
+        }
         if state == ButtonState::Released && self.input.release_suppressed_button(button) {
             trace!(button, "consumed the release of a bound pointer button");
             return None;
@@ -279,6 +282,7 @@ impl State {
     ) -> Option<DispatchedAction> {
         self.input.record_pointer_time(frame.time);
         self.reveal_cursor_after_pointer_activity(origin);
+        self.note_bindings_overlay_input();
         self.update_pointer_focus_inner(frame.time, false);
         // bindings read the unscaled frame, so a detent stays one detent
         // whatever factor the device has

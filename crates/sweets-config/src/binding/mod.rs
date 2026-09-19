@@ -4,7 +4,9 @@ mod key;
 pub(crate) mod lua;
 mod mode;
 mod modifier;
+pub(crate) mod overlay;
 pub(crate) mod pointer;
+mod text;
 mod trigger;
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
@@ -16,6 +18,7 @@ pub use self::{
     mode::{
         BINDING_MODE_LIMIT, BindingModeIndex, BindingModeName, BindingModeSet, DEFAULT_BINDING_MODE,
     },
+    overlay::BindingsOverlayConfig,
     trigger::{
         BindingButton, BindingKey, BindingModifiers, BindingScroll, BindingTrigger, ScrollDirection,
     },
@@ -156,6 +159,8 @@ pub enum BindingAction {
     Quit,
     ReloadConfig,
     DismissError,
+    /// opens the overlay listing the active binding set
+    ShowBindings,
     SetMode(BindingModeIndex),
     ToggleShortcutsInhibit,
     ToggleFloating,

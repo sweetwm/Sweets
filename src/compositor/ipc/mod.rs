@@ -1,4 +1,5 @@
 mod actions;
+mod binds;
 mod events;
 mod snapshots;
 
@@ -276,6 +277,7 @@ impl State {
                 self.active_config.current().xwayland().enabled(),
                 self.x11_window_counts(),
             ))),
+            RequestKind::Binds(query) => self.ipc_binds(query).map(ResponseData::Binds),
             RequestKind::Subscribe(_) => Err(IpcError::new(
                 ErrorCode::InvalidRequest,
                 "subscription request could not be established",
@@ -348,7 +350,12 @@ fn bounded_count(count: usize, limit: usize, kind: &str) -> Result<(), IpcError>
 }
 
 fn bounded(value: &str) -> String {
-    let mut end = value.len().min(sweets_ipc::MAX_STRING_BYTES);
+    clipped(value, sweets_ipc::MAX_STRING_BYTES)
+}
+
+/// the longest prefix of value within limit bytes that ends on a character
+fn clipped(value: &str, limit: usize) -> String {
+    let mut end = value.len().min(limit);
     while !value.is_char_boundary(end) {
         end = end.saturating_sub(1);
     }

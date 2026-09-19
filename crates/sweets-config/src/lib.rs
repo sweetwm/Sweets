@@ -49,9 +49,9 @@ pub use appearance::{
 pub use binding::{
     BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingCooldown, BindingDescription,
     BindingKey, BindingModeIndex, BindingModeName, BindingModeSet, BindingModifiers, BindingScroll,
-    BindingTrigger, ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, DirectCommand,
-    Direction, LayoutResetScope, MasterCountChange, ModKey, ModeIndicatorConfig,
-    ModeIndicatorPosition, ResizeAxis, ResizeDirection, ScrollDirection,
+    BindingTrigger, BindingsOverlayConfig, ColumnEdge, ColumnSide, CycleDirection,
+    DEFAULT_BINDING_MODE, DirectCommand, Direction, LayoutResetScope, MasterCountChange, ModKey,
+    ModeIndicatorConfig, ModeIndicatorPosition, ResizeAxis, ResizeDirection, ScrollDirection,
 };
 pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
 pub use border::{BorderConfig, BorderOverride, BorderPaint, BorderState, BorderWidthOverride};

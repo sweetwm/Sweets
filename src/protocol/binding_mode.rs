@@ -77,6 +77,7 @@ impl State {
         if self.mode_indicator.show(mode.as_deref()) {
             self.redraw_requested = true;
         }
+        self.refresh_bindings_overlay_content();
     }
 
     /// output topology or scale changed, or a config-error bar appeared over
@@ -86,8 +87,13 @@ impl State {
     }
 
     pub(crate) fn take_mode_indicator_request(&mut self) -> Option<ModeIndicatorRequest> {
-        let outputs = self
-            .outputs
+        let outputs = self.inset_output_specs();
+        self.mode_indicator.take_render_request(outputs)
+    }
+
+    /// every output with the height the config-error bar takes at its top
+    pub(crate) fn inset_output_specs(&self) -> Vec<IndicatorOutputSpec> {
+        self.outputs
             .iter()
             .map(|output| {
                 let name = output.output.name();
@@ -102,8 +108,7 @@ impl State {
                     top_inset,
                 }
             })
-            .collect();
-        self.mode_indicator.take_render_request(outputs)
+            .collect()
     }
 
     pub(crate) fn retry_mode_indicator_render(&mut self) {

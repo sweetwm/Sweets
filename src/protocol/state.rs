@@ -301,6 +301,9 @@ impl State {
             animation_profiler: crate::animation::AnimationProfiler::new(),
             config_error_bars: crate::notify::ConfigErrorBars::new(config.notify().clone()),
             mode_indicator: crate::notify::ModeIndicator::new(config.mode_indicator().clone()),
+            bindings_overlay: crate::notify::BindingsOverlay::new(
+                config.bindings_overlay().clone(),
+            ),
             switcher: crate::switcher::RecentSwitcher::new(config.recent_windows().clone()),
             switcher_overlay: crate::notify::SwitcherOverlay::new(config.recent_windows().clone()),
             switcher_generation: 0,

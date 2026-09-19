@@ -1,0 +1,231 @@
+use std::fmt::Write as _;
+
+use xkbcommon::xkb;
+
+use super::{
+    ALT, Binding, BindingAction, BindingModeSet, BindingModifiers, BindingTrigger, CTRL,
+    ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, Direction, LayoutResetScope,
+    MasterCountChange, ResizeAxis, ResizeDirection, SHIFT, SUPER, ScrollDirection,
+    pointer::button_name,
+};
+
+impl BindingAction {
+    /// the name `sweets.bind` spells this action with
+    pub fn name(&self) -> &'static str {
+        use ResizeAxis::{Horizontal, Vertical};
+        use ResizeDirection::{Grow, Shrink};
+        match self {
+            Self::Spawn(_) => "spawn",
+            Self::Close => "close",
+            Self::ForceClose => "force_close",
+            Self::Quit => "quit",
+            Self::ReloadConfig => "reload",
+            Self::DismissError => "dismiss_error",
+            Self::ShowBindings => "show_bindings",
+            Self::SetMode(_) => "mode",
+            Self::ToggleShortcutsInhibit => "toggle_shortcuts_inhibit",
+            Self::ToggleFloating => "toggle_floating",
+            Self::TogglePin => "toggle_pin",
+            Self::ToggleSpecialWorkspace(_) => "special_toggle",
+            Self::MoveToSpecialWorkspace(_) => "special_move",
+            Self::SwitchToPreviousWorkspace => "workspace_previous",
+            Self::ToggleFullscreen => "toggle_fullscreen",
+            Self::ToggleWindowedFullscreen => "toggle_windowed_fullscreen",
+            Self::ToggleMaximize => "toggle_maximize",
+            Self::Minimize => "minimize",
+            Self::RestoreMinimized => "restore_minimized",
+            Self::FocusCycle(CycleDirection::Next) => "focus_next",
+            Self::FocusCycle(CycleDirection::Previous) => "focus_prev",
+            Self::FocusLast => "focus_last",
+            Self::RecentWindows(CycleDirection::Next) => "recent_next",
+            Self::RecentWindows(CycleDirection::Previous) => "recent_previous",
+            Self::FocusUrgent => "focus_urgent",
+            Self::SwapWithMaster => "swap_with_master",
+            Self::RotateStack(CycleDirection::Next) => "rotate_next",
+            Self::RotateStack(CycleDirection::Previous) => "rotate_prev",
+            Self::FocusMaster => "focus_master",
+            Self::CenterWindow => "center_window",
+            Self::ConsumeOrExpel(ColumnSide::Left) => "consume_or_expel_left",
+            Self::ConsumeOrExpel(ColumnSide::Right) => "consume_or_expel_right",
+            Self::MoveColumn(ColumnSide::Left) => "move_column_left",
+            Self::MoveColumn(ColumnSide::Right) => "move_column_right",
+            Self::FocusColumn(ColumnEdge::First) => "focus_column_first",
+            Self::FocusColumn(ColumnEdge::Last) => "focus_column_last",
+            Self::CycleColumnWidth(CycleDirection::Next) => "cycle_column_width",
+            Self::CycleColumnWidth(CycleDirection::Previous) => "cycle_column_width_reverse",
+            Self::ToggleFullWidth => "toggle_full_width",
+            Self::ExpandColumn => "expand_column",
+            Self::CycleLayout(CycleDirection::Next) => "cycle_layout",
+            Self::CycleLayout(CycleDirection::Previous) => "cycle_layout_reverse",
+            Self::ResetLayout(LayoutResetScope::Current) => "reset_layout",
+            Self::ResetLayout(LayoutResetScope::All) => "reset_all_layouts",
+            Self::CycleMasterPosition(CycleDirection::Next) => "cycle_master_position",
+            Self::CycleMasterPosition(CycleDirection::Previous) => "cycle_master_position_reverse",
+            Self::ChangeMasterCount(MasterCountChange::Add) => "add_master",
+            Self::ChangeMasterCount(MasterCountChange::Remove) => "remove_master",
+            Self::SetLayout(_) => "layout",
+            Self::FocusDirection(direction) => by_direction(
+                *direction,
+                ["focus_left", "focus_right", "focus_up", "focus_down"],
+            ),
+            Self::FocusOutput(direction) => by_direction(
+                *direction,
+                [
+                    "focus_output_left",
+                    "focus_output_right",
+                    "focus_output_up",
+                    "focus_output_down",
+                ],
+            ),
+            Self::FocusOutputCycle(CycleDirection::Next) => "focus_output_next",
+            Self::FocusOutputCycle(CycleDirection::Previous) => "focus_output_prev",
+            Self::MoveDirection(direction) => by_direction(
+                *direction,
+                ["move_left", "move_right", "move_up", "move_down"],
+            ),
+            Self::MoveToOutput(direction) => by_direction(
+                *direction,
+                [
+                    "move_output_left",
+                    "move_output_right",
+                    "move_output_up",
+                    "move_output_down",
+                ],
+            ),
+            Self::MoveToOutputCycle(CycleDirection::Next) => "move_output_next",
+            Self::MoveToOutputCycle(CycleDirection::Previous) => "move_output_prev",
+            Self::SwitchWorkspace(_) => "workspace",
+            Self::MoveToWorkspace(_) => "workspace_move",
+            Self::ResizeFocused { axis, direction } => match (axis, direction) {
+                (Horizontal, Grow) => "resize_grow",
+                (Horizontal, Shrink) => "resize_shrink",
+                (Vertical, Grow) => "resize_grow_vertical",
+                (Vertical, Shrink) => "resize_shrink_vertical",
+            },
+            Self::MoveFloating(direction) => by_direction(
+                *direction,
+                [
+                    "move_floating_left",
+                    "move_floating_right",
+                    "move_floating_up",
+                    "move_floating_down",
+                ],
+            ),
+            Self::ResizeFloating { axis, direction } => match (axis, direction) {
+                (Horizontal, Grow) => "resize_floating_grow",
+                (Horizontal, Shrink) => "resize_floating_shrink",
+                (Vertical, Grow) => "resize_floating_grow_vertical",
+                (Vertical, Shrink) => "resize_floating_shrink_vertical",
+            },
+            Self::MoveWindow => "move_window",
+            Self::ResizeWindow => "resize_window",
+        }
+    }
+
+    pub fn argument_text(&self, modes: &[BindingModeSet]) -> Option<String> {
+        match self {
+            Self::Spawn(command) => Some(
+                command
+                    .argv()
+                    .join(" ")
+                    .chars()
+                    .map(|character| {
+                        if character.is_control() {
+                            ' '
+                        } else {
+                            character
+                        }
+                    })
+                    .collect(),
+            ),
+            Self::SwitchWorkspace(number) | Self::MoveToWorkspace(number) => {
+                Some(number.to_string())
+            }
+            Self::SetLayout(layout) => Some(layout.name().to_owned()),
+            Self::ToggleSpecialWorkspace(name) | Self::MoveToSpecialWorkspace(name) => {
+                Some(name.as_str().to_owned())
+            }
+            Self::SetMode(index) => Some(
+                index
+                    .named_position()
+                    .and_then(|position| modes.get(position))
+                    .map_or(DEFAULT_BINDING_MODE, |mode| mode.name().as_str())
+                    .to_owned(),
+            ),
+            _ => None,
+        }
+    }
+}
+
+impl Binding {
+    /// the trigger spelled the way `sweets.bind` accepts it, with `MOD`
+    /// resolved to the modifier it stands for
+    pub fn trigger_text(&self) -> String {
+        let mut text = String::new();
+        for (index, trigger) in self.sequence.iter().enumerate() {
+            if index > 0 {
+                text.push(' ');
+            }
+            write_trigger(&mut text, *trigger);
+        }
+        text
+    }
+}
+
+fn write_trigger(text: &mut String, trigger: BindingTrigger) {
+    match trigger {
+        BindingTrigger::Key(key) => {
+            let (modifiers, keysym) = key.parts();
+            write_modifiers(text, modifiers);
+            let name = xkb::keysym_get_name(xkb::Keysym::new(keysym));
+            if name.is_empty() {
+                let _ = write!(text, "0x{keysym:x}");
+            } else {
+                text.push_str(&name);
+            }
+        }
+        BindingTrigger::Button(button) => {
+            let (modifiers, code) = button.parts();
+            write_modifiers(text, modifiers);
+            match button_name(code) {
+                Some(name) => text.push_str(&name.to_ascii_uppercase()),
+                None => {
+                    let _ = write!(text, "BTN_0x{code:x}");
+                }
+            }
+        }
+        BindingTrigger::Scroll(scroll) => {
+            write_modifiers(text, scroll.modifiers());
+            text.push_str(match scroll.direction() {
+                ScrollDirection::Up => "ScrollUp",
+                ScrollDirection::Down => "ScrollDown",
+                ScrollDirection::Left => "ScrollLeft",
+                ScrollDirection::Right => "ScrollRight",
+            });
+        }
+    }
+}
+
+fn write_modifiers(text: &mut String, modifiers: BindingModifiers) {
+    for (bit, name) in [
+        (SUPER, "SUPER"),
+        (CTRL, "CTRL"),
+        (ALT, "ALT"),
+        (SHIFT, "SHIFT"),
+    ] {
+        if modifiers.bits() & bit != 0 {
+            text.push_str(name);
+            text.push('+');
+        }
+    }
+}
+
+/// picks the name for a direction from a left, right, up, down table
+fn by_direction(direction: Direction, names: [&'static str; 4]) -> &'static str {
+    match direction {
+        Direction::Left => names[0],
+        Direction::Right => names[1],
+        Direction::Up => names[2],
+        Direction::Down => names[3],
+    }
+}

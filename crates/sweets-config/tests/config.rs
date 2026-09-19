@@ -618,7 +618,16 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         .collect::<HashSet<_>>();
     assert_eq!(unique.len(), loaded.bindings().len());
     assert!(loaded.window_rules().is_empty());
-    assert_eq!(loaded.bindings().len(), 20);
+    assert_eq!(loaded.bindings().len(), 21);
+    // the list is most needed when the configuration is what went wrong
+    let show_bindings = BindingKey::new(
+        BindingModifiers::new(false, true, false, true),
+        key::KEY_slash,
+    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.sequence() == [BindingTrigger::Key(show_bindings)]
+            && binding.action() == &BindingAction::ShowBindings
+    }));
     let terminal_key = BindingKey::new(
         BindingModifiers::new(false, false, false, true),
         key::KEY_Return,
@@ -725,7 +734,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(|binding| binding.sequence().to_vec())
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 92);
+    assert_eq!(loaded.bindings().len(), 93);
     assert!(loaded.switch_bindings().is_empty());
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
@@ -2356,4 +2365,226 @@ fn binding_action(
         .iter()
         .find(|binding| binding.sequence() == [trigger])
         .map(sweets_config::Binding::action)
+}
+
+#[test]
+fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_config::ConfigError> {
+    const PLAIN: [&str; 70] = [
+        "close",
+        "force_close",
+        "quit",
+        "reload",
+        "dismiss_error",
+        "show_bindings",
+        "toggle_shortcuts_inhibit",
+        "toggle_floating",
+        "toggle_pin",
+        "workspace_previous",
+        "toggle_fullscreen",
+        "toggle_windowed_fullscreen",
+        "toggle_maximize",
+        "minimize",
+        "restore_minimized",
+        "focus_next",
+        "focus_prev",
+        "focus_last",
+        "recent_next",
+        "recent_previous",
+        "focus_urgent",
+        "swap_with_master",
+        "rotate_next",
+        "rotate_prev",
+        "focus_master",
+        "focus_output_next",
+        "focus_output_prev",
+        "move_output_next",
+        "move_output_prev",
+        "center_window",
+        "cycle_layout",
+        "cycle_layout_reverse",
+        "reset_layout",
+        "reset_all_layouts",
+        "cycle_master_position",
+        "cycle_master_position_reverse",
+        "add_master",
+        "remove_master",
+        "consume_or_expel_left",
+        "consume_or_expel_right",
+        "move_column_left",
+        "move_column_right",
+        "focus_column_first",
+        "focus_column_last",
+        "cycle_column_width",
+        "cycle_column_width_reverse",
+        "toggle_full_width",
+        "expand_column",
+        "focus_left",
+        "focus_right",
+        "focus_up",
+        "focus_down",
+        "focus_output_left",
+        "focus_output_right",
+        "focus_output_up",
+        "focus_output_down",
+        "move_output_left",
+        "move_output_right",
+        "move_output_up",
+        "move_output_down",
+        "move_floating_left",
+        "move_floating_right",
+        "move_floating_up",
+        "move_floating_down",
+        "move_left",
+        "move_right",
+        "move_up",
+        "move_down",
+        "resize_grow",
+        "resize_shrink",
+    ];
+    const EXTRA: [&str; 6] = [
+        "resize_grow_vertical",
+        "resize_shrink_vertical",
+        "resize_floating_grow",
+        "resize_floating_shrink",
+        "resize_floating_grow_vertical",
+        "resize_floating_shrink_vertical",
+    ];
+    let mut lua = String::new();
+    let mut expected = Vec::new();
+    for (index, name) in PLAIN.iter().chain(EXTRA.iter()).enumerate() {
+        let (modifiers, shown) = [
+            ("Ctrl+Alt", "CTRL+ALT"),
+            ("Ctrl+Shift", "CTRL+SHIFT"),
+            ("Alt+Shift", "ALT+SHIFT"),
+        ][index / 30];
+        let key = format!("F{}", index % 30 + 1);
+        lua.push_str(&format!("sweets.bind(\"{modifiers}+{key}\", \"{name}\")\n"));
+        expected.push((format!("{shown}+{key}"), *name, None));
+    }
+    lua.push_str(
+        r#"
+        sweets.mode("resize", function()
+            sweets.bind("Escape", "mode", "default")
+        end)
+        sweets.bind("MOD+Shift+Return", "spawn", { "foot", "-e", "htop" })
+        sweets.bind("Mod4+3", "workspace", 3)
+        sweets.bind("win+Shift+4", "workspace_move", 4)
+        sweets.bind("MOD+Ctrl+m", "layout", "monocle")
+        sweets.bind("MOD+grave", "special_toggle")
+        sweets.bind("MOD+Shift+grave", "special_move", "scratch")
+        sweets.bind("MOD+r", "mode", "resize")
+        sweets.bind("MOD+a MOD+b", "close")
+        sweets.bind_mouse("Ctrl+BTN_SIDE", "move_window")
+        sweets.bind_mouse("Ctrl+BTN_EXTRA", "resize_window")
+        sweets.bind_scroll("Alt+ScrollDown", "focus_next")
+        "#,
+    );
+    for (trigger, name, argument) in [
+        ("SUPER+SHIFT+Return", "spawn", Some("foot -e htop")),
+        ("SUPER+3", "workspace", Some("3")),
+        ("SUPER+SHIFT+4", "workspace_move", Some("4")),
+        ("SUPER+CTRL+m", "layout", Some("monocle")),
+        ("SUPER+grave", "special_toggle", Some("default")),
+        ("SUPER+SHIFT+grave", "special_move", Some("scratch")),
+        ("SUPER+r", "mode", Some("resize")),
+        ("SUPER+a SUPER+b", "close", None),
+        ("CTRL+BTN_SIDE", "move_window", None),
+        ("CTRL+BTN_EXTRA", "resize_window", None),
+        ("ALT+ScrollDown", "focus_next", None),
+    ] {
+        expected.push((trigger.to_owned(), name, argument));
+    }
+    let loaded = load_source(source(), lua.as_bytes())?;
+
+    for (trigger, name, argument) in &expected {
+        let binding = loaded
+            .bindings()
+            .iter()
+            .find(|binding| binding.trigger_text() == *trigger)
+            .unwrap_or_else(|| panic!("no binding is published as `{trigger}`"));
+        assert_eq!(binding.action().name(), *name, "{trigger}");
+        assert_eq!(
+            binding
+                .action()
+                .argument_text(loaded.binding_modes())
+                .as_deref(),
+            *argument,
+            "{trigger}"
+        );
+    }
+
+    // every mode inherits the built-in list binding, so a mode whose exit key
+    // is forgotten can still be read
+    let resize = loaded
+        .binding_mode_index("resize")
+        .expect("the declared mode resolves");
+    let mode_set = loaded.binding_set(resize);
+    assert!(mode_set.iter().any(|binding| {
+        binding.action() == &BindingAction::ShowBindings
+            && binding.trigger_text() == "SUPER+SHIFT+slash"
+    }));
+    assert!(mode_set.iter().any(|binding| {
+        binding.trigger_text() == "Escape"
+            && binding
+                .action()
+                .argument_text(loaded.binding_modes())
+                .as_deref()
+                == Some("default")
+    }));
+
+    // the published trigger reads back as the same trigger
+    let mut reparsed = String::new();
+    for binding in loaded.bindings() {
+        let (function, action) = match binding.sequence() {
+            [BindingTrigger::Button(_)] => ("bind_mouse", "move_window"),
+            [BindingTrigger::Scroll(_)] => ("bind_scroll", "close"),
+            _ => ("bind", "close"),
+        };
+        reparsed.push_str(&format!(
+            "sweets.{function}(\"{}\", \"{action}\")\n",
+            binding.trigger_text()
+        ));
+    }
+    let again = load_source(source(), reparsed.as_bytes())?;
+    let triggers = |config: &Config| {
+        config
+            .bindings()
+            .iter()
+            .map(|binding| binding.sequence().to_vec())
+            .collect::<HashSet<_>>()
+    };
+    assert_eq!(triggers(&again), triggers(&loaded));
+    Ok(())
+}
+
+#[test]
+fn the_bindings_overlay_is_validated_at_the_boundary() -> Result<(), sweets_config::ConfigError> {
+    let defaults = load_source(source(), b"")?;
+    assert_eq!(defaults.bindings_overlay().columns(), 2);
+
+    let configured = load_source(
+        source(),
+        br##"sweets.bindings_overlay({ columns = 3, background = "#10101080", font = "Sans 12" })"##,
+    )?;
+    assert_eq!(configured.bindings_overlay().columns(), 3);
+    assert_eq!(
+        configured.bindings_overlay().background().channels(),
+        [0x10, 0x10, 0x10, 0x80]
+    );
+    assert_eq!(configured.bindings_overlay().font(), "Sans 12");
+
+    for rejected in [
+        r#"sweets.bindings_overlay({ columns = 0 })"#,
+        r#"sweets.bindings_overlay({ columns = 5 })"#,
+        r#"sweets.bindings_overlay({ text = "white" })"#,
+        r#"sweets.bindings_overlay({ font = " " })"#,
+        r#"sweets.bindings_overlay({ page = 1 })"#,
+        "sweets.bindings_overlay({}) sweets.bindings_overlay({})",
+    ] {
+        assert!(
+            load_source(source(), rejected.as_bytes()).is_err(),
+            "`{rejected}` should be rejected"
+        );
+    }
+    Ok(())
 }

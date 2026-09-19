@@ -34,6 +34,7 @@ impl UploadSubject {
             Self::Overlay(SceneOverlay::ConfigError) => "the configuration-error bar",
             Self::Overlay(SceneOverlay::ModeIndicator) => "the binding-mode indicator",
             Self::Overlay(SceneOverlay::Switcher) => "the window switcher",
+            Self::Overlay(SceneOverlay::Bindings) => "the bindings overlay",
         }
     }
 }
@@ -119,6 +120,7 @@ pub(super) struct OverlayUploads {
     config_error: UploadLatch,
     mode_indicator: UploadLatch,
     switcher: UploadLatch,
+    bindings: UploadLatch,
 }
 
 impl OverlayUploads {
@@ -133,6 +135,7 @@ impl OverlayUploads {
             SceneOverlay::ConfigError => &self.config_error,
             SceneOverlay::ModeIndicator => &self.mode_indicator,
             SceneOverlay::Switcher => &self.switcher,
+            SceneOverlay::Bindings => &self.bindings,
         };
         let element = MemoryRenderBufferRenderElement::from_buffer(
             renderer,

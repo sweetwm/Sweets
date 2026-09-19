@@ -1,3 +1,4 @@
+mod bindings;
 mod diagnostic;
 mod mode;
 mod render;
@@ -5,13 +6,15 @@ mod state;
 mod switcher;
 mod worker;
 
+pub(crate) use bindings::{BindingsContent, BindingsOverlay};
 pub(crate) use diagnostic::ConfigErrorBarContent;
 pub(crate) use mode::{ModeIndicator, ModeIndicatorContent};
 pub(crate) use state::{ConfigErrorBars, output_spec};
 pub(crate) use switcher::{SwitcherContent, SwitcherIcon, SwitcherOverlay, SwitcherRow};
 pub(crate) use worker::{
-    ConfigErrorBarRequest, ConfigErrorBarResult, IndicatorOutputSpec, ModeIndicatorRequest,
-    ModeIndicatorResult, SwitcherRequest, SwitcherResult,
+    BindingsRequest, BindingsResult, ConfigErrorBarRequest, ConfigErrorBarResult,
+    IndicatorOutputSpec, ModeIndicatorRequest, ModeIndicatorResult, SwitcherRequest,
+    SwitcherResult,
 };
 pub(crate) use worker::{NotifyLoader, NotifyRequest, NotifyResult, NotifyWorker};
 

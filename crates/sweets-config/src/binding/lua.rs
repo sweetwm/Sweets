@@ -248,6 +248,8 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
         BindingAction::ReloadConfig
     } else if name.eq_ignore_ascii_case("dismiss_error") {
         BindingAction::DismissError
+    } else if name.eq_ignore_ascii_case("show_bindings") {
+        BindingAction::ShowBindings
     } else if name.eq_ignore_ascii_case("toggle_shortcuts_inhibit") {
         BindingAction::ToggleShortcutsInhibit
     } else if name.eq_ignore_ascii_case("toggle_floating") {

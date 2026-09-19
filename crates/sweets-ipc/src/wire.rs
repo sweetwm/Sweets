@@ -113,12 +113,12 @@ impl Error for FrameError {
 mod tests {
     use crate::{
         AccelProfile, Action, AdaptiveSyncMode, BatchItemData, BatchItemOutcome, BatchItemResult,
-        BatchQuery, BatchQueryItem, BatchResult, ClickMethod, ErrorCode, Event, EventFilter,
-        EventKind, EventReplay, EventReplayQuery, EventResumeAck, EventResumeStatus, FocusEvent,
-        FocusedResize, FrameClockSnapshot, InputCapabilities, InputId, InputSettings,
-        InputSnapshot, IpcError, LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy,
-        LayerGeometrySnapshot, LayerId, LayerKeyboardInteractivity, LayerKind, LayerSnapshot,
-        LayoutKind, MasterPosition, ModeSnapshot, Outcome, OutputId, OutputSnapshot,
+        BatchQuery, BatchQueryItem, BatchResult, BindingSnapshot, BindsSnapshot, ClickMethod,
+        ErrorCode, Event, EventFilter, EventKind, EventReplay, EventReplayQuery, EventResumeAck,
+        EventResumeStatus, FocusEvent, FocusedResize, FrameClockSnapshot, InputCapabilities,
+        InputId, InputSettings, InputSnapshot, IpcError, LayerAppearanceSnapshot, LayerBlurMode,
+        LayerBlurPolicy, LayerGeometrySnapshot, LayerId, LayerKeyboardInteractivity, LayerKind,
+        LayerSnapshot, LayoutKind, MasterPosition, ModeSnapshot, Outcome, OutputId, OutputSnapshot,
         PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection, Response,
         ResponseData, ScrollMethod, TapButtonMap, Transform, WindowId, WindowOutput, WorkspaceId,
         WorkspaceSelector, WorkspaceSnapshot,
@@ -458,6 +458,31 @@ mod tests {
             .collect();
         let encoded = encode_response(&Response::success(23, ResponseData::Layers(layers)))
             .expect("maximum escaped layer response must serialize");
+        assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
+    }
+
+    #[test]
+    fn maximum_binding_set_stays_inside_response_limit() {
+        // every quote escapes to two bytes, the worst a sanitized field can do
+        let escaped = |bytes: usize| "\"".repeat(bytes);
+        let mode = "m".repeat(32);
+        let binding = BindingSnapshot {
+            trigger: "T".repeat(crate::MAX_BINDING_TRIGGER_BYTES),
+            action: "cycle_master_position_reverse".to_owned(),
+            argument: Some(escaped(crate::MAX_BINDING_ARGUMENT_BYTES)),
+            description: Some(escaped(crate::MAX_BINDING_DESCRIPTION_BYTES)),
+            allow_when_locked: false,
+            repeating: false,
+            cooldown_ms: u16::MAX,
+        };
+        let snapshot = BindsSnapshot {
+            mode: Some(mode.clone()),
+            active_mode: Some(mode.clone()),
+            modes: vec![mode; crate::MAX_BINDING_MODES],
+            bindings: vec![binding; crate::MAX_BINDINGS],
+        };
+        let encoded = encode_response(&Response::success(24, ResponseData::Binds(snapshot)))
+            .expect("maximum escaped binding set must serialize");
         assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
     }
 

@@ -249,6 +249,7 @@ pub(crate) enum SceneOverlay {
     ConfigError,
     ModeIndicator,
     Switcher,
+    Bindings,
 }
 
 #[derive(Clone)]

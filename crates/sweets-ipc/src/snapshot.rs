@@ -581,6 +581,30 @@ pub struct ExplicitSyncSnapshot {
     pub degraded_failures: u64,
 }
 
+/// one listed binding set, in the order its bindings were declared
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BindsSnapshot {
+    pub mode: Option<String>,
+    pub active_mode: Option<String>,
+    pub modes: Vec<String>,
+    pub bindings: Vec<BindingSnapshot>,
+}
+
+/// one binding as `sweets.bind` would spell it
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BindingSnapshot {
+    /// the trigger with MOD resolved, for example SUPER+SHIFT+q
+    pub trigger: String,
+    pub action: String,
+    pub argument: Option<String>,
+    pub description: Option<String>,
+    pub allow_when_locked: bool,
+    pub repeating: bool,
+    pub cooldown_ms: u16,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

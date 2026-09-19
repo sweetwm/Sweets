@@ -15,18 +15,18 @@ pub use event::{
     SubscriptionAck, WindowEvent, WindowMetadataEvent, WorkspaceEvent,
 };
 pub use snapshot::{
-    AccelProfile, AdaptiveSyncMode, BackendSnapshot, Capabilities, ClickMethod, ConfigOrigin,
-    ConfigSnapshot, CornerRadiusSnapshot, ExcludedRuleSnapshot, ExplicitSyncSnapshot,
-    FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot, LayerAppearanceSnapshot,
-    LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind,
-    LayerSnapshot, LockSnapshot, MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot,
-    OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic, RuleIdentitySnapshot,
-    RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot, RulePositionSnapshot,
-    RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking, RuleStringPredicate, ScrollMethod,
-    SpecialWorkspaceSnapshot, StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState,
-    TapButtonMap, Transform, WindowIconBufferSnapshot, WindowIconPixelFormat,
-    WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind, WindowRuleSnapshot, WindowSnapshot,
-    WorkspaceSnapshot,
+    AccelProfile, AdaptiveSyncMode, BackendSnapshot, BindingSnapshot, BindsSnapshot, Capabilities,
+    ClickMethod, ConfigOrigin, ConfigSnapshot, CornerRadiusSnapshot, ExcludedRuleSnapshot,
+    ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot,
+    LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot,
+    LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot, MatchedRuleSnapshot,
+    ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
+    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
+    RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking,
+    RuleStringPredicate, ScrollMethod, SpecialWorkspaceSnapshot, StringMatchSnapshot, SwitchKind,
+    SwitchSnapshot, SwitchState, TapButtonMap, Transform, WindowIconBufferSnapshot,
+    WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind,
+    WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -35,7 +35,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 35;
+pub const PROTOCOL_VERSION: u16 = 36;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -59,6 +59,14 @@ pub const MAX_INPUTS: usize = 64;
 pub const MAX_WINDOW_ICON_BUFFERS: usize = 16;
 /// largest icon buffer edge whose pixels one response frame can carry
 pub const MAX_WINDOW_ICON_PIXEL_EDGE: i32 = 128;
+/// most bindings one listed set carries, the configuration's own limit
+pub const MAX_BINDINGS: usize = 256;
+pub const MAX_BINDING_MODES: usize = 16;
+/// bounds on each listed binding's text, chosen so a full set of escaped
+/// entries still fits one response frame
+pub const MAX_BINDING_TRIGGER_BYTES: usize = 192;
+pub const MAX_BINDING_ARGUMENT_BYTES: usize = 96;
+pub const MAX_BINDING_DESCRIPTION_BYTES: usize = 128;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -92,8 +100,17 @@ pub enum RequestKind {
     Config,
     Status,
     Xwayland,
+    Binds(BindsQuery),
     Subscribe(Subscription),
     Action(Action),
+}
+
+/// selects one binding set to list, the active one when mode is absent
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BindsQuery {
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 /// selects one of a window's declared icon buffers
@@ -372,6 +389,7 @@ pub enum ResponseData {
     Config(ConfigSnapshot),
     Status(StatusSnapshot),
     Xwayland(XWaylandSnapshot),
+    Binds(BindsSnapshot),
     Subscribed(SubscriptionAck),
     Action(ActionResult),
 }
