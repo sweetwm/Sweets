@@ -10,7 +10,7 @@ use sweets_config::ScrollFactor;
 use tracing::{debug, info};
 
 use self::snapshot::{DeviceCapabilities, EffectiveSettings};
-use super::switch::{SwitchStateTracker, SwitchUpdate};
+use super::switch::{SwitchStateTracker, SwitchStates, SwitchUpdate};
 
 #[derive(Debug)]
 pub(super) struct NativeInputDevice {
@@ -30,10 +30,13 @@ pub(super) struct NativeInputDevice {
 }
 
 impl NativeInputDevice {
+    /// retained holds this device's switch states from before libinput
+    /// removed it, a change made meanwhile is still seen as one
     pub(super) fn new(
         mut device: Device,
         config: &sweets_config::InputConfig,
         leds: LedState,
+        retained: Option<SwitchStates>,
     ) -> Self {
         let capabilities = DeviceCapabilities::from_device(&device);
         if capabilities.keyboard {
@@ -52,7 +55,10 @@ impl NativeInputDevice {
             scroll_factor: ScrollFactor::DEFAULT,
             unsupported_settings: Vec::new(),
             warnings: Vec::new(),
-            switch_states: SwitchStateTracker::initializing(),
+            switch_states: retained.map_or_else(
+                SwitchStateTracker::initializing,
+                SwitchStateTracker::resumed,
+            ),
             device,
         };
         record.apply_config(config);
@@ -66,8 +72,19 @@ impl NativeInputDevice {
         }
     }
 
-    pub(super) fn finish_switch_initialization(&mut self) {
-        self.switch_states.finish_initialization();
+    pub(super) fn finish_switch_initialization(
+        &mut self,
+    ) -> Vec<(sweets_ipc::SwitchKind, sweets_ipc::SwitchState)> {
+        self.switch_states.finish_initialization()
+    }
+
+    /// last known switch states, worth keeping only if this device has any
+    pub(super) fn retained_switch_states(&self) -> Option<(PathBuf, SwitchStates)> {
+        let states = self.switch_states.states();
+        if !self.capabilities.switch || states.is_empty() {
+            return None;
+        }
+        Some((self.syspath.clone()?, states))
     }
 
     pub(super) fn record_switch_state(

@@ -7,6 +7,29 @@ use tracing::{debug, info, trace, warn};
 
 use super::{NativeBackend, input_device::NativeInputDevice, switch::SwitchUpdate};
 
+/// removed switch devices whose last state is kept, laptop has one or two
+const RETAINED_SWITCH_LIMIT: usize = 8;
+
+fn switch_trigger(
+    kind: sweets_ipc::SwitchKind,
+    state: sweets_ipc::SwitchState,
+) -> sweets_config::SwitchTrigger {
+    match (kind, state) {
+        (sweets_ipc::SwitchKind::Lid, sweets_ipc::SwitchState::On) => {
+            sweets_config::SwitchTrigger::LidClosed
+        }
+        (sweets_ipc::SwitchKind::Lid, sweets_ipc::SwitchState::Off) => {
+            sweets_config::SwitchTrigger::LidOpen
+        }
+        (sweets_ipc::SwitchKind::TabletMode, sweets_ipc::SwitchState::On) => {
+            sweets_config::SwitchTrigger::TabletModeOn
+        }
+        (sweets_ipc::SwitchKind::TabletMode, sweets_ipc::SwitchState::Off) => {
+            sweets_config::SwitchTrigger::TabletModeOff
+        }
+    }
+}
+
 impl NativeBackend {
     pub(crate) fn input_snapshot(&self, id: &str) -> Option<sweets_ipc::InputSnapshot> {
         self.input_devices
@@ -56,13 +79,16 @@ impl NativeBackend {
     ) {
         match event {
             InputEvent::DeviceAdded { device } => {
-                let record = NativeInputDevice::new(device, &self.input_config, leds);
+                let retained =
+                    Device::syspath(&device).and_then(|path| self.retained_switches.remove(&path));
+                let record = NativeInputDevice::new(device, &self.input_config, leds, retained);
                 self.input_devices.insert(record.id.clone(), record);
             }
             InputEvent::DeviceRemoved { device } => {
                 let id = device.id();
                 if let Some(record) = self.input_devices.remove(&id) {
                     record.log("removed");
+                    self.retain_switch_states(&record);
                 }
             }
             _ => return,
@@ -123,26 +149,41 @@ impl NativeBackend {
                 info!(id, ?kind, ?state, "hardware switch changed state");
             }
         }
-        Some(match (kind, state) {
-            (sweets_ipc::SwitchKind::Lid, sweets_ipc::SwitchState::On) => {
-                sweets_config::SwitchTrigger::LidClosed
-            }
-            (sweets_ipc::SwitchKind::Lid, sweets_ipc::SwitchState::Off) => {
-                sweets_config::SwitchTrigger::LidOpen
-            }
-            (sweets_ipc::SwitchKind::TabletMode, sweets_ipc::SwitchState::On) => {
-                sweets_config::SwitchTrigger::TabletModeOn
-            }
-            (sweets_ipc::SwitchKind::TabletMode, sweets_ipc::SwitchState::Off) => {
-                sweets_config::SwitchTrigger::TabletModeOff
-            }
-        })
+        Some(switch_trigger(kind, state))
     }
 
-    pub(crate) fn finish_switch_initialization(&mut self) {
+    /// Ends switch admission for new devices and returns the transitions a
+    /// re-added device reveals, such as a lid opened while suspended.
+    pub(crate) fn finish_switch_initialization(&mut self) -> Vec<sweets_config::SwitchTrigger> {
+        let mut triggers = Vec::new();
         for device in self.input_devices.values_mut() {
-            device.finish_switch_initialization();
+            for (kind, state) in device.finish_switch_initialization() {
+                info!(
+                    id = device.id,
+                    ?kind,
+                    ?state,
+                    "hardware switch changed state while its device was away"
+                );
+                triggers.push(switch_trigger(kind, state));
+            }
         }
+        triggers
+    }
+
+    fn retain_switch_states(&mut self, record: &NativeInputDevice) {
+        let Some((path, states)) = record.retained_switch_states() else {
+            return;
+        };
+        if self.retained_switches.len() >= RETAINED_SWITCH_LIMIT
+            && !self.retained_switches.contains_key(&path)
+        {
+            debug!(
+                ?path,
+                "not retaining switch state: too many removed switch devices"
+            );
+            return;
+        }
+        self.retained_switches.insert(path, states);
     }
 
     pub(crate) fn replace_input_config(&mut self, config: &sweets_config::InputConfig) {

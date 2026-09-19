@@ -7,6 +7,7 @@ mod frame_security;
 mod gpu;
 mod input;
 mod input_device;
+mod input_source;
 mod output;
 mod planes;
 mod profile;
@@ -40,7 +41,7 @@ pub(crate) use self::{
 pub(crate) struct NativeSources {
     pub(crate) session: libseat::LibSeatSessionNotifier,
     pub(crate) udev: UdevBackend,
-    pub(crate) input: LibinputInputBackend,
+    pub(crate) input: input_source::NativeInputSource,
     pub(crate) drm: Vec<NativeDrmSource>,
 }
 
@@ -53,8 +54,11 @@ pub(crate) struct NativeBackend {
         smithay::reexports::input::Device,
         sweets_config::ScrollFactor,
     )>,
+    /// switch states of devices libinput removed, restored if they come back
+    retained_switches: HashMap<PathBuf, switch::SwitchStates>,
     known_drm_nodes: HashMap<u64, PathBuf>,
     libinput: Libinput,
+    input_drain: input_source::InputDrainRequest,
     session: libseat::LibSeatSession,
     clear_color: [f32; 4],
     started_at: Instant,
@@ -100,7 +104,11 @@ impl NativeBackend {
             debug!("native session is inactive; starting libinput suspended");
             libinput.suspend();
         }
-        let input = LibinputInputBackend::new(libinput.clone());
+        let input_drain = input_source::InputDrainRequest::default();
+        let input = input_source::NativeInputSource::new(
+            LibinputInputBackend::new(libinput.clone()),
+            input_drain.clone(),
+        );
 
         let session_access = if session.is_active() {
             NativeSessionAccess::Active
@@ -111,8 +119,10 @@ impl NativeBackend {
             devices: HashMap::new(),
             input_devices: HashMap::new(),
             scaled_devices: Vec::new(),
+            retained_switches: HashMap::new(),
             known_drm_nodes,
             libinput,
+            input_drain,
             session,
             clear_color,
             started_at: Instant::now(),
@@ -199,6 +209,7 @@ impl NativeBackend {
                 self.libinput
                     .resume()
                     .map_err(|()| NativeBackendError::LibinputResume)?;
+                self.input_drain.request();
 
                 for device in self.devices.values_mut() {
                     match device.activate() {
