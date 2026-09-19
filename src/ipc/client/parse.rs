@@ -1,11 +1,11 @@
 use std::{collections::HashSet, ffi::OsString};
 
 use sweets_ipc::{
-    Action, BatchQuery, BatchQueryItem, CycleDirection, Direction, EventFilter, EventReplayQuery,
-    FocusedResize, InputId, LayoutKind, LayoutResetScope, OutputId, OutputPower, PROTOCOL_VERSION,
-    Request, RequestKind, ResizeAxis, ResizeDirection, Subscription, WindowDirection,
-    WindowFloating, WindowFullscreen, WindowIconQuery, WindowId, WindowMaximized, WindowMinimized,
-    WindowOutput, WindowWorkspace, WorkspaceId, WorkspaceSelector,
+    Action, BatchQuery, BatchQueryItem, BindsQuery, CycleDirection, Direction, EventFilter,
+    EventReplayQuery, FocusedResize, InputId, LayoutKind, LayoutResetScope, OutputId, OutputPower,
+    PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection, Subscription,
+    WindowDirection, WindowFloating, WindowFullscreen, WindowIconQuery, WindowId, WindowMaximized,
+    WindowMinimized, WindowOutput, WindowWorkspace, WorkspaceId, WorkspaceSelector,
 };
 
 use super::Error;
@@ -88,6 +88,10 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["config"] => RequestKind::Config,
         ["status"] => RequestKind::Status,
         ["xwayland"] => RequestKind::Xwayland,
+        ["binds"] => RequestKind::Binds(BindsQuery::default()),
+        ["binds", mode] => RequestKind::Binds(BindsQuery {
+            mode: Some(bounded(mode, "binding mode")?),
+        }),
         ["subscribe", filters @ ..] => RequestKind::Subscribe(parse_subscription(filters)?),
         ["close"] => action(Action::Close),
         ["close-window", window] => action(Action::CloseWindow(parse_window(window)?)),
@@ -440,7 +444,7 @@ pub(super) fn help() -> &'static str {
         "        [--workspace-at NUMBER OUTPUT_ID] ...\n",
         "  replay-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n",
         "  inputs | input INPUT_ID | frames | frame OUTPUT_ID\n",
-        "  config | status | xwayland\n",
+        "  config | status | xwayland | binds [MODE]\n",
         "\n",
         "Events:\n",
         "  subscribe all\n",

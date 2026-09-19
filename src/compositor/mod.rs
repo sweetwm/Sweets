@@ -1,3 +1,4 @@
+mod bindings;
 mod capture;
 mod config;
 mod ipc;
@@ -457,6 +458,9 @@ impl State {
                 input::Action::DismissError => {
                     self.dismiss_config_error();
                 }
+                input::Action::ShowBindings => {
+                    self.show_bindings();
+                }
                 input::Action::SetBindingMode(mode) => {
                     self.set_binding_mode(mode);
                 }
@@ -501,6 +505,9 @@ impl State {
                 }
             }
         }
+        // a press that arrived while the bindings overlay was open closes it
+        // only now, after the action that press queued has run
+        self.finish_bindings_overlay_input();
     }
 
     /// queues an action a protocol dispatch matched, which cannot hand one back
@@ -1040,6 +1047,7 @@ impl State {
         self.refresh_idle_inhibition();
         self.refresh_render_unfocused_pacing(self.backend.rendering_active());
         self.refresh_recent_windows(self.backend.rendering_active());
+        self.refresh_bindings_overlay(self.backend.rendering_active());
         self.refresh_binding_repeat(self.backend.rendering_active());
         self.process_output_power_requests();
         self.process_output_management_requests();
@@ -1149,6 +1157,11 @@ impl State {
             && !self.notify_loader.request(NotifyRequest::Switcher(request))
         {
             self.retry_switcher_render();
+        }
+        if let Some(request) = self.take_bindings_overlay_request()
+            && !self.notify_loader.request(NotifyRequest::Bindings(request))
+        {
+            self.retry_bindings_overlay_render();
         }
     }
 

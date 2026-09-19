@@ -1100,6 +1100,17 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { allow_when_loc
 --     font = "Monospace 10",
 -- })
 
+-- MOD+Shift+slash lists every binding in the active set, including a mode's.
+-- The next key press, click, or scroll closes it. Bindings with a description
+-- come first; `sweets msg binds` prints the whole list in a terminal.
+-- sweets.bindings_overlay({
+--     columns = 2,
+--     background = "#1C1F26F2",
+--     text = "#E6E9F0",
+--     accent = "#7AA2F7",
+--     font = "Monospace 10",
+-- })
+
 -- === Recent-windows switcher ===
 
 -- Hold a modifier and step through your windows most recently used first,

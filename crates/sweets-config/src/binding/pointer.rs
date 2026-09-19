@@ -139,6 +139,14 @@ fn scroll_direction(name: &str) -> Option<ScrollDirection> {
         .map(|(_, direction)| *direction)
 }
 
+/// the name a specification spells one button code with
+pub(crate) fn button_name(code: u32) -> Option<&'static str> {
+    BUTTON_NAMES
+        .iter()
+        .find(|(_, candidate)| *candidate == code)
+        .map(|(name, _)| *name)
+}
+
 pub(crate) fn button_names() -> String {
     BUTTON_NAMES
         .iter()

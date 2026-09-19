@@ -54,6 +54,7 @@ pub(crate) use capture::CaptureRequest;
 mod client;
 pub(crate) use client::surface_client_scale;
 pub(crate) mod binding_mode;
+mod bindings_overlay;
 mod config;
 mod config_error;
 mod desktop;
@@ -176,6 +177,7 @@ pub(crate) struct State {
     animation_profiler: crate::animation::AnimationProfiler,
     config_error_bars: crate::notify::ConfigErrorBars,
     mode_indicator: crate::notify::ModeIndicator,
+    bindings_overlay: crate::notify::BindingsOverlay,
     switcher: crate::switcher::RecentSwitcher,
     switcher_overlay: crate::notify::SwitcherOverlay,
     /// identifies one open switcher, so a reveal deadline outliving it is stale

@@ -296,6 +296,7 @@ pub(super) fn capabilities() -> Capabilities {
             "config",
             "status",
             "xwayland",
+            "binds",
         ]
         .into_iter()
         .map(str::to_owned)

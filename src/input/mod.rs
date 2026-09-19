@@ -547,6 +547,7 @@ fn handle_keyboard_event<I: InputBackend>(
     if key_state == KeyState::Pressed {
         state.hide_cursor_after_key_press();
         state.record_focus_input();
+        state.note_bindings_overlay_input();
     }
     let time = event.time_msec();
     let keyboard = state.keyboard();

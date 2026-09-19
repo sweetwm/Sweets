@@ -16,10 +16,12 @@ use self::layout::{
 const MAX_BUFFER_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RASTER_SCALE: i32 = 4;
 
+mod bindings;
 mod layout;
 mod mode;
 mod switcher;
 
+pub(crate) use bindings::render_bindings;
 pub(crate) use mode::{logical_extent, render_indicator};
 pub(crate) use switcher::render_switcher;
 

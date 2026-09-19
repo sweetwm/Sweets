@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use crate::{
-    AnimationsConfig, Binding, BindingAction, BindingModeSet, BlurConfig, BorderConfig,
-    CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance,
-    LayerIdentity, LayerRule, LayoutStylesConfig, ModKey, ModeIndicatorConfig, MonitorRule,
-    NotifyConfig, OpeningPolicy, PointerConfig, RecentWindowsConfig, RuleResolutionError,
-    ScrollingConfig, ShadowConfig, SnapConfig, SpecialConfig, SpecialName, SwitchBinding,
-    ViewAppearance, ViewIdentity, WindowConfig, WindowRule, WorkspaceRule,
-    binding::emergency::emergency_bindings, resolve_layer_appearance, resolve_view_appearance,
-    rule::resolve_opening_policy,
+    AnimationsConfig, Binding, BindingAction, BindingModeIndex, BindingModeSet,
+    BindingsOverlayConfig, BlurConfig, BorderConfig, CursorConfig, DirectCommand,
+    EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance, LayerIdentity, LayerRule,
+    LayoutStylesConfig, ModKey, ModeIndicatorConfig, MonitorRule, NotifyConfig, OpeningPolicy,
+    PointerConfig, RecentWindowsConfig, RuleResolutionError, ScrollingConfig, ShadowConfig,
+    SnapConfig, SpecialConfig, SpecialName, SwitchBinding, ViewAppearance, ViewIdentity,
+    WindowConfig, WindowRule, WorkspaceRule, binding::emergency::emergency_bindings,
+    resolve_layer_appearance, resolve_view_appearance, rule::resolve_opening_policy,
 };
 
 /// maximum numbered workspace supported by Sweets actions and protocols
@@ -32,6 +32,7 @@ pub struct Config {
     window: WindowConfig,
     notify: NotifyConfig,
     mode_indicator: ModeIndicatorConfig,
+    bindings_overlay: BindingsOverlayConfig,
     recent_windows: RecentWindowsConfig,
     special: SpecialConfig,
     scrolling: ScrollingConfig,
@@ -133,6 +134,11 @@ impl Config {
         &self.mode_indicator
     }
 
+    /// appearance of the overlay listing the active bindings
+    pub fn bindings_overlay(&self) -> &BindingsOverlayConfig {
+        &self.bindings_overlay
+    }
+
     /// behavior and appearance of the recent-windows switcher
     pub fn recent_windows(&self) -> &RecentWindowsConfig {
         &self.recent_windows
@@ -176,6 +182,27 @@ impl Config {
     /// named binding sets, each replacing [`Self::bindings`] while it is active
     pub fn binding_modes(&self) -> &[BindingModeSet] {
         &self.binding_modes
+    }
+
+    /// the set one mode index selects, the default set for any index no
+    /// declared mode answers to
+    pub fn binding_set(&self, index: BindingModeIndex) -> &[Binding] {
+        index
+            .named_position()
+            .and_then(|position| self.binding_modes.get(position))
+            .map_or(&self.bindings, BindingModeSet::bindings)
+    }
+
+    /// the index a mode name selects, default naming the default set. Names
+    /// compare exactly, the way the mode indicator displays them
+    pub fn binding_mode_index(&self, name: &str) -> Option<BindingModeIndex> {
+        if name == crate::DEFAULT_BINDING_MODE {
+            return Some(BindingModeIndex::DEFAULT);
+        }
+        self.binding_modes
+            .iter()
+            .position(|mode| mode.name().as_str() == name)
+            .map(BindingModeIndex::from_position)
     }
 
     /// every special workspace name this configuration addresses, in first-seen
@@ -303,6 +330,10 @@ impl Config {
         &mut self.mode_indicator
     }
 
+    pub(crate) fn bindings_overlay_mut(&mut self) -> &mut BindingsOverlayConfig {
+        &mut self.bindings_overlay
+    }
+
     pub(crate) fn recent_windows_mut(&mut self) -> &mut RecentWindowsConfig {
         &mut self.recent_windows
     }
@@ -395,6 +426,7 @@ impl Default for Config {
             window: WindowConfig::default(),
             notify: NotifyConfig::default(),
             mode_indicator: ModeIndicatorConfig::default(),
+            bindings_overlay: BindingsOverlayConfig::default(),
             recent_windows: RecentWindowsConfig::default(),
             special: SpecialConfig::default(),
             scrolling: ScrollingConfig::default(),

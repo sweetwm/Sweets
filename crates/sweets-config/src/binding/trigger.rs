@@ -27,6 +27,9 @@ impl BindingModifiers {
     pub const fn intersects(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }
+    pub(crate) const fn bits(self) -> u8 {
+        self.0
+    }
 }
 
 /// canonical typed combination used for keyboard binding lookup
@@ -41,6 +44,9 @@ impl BindingKey {
     pub const fn new(modifiers: BindingModifiers, keysym: u32) -> Self {
         Self { modifiers, keysym }
     }
+    pub(crate) const fn parts(self) -> (BindingModifiers, u32) {
+        (self.modifiers, self.keysym)
+    }
 }
 
 /// canonical typed combination used for pointer button binding lookup
@@ -54,6 +60,9 @@ impl BindingButton {
     /// builds a lookup key from active modifiers and an evdev button code
     pub const fn new(modifiers: BindingModifiers, button: u32) -> Self {
         Self { modifiers, button }
+    }
+    pub(crate) const fn parts(self) -> (BindingModifiers, u32) {
+        (self.modifiers, self.button)
     }
 }
 
@@ -82,6 +91,9 @@ impl BindingScroll {
 
     pub const fn modifiers(self) -> BindingModifiers {
         self.modifiers
+    }
+    pub(crate) const fn direction(self) -> ScrollDirection {
+        self.direction
     }
 }
 

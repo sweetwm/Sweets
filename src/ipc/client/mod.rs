@@ -1,3 +1,4 @@
+mod binds;
 mod parse;
 mod stream;
 
@@ -101,6 +102,9 @@ fn print_human(response: Response) -> Result<(), Error> {
     match response.outcome {
         Outcome::Success(ResponseData::Xwayland(snapshot)) => print_xwayland(snapshot),
         Outcome::Success(ResponseData::WindowIcon(snapshot)) => print_window_icon(snapshot),
+        Outcome::Success(ResponseData::Binds(snapshot)) => {
+            binds::print_binds(snapshot).map_err(Error::Io)
+        }
         Outcome::Success(value) => print_pretty(value),
         Outcome::Error(error) => Err(server_error(error)),
     }
