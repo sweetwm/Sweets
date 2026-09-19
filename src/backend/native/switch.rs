@@ -7,11 +7,32 @@ pub(super) enum SwitchUpdate {
     Transition,
 }
 
+/// last known states of one switch device, kept while libinput has removed it
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct SwitchStates {
+    lid: Option<SwitchState>,
+    tablet_mode: Option<SwitchState>,
+}
+
+impl SwitchStates {
+    fn slot(&mut self, kind: SwitchKind) -> &mut Option<SwitchState> {
+        match kind {
+            SwitchKind::Lid => &mut self.lid,
+            SwitchKind::TabletMode => &mut self.tablet_mode,
+        }
+    }
+
+    pub(super) fn is_empty(self) -> bool {
+        self.lid.is_none() && self.tablet_mode.is_none()
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct SwitchStateTracker {
     initializing: bool,
-    lid: Option<SwitchState>,
-    tablet_mode: Option<SwitchState>,
+    states: SwitchStates,
+    /// states from before libinput removed and re-added this device
+    retained: Option<SwitchStates>,
 }
 
 impl SwitchStateTracker {
@@ -22,16 +43,42 @@ impl SwitchStateTracker {
         }
     }
 
-    pub(super) fn finish_initialization(&mut self) {
-        self.initializing = false;
+    /// a re-added device whose admission reports are compared with retained
+    pub(super) fn resumed(retained: SwitchStates) -> Self {
+        Self {
+            initializing: true,
+            retained: Some(retained),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn states(&self) -> SwitchStates {
+        self.states
+    }
+
+    /// ends admission and returns every retained switch that changed meanwhile
+    pub(super) fn finish_initialization(&mut self) -> Vec<(SwitchKind, SwitchState)> {
+        if !std::mem::take(&mut self.initializing) {
+            return Vec::new();
+        }
+        let Some(mut retained) = self.retained.take() else {
+            return Vec::new();
+        };
+        let mut changed = Vec::new();
+        for kind in [SwitchKind::Lid, SwitchKind::TabletMode] {
+            let Some(previous) = *retained.slot(kind) else {
+                continue;
+            };
+            let current = *self.states.slot(kind).get_or_insert(SwitchState::Off);
+            if current != previous {
+                changed.push((kind, current));
+            }
+        }
+        changed
     }
 
     pub(super) fn update(&mut self, kind: SwitchKind, state: SwitchState) -> SwitchUpdate {
-        let slot = match kind {
-            SwitchKind::Lid => &mut self.lid,
-            SwitchKind::TabletMode => &mut self.tablet_mode,
-        };
-        let previous = slot.replace(state);
+        let previous = self.states.slot(kind).replace(state);
         if self.initializing {
             return SwitchUpdate::Initial;
         }
@@ -46,13 +93,13 @@ impl SwitchStateTracker {
 
     pub(super) fn snapshots(&self) -> Vec<SwitchSnapshot> {
         let mut switches = Vec::with_capacity(2);
-        if let Some(state) = self.lid {
+        if let Some(state) = self.states.lid {
             switches.push(SwitchSnapshot {
                 kind: SwitchKind::Lid,
                 state,
             });
         }
-        if let Some(state) = self.tablet_mode {
+        if let Some(state) = self.states.tablet_mode {
             switches.push(SwitchSnapshot {
                 kind: SwitchKind::TabletMode,
                 state,
@@ -95,6 +142,36 @@ mod tests {
                 state: SwitchState::Off,
             }]
         );
+    }
+
+    #[test]
+    fn a_readded_device_reports_what_changed_while_it_was_away() {
+        let mut before = SwitchStateTracker::initializing();
+        before.finish_initialization();
+        before.update(SwitchKind::Lid, SwitchState::On);
+
+        // opened while suspended: libinput re-adds the lid and reports nothing
+        let mut opened = SwitchStateTracker::resumed(before.states());
+        assert_eq!(
+            opened.finish_initialization(),
+            [(SwitchKind::Lid, SwitchState::Off)]
+        );
+        assert_eq!(
+            opened.snapshots(),
+            [SwitchSnapshot {
+                kind: SwitchKind::Lid,
+                state: SwitchState::Off,
+            }]
+        );
+        assert!(opened.finish_initialization().is_empty(), "reported twice");
+
+        // still closed: the admission report matches, so nothing fires
+        let mut unchanged = SwitchStateTracker::resumed(before.states());
+        assert_eq!(
+            unchanged.update(SwitchKind::Lid, SwitchState::On),
+            SwitchUpdate::Initial
+        );
+        assert!(unchanged.finish_initialization().is_empty());
     }
 
     #[test]

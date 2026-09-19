@@ -194,17 +194,7 @@ impl State {
                     .native_mut()
                     .and_then(|backend| backend.handle_switch_toggle(&event));
                 if let Some(trigger) = trigger {
-                    let commands = self
-                        .active_config
-                        .current()
-                        .switch_bindings()
-                        .iter()
-                        .filter(|binding| binding.trigger() == trigger)
-                        .map(|binding| binding.command().clone())
-                        .collect::<Vec<_>>();
-                    for command in commands {
-                        self.queue_switch_spawn(command);
-                    }
+                    self.run_switch_bindings(trigger);
                 }
             }
             event => {

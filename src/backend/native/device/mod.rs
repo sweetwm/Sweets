@@ -385,8 +385,17 @@ impl NativeDrmDevice {
     }
 
     pub(super) fn activate(&mut self) -> Result<(), NativeBackendError> {
+        // legacy
+        let legacy = !self.drm.is_atomic();
+        if legacy {
+            info!(
+                device_id = self.id(),
+                path = ?self.path,
+                "legacy DRM device: resuming with a full modeset"
+            );
+        }
         self.drm
-            .activate(false)
+            .activate(legacy)
             .map_err(|source| NativeBackendError::InitializeDrm {
                 path: self.path.clone(),
                 source,

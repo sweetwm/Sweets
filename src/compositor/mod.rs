@@ -85,7 +85,9 @@ impl Runtime {
                     .expect("runtime event loop is present")
                     .handle();
                 let state = self.state.as_mut().expect("runtime state is present");
-                state.backend.finish_switch_initialization();
+                for trigger in state.backend.finish_switch_initialization() {
+                    state.run_switch_bindings(trigger);
+                }
                 state.process_pending_actions();
                 state.process_pending_config_result();
                 state.dispatch_and_flush(
@@ -518,6 +520,20 @@ impl State {
             requested_at: Instant::now(),
             lock_authority: dispatched.lock_authority,
         });
+    }
+
+    fn run_switch_bindings(&mut self, trigger: sweets_config::SwitchTrigger) {
+        let commands = self
+            .active_config
+            .current()
+            .switch_bindings()
+            .iter()
+            .filter(|binding| binding.trigger() == trigger)
+            .map(|binding| binding.command().clone())
+            .collect::<Vec<_>>();
+        for command in commands {
+            self.queue_switch_spawn(command);
+        }
     }
 
     fn queue_switch_spawn(&mut self, command: sweets_config::DirectCommand) {

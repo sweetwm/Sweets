@@ -167,9 +167,10 @@ impl Backend {
         }
     }
 
-    pub(crate) fn finish_switch_initialization(&mut self) {
-        if let Self::Native(backend) = self {
-            backend.finish_switch_initialization();
+    pub(crate) fn finish_switch_initialization(&mut self) -> Vec<sweets_config::SwitchTrigger> {
+        match self {
+            Self::Native(backend) => backend.finish_switch_initialization(),
+            Self::Nested(_) | Self::Headless(_) => Vec::new(),
         }
     }
 
