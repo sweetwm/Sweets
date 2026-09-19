@@ -73,7 +73,10 @@ impl GlobalDispatch<ZwlrScreencopyManagerV1, WlrGlobalData> for State {
     }
 
     fn can_view(client: Client, _global_data: &WlrGlobalData) -> bool {
-        super::super::security::client_is_unrestricted(&client)
+        super::super::security::client_may_use(
+            &client,
+            sweets_config::PermissionProtocol::Screencopy,
+        )
     }
 }
 

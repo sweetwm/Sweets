@@ -20,6 +20,7 @@ mod lua;
 mod model;
 mod notify;
 mod output;
+mod permission;
 mod pointer;
 mod recent_windows;
 mod rule;
@@ -86,6 +87,10 @@ pub use output::{
     MonitorMode, MonitorModeRequest, MonitorRule, MonitorScale, MonitorScaleRequest,
     MonitorSelector, MonitorTransform, RefreshRate, RgbRange, WorkspaceRule,
     applicable_monitor_rule,
+};
+pub use permission::{
+    PERMISSION_RULE_LIMIT, PermissionMode, PermissionPolicy, PermissionProtocol, PermissionRule,
+    PermissionSet,
 };
 pub use pointer::{FollowFocusBehavior, PointerConfig};
 pub use recent_windows::RecentWindowsConfig;

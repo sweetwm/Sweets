@@ -46,7 +46,7 @@ impl GlobalDispatch<ExtForeignToplevelImageCaptureSourceManagerV1, ViewCaptureSo
     }
 
     fn can_view(client: Client, _global_data: &ViewCaptureSourceGlobalData) -> bool {
-        security::client_is_unrestricted(&client)
+        security::client_may_use(&client, sweets_config::PermissionProtocol::Screencopy)
     }
 }
 

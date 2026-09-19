@@ -49,6 +49,7 @@ pub struct Config {
     workspace_rules: Arc<[WorkspaceRule]>,
     window_rules: Arc<[WindowRule]>,
     layer_rules: Arc<[LayerRule]>,
+    permissions: crate::PermissionPolicy,
     window_rule_deprecation: WindowRuleDeprecation,
 }
 
@@ -259,6 +260,11 @@ impl Config {
         &self.layer_rules
     }
 
+    /// which programs may bind the privileged globals, read only at startup
+    pub fn permissions(&self) -> &crate::PermissionPolicy {
+        &self.permissions
+    }
+
     /// deprecated Lua entry points encountered while constructing this config.
     pub fn window_rule_deprecation(&self) -> WindowRuleDeprecation {
         self.window_rule_deprecation
@@ -400,6 +406,10 @@ impl Config {
         self.layer_rules = layer_rules;
     }
 
+    pub(crate) fn permissions_mut(&mut self) -> &mut crate::PermissionPolicy {
+        &mut self.permissions
+    }
+
     pub(crate) fn mark_deprecated_rule_api(&mut self) {
         self.window_rule_deprecation.rule = true;
     }
@@ -443,6 +453,7 @@ impl Default for Config {
             workspace_rules: Arc::from([]),
             window_rules: Arc::from([]),
             layer_rules: Arc::from([]),
+            permissions: crate::PermissionPolicy::default(),
             window_rule_deprecation: WindowRuleDeprecation::default(),
         }
     }

@@ -2588,3 +2588,58 @@ fn the_bindings_overlay_is_validated_at_the_boundary() -> Result<(), sweets_conf
     }
     Ok(())
 }
+
+#[test]
+fn permission_rules_parse_into_a_policy_and_reject_what_would_weaken_it()
+-> Result<(), sweets_config::ConfigError> {
+    use sweets_config::{PermissionProtocol, PermissionSet};
+
+    let default = load_source(source(), b"")?;
+    assert!(!default.permissions().enforce());
+    assert_eq!(
+        default.permissions().grants(Some("/usr/bin/foot")),
+        PermissionSet::ALL
+    );
+
+    let loaded = load_source(
+        source(),
+        br#"
+        sweets.permissions({ enforce = true })
+        sweets.permission({ program = { prefix = "/usr/bin/" }, protocol = { "screencopy", "data_control" }, mode = "allow" })
+        sweets.permission({ program = "/usr/bin/evil", protocol = "screencopy", mode = "deny" })
+        "#,
+    )?;
+    let policy = loaded.permissions();
+    assert!(policy.enforce());
+    assert_eq!(policy.rules().len(), 2);
+    let evil = policy.grants(Some("/usr/bin/evil"));
+    assert!(!evil.contains(PermissionProtocol::Screencopy));
+    assert!(evil.contains(PermissionProtocol::DataControl));
+    assert_eq!(policy.grants(Some("/opt/tool")), PermissionSet::NONE);
+
+    for invalid in [
+        // a misspelled protocol must not be dropped silently
+        br#"sweets.permission({ program = "/a", protocol = "screen_copy", mode = "allow" })"#
+            .as_slice(),
+        br#"sweets.permission({ program = "/a", protocol = "screencopy" })"#.as_slice(),
+        br#"sweets.permission({ program = "/a", protocol = {}, mode = "allow" })"#.as_slice(),
+        br#"sweets.permission({ program = "/a", protocol = { "screencopy", "screencopy" }, mode = "allow" })"#.as_slice(),
+        br#"sweets.permission({ program = "/a", protocol = "screencopy", mode = "ask" })"#
+            .as_slice(),
+        br#"sweets.permission({ program = "", protocol = "screencopy", mode = "allow" })"#
+            .as_slice(),
+        br#"sweets.permissions({ enforce = true }) sweets.permissions({ enforce = false })"#
+            .as_slice(),
+        br#"sweets.permissions({ enforced = true })"#.as_slice(),
+    ] {
+        let error = load_source(source(), invalid)
+            .expect_err("an invalid permission must reject the complete candidate");
+        assert_eq!(
+            error.kind(),
+            ConfigErrorKind::Invalid,
+            "{}",
+            String::from_utf8_lossy(invalid)
+        );
+    }
+    Ok(())
+}

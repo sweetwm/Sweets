@@ -189,15 +189,20 @@ impl State {
         let wlr_data_control = WlrDataControlState::new::<Self, _>(
             display,
             Some(&primary_selection),
-            security::client_is_unrestricted,
+            |client: &smithay::reexports::wayland_server::Client| {
+                security::client_may_use(client, sweets_config::PermissionProtocol::DataControl)
+            },
         );
         let ext_data_control = ExtDataControlState::new::<Self, _>(
             display,
             Some(&primary_selection),
-            security::client_is_unrestricted,
+            |client: &smithay::reexports::wayland_server::Client| {
+                security::client_may_use(client, sweets_config::PermissionProtocol::DataControl)
+            },
         );
         let workspace_manager = workspace::WorkspaceManagerState::new(display);
         let foreign_toplevel = foreign_toplevel::ForeignToplevelManagerState::new(display);
+        security::log_startup_policy(config.permissions());
 
         Ok(Self {
             runtime: None,
@@ -262,6 +267,7 @@ impl State {
             pending_dmabuf_imports: Vec::new(),
             pending_security_contexts: Vec::new(),
             security_context_count: 0,
+            enforced_permissions: config.permissions().clone(),
             shell: ShellState::new(config),
             layers: LayerScene::with_close_animation(
                 config.layer_rules(),

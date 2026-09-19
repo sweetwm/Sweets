@@ -81,11 +81,21 @@ impl CaptureProtocolState {
             _image_source: ImageCaptureSourceState::new(),
             output_source: OutputCaptureSourceState::new_with_filter::<State, _>(
                 display,
-                super::security::client_is_unrestricted,
+                |client: &smithay::reexports::wayland_server::Client| {
+                    super::security::client_may_use(
+                        client,
+                        sweets_config::PermissionProtocol::Screencopy,
+                    )
+                },
             ),
             image_copy: ImageCopyCaptureState::new_with_filter::<State, _>(
                 display,
-                super::security::client_is_unrestricted,
+                |client: &smithay::reexports::wayland_server::Client| {
+                    super::security::client_may_use(
+                        client,
+                        sweets_config::PermissionProtocol::Screencopy,
+                    )
+                },
             ),
             modern_sessions: Vec::new(),
             pending: VecDeque::new(),

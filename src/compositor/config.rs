@@ -86,6 +86,7 @@ impl State {
         let path = candidate.path().to_path_buf();
         let origin = candidate.origin();
         let window_rule_deprecation = candidate.config().window_rule_deprecation();
+        let permissions_differ = self.permission_policy_differs(candidate.config().permissions());
         let report = match self.apply_config_candidate(generation, candidate.config()) {
             Ok(report) => report,
             Err(error) => {
@@ -123,6 +124,14 @@ impl State {
         }
         self.config_watcher
             .replace_paths(self.active_config.watch_paths(), Vec::new());
+        if permissions_differ {
+            // a reload can come from anything that can write the config file,
+            // so it must not be able to widen the policy
+            warn!(
+                generation,
+                "permission changes need a restart; the policy read at startup stays in force"
+            );
+        }
         if let Some(summary) = window_rule_deprecation.summary() {
             warn!(
                 generation,
