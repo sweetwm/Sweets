@@ -3,6 +3,7 @@ use std::os::{
     unix::net::UnixStream,
 };
 
+use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 use nix::sys::socket::{
     getsockopt,
     sockopt::{PeerCredentials, PeerPidfd},
@@ -47,6 +48,22 @@ impl ClientProcess {
 
     pub(crate) fn pid(&self) -> i32 {
         self.pid
+    }
+
+    /// the executable the process runs or None when it cannot be read
+    pub(crate) fn executable(&self) -> Option<String> {
+        let path = std::fs::read_link(format!("/proc/{}/exe", self.pid)).ok()?;
+        if self.has_exited() {
+            return None;
+        }
+        path.into_os_string().into_string().ok()
+    }
+
+    /// a pidfd polls readable once its process has exited
+    fn has_exited(&self) -> bool {
+        let mut fds = [PollFd::new(self.pidfd.as_fd(), PollFlags::POLLIN)];
+        // an error cannot prove the process alive, so it counts as exited
+        poll(&mut fds, PollTimeout::ZERO).map_or(true, |ready| ready > 0)
     }
 
     pub(crate) fn is_compositor(&self) -> bool {

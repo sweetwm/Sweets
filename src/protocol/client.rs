@@ -26,6 +26,8 @@ pub(crate) struct ConnectionData {
     pub(in crate::protocol) restricted: bool,
     /// the process that connected, which a force close signals
     pub(in crate::protocol) process: Option<ClientProcess>,
+    /// the privileged protocol groups this client may bind, fixed at connect
+    pub(in crate::protocol) permissions: sweets_config::PermissionSet,
 }
 
 pub(crate) fn compositor_state_for_client(client: &Client) -> &CompositorClientState {
@@ -63,11 +65,19 @@ impl State {
     }
 
     fn connection_data(&self, stream: &UnixStream, restricted: bool) -> ConnectionData {
+        let process = ClientProcess::from_stream(stream);
+        let permissions = if restricted {
+            // a security context already hides every privileged global
+            sweets_config::PermissionSet::NONE
+        } else {
+            self.resolve_client_permissions(process.as_ref())
+        };
         ConnectionData {
             compositor: CompositorClientState::default(),
             disconnect_pending: Arc::clone(&self.disconnect_pending),
             restricted,
-            process: ClientProcess::from_stream(stream),
+            process,
+            permissions,
         }
     }
 }

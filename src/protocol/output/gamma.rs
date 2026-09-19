@@ -154,7 +154,7 @@ impl GlobalDispatch<Manager, ()> for State {
     }
 
     fn can_view(client: Client, _data: &()) -> bool {
-        security::client_is_unrestricted(&client)
+        security::client_may_use(&client, sweets_config::PermissionProtocol::GammaControl)
     }
 }
 

@@ -142,6 +142,8 @@ pub(crate) struct State {
     pending_dmabuf_imports: Vec<dmabuf::PendingDmabufImport>,
     pending_security_contexts: Vec<(SecurityContextListenerSource, SecurityContext)>,
     security_context_count: usize,
+    /// the permission policy read at startup; a reload never replaces it
+    enforced_permissions: sweets_config::PermissionPolicy,
     shell: ShellState,
     layers: LayerScene,
     disconnect_pending: Arc<AtomicBool>,

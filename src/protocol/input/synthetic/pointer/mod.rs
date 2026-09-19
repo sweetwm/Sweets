@@ -28,7 +28,12 @@ impl VirtualPointerState {
         display.create_global::<State, ZwlrVirtualPointerManagerV1, VirtualPointerGlobalData>(
             dispatch::PROTOCOL_VERSION,
             VirtualPointerGlobalData {
-                filter: Box::new(security::client_is_unrestricted),
+                filter: Box::new(|client: &Client| {
+                    security::client_may_use(
+                        client,
+                        sweets_config::PermissionProtocol::VirtualInput,
+                    )
+                }),
             },
         );
         Self {

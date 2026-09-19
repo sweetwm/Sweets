@@ -33,6 +33,7 @@ pub(crate) struct Candidate {
     pub(crate) scrolling_seen: bool,
     pub(crate) cursor_seen: bool,
     pub(crate) pointer_seen: bool,
+    pub(crate) permissions_seen: bool,
     keyboard_seen: bool,
     binding_builder: BindingBuilder,
     switch_binding_builder: crate::switch::SwitchBindingBuilder,
@@ -41,6 +42,7 @@ pub(crate) struct Candidate {
     output_builder: OutputBuilder,
     rule_builder: WindowRuleBuilder,
     layer_rule_builder: LayerRuleBuilder,
+    permission_builder: crate::permission::lua::PermissionRuleBuilder,
 }
 
 impl Candidate {
@@ -72,6 +74,12 @@ impl Candidate {
 
     pub(crate) fn layer_rule_builder_mut(&mut self) -> &mut LayerRuleBuilder {
         &mut self.layer_rule_builder
+    }
+
+    pub(crate) fn permission_builder_mut(
+        &mut self,
+    ) -> &mut crate::permission::lua::PermissionRuleBuilder {
+        &mut self.permission_builder
     }
 
     pub(crate) fn mark_deprecated_rule_api(&mut self) {
@@ -116,6 +124,7 @@ impl Candidate {
         self.scrolling_seen = false;
         self.cursor_seen = false;
         self.pointer_seen = false;
+        self.permissions_seen = false;
         self.keyboard_seen = false;
         self.input_builder.begin_layer();
         self.binding_builder.begin_layer();
@@ -275,6 +284,11 @@ fn finish_candidate<'a>(
     candidate.config.set_window_rules(rules.finish());
     let layer_rules = std::mem::take(&mut candidate.layer_rule_builder);
     candidate.config.set_layer_rules(layer_rules.finish());
+    let permissions = std::mem::take(&mut candidate.permission_builder);
+    candidate
+        .config
+        .permissions_mut()
+        .set_rules(permissions.finish());
     Ok(candidate.config.clone())
 }
 
@@ -386,6 +400,7 @@ fn install_api(
     crate::session::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::rule::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::layer_rule::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::permission::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::output::lua::install(lua, &sweets, candidate)?;
     lua.globals().set("sweets", sweets)
 }

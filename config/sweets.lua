@@ -57,6 +57,16 @@ sweets.xwayland({
 -- sweets.exec_once({ "waybar" })
 -- sweets.exec_once({ "veilad" })
 
+-- Limit screen capture, clipboard, and fake input to named programs.
+-- Allow your screen-sharing portal first. Changes need a restart.
+-- sweets.permissions({ enforce = true })
+-- sweets.permission({
+--     program = "/usr/lib/xdg-desktop-portal-wlr",
+--     protocol = "screencopy",
+--     mode = "allow",
+-- })
+-- sweets.permission({ program = "/usr/bin/grim", protocol = "screencopy", mode = "allow" })
+
 -- === General ===
 
 sweets.general({

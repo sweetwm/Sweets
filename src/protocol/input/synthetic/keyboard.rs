@@ -123,7 +123,12 @@ impl VirtualKeyboardState {
             _global: display.create_global::<State, ZwpVirtualKeyboardManagerV1, _>(
                 PROTOCOL_VERSION,
                 VirtualKeyboardGlobalData {
-                    filter: Box::new(security::client_is_unrestricted),
+                    filter: Box::new(|client: &Client| {
+                        security::client_may_use(
+                            client,
+                            sweets_config::PermissionProtocol::VirtualInput,
+                        )
+                    }),
                 },
             ),
             devices: ResourceQuota::new(VIRTUAL_KEYBOARD_LIMIT),
