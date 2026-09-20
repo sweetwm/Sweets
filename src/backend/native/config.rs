@@ -6,8 +6,8 @@ use tracing::{debug, info, warn};
 use super::{NativeBackend, NativeBackendError};
 use crate::{
     backend::output_config::{
-        ConnectedOutput, DesiredOutputState, OutputConfigError, log_monitor_resolution,
-        resolve_desired_outputs, resolve_monitor_rules,
+        ConnectedOutput, DesiredOutputState, OutputConfigError, PanelOutcome, PanelPolicy,
+        log_monitor_resolution, resolve_desired_outputs, resolve_monitor_rules,
     },
     desktop::{OutputPlacement, OutputPlacementInput},
 };
@@ -73,7 +73,8 @@ impl NativeBackend {
     ) -> Result<bool, NativeBackendError> {
         let previous_rules = self.effective_monitor_rules();
         let previous_handles = self.output_handles();
-        let resolved = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
+        let resolved =
+            resolve_desired_outputs(&self.connected_outputs()?, rules, self.panel_policy)?;
         let desired = resolved.desired;
         let placements = placements_for(&desired, &resolved.rules)?;
         for device in self.devices.values() {
@@ -121,12 +122,36 @@ impl NativeBackend {
         &self,
         rules: &[sweets_config::MonitorRule],
     ) -> Result<(), NativeBackendError> {
-        let resolved = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
+        let resolved =
+            resolve_desired_outputs(&self.connected_outputs()?, rules, self.panel_policy)?;
         placements_for(&resolved.desired, &resolved.rules)?;
         for device in self.devices.values() {
             device.validate_crtc_allocation(&resolved.desired)?;
         }
         Ok(())
+    }
+
+    /// records what the lid asks of the internal panels, reporting a change
+    pub(crate) fn set_panel_policy(&mut self, policy: PanelPolicy) -> bool {
+        let changed = self.panel_policy != policy;
+        self.panel_policy = policy;
+        changed
+    }
+
+    /// re-resolves the connected outputs against the current rules and lid
+    pub(crate) fn refresh_outputs(&mut self) -> Result<bool, NativeBackendError> {
+        self.reconfigure_connected_outputs(true)
+    }
+
+    /// whether the lid kept a panel on because nothing else was left
+    pub(crate) fn panels_kept_as_last_output(&self) -> bool {
+        let rules = self.effective_monitor_rules();
+        self.connected_outputs()
+            .ok()
+            .and_then(|connected| {
+                resolve_desired_outputs(&connected, &rules, self.panel_policy).ok()
+            })
+            .is_some_and(|resolved| resolved.panels == PanelOutcome::KeptAsLastOutput)
     }
 
     pub(crate) fn has_runtime_monitor_rules(&self) -> bool {
@@ -137,7 +162,8 @@ impl NativeBackend {
         &self,
     ) -> Result<Vec<crate::backend::OutputHeadSnapshot>, NativeBackendError> {
         let rules = self.effective_monitor_rules();
-        let resolved = resolve_desired_outputs(&self.connected_outputs()?, &rules)?;
+        let resolved =
+            resolve_desired_outputs(&self.connected_outputs()?, &rules, self.panel_policy)?;
         let mut snapshots = Vec::new();
         for device in self.devices.values() {
             snapshots.extend(device.output_head_snapshots(
@@ -225,7 +251,8 @@ impl NativeBackend {
         rules: &[sweets_config::MonitorRule],
         preserved_handles: &HashMap<String, Output>,
     ) -> Result<(), NativeBackendError> {
-        let resolved = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
+        let resolved =
+            resolve_desired_outputs(&self.connected_outputs()?, rules, self.panel_policy)?;
         let placements = placements_for(&resolved.desired, &resolved.rules)?;
         self.rebuild_to(&resolved.desired, Some(preserved_handles))?;
         self.apply_desired_output_states(&resolved.desired)?;
@@ -284,7 +311,11 @@ impl NativeBackend {
                             %error,
                             "configured monitor rules leave no recovery output; enabling backend defaults"
                         );
-                        let resolved = resolve_desired_outputs(&self.connected_outputs()?, &[])?;
+                        let resolved = resolve_desired_outputs(
+                            &self.connected_outputs()?,
+                            &[],
+                            self.panel_policy,
+                        )?;
                         let desired = resolved.desired;
                         let placements = placements_for(&desired, &[])?;
                         let changed = self.rebuild_to(&desired, None)?;

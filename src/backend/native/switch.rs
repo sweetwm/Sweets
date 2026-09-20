@@ -25,6 +25,10 @@ impl SwitchStates {
     pub(super) fn is_empty(self) -> bool {
         self.lid.is_none() && self.tablet_mode.is_none()
     }
+
+    pub(super) fn lid(self) -> Option<SwitchState> {
+        self.lid
+    }
 }
 
 #[derive(Debug, Default)]
@@ -54,6 +58,11 @@ impl SwitchStateTracker {
 
     pub(super) fn states(&self) -> SwitchStates {
         self.states
+    }
+
+    /// the lid state this device has reported, seeded during admission
+    pub(super) fn lid(&self) -> Option<SwitchState> {
+        self.states.lid()
     }
 
     /// ends admission and returns every retained switch that changed meanwhile

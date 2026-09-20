@@ -40,6 +40,7 @@ pub(crate) struct HeadlessOutputSpec {
     pub(crate) name: String,
     pub(crate) size: Size<i32, Physical>,
     pub(crate) scale: sweets_config::MonitorScale,
+    pub(crate) internal: bool,
 }
 
 struct HeadlessOutput {
@@ -54,16 +55,19 @@ struct HeadlessOutput {
     presentation_sequence: u64,
     presented_secure: bool,
     powered: bool,
+    internal: bool,
+    enabled: bool,
     runtime_monitor_override: bool,
 }
 
 pub(crate) struct HeadlessBackend {
     renderer: GlesRenderer,
-    /// one image store for every output, because they share one renderer.
     view_images: ViewImageCache,
     outputs: Vec<HeadlessOutput>,
     clear_color: [f32; 4],
     started_at: Instant,
+    panel_policy: crate::backend::output_config::PanelPolicy,
+    panel_outcome: crate::backend::output_config::PanelOutcome,
 }
 
 impl HeadlessBackend {
@@ -124,6 +128,8 @@ impl HeadlessBackend {
                 presentation_sequence: 0,
                 presented_secure: false,
                 powered: true,
+                internal: spec.internal,
+                enabled: true,
                 runtime_monitor_override: false,
             });
             location += logical_size.w;
@@ -138,12 +144,15 @@ impl HeadlessBackend {
             outputs,
             clear_color,
             started_at: Instant::now(),
+            panel_policy: crate::backend::output_config::PanelPolicy::default(),
+            panel_outcome: crate::backend::output_config::PanelOutcome::default(),
         })
     }
 
     pub(crate) fn outputs(&self) -> Vec<(Output, Size<i32, Logical>)> {
         self.outputs
             .iter()
+            .filter(|output| output.enabled)
             .map(|output| (output.output.clone(), output.logical_size))
             .collect()
     }
@@ -151,8 +160,38 @@ impl HeadlessBackend {
     pub(crate) fn output_power_states(&self) -> Vec<(String, bool)> {
         self.outputs
             .iter()
+            .filter(|output| output.enabled)
             .map(|output| (output.output.name(), output.powered))
             .collect()
+    }
+
+    /// records what the lid asks of the panels, reporting a change
+    pub(crate) fn set_panel_policy(
+        &mut self,
+        policy: crate::backend::output_config::PanelPolicy,
+    ) -> bool {
+        let changed = self.panel_policy != policy;
+        self.panel_policy = policy;
+        changed
+    }
+
+    /// applies the recorded lid policy to the output topology
+    pub(crate) fn refresh_panel_outputs(&mut self) {
+        // a headless output has no monitor rule behind it, so the lid is the
+        // only thing that can disable one and an open lid restores every panel
+        let mut states = self
+            .outputs
+            .iter()
+            .map(|output| crate::backend::output_config::PanelState {
+                internal: output.internal,
+                enabled: true,
+            })
+            .collect::<Vec<_>>();
+        self.panel_outcome =
+            crate::backend::output_config::apply_panel_policy(self.panel_policy, &mut states);
+        for (output, state) in self.outputs.iter_mut().zip(states) {
+            output.enabled = state.enabled;
+        }
     }
 
     pub(crate) fn elapsed(&self) -> std::time::Duration {
@@ -176,9 +215,15 @@ impl HeadlessBackend {
         }
     }
 
+    /// whether the lid kept a panel on because nothing else was left
+    pub(crate) fn panels_kept_as_last_output(&self) -> bool {
+        self.panel_outcome == crate::backend::output_config::PanelOutcome::KeptAsLastOutput
+    }
+
     pub(crate) fn placement_inputs(&self) -> Vec<OutputPlacementInput> {
         self.outputs
             .iter()
+            .filter(|output| output.enabled)
             .map(|output| {
                 OutputPlacementInput::new(
                     output.output.name(),
@@ -230,7 +275,7 @@ impl HeadlessBackend {
                     serial_number: "Unknown".to_owned(),
                     physical_size_mm: (0, 0),
                     modes: vec![mode],
-                    enabled: true,
+                    enabled: output.enabled,
                     powered: output.powered,
                     current_mode: mode,
                     position: (location.x, location.y),
@@ -344,7 +389,7 @@ impl HeadlessBackend {
             return Ok(HeadlessRenderStatus::default());
         };
         let output = &mut self.outputs[index];
-        if !output.powered {
+        if !output.powered || !output.enabled {
             return Ok(HeadlessRenderStatus::default());
         }
         let geometry = output_geometry(output.output.current_location(), output.logical_size);

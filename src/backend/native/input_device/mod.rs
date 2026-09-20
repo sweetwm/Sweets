@@ -78,6 +78,11 @@ impl NativeInputDevice {
         self.switch_states.finish_initialization()
     }
 
+    /// what this device last reported about the lid, if it has one
+    pub(super) fn lid_state(&self) -> Option<sweets_ipc::SwitchState> {
+        self.capabilities.switch.then(|| self.switch_states.lid())?
+    }
+
     /// last known switch states, worth keeping only if this device has any
     pub(super) fn retained_switch_states(&self) -> Option<(PathBuf, SwitchStates)> {
         let states = self.switch_states.states();

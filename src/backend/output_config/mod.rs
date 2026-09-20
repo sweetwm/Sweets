@@ -1,8 +1,10 @@
+mod panel;
 mod resolution;
 mod scale;
 
 use std::{error::Error, fmt};
 
+pub(crate) use panel::{PanelOutcome, PanelPolicy, PanelState, apply_panel_policy};
 pub(crate) use resolution::{
     ConnectedOutput, OutputIdentity, ResolvedOutputs, log_monitor_resolution,
     resolve_monitor_rules, startup_focus_output,
@@ -43,6 +45,8 @@ pub(crate) struct OutputHeadSnapshot {
 pub(crate) struct DesiredOutputState {
     pub(crate) name: String,
     pub(crate) enabled: bool,
+    /// a panel built into the machine, which the lid can cover
+    pub(crate) internal: bool,
     pub(crate) mode: AdvertisedMode,
     pub(crate) scale: sweets_config::MonitorScale,
     pub(crate) transform: sweets_config::MonitorTransform,
@@ -150,6 +154,7 @@ impl Error for OutputConfigError {}
 pub(crate) fn resolve_desired_outputs(
     outputs: &[ConnectedOutput],
     rules: &[sweets_config::MonitorRule],
+    policy: PanelPolicy,
 ) -> Result<ResolvedOutputs, OutputConfigError> {
     let resolved = resolve_monitor_rules(outputs, rules);
     let mut desired = outputs
@@ -157,6 +162,7 @@ pub(crate) fn resolve_desired_outputs(
         .map(|output| resolve_output(output, rule_for(&resolved, &output.name)))
         .collect::<Result<Vec<_>, _>>()?;
     desired.sort_by(|first, second| first.name.cmp(&second.name));
+    let panels = apply_lid_policy(&mut desired, policy);
     if let Some(duplicate) = desired
         .windows(2)
         .find(|pair| pair[0].name == pair[1].name)
@@ -170,7 +176,24 @@ pub(crate) fn resolve_desired_outputs(
     Ok(ResolvedOutputs {
         desired,
         rules: resolved,
+        panels,
     })
+}
+
+/// takes the internal panels out of the resolved set while the lid is shut
+fn apply_lid_policy(desired: &mut [DesiredOutputState], policy: PanelPolicy) -> PanelOutcome {
+    let mut states = desired
+        .iter()
+        .map(|output| PanelState {
+            internal: output.internal,
+            enabled: output.enabled,
+        })
+        .collect::<Vec<_>>();
+    let outcome = apply_panel_policy(policy, &mut states);
+    for (output, state) in desired.iter_mut().zip(states) {
+        output.enabled = state.enabled;
+    }
+    outcome
 }
 
 fn resolve_output(
@@ -263,6 +286,7 @@ fn resolve_output(
     Ok(DesiredOutputState {
         name: output.name.clone(),
         enabled: rule.and_then(|rule| rule.enabled()).unwrap_or(true),
+        internal: output.internal,
         mode,
         scale,
         transform,
@@ -351,8 +375,8 @@ mod tests {
     use crate::desktop::{OutputPlacementError, OutputPlacementInput, resolve_output_placements};
 
     use super::{
-        AdvertisedMode, ConnectedOutput, OutputConfigError, OutputIdentity, logical_output_size,
-        resolve_desired_outputs,
+        AdvertisedMode, ConnectedOutput, OutputConfigError, OutputIdentity, PanelOutcome,
+        PanelPolicy, ResolvedOutputs, logical_output_size, resolve_desired_outputs,
     };
 
     fn modes() -> Vec<AdvertisedMode> {
@@ -381,9 +405,56 @@ mod tests {
             .unwrap_or_default()
     }
 
+    fn connected(name: &str, internal: bool) -> ConnectedOutput {
+        ConnectedOutput {
+            internal,
+            physical_size_mm: (0, 0),
+            name: name.to_owned(),
+            identity: OutputIdentity::default(),
+            modes: modes(),
+            adaptive_sync_supported: false,
+            rgb_range_supported: false,
+        }
+    }
+
+    #[test]
+    fn a_shut_lid_reaches_the_resolved_outputs() {
+        let enabled = |resolved: &ResolvedOutputs| {
+            resolved
+                .desired
+                .iter()
+                .map(|output| (output.name.clone(), output.enabled))
+                .collect::<Vec<_>>()
+        };
+        let laptop = [connected("eDP-1", true), connected("DP-1", false)];
+
+        let open = resolve_desired_outputs(&laptop, &[], PanelPolicy::Unchanged)
+            .expect("an open lid resolves");
+        assert_eq!(
+            enabled(&open),
+            [("DP-1".to_owned(), true), ("eDP-1".to_owned(), true)]
+        );
+
+        let shut = resolve_desired_outputs(&laptop, &[], PanelPolicy::DisableInternal)
+            .expect("a shut lid resolves");
+        assert_eq!(
+            enabled(&shut),
+            [("DP-1".to_owned(), true), ("eDP-1".to_owned(), false)]
+        );
+        assert_eq!(shut.panels, PanelOutcome::Disabled);
+
+        // undocked, the panel is all there is and an empty desktop is worse
+        let alone = [connected("eDP-1", true)];
+        let kept = resolve_desired_outputs(&alone, &[], PanelPolicy::DisableInternal)
+            .expect("a shut lid alone resolves");
+        assert_eq!(enabled(&kept), [("eDP-1".to_owned(), true)]);
+        assert_eq!(kept.panels, PanelOutcome::KeptAsLastOutput);
+    }
+
     #[test]
     fn mode_keywords_rank_the_advertised_list() {
         let connected = vec![ConnectedOutput {
+            internal: false,
             physical_size_mm: (0, 0),
             name: "DP-1".to_owned(),
             identity: OutputIdentity::default(),
@@ -392,7 +463,7 @@ mod tests {
             rgb_range_supported: false,
         }];
         let selected = |source: &[u8]| {
-            resolve_desired_outputs(&connected, &rules(source))
+            resolve_desired_outputs(&connected, &rules(source), PanelPolicy::Unchanged)
                 .unwrap_or_default()
                 .desired
                 .first()
@@ -425,6 +496,7 @@ mod tests {
     fn resolution_refresh_enablement_and_no_op_state_resolve_deterministically() {
         let connected = vec![
             ConnectedOutput {
+                internal: false,
                 physical_size_mm: (0, 0),
                 identity: OutputIdentity::default(),
                 name: "DP-1".to_owned(),
@@ -433,6 +505,7 @@ mod tests {
                 rgb_range_supported: false,
             },
             ConnectedOutput {
+                internal: false,
                 physical_size_mm: (0, 0),
                 identity: OutputIdentity::default(),
                 name: "DP-2".to_owned(),
@@ -452,10 +525,10 @@ mod tests {
                 sweets.monitor("DP-2", { enabled = false })
             "#,
         );
-        let first = resolve_desired_outputs(&connected, &configured)
+        let first = resolve_desired_outputs(&connected, &configured, PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
-        let second = resolve_desired_outputs(&connected, &configured)
+        let second = resolve_desired_outputs(&connected, &configured, PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
         assert_eq!(first, second);
@@ -471,6 +544,7 @@ mod tests {
     #[test]
     fn unsupported_and_last_disabled_candidates_fail_as_a_unit() {
         let connected = vec![ConnectedOutput {
+            internal: false,
             physical_size_mm: (0, 0),
             identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
@@ -480,7 +554,7 @@ mod tests {
         }];
         let unsupported = rules(br#"sweets.monitor("DP-1", { mode = { 3840, 2160 } })"#);
         assert!(matches!(
-            resolve_desired_outputs(&connected, &unsupported),
+            resolve_desired_outputs(&connected, &unsupported, PanelPolicy::Unchanged),
             Err(OutputConfigError::UnsupportedMode { .. })
         ));
 
@@ -493,13 +567,13 @@ mod tests {
             "#,
         );
         assert!(matches!(
-            resolve_desired_outputs(&connected, &unsupported_refresh),
+            resolve_desired_outputs(&connected, &unsupported_refresh, PanelPolicy::Unchanged),
             Err(OutputConfigError::UnsupportedRefresh { .. })
         ));
 
         let disabled = rules(br#"sweets.monitor("DP-1", { enabled = false })"#);
         assert_eq!(
-            resolve_desired_outputs(&connected, &disabled),
+            resolve_desired_outputs(&connected, &disabled, PanelPolicy::Unchanged),
             Err(OutputConfigError::AllConnectedDisabled)
         );
     }
@@ -507,6 +581,7 @@ mod tests {
     #[test]
     fn adaptive_sync_modes_require_connector_capability_and_default_off() {
         let mut connected = vec![ConnectedOutput {
+            internal: false,
             physical_size_mm: (0, 0),
             identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
@@ -516,21 +591,21 @@ mod tests {
         }];
         let requested = rules(br#"sweets.monitor("DP-1", { adaptive_sync = true })"#);
         assert_eq!(
-            resolve_desired_outputs(&connected, &requested),
+            resolve_desired_outputs(&connected, &requested, PanelPolicy::Unchanged),
             Err(OutputConfigError::UnsupportedAdaptiveSync(
                 "DP-1".to_owned()
             ))
         );
         let on_demand = rules(br#"sweets.monitor("DP-1", { adaptive_sync = "on_demand" })"#);
         assert_eq!(
-            resolve_desired_outputs(&connected, &on_demand),
+            resolve_desired_outputs(&connected, &on_demand, PanelPolicy::Unchanged),
             Err(OutputConfigError::UnsupportedAdaptiveSync(
                 "DP-1".to_owned()
             ))
         );
 
         connected[0].adaptive_sync_supported = true;
-        let enabled = resolve_desired_outputs(&connected, &requested)
+        let enabled = resolve_desired_outputs(&connected, &requested, PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
         assert_eq!(
@@ -540,7 +615,7 @@ mod tests {
         assert!(enabled[0].initial_adaptive_sync_enabled());
         assert!(enabled[0].adaptive_sync_supported);
 
-        let on_demand = resolve_desired_outputs(&connected, &on_demand)
+        let on_demand = resolve_desired_outputs(&connected, &on_demand, PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
         assert_eq!(
@@ -549,7 +624,7 @@ mod tests {
         );
         assert!(!on_demand[0].initial_adaptive_sync_enabled());
 
-        let defaults = resolve_desired_outputs(&connected, &[])
+        let defaults = resolve_desired_outputs(&connected, &[], PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
         assert_eq!(
@@ -561,6 +636,7 @@ mod tests {
     #[test]
     fn rgb_range_requires_the_connector_property_and_defaults_to_auto() {
         let mut connected = vec![ConnectedOutput {
+            internal: false,
             physical_size_mm: (0, 0),
             identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
@@ -570,23 +646,23 @@ mod tests {
         }];
         let full = rules(br#"sweets.monitor("DP-1", { rgb_range = "full" })"#);
         assert_eq!(
-            resolve_desired_outputs(&connected, &full),
+            resolve_desired_outputs(&connected, &full, PanelPolicy::Unchanged),
             Err(OutputConfigError::UnsupportedRgbRange("DP-1".to_owned()))
         );
         let auto = rules(br#"sweets.monitor("DP-1", { rgb_range = "auto" })"#);
-        let auto = resolve_desired_outputs(&connected, &auto)
+        let auto = resolve_desired_outputs(&connected, &auto, PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
         assert_eq!(auto[0].rgb_range, sweets_config::RgbRange::Auto);
 
         connected[0].rgb_range_supported = true;
-        let full = resolve_desired_outputs(&connected, &full)
+        let full = resolve_desired_outputs(&connected, &full, PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
         assert_eq!(full[0].rgb_range, sweets_config::RgbRange::Full);
         // omission is `auto`, not "leave the kernel value alone": KMS keeps the
         // previous session's range, and Sweets must not inherit it.
-        let omitted = resolve_desired_outputs(&connected, &[])
+        let omitted = resolve_desired_outputs(&connected, &[], PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
         assert_eq!(omitted[0].rgb_range, sweets_config::RgbRange::Auto);
@@ -595,6 +671,7 @@ mod tests {
     #[test]
     fn removing_explicit_fields_restores_backend_defaults() {
         let connected = vec![ConnectedOutput {
+            internal: false,
             physical_size_mm: (0, 0),
             identity: OutputIdentity::default(),
             name: "DP-1".to_owned(),
@@ -612,12 +689,12 @@ mod tests {
                 })
             "#,
         );
-        let configured = resolve_desired_outputs(&connected, &explicit)
+        let configured = resolve_desired_outputs(&connected, &explicit, PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
         assert_eq!(configured[0].mode.refresh_millihertz, 143_997);
 
-        let defaults = resolve_desired_outputs(&connected, &[])
+        let defaults = resolve_desired_outputs(&connected, &[], PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
         assert_eq!(defaults[0].mode.refresh_millihertz, 59_940);
@@ -662,6 +739,7 @@ mod tests {
     fn mixed_scale_placement_uses_transformed_logical_rectangles() {
         let connected = vec![
             ConnectedOutput {
+                internal: false,
                 physical_size_mm: (0, 0),
                 identity: OutputIdentity::default(),
                 name: "DP-1".to_owned(),
@@ -670,6 +748,7 @@ mod tests {
                 rgb_range_supported: false,
             },
             ConnectedOutput {
+                internal: false,
                 physical_size_mm: (0, 0),
                 identity: OutputIdentity::default(),
                 name: "DP-2".to_owned(),
@@ -684,7 +763,7 @@ mod tests {
                 sweets.monitor("DP-2", { scale = 1.5, transform = "90" })
             "#,
         );
-        let desired = resolve_desired_outputs(&connected, &configured)
+        let desired = resolve_desired_outputs(&connected, &configured, PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
         let placements = resolve_output_placements(
@@ -708,7 +787,7 @@ mod tests {
                 })
             "#,
         );
-        let desired = resolve_desired_outputs(&connected, &overlapping)
+        let desired = resolve_desired_outputs(&connected, &overlapping, PanelPolicy::Unchanged)
             .unwrap_or_default()
             .desired;
         assert!(matches!(

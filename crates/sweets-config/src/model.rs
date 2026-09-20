@@ -499,6 +499,7 @@ pub struct GeneralConfig {
     render_unfocused_fps: RenderUnfocusedFps,
     insert_hint: Option<crate::BorderPaint>,
     spawn_origin: SpawnOrigin,
+    lid_switch: LidSwitch,
 }
 
 impl GeneralConfig {
@@ -573,6 +574,11 @@ impl GeneralConfig {
         self.spawn_origin
     }
 
+    /// what closing the laptop lid does to the internal panel
+    pub fn lid_switch(&self) -> LidSwitch {
+        self.lid_switch
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
     }
@@ -628,6 +634,10 @@ impl GeneralConfig {
     pub(crate) fn spawn_origin_mut(&mut self) -> &mut SpawnOrigin {
         &mut self.spawn_origin
     }
+
+    pub(crate) fn set_lid_switch(&mut self, lid_switch: LidSwitch) {
+        self.lid_switch = lid_switch;
+    }
 }
 
 impl Default for GeneralConfig {
@@ -647,6 +657,7 @@ impl Default for GeneralConfig {
             render_unfocused_fps: RenderUnfocusedFps::default(),
             insert_hint: Some(crate::BorderPaint::solid(Rgba::new(0xc2, 0x7a, 0xff, 0x80))),
             spawn_origin: SpawnOrigin::default(),
+            lid_switch: LidSwitch::default(),
         }
     }
 }
@@ -668,6 +679,31 @@ impl WorkspaceMode {
         } else {
             None
         }
+    }
+}
+
+/// what closing the laptop lid does to the internal panel
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LidSwitch {
+    #[default]
+    DisablePanel,
+    None,
+}
+
+impl LidSwitch {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("disable_panel") {
+            Some(Self::DisablePanel)
+        } else if name.eq_ignore_ascii_case("none") {
+            Some(Self::None)
+        } else {
+            None
+        }
+    }
+
+    /// whether a shut lid should take the internal panels out of the topology
+    pub fn disables_panel(self) -> bool {
+        matches!(self, Self::DisablePanel)
     }
 }
 

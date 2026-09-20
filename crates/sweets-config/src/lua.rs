@@ -576,6 +576,13 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_render_unfocused_fps(fps);
             Ok(())
         }
+        "lid_switch" => {
+            let text = string_value(value, "general.lid_switch")?;
+            let lid_switch = crate::LidSwitch::parse(&text)
+                .ok_or_else(|| schema_error("general.lid_switch must be disable_panel or none"))?;
+            config.general_mut().set_lid_switch(lid_switch);
+            Ok(())
+        }
         "spawn_origin_placement" => {
             let enabled = boolean_value(value, "general.spawn_origin_placement")?;
             config.general_mut().spawn_origin_mut().set_enabled(enabled);
