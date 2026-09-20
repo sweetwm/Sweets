@@ -45,13 +45,19 @@ impl State {
         self.sync_outputs(display, vec![(output, size)]);
     }
 
+    /// opens an output topology change
+    fn begin_output_change(&mut self) {
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.cancel_active_grabs();
+        self.shell.begin_output_sync();
+    }
+
     pub(crate) fn sync_outputs(
         &mut self,
         display: &DisplayHandle,
         mut active: Vec<(Output, Size<i32, Logical>)>,
     ) {
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
-        self.cancel_active_grabs();
+        self.begin_output_change();
         active.sort_by_key(|(output, _)| output.name());
         let mut previous = std::mem::take(&mut self.outputs);
         let mut outputs = Vec::with_capacity(active.len());
@@ -152,8 +158,7 @@ impl State {
     }
 
     pub(crate) fn resize_output(&mut self, size: Size<i32, Logical>) {
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
-        self.cancel_active_grabs();
+        self.begin_output_change();
         if let Some(output) = self.outputs.first_mut() {
             output.size = size;
         }

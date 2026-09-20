@@ -271,6 +271,64 @@ impl ShellState {
             .collect()
     }
 
+    /// re-anchors a held view whose output has gone
+    pub(super) fn rehome_views_from_departed_outputs(&mut self) {
+        let Some(order) = self.presentation.presented.order().map(<[ViewId]>::to_vec) else {
+            return;
+        };
+        let rehomed = order
+            .into_iter()
+            .filter_map(|id| {
+                let held = self.presentation.presented.view(id)?;
+                if self.desktop.output_bounds(held.output_name()).is_some() {
+                    return None;
+                }
+                let held_content = held.target().1;
+                let appearance = held.appearance();
+                let output_name = self.desktop.output_name_for_view(id)?.to_owned();
+                let target_outer = self.desktop.target(id)?;
+                let target_content = self.desktop.content_target(id)?;
+                // never larger than the slot it arrives in: a shrink crops the
+                // old buffer safely, and overflowing would cover a neighbour
+                let size = (
+                    held_content.size.0.min(target_content.size.0).max(0),
+                    held_content.size.1.min(target_content.size.1).max(0),
+                );
+                let border = self.desktop.border_width(id);
+                Some((
+                    id,
+                    LayoutRect::new(
+                        target_outer.location,
+                        (
+                            size.0.saturating_add(border.saturating_mul(2)),
+                            size.1.saturating_add(border.saturating_mul(2)),
+                        ),
+                    ),
+                    LayoutRect::new(target_content.location, size),
+                    output_name,
+                    self.desktop.presentation_is_output_confined(id),
+                    appearance,
+                ))
+            })
+            .collect::<Vec<_>>();
+        for (id, outer, content, output_name, confined, appearance) in rehomed {
+            debug!(
+                view = ?id,
+                output = %output_name,
+                ?outer,
+                "re-anchored a held view whose output disappeared"
+            );
+            self.presentation.presented.set_view(
+                id,
+                outer,
+                content,
+                output_name,
+                confined,
+                appearance,
+            );
+        }
+    }
+
     fn capture_presentation_membership(&mut self) {
         let order = self.presentation_order().collect::<Vec<_>>();
         let covers = self.presented_covers(&order);
