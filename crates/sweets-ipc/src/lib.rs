@@ -17,14 +17,14 @@ pub use event::{
 pub use snapshot::{
     AccelProfile, AdaptiveSyncMode, BackendSnapshot, BindingSnapshot, BindsSnapshot, Capabilities,
     ClickMethod, ConfigOrigin, ConfigSnapshot, CornerRadiusSnapshot, ExcludedRuleSnapshot,
-    ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot,
-    LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot,
+    ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities, InputEnabled, InputSettings,
+    InputSnapshot, LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot,
     LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot, MatchedRuleSnapshot,
     ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
     RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
     RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking,
-    RuleStringPredicate, ScrollMethod, SpecialWorkspaceSnapshot, StringMatchSnapshot, SwitchKind,
-    SwitchSnapshot, SwitchState, TapButtonMap, Transform, WindowIconBufferSnapshot,
+    RuleStringPredicate, ScrollFactor, ScrollMethod, SpecialWorkspaceSnapshot, StringMatchSnapshot,
+    SwitchKind, SwitchSnapshot, SwitchState, TapButtonMap, Transform, WindowIconBufferSnapshot,
     WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind,
     WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
 };
@@ -35,7 +35,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 36;
+pub const PROTOCOL_VERSION: u16 = 37;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;

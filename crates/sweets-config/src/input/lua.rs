@@ -3,8 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    AccelProfile, AccelSpeed, ClickMethod, InputRule, InputSelector, InputSettings, ScrollButton,
-    ScrollFactor, ScrollMethod, TapButtonMap,
+    AccelProfile, AccelSpeed, ClickMethod, InputEnabled, InputRule, InputSelector, InputSettings,
+    ScrollAxisFactor, ScrollButton, ScrollFactor, ScrollMethod, TapButtonMap,
     binding::pointer::{button_code, button_names},
     lua::{Candidate, boolean_value, for_each_field, number_value, schema_error, string_value},
 };
@@ -66,18 +66,8 @@ fn parse(mut arguments: MultiValue) -> mlua::Result<(Option<InputSelector>, Inpu
 }
 
 fn parse_selector(value: String) -> mlua::Result<InputSelector> {
-    match value.as_str() {
-        "pointer" => Ok(InputSelector::Pointer),
-        "touchpad" => Ok(InputSelector::Touchpad),
-        "mouse" => Ok(InputSelector::Mouse),
-        _ if value
-            .strip_prefix("name:")
-            .is_some_and(|name| !name.is_empty()) =>
-        {
-            Ok(InputSelector::Name(value))
-        }
-        _ => Err(schema_error(format!("invalid input selector `{value}`"))),
-    }
+    InputSelector::parse(&value)
+        .ok_or_else(|| schema_error(format!("invalid input selector `{value}`")))
 }
 
 fn parse_settings(table: Table) -> mlua::Result<InputSettings> {
@@ -85,7 +75,7 @@ fn parse_settings(table: Table) -> mlua::Result<InputSettings> {
     for_each_field(table, "input", |key, value| {
         let field = format!("input.{key}");
         match key.as_str() {
-            "enabled" => settings.set_enabled(boolean_value(value, &field)?),
+            "enabled" => settings.set_enabled(parse_enabled(value, &field)?),
             "tap" => settings.set_tap(boolean_value(value, &field)?),
             "tap_drag" => settings.set_tap_drag(boolean_value(value, &field)?),
             "tap_drag_lock" => settings.set_tap_drag_lock(boolean_value(value, &field)?),
@@ -132,21 +122,60 @@ fn parse_settings(table: Table) -> mlua::Result<InputSettings> {
                 settings.set_scroll_button(ScrollButton::new(code));
             }
             "scroll_button_lock" => settings.set_scroll_button_lock(boolean_value(value, &field)?),
-            "scroll_factor" => {
-                let factor = ScrollFactor::new(number_value(value, &field)?).ok_or_else(|| {
-                    schema_error(format!(
-                        "input.scroll_factor must be finite and between {} and {}",
-                        ScrollFactor::MIN,
-                        ScrollFactor::MAX
-                    ))
-                })?;
-                settings.set_scroll_factor(factor);
-            }
+            "scroll_factor" => settings.set_scroll_factor(parse_scroll_factor(value, &field)?),
             _ => return Err(schema_error(format!("unknown input field `{key}`"))),
         }
         Ok(())
     })?;
     Ok(settings)
+}
+
+/// `enabled` takes a boolean plus the one mode no boolean can spell
+fn parse_enabled(value: Value, field: &str) -> mlua::Result<InputEnabled> {
+    if let Value::Boolean(enabled) = value {
+        return Ok(InputEnabled::from(enabled));
+    }
+    let name = string_value(value, field).map_err(|_| enabled_error(field))?;
+    if name == InputEnabled::DisabledOnExternalMouse.name() {
+        return Ok(InputEnabled::DisabledOnExternalMouse);
+    }
+    Err(enabled_error(field))
+}
+
+fn enabled_error(field: &str) -> mlua::Error {
+    schema_error(format!(
+        "{field} must be true, false, or \"{}\"",
+        InputEnabled::DisabledOnExternalMouse.name()
+    ))
+}
+
+/// a bare number scales both axes, a table names the axes it changes and
+/// leaves the other one unscaled
+fn parse_scroll_factor(value: Value, field: &str) -> mlua::Result<ScrollFactor> {
+    let Value::Table(table) = value else {
+        return Ok(ScrollFactor::uniform(parse_axis_factor(value, field)?));
+    };
+    let mut factor = ScrollFactor::DEFAULT;
+    for_each_field(table, field, |key, value| {
+        let axis = format!("{field}.{key}");
+        match key.as_str() {
+            "horizontal" => factor.set_horizontal(parse_axis_factor(value, &axis)?),
+            "vertical" => factor.set_vertical(parse_axis_factor(value, &axis)?),
+            _ => return Err(schema_error(format!("unknown {field} axis `{key}`"))),
+        }
+        Ok(())
+    })?;
+    Ok(factor)
+}
+
+fn parse_axis_factor(value: Value, field: &str) -> mlua::Result<ScrollAxisFactor> {
+    ScrollAxisFactor::new(number_value(value, field)?).ok_or_else(|| {
+        schema_error(format!(
+            "{field} must be finite and between {} and {}",
+            ScrollAxisFactor::MIN,
+            ScrollAxisFactor::MAX
+        ))
+    })
 }
 
 /// resolves a string field against its accepted names

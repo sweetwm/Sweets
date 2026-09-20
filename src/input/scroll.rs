@@ -95,12 +95,13 @@ impl ScrollScaler {
             self.remainder = (0.0, 0.0);
             return frame;
         }
-        let factor = factor.as_f64();
-        frame.axis = (frame.axis.0 * factor, frame.axis.1 * factor);
-        frame.v120 = frame.v120.map(|(horizontal, vertical)| {
+        let horizontal = factor.horizontal().as_f64();
+        let vertical = factor.vertical().as_f64();
+        frame.axis = (frame.axis.0 * horizontal, frame.axis.1 * vertical);
+        frame.v120 = frame.v120.map(|(left, up)| {
             (
-                carry(&mut self.remainder.0, horizontal, factor),
-                carry(&mut self.remainder.1, vertical, factor),
+                carry(&mut self.remainder.0, left, horizontal),
+                carry(&mut self.remainder.1, up, vertical),
             )
         });
         frame
@@ -170,9 +171,15 @@ mod tests {
         assert_eq!(ticks.accumulate(&frame), None);
     }
 
+    fn uniform(value: f64) -> sweets_config::ScrollFactor {
+        sweets_config::ScrollFactor::uniform(
+            sweets_config::ScrollAxisFactor::new(value).expect("the test factor is in range"),
+        )
+    }
+
     #[test]
     fn a_small_factor_still_scrolls_a_high_resolution_wheel() {
-        let factor = sweets_config::ScrollFactor::new(0.05).expect("0.05 is in range");
+        let factor = uniform(0.05);
         let mut scaler = ScrollScaler::default();
         let delivered: i32 = (0..8)
             .filter_map(|_| scaler.scale(wheel(15), factor).v120)

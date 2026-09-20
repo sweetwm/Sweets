@@ -3,12 +3,49 @@ use smithay::backend::{
     libinput::LibinputInputBackend,
 };
 use smithay::input::keyboard::LedState;
+use sweets_config::InputSelector;
 use tracing::{debug, info, trace, warn};
 
 use super::{NativeBackend, input_device::NativeInputDevice, switch::SwitchUpdate};
 
 /// removed switch devices whose last state is kept, laptop has one or two
 const RETAINED_SWITCH_LIMIT: usize = 8;
+
+/// toggle_input selectors whose override is live, matching the rule limit
+const OVERRIDE_LIMIT: usize = 64;
+
+/// selectors a toggle_input binding has forced on or off, applied after the
+/// configuration in declaration order the way input rules are
+#[derive(Debug, Default)]
+pub(super) struct InputOverrides(Vec<(InputSelector, bool)>);
+
+impl InputOverrides {
+    /// what the overrides force on one device, if any
+    pub(super) fn resolve(&self, name: &str, touchpad: bool) -> Option<bool> {
+        self.0
+            .iter()
+            .filter(|(selector, _)| selector.matches(name, true, touchpad))
+            .map(|(_, enabled)| *enabled)
+            .next_back()
+    }
+
+    fn take(&mut self, selector: &InputSelector) -> Option<bool> {
+        let position = self.0.iter().position(|(held, _)| held == selector)?;
+        Some(self.0.remove(position).1)
+    }
+
+    fn push(&mut self, selector: &InputSelector, enabled: bool) -> bool {
+        if self.0.len() == OVERRIDE_LIMIT {
+            return false;
+        }
+        self.0.push((selector.clone(), enabled));
+        true
+    }
+
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+}
 
 fn switch_trigger(
     kind: sweets_ipc::SwitchKind,
@@ -94,7 +131,13 @@ impl NativeBackend {
             InputEvent::DeviceAdded { device } => {
                 let retained =
                     Device::syspath(&device).and_then(|path| self.retained_switches.remove(&path));
-                let record = NativeInputDevice::new(device, &self.input_config, leds, retained);
+                let record = NativeInputDevice::new(
+                    device,
+                    &self.input_config,
+                    &self.input_overrides,
+                    leds,
+                    retained,
+                );
                 self.input_devices.insert(record.id.clone(), record);
             }
             InputEvent::DeviceRemoved { device } => {
@@ -200,10 +243,66 @@ impl NativeBackend {
     }
 
     pub(crate) fn replace_input_config(&mut self, config: &sweets_config::InputConfig) {
-        for device in self.input_devices.values_mut() {
-            device.apply_config(config);
-        }
+        // a reload is what restores the configured value a toggle displaced
+        self.input_overrides.clear();
         self.input_config = config.clone();
+        self.reapply_input_config();
+    }
+
+    /// flips whether the devices a selector matches deliver input
+    pub(crate) fn toggle_input(&mut self, selector: &InputSelector) {
+        let matched = self.selected_devices(selector).count();
+        if matched == 0 {
+            debug!(
+                selector = selector.as_str(),
+                "toggle_input matched no input device"
+            );
+            return;
+        }
+        // a second press drops the override rather than forcing the opposite,
+        // so the configured value always comes back
+        if self.input_overrides.take(selector).is_none() {
+            let target = !self.selector_delivers(selector);
+            if !self.input_overrides.push(selector, target) {
+                debug!(
+                    selector = selector.as_str(),
+                    "toggle_input refused: too many live overrides"
+                );
+                return;
+            }
+        }
+        self.reapply_input_config();
+        // read the outcome back, since a broader selector's override may still
+        // apply to the same devices
+        let enabled = self.selector_delivers(selector);
+        info!(
+            selector = selector.as_str(),
+            enabled, matched, "toggled native input devices"
+        );
+    }
+
+    fn selected_devices(
+        &self,
+        selector: &InputSelector,
+    ) -> impl Iterator<Item = &NativeInputDevice> {
+        self.input_devices
+            .values()
+            .filter(move |record| record.matches(selector))
+    }
+
+    /// whether any device a selector names can still deliver input
+    fn selector_delivers(&self, selector: &InputSelector) -> bool {
+        self.selected_devices(selector).any(|record| {
+            record
+                .resolved_enabled(&self.input_config, &self.input_overrides)
+                .delivers()
+        })
+    }
+
+    fn reapply_input_config(&mut self) {
+        for device in self.input_devices.values_mut() {
+            device.apply_config(&self.input_config, &self.input_overrides);
+        }
         self.refresh_scaled_devices();
     }
 

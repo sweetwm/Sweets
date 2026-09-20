@@ -24,6 +24,7 @@ impl BindingAction {
             Self::ShowBindings => "show_bindings",
             Self::SetMode(_) => "mode",
             Self::ToggleShortcutsInhibit => "toggle_shortcuts_inhibit",
+            Self::ToggleInput(_) => "toggle_input",
             Self::ToggleFloating => "toggle_floating",
             Self::TogglePin => "toggle_pin",
             Self::ToggleSpecialWorkspace(_) => "special_toggle",
@@ -124,24 +125,12 @@ impl BindingAction {
 
     pub fn argument_text(&self, modes: &[BindingModeSet]) -> Option<String> {
         match self {
-            Self::Spawn(command) => Some(
-                command
-                    .argv()
-                    .join(" ")
-                    .chars()
-                    .map(|character| {
-                        if character.is_control() {
-                            ' '
-                        } else {
-                            character
-                        }
-                    })
-                    .collect(),
-            ),
+            Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
             Self::SwitchWorkspace(number) | Self::MoveToWorkspace(number) => {
                 Some(number.to_string())
             }
             Self::SetLayout(layout) => Some(layout.name().to_owned()),
+            Self::ToggleInput(selector) => Some(without_control(selector.as_str())),
             Self::ToggleSpecialWorkspace(name) | Self::MoveToSpecialWorkspace(name) => {
                 Some(name.as_str().to_owned())
             }
@@ -218,6 +207,19 @@ fn write_modifiers(text: &mut String, modifiers: BindingModifiers) {
             text.push('+');
         }
     }
+}
+
+/// keeps an argument built from user text safe to draw and to log
+fn without_control(text: &str) -> String {
+    text.chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect()
 }
 
 /// picks the name for a direction from a left, right, up, down table

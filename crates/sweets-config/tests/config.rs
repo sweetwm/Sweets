@@ -3,10 +3,11 @@ use std::{collections::HashSet, path::Path, time::Duration};
 use sweets_config::{
     AccelProfile, AdaptiveSyncMode, BindingAction, BindingButton, BindingKey, BindingModifiers,
     BindingScroll, BindingTrigger, ClickMethod, ColumnEdge, ColumnSide, Config, ConfigErrorKind,
-    CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior, InputSelector, LayoutKind,
-    LayoutResetScope, MasterCountChange, MasterPosition, ModKey, MonitorTransform,
-    NewWindowPlacement, ResizeAxis, ResizeDirection, ScrollButton, ScrollDirection, ScrollFactor,
-    ScrollMethod, SpecialName, SwitchTrigger, TapButtonMap, WorkspaceMode, load_source,
+    CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior, InputEnabled,
+    InputSelector, LayoutKind, LayoutResetScope, MasterCountChange, MasterPosition, ModKey,
+    MonitorTransform, NewWindowPlacement, ResizeAxis, ResizeDirection, ScrollButton,
+    ScrollDirection, ScrollMethod, SpecialName, SwitchTrigger, TapButtonMap, WorkspaceMode,
+    load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -735,7 +736,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(|binding| binding.sequence().to_vec())
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 93);
+    assert_eq!(loaded.bindings().len(), 94);
     assert!(loaded.switch_bindings().is_empty());
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
@@ -747,6 +748,9 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     }));
     assert!(loaded.bindings().iter().any(|binding| {
         binding.action() == &BindingAction::MoveToSpecialWorkspace(SpecialName::default())
+    }));
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.action() == &BindingAction::ToggleInput(InputSelector::Touchpad)
     }));
     assert!(loaded.pointer().follow_focus());
     assert!(loaded.pointer().follow_workspace());
@@ -983,6 +987,10 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 scroll_button_lock = true,
             })
             sweets.input("name:Phantom", { enabled = false })
+            sweets.input("name:Clevo", {
+                enabled = "disabled_on_external_mouse",
+                scroll_factor = { horizontal = 0.5 },
+            })
             sweets.env("MOZ_ENABLE_WAYLAND", "1")
             sweets.exec_once({ "waybar" })
             sweets.exec_once({ "dunst", "--startup_notification", "false" })
@@ -1182,9 +1190,15 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     );
     assert_eq!(elan.settings().disable_while_trackpointing(), Some(false));
     assert_eq!(elan.settings().scroll_method(), Some(ScrollMethod::Edge));
+    let elan_factor = elan
+        .settings()
+        .scroll_factor()
+        .expect("the ELAN rule sets a scroll factor");
+    assert_eq!(elan_factor.horizontal().as_f64(), 0.6);
     assert_eq!(
-        elan.settings().scroll_factor().map(ScrollFactor::as_f64),
-        Some(0.6)
+        elan_factor.vertical().as_f64(),
+        0.6,
+        "a bare number scales both axes"
     );
     assert_eq!(elan.settings().enabled(), None);
     let trackball = loaded.input().resolve("Logitech Trackball", true, false);
@@ -1199,7 +1213,22 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(trackball.settings().scroll_button_lock(), Some(true));
     assert_eq!(trackball.settings().scroll_factor(), None);
     let phantom = loaded.input().resolve("Phantom Pointer", true, false);
-    assert_eq!(phantom.settings().enabled(), Some(false));
+    assert_eq!(phantom.settings().enabled(), Some(InputEnabled::Disabled));
+    let clevo = loaded.input().resolve("Clevo Touchpad", true, true);
+    assert_eq!(
+        clevo.settings().enabled(),
+        Some(InputEnabled::DisabledOnExternalMouse)
+    );
+    let clevo_factor = clevo
+        .settings()
+        .scroll_factor()
+        .expect("the Clevo rule sets a scroll factor");
+    assert_eq!(clevo_factor.horizontal().as_f64(), 0.5);
+    assert_eq!(
+        clevo_factor.vertical().as_f64(),
+        1.0,
+        "an omitted axis is left unscaled"
+    );
     assert_eq!(loaded.environment().len(), 1);
     assert_eq!(loaded.environment()[0].name(), "MOZ_ENABLE_WAYLAND");
     assert_eq!(loaded.environment()[0].value(), "1");
@@ -1422,6 +1451,14 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.input({ scroll_factor = -1 })"#,
         br#"sweets.input({ scroll_factor = 10.5 })"#,
         br#"sweets.input({ scroll_factor = 0/0 })"#,
+        br#"sweets.input({ enabled = "disabled" })"#,
+        br#"sweets.input({ enabled = "DISABLED_ON_EXTERNAL_MOUSE" })"#,
+        br#"sweets.input({ scroll_factor = { horizontal = 0 } })"#,
+        br#"sweets.input({ scroll_factor = { diagonal = 1.0 } })"#,
+        br#"sweets.input({ scroll_factor = { 0.5, 0.5 } })"#,
+        br#"sweets.bind("MOD+F1", "toggle_input")"#,
+        br#"sweets.bind("MOD+F1", "toggle_input", "trackball")"#,
+        br#"sweets.bind("MOD+F1", "toggle_input", "name:")"#,
         br#"sweets.input({ scroll_method = "wheel" })"#,
         br#"sweets.input({ scroll_button = "BTN_NOPE" })"#,
         br#"sweets.input({ scroll_button = 274 })"#,
@@ -2482,6 +2519,8 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         sweets.bind_mouse("Ctrl+BTN_SIDE", "move_window")
         sweets.bind_mouse("Ctrl+BTN_EXTRA", "resize_window")
         sweets.bind_scroll("Alt+ScrollDown", "focus_next")
+        sweets.bind("MOD+Shift+F12", "toggle_input", "touchpad")
+        sweets.bind("MOD+Shift+F11", "toggle_input", "name:Synaptics")
         "#,
     );
     for (trigger, name, argument) in [
@@ -2496,6 +2535,8 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         ("CTRL+BTN_SIDE", "move_window", None),
         ("CTRL+BTN_EXTRA", "resize_window", None),
         ("ALT+ScrollDown", "focus_next", None),
+        ("SUPER+SHIFT+F12", "toggle_input", Some("touchpad")),
+        ("SUPER+SHIFT+F11", "toggle_input", Some("name:Synaptics")),
     ] {
         expected.push((trigger.to_owned(), name, argument));
     }

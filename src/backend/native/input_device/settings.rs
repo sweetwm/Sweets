@@ -2,7 +2,7 @@ use smithay::reexports::input::{
     Device, DeviceConfigError, DeviceConfigResult, DragLockState, ScrollButtonLockState,
     ScrollMethod as LibinputScrollMethod, SendEventsMode, TapButtonMap,
 };
-use sweets_config::{InputSettings, ScrollFactor};
+use sweets_config::{InputEnabled, InputSettings, ScrollFactor};
 use tracing::{debug, info, warn};
 
 use super::{
@@ -13,8 +13,8 @@ use super::{
 impl NativeInputDevice {
     /// applies every libinput setting, restoring the device default for each
     /// one the configuration leaves out
-    pub(super) fn apply_settings(&mut self, settings: InputSettings) {
-        self.apply_send_events(settings);
+    pub(super) fn apply_settings(&mut self, settings: InputSettings, forced: Option<bool>) {
+        self.apply_send_events(settings, forced);
         self.apply_tapping(settings);
         self.apply_boolean_settings(settings);
         self.apply_acceleration(settings);
@@ -23,29 +23,35 @@ impl NativeInputDevice {
         self.scroll_factor = settings.scroll_factor().unwrap_or(ScrollFactor::DEFAULT);
     }
 
-    fn apply_send_events(&mut self, settings: InputSettings) {
-        if !self
-            .device
-            .config_send_events_modes()
-            .contains(SendEventsMode::DISABLED)
-        {
-            self.unsupported_if_configured("enabled", settings.enabled());
+    /// forced is a runtime toggle_input, which overrides the configuration
+    /// for as long as it lives
+    fn apply_send_events(&mut self, settings: InputSettings, forced: Option<bool>) {
+        let available = self.device.config_send_events_modes();
+        // ENABLED is zero bits, so a device is switchable only when it offers
+        // a disabling mode; libinput warns against testing ENABLED as a mask
+        let disabling = SendEventsMode::DISABLED | SendEventsMode::DISABLED_ON_EXTERNAL_MOUSE;
+        let requested = forced.map(InputEnabled::from).or(settings.enabled());
+        if !available.intersects(disabling) {
+            self.unsupported_if_configured("enabled", requested);
             return;
         }
-        self.supported_settings.push("enabled");
-        let enabled = settings.enabled().unwrap_or(true);
-        let current = self.device.config_send_events_mode();
-        let target = if enabled {
-            SendEventsMode::ENABLED
+        let wanted = send_events_mode(requested.unwrap_or(InputEnabled::Enabled));
+        // a mode this device does not offer falls back to libinput's default
+        let target = if available.contains(wanted) {
+            self.supported_settings.push("enabled");
+            wanted
         } else {
-            SendEventsMode::DISABLED
+            self.unsupported_if_configured("enabled", requested);
+            SendEventsMode::ENABLED
         };
+        let current = self.device.config_send_events_mode();
         if current != target {
             // a device that stops responding must be explainable from the log
             info!(
                 id = self.id,
                 name = self.name,
-                enabled,
+                mode = mode_name(target),
+                forced = forced.is_some(),
                 "changing native input device event delivery"
             );
         }
@@ -323,6 +329,25 @@ impl NativeInputDevice {
                 "native input device does not offer a configured setting"
             );
         }
+    }
+}
+
+fn send_events_mode(enabled: InputEnabled) -> SendEventsMode {
+    match enabled {
+        InputEnabled::Enabled => SendEventsMode::ENABLED,
+        InputEnabled::Disabled => SendEventsMode::DISABLED,
+        InputEnabled::DisabledOnExternalMouse => SendEventsMode::DISABLED_ON_EXTERNAL_MOUSE,
+    }
+}
+
+/// names the mode actually written, which a fallback may have changed
+fn mode_name(mode: SendEventsMode) -> &'static str {
+    if mode.contains(SendEventsMode::DISABLED) {
+        InputEnabled::Disabled.name()
+    } else if mode.contains(SendEventsMode::DISABLED_ON_EXTERNAL_MOUSE) {
+        InputEnabled::DisabledOnExternalMouse.name()
+    } else {
+        InputEnabled::Enabled.name()
     }
 }
 

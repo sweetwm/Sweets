@@ -1,5 +1,6 @@
 use super::value::{
-    AccelProfile, AccelSpeed, ClickMethod, ScrollButton, ScrollFactor, ScrollMethod, TapButtonMap,
+    AccelProfile, AccelSpeed, ClickMethod, InputEnabled, ScrollButton, ScrollFactor, ScrollMethod,
+    TapButtonMap,
 };
 
 /// one field list drives the struct, its accessors and overlay, so a new
@@ -35,7 +36,7 @@ macro_rules! input_settings {
 }
 
 input_settings! {
-    enabled, set_enabled: bool;
+    enabled, set_enabled: InputEnabled;
     tap, set_tap: bool;
     tap_drag, set_tap_drag: bool;
     tap_drag_lock, set_tap_drag_lock: bool;

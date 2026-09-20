@@ -484,7 +484,7 @@ pub struct InputCapabilities {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputSettings {
-    pub enabled: Option<bool>,
+    pub enabled: Option<InputEnabled>,
     pub tap: Option<bool>,
     pub tap_drag: Option<bool>,
     pub tap_drag_lock: Option<bool>,
@@ -501,7 +501,24 @@ pub struct InputSettings {
     /// evdev code of the button on_button_down scrolling holds
     pub scroll_button: Option<u32>,
     pub scroll_button_lock: Option<bool>,
-    pub scroll_factor: Option<f64>,
+    pub scroll_factor: Option<ScrollFactor>,
+}
+
+/// libinput send-events mode a device is in
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputEnabled {
+    Enabled,
+    Disabled,
+    DisabledOnExternalMouse,
+}
+
+/// scroll multipliers Sweets applies to one device, one per axis
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScrollFactor {
+    pub horizontal: f64,
+    pub vertical: f64,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

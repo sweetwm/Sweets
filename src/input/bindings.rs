@@ -77,6 +77,7 @@ pub(crate) enum Action {
     Minimize,
     RestoreMinimized,
     ToggleShortcutsInhibit,
+    ToggleInput(sweets_config::InputSelector),
 }
 
 impl Action {
@@ -134,6 +135,7 @@ impl Action {
             Self::Minimize => "minimize",
             Self::RestoreMinimized => "restore-minimized",
             Self::ToggleShortcutsInhibit => "toggle-shortcuts-inhibit",
+            Self::ToggleInput(_) => "toggle-input",
         }
     }
 }
@@ -830,6 +832,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::ShowBindings => Action::ShowBindings,
         BindingAction::SetMode(index) => Action::SetBindingMode(*index),
         BindingAction::ToggleShortcutsInhibit => Action::ToggleShortcutsInhibit,
+        BindingAction::ToggleInput(selector) => Action::ToggleInput(selector.clone()),
         BindingAction::ToggleFloating => Action::ToggleFloating,
         BindingAction::TogglePin => Action::TogglePin,
         BindingAction::ToggleSpecialWorkspace(name) => Action::ToggleSpecialWorkspace(name.clone()),

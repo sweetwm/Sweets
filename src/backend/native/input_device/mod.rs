@@ -10,7 +10,10 @@ use sweets_config::ScrollFactor;
 use tracing::{debug, info};
 
 use self::snapshot::{DeviceCapabilities, EffectiveSettings};
-use super::switch::{SwitchStateTracker, SwitchStates, SwitchUpdate};
+use super::{
+    input::InputOverrides,
+    switch::{SwitchStateTracker, SwitchStates, SwitchUpdate},
+};
 
 #[derive(Debug)]
 pub(super) struct NativeInputDevice {
@@ -35,6 +38,7 @@ impl NativeInputDevice {
     pub(super) fn new(
         mut device: Device,
         config: &sweets_config::InputConfig,
+        overrides: &InputOverrides,
         leds: LedState,
         retained: Option<SwitchStates>,
     ) -> Self {
@@ -61,7 +65,7 @@ impl NativeInputDevice {
             ),
             device,
         };
-        record.apply_config(config);
+        record.apply_config(config, overrides);
         record.log("discovered");
         record
     }
@@ -102,7 +106,11 @@ impl NativeInputDevice {
             .then(|| self.switch_states.update(kind, state))
     }
 
-    pub(super) fn apply_config(&mut self, config: &sweets_config::InputConfig) {
+    pub(super) fn apply_config(
+        &mut self,
+        config: &sweets_config::InputConfig,
+        overrides: &InputOverrides,
+    ) {
         self.matched_selectors.clear();
         self.supported_settings.clear();
         self.unsupported_settings.clear();
@@ -119,7 +127,8 @@ impl NativeInputDevice {
                 .iter()
                 .map(|selector| selector.as_str().to_owned()),
         );
-        self.apply_settings(resolved.settings());
+        let forced = overrides.resolve(&self.name, self.touchpad);
+        self.apply_settings(resolved.settings(), forced);
         self.effective = EffectiveSettings::read(&self.device, self.touchpad, self.scroll_factor);
 
         debug!(
@@ -129,10 +138,35 @@ impl NativeInputDevice {
             matched_selectors = ?self.matched_selectors,
             supported_settings = ?self.supported_settings,
             effective = ?self.effective,
+            forced_enabled = ?forced,
             unsupported_settings = ?self.unsupported_settings,
             application_warnings = ?self.warnings,
             "resolved native input device configuration"
         );
+    }
+
+    /// whether this device is one a selector names
+    pub(super) fn matches(&self, selector: &sweets_config::InputSelector) -> bool {
+        self.capabilities.pointer && selector.matches(&self.name, true, self.touchpad)
+    }
+
+    /// what the configuration and any live override resolve to, which is what
+    /// a toggle flips rather than libinput's own view
+    pub(super) fn resolved_enabled(
+        &self,
+        config: &sweets_config::InputConfig,
+        overrides: &InputOverrides,
+    ) -> sweets_config::InputEnabled {
+        overrides
+            .resolve(&self.name, self.touchpad)
+            .map(sweets_config::InputEnabled::from)
+            .or_else(|| {
+                config
+                    .resolve(&self.name, true, self.touchpad)
+                    .settings()
+                    .enabled()
+            })
+            .unwrap_or(sweets_config::InputEnabled::Enabled)
     }
 
     pub(super) fn device(&self) -> &Device {

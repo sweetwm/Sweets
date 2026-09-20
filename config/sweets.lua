@@ -362,8 +362,11 @@ sweets.keyboard({
 --     disable_while_trackpointing = true,
 --     click_method = "clickfinger",
 --     tap_button_map = "lmr",
---     scroll_factor = 0.6,
+--     scroll_factor = { horizontal = 0.4, vertical = 0.6 },
 -- })
+-- Turn the touchpad off only while a mouse is plugged in. Not every touchpad
+-- offers this; sweets msg input reports it under unsupported_settings.
+-- sweets.input("touchpad", { enabled = "disabled_on_external_mouse" })
 -- sweets.input("name:ELAN", {
 --     accel_speed = -0.25,
 -- })
@@ -1029,6 +1032,9 @@ sweets.bind("XF86AudioMicMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_
 -- Backlight brightness: step 5%.
 sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+", }, { allow_when_locked = true, repeating = true })
 sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-", }, { allow_when_locked = true, repeating = true })
+
+-- Turn the touchpad off and on again. A reload restores the configured value.
+sweets.bind("XF86TouchpadToggle", "toggle_input", "touchpad")
 
 -- Media playback control.
 sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause", }, { allow_when_locked = true })

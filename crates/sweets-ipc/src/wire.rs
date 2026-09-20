@@ -116,12 +116,12 @@ mod tests {
         BatchQuery, BatchQueryItem, BatchResult, BindingSnapshot, BindsSnapshot, ClickMethod,
         ErrorCode, Event, EventFilter, EventKind, EventReplay, EventReplayQuery, EventResumeAck,
         EventResumeStatus, FocusEvent, FocusedResize, FrameClockSnapshot, InputCapabilities,
-        InputId, InputSettings, InputSnapshot, IpcError, LayerAppearanceSnapshot, LayerBlurMode,
-        LayerBlurPolicy, LayerGeometrySnapshot, LayerId, LayerKeyboardInteractivity, LayerKind,
-        LayerSnapshot, LayoutKind, MasterPosition, ModeSnapshot, Outcome, OutputId, OutputSnapshot,
-        PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection, Response,
-        ResponseData, ScrollMethod, TapButtonMap, Transform, WindowId, WindowOutput, WorkspaceId,
-        WorkspaceSelector, WorkspaceSnapshot,
+        InputEnabled, InputId, InputSettings, InputSnapshot, IpcError, LayerAppearanceSnapshot,
+        LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerId, LayerKeyboardInteractivity,
+        LayerKind, LayerSnapshot, LayoutKind, MasterPosition, ModeSnapshot, Outcome, OutputId,
+        OutputSnapshot, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
+        Response, ResponseData, ScrollFactor, ScrollMethod, TapButtonMap, Transform, WindowId,
+        WindowOutput, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
     };
 
     use super::{FrameDecoder, FrameError, decode_response, encode_request, encode_response};
@@ -797,7 +797,7 @@ mod tests {
         input.syspath = Some(escaped.clone());
         input.matched_selectors = vec![escaped_selector; 64];
         input.effective = InputSettings {
-            enabled: Some(false),
+            enabled: Some(InputEnabled::DisabledOnExternalMouse),
             tap: Some(false),
             tap_drag: Some(false),
             tap_drag_lock: Some(false),
@@ -813,7 +813,10 @@ mod tests {
             scroll_method: Some(ScrollMethod::OnButtonDown),
             scroll_button: Some(u32::MAX),
             scroll_button_lock: Some(false),
-            scroll_factor: Some(0.123_456_789_012_345_67),
+            scroll_factor: Some(ScrollFactor {
+                horizontal: 0.123_456_789_012_345_67,
+                vertical: 0.123_456_789_012_345_67,
+            }),
         };
         let settings = [
             "enabled",
