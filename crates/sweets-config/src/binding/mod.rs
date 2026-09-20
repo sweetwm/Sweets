@@ -11,6 +11,8 @@ mod trigger;
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
+use xkbcommon::xkb::keysyms;
+
 use crate::{InputSelector, LayoutKind, SpecialName};
 
 pub use self::{
@@ -348,6 +350,17 @@ impl Binding {
     pub fn description(&self) -> Option<&BindingDescription> {
         self.options.description.as_ref()
     }
+}
+
+/// whether any of these bindings names the power key, whatever its modifiers
+/// or its position in a sequence
+pub(crate) fn binds_power_key(bindings: &[Binding]) -> bool {
+    bindings.iter().any(|binding| {
+        binding.sequence.iter().any(|trigger| match trigger {
+            BindingTrigger::Key(key) => key.parts().1 == keysyms::KEY_XF86PowerOff,
+            BindingTrigger::Button(_) | BindingTrigger::Scroll(_) => false,
+        })
+    })
 }
 
 pub(crate) enum DeclaredAction {

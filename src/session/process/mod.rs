@@ -3,7 +3,7 @@ use std::{
     io,
     os::unix::process::CommandExt,
     path::Path,
-    process::{Child, Command, ExitStatus, Stdio},
+    process::{Child, ChildStdin, Command, ExitStatus, Stdio},
     time::Duration,
 };
 
@@ -24,6 +24,7 @@ pub(crate) enum ProcessTag {
     ActivationRefresh,
     TargetStart,
     PortalRefresh,
+    PowerInhibit,
     StartupPortable,
     StartupScoped,
 }
@@ -156,6 +157,39 @@ impl ProcessLauncher {
             }
             None => false,
         }
+    }
+
+    /// launches a helper whose stdin is a pipe the caller keeps
+    pub(crate) fn launch_holding_stdin(
+        &mut self,
+        program: &Path,
+        arguments: &[OsString],
+        tag: ProcessTag,
+    ) -> Option<ChildStdin> {
+        let mut command = Command::new(program);
+        command.args(arguments);
+        self.configure(&mut command, false);
+        command.stdin(Stdio::piped());
+        let mut process = Self::start(command, program.as_os_str(), tag)?;
+        let Some(pipe) = process.child.stdin.take() else {
+            // without the pipe there is no way to end it again
+            warn!(
+                pid = process.pid,
+                ?tag,
+                "session helper gave up no stdin pipe"
+            );
+            let _ = process.child.kill();
+            self.children.push(process);
+            return None;
+        };
+        info!(
+            command = process.program.as_str(),
+            pid = process.pid,
+            ?tag,
+            "launched pipe-held session helper"
+        );
+        self.children.push(process);
+        Some(pipe)
     }
 
     pub(crate) fn launch_portable_startup(&mut self, direct: &sweets_config::DirectCommand) {

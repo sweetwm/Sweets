@@ -185,6 +185,16 @@ impl Config {
         &self.binding_modes
     }
 
+    /// whether the power key is bound anywhere, in the default set or in a
+    /// mode. general.power_key = "compositor" is inert without one
+    pub fn binds_power_key(&self) -> bool {
+        crate::binding::binds_power_key(&self.bindings)
+            || self
+                .binding_modes
+                .iter()
+                .any(|mode| crate::binding::binds_power_key(mode.bindings()))
+    }
+
     /// the set one mode index selects, the default set for any index no
     /// declared mode answers to
     pub fn binding_set(&self, index: BindingModeIndex) -> &[Binding] {
@@ -500,6 +510,7 @@ pub struct GeneralConfig {
     insert_hint: Option<crate::BorderPaint>,
     spawn_origin: SpawnOrigin,
     lid_switch: LidSwitch,
+    power_key: PowerKey,
 }
 
 impl GeneralConfig {
@@ -579,6 +590,11 @@ impl GeneralConfig {
         self.lid_switch
     }
 
+    /// who owns the power key while Sweets is running
+    pub fn power_key(&self) -> PowerKey {
+        self.power_key
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
     }
@@ -638,6 +654,10 @@ impl GeneralConfig {
     pub(crate) fn set_lid_switch(&mut self, lid_switch: LidSwitch) {
         self.lid_switch = lid_switch;
     }
+
+    pub(crate) fn set_power_key(&mut self, power_key: PowerKey) {
+        self.power_key = power_key;
+    }
 }
 
 impl Default for GeneralConfig {
@@ -658,6 +678,7 @@ impl Default for GeneralConfig {
             insert_hint: Some(crate::BorderPaint::solid(Rgba::new(0xc2, 0x7a, 0xff, 0x80))),
             spawn_origin: SpawnOrigin::default(),
             lid_switch: LidSwitch::default(),
+            power_key: PowerKey::default(),
         }
     }
 }
@@ -704,6 +725,33 @@ impl LidSwitch {
     /// whether a shut lid should take the internal panels out of the topology
     pub fn disables_panel(self) -> bool {
         matches!(self, Self::DisablePanel)
+    }
+}
+
+/// who handles the power key while Sweets is running
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PowerKey {
+    /// logind keeps the key and acts on it, normally by powering off
+    #[default]
+    System,
+    /// Sweets holds a logind inhibitor so an XF86PowerOff binding runs instead
+    Compositor,
+}
+
+impl PowerKey {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("system") {
+            Some(Self::System)
+        } else if name.eq_ignore_ascii_case("compositor") {
+            Some(Self::Compositor)
+        } else {
+            None
+        }
+    }
+
+    /// whether Sweets should take the key away from the system
+    pub fn inhibits_system(self) -> bool {
+        matches!(self, Self::Compositor)
     }
 }
 

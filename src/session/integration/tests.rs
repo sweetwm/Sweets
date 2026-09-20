@@ -6,7 +6,7 @@ use std::{
 };
 
 use super::{ProcessLauncher, ProcessTag, SessionManager, StartupPhase, session_slice_name};
-use crate::session::environment::ManagedEnvironment;
+use crate::session::{environment::ManagedEnvironment, inhibit::PowerKeyInhibitor};
 
 #[test]
 fn slice_name_is_display_specific_and_unit_safe() {
@@ -135,6 +135,7 @@ fn manager_in_phase(phase: StartupPhase) -> SessionManager {
             &sweets_config::Config::default(),
             false,
         ),
+        power_key: PowerKeyInhibitor::new(None, false, &sweets_config::Config::default()),
         helper_deadline: Some(Instant::now()),
         portal_refresh_ready: false,
         activation_refresh_pending: false,
