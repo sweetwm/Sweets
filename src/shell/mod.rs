@@ -321,10 +321,15 @@ impl ShellState {
         self.animations
     }
 
+    /// captures the presentation an output-topology change is about to replace
+    pub(crate) fn begin_output_sync(&mut self) {
+        self.capture_resize_presentation();
+    }
+
     /// installs the work areas that close an output-topology change
     pub(crate) fn finish_output_sync(&mut self, work_areas: &[(String, LayoutRect)]) {
-        self.capture_resize_presentation();
         self.desktop.set_output_work_areas(work_areas);
+        self.rehome_views_from_departed_outputs();
         self.stage_resize_transaction();
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
