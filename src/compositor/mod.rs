@@ -513,6 +513,9 @@ impl State {
                 input::Action::ToggleShortcutsInhibit => {
                     self.toggle_shortcuts_inhibit();
                 }
+                input::Action::ToggleInput(selector) => {
+                    self.backend.toggle_input(&selector);
+                }
             }
         }
         // a press that arrived while the bindings overlay was open closes it

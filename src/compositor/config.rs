@@ -217,6 +217,7 @@ impl State {
             debug_assert!(!appearance_update.effective_changed);
             self.cancel_pending_shortcut_sequence();
             self.reset_binding_mode(BindingModeReset::ConfigReload);
+            self.backend.clear_input_overrides();
             return Ok(ConfigApplyReport::default());
         }
 
@@ -331,6 +332,10 @@ impl State {
         } else {
             false
         };
+        // every accepted reload drops a toggle_input override, whether or not
+        // the input configuration itself changed, so this runs before the
+        // replacement rather than behind its flag
+        self.backend.clear_input_overrides();
         if input_changed {
             self.backend.replace_input_config(candidate.input());
         }

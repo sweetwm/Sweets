@@ -11,7 +11,7 @@ mod trigger;
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
-use crate::{LayoutKind, SpecialName};
+use crate::{InputSelector, LayoutKind, SpecialName};
 
 pub use self::{
     indicator::{ModeIndicatorConfig, ModeIndicatorPosition},
@@ -163,6 +163,8 @@ pub enum BindingAction {
     ShowBindings,
     SetMode(BindingModeIndex),
     ToggleShortcutsInhibit,
+    /// flips whether the devices a selector matches deliver input
+    ToggleInput(InputSelector),
     ToggleFloating,
     TogglePin,
     ToggleSpecialWorkspace(SpecialName),

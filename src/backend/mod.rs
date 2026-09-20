@@ -243,6 +243,23 @@ impl Backend {
         }
     }
 
+    pub(crate) fn clear_input_overrides(&mut self) {
+        if let Self::Native(backend) = self {
+            backend.clear_input_overrides();
+        }
+    }
+
+    /// only the native backend owns libinput devices to toggle
+    pub(crate) fn toggle_input(&mut self, selector: &sweets_config::InputSelector) {
+        match self {
+            Self::Native(backend) => backend.toggle_input(selector),
+            Self::Nested(_) | Self::Headless(_) => tracing::debug!(
+                selector = selector.as_str(),
+                "toggle_input has no devices on this backend"
+            ),
+        }
+    }
+
     pub(crate) fn dmabuf_feedback(&mut self) -> Option<DmabufFeedback> {
         match self {
             Self::Nested(backend) => backend.dmabuf_feedback(),

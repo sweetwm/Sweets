@@ -3,8 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
-    BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, LayoutKind,
-    LayoutResetScope, MasterCountChange, ResizeAxis, ResizeDirection, SpecialName,
+    BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, InputSelector,
+    LayoutKind, LayoutResetScope, MasterCountChange, ResizeAxis, ResizeDirection, SpecialName,
     binding::{BindOptions, BindingCooldown, BindingDescription, BindingOptions, DeclaredAction},
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -13,7 +13,14 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 5] = ["spawn", "workspace", "workspace_move", "layout", "mode"];
+const ACTIONS_WITH_ARGUMENT: [&str; 6] = [
+    "spawn",
+    "workspace",
+    "workspace_move",
+    "layout",
+    "mode",
+    "toggle_input",
+];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum BindEntry {
@@ -226,6 +233,15 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
         return Ok(DeclaredAction::Action(
             BindingAction::MoveToSpecialWorkspace(special_name(argument, "special_move")?),
         ));
+    }
+    if name.eq_ignore_ascii_case("toggle_input") {
+        let selector = string_value(argument, "toggle_input binding argument")?;
+        let selector = InputSelector::parse(&selector).ok_or_else(|| {
+            schema_error(format!(
+                "`toggle_input` selector must be pointer, touchpad, mouse or name:TEXT, got `{selector}`"
+            ))
+        })?;
+        return Ok(DeclaredAction::Action(BindingAction::ToggleInput(selector)));
     }
     if name.eq_ignore_ascii_case("layout") {
         let name = string_value(argument, "layout binding argument")?;

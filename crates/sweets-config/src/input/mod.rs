@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 pub use settings::InputSettings;
 pub use value::{
-    AccelProfile, AccelSpeed, ClickMethod, ScrollButton, ScrollFactor, ScrollMethod, TapButtonMap,
+    AccelProfile, AccelSpeed, ClickMethod, InputEnabled, ScrollAxisFactor, ScrollButton,
+    ScrollFactor, ScrollMethod, TapButtonMap,
 };
 
 const INPUT_RULE_LIMIT: usize = 64;
@@ -31,7 +32,24 @@ impl InputSelector {
         }
     }
 
-    fn matches(&self, name: &str, pointer: bool, touchpad: bool) -> bool {
+    /// parses the selector text sweets.input and toggle_input share
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "pointer" => Some(Self::Pointer),
+            "touchpad" => Some(Self::Touchpad),
+            "mouse" => Some(Self::Mouse),
+            _ if value
+                .strip_prefix("name:")
+                .is_some_and(|name| !name.is_empty()) =>
+            {
+                Some(Self::Name(value.to_owned()))
+            }
+            _ => None,
+        }
+    }
+
+    /// whether this selector covers one device
+    pub fn matches(&self, name: &str, pointer: bool, touchpad: bool) -> bool {
         match self {
             Self::Pointer => pointer,
             Self::Touchpad => pointer && touchpad,

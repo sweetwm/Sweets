@@ -62,8 +62,9 @@ pub use edges::Edges;
 pub use error::{ConfigError, ConfigErrorKind};
 pub use gaps::GapsConfig;
 pub use input::{
-    AccelProfile, AccelSpeed, ClickMethod, InputConfig, InputRule, InputSelector, InputSettings,
-    ResolvedInputConfig, ScrollButton, ScrollFactor, ScrollMethod, TapButtonMap,
+    AccelProfile, AccelSpeed, ClickMethod, InputConfig, InputEnabled, InputRule, InputSelector,
+    InputSettings, ResolvedInputConfig, ScrollAxisFactor, ScrollButton, ScrollFactor, ScrollMethod,
+    TapButtonMap,
 };
 pub use layer_rule::{
     BlurIgnoreAlpha, LAYER_RULE_AGGREGATE_BYTES, LAYER_RULE_EXCLUDE_LIMIT, LAYER_RULE_LIMIT,

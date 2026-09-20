@@ -56,14 +56,7 @@ impl EffectiveSettings {
         let scroll_methods = device.config_scroll_methods();
         let button_down = scroll_methods.contains(&LibinputScrollMethod::OnButtonDown);
         Self(sweets_ipc::InputSettings {
-            enabled: device
-                .config_send_events_modes()
-                .contains(SendEventsMode::DISABLED)
-                .then(|| {
-                    !device
-                        .config_send_events_mode()
-                        .contains(SendEventsMode::DISABLED)
-                }),
+            enabled: send_events_mode(device),
             tap: touchpad.then(|| device.config_tap_enabled()),
             tap_drag: touchpad.then(|| device.config_tap_drag_enabled()),
             tap_drag_lock: touchpad.then(|| device.config_tap_drag_lock_enabled()),
@@ -122,13 +115,35 @@ impl EffectiveSettings {
             scroll_button: button_down.then(|| device.config_scroll_button()),
             scroll_button_lock: button_down
                 .then(|| device.config_scroll_button_lock() == ScrollButtonLockState::Enabled),
-            scroll_factor: Some(scroll_factor.as_f64()),
+            scroll_factor: Some(sweets_ipc::ScrollFactor {
+                horizontal: scroll_factor.horizontal().as_f64(),
+                vertical: scroll_factor.vertical().as_f64(),
+            }),
         })
     }
 
     pub(super) fn ipc(&self) -> sweets_ipc::InputSettings {
         self.0.clone()
     }
+}
+
+/// the mode a switchable device is in, None when it cannot be disabled
+fn send_events_mode(device: &Device) -> Option<sweets_ipc::InputEnabled> {
+    // ENABLED is zero bits, so only a disabling mode proves the device is
+    // switchable at all
+    let disabling = SendEventsMode::DISABLED | SendEventsMode::DISABLED_ON_EXTERNAL_MOUSE;
+    if !device.config_send_events_modes().intersects(disabling) {
+        return None;
+    }
+    let mode = device.config_send_events_mode();
+    // libinput keeps a device disabled when both disabling bits are set
+    Some(if mode.contains(SendEventsMode::DISABLED) {
+        sweets_ipc::InputEnabled::Disabled
+    } else if mode.contains(SendEventsMode::DISABLED_ON_EXTERNAL_MOUSE) {
+        sweets_ipc::InputEnabled::DisabledOnExternalMouse
+    } else {
+        sweets_ipc::InputEnabled::Enabled
+    })
 }
 
 pub(super) fn libinput_profile(profile: sweets_config::AccelProfile) -> LibinputAccelProfile {

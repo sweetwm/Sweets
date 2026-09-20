@@ -69,6 +69,8 @@ pub(crate) struct NativeBackend {
     gamma_outputs: HashSet<String>,
     retired_gamma_controls: HashSet<String>,
     input_config: sweets_config::InputConfig,
+    /// selectors a toggle_input binding has forced, cleared by a reload
+    input_overrides: input::InputOverrides,
     power_states: HashMap<String, bool>,
     panel_policy: crate::backend::output_config::PanelPolicy,
     session_access: NativeSessionAccess,
@@ -134,6 +136,7 @@ impl NativeBackend {
             gamma_outputs: HashSet::new(),
             retired_gamma_controls: HashSet::new(),
             input_config: input_config.clone(),
+            input_overrides: input::InputOverrides::default(),
             power_states: HashMap::new(),
             panel_policy: crate::backend::output_config::PanelPolicy::default(),
             session_access,
