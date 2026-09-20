@@ -117,6 +117,11 @@ sweets.general({
     -- turns it off and moves its windows to the other monitors; "none" leaves
     -- the outputs alone. A lid switch binding runs either way.
     lid_switch = "disable_panel", -- disable_panel | none
+    -- Who acts on the power key. "system" leaves it to logind, which powers
+    -- the machine off. "compositor" asks logind to leave it alone so the
+    -- XF86PowerOff binding below runs instead; bind that key before setting
+    -- this, or the key does nothing.
+    power_key = "system", -- system | compositor
 })
 
 -- === Layout ===
@@ -1058,6 +1063,10 @@ sweets.bind("XF86TouchpadToggle", "toggle_input", "touchpad")
 
 -- Airplane mode, where the keyboard has a radio key.
 -- sweets.bind("XF86RFKill", "spawn", { "rfkill", "toggle", "all" })
+
+-- The power key. This needs general.power_key = "compositor" above: without
+-- it logind still powers the machine off, and the binding runs as well.
+-- sweets.bind("XF86PowerOff", "spawn", { "veila", "lock" })
 
 -- Media playback control.
 sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause", }, { allow_when_locked = true })

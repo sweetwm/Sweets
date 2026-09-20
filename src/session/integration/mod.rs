@@ -11,6 +11,7 @@ use tracing::{info, warn};
 use super::{
     capabilities::SessionCapabilities,
     environment::ManagedEnvironment,
+    inhibit::PowerKeyInhibitor,
     process::{ProcessExit, ProcessLauncher, ProcessTag},
 };
 
@@ -32,6 +33,7 @@ pub(crate) struct SessionManager {
     slice: String,
     startup_commands: Vec<sweets_config::DirectCommand>,
     managed_environment: ManagedEnvironment,
+    power_key: PowerKeyInhibitor,
     helper_deadline: Option<Instant>,
     portal_refresh_ready: bool,
     activation_refresh_pending: bool,
@@ -76,6 +78,7 @@ impl SessionManager {
             slice: session_slice_name(display),
             startup_commands: config.startup_commands().to_vec(),
             managed_environment,
+            power_key: PowerKeyInhibitor::new(capabilities.systemd_inhibit, real_session, config),
             helper_deadline: None,
             portal_refresh_ready: false,
             activation_refresh_pending: false,
@@ -90,6 +93,7 @@ impl SessionManager {
         if self.phase != StartupPhase::Pending {
             return;
         }
+        self.power_key.start(processes);
         if let Some(systemctl) = self
             .systemctl
             .as_ref()
@@ -109,7 +113,20 @@ impl SessionManager {
         self.start_environment_cleanup(processes);
     }
 
+    /// an accepted reload may hand the power key over or give it back
+    pub(crate) fn replace_power_key(
+        &mut self,
+        config: &sweets_config::Config,
+        processes: &mut ProcessLauncher,
+    ) {
+        self.power_key.replace(config, processes);
+    }
+
     pub(crate) fn handle_exit(&mut self, exit: ProcessExit, processes: &mut ProcessLauncher) {
+        if exit.tag == ProcessTag::PowerInhibit {
+            self.power_key.handle_exit(exit.status);
+            return;
+        }
         match (self.phase, exit.tag) {
             (StartupPhase::Resetting, ProcessTag::SessionReset) => {
                 self.helper_deadline = None;
@@ -199,6 +216,9 @@ impl SessionManager {
     }
 
     pub(crate) fn stop(&mut self, processes: &mut ProcessLauncher) {
+        // released before the bounded teardown, so the helper ends on its own
+        // pipe rather than on a signal
+        self.power_key.stop();
         if let Some(systemctl) = &self.systemctl {
             let mut arguments = vec![
                 OsString::from("--user"),

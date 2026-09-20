@@ -1,5 +1,6 @@
 mod capabilities;
 mod environment;
+mod inhibit;
 mod integration;
 mod process;
 

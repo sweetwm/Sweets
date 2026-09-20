@@ -583,6 +583,13 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_lid_switch(lid_switch);
             Ok(())
         }
+        "power_key" => {
+            let text = string_value(value, "general.power_key")?;
+            let power_key = crate::PowerKey::parse(&text)
+                .ok_or_else(|| schema_error("general.power_key must be system or compositor"))?;
+            config.general_mut().set_power_key(power_key);
+            Ok(())
+        }
         "spawn_origin_placement" => {
             let enabled = boolean_value(value, "general.spawn_origin_placement")?;
             config.general_mut().spawn_origin_mut().set_enabled(enabled);

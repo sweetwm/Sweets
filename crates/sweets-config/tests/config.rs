@@ -558,6 +558,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert_eq!(loaded.general().border_resize().grab(), 0);
     assert_eq!(loaded.general().render_unfocused_fps().value(), 15);
     assert!(loaded.general().lid_switch().disables_panel());
+    assert!(!loaded.general().power_key().inhibits_system());
     assert_eq!(
         loaded.general().spawn_origin().timeout(),
         Some(std::time::Duration::from_secs(30))
@@ -893,6 +894,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 resize_border_grab = 12,
                 render_unfocused_fps = 30,
                 lid_switch = "none",
+                power_key = "compositor",
                 spawn_origin_placement = false,
                 spawn_origin_timeout = 90,
             })
@@ -1035,6 +1037,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.general().border_resize().grab(), 12);
     assert_eq!(loaded.general().render_unfocused_fps().value(), 30);
     assert!(!loaded.general().lid_switch().disables_panel());
+    assert!(loaded.general().power_key().inhibits_system());
     // off wins over the timeout it keeps, so a timeout alone never enables it
     assert_eq!(loaded.general().spawn_origin().timeout(), None);
     // an omitted field keeps its authoritative default rather than collapsing
@@ -1334,6 +1337,8 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ render_unfocused_fps = "15" })"#,
         br#"sweets.general({ lid_switch = "off" })"#,
         br#"sweets.general({ lid_switch = false })"#,
+        br#"sweets.general({ power_key = "logind" })"#,
+        br#"sweets.general({ power_key = false })"#,
         br#"sweets.general({ spawn_origin_placement = "yes" })"#,
         br#"sweets.general({ spawn_origin_timeout = 0 })"#,
         br#"sweets.general({ spawn_origin_timeout = 601 })"#,
@@ -2699,5 +2704,33 @@ fn permission_rules_parse_into_a_policy_and_reject_what_would_weaken_it()
             String::from_utf8_lossy(invalid)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn the_power_key_is_seen_wherever_it_is_bound() -> Result<(), sweets_config::ConfigError> {
+    // `power_key = "compositor"` is inert with nothing bound to the key, so
+    // the compositor warns; every set has to be searched or it warns wrongly
+    assert!(!load_source(source(), br#"sweets.bind("MOD+q", "close")"#)?.binds_power_key());
+    assert!(load_source(source(), br#"sweets.bind("XF86PowerOff", "quit")"#)?.binds_power_key());
+    assert!(
+        load_source(
+            source(),
+            br#"sweets.bind("MOD+Shift+XF86PowerOff", "quit")"#
+        )?
+        .binds_power_key()
+    );
+    assert!(
+        load_source(
+            source(),
+            br#"
+                sweets.mode("power", function()
+                    sweets.bind("XF86PowerOff", "quit")
+                    sweets.bind("Escape", "mode", "default")
+                end)
+            "#,
+        )?
+        .binds_power_key()
+    );
     Ok(())
 }

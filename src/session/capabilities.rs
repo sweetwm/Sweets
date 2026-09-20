@@ -11,6 +11,7 @@ pub(super) struct SessionCapabilities {
     pub(super) dbus_update: Option<PathBuf>,
     pub(super) systemctl: Option<PathBuf>,
     pub(super) systemd_run: Option<PathBuf>,
+    pub(super) systemd_inhibit: Option<PathBuf>,
     pub(super) systemd_user: bool,
 }
 
@@ -29,6 +30,7 @@ impl SessionCapabilities {
         let dbus_update = find_executable("dbus-update-activation-environment", path);
         let systemctl = find_executable("systemctl", path);
         let systemd_run = find_executable("systemd-run", path);
+        let systemd_inhibit = find_executable("systemd-inhibit", path);
         let private_socket = runtime_dir
             .map(|directory| directory.join("systemd/private"))
             .and_then(|path| fs::metadata(path).ok())
@@ -39,6 +41,7 @@ impl SessionCapabilities {
             dbus_update,
             systemctl,
             systemd_run,
+            systemd_inhibit,
         )
     }
 
@@ -48,12 +51,14 @@ impl SessionCapabilities {
         dbus_update: Option<PathBuf>,
         systemctl: Option<PathBuf>,
         systemd_run: Option<PathBuf>,
+        systemd_inhibit: Option<PathBuf>,
     ) -> Self {
         let systemd_user = systemd_boot && private_socket && systemctl.as_ref().is_some();
         Self {
             dbus_update,
             systemctl,
             systemd_run,
+            systemd_inhibit,
             systemd_user,
         }
     }
@@ -94,6 +99,7 @@ mod tests {
             ),
             find_executable("systemctl", Some(&fixture.path_dir)),
             find_executable("systemd-run", Some(&fixture.path_dir)),
+            find_executable("systemd-inhibit", Some(&fixture.path_dir)),
         );
         assert!(full.systemd_user);
         assert!(full.dbus_update.is_some());
@@ -111,6 +117,7 @@ mod tests {
             ),
             find_executable("systemctl", Some(&fixture.path_dir)),
             find_executable("systemd-run", Some(&fixture.path_dir)),
+            find_executable("systemd-inhibit", Some(&fixture.path_dir)),
         );
         assert!(without_runner.systemd_user);
         assert!(without_runner.systemd_run.is_none());
@@ -121,6 +128,7 @@ mod tests {
             full.dbus_update,
             full.systemctl,
             full.systemd_run,
+            full.systemd_inhibit,
         );
         assert!(!without_socket.systemd_user);
     }
@@ -147,6 +155,7 @@ mod tests {
                 "dbus-update-activation-environment",
                 "systemctl",
                 "systemd-run",
+                "systemd-inhibit",
             ] {
                 let path = path_dir.join(command);
                 File::create(&path)
