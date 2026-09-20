@@ -248,7 +248,7 @@ impl State {
         for source in sources {
             self.install_dynamic_drm_source(loop_handle, source);
         }
-        self.sync_native_outputs();
+        self.sync_backend_outputs();
         if !activated {
             // output synchronization still snapshots the retained scanout
             // objects while paused. Withdraw gamma availability afterwards so
@@ -358,7 +358,7 @@ impl State {
         if let Some(source) = source {
             self.install_dynamic_drm_source(loop_handle, source);
         }
-        self.sync_native_outputs();
+        self.sync_backend_outputs();
     }
 
     fn install_dynamic_drm_source(
@@ -382,10 +382,8 @@ impl State {
         }
     }
 
-    fn sync_native_outputs(&mut self) {
-        if self.backend.native_mut().is_none() {
-            return;
-        }
+    /// installs the backend's current output topology across the compositor
+    pub(crate) fn sync_backend_outputs(&mut self) {
         let config = self.active_config.current().clone();
         match self
             .backend

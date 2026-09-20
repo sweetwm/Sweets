@@ -113,6 +113,10 @@ sweets.general({
     spawn_origin_placement = true,
     -- Seconds a launched app has to open its window, from 1 to 600.
     spawn_origin_timeout = 30,
+    -- What closing a laptop lid does to the built-in screen. "disable_panel"
+    -- turns it off and moves its windows to the other monitors; "none" leaves
+    -- the outputs alone. A lid switch binding runs either way.
+    lid_switch = "disable_panel", -- disable_panel | none
 })
 
 -- === Layout ===

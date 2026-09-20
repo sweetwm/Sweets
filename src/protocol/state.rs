@@ -304,6 +304,7 @@ impl State {
                 config.general().render_unfocused_fps(),
             ),
             deferred_commits: None,
+            test_lid: None,
             animation_profiler: crate::animation::AnimationProfiler::new(),
             config_error_bars: crate::notify::ConfigErrorBars::new(config.notify().clone()),
             mode_indicator: crate::notify::ModeIndicator::new(config.mode_indicator().clone()),

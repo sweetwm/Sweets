@@ -70,6 +70,7 @@ pub(crate) struct NativeBackend {
     retired_gamma_controls: HashSet<String>,
     input_config: sweets_config::InputConfig,
     power_states: HashMap<String, bool>,
+    panel_policy: crate::backend::output_config::PanelPolicy,
     session_access: NativeSessionAccess,
     shutdown_complete: bool,
 }
@@ -134,6 +135,7 @@ impl NativeBackend {
             retired_gamma_controls: HashSet::new(),
             input_config: input_config.clone(),
             power_states: HashMap::new(),
+            panel_policy: crate::backend::output_config::PanelPolicy::default(),
             session_access,
             shutdown_complete: false,
         };

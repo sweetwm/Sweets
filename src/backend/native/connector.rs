@@ -46,6 +46,7 @@ pub(super) fn discover_connectors(
         connectors.push(ConnectorCandidate {
             handle: *handle,
             identity,
+            internal: is_internal(connector.interface()),
             name,
             physical_size_mm: connector.size(),
             subpixel: connector.subpixel().into(),
@@ -98,6 +99,17 @@ fn select_mode(modes: &[Mode]) -> Option<Mode> {
     })
 }
 
+/// panel built into the machine, which the lid can cover
+fn is_internal(interface: connector::Interface) -> bool {
+    matches!(
+        interface,
+        connector::Interface::EmbeddedDisplayPort
+            | connector::Interface::LVDS
+            | connector::Interface::DSI
+            | connector::Interface::DPI
+    )
+}
+
 fn connector_name(connector: &connector::Info) -> String {
     format!(
         "{}-{}",
@@ -117,6 +129,7 @@ fn log_connector(
         device_id,
         ?path,
         connector = name,
+        internal = is_internal(connector.interface()),
         physical_size_mm = ?connector.size(),
         modes = connector.modes().len(),
         selected_mode = %selected.name().to_string_lossy(),

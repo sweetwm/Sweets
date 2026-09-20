@@ -15,6 +15,7 @@ pub(crate) struct OutputIdentity {
 pub(crate) struct ConnectedOutput {
     pub(crate) name: String,
     pub(crate) identity: OutputIdentity,
+    pub(crate) internal: bool,
     pub(crate) physical_size_mm: (i32, i32),
     pub(crate) modes: Vec<AdvertisedMode>,
     pub(crate) adaptive_sync_supported: bool,
@@ -37,6 +38,7 @@ impl ConnectedOutput {
 pub(crate) struct ResolvedOutputs {
     pub(crate) desired: Vec<DesiredOutputState>,
     pub(crate) rules: Vec<sweets_config::MonitorRule>,
+    pub(crate) panels: super::PanelOutcome,
 }
 
 /// rewrites every rule that matched a connected output to name that connector
@@ -155,6 +157,7 @@ mod tests {
 
     fn panel(name: &str, make: &str, model: &str, serial: &str) -> ConnectedOutput {
         ConnectedOutput {
+            internal: false,
             name: name.to_owned(),
             physical_size_mm: (0, 0),
             identity: OutputIdentity {
@@ -271,6 +274,7 @@ mod tests {
 
         // an output with no EDID can only be named by its connector
         let headless = vec![ConnectedOutput {
+            internal: false,
             name: "HL-1".to_owned(),
             physical_size_mm: (0, 0),
             identity: OutputIdentity::default(),

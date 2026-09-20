@@ -2,7 +2,8 @@ mod headless;
 mod mode;
 mod native;
 mod nested;
-mod output_config;
+pub(crate) mod output_config;
+pub(crate) mod test_lid;
 
 use std::{error::Error, fmt, io};
 
@@ -320,6 +321,47 @@ impl Backend {
         }
     }
 
+    /// whether any lid this session has is shut, None when there is no lid
+    pub(crate) fn lid_is_closed(&self) -> Option<bool> {
+        match self {
+            Self::Nested(_) | Self::Headless(_) => None,
+            Self::Native(backend) => backend.lid_is_closed(),
+        }
+    }
+
+    /// records what the lid asks of the internal panels, reporting a change
+    pub(crate) fn set_panel_policy(&mut self, policy: output_config::PanelPolicy) -> bool {
+        match self {
+            Self::Nested(_) => false,
+            Self::Headless(backend) => backend.set_panel_policy(policy),
+            Self::Native(backend) => backend.set_panel_policy(policy),
+        }
+    }
+
+    /// re-resolves the outputs after the lid policy changed
+    pub(crate) fn refresh_panel_outputs(&mut self) -> Result<(), BackendOutputConfigError> {
+        match self {
+            Self::Nested(_) => Ok(()),
+            Self::Headless(backend) => {
+                backend.refresh_panel_outputs();
+                Ok(())
+            }
+            Self::Native(backend) => backend
+                .refresh_outputs()
+                .map(|_| ())
+                .map_err(BackendOutputConfigError::Native),
+        }
+    }
+
+    /// whether the lid kept a panel on because nothing else was left
+    pub(crate) fn panels_kept_as_last_output(&self) -> bool {
+        match self {
+            Self::Nested(_) => false,
+            Self::Headless(backend) => backend.panels_kept_as_last_output(),
+            Self::Native(backend) => backend.panels_kept_as_last_output(),
+        }
+    }
+
     pub(crate) fn has_runtime_monitor_override(&self) -> bool {
         match self {
             Self::Nested(backend) => backend.has_runtime_monitor_override(),
@@ -365,6 +407,7 @@ impl Backend {
         let bare = |name: String| output_config::ConnectedOutput {
             name,
             identity: output_config::OutputIdentity::default(),
+            internal: false,
             physical_size_mm: (0, 0),
             modes: Vec::new(),
             adaptive_sync_supported: false,
@@ -530,6 +573,7 @@ fn log_nested_monitor_resolution(backend: &NestedBackend, rules: &[sweets_config
     let connected = [output_config::ConnectedOutput {
         name: backend.output().name(),
         identity: output_config::OutputIdentity::default(),
+        internal: false,
         physical_size_mm: (0, 0),
         modes: Vec::new(),
         adaptive_sync_supported: false,
@@ -555,6 +599,7 @@ fn nested_monitor_candidate(
         // a nested or headless output has no monitor behind it, so only a
         // connector rule can ever name one and `scale = "auto"` stays at 1
         identity: output_config::OutputIdentity::default(),
+        internal: false,
         physical_size_mm: (0, 0),
         modes: vec![output_config::AdvertisedMode {
             size: (mode.size.w, mode.size.h),
@@ -564,8 +609,13 @@ fn nested_monitor_candidate(
         adaptive_sync_supported: false,
         rgb_range_supported: false,
     }];
-    let resolved = output_config::resolve_desired_outputs(&connected, rules)
-        .map_err(BackendOutputConfigError::Policy)?;
+    // a nested output is never internal, so the lid policy cannot reach it
+    let resolved = output_config::resolve_desired_outputs(
+        &connected,
+        rules,
+        output_config::PanelPolicy::Unchanged,
+    )
+    .map_err(BackendOutputConfigError::Policy)?;
     let inputs = resolved
         .desired
         .iter()

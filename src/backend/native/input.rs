@@ -31,6 +31,19 @@ fn switch_trigger(
 }
 
 impl NativeBackend {
+    /// whether any lid this seat has is shut, None when the seat has no lid
+    pub(crate) fn lid_is_closed(&self) -> Option<bool> {
+        let mut lid = None;
+        for state in self
+            .input_devices
+            .values()
+            .filter_map(NativeInputDevice::lid_state)
+        {
+            lid = Some(lid.unwrap_or(false) || state == sweets_ipc::SwitchState::On);
+        }
+        lid
+    }
+
     pub(crate) fn input_snapshot(&self, id: &str) -> Option<sweets_ipc::InputSnapshot> {
         self.input_devices
             .get(id)

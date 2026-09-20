@@ -556,6 +556,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     // the margin is inert while the switch is off, whatever it was written as
     assert_eq!(loaded.general().border_resize().grab(), 0);
     assert_eq!(loaded.general().render_unfocused_fps().value(), 15);
+    assert!(loaded.general().lid_switch().disables_panel());
     assert_eq!(
         loaded.general().spawn_origin().timeout(),
         Some(std::time::Duration::from_secs(30))
@@ -887,6 +888,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 resize_on_border = true,
                 resize_border_grab = 12,
                 render_unfocused_fps = 30,
+                lid_switch = "none",
                 spawn_origin_placement = false,
                 spawn_origin_timeout = 90,
             })
@@ -1024,6 +1026,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.general().border_resize().enabled());
     assert_eq!(loaded.general().border_resize().grab(), 12);
     assert_eq!(loaded.general().render_unfocused_fps().value(), 30);
+    assert!(!loaded.general().lid_switch().disables_panel());
     // off wins over the timeout it keeps, so a timeout alone never enables it
     assert_eq!(loaded.general().spawn_origin().timeout(), None);
     // an omitted field keeps its authoritative default rather than collapsing
@@ -1300,6 +1303,8 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ render_unfocused_fps = 61 })"#,
         br#"sweets.general({ render_unfocused_fps = 15.5 })"#,
         br#"sweets.general({ render_unfocused_fps = "15" })"#,
+        br#"sweets.general({ lid_switch = "off" })"#,
+        br#"sweets.general({ lid_switch = false })"#,
         br#"sweets.general({ spawn_origin_placement = "yes" })"#,
         br#"sweets.general({ spawn_origin_timeout = 0 })"#,
         br#"sweets.general({ spawn_origin_timeout = 601 })"#,

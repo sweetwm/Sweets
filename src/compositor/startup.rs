@@ -87,12 +87,16 @@ impl Drop for StartupBackend {
 impl Runtime {
     pub(super) fn new(startup: &crate::config::StartupConfig) -> Result<Self, super::RuntimeError> {
         let config = startup.config();
+        let mode = BackendMode::from_env().context("selecting the compositor backend")?;
+        let test_lid = crate::backend::test_lid::TestLid::from_env(mode == BackendMode::Native);
         // block process signals before any worker or backend may create a
         // thread. Otherwise SIGCHLD can bypass signalfd on an unblocked thread
         // and completed session helpers remain unreaped until their timeout.
-        let signals = Signals::new(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGCHLD])
-            .context("creating the process signal source")?;
-        let mode = BackendMode::from_env().context("selecting the compositor backend")?;
+        let mut watched = vec![Signal::SIGINT, Signal::SIGTERM, Signal::SIGCHLD];
+        if test_lid.is_some() {
+            watched.extend([Signal::SIGUSR1, Signal::SIGUSR2]);
+        }
+        let signals = Signals::new(&watched).context("creating the process signal source")?;
         let display = Display::new().context("creating the Wayland display")?;
         let mut event_loop = calloop::EventLoop::try_new().context("creating the event loop")?;
         let xwayland = XWaylandRuntime::start(
@@ -224,6 +228,7 @@ impl Runtime {
                 mode,
                 BackendMode::Native
             ));
+        compositor.test_lid = test_lid;
         let mut backend = StartupBackend::new(backend, native_sources, event_loop.handle());
         if let Some(feedback) = backend.dmabuf_feedback() {
             compositor.install_dmabuf_global(&feedback);
@@ -421,6 +426,9 @@ impl Runtime {
             shutdown_requested: false,
             fatal_error: None,
         });
+        // the backend is only reachable now, and an injected lid that starts
+        // shut must reach the topology before the first frame
+        compositor.refresh_panel_policy();
         Ok(Self {
             state: Some(compositor),
             display: Some(display),

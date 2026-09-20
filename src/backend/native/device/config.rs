@@ -53,6 +53,7 @@ impl NativeDrmDevice {
                         model: candidate.identity.model.clone(),
                         serial: candidate.identity.serial.clone(),
                     },
+                    internal: candidate.internal,
                     name: candidate.name,
                     modes: candidate
                         .modes

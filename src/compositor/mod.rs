@@ -2,6 +2,7 @@ mod bindings;
 mod capture;
 mod config;
 mod ipc;
+mod lid;
 mod native;
 mod native_recovery;
 mod startup;
@@ -88,6 +89,7 @@ impl Runtime {
                 for trigger in state.backend.finish_switch_initialization() {
                     state.run_switch_bindings(trigger);
                 }
+                state.refresh_panel_policy();
                 state.process_pending_actions();
                 state.process_pending_config_result();
                 state.dispatch_and_flush(
@@ -238,6 +240,12 @@ impl State {
     }
 
     fn handle_signal(&mut self, signal: Signal) {
+        // only watched while the test lid is injected, which a real session
+        // never is
+        if signal == Signal::SIGUSR1 || signal == Signal::SIGUSR2 {
+            self.set_test_lid_closed(signal == Signal::SIGUSR1);
+            return;
+        }
         if signal == Signal::SIGCHLD {
             let runtime = &mut **self;
             for exit in runtime.processes.reap_finished() {

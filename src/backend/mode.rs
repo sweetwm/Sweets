@@ -27,10 +27,6 @@ impl BackendMode {
     }
 }
 
-/// parses `SWEETS_HEADLESS_OUTPUTS`, for example
-/// `DP-1:2560x1440@1,DP-2:3840x2160@1.5`. An absent variable yields one
-/// 1920x1080 output at scale 1, which keeps the simple single-output case
-/// free of configuration.
 pub(crate) fn headless_output_specs()
 -> Result<Vec<super::headless::HeadlessOutputSpec>, BackendModeError> {
     let value = match env::var("SWEETS_HEADLESS_OUTPUTS") {
@@ -44,6 +40,11 @@ pub(crate) fn headless_output_specs()
 fn parse_output_spec(entry: &str) -> Result<super::headless::HeadlessOutputSpec, BackendModeError> {
     let invalid = || BackendModeError::InvalidOutputs(entry.to_owned());
     let (name, geometry) = entry.trim().split_once(':').ok_or_else(invalid)?;
+    let (geometry, internal) = match geometry.split_once(':') {
+        Some((geometry, "internal")) => (geometry, true),
+        Some(_) => return Err(invalid()),
+        None => (geometry, false),
+    };
     let (size, scale) = geometry.split_once('@').ok_or_else(invalid)?;
     let (width, height) = size.split_once('x').ok_or_else(invalid)?;
     let width = width.trim().parse::<i32>().map_err(|_| invalid())?;
@@ -66,6 +67,7 @@ fn parse_output_spec(entry: &str) -> Result<super::headless::HeadlessOutputSpec,
         name: name.trim().to_owned(),
         size: (width, height).into(),
         scale,
+        internal,
     })
 }
 
@@ -86,7 +88,8 @@ impl fmt::Display for BackendModeError {
             Self::Unreadable(error) => write!(formatter, "could not read SWEETS_BACKEND: {error}"),
             Self::InvalidOutputs(entry) => write!(
                 formatter,
-                "invalid SWEETS_HEADLESS_OUTPUTS entry '{entry}'; expected NAME:WIDTHxHEIGHT@SCALE"
+                "invalid SWEETS_HEADLESS_OUTPUTS entry '{entry}'; \
+                 expected NAME:WIDTHxHEIGHT@SCALE[:internal]"
             ),
         }
     }
