@@ -4,7 +4,8 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
     BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, InputSelector,
-    LayoutKind, LayoutResetScope, MasterCountChange, ResizeAxis, ResizeDirection, SpecialName,
+    KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange, ResizeAxis,
+    ResizeDirection, SpecialName,
     binding::{BindOptions, BindingCooldown, BindingDescription, BindingOptions, DeclaredAction},
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -13,11 +14,12 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 6] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 7] = [
     "spawn",
     "workspace",
     "workspace_move",
     "layout",
+    "keyboard_layout",
     "mode",
     "toggle_input",
 ];
@@ -243,6 +245,11 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
         })?;
         return Ok(DeclaredAction::Action(BindingAction::ToggleInput(selector)));
     }
+    if name.eq_ignore_ascii_case("keyboard_layout") {
+        return Ok(DeclaredAction::Action(BindingAction::SetKeyboardLayout(
+            keyboard_layout(argument)?,
+        )));
+    }
     if name.eq_ignore_ascii_case("layout") {
         let name = string_value(argument, "layout binding argument")?;
         let layout = LayoutKind::parse(&name).ok_or_else(|| {
@@ -429,6 +436,31 @@ fn named_direction(name: &str, prefix: &str) -> Option<Direction> {
     } else {
         None
     }
+}
+
+/// the XKB group a keyboard_layout binding selects: next, prev, or a
+/// one-based position in the configured layout list
+fn keyboard_layout(value: Value) -> mlua::Result<KeyboardLayoutTarget> {
+    if let Value::Integer(_) = value {
+        let index = integer_value(
+            value,
+            "keyboard_layout binding argument",
+            1,
+            KeyboardLayoutTarget::MAX_INDEX,
+        )?;
+        return Ok(KeyboardLayoutTarget::Index(index as u8));
+    }
+    let name = string_value(value, "keyboard_layout binding argument")?;
+    if name.eq_ignore_ascii_case("next") {
+        return Ok(KeyboardLayoutTarget::Cycle(CycleDirection::Next));
+    }
+    if name.eq_ignore_ascii_case("prev") {
+        return Ok(KeyboardLayoutTarget::Cycle(CycleDirection::Previous));
+    }
+    Err(schema_error(format!(
+        "`keyboard_layout` argument must be next, prev, or 1..={}, got `{name}`",
+        KeyboardLayoutTarget::MAX_INDEX
+    )))
 }
 
 fn workspace(value: Value) -> mlua::Result<u8> {

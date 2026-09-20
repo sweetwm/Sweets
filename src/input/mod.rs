@@ -566,30 +566,60 @@ fn handle_keyboard_event<I: InputBackend>(
         "keyboard key"
     );
 
-    let action = keyboard
-        .input(
-            state,
-            keycode,
-            key_state,
-            serial,
-            time,
-            move |state, modifiers, keysym| {
-                let locked = state.is_session_locked();
-                state.input_state().filter_shortcut(
-                    keycode,
-                    key_state,
-                    modifiers,
-                    keysym,
-                    locked,
-                    shortcuts_inhibited,
-                )
-            },
-        )
-        .flatten();
+    // A custom grab owns its own ordering - the input method's already sends the
+    // key first - so only the default path is taken over. See Interception
+    let reorder = !keyboard.is_grabbed();
+    let before = keyboard.modifier_state();
+    let outcome = keyboard.input(
+        state,
+        keycode,
+        key_state,
+        serial,
+        time,
+        move |state, modifiers, keysym| {
+            let locked = state.is_session_locked();
+            let filtered = state.input_state().filter_shortcut(
+                keycode,
+                key_state,
+                modifiers,
+                keysym,
+                locked,
+                shortcuts_inhibited,
+            );
+            match filtered {
+                FilterResult::Forward if !reorder => FilterResult::Forward,
+                FilterResult::Forward => FilterResult::Intercept(Interception::Forward),
+                FilterResult::Intercept(dispatched) => {
+                    FilterResult::Intercept(Interception::Consumed(dispatched))
+                }
+            }
+        },
+    );
+    let action = match outcome {
+        // Smithay forwarded it, or another source holds this keycode
+        None => return None,
+        Some(Interception::Forward) => {
+            keyboard.input_forward(state, keycode, key_state, serial, time, false);
+            // Smithay's own flag is "xkb reported any change", comparing the
+            // state skips a resend that would carry the same modifiers
+            if keyboard.modifier_state() != before {
+                keyboard.advertise_modifier_state(state);
+            }
+            None
+        }
+        Some(Interception::Consumed(dispatched)) => dispatched,
+    };
     if let Some(dispatched) = &action {
         info!(action = dispatched.action.log_name(), "shortcut matched");
     }
     action
+}
+
+/// Wwat the shortcut filter decided, Sweets rather than Smithay forwards
+/// the key
+enum Interception {
+    Forward,
+    Consumed(Option<DispatchedAction>),
 }
 
 #[cfg(test)]

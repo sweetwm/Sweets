@@ -377,6 +377,14 @@ sweets.keyboard({
 -- })
 -- sweets.input("name:SynPS/2 Synaptics TouchPad", { enabled = false })
 
+-- Switch the active keyboard layout without an XKB option. The argument is
+-- next, prev, or a position in the `layout` list above starting at 1. XKB
+-- compiles at most four layouts and drops the rest.
+--
+-- sweets.bind("MOD+space", "keyboard_layout", "next")
+-- sweets.bind("MOD+Shift+space", "keyboard_layout", "prev")
+-- sweets.bind("MOD+F1", "keyboard_layout", 1)
+
 -- Lid and tablet switches require explicit bindings.
 -- Commands use direct argv and also run while locked.
 --
@@ -1035,6 +1043,21 @@ sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-", }
 
 -- Turn the touchpad off and on again. A reload restores the configured value.
 sweets.bind("XF86TouchpadToggle", "toggle_input", "touchpad")
+
+-- Some laptops send brightness from two devices at once - an ACPI video bus
+-- and a vendor hotkey device - so one press runs the binding twice and the
+-- level jumps 10%. `libinput debug-events` shows whether yours does.
+
+-- Keyboard backlight, on laptops that expose one as an LED class.
+-- sweets.bind("XF86KbdBrightnessUp", "spawn", { "brightnessctl", "-d", "*::kbd_backlight", "set", "10%+", }, { allow_when_locked = true, repeating = true })
+-- sweets.bind("XF86KbdBrightnessDown", "spawn", { "brightnessctl", "-d", "*::kbd_backlight", "set", "10%-", }, { allow_when_locked = true, repeating = true })
+
+-- The lock key, where the keyboard has one. Sweets has no lock action: the
+-- session locker is yours, and this spawns it.
+-- sweets.bind("XF86ScreenSaver", "spawn", { "veila", "lock" })
+
+-- Airplane mode, where the keyboard has a radio key.
+-- sweets.bind("XF86RFKill", "spawn", { "rfkill", "toggle", "all" })
 
 -- Media playback control.
 sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause", }, { allow_when_locked = true })
