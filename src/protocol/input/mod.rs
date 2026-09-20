@@ -9,6 +9,7 @@ mod focus;
 mod follow;
 mod geometry;
 pub(in crate::protocol) mod grab;
+mod keyboard_layout;
 pub(in crate::protocol) mod method;
 pub(in crate::protocol) mod pointer;
 pub(in crate::protocol) mod seat;

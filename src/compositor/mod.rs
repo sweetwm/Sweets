@@ -516,6 +516,9 @@ impl State {
                 input::Action::ToggleInput(selector) => {
                     self.backend.toggle_input(&selector);
                 }
+                input::Action::SetKeyboardLayout(target) => {
+                    self.set_keyboard_layout(target);
+                }
             }
         }
         // a press that arrived while the bindings overlay was open closes it

@@ -1459,6 +1459,12 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.bind("MOD+F1", "toggle_input")"#,
         br#"sweets.bind("MOD+F1", "toggle_input", "trackball")"#,
         br#"sweets.bind("MOD+F1", "toggle_input", "name:")"#,
+        br#"sweets.bind("MOD+F1", "keyboard_layout")"#,
+        br#"sweets.bind("MOD+F1", "keyboard_layout", "first")"#,
+        br#"sweets.bind("MOD+F1", "keyboard_layout", 0)"#,
+        br#"sweets.bind("MOD+F1", "keyboard_layout", 5)"#,
+        br#"sweets.bind("MOD+F1", "keyboard_layout", 1.5)"#,
+        br#"sweets.bind("MOD+F1", "keyboard_layout", { "next" })"#,
         br#"sweets.input({ scroll_method = "wheel" })"#,
         br#"sweets.input({ scroll_button = "BTN_NOPE" })"#,
         br#"sweets.input({ scroll_button = 274 })"#,
@@ -2521,6 +2527,9 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         sweets.bind_scroll("Alt+ScrollDown", "focus_next")
         sweets.bind("MOD+Shift+F12", "toggle_input", "touchpad")
         sweets.bind("MOD+Shift+F11", "toggle_input", "name:Synaptics")
+        sweets.bind("MOD+space", "keyboard_layout", "next")
+        sweets.bind("MOD+Shift+space", "keyboard_layout", "PREV")
+        sweets.bind("MOD+F9", "keyboard_layout", 2)
         "#,
     );
     for (trigger, name, argument) in [
@@ -2537,6 +2546,9 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         ("ALT+ScrollDown", "focus_next", None),
         ("SUPER+SHIFT+F12", "toggle_input", Some("touchpad")),
         ("SUPER+SHIFT+F11", "toggle_input", Some("name:Synaptics")),
+        ("SUPER+space", "keyboard_layout", Some("next")),
+        ("SUPER+SHIFT+space", "keyboard_layout", Some("prev")),
+        ("SUPER+F9", "keyboard_layout", Some("2")),
     ] {
         expected.push((trigger.to_owned(), name, argument));
     }

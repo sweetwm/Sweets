@@ -92,6 +92,20 @@ pub enum CycleDirection {
     Previous,
 }
 
+/// XKB group the keyboard_layout action selects
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyboardLayoutTarget {
+    Cycle(CycleDirection),
+    /// one-based position in `sweets.keyboard`'s `layout` list
+    Index(u8),
+}
+
+impl KeyboardLayoutTarget {
+    /// XKB compiles at most four groups and silently drops the rest, so a
+    /// higher index could never name a layout the keymap holds.
+    pub const MAX_INDEX: i32 = 4;
+}
+
 /// physical axis affected by a keyboard resize action
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResizeAxis {
@@ -165,6 +179,8 @@ pub enum BindingAction {
     ToggleShortcutsInhibit,
     /// flips whether the devices a selector matches deliver input
     ToggleInput(InputSelector),
+    /// selects the active XKB group without changing the configured keymap
+    SetKeyboardLayout(KeyboardLayoutTarget),
     ToggleFloating,
     TogglePin,
     ToggleSpecialWorkspace(SpecialName),
