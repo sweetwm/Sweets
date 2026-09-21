@@ -6,7 +6,7 @@ use tracing::debug;
 use super::{
     ShellState,
     transition::{
-        motion::{GeometryMotion, MotionOutputs},
+        motion::{GeometryMotion, MotionClock, MotionOutputs, MotionSample},
         movement::{MoveGeometry, WindowMovement},
         resize::{ResizeEnd, ResizeGeometry, ResizeVisual, WindowResize},
     },
@@ -141,12 +141,13 @@ impl ReadyRelayoutCandidate {
     }
 }
 
-#[derive(Default)]
 pub(super) struct RelayoutBatch {
     source_order: Vec<ViewId>,
     target_order: Vec<ViewId>,
     members: Vec<ViewId>,
     retained_background: Vec<RetainedBackground>,
+    clock: Option<MotionClock>,
+    pending: Option<MotionSample>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -163,16 +164,33 @@ pub(super) enum ReadyRelayoutTopology {
 
 impl ShellState {
     pub(crate) fn prepare_window_relayout_frame(&mut self, sampled_at: Duration) -> bool {
-        let mut prepared = false;
-        for motion in self
+        let Some(sample) = self.visual_batch_mut().and_then(|batch| {
+            if batch.pending.is_some() {
+                return None;
+            }
+            let sample = batch.clock.as_mut()?.begin_sample(sampled_at)?;
+            batch.pending = Some(sample);
+            Some(sample)
+        }) else {
+            return false;
+        };
+        let expected = self.visual_batch().map_or(0, |batch| batch.members.len());
+        let prepared: usize = self
             .views
             .iter_mut()
             .filter_map(|view| view.motion.as_mut())
             .filter(|motion| motion.is_coordinated_relayout())
-        {
-            prepared |= motion.prepare(sampled_at);
+            .map(|motion| usize::from(motion.prepare_shared(sample)))
+            .sum();
+        if prepared != expected || prepared == 0 {
+            debug!(
+                prepared,
+                expected, "relayout settled because its clock and participant set diverged"
+            );
+            self.settle_window_relayout();
+            return false;
         }
-        prepared
+        true
     }
 
     pub(crate) fn accept_window_relayout_frame(&mut self) -> bool {
@@ -195,6 +213,15 @@ impl ShellState {
             return false;
         }
 
+        let accepted = {
+            let Some(batch) = self.visual_batch_mut() else {
+                return false;
+            };
+            let (Some(clock), Some(sample)) = (&mut batch.clock, batch.pending.take()) else {
+                return false;
+            };
+            clock.accept(sample)
+        };
         let completed = self
             .views
             .iter_mut()
@@ -203,7 +230,7 @@ impl ShellState {
                     .motion
                     .as_mut()
                     .filter(|motion| motion.is_coordinated_relayout())?;
-                motion.accept().then_some(view.id())
+                motion.accept_shared(accepted).then_some(view.id())
             })
             .collect::<Vec<_>>();
         for id in completed {
@@ -213,6 +240,26 @@ impl ShellState {
         }
         self.prune_relayout_batch();
         true
+    }
+
+    pub(in crate::shell) fn hold_window_relayout_clock(&mut self) -> bool {
+        let Some(batch) = self.visual_batch_mut() else {
+            return false;
+        };
+        batch.pending = None;
+        batch.clock.as_mut().is_some_and(MotionClock::hold)
+    }
+
+    pub(in crate::shell) fn resume_window_relayout_clock(&mut self) -> bool {
+        self.visual_batch_mut()
+            .and_then(|batch| batch.clock.as_mut())
+            .is_some_and(MotionClock::resume)
+    }
+
+    pub(in crate::shell) fn window_relayout_clock_is_held(&self) -> bool {
+        self.visual_batch()
+            .and_then(|batch| batch.clock.as_ref())
+            .is_some_and(MotionClock::is_held)
     }
 
     fn occluded_member_is_drawable(&self, view_id: ViewId, target: (i32, i32)) -> bool {
@@ -247,6 +294,8 @@ impl ShellState {
             target_order,
             members: Vec::new(),
             retained_background,
+            clock: None,
+            pending: None,
         });
         true
     }
@@ -450,52 +499,44 @@ impl ShellState {
             };
             view.open = None;
             if needs_resize {
-                view.motion = Some(
-                    GeometryMotion::Resize(
-                        WindowResize::new(
-                            generation,
-                            candidate.source_output,
-                            ResizeEnd {
-                                geometry: ResizeGeometry {
-                                    outer: candidate.source_outer,
-                                    content: candidate.source_content,
-                                },
-                                visual: candidate.source_visual,
-                            },
-                            ResizeEnd {
-                                geometry: ResizeGeometry {
-                                    outer: candidate.target_outer,
-                                    content: candidate.target_content,
-                                },
-                                visual: candidate.target_visual,
-                            },
-                            candidate.residual,
-                            spec,
-                        )
-                        .with_outputs(outputs),
-                    )
-                    .coordinated_relayout(),
-                );
-            } else if primitive == RelayoutPrimitive::Move {
-                view.motion = Some(
-                    GeometryMotion::Move(
-                        WindowMovement::new(
-                            generation,
-                            candidate.source_output,
-                            MoveGeometry {
+                view.motion = Some(GeometryMotion::Resize(
+                    WindowResize::participant(
+                        generation,
+                        candidate.source_output,
+                        ResizeEnd {
+                            geometry: ResizeGeometry {
                                 outer: candidate.source_outer,
                                 content: candidate.source_content,
                             },
-                            MoveGeometry {
+                            visual: candidate.source_visual,
+                        },
+                        ResizeEnd {
+                            geometry: ResizeGeometry {
                                 outer: candidate.target_outer,
                                 content: candidate.target_content,
                             },
-                            spec,
-                        )
-                        .with_outputs(outputs),
+                            visual: candidate.target_visual,
+                        },
+                        candidate.residual,
                     )
-                    .coordinated_relayout(),
-                );
+                    .with_outputs(outputs),
+                ));
+            } else if primitive == RelayoutPrimitive::Move {
+                view.motion = Some(GeometryMotion::Move(
+                    WindowMovement::participant(
+                        generation,
+                        candidate.source_output,
+                        MoveGeometry {
+                            outer: candidate.source_outer,
+                            content: candidate.source_content,
+                        },
+                        MoveGeometry {
+                            outer: candidate.target_outer,
+                            content: candidate.target_content,
+                        },
+                    )
+                    .with_outputs(outputs),
+                ));
             }
             members.push(candidate.id);
         }
@@ -521,6 +562,8 @@ impl ShellState {
             target_order,
             members,
             retained_background,
+            clock: Some(MotionClock::new(generation, spec)),
+            pending: None,
         };
         debug!(
             members = batch.members.len(),
@@ -586,16 +629,10 @@ impl ShellState {
                 false,
             ));
         }
-        let source_pending = batch.members.iter().any(|id| {
-            self.views
-                .iter()
-                .find(|view| view.id() == *id)
-                .is_some_and(|view| match view.motion.as_ref() {
-                    Some(GeometryMotion::Move(movement)) => movement.is_source_phase(),
-                    Some(GeometryMotion::Resize(resize)) => resize.is_source_phase(),
-                    None => false,
-                })
-        });
+        let source_pending = batch
+            .clock
+            .as_ref()
+            .is_some_and(MotionClock::is_source_phase);
         if source_pending {
             return Some(compose_relayout_order(
                 &batch.source_order,

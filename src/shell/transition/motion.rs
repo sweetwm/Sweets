@@ -9,10 +9,32 @@ use crate::desktop::ViewId;
 use crate::layout::{LayoutRect, SlideTie};
 
 #[derive(Clone, Copy, Debug)]
-pub(in crate::shell) enum MotionPhase {
+enum MotionPhase {
     Source,
     Running(Timeline),
     Held(Option<Timeline>),
+}
+
+/// the clock for one geometry transition. A coordinated batch owns one;
+/// ownerless motion keeps its own.
+pub(in crate::shell) struct MotionClock {
+    generation: TransitionGeneration,
+    spec: sweets_config::AnimationSpec,
+    phase: MotionPhase,
+    sampled_through: Option<Duration>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(in crate::shell) struct MotionSample {
+    frame: AnimationFrameSample,
+    progress: f64,
+    endpoint: bool,
+    source: bool,
+}
+
+enum MotionTiming {
+    Owned(MotionClock),
+    Shared,
 }
 
 /// what accepting one prepared frame did to the motion
@@ -26,17 +48,15 @@ pub(in crate::shell) enum MotionAccept {
     Endpoint,
 }
 
-/// timing, identity and damage bookkeeping shared by every geometry motion.
+/// identity, output ownership and damage bookkeeping for one participant.
+/// Only ownerless motion carries timing here; a coordinated batch owns it.
 pub(in crate::shell) struct MotionCore {
     generation: TransitionGeneration,
     output_name: String,
-    spec: sweets_config::AnimationSpec,
-    phase: MotionPhase,
+    timing: MotionTiming,
     damage_id: Id,
     damage_commit: CommitCounter,
-    sampled_through: Option<Duration>,
     outputs: MotionOutputs,
-    coordinated_relayout: bool,
     pacing_destination: bool,
 }
 
@@ -77,23 +97,31 @@ impl MotionCore {
         Self {
             generation,
             output_name,
-            spec,
-            phase: MotionPhase::Source,
+            timing: MotionTiming::Owned(MotionClock::new(generation, spec)),
             damage_id: Id::new(),
             damage_commit: CommitCounter::default(),
-            sampled_through: None,
             outputs: MotionOutputs::Confined,
-            coordinated_relayout: false,
             pacing_destination: false,
         }
     }
 
-    pub(in crate::shell) const fn coordinate_relayout(&mut self) {
-        self.coordinated_relayout = true;
+    pub(in crate::shell) fn participant(
+        generation: TransitionGeneration,
+        output_name: String,
+    ) -> Self {
+        Self {
+            generation,
+            output_name,
+            timing: MotionTiming::Shared,
+            damage_id: Id::new(),
+            damage_commit: CommitCounter::default(),
+            outputs: MotionOutputs::Confined,
+            pacing_destination: false,
+        }
     }
 
     pub(in crate::shell) const fn is_coordinated_relayout(&self) -> bool {
-        self.coordinated_relayout
+        matches!(self.timing, MotionTiming::Shared)
     }
 
     pub(in crate::shell) fn set_outputs(&mut self, outputs: MotionOutputs) {
@@ -147,6 +175,103 @@ impl MotionCore {
     }
 
     pub(in crate::shell) const fn is_source_phase(&self) -> bool {
+        match &self.timing {
+            MotionTiming::Owned(clock) => clock.is_source_phase(),
+            MotionTiming::Shared => false,
+        }
+    }
+
+    pub(in crate::shell) const fn is_held(&self) -> bool {
+        match &self.timing {
+            MotionTiming::Owned(clock) => clock.is_held(),
+            MotionTiming::Shared => false,
+        }
+    }
+
+    pub(in crate::shell) fn hold(&mut self) {
+        if let MotionTiming::Owned(clock) = &mut self.timing {
+            clock.hold();
+        }
+    }
+
+    pub(in crate::shell) fn resume(&mut self) -> bool {
+        match &mut self.timing {
+            MotionTiming::Owned(clock) => clock.resume(),
+            MotionTiming::Shared => false,
+        }
+    }
+
+    pub(in crate::shell) fn damage_id(&self) -> &Id {
+        &self.damage_id
+    }
+
+    pub(in crate::shell) const fn damage_commit(&self) -> CommitCounter {
+        self.damage_commit
+    }
+
+    pub(in crate::shell) fn begin_sample(&mut self, sampled_at: Duration) -> Option<(f64, bool)> {
+        let MotionTiming::Owned(clock) = &mut self.timing else {
+            return None;
+        };
+        let sample = clock.begin_sample(sampled_at)?;
+        self.damage_commit.increment();
+        Some((sample.progress, sample.endpoint))
+    }
+
+    /// accounts for an input-driven frame without starting or advancing a clock
+    pub(in crate::shell) fn begin_external_sample(&mut self, sampled_at: Duration) -> bool {
+        let MotionTiming::Owned(clock) = &mut self.timing else {
+            return false;
+        };
+        if !clock.begin_external_sample(sampled_at) {
+            return false;
+        }
+        self.damage_commit.increment();
+        true
+    }
+
+    pub(in crate::shell) fn restart(&mut self) {
+        if let MotionTiming::Owned(clock) = &mut self.timing {
+            clock.restart();
+        }
+    }
+
+    pub(in crate::shell) fn frame(&self, sampled_at: Duration) -> AnimationFrameSample {
+        AnimationFrameSample::new(self.generation, sampled_at)
+    }
+
+    /// applies one prepared frame that the renderer accepted
+    pub(in crate::shell) fn accept_frame(
+        &mut self,
+        frame: AnimationFrameSample,
+        endpoint: bool,
+    ) -> MotionAccept {
+        match &mut self.timing {
+            MotionTiming::Owned(clock) => clock.accept_frame(frame, endpoint),
+            MotionTiming::Shared => MotionAccept::Rejected,
+        }
+    }
+
+    pub(in crate::shell) fn prepare_shared(&mut self) {
+        debug_assert!(self.is_coordinated_relayout());
+        self.damage_commit.increment();
+    }
+}
+
+impl MotionClock {
+    pub(in crate::shell) const fn new(
+        generation: TransitionGeneration,
+        spec: sweets_config::AnimationSpec,
+    ) -> Self {
+        Self {
+            generation,
+            spec,
+            phase: MotionPhase::Source,
+            sampled_through: None,
+        }
+    }
+
+    pub(in crate::shell) const fn is_source_phase(&self) -> bool {
         matches!(self.phase, MotionPhase::Source)
     }
 
@@ -154,12 +279,14 @@ impl MotionCore {
         matches!(self.phase, MotionPhase::Held(_))
     }
 
-    pub(in crate::shell) fn hold(&mut self) {
+    pub(in crate::shell) fn hold(&mut self) -> bool {
+        let changed = !self.is_held();
         self.phase = MotionPhase::Held(match self.phase {
             MotionPhase::Running(timeline) => Some(timeline),
             MotionPhase::Source => None,
             MotionPhase::Held(timeline) => timeline,
         });
+        changed
     }
 
     pub(in crate::shell) fn resume(&mut self) -> bool {
@@ -173,15 +300,7 @@ impl MotionCore {
         true
     }
 
-    pub(in crate::shell) fn damage_id(&self) -> &Id {
-        &self.damage_id
-    }
-
-    pub(in crate::shell) const fn damage_commit(&self) -> CommitCounter {
-        self.damage_commit
-    }
-
-    pub(in crate::shell) fn begin_sample(&mut self, sampled_at: Duration) -> Option<(f64, bool)> {
+    pub(in crate::shell) fn begin_sample(&mut self, sampled_at: Duration) -> Option<MotionSample> {
         if self
             .sampled_through
             .is_some_and(|through| sampled_at <= through)
@@ -197,11 +316,14 @@ impl MotionCore {
             MotionPhase::Held(_) => return None,
         };
         self.sampled_through = Some(sampled_at);
-        self.damage_commit.increment();
-        Some((progress, endpoint))
+        Some(MotionSample {
+            frame: AnimationFrameSample::new(self.generation, sampled_at),
+            progress,
+            endpoint,
+            source: self.is_source_phase(),
+        })
     }
 
-    /// accounts for an input-driven frame without starting or advancing a clock
     pub(in crate::shell) fn begin_external_sample(&mut self, sampled_at: Duration) -> bool {
         if self
             .sampled_through
@@ -210,7 +332,6 @@ impl MotionCore {
             return false;
         }
         self.sampled_through = Some(sampled_at);
-        self.damage_commit.increment();
         true
     }
 
@@ -219,16 +340,11 @@ impl MotionCore {
         self.sampled_through = None;
     }
 
-    pub(in crate::shell) fn frame(&self, sampled_at: Duration) -> AnimationFrameSample {
-        AnimationFrameSample::new(self.generation, sampled_at)
+    pub(in crate::shell) fn accept(&mut self, sample: MotionSample) -> MotionAccept {
+        self.accept_frame(sample.frame, sample.endpoint)
     }
 
-    /// applies one prepared frame that the renderer accepted
-    pub(in crate::shell) fn accept_frame(
-        &mut self,
-        frame: AnimationFrameSample,
-        endpoint: bool,
-    ) -> MotionAccept {
+    fn accept_frame(&mut self, frame: AnimationFrameSample, endpoint: bool) -> MotionAccept {
         if frame.generation() != self.generation {
             return MotionAccept::Rejected;
         }
@@ -251,20 +367,26 @@ impl MotionCore {
     }
 }
 
+impl MotionSample {
+    pub(in crate::shell) const fn progress(self) -> f64 {
+        self.progress
+    }
+
+    pub(in crate::shell) const fn is_source(self) -> bool {
+        self.source
+    }
+
+    pub(in crate::shell) const fn is_endpoint(self) -> bool {
+        self.endpoint
+    }
+}
+
 pub(in crate::shell) enum GeometryMotion {
     Move(super::movement::WindowMovement),
     Resize(super::resize::WindowResize),
 }
 
 impl GeometryMotion {
-    pub(in crate::shell) fn coordinated_relayout(mut self) -> Self {
-        match &mut self {
-            Self::Move(movement) => movement.coordinate_relayout(),
-            Self::Resize(resize) => resize.coordinate_relayout(),
-        }
-        self
-    }
-
     pub(in crate::shell) const fn is_coordinated_relayout(&self) -> bool {
         match self {
             Self::Move(movement) => movement.is_coordinated_relayout(),
@@ -272,10 +394,10 @@ impl GeometryMotion {
         }
     }
 
-    pub(in crate::shell) fn prepare(&mut self, sampled_at: Duration) -> bool {
+    pub(in crate::shell) fn prepare_shared(&mut self, sample: MotionSample) -> bool {
         match self {
-            Self::Move(movement) => movement.prepare(sampled_at),
-            Self::Resize(resize) => resize.prepare(sampled_at),
+            Self::Move(movement) => movement.prepare_shared(sample),
+            Self::Resize(resize) => resize.prepare_shared(sample),
         }
     }
 
@@ -286,10 +408,10 @@ impl GeometryMotion {
         }
     }
 
-    pub(in crate::shell) fn accept(&mut self) -> bool {
+    pub(in crate::shell) fn accept_shared(&mut self, accepted: MotionAccept) -> bool {
         match self {
-            Self::Move(movement) => movement.accept(),
-            Self::Resize(resize) => resize.accept(),
+            Self::Move(movement) => movement.accept_shared(accepted),
+            Self::Resize(resize) => resize.accept_shared(accepted),
         }
     }
 
@@ -413,7 +535,7 @@ impl crate::shell::ShellState {
     }
 
     pub(in crate::shell) fn resume_ownerless_motions(&mut self) -> bool {
-        let mut resumed = false;
+        let mut resumed = self.resume_window_relayout_clock();
         for view in &mut self.views {
             if let Some(motion) = view.motion.as_mut() {
                 resumed |= motion.resume();
@@ -674,8 +796,7 @@ pub(in crate::shell) fn expanded(
 #[cfg(test)]
 mod tests {
     use super::{
-        MotionAccept, MotionCore, MotionOutputs, MotionPhase, scale_layout_rect_about,
-        transition_damage_bounds,
+        MotionAccept, MotionCore, MotionOutputs, scale_layout_rect_about, transition_damage_bounds,
     };
     use crate::layout::{LayoutRect, SlideTie};
     use std::time::Duration;
@@ -791,7 +912,7 @@ mod tests {
         assert!(!endpoint);
         let frame = core.frame(Duration::ZERO);
         assert_eq!(core.accept_frame(frame, false), MotionAccept::Running);
-        assert!(matches!(core.phase, MotionPhase::Running(_)));
+        assert!(!core.is_source_phase());
     }
 
     #[test]
