@@ -1,8 +1,7 @@
 use smithay::{
     input::pointer::{
         GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent, GesturePinchEndEvent,
-        GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent,
-        GestureSwipeUpdateEvent, PointerHandle,
+        GesturePinchUpdateEvent, GestureSwipeEndEvent, PointerHandle,
     },
     utils::{Logical, Point, SERIAL_COUNTER},
 };
@@ -11,40 +10,6 @@ use super::GestureKind;
 use crate::protocol::State;
 
 impl State {
-    pub(crate) fn pointer_gesture_swipe_begin(&mut self, fingers: u32, time: u32) {
-        self.begin_pointer_gesture(GestureKind::Swipe, time, |state, pointer| {
-            pointer.gesture_swipe_begin(
-                state,
-                &GestureSwipeBeginEvent {
-                    serial: SERIAL_COUNTER.next_serial(),
-                    time,
-                    fingers,
-                },
-            );
-        });
-    }
-
-    pub(crate) fn pointer_gesture_swipe_update(&mut self, delta: Point<f64, Logical>, time: u32) {
-        if self.pointer_extensions.gesture == Some(GestureKind::Swipe) {
-            let pointer = self.pointer();
-            pointer.gesture_swipe_update(self, &GestureSwipeUpdateEvent { time, delta });
-        }
-    }
-
-    pub(crate) fn pointer_gesture_swipe_end(&mut self, cancelled: bool, time: u32) {
-        if self.take_pointer_gesture(GestureKind::Swipe) {
-            let pointer = self.pointer();
-            pointer.gesture_swipe_end(
-                self,
-                &GestureSwipeEndEvent {
-                    serial: SERIAL_COUNTER.next_serial(),
-                    time,
-                    cancelled,
-                },
-            );
-        }
-    }
-
     pub(crate) fn pointer_gesture_pinch_begin(&mut self, fingers: u32, time: u32) {
         self.begin_pointer_gesture(GestureKind::Pinch, time, |state, pointer| {
             pointer.gesture_pinch_begin(
@@ -120,7 +85,7 @@ impl State {
         }
     }
 
-    fn begin_pointer_gesture(
+    pub(super) fn begin_pointer_gesture(
         &mut self,
         kind: GestureKind,
         time: u32,
@@ -137,7 +102,7 @@ impl State {
         send(self, self.pointer());
     }
 
-    fn take_pointer_gesture(&mut self, kind: GestureKind) -> bool {
+    pub(super) fn take_pointer_gesture(&mut self, kind: GestureKind) -> bool {
         if self.pointer_extensions.gesture == Some(kind) {
             self.pointer_extensions.gesture = None;
             true

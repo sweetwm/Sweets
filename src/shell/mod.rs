@@ -581,6 +581,26 @@ impl ShellState {
         self.desktop.workspace_enabled(workspace)
     }
 
+    pub(crate) fn begin_strip_gesture(
+        &mut self,
+        output_name: &str,
+    ) -> Option<crate::desktop::StripGesture> {
+        self.settle_visual_presentation();
+        self.desktop.begin_strip_gesture(output_name)
+    }
+
+    pub(crate) fn update_strip_gesture(
+        &mut self,
+        gesture: crate::desktop::StripGesture,
+        displacement: f64,
+    ) -> bool {
+        self.desktop.update_strip_gesture(gesture, displacement)
+    }
+
+    pub(crate) fn cancel_strip_gesture(&mut self, gesture: crate::desktop::StripGesture) -> bool {
+        self.desktop.cancel_strip_gesture(gesture)
+    }
+
     pub(crate) fn toplevel_snapshots(&self) -> Vec<ToplevelSnapshot> {
         self.views
             .iter()

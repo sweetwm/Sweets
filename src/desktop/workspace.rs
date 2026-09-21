@@ -36,17 +36,34 @@ pub(crate) struct WorkspacePreview {
 }
 
 impl DesktopState {
-    /// Computes only presentation data. No proposed desktop state survives this call.
+    /// computes only presentation data. No proposed desktop state survives this call
+    #[cfg(test)]
     pub(crate) fn preview_workspace(&self, target: WorkspaceId) -> Option<WorkspacePreview> {
+        let output = self.selected_output_record()?;
+        self.preview_workspace_on(&output.name, target)
+    }
+
+    /// computes a preview for the named output without changing selection
+    pub(crate) fn preview_workspace_on(
+        &self,
+        output_name: &str,
+        target: WorkspaceId,
+    ) -> Option<WorkspacePreview> {
         if self.special_workspace_active() || !self.workspace_enabled(target) {
             return None;
         }
-        let output = self.selected_output_record()?;
+        let output = self
+            .outputs
+            .iter()
+            .find(|output| output.name == output_name)?;
         let source = output.workspace?;
         // Reusing the policy also covers output pins, per-monitor identities,
         // fullscreen, scrolling cameras and floating placement without a second
         // implementation. This copy exists only while preparing a gesture
         let mut proposed = self.clone();
+        if !proposed.select_output_named(output_name) {
+            return None;
+        }
         if !proposed.switch_workspace(target) {
             return None;
         }
@@ -68,6 +85,13 @@ impl DesktopState {
             bounds: output.bounds,
             views,
         })
+    }
+
+    pub(crate) fn workspace_on_output(&self, output_name: &str) -> Option<WorkspaceId> {
+        self.outputs
+            .iter()
+            .find(|output| output.name == output_name)
+            .and_then(|output| output.workspace)
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> bool {

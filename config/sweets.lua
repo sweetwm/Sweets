@@ -1121,6 +1121,34 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { allow_when_loc
 -- sweets.bind_scroll("MOD+ScrollDown", "focus_next", { cooldown = 150 })
 -- sweets.bind_scroll("MOD+ScrollUp", "focus_prev", { cooldown = 150 })
 
+-- === Touchpad swipe gestures ===
+
+-- Gesture declarations append across installed and user configuration layers,
+-- so every example stays commented in the installed file. Direction locks
+-- after a short initial movement. An exact direction wins over an axis-wide
+-- declaration with the same finger count and modifiers.
+-- sweets.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+-- sweets.gesture({ fingers = 3, direction = "vertical", action = "scroll_strip" })
+-- sweets.gesture({ fingers = 4, direction = "up", action = "special_toggle" })
+-- sweets.gesture({
+--     fingers = 4,
+--     direction = "down",
+--     action = "spawn",
+--     command = { "fuzzel" },
+-- })
+
+-- `mods` accepts the same modifier names as key bindings. swipe_distance is
+-- logical gesture units; cancel_ratio commits a workspace swipe or fires a
+-- discrete action after that share; min_speed_to_force is units/ms at release.
+-- `natural` makes a left/up swipe advance and moves a scrolling strip with the
+-- fingers. None of these settings consumes a swipe without a declaration.
+-- sweets.gestures({
+--     swipe_distance = 300,
+--     cancel_ratio = 0.5,
+--     min_speed_to_force = 30,
+--     natural = true,
+-- })
+
 -- === Binding modes ===
 
 -- A mode is a named binding set that replaces the global one until you leave

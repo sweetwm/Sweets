@@ -16,6 +16,15 @@ impl ShellState {
         &mut self,
         workspace: WorkspaceId,
     ) -> Option<TransitionGeneration> {
+        let output = self.desktop.selected_output_name()?.to_owned();
+        self.begin_driven_workspace_on(&output, workspace)
+    }
+
+    pub(crate) fn begin_driven_workspace_on(
+        &mut self,
+        output_name: &str,
+        workspace: WorkspaceId,
+    ) -> Option<TransitionGeneration> {
         if self.presentation.is_active()
             || self.resize_transaction_is_queued()
             || self.desktop.move_overlay().is_some()
@@ -25,7 +34,7 @@ impl ShellState {
             debug!("workspace preview refused: a transaction or grab owns the desktop");
             return None;
         }
-        let Some(preview) = self.desktop.preview_workspace(workspace) else {
+        let Some(preview) = self.desktop.preview_workspace_on(output_name, workspace) else {
             debug!("workspace preview refused: destination does not switch this output");
             return None;
         };
@@ -194,5 +203,9 @@ impl ShellState {
                 .workspaces
                 .iter()
                 .any(super::WorkspaceTransition::is_driven)
+    }
+
+    pub(crate) fn workspace_on_output(&self, output_name: &str) -> Option<WorkspaceId> {
+        self.desktop.workspace_on_output(output_name)
     }
 }

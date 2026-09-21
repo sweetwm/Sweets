@@ -3,11 +3,11 @@ use std::sync::Arc;
 use crate::{
     AnimationsConfig, Binding, BindingAction, BindingModeIndex, BindingModeSet,
     BindingsOverlayConfig, BlurConfig, BorderConfig, CursorConfig, DirectCommand,
-    EnvironmentVariable, GapsConfig, InputConfig, LayerAppearance, LayerIdentity, LayerRule,
-    LayoutStylesConfig, ModKey, ModeIndicatorConfig, MonitorRule, NotifyConfig, OpeningPolicy,
-    PointerConfig, RecentWindowsConfig, RuleResolutionError, ScrollingConfig, ShadowConfig,
-    SnapConfig, SpecialConfig, SpecialName, SwitchBinding, ViewAppearance, ViewIdentity,
-    WindowConfig, WindowRule, WorkspaceRule, binding::emergency::emergency_bindings,
+    EnvironmentVariable, GapsConfig, GestureConfig, InputConfig, LayerAppearance, LayerIdentity,
+    LayerRule, LayoutStylesConfig, ModKey, ModeIndicatorConfig, MonitorRule, NotifyConfig,
+    OpeningPolicy, PointerConfig, RecentWindowsConfig, RuleResolutionError, ScrollingConfig,
+    ShadowConfig, SnapConfig, SpecialConfig, SpecialName, SwitchBinding, ViewAppearance,
+    ViewIdentity, WindowConfig, WindowRule, WorkspaceRule, binding::emergency::emergency_bindings,
     resolve_layer_appearance, resolve_view_appearance, rule::resolve_opening_policy,
 };
 
@@ -40,6 +40,7 @@ pub struct Config {
     pointer: PointerConfig,
     keyboard: KeyboardConfig,
     input: InputConfig,
+    gestures: GestureConfig,
     bindings: Vec<Binding>,
     binding_modes: Arc<[BindingModeSet]>,
     switch_bindings: Arc<[SwitchBinding]>,
@@ -175,6 +176,11 @@ impl Config {
         &self.input
     }
 
+    /// touchpad swipe declarations and shared recognition policy
+    pub fn gestures(&self) -> &GestureConfig {
+        &self.gestures
+    }
+
     /// canonical key bindings and fully typed actions
     pub fn bindings(&self) -> &[Binding] {
         &self.bindings
@@ -226,6 +232,18 @@ impl Config {
             let name = match binding.action() {
                 BindingAction::ToggleSpecialWorkspace(name)
                 | BindingAction::MoveToSpecialWorkspace(name) => name,
+                _ => continue,
+            };
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+        for gesture in self.gestures.bindings() {
+            let name = match gesture.action() {
+                crate::GestureAction::Discrete(BindingAction::ToggleSpecialWorkspace(name))
+                | crate::GestureAction::Discrete(BindingAction::MoveToSpecialWorkspace(name)) => {
+                    name
+                }
                 _ => continue,
             };
             if !names.contains(name) {
@@ -390,6 +408,10 @@ impl Config {
         self.input = input;
     }
 
+    pub(crate) fn set_gestures(&mut self, gestures: GestureConfig) {
+        self.gestures = gestures;
+    }
+
     pub(crate) fn set_session(
         &mut self,
         environment: Arc<[EnvironmentVariable]>,
@@ -454,6 +476,7 @@ impl Default for Config {
             pointer: PointerConfig::default(),
             keyboard: KeyboardConfig::default(),
             input: InputConfig::default(),
+            gestures: GestureConfig::default(),
             bindings,
             binding_modes: Arc::from([]),
             switch_bindings: Arc::from([]),

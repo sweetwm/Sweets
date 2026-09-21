@@ -123,6 +123,10 @@ impl State {
         self.input.replace_bindings(config);
     }
 
+    pub(crate) fn replace_gestures(&mut self, config: &sweets_config::GestureConfig) {
+        self.input.replace_gestures(config);
+    }
+
     pub(crate) fn cancel_pending_shortcut_sequence(&mut self) {
         self.input.cancel_pending_shortcut_sequence();
     }

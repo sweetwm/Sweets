@@ -16,6 +16,14 @@ pub(crate) struct ColumnWidthState {
     full: bool,
 }
 
+/// immutable start point of direct strip manipulation
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StripGesture {
+    workspace: WorkspaceRef,
+    bounds: LayoutRect,
+    viewport: i32,
+}
+
 impl ColumnWidthState {
     pub(crate) fn explicit(width: ColumnWidth) -> Self {
         Self {
@@ -34,6 +42,61 @@ impl ColumnWidthState {
 }
 
 impl DesktopState {
+    pub(crate) fn begin_strip_gesture(&mut self, output_name: &str) -> Option<StripGesture> {
+        let workspace = self
+            .outputs
+            .iter()
+            .find(|output| output.name == output_name)?
+            .workspace?;
+        let workspace = WorkspaceRef::Numbered(workspace);
+        let record = self.workspace(workspace)?;
+        if record.layout != LayoutKind::Scrolling {
+            return None;
+        }
+        let bounds = record.last_bounds?;
+        let resolved = self.resolve_strip(workspace, bounds)?;
+        Some(StripGesture {
+            workspace,
+            bounds,
+            viewport: self.current_viewport(workspace, &resolved),
+        })
+    }
+
+    pub(crate) fn update_strip_gesture(
+        &mut self,
+        gesture: StripGesture,
+        displacement: f64,
+    ) -> bool {
+        if !displacement.is_finite() {
+            return false;
+        }
+        let Some(record) = self.workspace(gesture.workspace) else {
+            return false;
+        };
+        if record.layout != LayoutKind::Scrolling || record.last_bounds != Some(gesture.bounds) {
+            return false;
+        }
+        let Some(resolved) = self.resolve_strip(gesture.workspace, gesture.bounds) else {
+            return false;
+        };
+        let requested = gesture.viewport.saturating_add(
+            displacement
+                .round()
+                .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
+        );
+        let viewport = resolved.strip.place(requested);
+        if viewport == self.current_viewport(gesture.workspace, &resolved) {
+            return false;
+        }
+        self.store_camera(gesture.workspace, gesture.bounds, &resolved, viewport, None);
+        self.retile_workspace(gesture.workspace);
+        true
+    }
+
+    pub(crate) fn cancel_strip_gesture(&mut self, gesture: StripGesture) -> bool {
+        self.update_strip_gesture(gesture, 0.0)
+    }
+
     pub(crate) fn replace_scrolling(&mut self, config: sweets_config::ScrollingConfig) -> bool {
         if self.scrolling == config {
             return false;

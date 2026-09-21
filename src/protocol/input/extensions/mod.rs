@@ -7,6 +7,7 @@ use super::State;
 
 mod constraints;
 mod gestures;
+mod swipe;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum GestureKind {
@@ -67,6 +68,20 @@ pub(in crate::protocol) struct PointerExtensionState {
     reconciling: bool,
     pointer_focus_dispatch_time: Option<u32>,
     deferred_constraint_cleanup: Option<DeferredConstraintCleanup>,
+    compositor_swipe_output: Option<String>,
+    compositor_swipe: Option<CompositorSwipe>,
+}
+
+enum CompositorSwipe {
+    Workspace {
+        generation: crate::animation::TransitionGeneration,
+        target: crate::desktop::WorkspaceId,
+    },
+    Strip(crate::desktop::StripGesture),
+    Discrete {
+        fired: bool,
+    },
+    Unavailable,
 }
 
 impl PointerExtensionState {
@@ -157,6 +172,7 @@ impl State {
         reason: PointerSuspension,
         time: u32,
     ) {
+        self.cancel_compositor_swipe();
         if self.shell.workspace_is_driven() && self.settle_visual_presentation() {
             self.redraw_requested = true;
         }
@@ -200,6 +216,7 @@ impl State {
     }
 
     pub(crate) fn pointer_device_removed(&mut self) {
+        self.cancel_compositor_swipe();
         self.cancel_pointer_gesture(0);
     }
 }
