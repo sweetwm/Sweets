@@ -60,7 +60,7 @@ impl DesktopState {
             stacking: super::StackingClass::Normal,
             auto_focus_on_map: true,
             pinned: None,
-            slot_memory: None,
+            slot_memories: Vec::new(),
             column: None,
             column_width: super::scrolling::ColumnWidthState::default(),
             column_weight: super::resize::DEFAULT_STACK_WEIGHT,

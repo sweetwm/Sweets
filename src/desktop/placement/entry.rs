@@ -17,7 +17,9 @@ impl DesktopState {
         if !self.participates_in_layout(view) || self.is_floating(view) {
             return TiledEntry::Default;
         }
-        if let Some(restored) = self.take_remembered_slot(view, destination) {
+        let restored = self.take_remembered_slot(view, destination);
+        self.remember_slot(view);
+        if let Some(restored) = restored {
             debug!(
                 view = view.number(),
                 index = restored,
@@ -25,7 +27,6 @@ impl DesktopState {
             );
             return TiledEntry::Restored(restored);
         }
-        self.remember_slot(view);
         let Some(record) = self.workspace(destination) else {
             return TiledEntry::Default;
         };
@@ -71,17 +72,20 @@ impl DesktopState {
     }
 
     /// the remembered index for a view returning to `destination`, consuming
-    /// the memory. An anchor that has since left the workspace answers `None`,
-    /// which leaves the entry rule to place the view
+    /// that workspace's memory. An anchor that has since left the workspace
+    /// answers `None`, which leaves the entry rule to place the view
     pub(in crate::desktop) fn take_remembered_slot(
         &mut self,
         view: ViewId,
         destination: WorkspaceRef,
     ) -> Option<usize> {
-        let memory = self
-            .view(view)
-            .and_then(|view| view.slot_memory)
-            .filter(|memory| memory.workspace == destination)?;
+        let (memory_index, memory) = self
+            .view(view)?
+            .slot_memories
+            .iter()
+            .copied()
+            .enumerate()
+            .find(|(_, memory)| memory.workspace == destination)?;
         let index = match memory.after {
             None => Some(0),
             Some(anchor) => self
@@ -97,7 +101,7 @@ impl DesktopState {
         if index.is_some()
             && let Some(view) = self.views.iter_mut().find(|record| record.id == view)
         {
-            view.slot_memory = None;
+            view.slot_memories.remove(memory_index);
         }
         index
     }
@@ -120,8 +124,27 @@ impl DesktopState {
         let after = position
             .checked_sub(1)
             .and_then(|ahead| record.tiled_order.get(ahead).copied());
+        let numbered_workspaces = &self.workspaces;
+        let special_workspaces = &self.specials;
         if let Some(record) = self.views.iter_mut().find(|record| record.id == view) {
-            record.slot_memory = Some(SlotMemory { workspace, after });
+            record.slot_memories.retain(|memory| {
+                numbered_workspaces
+                    .iter()
+                    .any(|candidate| candidate.id == memory.workspace)
+                    || special_workspaces
+                        .iter()
+                        .any(|candidate| candidate.workspace.id == memory.workspace)
+            });
+            let memory = SlotMemory { workspace, after };
+            if let Some(existing) = record
+                .slot_memories
+                .iter_mut()
+                .find(|existing| existing.workspace == workspace)
+            {
+                *existing = memory;
+            } else {
+                record.slot_memories.push(memory);
+            }
         }
     }
 }
