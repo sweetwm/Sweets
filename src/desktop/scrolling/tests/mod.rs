@@ -113,6 +113,32 @@ fn reconciliation_is_idempotent() {
     assert_eq!(before, after);
 }
 
+#[test]
+fn direct_strip_gesture_reverses_and_cancel_restores_the_start() {
+    let mut desktop = strip_desktop();
+    let views = (0..4).map(|_| open(&mut desktop)).collect::<Vec<_>>();
+    let start = views
+        .iter()
+        .map(|id| desktop.target(*id))
+        .collect::<Vec<_>>();
+    let gesture = desktop
+        .begin_strip_gesture("test")
+        .unwrap_or_else(|| panic!("scrolling output should accept direct manipulation"));
+    assert!(desktop.update_strip_gesture(gesture, -180.0));
+    let moved = views
+        .iter()
+        .map(|id| desktop.target(*id))
+        .collect::<Vec<_>>();
+    assert_ne!(moved, start);
+    assert!(desktop.update_strip_gesture(gesture, -60.0));
+    assert!(desktop.cancel_strip_gesture(gesture));
+    let restored = views
+        .iter()
+        .map(|id| desktop.target(*id))
+        .collect::<Vec<_>>();
+    assert_eq!(restored, start);
+}
+
 fn rect(desktop: &DesktopState, id: ViewId) -> LayoutRect {
     desktop
         .target(id)

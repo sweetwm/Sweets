@@ -157,7 +157,7 @@ pub(crate) struct DispatchedAction {
 }
 
 impl DispatchedAction {
-    fn denied(action: Action) -> Self {
+    pub(crate) fn denied(action: Action) -> Self {
         Self {
             action,
             lock_authority: LockAuthority::Deny,
@@ -910,6 +910,14 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::MoveWindow | BindingAction::ResizeWindow => return None,
     };
     Some(BoundAction::Queued(action))
+}
+
+/// converts a configuration action that can run through the queued path
+pub(crate) fn action_from_binding(action: &BindingAction) -> Option<Action> {
+    match bound_action(action)? {
+        BoundAction::Queued(action) => Some(action),
+        BoundAction::Grab(_) => None,
+    }
 }
 
 fn runtime_cycle(direction: ConfigCycleDirection) -> CycleDirection {

@@ -150,6 +150,7 @@ impl State {
             layer_appearance_effect_changed = report.layer_appearance_effect_changed,
             visible_desktop_changed = report.visible_desktop_changed(),
             bindings_changed = report.bindings_changed,
+            gestures_changed = report.gestures_changed,
             switch_bindings_changed = report.switch_bindings_changed,
             background_changed = report.background_changed,
             keymap_changed = report.keymap_changed,
@@ -223,6 +224,7 @@ impl State {
         }
 
         let bindings_changed = bindings_differ(candidate, &previous);
+        let gestures_changed = candidate.gestures() != previous.gestures();
         let switch_bindings_changed = candidate.switch_bindings() != previous.switch_bindings();
         let background_changed =
             candidate.general().background() != previous.general().background();
@@ -349,6 +351,9 @@ impl State {
         self.reset_binding_mode(BindingModeReset::ConfigReload);
         if bindings_changed || keymap_changed {
             self.replace_bindings(candidate);
+        }
+        if gestures_changed {
+            self.replace_gestures(candidate.gestures());
         }
         if mode_indicator_changed {
             self.replace_mode_indicator_config(candidate.mode_indicator());
@@ -532,6 +537,7 @@ impl State {
 
         Ok(ConfigApplyReport {
             bindings_changed,
+            gestures_changed,
             switch_bindings_changed,
             background_changed,
             keymap_changed,
@@ -598,6 +604,7 @@ impl State {
 #[derive(Default)]
 struct ConfigApplyReport {
     bindings_changed: bool,
+    gestures_changed: bool,
     switch_bindings_changed: bool,
     background_changed: bool,
     keymap_changed: bool,
@@ -662,6 +669,7 @@ struct ConfigApplyReport {
 impl ConfigApplyReport {
     fn changed(&self) -> bool {
         self.bindings_changed
+            || self.gestures_changed
             || self.switch_bindings_changed
             || self.background_changed
             || self.keymap_changed

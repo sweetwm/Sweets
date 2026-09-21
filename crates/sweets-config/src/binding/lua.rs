@@ -202,7 +202,7 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<BindingOptions>
     Ok(options)
 }
 
-fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
+pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
     if name.eq_ignore_ascii_case("mode") {
         // the named set may be declared by a later line or a later source, so
         // the reference is resolved once the whole configuration is known

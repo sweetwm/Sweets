@@ -26,6 +26,7 @@ pub use self::{
     },
 };
 
+pub(crate) use self::modifier::ModifierTemplate;
 use self::{
     emergency::emergency_bindings,
     key::{KeyTemplate, parse_sequence},

@@ -23,17 +23,21 @@ use crate::protocol::State;
 
 mod bindings;
 mod cursor;
+mod gesture;
 mod repeat;
 mod scroll;
 
 pub(crate) use bindings::{
     Action, ButtonMatch, DispatchedAction, GrabRequest, HeldRepeat, LockAuthority, RepeatTick,
+    action_from_binding,
 };
 use bindings::{ShortcutState, binding_modifiers};
 
 pub(crate) use bindings::binding_modifiers_for;
 use cursor::{CursorHidePolicies, CursorInactivity, CursorVisibility};
 pub(crate) use cursor::{CursorInactivityDeadline, CursorInactivityTimerUpdate};
+use gesture::SwipeRecognizer;
+pub(crate) use gesture::{GestureEnd, GestureUpdate};
 pub(crate) use repeat::{BindingRepeatCancel, BindingRepeatTimerUpdate};
 use scroll::{ScrollScaler, ScrollTicks};
 
@@ -61,6 +65,7 @@ pub(crate) struct InputState {
     cursor_visibility: CursorVisibility,
     hide_on_key_press: bool,
     inactivity: CursorInactivity,
+    swipe: SwipeRecognizer,
 }
 
 const RECENT_INPUT_SERIAL_LIMIT: usize = 32;
@@ -85,6 +90,7 @@ impl InputState {
             cursor_visibility: CursorVisibility::Visible,
             hide_on_key_press: config.cursor().hide_on_key_press(),
             inactivity: CursorInactivity::new(config.cursor().inactive_timeout()),
+            swipe: SwipeRecognizer::new(config.gestures()),
         };
         // the cursor starts visible, so a configured timeout is already running
         state.refresh_cursor_inactivity();
@@ -161,6 +167,31 @@ impl InputState {
 
     pub(crate) fn replace_bindings(&mut self, config: &sweets_config::Config) {
         self.shortcuts.replace_bindings(config);
+    }
+
+    pub(crate) fn replace_gestures(&mut self, config: &sweets_config::GestureConfig) {
+        self.swipe.replace_config(config);
+    }
+
+    pub(crate) fn begin_swipe(
+        &mut self,
+        fingers: u32,
+        modifiers: sweets_config::BindingModifiers,
+        time: u32,
+    ) -> bool {
+        self.swipe.begin(fingers, modifiers, time)
+    }
+
+    pub(crate) fn update_swipe(&mut self, delta: Point<f64, Logical>, time: u32) -> GestureUpdate {
+        self.swipe.update(delta, time)
+    }
+
+    pub(crate) fn end_swipe(&mut self, cancelled: bool) -> GestureEnd {
+        self.swipe.end(cancelled)
+    }
+
+    pub(crate) fn cancel_swipe(&mut self) -> GestureEnd {
+        self.swipe.end(true)
     }
 
     /// name of the active binding mode, absent for the default set

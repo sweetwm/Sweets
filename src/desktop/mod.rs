@@ -43,7 +43,7 @@ pub(crate) use output::{
 pub(crate) use placement::{TiledMove, TiledMoveAnchor};
 pub(crate) use reset::LayoutResetScope;
 pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};
-pub(crate) use scrolling::{ColumnEdge, ColumnSide, ColumnSizing, RevealIntent};
+pub(crate) use scrolling::{ColumnEdge, ColumnSide, ColumnSizing, RevealIntent, StripGesture};
 pub(crate) use spawn_origin::OriginPlacement;
 pub(crate) use style::{OutputOverrides, WorkspaceOverrides};
 
