@@ -148,7 +148,7 @@ impl ShellState {
         let Some(appearance) = self.current_presented_appearance(view_id, outer) else {
             return;
         };
-        let output_exclusive = self.motion_owns_output_presentation(view_id);
+        let output_exclusive = self.view_presentation_is_output_confined(view_id);
         self.presentation.presented.set_view(
             view_id,
             outer,
@@ -893,6 +893,7 @@ impl ShellState {
         self.forget_audited_view(view_id);
         let current_focus = self.desktop.focused();
         self.presentation.presented.forget(view_id, current_focus);
+        self.prune_relayout_batch();
         let presented_order = self.presentation.presented.order().map(<[ViewId]>::to_vec);
         let Some(active) = self
             .presentation
@@ -936,7 +937,7 @@ impl ShellState {
         let Some(appearance) = self.current_presented_appearance(view_id, outer) else {
             return;
         };
-        let output_exclusive = self.motion_owns_output_presentation(view_id);
+        let output_exclusive = self.view_presentation_is_output_confined(view_id);
         self.presentation.presented.set_view(
             view_id,
             outer,
@@ -1074,11 +1075,11 @@ impl ShellState {
             .map(scene::PresentedView::appearance)
     }
 
-    pub(super) fn presented_view_output_exclusive(&self, view_id: ViewId) -> bool {
+    pub(super) fn presented_view_output_exclusive(&self, view_id: ViewId) -> Option<bool> {
         self.presentation
             .presented
             .view(view_id)
-            .is_some_and(scene::PresentedView::output_exclusive)
+            .map(scene::PresentedView::output_exclusive)
     }
 
     pub(super) fn presented_output_name(&self, view_id: ViewId) -> Option<&str> {
@@ -2310,6 +2311,18 @@ mod tests {
             Some(&[first]),
             &[first, newcomer],
         ));
+    }
+
+    #[test]
+    fn forgetting_the_last_destroyed_motion_member_retires_its_batch() {
+        let mut shell = ShellState::default();
+        let destroyed = ViewId::for_test(1);
+        shell.install_relayout_batch_for_test(vec![destroyed]);
+        assert!(shell.visual_batch().is_some());
+
+        shell.forget_resize_view(destroyed);
+
+        assert!(shell.visual_batch().is_none());
     }
 
     #[test]

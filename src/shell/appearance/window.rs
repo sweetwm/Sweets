@@ -220,10 +220,11 @@ impl ShellState {
                 let (outer, content) = self.presented_target(id)?;
                 (outer, content, self.presented_output_name(id)?, None)
             };
-        let confined = self.desktop.presentation_is_output_confined(id);
+        // A live motion is authoritative over the retained settled sample
+        let confined = self.view_presentation_is_output_confined(id);
         let clips = managed_output_clips(
             workspace_output_clip,
-            confined || self.motion_owns_output_presentation(id),
+            confined,
             self.desktop.output_bounds(output_name),
         );
         let appearance = self.presented_appearance(view);
