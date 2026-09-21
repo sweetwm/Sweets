@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use smithay::output::Output;
 use tracing::{debug, info, warn};
 
-use super::{NativeBackend, NativeBackendError};
+use super::{NativeBackend, NativeBackendError, connector::ConnectorProbe};
 use crate::{
     backend::output_config::{
         ConnectedOutput, DesiredOutputState, OutputConfigError, PanelOutcome, PanelPolicy,
@@ -140,7 +140,7 @@ impl NativeBackend {
 
     /// re-resolves the connected outputs against the current rules and lid
     pub(crate) fn refresh_outputs(&mut self) -> Result<bool, NativeBackendError> {
-        self.reconfigure_connected_outputs(true)
+        self.reconfigure_connected_outputs(true, ConnectorProbe::Cached)
     }
 
     /// whether the lid kept a panel on because nothing else was left
@@ -214,9 +214,16 @@ impl NativeBackend {
     }
 
     fn connected_outputs(&self) -> Result<Vec<ConnectedOutput>, NativeBackendError> {
+        self.connected_outputs_with_probe(ConnectorProbe::Cached)
+    }
+
+    fn connected_outputs_with_probe(
+        &self,
+        probe: ConnectorProbe,
+    ) -> Result<Vec<ConnectedOutput>, NativeBackendError> {
         let mut outputs = Vec::new();
         for device in self.devices.values() {
-            outputs.extend(device.connected_outputs()?);
+            outputs.extend(device.connected_outputs(probe)?);
         }
         Ok(outputs)
     }
@@ -263,9 +270,10 @@ impl NativeBackend {
     pub(super) fn reconfigure_connected_outputs(
         &mut self,
         recovery: bool,
+        probe: ConnectorProbe,
     ) -> Result<bool, NativeBackendError> {
         let requested_rules = self.requested_monitor_rules();
-        let connected = self.connected_outputs()?;
+        let connected = self.connected_outputs_with_probe(probe)?;
         // degrade over the resolved rules: one rule per output, so dropping a
         // capability for the panel that lacks it cannot reach the identical
         // panel a description rule also covers

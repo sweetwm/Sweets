@@ -12,10 +12,23 @@ use tracing::{debug, info, warn};
 
 use super::{NativeBackendError, output::ConnectorCandidate};
 
+#[derive(Clone, Copy)]
+pub(super) enum ConnectorProbe {
+    Cached,
+    Force,
+}
+
+impl ConnectorProbe {
+    const fn force(self) -> bool {
+        matches!(self, Self::Force)
+    }
+}
+
 pub(super) fn discover_connectors(
     drm: &DrmDevice,
     device_id: u64,
     path: &Path,
+    probe: ConnectorProbe,
 ) -> Result<Vec<ConnectorCandidate>, NativeBackendError> {
     let resources = drm
         .resource_handles()
@@ -26,12 +39,12 @@ pub(super) fn discover_connectors(
     let mut connectors = Vec::new();
 
     for handle in resources.connectors() {
-        let connector =
-            drm.get_connector(*handle, false)
-                .map_err(|source| NativeBackendError::InspectDrm {
-                    path: path.to_path_buf(),
-                    source,
-                })?;
+        let connector = drm
+            .get_connector(*handle, probe.force())
+            .map_err(|source| NativeBackendError::InspectDrm {
+                path: path.to_path_buf(),
+                source,
+            })?;
         if connector.state() != ConnectorState::Connected {
             continue;
         }

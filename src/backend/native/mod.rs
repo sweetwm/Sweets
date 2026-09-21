@@ -33,7 +33,10 @@ use smithay::{
 };
 use tracing::{debug, info, warn};
 
-use self::device::{NativeDrmDevice, RetireReason};
+use self::{
+    connector::ConnectorProbe,
+    device::{NativeDrmDevice, RetireReason},
+};
 pub(crate) use self::{
     device::NativeDrmSource, error::NativeBackendError, render::NativeRenderStatus,
 };
@@ -142,13 +145,18 @@ impl NativeBackend {
             session_access,
             shutdown_complete: false,
         };
+        if backend.session.is_active() {
+            backend
+                .drain_queued_input_devices(smithay::input::keyboard::LedState::default())
+                .map_err(NativeBackendError::LibinputDispatch)?;
+        }
         let drm = if backend.session.is_active() {
             backend.open_missing_drm_devices()
         } else {
             Vec::new()
         };
         if backend.session.is_active()
-            && let Err(error) = backend.reconfigure_connected_outputs(true)
+            && let Err(error) = backend.reconfigure_connected_outputs(true, ConnectorProbe::Force)
         {
             warn!(%error, "failed to apply initial monitor configuration");
         }
@@ -194,7 +202,7 @@ impl NativeBackend {
         if let Some(device) = self.devices.remove(&device_id) {
             device.retire(&mut self.session, RetireReason::SourceInstallFailed);
         }
-        if let Err(error) = self.reconfigure_connected_outputs(true) {
+        if let Err(error) = self.reconfigure_connected_outputs(true, ConnectorProbe::Cached) {
             warn!(%error, "failed to repair outputs after discarding a DRM device");
         }
     }
@@ -202,6 +210,7 @@ impl NativeBackend {
     pub(crate) fn handle_session_event(
         &mut self,
         event: SessionEvent,
+        leds: smithay::input::keyboard::LedState,
     ) -> Result<Vec<NativeDrmSource>, NativeBackendError> {
         match event {
             SessionEvent::PauseSession => {
@@ -214,7 +223,11 @@ impl NativeBackend {
                 self.libinput
                     .resume()
                     .map_err(|()| NativeBackendError::LibinputResume)?;
-                self.input_drain.request();
+                if !self.input_drain.request() {
+                    debug!("draining resumed input devices before the first polled input event");
+                    self.drain_queued_input_devices(leds)
+                        .map_err(NativeBackendError::LibinputDispatch)?;
+                }
 
                 for device in self.devices.values_mut() {
                     match device.activate() {
@@ -231,7 +244,7 @@ impl NativeBackend {
                     }
                 }
                 let sources = self.open_missing_drm_devices();
-                self.reconfigure_connected_outputs(true)?;
+                self.reconfigure_connected_outputs(true, ConnectorProbe::Force)?;
                 self.session_access = NativeSessionAccess::Active;
                 self.restore_all_gamma();
                 Ok(sources)
@@ -256,7 +269,8 @@ impl NativeBackend {
                     .rendering_active()
                     .then(|| self.open_drm_device(device_id, path))
                     .flatten();
-                if let Err(error) = self.reconfigure_connected_outputs(true) {
+                if let Err(error) = self.reconfigure_connected_outputs(true, ConnectorProbe::Force)
+                {
                     warn!(%error, "failed to repair outputs after DRM device addition");
                 }
                 source
@@ -265,12 +279,16 @@ impl NativeBackend {
                 if !self.rendering_active() {
                     debug!(device_id, "deferring DRM change while session is paused");
                 } else if self.devices.contains_key(&device_id) {
-                    if let Err(error) = self.reconfigure_connected_outputs(true) {
+                    if let Err(error) =
+                        self.reconfigure_connected_outputs(true, ConnectorProbe::Force)
+                    {
                         warn!(device_id, %error, "failed to refresh changed DRM outputs");
                     }
                 } else if let Some(path) = self.known_drm_nodes.get(&device_id).cloned() {
                     let source = self.open_drm_device(device_id, path);
-                    if let Err(error) = self.reconfigure_connected_outputs(true) {
+                    if let Err(error) =
+                        self.reconfigure_connected_outputs(true, ConnectorProbe::Force)
+                    {
                         warn!(device_id, %error, "failed to configure newly opened DRM device");
                     }
                     return source;
@@ -295,7 +313,8 @@ impl NativeBackend {
                 } else {
                     debug!(device_id, "removed DRM device was not open");
                 }
-                if let Err(error) = self.reconfigure_connected_outputs(true) {
+                if let Err(error) = self.reconfigure_connected_outputs(true, ConnectorProbe::Cached)
+                {
                     warn!(%error, "failed to repair outputs after DRM device removal");
                 }
                 None
