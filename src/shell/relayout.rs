@@ -595,14 +595,15 @@ impl ShellState {
     }
 
     /// true while this view may only be drawn on the output it is presented on
-    pub(super) fn motion_owns_output_presentation(&self, view_id: ViewId) -> bool {
+    pub(super) fn view_presentation_is_output_confined(&self, view_id: ViewId) -> bool {
         self.views
             .iter()
             .find(|view| view.id() == view_id)
             .is_some_and(|view| {
-                live_or_retained_output_exclusive(
+                effective_output_exclusive(
                     view.motion.as_ref().map(GeometryMotion::exclusive_output),
                     self.presented_view_output_exclusive(view_id),
+                    self.desktop.presentation_is_output_confined(view_id),
                 )
             })
     }
@@ -662,7 +663,7 @@ impl ShellState {
         let seam = overlay
             .iter()
             .copied()
-            .filter(|id| !self.motion_owns_output_presentation(*id))
+            .filter(|id| !self.view_presentation_is_output_confined(*id))
             .collect::<Vec<_>>();
         let retained = batch
             .retained_background
@@ -730,6 +731,19 @@ impl ShellState {
         if batch.members.is_empty() && !retains {
             self.clear_visual_phase();
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn install_relayout_batch_for_test(&mut self, members: Vec<ViewId>) {
+        let generation = self.next_generation();
+        self.install_visual_phase(RelayoutBatch {
+            source_order: members.clone(),
+            target_order: members.clone(),
+            members,
+            retained_background: Vec::new(),
+            clock: Some(MotionClock::new(generation, self.animations.window_move())),
+            pending: None,
+        });
     }
 }
 
@@ -879,8 +893,8 @@ fn compose_relayout_order(
     composed
 }
 
-fn live_or_retained_output_exclusive(live: Option<bool>, retained: bool) -> bool {
-    live.unwrap_or(retained)
+fn effective_output_exclusive(live: Option<bool>, retained: Option<bool>, settled: bool) -> bool {
+    live.unwrap_or_else(|| retained.unwrap_or(settled))
 }
 
 #[cfg(test)]
@@ -888,8 +902,8 @@ mod tests {
     use super::{
         LayoutRepositionPolicy, MemberIneligibility, RelayoutPrimitive,
         candidate_output_ownership_is_valid, classify_geometry, compose_relayout_order,
-        forced_source_geometry, ineligible_member, keyboard_output_reposition,
-        live_or_retained_output_exclusive,
+        effective_output_exclusive, forced_source_geometry, ineligible_member,
+        keyboard_output_reposition,
     };
     use crate::shell::transition::resize::ResizeGeometry;
     use crate::{desktop::DesktopState, layout::LayoutRect};
@@ -1045,11 +1059,13 @@ mod tests {
     }
 
     #[test]
-    fn interrupted_movement_retains_its_output_boundary_until_the_next_owner() {
-        assert!(live_or_retained_output_exclusive(None, true));
-        assert!(live_or_retained_output_exclusive(Some(true), false));
-        assert!(!live_or_retained_output_exclusive(Some(false), true));
-        assert!(!live_or_retained_output_exclusive(None, false));
+    fn live_crossing_overrides_retained_and_scrolling_output_confinement() {
+        assert!(effective_output_exclusive(None, Some(true), false));
+        assert!(effective_output_exclusive(Some(true), Some(false), false));
+        assert!(!effective_output_exclusive(Some(false), Some(true), true));
+        assert!(!effective_output_exclusive(None, Some(false), true));
+        assert!(effective_output_exclusive(None, None, true));
+        assert!(!effective_output_exclusive(None, None, false));
     }
 
     #[test]
