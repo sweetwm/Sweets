@@ -9,6 +9,11 @@ const RIGHT: LayoutRect = LayoutRect {
     size: (1000, 600),
 };
 
+const FAR_RIGHT: LayoutRect = LayoutRect {
+    location: (2000, 0),
+    size: (1000, 600),
+};
+
 /// two side-by-side monitors, each showing a scrolling workspace with the
 /// left one selected
 fn two_strips() -> DesktopState {
@@ -56,6 +61,46 @@ fn an_arrival_is_a_column_of_its_own_after_the_focused_column_and_is_shown() {
     assert_eq!(rect(&desktop, second).size.1, 600);
     assert_eq!(left_edge(&desktop, first), 1500);
     assert_eq!(left_edge(&desktop, second), 1000);
+}
+
+#[test]
+fn a_return_through_a_third_output_restores_the_scrolling_slot_it_left() {
+    let mut desktop = strip_desktop();
+    desktop.sync_outputs(vec![
+        OutputDescriptor::test("left", OUTPUT),
+        OutputDescriptor::test("middle", RIGHT),
+        OutputDescriptor::test("right", FAR_RIGHT),
+    ]);
+    assert!(desktop.focus_output(Direction::Right));
+    assert!(desktop.focus_output(Direction::Right));
+    assert!(desktop.set_layout(LayoutKind::Scrolling));
+    let views = (0..4).map(|_| open(&mut desktop)).collect::<Vec<_>>();
+    let travelling = views[0];
+    assert!(desktop.focus_and_reveal(travelling));
+    let home = desktop
+        .workspace_for_view(travelling)
+        .unwrap_or_else(|| panic!("the mapped view has a workspace"));
+    let before = desktop
+        .workspace(home)
+        .map(|workspace| workspace.tiled_order.clone())
+        .unwrap_or_else(|| panic!("the scrolling workspace exists"));
+
+    for direction in [
+        Direction::Left,
+        Direction::Right,
+        Direction::Left,
+        Direction::Left,
+        Direction::Right,
+        Direction::Right,
+    ] {
+        assert!(desktop.move_tiled_focused_across_output(direction));
+    }
+
+    let after = desktop
+        .workspace(home)
+        .map(|workspace| workspace.tiled_order.clone())
+        .unwrap_or_else(|| panic!("the scrolling workspace exists"));
+    assert_eq!(after, before);
 }
 
 #[test]

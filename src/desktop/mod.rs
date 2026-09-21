@@ -379,7 +379,7 @@ struct ViewRecord {
     stacking: StackingClass,
     auto_focus_on_map: bool,
     pinned: Option<OutputId>,
-    slot_memory: Option<SlotMemory>,
+    slot_memories: Vec<SlotMemory>,
     column: Option<scrolling::ColumnId>,
     column_width: scrolling::ColumnWidthState,
     column_weight: u32,
@@ -389,7 +389,7 @@ struct ViewRecord {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct UrgencyMark(u64);
 
-/// tiled slot a view occupied in the workspace it was moved out of
+/// tiled slot a view occupied in one workspace it was moved out of
 #[derive(Clone, Copy)]
 struct SlotMemory {
     workspace: WorkspaceRef,
