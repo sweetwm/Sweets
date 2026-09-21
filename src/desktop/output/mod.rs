@@ -114,6 +114,20 @@ impl DesktopState {
         self.select_output(output)
     }
 
+    /// selects an existing output by identity, including when it is already selected
+    pub(crate) fn select_output_named(&mut self, name: &str) -> bool {
+        let Some(output) = self
+            .outputs
+            .iter()
+            .find(|output| output.name == name)
+            .map(|output| output.id)
+        else {
+            return false;
+        };
+        self.select_output(output);
+        true
+    }
+
     pub(crate) fn focus_output(&mut self, direction: Direction) -> bool {
         let Some(output) = self.adjacent_output(direction) else {
             return false;

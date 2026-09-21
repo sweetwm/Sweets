@@ -203,6 +203,11 @@ impl ShellState {
 
     /// settles every transition presenting a transformed sample
     pub(crate) fn settle_transformed_presentations(&mut self) -> bool {
+        // A preview is direct manipulation of the desktop's projection. A
+        // press/grab takes that ownership back before resolving its target.
+        if self.workspace_is_driven() {
+            return self.settle_visual_presentation();
+        }
         let mut changed = false;
         // a resize that took over an opening carries the rest of that
         // transform, so it draws away from its slot for exactly the same

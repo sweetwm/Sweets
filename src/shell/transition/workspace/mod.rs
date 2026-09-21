@@ -9,7 +9,11 @@ use tracing::debug;
 
 use crate::shell::{ShellState, hit_test::SceneDamage};
 
+mod driven;
 mod state;
+#[cfg(test)]
+mod tests;
+use state::Progress;
 pub(in crate::shell) use state::WorkspaceTransition;
 
 #[derive(Clone)]
@@ -20,6 +24,9 @@ pub(in crate::shell) struct WorkspaceSwitchIntent {
     output_bounds: LayoutRect,
     spec: sweets_config::AnimationSpec,
     direction: sweets_config::WorkspaceAnimationDirection,
+    progress: Progress,
+    preview: Option<crate::desktop::WorkspacePreview>,
+    generation: Option<crate::animation::TransitionGeneration>,
 }
 
 impl ShellState {
@@ -62,6 +69,9 @@ impl ShellState {
                     output_bounds,
                     spec: spec.animation(),
                     direction: spec.direction(),
+                    progress: Progress::default(),
+                    preview: None,
+                    generation: None,
                 });
         }
     }
@@ -97,8 +107,11 @@ impl ShellState {
         let mut changed = false;
         for intent in intents {
             let source = self.workspace_visuals(source_order, intent.source);
-            let target = self.workspace_visuals(target_order, intent.target);
-            let generation = self.next_generation();
+            let target = intent.preview.as_ref().map_or_else(
+                || self.workspace_visuals(target_order, intent.target),
+                |preview| preview.views.clone(),
+            );
+            let generation = intent.generation.unwrap_or_else(|| self.next_generation());
             let previous = self
                 .presentation
                 .workspaces
@@ -159,10 +172,29 @@ impl ShellState {
         let accepted = self.presentation.workspaces.iter().any(|transition| {
             transition.output_name() == output_name && transition.has_pending_sample()
         });
+        let mut returned = false;
         self.presentation.workspaces.retain_mut(|transition| {
-            transition.output_name() != output_name || !transition.accept()
+            if transition.output_name() != output_name {
+                return true;
+            }
+            let endpoint = transition.accept();
+            returned |= endpoint && transition.returning();
+            !endpoint
         });
+        if returned {
+            self.settle_visual_presentation();
+            self.finish_resize_transactions();
+        }
         self.accept_special_workspace_transition_frame(output_name) || accepted
+    }
+
+    pub(crate) fn workspace_transition_owns_output(&self, output_name: &str) -> bool {
+        self.special_workspace_transition_paces_output(output_name)
+            || self
+                .presentation
+                .workspaces
+                .iter()
+                .any(|transition| transition.output_name() == output_name)
     }
 
     pub(crate) fn workspace_transition_paces_output(&self, output_name: &str) -> bool {
@@ -171,7 +203,7 @@ impl ShellState {
                 .presentation
                 .workspaces
                 .iter()
-                .any(|transition| transition.output_name() == output_name)
+                .any(|transition| transition.output_name() == output_name && transition.paces())
     }
 
     pub(crate) fn settle_workspace_transitions(&mut self) -> bool {
@@ -257,8 +289,8 @@ fn switched_workspace(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{WorkspaceSwitchIntent, WorkspaceTransition, switched_workspace};
+mod intent_tests {
+    use super::{Progress, WorkspaceSwitchIntent, WorkspaceTransition, switched_workspace};
     use crate::{
         animation::TransitionGeneration,
         desktop::{OutputDescriptor, OutputIdentity, WorkspaceId},
@@ -291,6 +323,9 @@ mod tests {
             output_bounds: bounds,
             spec: spec.animation(),
             direction: spec.direction(),
+            progress: Progress::default(),
+            preview: None,
+            generation: None,
         }
     }
 

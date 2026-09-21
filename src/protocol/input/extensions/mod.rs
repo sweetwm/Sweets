@@ -157,6 +157,9 @@ impl State {
         reason: PointerSuspension,
         time: u32,
     ) {
+        if self.shell.workspace_is_driven() && self.settle_visual_presentation() {
+            self.redraw_requested = true;
+        }
         if self.pointer_extensions.suspensions.suspend(reason) {
             self.cancel_pointer_gesture(time);
             self.deactivate_pointer_constraint(time, true);

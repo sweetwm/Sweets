@@ -64,7 +64,7 @@ impl State {
         let sliding = self
             .shell
             .selected_output_name()
-            .is_some_and(|output| self.shell.workspace_transition_paces_output(output));
+            .is_some_and(|output| self.shell.workspace_transition_owns_output(output));
         if sliding {
             debug!("declined to open the recent-windows switcher during a workspace transition");
             return false;

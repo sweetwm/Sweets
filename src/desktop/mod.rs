@@ -33,6 +33,7 @@ mod style;
 #[cfg(test)]
 mod style_tests;
 mod workspace;
+pub(crate) use workspace::WorkspacePreview;
 
 pub(crate) use floating::{GrabKind, ResizeEdge};
 pub(crate) use navigation::{CycleDirection, Direction};
@@ -74,6 +75,7 @@ impl SpecialId {
 }
 
 /// one named special workspace and the desktop state it owns
+#[derive(Clone)]
 struct SpecialWorkspace {
     id: SpecialId,
     name: SpecialName,
@@ -355,6 +357,7 @@ fn constrain_aspect(mut size: (i32, i32), aspect: Option<((i32, i32), (i32, i32)
     size
 }
 
+#[derive(Clone)]
 struct ViewRecord {
     id: ViewId,
     workspace: WorkspaceRef,
@@ -393,6 +396,7 @@ struct SlotMemory {
     after: Option<ViewId>,
 }
 
+#[derive(Clone)]
 struct WorkspaceRecord {
     id: WorkspaceRef,
     tiled_order: Vec<ViewId>,
@@ -448,6 +452,7 @@ impl WorkspaceRecord {
     }
 }
 
+#[derive(Clone)]
 struct OutputRecord {
     id: OutputId,
     identity: OutputIdentity,
@@ -459,6 +464,7 @@ struct OutputRecord {
     previous_workspace: Option<WorkspaceId>,
 }
 
+#[derive(Clone)]
 struct OutputMemory {
     id: OutputId,
     identity: OutputIdentity,
@@ -472,6 +478,7 @@ struct WorkspacePin {
     monitor: String,
 }
 
+#[derive(Clone)]
 pub(crate) struct DesktopState {
     views: Vec<ViewRecord>,
     workspaces: Vec<WorkspaceRecord>,

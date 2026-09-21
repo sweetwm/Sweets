@@ -241,6 +241,10 @@ impl super::ShellState {
     /// audits the settled desktop and reports any confirmed divergence
     pub(super) fn audit_settled_presentation(&mut self, kind: SweepKind) {
         if let Some(owner) = self.presentation_owner() {
+            if owner == PresentationOwner::WorkspaceTransition && self.workspace_is_driven() {
+                self.presentation_audit.release();
+                return;
+            }
             if let Some(report) = self
                 .presentation_audit
                 .observe_held(owner, Instant::now(), kind)

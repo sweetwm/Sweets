@@ -25,7 +25,51 @@ pub(super) enum TiledEntry {
     Joined(usize, ColumnId),
 }
 
+/// an immutable proposal, computed by the same policy a committed switch uses
+#[derive(Clone)]
+pub(crate) struct WorkspacePreview {
+    pub(crate) source: WorkspaceId,
+    pub(crate) target: WorkspaceId,
+    pub(crate) output_name: String,
+    pub(crate) bounds: LayoutRect,
+    pub(crate) views: Vec<(ViewId, LayoutRect, LayoutRect)>,
+}
+
 impl DesktopState {
+    /// Computes only presentation data. No proposed desktop state survives this call.
+    pub(crate) fn preview_workspace(&self, target: WorkspaceId) -> Option<WorkspacePreview> {
+        if self.special_workspace_active() || !self.workspace_enabled(target) {
+            return None;
+        }
+        let output = self.selected_output_record()?;
+        let source = output.workspace?;
+        // Reusing the policy also covers output pins, per-monitor identities,
+        // fullscreen, scrolling cameras and floating placement without a second
+        // implementation. This copy exists only while preparing a gesture
+        let mut proposed = self.clone();
+        if !proposed.switch_workspace(target) {
+            return None;
+        }
+        let destination = proposed.selected_output_record()?;
+        let target = destination.workspace?;
+        if destination.id != output.id || target == source {
+            return None;
+        }
+        let views = proposed
+            .stacking_top_to_bottom()
+            .filter(|id| !proposed.is_pinned(*id))
+            .filter(|id| proposed.workspace_for_view(*id) == Some(target.into()))
+            .filter_map(|id| Some((id, proposed.target(id)?, proposed.content_target(id)?)))
+            .collect();
+        Some(WorkspacePreview {
+            source,
+            target,
+            output_name: output.name.clone(),
+            bounds: output.bounds,
+            views,
+        })
+    }
+
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> bool {
         if !self.workspace_enabled(workspace) {
             return false;
@@ -461,6 +505,39 @@ mod tests {
             OutputDescriptor::test("right", LayoutRect::new((800, 0), (1000, 700))),
         ]);
         desktop
+    }
+
+    #[test]
+    fn preview_preserves_logical_state_and_matches_the_eventual_switch() {
+        for mut desktop in [two_output_desktop(), per_monitor_desktop()] {
+            let source = desktop.create_view(false).expect("source");
+            desktop.map_view(source);
+            desktop.switch_workspace(workspace(3));
+            let neighbour = desktop.create_view(false).expect("neighbour");
+            desktop.map_view(neighbour);
+            desktop.switch_workspace(workspace(1));
+            let before = desktop.workspace_snapshots();
+            let recency = desktop.recent_views();
+            let previous = desktop.previous_workspace_of_selected_output();
+            let preview = desktop
+                .preview_workspace(workspace(3))
+                .expect("local preview");
+            assert_eq!(desktop.workspace_snapshots(), before);
+            assert_eq!(desktop.focused(), Some(source));
+            assert_eq!(desktop.recent_views(), recency);
+            assert_eq!(desktop.previous_workspace_of_selected_output(), previous);
+            assert!(!desktop.is_visible(neighbour));
+            assert_eq!(preview.output_name, "left");
+            assert!(desktop.switch_workspace(preview.target));
+            assert_eq!(
+                preview.views,
+                vec![(
+                    neighbour,
+                    desktop.target(neighbour).expect("outer"),
+                    desktop.content_target(neighbour).expect("content")
+                )]
+            );
+        }
     }
 
     #[test]

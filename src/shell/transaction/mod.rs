@@ -1148,11 +1148,19 @@ impl ShellState {
             .iter()
             .filter_map(|view| {
                 let id = view.id();
+                let preview = self.workspace_preview_target(id);
+                let (outer, content, output) = preview.or_else(|| {
+                    Some((
+                        self.desktop.target(id)?,
+                        self.desktop.content_target(id)?,
+                        self.desktop.output_name_for_view(id)?,
+                    ))
+                })?;
                 let target = PresentedTarget {
-                    outer: self.desktop.target(id)?,
-                    content: self.desktop.content_target(id)?,
-                    output_name: self.desktop.output_name_for_view(id)?.to_owned(),
-                    confined: self.desktop.presentation_is_output_confined(id),
+                    outer,
+                    content,
+                    output_name: output.to_owned(),
+                    confined: preview.is_some() || self.desktop.presentation_is_output_confined(id),
                 };
                 // equal geometry is not sufficient when a hidden view re-enters
                 let held = self.presentation.presented.view(id);
@@ -1172,7 +1180,7 @@ impl ShellState {
                 let presented_output = held
                     .map(scene::PresentedView::output_name)
                     .unwrap_or(target.output_name.as_str());
-                let stale_configure = self.desktop.is_visible(id)
+                let stale_configure = (preview.is_some() || self.desktop.is_visible(id))
                     && configure_is_stale(
                         entering_presentation,
                         view.configured_content_size(),
@@ -1253,7 +1261,8 @@ impl ShellState {
             }
             // destination outside the visible presentation cannot answer a
             // fence
-            let visible = self.desktop.is_visible(*view_id);
+            let visible = self.desktop.is_visible(*view_id)
+                || self.workspace_preview_target(*view_id).is_some();
             if !visible {
                 unfenced.push(*view_id);
             }

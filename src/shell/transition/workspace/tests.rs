@@ -1,0 +1,150 @@
+use super::state::WorkspaceTransition;
+use crate::{
+    animation::TransitionGeneration,
+    desktop::{DesktopState, WorkspaceId},
+    layout::LayoutRect,
+};
+use std::time::Duration;
+
+use super::WorkspaceSwitchIntent;
+
+fn intent(source: u8, target: u8) -> WorkspaceSwitchIntent {
+    let animations = sweets_config::load_source(
+        std::path::Path::new("/test/workspace.lua"),
+        b"sweets.animations({ workspace_switch = { duration = 100, curve = { 0, 0, 1, 1 } } })",
+    )
+    .expect("valid animation config")
+    .animations();
+    WorkspaceSwitchIntent {
+        source: WorkspaceId::from_number(source).expect("workspace"),
+        target: WorkspaceId::from_number(target).expect("workspace"),
+        output_name: "test".to_owned(),
+        output_bounds: LayoutRect::new((0, 0), (100, 80)),
+        spec: animations.workspace_switch().animation(),
+        direction: sweets_config::WorkspaceAnimationDirection::Horizontal,
+        progress: super::state::Progress::default(),
+        preview: None,
+        generation: None,
+    }
+}
+
+#[test]
+fn switch_starts_exactly_and_reverse_retargets_from_accepted_pixels() {
+    let mut desktop = DesktopState::default();
+    let first = desktop.create_view(false).expect("first view id");
+    let second = desktop.create_view(false).expect("second view id");
+    let geometry = LayoutRect::new((0, 0), (100, 80));
+    let mut forward = WorkspaceTransition::new(
+        TransitionGeneration::FIRST,
+        intent(1, 2),
+        vec![(first, geometry, geometry)],
+        vec![(second, geometry, geometry)],
+        None,
+    )
+    .expect("visible switch");
+
+    assert!(forward.prepare(Duration::ZERO));
+    assert_eq!(
+        forward.geometry(first, true).map(|value| value.0.location),
+        Some((0, 0))
+    );
+    assert_eq!(
+        forward.geometry(second, true).map(|value| value.0.location),
+        Some((100, 0))
+    );
+    assert!(!forward.accept());
+    assert!(forward.prepare(Duration::from_millis(50)));
+    assert!(!forward.accept());
+    assert_eq!(
+        forward.accepted_offset(first).map(|point| point.x),
+        Some(-50)
+    );
+    assert_eq!(
+        forward.accepted_offset(second).map(|point| point.x),
+        Some(50)
+    );
+
+    let mut reverse = WorkspaceTransition::new(
+        TransitionGeneration::FIRST.next(),
+        intent(2, 1),
+        vec![(second, geometry, geometry)],
+        vec![(first, geometry, geometry)],
+        Some(&forward),
+    )
+    .expect("reverse switch");
+    assert!(reverse.prepare(Duration::from_millis(50)));
+    assert_eq!(
+        reverse.accepted_offset(second).map(|point| point.x),
+        Some(50)
+    );
+    assert_eq!(
+        reverse.accepted_offset(first).map(|point| point.x),
+        Some(-50)
+    );
+    assert!(!reverse.accept());
+    assert!(reverse.prepare(Duration::from_millis(150)));
+    assert!(reverse.accept());
+    assert_eq!(reverse.accepted_offset(first).map(|point| point.x), Some(0));
+}
+#[test]
+fn driven_reversal_stalls_and_release_uses_only_accepted_pixels() {
+    use super::state::Progress;
+    let first = crate::desktop::ViewId::for_test(1);
+    let second = crate::desktop::ViewId::for_test(2);
+    let geometry = LayoutRect::new((0, 0), (100, 80));
+    for commit in [false, true] {
+        let mut driven_intent = intent(1, 2);
+        driven_intent.progress = Progress::Driven(0.0);
+        let mut driven = WorkspaceTransition::new(
+            TransitionGeneration::FIRST,
+            driven_intent,
+            vec![(first, geometry, geometry)],
+            vec![(second, geometry, geometry)],
+            None,
+        )
+        .expect("preview");
+        assert!(!driven.paces());
+        for (millis, position, offset) in [(10, 0.7, -70), (20, 0.3, -30)] {
+            assert!(driven.drive(position));
+            assert!(driven.prepare(Duration::from_millis(millis)));
+            assert!(!driven.accept());
+            assert_eq!(driven.accepted_offset(first).map(|p| p.x), Some(offset));
+            assert!(!driven.paces());
+            assert!(!driven.prepare(Duration::from_secs(100)));
+        }
+        assert!(!driven.drive(f64::NAN));
+        // this position has never reached the renderer and must not become
+        // the origin of either release animation
+        assert!(driven.drive(0.9));
+        assert!(driven.prepare(Duration::from_millis(30)));
+        let mut released = if commit {
+            WorkspaceTransition::new(
+                TransitionGeneration::FIRST.next(),
+                intent(1, 2),
+                vec![(first, geometry, geometry)],
+                vec![(second, geometry, geometry)],
+                Some(&driven),
+            )
+            .expect("clocked handoff")
+        } else {
+            driven.return_to_source();
+            driven
+        };
+        assert!(released.prepare(Duration::from_millis(40)));
+        assert_eq!(
+            released.geometry(first, true).map(|v| v.0.location.0),
+            Some(-30)
+        );
+        assert!(!released.accept());
+        assert!(released.prepare(Duration::from_millis(140)));
+        assert!(released.accept());
+        assert_eq!(
+            released.accepted_offset(first).map(|p| p.x),
+            Some(if commit { -100 } else { 0 })
+        );
+        assert_eq!(
+            released.accepted_offset(second).map(|p| p.x),
+            Some(if commit { 0 } else { 100 })
+        );
+    }
+}

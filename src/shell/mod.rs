@@ -1176,6 +1176,9 @@ impl ShellState {
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> WorkspaceActionOutcome {
+        if self.workspace_is_driven() {
+            self.settle_visual_presentation();
+        }
         let workspace = self.back_and_forth_target(workspace);
         self.prepare_workspace_switch_intent();
         self.capture_workspace_switch_presentation();
