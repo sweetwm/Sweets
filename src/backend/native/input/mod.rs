@@ -1,10 +1,13 @@
 mod overrides;
 
+use std::io;
+
 use smithay::backend::{
     input::{Device, Event, InputEvent, Switch, SwitchState, SwitchToggleEvent},
     libinput::LibinputInputBackend,
 };
 use smithay::input::keyboard::LedState;
+use smithay::reexports::input::{self as libinput, event};
 use sweets_config::InputSelector;
 use tracing::{debug, info, trace, warn};
 
@@ -35,6 +38,33 @@ fn switch_trigger(
 }
 
 impl NativeBackend {
+    /// Drains the device lifecycle batch libinput queues synchronously while
+    /// assigning or resuming a seat, before its fd necessarily becomes ready.
+    pub(super) fn drain_queued_input_devices(&mut self, leds: LedState) -> io::Result<()> {
+        self.libinput.dispatch()?;
+        let events = self.libinput.by_ref().collect::<Vec<_>>();
+
+        for event in events {
+            match event {
+                libinput::Event::Device(event::DeviceEvent::Added(event)) => {
+                    let device = event::EventTrait::device(&event);
+                    self.handle_input_event(InputEvent::DeviceAdded { device }, leds);
+                }
+                libinput::Event::Device(event::DeviceEvent::Removed(event)) => {
+                    let device = event::EventTrait::device(&event);
+                    self.handle_input_event(InputEvent::DeviceRemoved { device }, leds);
+                }
+                libinput::Event::Switch(event::SwitchEvent::Toggle(event)) => {
+                    let _ = self.handle_switch_toggle(&event);
+                }
+                _ => {
+                    warn!("ignored a non-lifecycle event in libinput's synchronous device batch");
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// whether any lid this seat has is shut, None when the seat has no lid
     pub(crate) fn lid_is_closed(&self) -> Option<bool> {
         let mut lid = None;

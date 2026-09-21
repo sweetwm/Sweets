@@ -229,10 +229,11 @@ impl State {
             self.cancel_native_recovery(loop_handle);
             self.suspend_native_session_policy();
         }
+        let leds = self.keyboard_led_state();
         let sources = match self
             .backend
             .native_mut()
-            .map(|backend| backend.handle_session_event(event))
+            .map(|backend| backend.handle_session_event(event, leds))
         {
             Some(Ok(sources)) => sources,
             Some(Err(error)) => {
@@ -258,7 +259,6 @@ impl State {
             self.release_all_timing();
             return;
         }
-        let leds = self.keyboard_led_state();
         self.backend.update_keyboard_leds(leds);
         if self
             .backend

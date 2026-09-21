@@ -209,6 +209,7 @@ pub(crate) enum NativeBackendError {
     Session(libseat::Error),
     Udev(io::Error),
     LibinputSeat,
+    LibinputDispatch(io::Error),
     LibinputResume,
     NoUsableOutputs,
     OutputConfig(OutputConfigError),
@@ -273,6 +274,12 @@ impl fmt::Display for NativeBackendError {
                 )
             }
             Self::LibinputSeat => write!(formatter, "failed to assign libinput to the active seat"),
+            Self::LibinputDispatch(error) => {
+                write!(
+                    formatter,
+                    "failed to enumerate native input devices: {error}"
+                )
+            }
             Self::LibinputResume => {
                 write!(formatter, "failed to resume native input devices")
             }
@@ -365,6 +372,7 @@ impl Error for NativeBackendError {
         match self {
             Self::Session(error) => Some(error),
             Self::Udev(error) => Some(error),
+            Self::LibinputDispatch(error) => Some(error),
             Self::LibinputSeat | Self::LibinputResume => None,
             Self::NoUsableOutputs | Self::NoCrtc { .. } | Self::UnknownOutput { .. } => None,
             Self::OutputConfig(error) => Some(error),

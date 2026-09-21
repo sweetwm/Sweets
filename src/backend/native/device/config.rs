@@ -9,7 +9,7 @@ use super::NativeDrmDevice;
 use crate::backend::{
     native::{
         NativeBackendError,
-        connector::discover_connectors,
+        connector::{ConnectorProbe, discover_connectors},
         output::{InitialOutputState, NativeOutput, supports_rgb_range},
     },
     output_config::{
@@ -24,8 +24,9 @@ const UNKNOWN: &str = "Unknown";
 impl NativeDrmDevice {
     pub(in crate::backend::native) fn connected_outputs(
         &self,
+        probe: ConnectorProbe,
     ) -> Result<Vec<ConnectedOutput>, NativeBackendError> {
-        discover_connectors(&self.drm, self.id, &self.path)?
+        discover_connectors(&self.drm, self.id, &self.path, probe)?
             .into_iter()
             .map(|candidate| {
                 let adaptive_sync_supported =
@@ -81,7 +82,8 @@ impl NativeDrmDevice {
         rules: &[sweets_config::MonitorRule],
         power_states: &HashMap<String, bool>,
     ) -> Result<Vec<OutputHeadSnapshot>, NativeBackendError> {
-        let candidates = discover_connectors(&self.drm, self.id, &self.path)?;
+        let candidates =
+            discover_connectors(&self.drm, self.id, &self.path, ConnectorProbe::Cached)?;
         candidates
             .into_iter()
             .filter_map(|candidate| {
@@ -173,7 +175,8 @@ impl NativeDrmDevice {
         gamma_outputs: &mut HashSet<String>,
         retired_gamma_controls: &mut HashSet<String>,
     ) -> Result<bool, NativeBackendError> {
-        let candidates = discover_connectors(&self.drm, self.id, &self.path)?;
+        let candidates =
+            discover_connectors(&self.drm, self.id, &self.path, ConnectorProbe::Cached)?;
         let assignments = allocate_crtcs(&candidates, desired, &self.outputs)?;
         if topology_matches(&candidates, desired, &assignments, &self.outputs) {
             return Ok(false);
@@ -269,7 +272,8 @@ impl NativeDrmDevice {
         &self,
         desired: &[DesiredOutputState],
     ) -> Result<(), NativeBackendError> {
-        let candidates = discover_connectors(&self.drm, self.id, &self.path)?;
+        let candidates =
+            discover_connectors(&self.drm, self.id, &self.path, ConnectorProbe::Cached)?;
         allocate_crtcs(&candidates, desired, &self.outputs).map(|_| ())
     }
 }
