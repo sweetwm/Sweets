@@ -69,6 +69,7 @@ mod shell;
 mod state;
 pub(crate) mod surface;
 mod switcher;
+pub(crate) mod test_workspace;
 mod unhandled;
 mod xwayland;
 

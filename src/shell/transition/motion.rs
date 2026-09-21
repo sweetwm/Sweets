@@ -201,6 +201,24 @@ impl MotionCore {
         Some((progress, endpoint))
     }
 
+    /// accounts for an input-driven frame without starting or advancing a clock
+    pub(in crate::shell) fn begin_external_sample(&mut self, sampled_at: Duration) -> bool {
+        if self
+            .sampled_through
+            .is_some_and(|through| sampled_at <= through)
+        {
+            return false;
+        }
+        self.sampled_through = Some(sampled_at);
+        self.damage_commit.increment();
+        true
+    }
+
+    pub(in crate::shell) fn restart(&mut self) {
+        self.phase = MotionPhase::Source;
+        self.sampled_through = None;
+    }
+
     pub(in crate::shell) fn frame(&self, sampled_at: Duration) -> AnimationFrameSample {
         AnimationFrameSample::new(self.generation, sampled_at)
     }

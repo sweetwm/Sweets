@@ -77,7 +77,9 @@ impl ShellState {
             // slot-sized buffer with an arbitrary fallback before restore.
             self.presented_view_target(id).map(|(_, content)| content)
         } else {
-            self.desktop.content_target(id)
+            self.workspace_preview_target(id)
+                .map(|(_, content, _)| content)
+                .or_else(|| self.desktop.content_target(id))
         };
         self.sync_toplevel_configure_to(id, target).is_some()
     }

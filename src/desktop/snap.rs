@@ -54,6 +54,7 @@ impl SnapTarget {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct SnapCandidates {
     bounds: LayoutRect,
     windows: Vec<LayoutRect>,
@@ -66,12 +67,13 @@ impl SnapCandidates {
 }
 
 /// captured target on each axis, held across motion events
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct SnapLatch {
     horizontal: Option<SnapTarget>,
     vertical: Option<SnapTarget>,
 }
 
+#[derive(Clone)]
 pub(super) struct FloatingSnap {
     pub(super) view_id: ViewId,
     policy: SnapConfig,

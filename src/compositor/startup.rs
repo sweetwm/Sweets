@@ -229,6 +229,8 @@ impl Runtime {
                 BackendMode::Native
             ));
         compositor.test_lid = test_lid;
+        crate::protocol::test_workspace::install(&event_loop.handle(), mode == BackendMode::Native)
+            .context("installing synthetic workspace input")?;
         let mut backend = StartupBackend::new(backend, native_sources, event_loop.handle());
         if let Some(feedback) = backend.dmabuf_feedback() {
             compositor.install_dmabuf_global(&feedback);

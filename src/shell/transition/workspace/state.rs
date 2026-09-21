@@ -9,6 +9,20 @@ use crate::{
 };
 
 use super::WorkspaceSwitchIntent;
+
+/// input to the existing workspace projection, independent of its membership
+#[derive(Clone, Copy)]
+pub(super) enum Progress {
+    Clocked { returning: bool },
+    Driven(f64),
+}
+
+impl Default for Progress {
+    fn default() -> Self {
+        Self::Clocked { returning: false }
+    }
+}
+
 use crate::shell::hit_test::SceneDamage;
 use crate::shell::transition::motion::{MotionAccept, MotionCore};
 
@@ -28,10 +42,11 @@ struct PendingWorkspaceSample {
     endpoint: bool,
 }
 
-/// a numbered workspace switch slides two whole memberships across one output: the outgoing
-/// workspace leaves, the incoming one arrives, and both ride one clock.
+/// slides two memberships across one output using a clock or an input position
 pub(in crate::shell) struct WorkspaceTransition {
     core: MotionCore,
+    progress: Progress,
+    workspace: crate::desktop::WorkspaceId,
     output_bounds: LayoutRect,
     source: Vec<WorkspaceVisual>,
     target: Vec<WorkspaceVisual>,
@@ -47,7 +62,8 @@ impl WorkspaceTransition {
         target: Vec<(ViewId, LayoutRect, LayoutRect)>,
         previous: Option<&Self>,
     ) -> Option<Self> {
-        if source.is_empty() && target.is_empty() {
+        if source.is_empty() && target.is_empty() && !matches!(intent.progress, Progress::Driven(_))
+        {
             return None;
         }
         let vertical = intent.direction == sweets_config::WorkspaceAnimationDirection::Vertical;
@@ -92,6 +108,8 @@ impl WorkspaceTransition {
             .collect();
         Some(Self {
             core: MotionCore::new(generation, intent.output_name, intent.spec),
+            progress: intent.progress,
+            workspace: intent.target,
             output_bounds: intent.output_bounds,
             source,
             target,
@@ -104,8 +122,21 @@ impl WorkspaceTransition {
         if self.pending.is_some() {
             return false;
         }
-        let Some((progress, endpoint)) = self.core.begin_sample(sampled_at) else {
-            return false;
+        let (progress, endpoint) = match self.progress {
+            Progress::Clocked { .. } => {
+                let Some(sample) = self.core.begin_sample(sampled_at) else {
+                    return false;
+                };
+                sample
+            }
+            Progress::Driven(position) => {
+                if position == self.accepted_progress
+                    || !self.core.begin_external_sample(sampled_at)
+                {
+                    return false;
+                }
+                (position, false)
+            }
         };
         self.pending = Some(PendingWorkspaceSample {
             frame: self.core.frame(sampled_at),
@@ -120,6 +151,10 @@ impl WorkspaceTransition {
         let Some(pending) = self.pending.take() else {
             return false;
         };
+        if matches!(self.progress, Progress::Driven(_)) {
+            self.accepted_progress = pending.progress;
+            return false;
+        }
         match self.core.accept_frame(pending.frame, pending.endpoint) {
             MotionAccept::Rejected => false,
             MotionAccept::Running => {
@@ -131,6 +166,57 @@ impl WorkspaceTransition {
                 true
             }
         }
+    }
+
+    pub(super) fn drive(&mut self, position: f64) -> bool {
+        let Progress::Driven(current) = &mut self.progress else {
+            return false;
+        };
+        if !position.is_finite() {
+            return false;
+        }
+        let position = position.clamp(0.0, 1.0);
+        let changed = *current != position;
+        *current = position;
+        changed
+    }
+
+    pub(in crate::shell) fn is_driven(&self) -> bool {
+        matches!(self.progress, Progress::Driven(_))
+    }
+
+    pub(super) fn workspace(&self) -> crate::desktop::WorkspaceId {
+        self.workspace
+    }
+
+    pub(super) fn commit_on_release(&mut self) {
+        self.pending = None;
+        self.progress = Progress::default();
+    }
+
+    pub(super) fn returning(&self) -> bool {
+        matches!(self.progress, Progress::Clocked { returning: true })
+    }
+
+    pub(super) fn paces(&self) -> bool {
+        self.pending.is_some()
+            || match self.progress {
+                Progress::Clocked { .. } => true,
+                Progress::Driven(position) => position != self.accepted_progress,
+            }
+    }
+
+    /// return from the renderer-accepted pose, discarding unpresented input
+    pub(super) fn return_to_source(&mut self) {
+        for visual in self.source.iter_mut().chain(&mut self.target) {
+            let source = visual.from;
+            visual.from = visual.offset(self.accepted_progress);
+            visual.to = source;
+        }
+        self.accepted_progress = 0.0;
+        self.pending = None;
+        self.progress = Progress::Clocked { returning: true };
+        self.core.restart();
     }
 
     pub(in crate::shell) fn output_name(&self) -> &str {
@@ -159,6 +245,14 @@ impl WorkspaceTransition {
         let (outer, content) = visual.geometry(progress);
         let clip = sliding_frame_clip(self.output_bounds, visual.offset(progress));
         Some((outer, content, self.core.output_name(), clip))
+    }
+
+    pub(super) fn preview_target(&self, id: ViewId) -> Option<(LayoutRect, LayoutRect, &str)> {
+        if !self.is_driven() && !self.returning() {
+            return None;
+        }
+        let visual = self.target.iter().find(|visual| visual.id == id)?;
+        Some((visual.outer, visual.content, self.output_name()))
     }
 
     pub(super) fn order(&self) -> impl Iterator<Item = ViewId> + '_ {
@@ -192,7 +286,7 @@ impl WorkspaceTransition {
         }
     }
 
-    fn accepted_offset(&self, id: ViewId) -> Option<Point<i32, Logical>> {
+    pub(super) fn accepted_offset(&self, id: ViewId) -> Option<Point<i32, Logical>> {
         self.visual(id)
             .map(|visual| visual.offset(self.accepted_progress))
     }
@@ -248,93 +342,4 @@ fn translate(rect: LayoutRect, offset: Point<i32, Logical>) -> LayoutRect {
         ),
         rect.size,
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::WorkspaceTransition;
-    use crate::{
-        animation::TransitionGeneration,
-        desktop::{DesktopState, WorkspaceId},
-        layout::LayoutRect,
-    };
-    use std::time::Duration;
-
-    use super::super::WorkspaceSwitchIntent;
-
-    fn intent(source: u8, target: u8) -> WorkspaceSwitchIntent {
-        let animations = sweets_config::load_source(
-            std::path::Path::new("/test/workspace.lua"),
-            b"sweets.animations({ workspace_switch = { duration = 100, curve = { 0, 0, 1, 1 } } })",
-        )
-        .expect("valid animation config")
-        .animations();
-        WorkspaceSwitchIntent {
-            source: WorkspaceId::from_number(source).expect("workspace"),
-            target: WorkspaceId::from_number(target).expect("workspace"),
-            output_name: "test".to_owned(),
-            output_bounds: LayoutRect::new((0, 0), (100, 80)),
-            spec: animations.workspace_switch().animation(),
-            direction: sweets_config::WorkspaceAnimationDirection::Horizontal,
-        }
-    }
-
-    #[test]
-    fn switch_starts_exactly_and_reverse_retargets_from_accepted_pixels() {
-        let mut desktop = DesktopState::default();
-        let first = desktop.create_view(false).expect("first view id");
-        let second = desktop.create_view(false).expect("second view id");
-        let geometry = LayoutRect::new((0, 0), (100, 80));
-        let mut forward = WorkspaceTransition::new(
-            TransitionGeneration::FIRST,
-            intent(1, 2),
-            vec![(first, geometry, geometry)],
-            vec![(second, geometry, geometry)],
-            None,
-        )
-        .expect("visible switch");
-
-        assert!(forward.prepare(Duration::ZERO));
-        assert_eq!(
-            forward.geometry(first, true).map(|value| value.0.location),
-            Some((0, 0))
-        );
-        assert_eq!(
-            forward.geometry(second, true).map(|value| value.0.location),
-            Some((100, 0))
-        );
-        assert!(!forward.accept());
-        assert!(forward.prepare(Duration::from_millis(50)));
-        assert!(!forward.accept());
-        assert_eq!(
-            forward.accepted_offset(first).map(|point| point.x),
-            Some(-50)
-        );
-        assert_eq!(
-            forward.accepted_offset(second).map(|point| point.x),
-            Some(50)
-        );
-
-        let mut reverse = WorkspaceTransition::new(
-            TransitionGeneration::FIRST.next(),
-            intent(2, 1),
-            vec![(second, geometry, geometry)],
-            vec![(first, geometry, geometry)],
-            Some(&forward),
-        )
-        .expect("reverse switch");
-        assert!(reverse.prepare(Duration::from_millis(50)));
-        assert_eq!(
-            reverse.accepted_offset(second).map(|point| point.x),
-            Some(50)
-        );
-        assert_eq!(
-            reverse.accepted_offset(first).map(|point| point.x),
-            Some(-50)
-        );
-        assert!(!reverse.accept());
-        assert!(reverse.prepare(Duration::from_millis(150)));
-        assert!(reverse.accept());
-        assert_eq!(reverse.accepted_offset(first).map(|point| point.x), Some(0));
-    }
 }

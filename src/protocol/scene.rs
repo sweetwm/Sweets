@@ -44,7 +44,7 @@ impl State {
             .filter(|output| !self.shell.window_resize_paces_output(output))
             .filter(|output| !self.shell.window_open_paces_output(output))
             .filter(|output| !self.shell.window_close_paces_output(output))
-            .filter(|output| !self.shell.workspace_transition_paces_output(output))
+            .filter(|output| !self.shell.workspace_transition_owns_output(output))
             .map(str::to_owned)
             .collect()
     }
