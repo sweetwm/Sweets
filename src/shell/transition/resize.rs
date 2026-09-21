@@ -8,7 +8,9 @@ use crate::{
     layout::LayoutRect,
 };
 
-use super::motion::{GeometryMotion, MotionAccept, MotionCore, transform_layout_rect};
+use super::motion::{
+    GeometryMotion, MotionAccept, MotionCore, MotionSample, transform_layout_rect,
+};
 
 use crate::shell::{
     SceneBlur, ShellState, appearance::PresentedAppearance,
@@ -279,7 +281,7 @@ impl ResizeResidual {
 
 #[derive(Clone, Copy, Debug)]
 struct PendingResizeSample {
-    frame: AnimationFrameSample,
+    frame: Option<AnimationFrameSample>,
     geometry: ResizeGeometry,
     progress: f64,
     endpoint: bool,
@@ -383,14 +385,11 @@ impl WindowResize {
         self.core.paced_by(output_name)
     }
 
-    pub(in crate::shell) const fn coordinate_relayout(&mut self) {
-        self.core.coordinate_relayout();
-    }
-
     pub(in crate::shell) const fn is_coordinated_relayout(&self) -> bool {
         self.core.is_coordinated_relayout()
     }
 
+    #[cfg(test)]
     pub(in crate::shell) fn new(
         generation: TransitionGeneration,
         output_name: String,
@@ -399,10 +398,39 @@ impl WindowResize {
         residual: Option<ResizeResidual>,
         spec: sweets_config::AnimationSpec,
     ) -> Self {
+        Self::with_core(
+            MotionCore::new(generation, output_name, spec),
+            source,
+            target,
+            residual,
+        )
+    }
+
+    pub(in crate::shell) fn participant(
+        generation: TransitionGeneration,
+        output_name: String,
+        source: ResizeEnd,
+        target: ResizeEnd,
+        residual: Option<ResizeResidual>,
+    ) -> Self {
+        Self::with_core(
+            MotionCore::participant(generation, output_name),
+            source,
+            target,
+            residual,
+        )
+    }
+
+    fn with_core(
+        core: MotionCore,
+        source: ResizeEnd,
+        target: ResizeEnd,
+        residual: Option<ResizeResidual>,
+    ) -> Self {
         let (source, source_visual) = (source.geometry, source.visual);
         let (target, target_visual) = (target.geometry, target.visual);
         Self {
-            core: MotionCore::new(generation, output_name, spec),
+            core,
             source,
             target,
             source_visual,
@@ -438,10 +466,30 @@ impl WindowResize {
             interpolate_geometry(self.source, self.target, progress).unwrap_or(self.target)
         };
         self.pending = Some(PendingResizeSample {
-            frame: self.core.frame(sampled_at),
+            frame: Some(self.core.frame(sampled_at)),
             geometry,
             progress,
             endpoint,
+        });
+        true
+    }
+
+    pub(in crate::shell) fn prepare_shared(&mut self, sample: MotionSample) -> bool {
+        if self.pending.is_some() || !self.is_coordinated_relayout() {
+            return false;
+        }
+        let progress = sample.progress();
+        let geometry = if sample.is_source() {
+            self.source
+        } else {
+            interpolate_geometry(self.source, self.target, progress).unwrap_or(self.target)
+        };
+        self.core.prepare_shared();
+        self.pending = Some(PendingResizeSample {
+            frame: None,
+            geometry,
+            progress,
+            endpoint: sample.is_endpoint(),
         });
         true
     }
@@ -451,7 +499,10 @@ impl WindowResize {
             return false;
         };
         let (accepted_geometry, accepted_progress) = (pending.geometry, pending.progress);
-        match self.core.accept_frame(pending.frame, pending.endpoint) {
+        let Some(frame) = pending.frame else {
+            return false;
+        };
+        match self.core.accept_frame(frame, pending.endpoint) {
             MotionAccept::Rejected => false,
             MotionAccept::Running => {
                 self.accepted = accepted_geometry;
@@ -464,6 +515,29 @@ impl WindowResize {
                 true
             }
         }
+    }
+
+    pub(in crate::shell) fn accept_shared(&mut self, accepted: MotionAccept) -> bool {
+        let Some(pending) = self.pending.take() else {
+            return false;
+        };
+        match accepted {
+            MotionAccept::Rejected => false,
+            MotionAccept::Running => {
+                self.accepted = pending.geometry;
+                self.accepted_progress = pending.progress;
+                false
+            }
+            MotionAccept::Endpoint => {
+                self.accepted = self.target;
+                self.accepted_progress = 1.0;
+                true
+            }
+        }
+    }
+
+    pub(in crate::shell) fn clear_pending(&mut self) {
+        self.pending = None;
     }
 
     pub(in crate::shell) const fn has_pending_sample(&self) -> bool {
@@ -539,10 +613,6 @@ impl WindowResize {
             exclusive_output: self.core.exclusive_output(),
             special,
         })
-    }
-
-    pub(in crate::shell) const fn is_source_phase(&self) -> bool {
-        self.core.is_source_phase()
     }
 
     pub(in crate::shell) fn scene_is_endpoint(&self) -> bool {
@@ -641,20 +711,30 @@ impl ShellState {
     }
 
     pub(crate) fn window_resize_paces_output(&self, output_name: &str) -> bool {
+        let relayout_held = self.window_relayout_clock_is_held();
         self.views.iter().any(|view| {
             view.motion
                 .as_ref()
                 .and_then(GeometryMotion::as_resize)
-                .is_some_and(|resize| resize.draws_on(output_name) && !resize.core.is_held())
+                .is_some_and(|resize| {
+                    resize.draws_on(output_name)
+                        && if resize.is_coordinated_relayout() {
+                            !relayout_held
+                        } else {
+                            !resize.core.is_held()
+                        }
+                })
         })
     }
 
     pub(in crate::shell) fn hold_window_resizes(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.hold_window_relayout_clock();
         for view in &mut self.views {
             if let Some(resize) = view.motion.as_mut().and_then(GeometryMotion::as_resize_mut) {
-                resize.pending = None;
-                resize.core.hold();
+                resize.clear_pending();
+                if !resize.is_coordinated_relayout() {
+                    resize.core.hold();
+                }
                 changed = true;
             }
         }

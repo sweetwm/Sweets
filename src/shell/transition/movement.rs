@@ -8,7 +8,7 @@ use crate::{
     layout::LayoutRect,
 };
 
-use super::motion::{GeometryMotion, MotionAccept, MotionCore};
+use super::motion::{GeometryMotion, MotionAccept, MotionCore, MotionSample};
 
 use crate::shell::{ShellState, hit_test::SceneDamage};
 
@@ -29,7 +29,7 @@ impl MoveGeometry {
 
 #[derive(Clone, Copy, Debug)]
 struct PendingMoveSample {
-    frame: AnimationFrameSample,
+    frame: Option<AnimationFrameSample>,
     geometry: MoveGeometry,
     endpoint: bool,
 }
@@ -50,8 +50,29 @@ impl WindowMovement {
         target: MoveGeometry,
         spec: sweets_config::AnimationSpec,
     ) -> Self {
+        Self::with_core(
+            MotionCore::new(generation, output_name, spec),
+            source,
+            target,
+        )
+    }
+
+    pub(in crate::shell) fn participant(
+        generation: TransitionGeneration,
+        output_name: String,
+        source: MoveGeometry,
+        target: MoveGeometry,
+    ) -> Self {
+        Self::with_core(
+            MotionCore::participant(generation, output_name),
+            source,
+            target,
+        )
+    }
+
+    fn with_core(core: MotionCore, source: MoveGeometry, target: MoveGeometry) -> Self {
         Self {
-            core: MotionCore::new(generation, output_name, spec),
+            core,
             source,
             target,
             accepted: source,
@@ -95,10 +116,6 @@ impl WindowMovement {
         self.core.paced_by(output_name)
     }
 
-    pub(in crate::shell) const fn coordinate_relayout(&mut self) {
-        self.core.coordinate_relayout();
-    }
-
     pub(in crate::shell) const fn is_coordinated_relayout(&self) -> bool {
         self.core.is_coordinated_relayout()
     }
@@ -116,9 +133,27 @@ impl WindowMovement {
             interpolate_geometry(self.source, self.target, progress).unwrap_or(self.target)
         };
         self.pending = Some(PendingMoveSample {
-            frame: self.core.frame(sampled_at),
+            frame: Some(self.core.frame(sampled_at)),
             geometry,
             endpoint,
+        });
+        true
+    }
+
+    pub(in crate::shell) fn prepare_shared(&mut self, sample: MotionSample) -> bool {
+        if self.pending.is_some() || !self.is_coordinated_relayout() {
+            return false;
+        }
+        let geometry = if sample.is_source() {
+            self.source
+        } else {
+            interpolate_geometry(self.source, self.target, sample.progress()).unwrap_or(self.target)
+        };
+        self.core.prepare_shared();
+        self.pending = Some(PendingMoveSample {
+            frame: None,
+            geometry,
+            endpoint: sample.is_endpoint(),
         });
         true
     }
@@ -129,7 +164,10 @@ impl WindowMovement {
             return false;
         };
         let accepted_geometry = pending.geometry;
-        match self.core.accept_frame(pending.frame, pending.endpoint) {
+        let Some(frame) = pending.frame else {
+            return false;
+        };
+        match self.core.accept_frame(frame, pending.endpoint) {
             MotionAccept::Rejected => false,
             MotionAccept::Running => {
                 self.accepted = accepted_geometry;
@@ -140,6 +178,27 @@ impl WindowMovement {
                 true
             }
         }
+    }
+
+    pub(in crate::shell) fn accept_shared(&mut self, accepted: MotionAccept) -> bool {
+        let Some(pending) = self.pending.take() else {
+            return false;
+        };
+        match accepted {
+            MotionAccept::Rejected => false,
+            MotionAccept::Running => {
+                self.accepted = pending.geometry;
+                false
+            }
+            MotionAccept::Endpoint => {
+                self.accepted = self.target;
+                true
+            }
+        }
+    }
+
+    pub(in crate::shell) fn clear_pending(&mut self) {
+        self.pending = None;
     }
 
     pub(in crate::shell) const fn has_pending_sample(&self) -> bool {
@@ -173,10 +232,6 @@ impl WindowMovement {
 
     pub(in crate::shell) fn scene_is_endpoint(&self) -> bool {
         self.pending.is_some_and(|sample| sample.endpoint)
-    }
-
-    pub(in crate::shell) const fn is_source_phase(&self) -> bool {
-        self.core.is_source_phase()
     }
 
     pub(in crate::shell) const fn generation(&self) -> TransitionGeneration {
@@ -316,6 +371,7 @@ impl ShellState {
     }
 
     pub(crate) fn window_move_paces_output(&self, output_name: &str) -> bool {
+        let relayout_held = self.window_relayout_clock_is_held();
         self.views.iter().any(|view| {
             view.motion
                 .as_ref()
@@ -324,7 +380,14 @@ impl ShellState {
                 // one asks for frames that can never advance it. The resize
                 // side already excluded them; movements could not be held at
                 // all until they were made symmetric with it.
-                .is_some_and(|movement| movement.draws_on(output_name) && !movement.core.is_held())
+                .is_some_and(|movement| {
+                    movement.draws_on(output_name)
+                        && if movement.is_coordinated_relayout() {
+                            !relayout_held
+                        } else {
+                            !movement.core.is_held()
+                        }
+                })
         })
     }
 
@@ -336,13 +399,15 @@ impl ShellState {
     /// exactly as `hold_window_resizes` does for the other kind.
     pub(crate) fn hold_window_movements(&mut self) -> bool {
         let dragged = self.motion_owned_by_pointer_grab();
-        let mut changed = false;
+        let mut changed = self.hold_window_relayout_clock();
         for view in &mut self.views {
             if Some(view.id()) != dragged
                 && let Some(movement) = view.motion.as_mut().and_then(GeometryMotion::as_move_mut)
             {
-                movement.pending = None;
-                movement.core.hold();
+                movement.clear_pending();
+                if !movement.is_coordinated_relayout() {
+                    movement.core.hold();
+                }
                 changed = true;
             }
         }
