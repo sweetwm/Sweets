@@ -813,6 +813,7 @@ pub struct LayoutConfig {
     new_window: NewWindowPlacement,
     reorder_ratio: ReorderRatio,
     floating_step: u16,
+    gaps_step: u16,
     cycle: Vec<LayoutKind>,
     struts: crate::Edges,
 }
@@ -824,6 +825,12 @@ pub const FLOATING_STEP_MAX: i32 = 1024;
 
 /// keyboard floating step used when the configuration names none
 const DEFAULT_FLOATING_STEP: u16 = 50;
+/// smallest accepted runtime gaps step, in logical pixels
+pub const GAPS_STEP_MIN: i32 = 1;
+/// largest accepted runtime gaps step, in logical pixels
+pub const GAPS_STEP_MAX: i32 = GapsConfig::MAX as i32;
+/// runtime gaps step used when the configuration names none
+const DEFAULT_GAPS_STEP: u16 = 5;
 
 impl LayoutConfig {
     /// layout new workspaces start in
@@ -859,6 +866,11 @@ impl LayoutConfig {
     /// logical pixels one keyboard floating move or resize action travels
     pub fn floating_step(&self) -> u16 {
         self.floating_step
+    }
+
+    /// logical pixels one runtime gap adjustment travels
+    pub fn gaps_step(&self) -> u16 {
+        self.gaps_step
     }
 
     /// ordered layouts visited by the layout-cycle actions
@@ -899,6 +911,10 @@ impl LayoutConfig {
         self.floating_step = step;
     }
 
+    pub(crate) fn set_gaps_step(&mut self, step: u16) {
+        self.gaps_step = step;
+    }
+
     pub(crate) fn set_cycle(&mut self, cycle: Vec<LayoutKind>) {
         self.cycle = cycle;
     }
@@ -918,6 +934,7 @@ impl Default for LayoutConfig {
             new_window: NewWindowPlacement::default(),
             reorder_ratio: ReorderRatio::default(),
             floating_step: DEFAULT_FLOATING_STEP,
+            gaps_step: DEFAULT_GAPS_STEP,
             cycle: LayoutKind::ALL.to_vec(),
             struts: crate::Edges::default(),
         }

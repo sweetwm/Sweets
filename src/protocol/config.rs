@@ -36,6 +36,10 @@ impl State {
         self.shell.replace_floating_step(step);
     }
 
+    pub(crate) fn replace_gaps_step(&mut self, step: u16) {
+        self.shell.replace_gaps_step(step);
+    }
+
     pub(crate) fn replace_layout_cycle(&mut self, cycle: &[sweets_config::LayoutKind]) {
         self.shell.replace_layout_cycle(cycle);
     }

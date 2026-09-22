@@ -4,9 +4,9 @@ use xkbcommon::xkb;
 
 use super::{
     ALT, Binding, BindingAction, BindingModeSet, BindingModifiers, BindingTrigger, CTRL,
-    ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, Direction, KeyboardLayoutTarget,
-    LayoutResetScope, MasterCountChange, MonitorPower, ResizeAxis, ResizeDirection, SHIFT, SUPER,
-    ScrollDirection, StackingToggle, pointer::button_name,
+    ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, Direction, GapsTarget,
+    KeyboardLayoutTarget, LayoutResetScope, MasterCountChange, MonitorPower, ResizeAxis,
+    ResizeDirection, SHIFT, SUPER, ScrollDirection, StackingToggle, pointer::button_name,
 };
 
 impl BindingAction {
@@ -77,6 +77,13 @@ impl BindingAction {
             Self::CycleLayout(CycleDirection::Previous) => "cycle_layout_reverse",
             Self::ResetLayout(LayoutResetScope::Current) => "reset_layout",
             Self::ResetLayout(LayoutResetScope::All) => "reset_all_layouts",
+            Self::ChangeGaps {
+                direction: Grow, ..
+            } => "gaps_grow",
+            Self::ChangeGaps {
+                direction: Shrink, ..
+            } => "gaps_shrink",
+            Self::ToggleGaps => "toggle_gaps",
             Self::CycleMasterPosition(CycleDirection::Next) => "cycle_master_position",
             Self::CycleMasterPosition(CycleDirection::Previous) => "cycle_master_position_reverse",
             Self::ChangeMasterCount(MasterCountChange::Add) => "add_master",
@@ -175,6 +182,13 @@ impl BindingAction {
                     super::RecentWindowsScope::Workspace => "workspace",
                     super::RecentWindowsScope::Monitor => "monitor",
                     super::RecentWindowsScope::All => "all",
+                }
+                .to_owned(),
+            ),
+            Self::ChangeGaps { target, .. } => Some(
+                match target {
+                    GapsTarget::Inner => "inner",
+                    GapsTarget::Outer => "outer",
                 }
                 .to_owned(),
             ),

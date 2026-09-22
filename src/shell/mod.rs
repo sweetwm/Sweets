@@ -224,6 +224,7 @@ impl ShellState {
         desktop.replace_new_window(config.layout().new_window());
         desktop.replace_reorder_ratio(config.layout().reorder_ratio());
         desktop.replace_floating_step(config.layout().floating_step());
+        desktop.replace_gaps_step(config.layout().gaps_step());
         desktop.replace_snap(config.general().snap());
         desktop.replace_scrolling(config.scrolling());
         desktop.replace_focus_debounce(config.recent_windows().debounce());
@@ -1136,6 +1137,34 @@ impl ShellState {
         true
     }
 
+    pub(crate) fn change_gaps(
+        &mut self,
+        target: sweets_config::GapsTarget,
+        direction: ResizeDirection,
+    ) -> bool {
+        self.capture_resize_presentation();
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
+        if !self.desktop.change_gaps(target, direction) {
+            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
+    pub(crate) fn toggle_gaps(&mut self) -> bool {
+        self.capture_resize_presentation();
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
+        if !self.desktop.toggle_gaps() {
+            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
     pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) -> bool {
         self.capture_resize_presentation();
         self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
@@ -1240,6 +1269,17 @@ impl ShellState {
         }
         self.stage_resize_transaction();
         self.sync_toplevel_configures();
+        true
+    }
+
+    /// accepted configuration reloads reclaim every runtime gaps override
+    pub(crate) fn clear_gaps_overrides(&mut self) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.clear_gaps_overrides() {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
         true
     }
 

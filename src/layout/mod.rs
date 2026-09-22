@@ -139,6 +139,21 @@ impl LayoutGaps {
     pub(crate) fn smart_enabled(self) -> bool {
         self.smart
     }
+
+    pub(crate) fn adjusted(self, target: sweets_config::GapsTarget, amount: i32) -> Self {
+        match target {
+            sweets_config::GapsTarget::Inner => Self::new(
+                self.inner
+                    .saturating_add(amount)
+                    .clamp(0, i32::from(sweets_config::GapsConfig::MAX)),
+                self.outer,
+                self.smart,
+            ),
+            sweets_config::GapsTarget::Outer => {
+                Self::new(self.inner, self.outer.offset(amount), self.smart)
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

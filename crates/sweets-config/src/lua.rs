@@ -701,6 +701,18 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.layout_mut().set_floating_step(step);
             Ok(())
         }
+        "gaps_step" => {
+            let step = integer_value(
+                value,
+                "layout.gaps_step",
+                crate::GAPS_STEP_MIN,
+                crate::GAPS_STEP_MAX,
+            )?;
+            let step = u16::try_from(step)
+                .map_err(|_| schema_error("layout.gaps_step is outside its accepted range"))?;
+            config.layout_mut().set_gaps_step(step);
+            Ok(())
+        }
         "cycle" => {
             let cycle = layout_cycle_value(value)?;
             config.layout_mut().set_cycle(cycle);

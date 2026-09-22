@@ -426,6 +426,12 @@ impl State {
                 input::Action::ResetLayout(scope) => {
                     self.reset_layout(scope);
                 }
+                input::Action::ChangeGaps(target, direction) => {
+                    self.change_gaps(target, direction);
+                }
+                input::Action::ToggleGaps => {
+                    self.toggle_gaps();
+                }
                 input::Action::CycleMasterPosition(direction) => {
                     self.cycle_master_position(direction);
                 }

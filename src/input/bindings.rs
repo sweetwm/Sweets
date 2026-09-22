@@ -49,6 +49,8 @@ pub(crate) enum Action {
     ResizeFloating(ResizeAxis, ResizeDirection),
     CycleLayout(CycleDirection),
     ResetLayout(LayoutResetScope),
+    ChangeGaps(sweets_config::GapsTarget, ResizeDirection),
+    ToggleGaps,
     CycleMasterPosition(CycleDirection),
     ChangeMasterCount(sweets_config::MasterCountChange),
     SetLayout(sweets_config::LayoutKind),
@@ -116,6 +118,9 @@ impl Action {
             Self::ResizeFloating(_, _) => "resize-floating",
             Self::CycleLayout(_) => "cycle-layout",
             Self::ResetLayout(_) => "reset-layout",
+            Self::ChangeGaps(_, ResizeDirection::Grow) => "gaps-grow",
+            Self::ChangeGaps(_, ResizeDirection::Shrink) => "gaps-shrink",
+            Self::ToggleGaps => "toggle-gaps",
             Self::CycleMasterPosition(_) => "cycle-master-position",
             Self::ChangeMasterCount(sweets_config::MasterCountChange::Add) => "add-master",
             Self::ChangeMasterCount(sweets_config::MasterCountChange::Remove) => "remove-master",
@@ -899,6 +904,10 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
             ConfigLayoutResetScope::Current => LayoutResetScope::Current,
             ConfigLayoutResetScope::All => LayoutResetScope::All,
         }),
+        BindingAction::ChangeGaps { target, direction } => {
+            Action::ChangeGaps(*target, runtime_resize(*direction))
+        }
+        BindingAction::ToggleGaps => Action::ToggleGaps,
         BindingAction::CycleMasterPosition(direction) => {
             Action::CycleMasterPosition(runtime_cycle(*direction))
         }

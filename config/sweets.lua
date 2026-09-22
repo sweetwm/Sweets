@@ -144,6 +144,8 @@ sweets.layout({
     reorder_ratio = 0.3, -- 0.1 through 0.9
     -- Logical pixels one keyboard floating move or resize action travels.
     floating_step = 50, -- 1 through 1024
+    -- Logical pixels one runtime gaps adjustment travels.
+    gaps_step = 5, -- 1 through 4096
     -- Layout cycle order. Entries must be unique.
     cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle", "scrolling" },
     -- Margin no window may claim, taken after layer-shell exclusive zones.
@@ -1040,6 +1042,12 @@ sweets.bind("MOD+Shift+W", "cycle_layout_reverse")
 -- Restore configured layout sizes and orientation.
 sweets.bind("MOD+U", "reset_layout")
 sweets.bind("MOD+Shift+U", "reset_all_layouts")
+
+-- Temporarily adjust or hide gaps on the selected workspace. Omit the target
+-- to adjust inner gaps; outer changes all four sides together.
+-- sweets.bind("MOD+equal", "gaps_grow")
+-- sweets.bind("MOD+minus", "gaps_shrink", "outer")
+-- sweets.bind("MOD+G", "toggle_gaps")
 
 -- Promote the focused window to the master slot, or demote it again.
 -- sweets.bind("MOD+Shift+Return", "swap_with_master")
