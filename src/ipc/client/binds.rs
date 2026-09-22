@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use sweets_ipc::BindsSnapshot;
+use sweets_ipc::{BindingEdge, BindsSnapshot};
 
 const TRIGGER_COLUMN: usize = 32;
 
@@ -22,10 +22,17 @@ fn write_binds(out: &mut impl Write, snapshot: &BindsSnapshot) -> io::Result<()>
     if !snapshot.modes.is_empty() {
         writeln!(out, "modes: {}", snapshot.modes.join(", "))?;
     }
-    let width = snapshot
+    let triggers = snapshot
         .bindings
         .iter()
-        .map(|binding| binding.trigger.chars().count())
+        .map(|binding| match binding.on {
+            BindingEdge::Press => binding.trigger.clone(),
+            BindingEdge::Release => format!("{} (release)", binding.trigger),
+        })
+        .collect::<Vec<_>>();
+    let width = triggers
+        .iter()
+        .map(|trigger| trigger.chars().count())
         .max()
         .unwrap_or(0)
         .min(TRIGGER_COLUMN);
@@ -43,15 +50,48 @@ fn write_binds(out: &mut impl Write, snapshot: &BindsSnapshot) -> io::Result<()>
         .max()
         .unwrap_or(0)
         .min(TRIGGER_COLUMN);
-    for (binding, command) in snapshot.bindings.iter().zip(commands) {
+    for ((binding, trigger), command) in snapshot.bindings.iter().zip(triggers).zip(commands) {
         match &binding.description {
             Some(description) => writeln!(
                 out,
                 "{:width$}  {command:command_width$}  {description}",
-                binding.trigger
+                trigger
             )?,
-            None => writeln!(out, "{:width$}  {command}", binding.trigger)?,
+            None => writeln!(out, "{trigger:width$}  {command}")?,
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use sweets_ipc::{BindingEdge, BindingSnapshot, BindsSnapshot};
+
+    use super::write_binds;
+
+    #[test]
+    fn release_binding_is_labeled_in_human_listing() {
+        let snapshot = BindsSnapshot {
+            mode: None,
+            active_mode: None,
+            modes: Vec::new(),
+            bindings: vec![BindingSnapshot {
+                trigger: "Super_L".to_owned(),
+                action: "spawn".to_owned(),
+                argument: Some("fuzzel".to_owned()),
+                description: None,
+                allow_when_locked: false,
+                repeating: false,
+                on: BindingEdge::Release,
+                cooldown_ms: 0,
+            }],
+        };
+        let mut output = Vec::new();
+        write_binds(&mut output, &snapshot).expect("format binds");
+        assert!(
+            String::from_utf8(output)
+                .expect("utf8 listing")
+                .contains("Super_L (release)")
+        );
+    }
 }

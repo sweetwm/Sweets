@@ -2351,6 +2351,46 @@ fn every_binding_takes_a_cooldown_and_a_key_binding_may_repeat()
 }
 
 #[test]
+fn a_single_key_can_run_on_release_without_changing_press_defaults()
+-> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind("Super_L", "spawn", { "fuzzel" }, { on = "release" })
+            sweets.bind("MOD+d", "spawn", { "foot" })
+        "#,
+    )?;
+    let release = loaded
+        .bindings()
+        .iter()
+        .find(|binding| binding.trigger_text() == "Super_L")
+        .expect("release binding");
+    let press = loaded
+        .bindings()
+        .iter()
+        .find(|binding| binding.trigger_text() == "SUPER+d")
+        .expect("press binding");
+    assert!(release.on_release());
+    assert!(!press.on_release());
+    Ok(())
+}
+
+#[test]
+fn release_option_rejects_sequences_pointer_triggers_and_repeat() {
+    let cases: &[&[u8]] = &[
+        br#"sweets.bind("MOD+b f", "spawn", { "fuzzel" }, { on = "release" })"#,
+        br#"sweets.bind_mouse("MOD+BTN_LEFT", "close", { on = "release" })"#,
+        br#"sweets.bind_scroll("MOD+ScrollDown", "close", { on = "release" })"#,
+        br#"sweets.bind("Super_L", "close", { on = "release", repeating = true })"#,
+        br#"sweets.bind("Super_L", "close", { on = "up" })"#,
+    ];
+    for case in cases {
+        let error = load_source(source(), case).expect_err("invalid release option");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+}
+
+#[test]
 fn a_trigger_is_bound_only_through_its_own_entry_point() {
     let cases: &[&[u8]] = &[
         // a pointer trigger reports the entry point it should have used

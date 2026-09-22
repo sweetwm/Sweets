@@ -1,11 +1,29 @@
 use std::time::Duration;
 
-use tracing::trace;
+use tracing::{debug, trace};
 
 use super::State;
 use crate::input::{BindingRepeatCancel, BindingRepeatTimerUpdate, RepeatTick};
 
 impl State {
+    /// cancels a modifier tap when a transition can hide its matching release
+    pub(crate) fn refresh_tap_candidate(&mut self, rendering_active: bool) {
+        let Some(candidate) = self.input.tap_candidate() else {
+            return;
+        };
+        let reason = candidate.cancel_reason(
+            rendering_active,
+            self.is_session_locked(),
+            self.pointer.is_grabbed(),
+            self.shortcuts_inhibited_for_keyboard_focus(),
+            self.keyboard.pressed_keys().contains(&candidate.keycode),
+        );
+        if let Some(reason) = reason {
+            debug!(?candidate.keycode, reason, "cancelled a release binding candidate");
+            self.input.cancel_tap_candidate();
+        }
+    }
+
     /// re-checks, once per event loop turn, that a held binding may still
     /// repeat. A repeat ends on the release and this catches every state in
     /// which that release may never arrive

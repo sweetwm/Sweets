@@ -83,6 +83,7 @@ impl State {
         let keyboard = self.keyboard.clone();
         let previous_modifiers = keyboard.modifier_state();
         if keymap_changed {
+            self.input.cancel_tap_candidate();
             self.input
                 .cancel_binding_repeat(crate::input::BindingRepeatCancel::KeymapChanged);
             let physical_keymap = self.virtual_keyboard.prepare_physical_keymap(config)?;

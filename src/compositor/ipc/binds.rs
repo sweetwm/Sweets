@@ -1,7 +1,8 @@
 use sweets_config::{Binding, BindingModeSet};
 use sweets_ipc::{
-    BindingSnapshot, BindsQuery, BindsSnapshot, ErrorCode, IpcError, MAX_BINDING_ARGUMENT_BYTES,
-    MAX_BINDING_DESCRIPTION_BYTES, MAX_BINDING_MODES, MAX_BINDING_TRIGGER_BYTES, MAX_BINDINGS,
+    BindingEdge, BindingSnapshot, BindsQuery, BindsSnapshot, ErrorCode, IpcError,
+    MAX_BINDING_ARGUMENT_BYTES, MAX_BINDING_DESCRIPTION_BYTES, MAX_BINDING_MODES,
+    MAX_BINDING_TRIGGER_BYTES, MAX_BINDINGS,
 };
 
 use super::{bounded_count, clipped};
@@ -57,6 +58,11 @@ fn binding_snapshot(binding: &Binding, modes: &[BindingModeSet]) -> BindingSnaps
             .map(|description| clipped(description.as_str(), MAX_BINDING_DESCRIPTION_BYTES)),
         allow_when_locked: binding.allows_when_locked(),
         repeating: binding.repeats(),
+        on: if binding.on_release() {
+            BindingEdge::Release
+        } else {
+            BindingEdge::Press
+        },
         cooldown_ms: u16::try_from(binding.cooldown().interval().as_millis()).unwrap_or(u16::MAX),
     }
 }

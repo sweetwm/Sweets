@@ -15,18 +15,19 @@ pub use event::{
     SubscriptionAck, WindowEvent, WindowMetadataEvent, WorkspaceEvent,
 };
 pub use snapshot::{
-    AccelProfile, AdaptiveSyncMode, BackendSnapshot, BindingSnapshot, BindsSnapshot, Capabilities,
-    ClickMethod, ConfigOrigin, ConfigSnapshot, CornerRadiusSnapshot, ExcludedRuleSnapshot,
-    ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities, InputEnabled, InputSettings,
-    InputSnapshot, LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot,
-    LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot, MatchedRuleSnapshot,
-    ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
-    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
-    RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking,
-    RuleStringPredicate, ScrollFactor, ScrollMethod, SpecialWorkspaceSnapshot, StringMatchSnapshot,
-    SwitchKind, SwitchSnapshot, SwitchState, TapButtonMap, Transform, WindowIconBufferSnapshot,
-    WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind,
-    WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
+    AccelProfile, AdaptiveSyncMode, BackendSnapshot, BindingEdge, BindingSnapshot, BindsSnapshot,
+    Capabilities, ClickMethod, ConfigOrigin, ConfigSnapshot, CornerRadiusSnapshot,
+    ExcludedRuleSnapshot, ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities,
+    InputEnabled, InputSettings, InputSnapshot, LayerAppearanceSnapshot, LayerBlurMode,
+    LayerBlurPolicy, LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot,
+    LockSnapshot, MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot,
+    RuleAnchor, RuleBackend, RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot,
+    RuleLengthUnit, RuleMatcherSnapshot, RulePositionSnapshot, RulePredicatesSnapshot,
+    RuleSizeSnapshot, RuleStacking, RuleStringPredicate, ScrollFactor, ScrollMethod,
+    SpecialWorkspaceSnapshot, StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState,
+    TapButtonMap, Transform, WindowIconBufferSnapshot, WindowIconPixelFormat,
+    WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind, WindowRuleSnapshot, WindowSnapshot,
+    WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -35,7 +36,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 37;
+pub const PROTOCOL_VERSION: u16 = 38;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;

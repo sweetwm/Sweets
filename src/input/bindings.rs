@@ -236,6 +236,7 @@ struct ModeTrie {
     name: Option<Arc<str>>,
     nodes: Vec<ShortcutNode>,
     scroll_modifiers: Vec<ScrollModifiers>,
+    release_keysyms: HashSet<u32>,
 }
 
 pub(super) struct ShortcutState {
@@ -245,6 +246,40 @@ pub(super) struct ShortcutState {
     suppressed_keys: HashSet<Keycode>,
     suppressed_buttons: HashSet<u32>,
     repeat: BindingRepeat,
+    tap_candidate: Option<TapCandidate>,
+    release_action: Option<DispatchedAction>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TapCandidate {
+    pub(crate) keycode: Keycode,
+    pub(crate) locked: bool,
+    pub(crate) inhibited: bool,
+}
+
+impl TapCandidate {
+    pub(crate) fn cancel_reason(
+        self,
+        rendering_active: bool,
+        locked: bool,
+        pointer_grabbed: bool,
+        inhibited: bool,
+        key_held: bool,
+    ) -> Option<&'static str> {
+        if !rendering_active {
+            Some("session paused")
+        } else if locked != self.locked {
+            Some("session lock changed")
+        } else if pointer_grabbed {
+            Some("pointer grab")
+        } else if inhibited != self.inhibited {
+            Some("shortcut inhibition changed")
+        } else if !key_held {
+            Some("key no longer held")
+        } else {
+            None
+        }
+    }
 }
 
 /// the lock and inhibition facts a held repeat was matched under
@@ -280,6 +315,7 @@ struct ShortcutNode {
     cooldown: Duration,
     last_run: Option<Instant>,
     repeats: bool,
+    on_release: bool,
 }
 
 impl ShortcutNode {
@@ -342,6 +378,8 @@ impl ShortcutState {
             suppressed_keys: HashSet::new(),
             suppressed_buttons: HashSet::new(),
             repeat: BindingRepeat::new(KeyRepeat::from_config(config.keyboard())),
+            tap_candidate: None,
+            release_action: None,
         };
         state.replace_bindings(config);
         state
@@ -351,6 +389,7 @@ impl ShortcutState {
     /// the three ways out of a mode whose own exit binding is wrong
     pub(super) fn replace_bindings(&mut self, config: &sweets_config::Config) {
         self.pending = None;
+        self.cancel_tap_candidate();
         // a held node index means nothing in the rebuilt tries
         self.repeat.cancel(BindingRepeatCancel::BindingsReplaced);
         self.current = DEFAULT_MODE;
@@ -390,6 +429,7 @@ impl ShortcutState {
         }
         self.current = selected;
         self.pending = None;
+        self.cancel_tap_candidate();
         self.repeat.cancel(BindingRepeatCancel::ModeChanged);
         true
     }
@@ -397,6 +437,19 @@ impl ShortcutState {
     /// returns to the default set, whatever asked for it
     pub(super) fn reset_mode(&mut self) -> bool {
         self.set_mode(BindingModeIndex::DEFAULT)
+    }
+
+    pub(super) fn tap_candidate(&self) -> Option<TapCandidate> {
+        self.tap_candidate
+    }
+
+    pub(super) fn cancel_tap_candidate(&mut self) {
+        self.tap_candidate = None;
+        self.release_action = None;
+    }
+
+    pub(super) fn take_release_action(&mut self) -> Option<DispatchedAction> {
+        self.release_action.take()
     }
 
     fn resolving_mode(&self, locked: bool) -> usize {
@@ -411,6 +464,7 @@ fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> Mo
         name,
         nodes: vec![ShortcutNode::default()],
         scroll_modifiers: Vec::new(),
+        release_keysyms: HashSet::new(),
     };
     for binding in bindings {
         let Some(action) = bound_action(binding.action()) else {
@@ -446,6 +500,12 @@ fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> Mo
         trie.nodes[node].allows_when_locked = allows_when_locked;
         trie.nodes[node].cooldown = binding.cooldown().interval();
         trie.nodes[node].repeats = binding.repeats();
+        trie.nodes[node].on_release = binding.on_release();
+        if binding.on_release()
+            && let [BindingTrigger::Key(key)] = binding.sequence()
+        {
+            trie.release_keysyms.insert(key.keysym());
+        }
         if let [BindingTrigger::Scroll(scroll)] = binding.sequence() {
             trie.record_scroll_modifiers(scroll.modifiers(), allows_when_locked);
         }
@@ -563,6 +623,7 @@ impl ShortcutState {
 
     pub(super) fn clear_suppressed_input(&mut self) {
         self.pending = None;
+        self.cancel_tap_candidate();
         self.repeat.cancel(BindingRepeatCancel::InputCleared);
         self.suppressed_keys.clear();
         self.suppressed_buttons.clear();
@@ -629,14 +690,15 @@ impl ShortcutState {
     ) -> FilterResult<Option<DispatchedAction>> {
         let virtual_terminal = VirtualTerminal::from_keysym(keysym.modified_sym().raw());
         let active_modifiers = binding_modifiers(modifiers);
-        self.filter_key(
+        let raw_keysym = keysym
+            .raw_latin_sym_or_raw_current_sym()
+            .map(|keysym| keysym.raw());
+        self.filter_event(
             ShortcutEvent {
                 keycode,
                 state: key_state,
                 modifiers: active_modifiers,
-                keysym: keysym
-                    .raw_latin_sym_or_raw_current_sym()
-                    .map(|keysym| keysym.raw()),
+                keysym: raw_keysym,
                 virtual_terminal,
                 locked: false,
             },
@@ -655,20 +717,49 @@ impl ShortcutState {
     ) -> FilterResult<Option<DispatchedAction>> {
         self.pending = None;
         let active_modifiers = binding_modifiers(modifiers);
-        self.filter_key(
+        let raw_keysym = keysym
+            .raw_latin_sym_or_raw_current_sym()
+            .map(|keysym| keysym.raw());
+        self.filter_event(
             ShortcutEvent {
                 keycode,
                 state: key_state,
                 modifiers: active_modifiers,
-                keysym: keysym
-                    .raw_latin_sym_or_raw_current_sym()
-                    .map(|keysym| keysym.raw()),
+                keysym: raw_keysym,
                 virtual_terminal: VirtualTerminal::from_keysym(keysym.modified_sym().raw()),
                 locked: true,
             },
             false,
             Instant::now(),
         )
+    }
+
+    fn filter_event(
+        &mut self,
+        event: ShortcutEvent,
+        inhibited: bool,
+        now: Instant,
+    ) -> FilterResult<Option<DispatchedAction>> {
+        let keycode = event.keycode;
+        let locked = event.locked;
+        let keysym = event.keysym;
+        let pressed = event.state == KeyState::Pressed;
+        let result = self.filter_key(event, inhibited, now);
+        if pressed {
+            self.tap_candidate = (matches!(&result, FilterResult::Forward)
+                && self
+                    .modes
+                    .get(self.resolving_mode(locked))
+                    .is_some_and(|mode| {
+                        keysym.is_some_and(|sym| mode.release_keysyms.contains(&sym))
+                    }))
+            .then_some(TapCandidate {
+                keycode,
+                locked,
+                inhibited,
+            });
+        }
+        result
     }
 
     fn filter_key(
@@ -686,7 +777,22 @@ impl ShortcutState {
                 self.repeat.cancel(BindingRepeatCancel::Released);
             }
             if self.suppressed_keys.remove(&event.keycode) {
+                if self
+                    .tap_candidate
+                    .is_some_and(|tap| tap.keycode == event.keycode)
+                {
+                    self.cancel_tap_candidate();
+                }
                 return FilterResult::Intercept(None);
+            }
+            if let Some(tap) = self
+                .tap_candidate
+                .filter(|tap| tap.keycode == event.keycode)
+            {
+                self.tap_candidate = None;
+                if tap.locked == event.locked && tap.inhibited == inhibited {
+                    self.run_release_binding(&event, inhibited, now);
+                }
             }
         }
         if event.state != KeyState::Pressed {
@@ -746,6 +852,10 @@ impl ShortcutState {
         }
 
         if child_node.action.is_some() {
+            if child_node.on_release {
+                self.pending = None;
+                return FilterResult::Forward;
+            }
             return self.run_key_binding(&event, mode, child, now);
         }
         if child_node.children.is_empty() {
@@ -759,6 +869,39 @@ impl ShortcutState {
         });
         self.suppressed_keys.insert(event.keycode);
         FilterResult::Intercept(None)
+    }
+
+    /// runs a release leaf beside the forwarded key release, never consuming it
+    fn run_release_binding(&mut self, event: &ShortcutEvent, inhibited: bool, now: Instant) {
+        let Some(trigger) = event
+            .modifiers
+            .zip(event.keysym)
+            .map(|(modifiers, keysym)| BindingTrigger::Key(BindingKey::new(modifiers, keysym)))
+        else {
+            return;
+        };
+        let mode = self.resolving_mode(event.locked);
+        let Some(node) = self.modes.get_mut(mode).and_then(|trie| {
+            let child = *trie.nodes.first()?.children.get(&trigger)?;
+            trie.nodes.get_mut(child)
+        }) else {
+            return;
+        };
+        if !node.on_release
+            || (event.locked && !node.allows_when_locked)
+            || (inhibited && !node.allows_inhibited)
+        {
+            return;
+        }
+        let Some(BoundAction::Queued(action)) = node.action.clone() else {
+            error!("discarding an invalid release binding action");
+            return;
+        };
+        if !node.try_run(now) {
+            debug!(keycode = ?event.keycode, "declined a release binding inside its cooldown");
+            return;
+        }
+        self.release_action = Some(self.dispatched(action, event.locked));
     }
 
     /// runs a matched key leaf and starts its repeat when it asked for one
@@ -1912,6 +2055,218 @@ mod tests {
                 now,
             ),
             FilterResult::Intercept(Some(Action::Spawn(_)))
+        ));
+    }
+}
+
+#[cfg(test)]
+mod release_tests {
+    use std::{path::Path, time::Instant};
+
+    use smithay::{
+        backend::input::{KeyState, Keycode},
+        input::keyboard::{FilterResult, keysyms as key},
+    };
+    use sweets_config::BindingModifiers;
+
+    use super::{Action, LockAuthority, ShortcutEvent, ShortcutState, TapCandidate};
+
+    const MOD: Keycode = Keycode::new(133);
+    const LETTER: Keycode = Keycode::new(40);
+
+    fn config() -> sweets_config::Config {
+        sweets_config::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"
+                sweets.bind("Super_L", "spawn", { "tap" }, { on = "release" })
+                sweets.bind("MOD+d", "spawn", { "chord" })
+            "#,
+        )
+        .expect("release config")
+    }
+
+    fn key_event(
+        shortcuts: &mut ShortcutState,
+        keycode: Keycode,
+        state: KeyState,
+        keysym: u32,
+        logo: bool,
+        locked: bool,
+    ) -> FilterResult<Option<super::DispatchedAction>> {
+        shortcuts.filter_event(
+            ShortcutEvent {
+                keycode,
+                state,
+                modifiers: Some(BindingModifiers::new(false, false, false, logo)),
+                keysym: Some(keysym),
+                virtual_terminal: None,
+                locked,
+            },
+            false,
+            Instant::now(),
+        )
+    }
+
+    #[test]
+    fn bare_modifier_tap_forwards_both_edges_and_runs_once() {
+        let mut shortcuts = ShortcutState::new(&config());
+        assert!(matches!(
+            key_event(
+                &mut shortcuts,
+                MOD,
+                KeyState::Pressed,
+                key::KEY_Super_L,
+                true,
+                false
+            ),
+            FilterResult::Forward
+        ));
+        assert!(matches!(
+            key_event(
+                &mut shortcuts,
+                MOD,
+                KeyState::Released,
+                key::KEY_Super_L,
+                false,
+                false
+            ),
+            FilterResult::Forward
+        ));
+        assert!(matches!(
+            shortcuts.take_release_action(),
+            Some(super::DispatchedAction {
+                action: Action::Spawn(_),
+                ..
+            })
+        ));
+        assert!(shortcuts.take_release_action().is_none());
+    }
+
+    #[test]
+    fn intervening_letter_cancels_modifier_tap_but_its_chord_still_runs() {
+        let mut shortcuts = ShortcutState::new(&config());
+        let _ = key_event(
+            &mut shortcuts,
+            MOD,
+            KeyState::Pressed,
+            key::KEY_Super_L,
+            true,
+            false,
+        );
+        assert!(matches!(
+            key_event(
+                &mut shortcuts,
+                LETTER,
+                KeyState::Pressed,
+                key::KEY_d,
+                true,
+                false
+            ),
+            FilterResult::Intercept(Some(super::DispatchedAction {
+                action: Action::Spawn(_),
+                ..
+            }))
+        ));
+        let _ = key_event(
+            &mut shortcuts,
+            LETTER,
+            KeyState::Released,
+            key::KEY_d,
+            true,
+            false,
+        );
+        let _ = key_event(
+            &mut shortcuts,
+            MOD,
+            KeyState::Released,
+            key::KEY_Super_L,
+            false,
+            false,
+        );
+        assert!(shortcuts.take_release_action().is_none());
+    }
+
+    #[test]
+    fn cancelled_candidate_cannot_fire_on_release() {
+        let mut shortcuts = ShortcutState::new(&config());
+        let _ = key_event(
+            &mut shortcuts,
+            MOD,
+            KeyState::Pressed,
+            key::KEY_Super_L,
+            true,
+            false,
+        );
+        shortcuts.cancel_tap_candidate();
+        let _ = key_event(
+            &mut shortcuts,
+            MOD,
+            KeyState::Released,
+            key::KEY_Super_L,
+            false,
+            false,
+        );
+        assert!(shortcuts.take_release_action().is_none());
+    }
+
+    #[test]
+    fn tap_candidate_fold_cancels_every_lost_release_condition() {
+        let candidate = TapCandidate {
+            keycode: MOD,
+            locked: false,
+            inhibited: false,
+        };
+        assert_eq!(
+            candidate.cancel_reason(true, false, false, false, true),
+            None
+        );
+        for state in [
+            (false, false, false, false, true),
+            (true, true, false, false, true),
+            (true, false, true, false, true),
+            (true, false, false, true, true),
+            (true, false, false, false, false),
+        ] {
+            assert!(
+                candidate
+                    .cancel_reason(state.0, state.1, state.2, state.3, state.4)
+                    .is_some(),
+                "a lost-release condition left the tap armed: {state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn authorized_release_spawn_retains_lock_authority() {
+        let config = sweets_config::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"sweets.bind("F1", "spawn", { "allowed" }, { on = "release", allow_when_locked = true })"#,
+        )
+        .expect("locked release config");
+        let mut shortcuts = ShortcutState::new(&config);
+        let keycode = Keycode::new(67);
+        let _ = key_event(
+            &mut shortcuts,
+            keycode,
+            KeyState::Pressed,
+            key::KEY_F1,
+            false,
+            true,
+        );
+        let _ = key_event(
+            &mut shortcuts,
+            keycode,
+            KeyState::Released,
+            key::KEY_F1,
+            false,
+            true,
+        );
+        assert!(matches!(
+            shortcuts.take_release_action(),
+            Some(super::DispatchedAction {
+                lock_authority: LockAuthority::Allow,
+                ..
+            })
         ));
     }
 }

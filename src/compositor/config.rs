@@ -221,6 +221,7 @@ impl State {
                 self.replace_appearance_rules(generation, candidate.window_rules());
             debug_assert!(!appearance_update.effective_changed);
             self.cancel_pending_shortcut_sequence();
+            self.input_state().cancel_tap_candidate();
             self.reset_binding_mode(BindingModeReset::ConfigReload);
             self.backend.clear_input_overrides();
             self.clear_stacking_overrides();
@@ -349,6 +350,7 @@ impl State {
         // every accepted reload drops a toggle_input override, whether or not
         // the input configuration itself changed, so this runs before the
         // replacement rather than behind its flag
+        self.input_state().cancel_tap_candidate();
         self.backend.clear_input_overrides();
         self.clear_stacking_overrides();
         self.clear_gaps_overrides();

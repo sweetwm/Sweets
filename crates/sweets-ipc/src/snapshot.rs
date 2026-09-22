@@ -619,7 +619,15 @@ pub struct BindingSnapshot {
     pub description: Option<String>,
     pub allow_when_locked: bool,
     pub repeating: bool,
+    pub on: BindingEdge,
     pub cooldown_ms: u16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BindingEdge {
+    Press,
+    Release,
 }
 
 #[cfg(test)]

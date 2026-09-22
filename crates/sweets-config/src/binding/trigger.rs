@@ -44,6 +44,9 @@ impl BindingKey {
     pub const fn new(modifiers: BindingModifiers, keysym: u32) -> Self {
         Self { modifiers, keysym }
     }
+    pub const fn keysym(self) -> u32 {
+        self.keysym
+    }
     pub(crate) const fn parts(self) -> (BindingModifiers, u32) {
         (self.modifiers, self.keysym)
     }
