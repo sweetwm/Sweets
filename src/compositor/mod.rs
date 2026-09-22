@@ -378,8 +378,8 @@ impl State {
                 input::Action::FocusLast => {
                     self.focus_last();
                 }
-                input::Action::RecentWindows(direction) => {
-                    self.advance_recent_windows(direction);
+                input::Action::RecentWindows(direction, scope) => {
+                    self.advance_recent_windows(direction, scope);
                 }
                 input::Action::FocusUrgent => {
                     self.focus_urgent();

@@ -49,8 +49,14 @@ impl BindingAction {
             Self::FocusCycle(CycleDirection::Next) => "focus_next",
             Self::FocusCycle(CycleDirection::Previous) => "focus_prev",
             Self::FocusLast => "focus_last",
-            Self::RecentWindows(CycleDirection::Next) => "recent_next",
-            Self::RecentWindows(CycleDirection::Previous) => "recent_previous",
+            Self::RecentWindows {
+                direction: CycleDirection::Next,
+                ..
+            } => "recent_next",
+            Self::RecentWindows {
+                direction: CycleDirection::Previous,
+                ..
+            } => "recent_previous",
             Self::FocusUrgent => "focus_urgent",
             Self::SwapWithMaster => "swap_with_master",
             Self::RotateStack(CycleDirection::Next) => "rotate_next",
@@ -161,6 +167,14 @@ impl BindingAction {
                     MonitorPower::On => "on",
                     MonitorPower::Off => "off",
                     MonitorPower::Toggle => "toggle",
+                }
+                .to_owned(),
+            ),
+            Self::RecentWindows { scope, .. } => Some(
+                match scope {
+                    super::RecentWindowsScope::Workspace => "workspace",
+                    super::RecentWindowsScope::Monitor => "monitor",
+                    super::RecentWindowsScope::All => "all",
                 }
                 .to_owned(),
             ),

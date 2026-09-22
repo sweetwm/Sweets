@@ -95,6 +95,15 @@ pub enum CycleDirection {
     Previous,
 }
 
+/// candidate set offered by the recent-windows switcher
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RecentWindowsScope {
+    Workspace,
+    Monitor,
+    #[default]
+    All,
+}
+
 /// XKB group the keyboard_layout action selects
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KeyboardLayoutTarget {
@@ -205,7 +214,10 @@ pub enum BindingAction {
     RestoreMinimized,
     FocusCycle(CycleDirection),
     FocusLast,
-    RecentWindows(CycleDirection),
+    RecentWindows {
+        direction: CycleDirection,
+        scope: RecentWindowsScope,
+    },
     FocusUrgent,
     SwapWithMaster,
     RotateStack(CycleDirection),

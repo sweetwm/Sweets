@@ -1245,11 +1245,12 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { allow_when_loc
 
 -- === Recent-windows switcher ===
 
--- Hold a modifier and step through your windows most recently used first,
--- across every workspace and monitor. The selection commits when you let the
--- modifier go, so a quick tap swaps the two windows you were using.
--- sweets.bind("Alt+Tab", "recent_next")
--- sweets.bind("Alt+Shift+Tab", "recent_previous")
+-- Hold a modifier and step through your windows most recently used first.
+-- The optional scope is "workspace", "monitor", or "all" (the default).
+-- The selection commits when you let the modifier go, so a quick tap swaps
+-- the two windows you were using in that scope.
+-- sweets.bind("Alt+Tab", "recent_next", "workspace")
+-- sweets.bind("Alt+Shift+Tab", "recent_previous", "workspace")
 
 -- debounce is how long a window must be focused before it counts as recently
 -- used, so windows crossed on the way somewhere else stay out of the list;

@@ -5,9 +5,9 @@ use sweets_config::{
     BindingScroll, BindingTrigger, ClickMethod, ColumnEdge, ColumnSide, Config, ConfigErrorKind,
     CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior, InputEnabled,
     InputSelector, LayoutKind, LayoutResetScope, MasterCountChange, MasterPosition, ModKey,
-    MonitorTransform, NewWindowPlacement, ResizeAxis, ResizeDirection, ScrollButton,
-    ScrollDirection, ScrollMethod, SpecialName, SwitchTrigger, TapButtonMap, WorkspaceMode,
-    load_source,
+    MonitorTransform, NewWindowPlacement, RecentWindowsScope, ResizeAxis, ResizeDirection,
+    ScrollButton, ScrollDirection, ScrollMethod, SpecialName, SwitchTrigger, TapButtonMap,
+    WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -426,6 +426,71 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
     ] {
         let error = load_source(source(), invalid)
             .expect_err("an unknown action name or a stray argument must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
+}
+
+#[test]
+fn recent_window_bindings_accept_a_bounded_optional_scope() -> Result<(), sweets_config::ConfigError>
+{
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind("MOD+1", "recent_next")
+            sweets.bind("MOD+2", "recent_previous", "workspace")
+            sweets.bind("MOD+3", "recent_next", "MONITOR")
+            sweets.bind("MOD+4", "recent_previous", "all", { cooldown = 250 })
+            sweets.bind("MOD+5", "recent_next", { cooldown = 500 })
+        "#,
+    )?;
+    let actions = loaded
+        .bindings()
+        .iter()
+        .filter_map(|binding| match binding.action() {
+            BindingAction::RecentWindows { direction, scope } => {
+                Some((*direction, *scope, binding.cooldown().interval()))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        actions,
+        vec![
+            (
+                CycleDirection::Next,
+                RecentWindowsScope::All,
+                Duration::ZERO
+            ),
+            (
+                CycleDirection::Previous,
+                RecentWindowsScope::Workspace,
+                Duration::ZERO,
+            ),
+            (
+                CycleDirection::Next,
+                RecentWindowsScope::Monitor,
+                Duration::ZERO,
+            ),
+            (
+                CycleDirection::Previous,
+                RecentWindowsScope::All,
+                Duration::from_millis(250),
+            ),
+            (
+                CycleDirection::Next,
+                RecentWindowsScope::All,
+                Duration::from_millis(500),
+            ),
+        ]
+    );
+
+    for invalid in [
+        br#"sweets.bind("MOD+Tab", "recent_next", "output")"#.as_slice(),
+        br#"sweets.bind("MOD+Tab", "recent_previous", 1)"#.as_slice(),
+    ] {
+        let error = load_source(source(), invalid)
+            .expect_err("an invalid recent-windows scope must be rejected");
         assert_eq!(error.kind(), ConfigErrorKind::Invalid);
     }
     Ok(())
@@ -2596,7 +2661,8 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         ][index / 30];
         let key = format!("F{}", index % 30 + 1);
         lua.push_str(&format!("sweets.bind(\"{modifiers}+{key}\", \"{name}\")\n"));
-        expected.push((format!("{shown}+{key}"), *name, None));
+        let argument = matches!(*name, "recent_next" | "recent_previous").then_some("all");
+        expected.push((format!("{shown}+{key}"), *name, argument));
     }
     lua.push_str(
         r#"

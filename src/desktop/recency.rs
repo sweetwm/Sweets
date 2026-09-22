@@ -2,6 +2,8 @@
 
 use std::time::{Duration, Instant};
 
+use sweets_config::RecentWindowsScope;
+
 use super::{DesktopState, ViewId};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -38,11 +40,17 @@ impl DesktopState {
 
     /// windows in most-recently-used order, newest first
     pub(crate) fn recent_views(&self) -> Vec<ViewId> {
-        let focused = self.focused().filter(|id| self.is_focusable(*id));
+        self.recent_views_in(RecentWindowsScope::All)
+    }
+
+    /// windows in most-recently-used order inside one switcher scope
+    pub(crate) fn recent_views_in(&self, scope: RecentWindowsScope) -> Vec<ViewId> {
+        let includes = |id| self.is_focusable(id) && self.view_is_in_recent_scope(id, scope);
+        let focused = self.focused().filter(|id| includes(*id));
         let mut candidates = self
             .views
             .iter()
-            .filter(|view| self.is_focusable(view.id))
+            .filter(|view| includes(view.id))
             .filter(|view| Some(view.id) != focused)
             .map(|view| (view.focus_mark, view.id))
             .collect::<Vec<_>>();
@@ -53,6 +61,29 @@ impl DesktopState {
             .into_iter()
             .chain(candidates.into_iter().map(|(_, id)| id))
             .collect()
+    }
+
+    fn view_is_in_recent_scope(&self, id: ViewId, scope: RecentWindowsScope) -> bool {
+        let Some(workspace) = self.workspace_for_view(id) else {
+            return false;
+        };
+        match scope {
+            RecentWindowsScope::All => true,
+            RecentWindowsScope::Workspace => self.selected_workspace_id() == Some(workspace),
+            RecentWindowsScope::Monitor => {
+                let Some(selected) = self.selected_output else {
+                    return false;
+                };
+                let home = self.output_id_for_workspace(workspace).or_else(|| {
+                    let numbered = workspace.numbered()?;
+                    numbered.output().or_else(|| {
+                        self.workspace(workspace)
+                            .and_then(|workspace| workspace.home_output)
+                    })
+                });
+                home == Some(selected)
+            }
+        }
     }
 
     /// views assigned to one workspace, most recently focused first. Callers
@@ -142,9 +173,12 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use crate::{
-        desktop::{DEFAULT_WORKSPACE, DesktopState, OutputDescriptor, ViewId, WorkspaceId},
+        desktop::{
+            DEFAULT_WORKSPACE, DesktopState, Direction, OutputDescriptor, ViewId, WorkspaceId,
+        },
         layout::LayoutRect,
     };
+    use sweets_config::RecentWindowsScope;
 
     fn workspace(number: u8) -> WorkspaceId {
         WorkspaceId::from_number(number).unwrap_or(DEFAULT_WORKSPACE)
@@ -162,6 +196,15 @@ mod tests {
             id
         });
         (desktop, views)
+    }
+
+    fn two_output_desktop() -> DesktopState {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            OutputDescriptor::test("left", LayoutRect::new((0, 0), (1000, 800))),
+            OutputDescriptor::test("right", LayoutRect::new((1000, 0), (1000, 800))),
+        ]);
+        desktop
     }
 
     #[test]
@@ -207,5 +250,45 @@ mod tests {
         assert!(!desktop.recent_views().contains(&third));
         desktop.settle_pending_focus(Instant::now());
         assert_eq!(desktop.recent_views().first().copied(), desktop.focused());
+    }
+
+    #[test]
+    fn workspace_scope_includes_a_pin_carried_onto_the_selected_workspace() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let pinned = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(pinned));
+        assert!(desktop.set_view_pinned(pinned, true).changed());
+        assert!(desktop.switch_workspace(workspace(2)));
+        let local = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(local));
+
+        assert_eq!(
+            desktop.recent_views_in(RecentWindowsScope::Workspace),
+            vec![local, pinned]
+        );
+    }
+
+    #[test]
+    fn monitor_scope_uses_a_hidden_shared_workspaces_home_output() {
+        let mut desktop = two_output_desktop();
+        let visible = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(visible));
+        assert!(desktop.switch_workspace(workspace(3)));
+        let hidden_same_monitor = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(hidden_same_monitor));
+        assert!(desktop.switch_workspace(workspace(1)));
+        assert!(desktop.focus_output(Direction::Right));
+        let other_monitor = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(other_monitor));
+        assert!(desktop.focus_output(Direction::Left));
+
+        assert_eq!(
+            desktop.recent_views_in(RecentWindowsScope::Monitor),
+            vec![visible, hidden_same_monitor]
+        );
     }
 }
