@@ -1297,7 +1297,7 @@ impl Rgba {
     }
 
     /// returns the raw 8-bit RGBA channels
-    pub fn channels(self) -> [u8; 4] {
+    pub const fn channels(self) -> [u8; 4] {
         self.channels
     }
 }

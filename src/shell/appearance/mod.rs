@@ -67,7 +67,7 @@ pub(super) struct PresentedAppearance {
     /// focus. The backdrop effect's own alpha is never attenuated by this: the
     /// dim is one layer above the effect, so nothing reintroduces the sharp
     /// scene the effect replaced
-    dim: sweets_config::ViewDim,
+    dim: opacity::DrawnDim,
 }
 
 impl PresentedAppearance {
@@ -88,7 +88,7 @@ impl PresentedAppearance {
             corner_radius,
             opacity,
             backdrop: sweets_config::ViewOpacity::OPAQUE,
-            dim,
+            dim: opacity::DrawnDim::from_config(dim),
         }
     }
 
@@ -109,7 +109,7 @@ impl PresentedAppearance {
     ) {
         self.decision = decision;
         self.opacity = opacity;
-        self.dim = dim;
+        self.dim = opacity::DrawnDim::from_config(dim);
     }
 
     pub(super) fn replace_blur(&mut self, blur: sweets_config::BlurConfig, blur_epoch: u64) {
@@ -148,7 +148,7 @@ impl PresentedAppearance {
     }
 
     /// the darkening this appearance's content is drawn under
-    pub(super) fn dim(self) -> sweets_config::ViewDim {
+    pub(super) fn dim(self) -> opacity::DrawnDim {
         self.dim
     }
 
@@ -539,7 +539,7 @@ impl ShellState {
                     opacity = decision.opacity(),
                     unfocused_opacity = decision.opacity_value(OpacityState::UNFOCUSED).value(),
                     dragged_opacity = ?decision.dragged_opacity().map(ViewOpacity::value),
-                    dim_inactive = decision.dim_inactive().value(),
+                    dim_inactive = ?decision.dim_inactive(),
                     dim_around = ?decision.appearance.dim_around().color(),
                     border_width = ?decision.border_width(),
                     border_focused = decision.border().focused().is_some(),
