@@ -532,8 +532,23 @@ impl State {
                 input::Action::TogglePin => {
                     self.toggle_focused_pin();
                 }
-                input::Action::ToggleSpecialWorkspace(name) => {
-                    self.toggle_special_workspace(&name);
+                input::Action::ToggleSpecialWorkspace { name, spawn } => {
+                    if let Some(command) = spawn
+                        && self.special_workspace_is_empty(&name)
+                    {
+                        let visible = self.special_workspace_named_visible(&name)
+                            || self.toggle_special_workspace(&name);
+                        if visible {
+                            let token = self.mint_spawn_token();
+                            self.processes.launch(
+                                &command,
+                                token.as_ref().map(|token| token.as_str()),
+                                queued.requested_at.elapsed(),
+                            );
+                        }
+                    } else {
+                        self.toggle_special_workspace(&name);
+                    }
                 }
                 input::Action::MoveToSpecialWorkspace(name) => {
                     self.move_focused_to_special_workspace(&name);

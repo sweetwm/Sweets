@@ -1465,6 +1465,17 @@ impl ShellState {
         }
     }
 
+    pub(crate) fn special_workspace_named_visible(
+        &self,
+        name: &sweets_config::SpecialName,
+    ) -> bool {
+        self.desktop.special_workspace_named_visible(name)
+    }
+
+    pub(crate) fn special_workspace_is_empty(&self, name: &sweets_config::SpecialName) -> bool {
+        self.desktop.special_workspace_is_empty(name)
+    }
+
     pub(crate) fn move_focused_to_special_workspace(
         &mut self,
         name: &sweets_config::SpecialName,

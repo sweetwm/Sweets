@@ -74,7 +74,10 @@ pub(crate) enum Action {
     ToggleStacking(sweets_config::StackingToggle),
     MonitorPower(sweets_config::MonitorPower),
     TogglePin,
-    ToggleSpecialWorkspace(sweets_config::SpecialName),
+    ToggleSpecialWorkspace {
+        name: sweets_config::SpecialName,
+        spawn: Option<sweets_config::DirectCommand>,
+    },
     MoveToSpecialWorkspace(sweets_config::SpecialName),
     SwitchToPreviousWorkspace,
     ToggleFullscreen,
@@ -139,7 +142,7 @@ impl Action {
             Self::ToggleStacking(_) => "toggle-stacking",
             Self::MonitorPower(_) => "monitor-power",
             Self::TogglePin => "toggle-pin",
-            Self::ToggleSpecialWorkspace(_) => "special-toggle",
+            Self::ToggleSpecialWorkspace { .. } => "special-toggle",
             Self::SwitchToPreviousWorkspace => "workspace-previous",
             Self::MoveToSpecialWorkspace(_) => "special-move",
             Self::ToggleFullscreen => "toggle-fullscreen",
@@ -853,7 +856,10 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::ToggleStacking(stacking) => Action::ToggleStacking(*stacking),
         BindingAction::MonitorPower(power) => Action::MonitorPower(*power),
         BindingAction::TogglePin => Action::TogglePin,
-        BindingAction::ToggleSpecialWorkspace(name) => Action::ToggleSpecialWorkspace(name.clone()),
+        BindingAction::ToggleSpecialWorkspace { name, spawn } => Action::ToggleSpecialWorkspace {
+            name: name.clone(),
+            spawn: spawn.clone(),
+        },
         BindingAction::SwitchToPreviousWorkspace => Action::SwitchToPreviousWorkspace,
         BindingAction::SwitchRelativeWorkspace(direction) => {
             Action::SwitchRelativeWorkspace(runtime_cycle(*direction))
@@ -1333,6 +1339,42 @@ mod tests {
             panic!("the binding should still match while unlocked");
         };
         assert_eq!(dispatched.lock_authority, LockAuthority::Deny);
+    }
+
+    #[test]
+    fn special_toggle_dispatch_retains_its_launch_command() {
+        let config = sweets_config::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"
+                sweets.bind("F10", "special_toggle", "notes", {
+                    spawn = { "foot", "--app-id", "sweets-notes" },
+                })
+            "#,
+        )
+        .expect("self-launching special toggle should load");
+        let mut shortcuts = ShortcutState::new(&config);
+        let now = Instant::now();
+        let FilterResult::Intercept(Some(action)) = filter_at(
+            &mut shortcuts,
+            Keycode::new(76),
+            KeyState::Pressed,
+            Some(BindingModifiers::new(false, false, false, false)),
+            Some(key::KEY_F10),
+            None,
+            false,
+            now,
+        ) else {
+            panic!("special toggle binding should dispatch");
+        };
+        let Action::ToggleSpecialWorkspace {
+            name,
+            spawn: Some(command),
+        } = action
+        else {
+            panic!("dispatch should carry the special name and launch command");
+        };
+        assert_eq!(name.as_str(), "notes");
+        assert_eq!(command.argv(), ["foot", "--app-id", "sweets-notes"]);
     }
 
     #[test]

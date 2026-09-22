@@ -32,6 +32,12 @@ enum BindEntry {
     Scroll,
 }
 
+#[derive(Default)]
+struct ParsedBindingOptions {
+    common: BindingOptions,
+    special_spawn: Option<DirectCommand>,
+}
+
 impl BindEntry {
     const fn name(self) -> &'static str {
         match self {
@@ -152,31 +158,34 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
     };
     let options = match arguments.pop_front() {
         Some(value) => parse_options(entry, value)?,
-        None => BindingOptions::default(),
+        None => ParsedBindingOptions::default(),
     };
     if !arguments.is_empty() {
         return Err(schema_error(format!("{owner} received too many arguments")));
     }
+    let action = parse_action(&action, argument)?;
+    let action = with_action_options(action, options.special_spawn)?;
     Ok((
         spec,
         BindOptions {
-            action: parse_action(&action, argument)?,
-            options,
+            action,
+            options: options.common,
         },
     ))
 }
 
-fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<BindingOptions> {
+fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOptions> {
     let Value::Table(table) = value else {
         return Err(schema_error(format!(
             "{} options must be a table, for example {{ allow_when_locked = true }}",
             entry.name()
         )));
     };
-    let mut options = BindingOptions::default();
+    let mut options = ParsedBindingOptions::default();
     for_each_field(table, "binding options", |key, value| match key.as_str() {
         "allow_when_locked" => {
-            options.allow_when_locked = boolean_value(value, "binding option allow_when_locked")?;
+            options.common.allow_when_locked =
+                boolean_value(value, "binding option allow_when_locked")?;
             Ok(())
         }
         "cooldown" => {
@@ -186,21 +195,48 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<BindingOptions>
                 0,
                 BindingCooldown::MAX_MILLIS,
             )?;
-            options.cooldown = BindingCooldown::from_millis(millis as u16);
+            options.common.cooldown = BindingCooldown::from_millis(millis as u16);
             Ok(())
         }
         "repeating" => {
-            options.repeat = boolean_value(value, "binding option repeating")?;
+            options.common.repeat = boolean_value(value, "binding option repeating")?;
             Ok(())
         }
         "description" => {
             let text = string_value(value, "binding option description")?;
-            options.description = Some(BindingDescription::parse(&text).map_err(schema_error)?);
+            options.common.description =
+                Some(BindingDescription::parse(&text).map_err(schema_error)?);
+            Ok(())
+        }
+        "spawn" => {
+            options.special_spawn = Some(parse_direct_command(value, "binding option spawn")?);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown binding option `{key}`"))),
     })?;
     Ok(options)
+}
+
+fn with_action_options(
+    action: DeclaredAction,
+    special_spawn: Option<DirectCommand>,
+) -> mlua::Result<DeclaredAction> {
+    let Some(spawn) = special_spawn else {
+        return Ok(action);
+    };
+    let DeclaredAction::Action(BindingAction::ToggleSpecialWorkspace { name, spawn: None }) =
+        action
+    else {
+        return Err(schema_error(
+            "binding option spawn is accepted only by special_toggle",
+        ));
+    };
+    Ok(DeclaredAction::Action(
+        BindingAction::ToggleSpecialWorkspace {
+            name,
+            spawn: Some(spawn),
+        },
+    ))
 }
 
 pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
@@ -229,7 +265,10 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
     }
     if name.eq_ignore_ascii_case("special_toggle") {
         return Ok(DeclaredAction::Action(
-            BindingAction::ToggleSpecialWorkspace(special_name(argument, "special_toggle")?),
+            BindingAction::ToggleSpecialWorkspace {
+                name: special_name(argument, "special_toggle")?,
+                spawn: None,
+            },
         ));
     }
     if name.eq_ignore_ascii_case("special_move") {

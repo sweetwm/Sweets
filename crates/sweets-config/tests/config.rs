@@ -212,20 +212,56 @@ fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config
             sweets.special({ dim = "#12345678" })
             sweets.bind("MOD+s", "special_toggle")
             sweets.bind("MOD+Shift+s", "special_move")
+            sweets.bind("MOD+grave", "special_toggle", "notes", {
+                spawn = { "foot", "--app-id", "sweets-notes" },
+                cooldown = 750,
+            })
+            sweets.bind("MOD+F12", "special_toggle", { spawn = { "foot" } })
         "##,
     )?;
     assert_eq!(loaded.special().dim().channels(), [0x12, 0x34, 0x56, 0x78]);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.action() == &BindingAction::ToggleSpecialWorkspace(SpecialName::default())
+        binding.action()
+            == &BindingAction::ToggleSpecialWorkspace {
+                name: SpecialName::default(),
+                spawn: None,
+            }
     }));
     assert!(loaded.bindings().iter().any(|binding| {
         binding.action() == &BindingAction::MoveToSpecialWorkspace(SpecialName::default())
+    }));
+    let launched = loaded
+        .bindings()
+        .iter()
+        .find(|binding| binding.trigger_text() == "SUPER+grave")
+        .expect("self-launching scratchpad binding");
+    let BindingAction::ToggleSpecialWorkspace {
+        name,
+        spawn: Some(command),
+    } = launched.action()
+    else {
+        panic!("special toggle should retain its launch command");
+    };
+    assert_eq!(name.as_str(), "notes");
+    assert_eq!(command.argv(), ["foot", "--app-id", "sweets-notes"]);
+    assert_eq!(launched.cooldown().interval(), Duration::from_millis(750));
+    assert!(loaded.bindings().iter().any(|binding| {
+        matches!(
+            binding.action(),
+            BindingAction::ToggleSpecialWorkspace {
+                name,
+                spawn: Some(command),
+            } if name == &SpecialName::default() && command.argv() == ["foot"]
+        )
     }));
 
     for invalid in [
         br##"sweets.special({ dim = "123456" })"##.as_slice(),
         br#"sweets.special({ opacity = 50 })"#.as_slice(),
         br#"sweets.special({}); sweets.special({})"#.as_slice(),
+        br#"sweets.bind("MOD+x", "close", { spawn = { "foot" } })"#.as_slice(),
+        br#"sweets.bind("MOD+x", "special_toggle", { spawn = {} })"#.as_slice(),
+        br#"sweets.bind("MOD+x", "special_toggle", { spawn = "foot" })"#.as_slice(),
     ] {
         let error = load_source(source(), invalid)
             .expect_err("invalid special workspace configuration must be rejected");
@@ -775,7 +811,11 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert_eq!(loaded.window().corner_radius().corners(), [12; 4]);
     assert_eq!(loaded.special().dim().channels(), [0, 0, 0, 0xa6]);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.action() == &BindingAction::ToggleSpecialWorkspace(SpecialName::default())
+        binding.action()
+            == &BindingAction::ToggleSpecialWorkspace {
+                name: SpecialName::default(),
+                spawn: None,
+            }
     }));
     assert!(loaded.bindings().iter().any(|binding| {
         binding.action() == &BindingAction::MoveToSpecialWorkspace(SpecialName::default())

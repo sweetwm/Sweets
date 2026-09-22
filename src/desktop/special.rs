@@ -34,6 +34,22 @@ impl DesktopState {
         self.special_output().is_some() && self.special_output() == self.selected_output
     }
 
+    pub(crate) fn special_workspace_named_visible(&self, name: &SpecialName) -> bool {
+        self.visible_special
+            .zip(self.special_id(name))
+            .is_some_and(|(visible, id)| visible.id == id)
+    }
+
+    pub(crate) fn special_workspace_is_empty(&self, name: &SpecialName) -> bool {
+        let Some(id) = self.special_id(name) else {
+            return true;
+        };
+        self.specials
+            .iter()
+            .find(|special| special.id == id)
+            .is_none_or(|special| Self::record_is_empty(&special.workspace))
+    }
+
     pub(crate) fn special_workspace_output_name(&self) -> Option<&str> {
         let output = self.special_output()?;
         self.outputs
@@ -372,6 +388,32 @@ mod tests {
         assert!(!desktop.special_workspace_visible());
         assert!(!desktop.is_visible(special));
         assert_eq!(desktop.focused(), Some(base));
+    }
+
+    #[test]
+    fn named_special_workspace_reports_live_occupancy_and_visibility() {
+        let mut desktop = desktop();
+        let notes = named("notes");
+        assert!(desktop.special_workspace_is_empty(&notes));
+        assert!(!desktop.special_workspace_named_visible(&notes));
+
+        assert!(desktop.toggle_special_workspace(&notes));
+        assert!(desktop.special_workspace_is_empty(&notes));
+        assert!(desktop.special_workspace_named_visible(&notes));
+
+        let view = desktop.create_view(false).expect("notes view");
+        assert!(desktop.map_view(view));
+        assert!(!desktop.special_workspace_is_empty(&notes));
+        assert!(desktop.set_minimized(view, true));
+        assert!(!desktop.special_workspace_is_empty(&notes));
+        assert!(desktop.set_minimized(view, false));
+
+        assert!(desktop.toggle_special_workspace(&notes));
+        assert!(!desktop.special_workspace_named_visible(&notes));
+        assert!(!desktop.special_workspace_is_empty(&notes));
+
+        assert!(desktop.unmap_view(view));
+        assert!(desktop.special_workspace_is_empty(&notes));
     }
 
     #[test]
