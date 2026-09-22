@@ -189,7 +189,10 @@ pub enum BindingAction {
     ToggleStacking(StackingToggle),
     MonitorPower(MonitorPower),
     TogglePin,
-    ToggleSpecialWorkspace(SpecialName),
+    ToggleSpecialWorkspace {
+        name: SpecialName,
+        spawn: Option<DirectCommand>,
+    },
     MoveToSpecialWorkspace(SpecialName),
     SwitchToPreviousWorkspace,
     SwitchRelativeWorkspace(CycleDirection),

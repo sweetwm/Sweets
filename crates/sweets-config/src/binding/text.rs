@@ -32,7 +32,7 @@ impl BindingAction {
             Self::ToggleStacking(StackingToggle::Below) => "toggle_below",
             Self::MonitorPower(_) => "monitor_power",
             Self::TogglePin => "toggle_pin",
-            Self::ToggleSpecialWorkspace(_) => "special_toggle",
+            Self::ToggleSpecialWorkspace { .. } => "special_toggle",
             Self::MoveToSpecialWorkspace(_) => "special_move",
             Self::SwitchToPreviousWorkspace => "workspace_previous",
             Self::SwitchRelativeWorkspace(CycleDirection::Next) => "workspace_relative_next",
@@ -164,7 +164,7 @@ impl BindingAction {
                 }
                 .to_owned(),
             ),
-            Self::ToggleSpecialWorkspace(name) | Self::MoveToSpecialWorkspace(name) => {
+            Self::ToggleSpecialWorkspace { name, .. } | Self::MoveToSpecialWorkspace(name) => {
                 Some(name.as_str().to_owned())
             }
             Self::SetMode(index) => Some(

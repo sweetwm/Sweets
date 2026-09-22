@@ -770,9 +770,9 @@ impl State {
         changed
     }
 
-    pub(crate) fn toggle_special_workspace(&mut self, name: &sweets_config::SpecialName) {
+    pub(crate) fn toggle_special_workspace(&mut self, name: &sweets_config::SpecialName) -> bool {
         if self.is_session_locked() {
-            return;
+            return false;
         }
         self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
@@ -784,6 +784,18 @@ impl State {
         self.repair_pointer();
         self.resume_pointer_interactions(PointerSuspension::Topology, 0);
         self.redraw_requested |= outcome.switched;
+        outcome.switched
+    }
+
+    pub(crate) fn special_workspace_named_visible(
+        &self,
+        name: &sweets_config::SpecialName,
+    ) -> bool {
+        self.shell.special_workspace_named_visible(name)
+    }
+
+    pub(crate) fn special_workspace_is_empty(&self, name: &sweets_config::SpecialName) -> bool {
+        self.shell.special_workspace_is_empty(name)
     }
 
     pub(crate) fn move_focused_to_special_workspace(&mut self, name: &sweets_config::SpecialName) {

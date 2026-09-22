@@ -1012,6 +1012,12 @@ sweets.bind("MOD+S", "special_toggle")
 sweets.bind("MOD+Shift+S", "special_move")
 -- sweets.bind("MOD+M", "special_toggle", "music")
 -- sweets.bind("MOD+Shift+M", "special_move", "music")
+-- Show an empty scratchpad and launch its first window. A cooldown bounds
+-- repeated launches while a slow application is still starting.
+-- sweets.bind("MOD+grave", "special_toggle", "notes", {
+--     spawn = { "foot", "--app-id", "sweets-notes" },
+--     cooldown = 1000,
+-- })
 
 -- Layout
 

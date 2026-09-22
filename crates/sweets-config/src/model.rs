@@ -230,7 +230,7 @@ impl Config {
             .chain(self.binding_modes().iter().map(BindingModeSet::bindings));
         for binding in sets.flatten() {
             let name = match binding.action() {
-                BindingAction::ToggleSpecialWorkspace(name)
+                BindingAction::ToggleSpecialWorkspace { name, .. }
                 | BindingAction::MoveToSpecialWorkspace(name) => name,
                 _ => continue,
             };
@@ -240,7 +240,10 @@ impl Config {
         }
         for gesture in self.gestures.bindings() {
             let name = match gesture.action() {
-                crate::GestureAction::Discrete(BindingAction::ToggleSpecialWorkspace(name))
+                crate::GestureAction::Discrete(BindingAction::ToggleSpecialWorkspace {
+                    name,
+                    ..
+                })
                 | crate::GestureAction::Discrete(BindingAction::MoveToSpecialWorkspace(name)) => {
                     name
                 }

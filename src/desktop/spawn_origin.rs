@@ -110,6 +110,14 @@ mod tests {
     }
 
     #[test]
+    fn a_shown_special_workspace_is_the_spawn_origin() {
+        let mut desktop = desktop();
+        assert!(desktop.toggle_special_workspace(&sweets_config::SpecialName::default()));
+
+        assert!(desktop.spawn_origin_workspace().is_special());
+    }
+
+    #[test]
     fn an_origin_that_no_longer_exists_keeps_the_current_selection() {
         let mut desktop = desktop();
         assert!(desktop.switch_workspace(workspace(5)));
