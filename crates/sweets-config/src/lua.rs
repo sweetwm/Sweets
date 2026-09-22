@@ -512,6 +512,16 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_workspace_back_and_forth(enabled);
             Ok(())
         }
+        "workspace_wrap" => {
+            let enabled = boolean_value(value, "general.workspace_wrap")?;
+            config.general_mut().set_workspace_wrap(enabled);
+            Ok(())
+        }
+        "workspace_skip_empty" => {
+            let enabled = boolean_value(value, "general.workspace_skip_empty")?;
+            config.general_mut().set_workspace_skip_empty(enabled);
+            Ok(())
+        }
         "focus_cross_monitor" => {
             let enabled = boolean_value(value, "general.focus_cross_monitor")?;
             config.general_mut().set_focus_cross_monitor(enabled);

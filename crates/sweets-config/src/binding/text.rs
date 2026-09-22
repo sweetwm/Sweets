@@ -31,6 +31,12 @@ impl BindingAction {
             Self::ToggleSpecialWorkspace(_) => "special_toggle",
             Self::MoveToSpecialWorkspace(_) => "special_move",
             Self::SwitchToPreviousWorkspace => "workspace_previous",
+            Self::SwitchRelativeWorkspace(CycleDirection::Next) => "workspace_relative_next",
+            Self::SwitchRelativeWorkspace(CycleDirection::Previous) => "workspace_relative_prev",
+            Self::MoveToRelativeWorkspace(CycleDirection::Next) => "workspace_move_relative_next",
+            Self::MoveToRelativeWorkspace(CycleDirection::Previous) => {
+                "workspace_move_relative_prev"
+            }
             Self::ToggleFullscreen => "toggle_fullscreen",
             Self::ToggleWindowedFullscreen => "toggle_windowed_fullscreen",
             Self::ToggleMaximize => "toggle_maximize",
@@ -69,6 +75,15 @@ impl BindingAction {
             Self::FocusDirection(direction) => by_direction(
                 *direction,
                 ["focus_left", "focus_right", "focus_up", "focus_down"],
+            ),
+            Self::FocusOrWorkspace(direction) => by_direction(
+                *direction,
+                [
+                    "focus_or_workspace_left",
+                    "focus_or_workspace_right",
+                    "focus_or_workspace_up",
+                    "focus_or_workspace_down",
+                ],
             ),
             Self::FocusOutput(direction) => by_direction(
                 *direction,

@@ -1,6 +1,6 @@
 use super::{
-    DesktopState, Direction, OutputId, ViewId, ViewMode, WorkspaceId, WorkspaceRef, floating,
-    scrolling::ColumnId,
+    CycleDirection, DesktopState, Direction, OutputId, ViewId, ViewLifecycle, ViewMode,
+    WorkspaceId, WorkspaceRef, floating, scrolling::ColumnId,
 };
 #[cfg(test)]
 use super::{OutputDescriptor, WorkspaceSnapshotError};
@@ -92,6 +92,67 @@ impl DesktopState {
             .iter()
             .find(|output| output.name == output_name)
             .and_then(|output| output.workspace)
+    }
+
+    /// numbered neighbour of the workspace shown on the selected output
+    pub(crate) fn relative_workspace(
+        &self,
+        direction: CycleDirection,
+        wrap: bool,
+        skip_empty: bool,
+    ) -> Option<WorkspaceId> {
+        if self.special_workspace_active() {
+            return None;
+        }
+        let current = self.selected_output_record()?.workspace?;
+        self.relative_workspace_from(current, direction, wrap, skip_empty)
+    }
+
+    /// numbered neighbour of the workspace shown on one named output
+    pub(crate) fn relative_workspace_on(
+        &self,
+        output_name: &str,
+        direction: CycleDirection,
+        wrap: bool,
+        skip_empty: bool,
+    ) -> Option<WorkspaceId> {
+        let current = self.workspace_on_output(output_name)?;
+        self.relative_workspace_from(current, direction, wrap, skip_empty)
+    }
+
+    fn relative_workspace_from(
+        &self,
+        current: WorkspaceId,
+        direction: CycleDirection,
+        wrap: bool,
+        skip_empty: bool,
+    ) -> Option<WorkspaceId> {
+        let mut number = current.number();
+        for _ in 0..self.workspace_count {
+            number = match direction {
+                CycleDirection::Next if number < self.workspace_count => number + 1,
+                CycleDirection::Previous if number > 1 => number - 1,
+                CycleDirection::Next if wrap => 1,
+                CycleDirection::Previous if wrap => self.workspace_count,
+                CycleDirection::Next | CycleDirection::Previous => return None,
+            };
+            let candidate = WorkspaceId {
+                number,
+                output: current.output(),
+            };
+            if !skip_empty || candidate == current || self.workspace_is_occupied(candidate) {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+
+    fn workspace_is_occupied(&self, workspace: WorkspaceId) -> bool {
+        self.views.iter().any(|view| {
+            view.lifecycle == ViewLifecycle::Mapped
+                && view.workspace == workspace.into()
+                && view.pinned.is_none()
+        })
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> bool {
@@ -562,6 +623,62 @@ mod tests {
                 )]
             );
         }
+    }
+
+    #[test]
+    fn relative_workspace_respects_bounds_wrap_occupancy_and_workspace_identity() {
+        let mut desktop = two_output_desktop();
+        desktop.replace_workspace_count(4);
+
+        assert_eq!(
+            desktop.relative_workspace(CycleDirection::Previous, false, false),
+            None
+        );
+        assert_eq!(
+            desktop.relative_workspace(CycleDirection::Previous, true, false),
+            Some(workspace(4))
+        );
+        assert_eq!(
+            desktop.relative_workspace(CycleDirection::Next, true, true),
+            Some(workspace(1)),
+            "a bounded full walk reports its source for the shell to reject"
+        );
+
+        assert!(desktop.switch_workspace(workspace(3)));
+        let minimized = desktop.create_view(false).expect("minimized view");
+        assert!(desktop.map_view(minimized));
+        assert!(desktop.set_minimized(minimized, true));
+        assert!(desktop.switch_workspace(workspace(1)));
+        assert_eq!(
+            desktop.relative_workspace(CycleDirection::Next, false, true),
+            Some(workspace(3)),
+            "a minimized window still occupies its workspace"
+        );
+
+        assert!(desktop.focus_output(Direction::Right));
+        let pinned = desktop.create_view(false).expect("pinned view");
+        assert!(desktop.map_view(pinned));
+        assert!(desktop.toggle_focused_floating((400, 300)));
+        assert_eq!(
+            desktop.set_view_pinned(pinned, true),
+            crate::desktop::pin::PinOutcome::Pinned
+        );
+        assert!(desktop.focus_output(Direction::Left));
+        assert_eq!(
+            desktop.relative_workspace(CycleDirection::Next, false, true),
+            Some(workspace(3)),
+            "a pinned window does not make every carried workspace occupied"
+        );
+
+        let per_monitor = per_monitor_desktop();
+        let current = per_monitor
+            .selected_numbered_workspace_id()
+            .expect("selected workspace");
+        let next = per_monitor
+            .relative_workspace(CycleDirection::Next, false, false)
+            .expect("next workspace");
+        assert_eq!(next.number(), 2);
+        assert_eq!(next.output(), current.output());
     }
 
     #[test]

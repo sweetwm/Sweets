@@ -185,6 +185,8 @@ impl State {
             workspace_count_changed = report.workspace_count_changed,
             workspace_move_follow_changed = report.workspace_move_follow_changed,
             workspace_back_and_forth_changed = report.workspace_back_and_forth_changed,
+            workspace_wrap_changed = report.workspace_wrap_changed,
+            workspace_skip_empty_changed = report.workspace_skip_empty_changed,
             focus_cross_monitor_changed = report.focus_cross_monitor_changed,
             move_cross_monitor_changed = report.move_cross_monitor_changed,
             drag_center_cursor_changed = report.drag_center_cursor_changed,
@@ -272,6 +274,10 @@ impl State {
             != previous.general().workspace_move_follow();
         let workspace_back_and_forth_changed = candidate.general().workspace_back_and_forth()
             != previous.general().workspace_back_and_forth();
+        let workspace_wrap_changed =
+            candidate.general().workspace_wrap() != previous.general().workspace_wrap();
+        let workspace_skip_empty_changed =
+            candidate.general().workspace_skip_empty() != previous.general().workspace_skip_empty();
         let focus_cross_monitor_changed =
             candidate.general().focus_cross_monitor() != previous.general().focus_cross_monitor();
         let move_cross_monitor_changed =
@@ -408,6 +414,12 @@ impl State {
         }
         if workspace_back_and_forth_changed {
             self.replace_workspace_back_and_forth(candidate.general().workspace_back_and_forth());
+        }
+        if workspace_wrap_changed {
+            self.replace_workspace_wrap(candidate.general().workspace_wrap());
+        }
+        if workspace_skip_empty_changed {
+            self.replace_workspace_skip_empty(candidate.general().workspace_skip_empty());
         }
         if focus_cross_monitor_changed {
             self.replace_focus_cross_monitor(candidate.general().focus_cross_monitor());
@@ -572,6 +584,8 @@ impl State {
             workspace_count_changed,
             workspace_move_follow_changed,
             workspace_back_and_forth_changed,
+            workspace_wrap_changed,
+            workspace_skip_empty_changed,
             focus_cross_monitor_changed,
             move_cross_monitor_changed,
             drag_center_cursor_changed,
@@ -639,6 +653,8 @@ struct ConfigApplyReport {
     workspace_count_changed: bool,
     workspace_move_follow_changed: bool,
     workspace_back_and_forth_changed: bool,
+    workspace_wrap_changed: bool,
+    workspace_skip_empty_changed: bool,
     focus_cross_monitor_changed: bool,
     move_cross_monitor_changed: bool,
     drag_center_cursor_changed: bool,
@@ -703,6 +719,8 @@ impl ConfigApplyReport {
             || self.workspace_count_changed
             || self.workspace_move_follow_changed
             || self.workspace_back_and_forth_changed
+            || self.workspace_wrap_changed
+            || self.workspace_skip_empty_changed
             || self.focus_cross_monitor_changed
             || self.move_cross_monitor_changed
             || self.drag_center_cursor_changed

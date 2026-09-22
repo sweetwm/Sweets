@@ -438,6 +438,9 @@ impl State {
                 input::Action::FocusDirection(direction) => {
                     self.focus_direction(direction);
                 }
+                input::Action::FocusOrWorkspace(direction) => {
+                    self.focus_or_workspace(direction);
+                }
                 input::Action::FocusOutput(direction) => {
                     self.focus_output(direction);
                 }
@@ -455,6 +458,9 @@ impl State {
                 }
                 input::Action::MoveToWorkspace(workspace) => {
                     self.move_focused_to_workspace(workspace);
+                }
+                input::Action::MoveToRelativeWorkspace(direction) => {
+                    self.move_focused_to_relative_workspace(direction);
                 }
                 input::Action::Quit => {
                     info!("quit shortcut requested compositor shutdown");
@@ -479,6 +485,9 @@ impl State {
                 }
                 input::Action::SwitchWorkspace(workspace) => {
                     self.switch_workspace(workspace);
+                }
+                input::Action::SwitchRelativeWorkspace(direction) => {
+                    self.switch_relative_workspace(direction);
                 }
                 input::Action::SwitchToPreviousWorkspace => {
                     self.switch_to_previous_workspace();
