@@ -340,7 +340,7 @@ mod tests {
 
     use crate::{
         BindingAction, BindingKey, BindingModifiers, BindingTrigger, Direction, Edges, LayoutKind,
-        ModKey, NewWindowPlacement,
+        ModKey, MonitorPower, NewWindowPlacement, StackingToggle,
     };
     use xkbcommon::xkb::keysyms as key;
 
@@ -444,6 +444,49 @@ mod tests {
             br#"sweets.layout({ default = "diagonal" })"#,
         );
         assert!(error.is_err());
+    }
+
+    #[test]
+    fn phase_three_runtime_actions_cross_the_lua_boundary_as_typed_values() {
+        let config = load_source(
+            "runtime-actions.lua",
+            br#"
+                sweets.bind("MOD+A", "toggle_above")
+                sweets.bind("MOD+B", "toggle_below")
+                sweets.bind("MOD+F", "toggle_all_floating")
+                sweets.bind("MOD+P", "monitor_power", "toggle")
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("runtime actions should load: {error}"));
+        let actions = config
+            .bindings()
+            .iter()
+            .map(|binding| binding.action())
+            .collect::<Vec<_>>();
+        assert!(
+            [
+                BindingAction::ToggleStacking(StackingToggle::Above),
+                BindingAction::ToggleStacking(StackingToggle::Below),
+                BindingAction::ToggleAllFloating,
+                BindingAction::MonitorPower(MonitorPower::Toggle),
+            ]
+            .iter()
+            .all(|expected| actions.contains(&expected))
+        );
+    }
+
+    #[test]
+    fn monitor_power_rejects_an_unknown_state() {
+        let error = load_source(
+            "invalid-monitor-power.lua",
+            br#"sweets.bind("MOD+P", "monitor_power", "sleep")"#,
+        )
+        .expect_err("an unknown monitor power state must fail");
+        assert!(
+            error
+                .to_string()
+                .contains("monitor_power binding argument must be on, off, or toggle")
+        );
     }
 
     #[test]

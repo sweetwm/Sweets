@@ -334,6 +334,28 @@ mod tests {
     }
 
     #[test]
+    fn stacking_override_toggles_against_normal_and_reload_restores_the_baseline() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let view = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(view));
+        assert!(desktop.set_stacking_class(view, StackingClass::Below));
+
+        assert!(desktop.toggle_stacking_override(view, StackingClass::Above));
+        assert_eq!(desktop.stacking_class(view), StackingClass::Above);
+        assert!(desktop.toggle_stacking_override(view, StackingClass::Above));
+        assert_eq!(desktop.stacking_class(view), StackingClass::Normal);
+        assert!(desktop.has_stacking_overrides());
+
+        assert!(desktop.clear_stacking_overrides());
+        assert_eq!(desktop.stacking_class(view), StackingClass::Below);
+        assert!(!desktop.has_stacking_overrides());
+    }
+
+    #[test]
     fn layout_border_width_overrides_only_tiled_windows_and_falls_back_globally() {
         let mut desktop = DesktopState::default();
         let bounds = LayoutRect::new((0, 0), (1000, 800));

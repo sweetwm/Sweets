@@ -75,6 +75,42 @@ impl DesktopState {
         self.set_view_floating(id, !self.is_floating(id), preferred_size)
     }
 
+    /// gives every eligible view on the selected workspace one floating state
+    pub(crate) fn toggle_all_floating(
+        &mut self,
+        preferred_sizes: &[(ViewId, (i32, i32))],
+    ) -> Option<(bool, usize)> {
+        let workspace = self.selected_workspace_id()?;
+        let mut eligible = Vec::new();
+        for view in self.views.iter().filter(|view| {
+            view.workspace == workspace
+                && view.lifecycle == ViewLifecycle::Mapped
+                && !view.closing
+                && !view.minimized
+        }) {
+            if self.is_covering(view.id) {
+                tracing::debug!(id = ?view.id, "toggle all floating skipped a covering window");
+            } else if self.is_pinned(view.id) {
+                tracing::debug!(id = ?view.id, "toggle all floating skipped a pinned window");
+            } else {
+                eligible.push(view.id);
+            }
+        }
+        if eligible.is_empty() {
+            return None;
+        }
+        let floating = eligible.iter().any(|id| !self.is_floating(*id));
+        let mut changed = 0;
+        for id in eligible {
+            let preferred_size = preferred_sizes
+                .iter()
+                .find_map(|(candidate, size)| (*candidate == id).then_some(*size))
+                .unwrap_or(DEFAULT_SIZE);
+            changed += usize::from(self.set_view_floating(id, floating, preferred_size));
+        }
+        Some((floating, changed))
+    }
+
     pub(crate) fn set_view_floating(
         &mut self,
         id: ViewId,
@@ -762,6 +798,37 @@ mod tests {
         assert!(desktop.set_view_floating(target, false, (400, 300)));
         assert!(!desktop.is_floating(target));
         assert_eq!(desktop.focused(), Some(focused));
+    }
+
+    #[test]
+    fn all_floating_uses_one_workspace_target_and_preserves_ineligible_windows() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        let pinned = desktop.create_view(true).unwrap_or(ViewId(0));
+        let covering = desktop.create_view(false).unwrap_or(ViewId(0));
+        for id in [tiled, floating, pinned, covering] {
+            assert!(desktop.map_view(id));
+        }
+        assert!(desktop.set_view_pinned(pinned, true).changed());
+        assert!(desktop.set_maximized(covering, true));
+        let sizes = [(tiled, (400, 300)), (floating, (420, 320))];
+
+        assert_eq!(desktop.toggle_all_floating(&sizes), Some((true, 1)));
+        assert!(desktop.is_floating(tiled));
+        assert!(desktop.is_floating(floating));
+        assert!(desktop.is_pinned(pinned));
+        assert!(desktop.is_maximized(covering));
+
+        assert_eq!(desktop.toggle_all_floating(&sizes), Some((false, 2)));
+        assert!(!desktop.is_floating(tiled));
+        assert!(!desktop.is_floating(floating));
+        assert!(desktop.is_pinned(pinned));
+        assert!(desktop.is_maximized(covering));
     }
 
     #[test]

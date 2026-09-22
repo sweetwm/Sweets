@@ -222,6 +222,7 @@ impl State {
             self.cancel_pending_shortcut_sequence();
             self.reset_binding_mode(BindingModeReset::ConfigReload);
             self.backend.clear_input_overrides();
+            self.clear_stacking_overrides();
             return Ok(ConfigApplyReport::default());
         }
 
@@ -346,6 +347,7 @@ impl State {
         // the input configuration itself changed, so this runs before the
         // replacement rather than behind its flag
         self.backend.clear_input_overrides();
+        self.clear_stacking_overrides();
         if input_changed {
             self.backend.replace_input_config(candidate.input());
         }

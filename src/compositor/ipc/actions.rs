@@ -27,8 +27,7 @@ impl State {
         if let Action::OutputPower(request) = &action {
             validate_output_id(&request.output.0)?;
             let changed = self
-                .backend
-                .set_output_power(&request.output.0, request.powered)
+                .apply_output_power(&request.output.0, request.powered)
                 .map_err(|error| {
                     let code = match &error {
                         BackendOutputPowerError::UnknownOutput(_) => ErrorCode::NotFound,
@@ -36,8 +35,6 @@ impl State {
                     };
                     IpcError::new(code, bounded(&error.to_string()))
                 })?;
-            self.output_power_applied(&request.output.0, request.powered);
-            self.sync_output_administration();
             return Ok(action_result(changed, "output power request applied"));
         }
 

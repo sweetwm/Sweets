@@ -185,6 +185,9 @@ pub enum BindingAction {
     /// selects the active XKB group without changing the configured keymap
     SetKeyboardLayout(KeyboardLayoutTarget),
     ToggleFloating,
+    ToggleAllFloating,
+    ToggleStacking(StackingToggle),
+    MonitorPower(MonitorPower),
     TogglePin,
     ToggleSpecialWorkspace(SpecialName),
     MoveToSpecialWorkspace(SpecialName),
@@ -236,6 +239,21 @@ pub enum BindingAction {
     },
     MoveWindow,
     ResizeWindow,
+}
+
+/// stacking class a binding toggles against the normal class
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StackingToggle {
+    Above,
+    Below,
+}
+
+/// temporary power change for the selected output
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MonitorPower {
+    On,
+    Off,
+    Toggle,
 }
 
 impl BindingAction {

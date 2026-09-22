@@ -53,8 +53,8 @@ pub use binding::{
     BindingKey, BindingModeIndex, BindingModeName, BindingModeSet, BindingModifiers, BindingScroll,
     BindingTrigger, BindingsOverlayConfig, ColumnEdge, ColumnSide, CycleDirection,
     DEFAULT_BINDING_MODE, DirectCommand, Direction, KeyboardLayoutTarget, LayoutResetScope,
-    MasterCountChange, ModKey, ModeIndicatorConfig, ModeIndicatorPosition, ResizeAxis,
-    ResizeDirection, ScrollDirection,
+    MasterCountChange, ModKey, ModeIndicatorConfig, ModeIndicatorPosition, MonitorPower,
+    ResizeAxis, ResizeDirection, ScrollDirection, StackingToggle,
 };
 pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
 pub use border::{BorderConfig, BorderOverride, BorderPaint, BorderState, BorderWidthOverride};

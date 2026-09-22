@@ -195,7 +195,7 @@ impl State {
         self.output_power.fail(output_name);
     }
 
-    pub(in crate::protocol) fn output_is_powered(&self, output_name: &str) -> bool {
+    pub(crate) fn output_is_powered(&self, output_name: &str) -> bool {
         self.output_power.mode(output_name).unwrap_or(true)
     }
 }

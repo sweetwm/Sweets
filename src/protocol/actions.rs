@@ -418,6 +418,39 @@ impl State {
         }
     }
 
+    pub(crate) fn toggle_all_floating(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        if self.shell.toggle_all_floating() {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
+    pub(crate) fn toggle_focused_stacking(&mut self, class: crate::desktop::StackingClass) {
+        if self.is_session_locked() {
+            return;
+        }
+        if self.shell.toggle_focused_stacking(class) {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
+    pub(crate) fn clear_stacking_overrides(&mut self) -> bool {
+        let changed = self.shell.clear_stacking_overrides();
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    pub(crate) fn selected_output_name(&self) -> Option<&str> {
+        self.shell.selected_output_name()
+    }
+
     /// toggles the focused view's pin
     pub(crate) fn toggle_focused_pin(&mut self) {
         if self.is_session_locked() {

@@ -4,8 +4,8 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
     BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, InputSelector,
-    KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange, ResizeAxis,
-    ResizeDirection, SpecialName,
+    KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange, MonitorPower,
+    ResizeAxis, ResizeDirection, SpecialName, StackingToggle,
     binding::{BindOptions, BindingCooldown, BindingDescription, BindingOptions, DeclaredAction},
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -14,7 +14,7 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 7] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 8] = [
     "spawn",
     "workspace",
     "workspace_move",
@@ -22,6 +22,7 @@ const ACTIONS_WITH_ARGUMENT: [&str; 7] = [
     "keyboard_layout",
     "mode",
     "toggle_input",
+    "monitor_power",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -250,6 +251,20 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
             keyboard_layout(argument)?,
         )));
     }
+    if name.eq_ignore_ascii_case("monitor_power") {
+        let state = string_value(argument, "monitor_power binding argument")?;
+        let state = match state.to_ascii_lowercase().as_str() {
+            "on" => MonitorPower::On,
+            "off" => MonitorPower::Off,
+            "toggle" => MonitorPower::Toggle,
+            _ => {
+                return Err(schema_error(
+                    "monitor_power binding argument must be on, off, or toggle",
+                ));
+            }
+        };
+        return Ok(DeclaredAction::Action(BindingAction::MonitorPower(state)));
+    }
     if name.eq_ignore_ascii_case("layout") {
         let name = string_value(argument, "layout binding argument")?;
         let layout = LayoutKind::parse(&name).ok_or_else(|| {
@@ -277,6 +292,12 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::ToggleShortcutsInhibit
     } else if name.eq_ignore_ascii_case("toggle_floating") {
         BindingAction::ToggleFloating
+    } else if name.eq_ignore_ascii_case("toggle_all_floating") {
+        BindingAction::ToggleAllFloating
+    } else if name.eq_ignore_ascii_case("toggle_above") {
+        BindingAction::ToggleStacking(StackingToggle::Above)
+    } else if name.eq_ignore_ascii_case("toggle_below") {
+        BindingAction::ToggleStacking(StackingToggle::Below)
     } else if name.eq_ignore_ascii_case("toggle_pin") {
         BindingAction::TogglePin
     } else if name.eq_ignore_ascii_case("workspace_previous") {

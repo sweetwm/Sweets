@@ -5,8 +5,8 @@ use xkbcommon::xkb;
 use super::{
     ALT, Binding, BindingAction, BindingModeSet, BindingModifiers, BindingTrigger, CTRL,
     ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, Direction, KeyboardLayoutTarget,
-    LayoutResetScope, MasterCountChange, ResizeAxis, ResizeDirection, SHIFT, SUPER,
-    ScrollDirection, pointer::button_name,
+    LayoutResetScope, MasterCountChange, MonitorPower, ResizeAxis, ResizeDirection, SHIFT, SUPER,
+    ScrollDirection, StackingToggle, pointer::button_name,
 };
 
 impl BindingAction {
@@ -27,6 +27,10 @@ impl BindingAction {
             Self::ToggleInput(_) => "toggle_input",
             Self::SetKeyboardLayout(_) => "keyboard_layout",
             Self::ToggleFloating => "toggle_floating",
+            Self::ToggleAllFloating => "toggle_all_floating",
+            Self::ToggleStacking(StackingToggle::Above) => "toggle_above",
+            Self::ToggleStacking(StackingToggle::Below) => "toggle_below",
+            Self::MonitorPower(_) => "monitor_power",
             Self::TogglePin => "toggle_pin",
             Self::ToggleSpecialWorkspace(_) => "special_toggle",
             Self::MoveToSpecialWorkspace(_) => "special_move",
@@ -152,6 +156,14 @@ impl BindingAction {
                 KeyboardLayoutTarget::Cycle(CycleDirection::Previous) => "prev".to_owned(),
                 KeyboardLayoutTarget::Index(index) => index.to_string(),
             }),
+            Self::MonitorPower(power) => Some(
+                match power {
+                    MonitorPower::On => "on",
+                    MonitorPower::Off => "off",
+                    MonitorPower::Toggle => "toggle",
+                }
+                .to_owned(),
+            ),
             Self::ToggleSpecialWorkspace(name) | Self::MoveToSpecialWorkspace(name) => {
                 Some(name.as_str().to_owned())
             }
