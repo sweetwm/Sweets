@@ -635,10 +635,11 @@ impl ShellState {
 
     pub(crate) fn recent_window_entries(
         &self,
+        scope: sweets_config::RecentWindowsScope,
         limit: usize,
     ) -> Vec<crate::switcher::SwitcherEntry> {
         self.desktop
-            .recent_views()
+            .recent_views_in(scope)
             .into_iter()
             .filter_map(|id| {
                 let view = self.views.iter().find(|view| view.id() == id)?;

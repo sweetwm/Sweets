@@ -5,7 +5,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use crate::{
     BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, InputSelector,
     KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange, MonitorPower,
-    ResizeAxis, ResizeDirection, SpecialName, StackingToggle,
+    RecentWindowsScope, ResizeAxis, ResizeDirection, SpecialName, StackingToggle,
     binding::{BindOptions, BindingCooldown, BindingDescription, BindingOptions, DeclaredAction},
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -313,6 +313,18 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         })?;
         return Ok(DeclaredAction::Action(BindingAction::SetLayout(layout)));
     }
+    if name.eq_ignore_ascii_case("recent_next") {
+        return Ok(DeclaredAction::Action(BindingAction::RecentWindows {
+            direction: CycleDirection::Next,
+            scope: recent_windows_scope(argument)?,
+        }));
+    }
+    if name.eq_ignore_ascii_case("recent_previous") {
+        return Ok(DeclaredAction::Action(BindingAction::RecentWindows {
+            direction: CycleDirection::Previous,
+            scope: recent_windows_scope(argument)?,
+        }));
+    }
     reject_argument(name, argument)?;
 
     let action = if name.eq_ignore_ascii_case("close") {
@@ -365,10 +377,6 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::FocusCycle(CycleDirection::Previous)
     } else if name.eq_ignore_ascii_case("focus_last") {
         BindingAction::FocusLast
-    } else if name.eq_ignore_ascii_case("recent_next") {
-        BindingAction::RecentWindows(CycleDirection::Next)
-    } else if name.eq_ignore_ascii_case("recent_previous") {
-        BindingAction::RecentWindows(CycleDirection::Previous)
     } else if name.eq_ignore_ascii_case("focus_urgent") {
         BindingAction::FocusUrgent
     } else if name.eq_ignore_ascii_case("swap_with_master") {
@@ -536,6 +544,24 @@ fn keyboard_layout(value: Value) -> mlua::Result<KeyboardLayoutTarget> {
 fn workspace(value: Value) -> mlua::Result<u8> {
     let number = integer_value(value, "workspace binding argument", 1, 10)?;
     Ok(number as u8)
+}
+
+fn recent_windows_scope(value: Value) -> mlua::Result<RecentWindowsScope> {
+    if value.is_nil() {
+        return Ok(RecentWindowsScope::All);
+    }
+    let scope = string_value(value, "recent-windows binding scope")?;
+    if scope.eq_ignore_ascii_case("workspace") {
+        Ok(RecentWindowsScope::Workspace)
+    } else if scope.eq_ignore_ascii_case("monitor") {
+        Ok(RecentWindowsScope::Monitor)
+    } else if scope.eq_ignore_ascii_case("all") {
+        Ok(RecentWindowsScope::All)
+    } else {
+        Err(schema_error(
+            "recent-windows binding scope must be workspace, monitor, or all",
+        ))
+    }
 }
 
 /// the special workspace one binding addresses

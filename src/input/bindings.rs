@@ -12,7 +12,7 @@ use sweets_config::{
     BindingAction, BindingButton, BindingKey, BindingModeIndex, BindingModifiers, BindingScroll,
     BindingTrigger, ColumnEdge as ConfigColumnEdge, ColumnSide as ConfigColumnSide,
     CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
-    LayoutResetScope as ConfigLayoutResetScope, ResizeAxis as ConfigResizeAxis,
+    LayoutResetScope as ConfigLayoutResetScope, RecentWindowsScope, ResizeAxis as ConfigResizeAxis,
     ResizeDirection as ConfigResizeDirection, ScrollDirection,
 };
 use tracing::{debug, error, trace};
@@ -33,7 +33,7 @@ pub(crate) enum Action {
     ForceClose,
     FocusCycle(CycleDirection),
     FocusLast,
-    RecentWindows(CycleDirection),
+    RecentWindows(CycleDirection, RecentWindowsScope),
     FocusUrgent,
     SwapWithMaster,
     RotateStack(CycleDirection),
@@ -99,8 +99,8 @@ impl Action {
             Self::ForceClose => "force-close",
             Self::FocusCycle(_) => "focus-cycle",
             Self::FocusLast => "focus-last",
-            Self::RecentWindows(CycleDirection::Next) => "recent-next",
-            Self::RecentWindows(CycleDirection::Previous) => "recent-previous",
+            Self::RecentWindows(CycleDirection::Next, _) => "recent-next",
+            Self::RecentWindows(CycleDirection::Previous, _) => "recent-previous",
             Self::FocusUrgent => "focus-urgent",
             Self::SwapWithMaster => "swap-with-master",
             Self::RotateStack(_) => "rotate-stack",
@@ -874,7 +874,9 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::Minimize => Action::Minimize,
         BindingAction::RestoreMinimized => Action::RestoreMinimized,
         BindingAction::FocusLast => Action::FocusLast,
-        BindingAction::RecentWindows(direction) => Action::RecentWindows(runtime_cycle(*direction)),
+        BindingAction::RecentWindows { direction, scope } => {
+            Action::RecentWindows(runtime_cycle(*direction), *scope)
+        }
         BindingAction::FocusUrgent => Action::FocusUrgent,
         BindingAction::SwapWithMaster => Action::SwapWithMaster,
         BindingAction::RotateStack(direction) => Action::RotateStack(runtime_cycle(*direction)),

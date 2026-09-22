@@ -13,7 +13,11 @@ impl State {
     /// one `recent_next` or `recent_previous`. Opening freezes the recency
     /// order, so committing a focus part way through cannot reorder the list
     /// under the user's hand
-    pub(crate) fn advance_recent_windows(&mut self, direction: CycleDirection) {
+    pub(crate) fn advance_recent_windows(
+        &mut self,
+        direction: CycleDirection,
+        scope: sweets_config::RecentWindowsScope,
+    ) {
         if !self.switcher.config().enabled() {
             return;
         }
@@ -30,7 +34,7 @@ impl State {
             Vec::new()
         } else {
             self.shell
-                .recent_window_entries(self.switcher.config().max_windows())
+                .recent_window_entries(scope, self.switcher.config().max_windows())
         };
         let hold = self.held_binding_modifiers();
         match self
