@@ -895,6 +895,16 @@ sweets.bind("MOD+Shift+M", "restore_minimized")
 -- windows refuse; maximizing or tiling a pinned window drops the pin.
 -- sweets.bind("MOD+P", "toggle_pin")
 
+-- Change runtime stacking without rewriting the opening rule. A valid reload
+-- clears this temporary override and restores the retained opening class.
+-- sweets.bind("MOD+A", "toggle_above")
+-- sweets.bind("MOD+Shift+A", "toggle_below")
+
+-- Give every ordinary window on the selected workspace one floating state.
+-- If any is tiled they all float; press again to tile them. Pinned, minimized,
+-- maximized and fullscreen windows are left alone.
+-- sweets.bind("MOD+F", "toggle_all_floating")
+
 -- Move and resize the focused floating window by layout.floating_step. A move
 -- stays on the window's own output; move_output_* crosses to another monitor.
 -- sweets.bind("MOD+Ctrl+Left", "move_floating_left")
@@ -971,6 +981,9 @@ sweets.bind("MOD+Shift+0", "workspace_move", 10)
 -- sweets.bind("MOD+Ctrl+Shift+Left", "workspace_move_relative_prev")
 -- sweets.bind("MOD+Alt+Left", "focus_or_workspace_left")
 -- sweets.bind("MOD+Alt+Right", "focus_or_workspace_right")
+
+-- Temporarily change power on the selected output without removing it.
+-- sweets.bind("MOD+Ctrl+P", "monitor_power", "toggle")
 
 -- Toggle the special workspace or move the focused window into it. Both take an
 -- optional name, so several separate scratchpads can be bound; omitting it

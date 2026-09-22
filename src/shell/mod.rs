@@ -1166,17 +1166,7 @@ impl ShellState {
         let Some(focused) = self.desktop.focused() else {
             return false;
         };
-        let preferred_size = self
-            .views
-            .iter()
-            .find(|view| view.id() == focused)
-            .and_then(View::committed_size)
-            .unwrap_or((640, 480));
-        let border = i32::from(self.border.width()).saturating_mul(2);
-        let preferred_size = (
-            preferred_size.0.saturating_add(border),
-            preferred_size.1.saturating_add(border),
-        );
+        let preferred_size = self.preferred_floating_size(focused);
         self.capture_resize_presentation();
         if !self.desktop.toggle_focused_floating(preferred_size) {
             self.finish_resize_transactions();
@@ -1186,18 +1176,74 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn set_toplevel_floating(&mut self, id: ViewId, floating: bool) -> bool {
-        let preferred_size = self
+    pub(crate) fn toggle_all_floating(&mut self) -> bool {
+        let preferred_sizes = self
             .views
             .iter()
-            .find(|view| view.id() == id && self.desktop.is_mapped(id))
-            .and_then(View::committed_size)
-            .unwrap_or((640, 480));
-        let border = i32::from(self.border.width()).saturating_mul(2);
-        let preferred_size = (
-            preferred_size.0.saturating_add(border),
-            preferred_size.1.saturating_add(border),
-        );
+            .map(|view| (view.id(), self.preferred_floating_size(view.id())))
+            .collect::<Vec<_>>();
+        self.capture_resize_presentation();
+        let Some((floating, changed)) = self.desktop.toggle_all_floating(&preferred_sizes) else {
+            self.finish_resize_transactions();
+            debug!("toggle all floating: the selected workspace has no eligible windows");
+            return false;
+        };
+        if changed == 0 {
+            self.finish_resize_transactions();
+            debug!(floating, "toggle all floating did not change a window");
+            return false;
+        }
+        self.stage_resize_transaction();
+        info!(floating, changed, "toggled all eligible workspace windows");
+        true
+    }
+
+    pub(crate) fn toggle_focused_stacking(&mut self, class: crate::desktop::StackingClass) -> bool {
+        let Some(focused) = self.desktop.focused() else {
+            debug!(?class, "toggle stacking: nothing is focused");
+            return false;
+        };
+        if self.desktop.is_covering(focused) {
+            debug!(
+                ?focused,
+                ?class,
+                "toggle stacking refused a covering window"
+            );
+            return false;
+        }
+        self.capture_resize_presentation();
+        if !self.desktop.toggle_stacking_override(focused, class) {
+            self.finish_resize_transactions();
+            debug!(
+                ?focused,
+                ?class,
+                "toggle stacking did not change the window"
+            );
+            return false;
+        }
+        self.stage_resize_transaction();
+        self.sync_toplevel_configures();
+        info!(?focused, ?class, "toggled window stacking override");
+        true
+    }
+
+    /// accepted configuration reloads reclaim the retained opening stacking
+    pub(crate) fn clear_stacking_overrides(&mut self) -> bool {
+        if !self.desktop.has_stacking_overrides() {
+            return false;
+        }
+        self.capture_resize_presentation();
+        if !self.desktop.clear_stacking_overrides() {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        self.sync_toplevel_configures();
+        true
+    }
+
+    pub(crate) fn set_toplevel_floating(&mut self, id: ViewId, floating: bool) -> bool {
+        let preferred_size = self.preferred_floating_size(id);
         self.capture_resize_presentation();
         if !self.desktop.set_view_floating(id, floating, preferred_size) {
             self.finish_resize_transactions();
@@ -1205,6 +1251,17 @@ impl ShellState {
         }
         self.stage_resize_transaction();
         true
+    }
+
+    fn preferred_floating_size(&self, id: ViewId) -> (i32, i32) {
+        let size = self
+            .views
+            .iter()
+            .find(|view| view.id() == id && self.desktop.is_mapped(id))
+            .and_then(View::committed_size)
+            .unwrap_or((640, 480));
+        let border = i32::from(self.border.width()).saturating_mul(2);
+        (size.0.saturating_add(border), size.1.saturating_add(border))
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> WorkspaceActionOutcome {

@@ -495,6 +495,40 @@ impl State {
                 input::Action::ToggleFloating => {
                     self.toggle_focused_floating();
                 }
+                input::Action::ToggleAllFloating => {
+                    self.toggle_all_floating();
+                }
+                input::Action::ToggleStacking(stacking) => {
+                    let class = match stacking {
+                        sweets_config::StackingToggle::Above => {
+                            crate::desktop::StackingClass::Above
+                        }
+                        sweets_config::StackingToggle::Below => {
+                            crate::desktop::StackingClass::Below
+                        }
+                    };
+                    self.toggle_focused_stacking(class);
+                }
+                input::Action::MonitorPower(power) => {
+                    let Some(output) = self.selected_output_name().map(str::to_owned) else {
+                        debug!("monitor power: no output is selected");
+                        continue;
+                    };
+                    let powered = match power {
+                        sweets_config::MonitorPower::On => true,
+                        sweets_config::MonitorPower::Off => false,
+                        sweets_config::MonitorPower::Toggle => !self.output_is_powered(&output),
+                    };
+                    match self.apply_output_power(&output, powered) {
+                        Ok(changed) if changed => {
+                            info!(%output, powered, "applied monitor power binding")
+                        }
+                        Ok(_) => debug!(%output, powered, "monitor power binding was a no-op"),
+                        Err(error) => {
+                            debug!(%output, powered, %error, "monitor power binding was refused")
+                        }
+                    }
+                }
                 input::Action::TogglePin => {
                     self.toggle_focused_pin();
                 }
@@ -1236,6 +1270,17 @@ impl State {
             }
         }
         self.sync_output_administration();
+    }
+
+    fn apply_output_power(
+        &mut self,
+        output_name: &str,
+        powered: bool,
+    ) -> Result<bool, crate::backend::BackendOutputPowerError> {
+        let changed = self.backend.set_output_power(output_name, powered)?;
+        self.output_power_applied(output_name, powered);
+        self.sync_output_administration();
+        Ok(changed)
     }
 
     fn process_output_management_requests(&mut self) {

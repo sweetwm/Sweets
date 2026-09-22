@@ -377,6 +377,7 @@ struct ViewRecord {
     size_hints: WindowSizeHints,
     rule_size_bounds: RuleSizeBounds,
     stacking: StackingClass,
+    stacking_override: Option<StackingClass>,
     auto_focus_on_map: bool,
     pinned: Option<OutputId>,
     slot_memories: Vec<SlotMemory>,
@@ -1089,18 +1090,52 @@ impl DesktopState {
     }
 
     pub(crate) fn stacking_class(&self, id: ViewId) -> StackingClass {
-        self.view(id).map(|view| view.stacking).unwrap_or_default()
+        self.view(id)
+            .map(|view| view.stacking_override.unwrap_or(view.stacking))
+            .unwrap_or_default()
     }
 
+    /// updates the window or opening-rule baseline below a user override
     pub(crate) fn set_stacking_class(&mut self, id: ViewId, class: StackingClass) -> bool {
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
         };
+        let before = view.stacking_override.unwrap_or(view.stacking);
         if view.stacking == class {
             return false;
         }
         view.stacking = class;
-        true
+        before != view.stacking_override.unwrap_or(view.stacking)
+    }
+
+    /// toggles one user stacking override against the ordinary class
+    pub(crate) fn toggle_stacking_override(&mut self, id: ViewId, class: StackingClass) -> bool {
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        let current = view.stacking_override.unwrap_or(view.stacking);
+        let target = if current == class {
+            StackingClass::Normal
+        } else {
+            class
+        };
+        view.stacking_override = (target != view.stacking).then_some(target);
+        current != target
+    }
+
+    /// drops every user stacking override and reports a visible order change
+    pub(crate) fn clear_stacking_overrides(&mut self) -> bool {
+        self.views.iter_mut().fold(false, |changed, view| {
+            let before = view.stacking_override.unwrap_or(view.stacking);
+            view.stacking_override = None;
+            changed || before != view.stacking
+        })
+    }
+
+    pub(crate) fn has_stacking_overrides(&self) -> bool {
+        self.views
+            .iter()
+            .any(|view| view.stacking_override.is_some())
     }
 
     pub(crate) fn set_auto_focus_on_map(&mut self, id: ViewId, focus: bool) {
