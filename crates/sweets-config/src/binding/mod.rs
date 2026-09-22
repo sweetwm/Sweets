@@ -347,6 +347,7 @@ pub(crate) struct BindingOptions {
     pub(crate) allow_when_locked: bool,
     pub(crate) cooldown: BindingCooldown,
     pub(crate) repeat: bool,
+    pub(crate) on_release: bool,
     pub(crate) description: Option<BindingDescription>,
 }
 
@@ -395,6 +396,10 @@ impl Binding {
     /// whether holding the key runs the action again at the keyboard repeat rate
     pub fn repeats(&self) -> bool {
         self.options.repeat
+    }
+
+    pub fn on_release(&self) -> bool {
+        self.options.on_release
     }
 
     pub fn description(&self) -> Option<&BindingDescription> {
@@ -752,6 +757,18 @@ fn validate(
         ));
     }
     let options = &bind.options;
+    if options.on_release {
+        if !matches!(sequence, [BindingTrigger::Key(_)]) {
+            return Err(format!(
+                "{declaration} may not set on = \"release\" because it requires one key, not a sequence or pointer trigger"
+            ));
+        }
+        if options.repeat {
+            return Err(format!(
+                "{declaration} may not combine on = \"release\" with repeating"
+            ));
+        }
+    }
     if options.allow_when_locked {
         if !matches!(bind.action, BindingAction::Spawn(_)) {
             return Err(format!(

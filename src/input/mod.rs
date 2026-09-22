@@ -33,6 +33,7 @@ pub(crate) use bindings::{
 };
 use bindings::{ShortcutState, binding_modifiers};
 
+pub(crate) use bindings::TapCandidate;
 pub(crate) use bindings::binding_modifiers_for;
 use cursor::{CursorHidePolicies, CursorInactivity, CursorVisibility};
 pub(crate) use cursor::{CursorInactivityDeadline, CursorInactivityTimerUpdate};
@@ -141,6 +142,7 @@ impl InputState {
     }
 
     pub(crate) fn record_pointer_button(&mut self, button: u32, state: ButtonState) {
+        self.shortcuts.cancel_tap_candidate();
         match state {
             ButtonState::Pressed if !self.pressed_pointer_buttons.contains(&button) => {
                 self.pressed_pointer_buttons.push(button);
@@ -214,6 +216,18 @@ impl InputState {
 
     pub(crate) fn cancel_binding_repeat(&mut self, reason: BindingRepeatCancel) -> bool {
         self.shortcuts.cancel_repeat(reason)
+    }
+
+    pub(crate) fn tap_candidate(&self) -> Option<TapCandidate> {
+        self.shortcuts.tap_candidate()
+    }
+
+    pub(crate) fn cancel_tap_candidate(&mut self) {
+        self.shortcuts.cancel_tap_candidate();
+    }
+
+    pub(crate) fn take_release_action(&mut self) -> Option<DispatchedAction> {
+        self.shortcuts.take_release_action()
     }
 
     pub(crate) fn replace_key_repeat(&mut self, config: &sweets_config::KeyboardConfig) {
@@ -628,7 +642,7 @@ fn handle_keyboard_event<I: InputBackend>(
     );
     let action = match outcome {
         // Smithay forwarded it, or another source holds this keycode
-        None => return None,
+        None => None,
         Some(Interception::Forward) => {
             keyboard.input_forward(state, keycode, key_state, serial, time, false);
             // Smithay's own flag is "xkb reported any change", comparing the
@@ -640,6 +654,7 @@ fn handle_keyboard_event<I: InputBackend>(
         }
         Some(Interception::Consumed(dispatched)) => dispatched,
     };
+    let action = action.or_else(|| state.input_state().take_release_action());
     if let Some(dispatched) = &action {
         info!(action = dispatched.action.log_name(), "shortcut matched");
     }

@@ -280,6 +280,7 @@ impl State {
         origin: crate::input::InputOrigin,
         scroll_factor: sweets_config::ScrollFactor,
     ) -> Option<DispatchedAction> {
+        self.input.cancel_tap_candidate();
         self.input.record_pointer_time(frame.time);
         self.reveal_cursor_after_pointer_activity(origin);
         self.note_bindings_overlay_input();

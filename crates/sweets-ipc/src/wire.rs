@@ -473,6 +473,7 @@ mod tests {
             description: Some(escaped(crate::MAX_BINDING_DESCRIPTION_BYTES)),
             allow_when_locked: false,
             repeating: false,
+            on: crate::BindingEdge::Press,
             cooldown_ms: u16::MAX,
         };
         let snapshot = BindsSnapshot {

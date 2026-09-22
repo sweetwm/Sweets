@@ -400,6 +400,11 @@ sweets.keyboard({
 -- sweets.bind("MOD+Shift+space", "keyboard_layout", "prev")
 -- sweets.bind("MOD+F1", "keyboard_layout", 1)
 
+-- A modifier tap can run an action after release. Pressing another key,
+-- clicking, or scrolling while it is held cancels the tap; both key edges
+-- still reach the focused application.
+-- sweets.bind("Super_L", "spawn", { "fuzzel" }, { on = "release" })
+
 -- Lid and tablet switches require explicit bindings.
 -- Commands use direct argv and also run while locked.
 --

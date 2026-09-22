@@ -1143,6 +1143,7 @@ impl State {
         self.refresh_recent_windows(self.backend.rendering_active());
         self.refresh_bindings_overlay(self.backend.rendering_active());
         self.refresh_binding_repeat(self.backend.rendering_active());
+        self.refresh_tap_candidate(self.backend.rendering_active());
         self.process_output_power_requests();
         self.process_output_management_requests();
         self.process_gamma_requests();

@@ -202,6 +202,20 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
             options.common.repeat = boolean_value(value, "binding option repeating")?;
             Ok(())
         }
+        "on" => {
+            if entry != BindEntry::Key {
+                return Err(schema_error(
+                    "binding option on is accepted only by sweets.bind",
+                ));
+            }
+            let edge = string_value(value, "binding option on")?;
+            match edge.as_str() {
+                "press" => options.common.on_release = false,
+                "release" => options.common.on_release = true,
+                _ => return Err(schema_error("binding option on must be press or release")),
+            }
+            Ok(())
+        }
         "description" => {
             let text = string_value(value, "binding option description")?;
             options.common.description =
