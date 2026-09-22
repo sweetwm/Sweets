@@ -77,7 +77,7 @@ pub(crate) use layer::{
     LayerAnimationRefusal, LayerAppearanceUpdate, LayerScene, LayerShellSnapshot,
 };
 pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
-pub(crate) use opening::OpeningRuleSnapshot;
+pub(crate) use opening::{ClientStateRequest, OpeningRuleSnapshot};
 use opening::{OpeningDecision, OpeningRuleSet};
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;

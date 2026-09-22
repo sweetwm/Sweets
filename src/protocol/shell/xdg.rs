@@ -30,6 +30,28 @@ impl State {
             }
         }
     }
+
+    fn client_state_request_allowed(
+        &mut self,
+        surface: &WlSurface,
+        request: crate::shell::ClientStateRequest,
+        requested: bool,
+        acknowledge: bool,
+    ) -> bool {
+        if self.shell.client_state_request_allowed(surface, request) {
+            return true;
+        }
+        debug!(
+            surface = ?surface.id(),
+            request = request.as_str(),
+            requested,
+            "refused XDG client state request by window rule"
+        );
+        if acknowledge {
+            self.shell.acknowledge_toplevel_state_request(surface);
+        }
+        false
+    }
 }
 
 impl XdgShellHandler for State {
@@ -111,6 +133,14 @@ impl XdgShellHandler for State {
         surface: ToplevelSurface,
         output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>,
     ) {
+        if !self.client_state_request_allowed(
+            surface.wl_surface(),
+            crate::shell::ClientStateRequest::Fullscreen,
+            true,
+            true,
+        ) {
+            return;
+        }
         let requested_output = output
             .as_ref()
             .and_then(|output| self.output_name_from_resource(output));
@@ -123,18 +153,50 @@ impl XdgShellHandler for State {
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        if !self.client_state_request_allowed(
+            surface.wl_surface(),
+            crate::shell::ClientStateRequest::Fullscreen,
+            false,
+            true,
+        ) {
+            return;
+        }
         self.set_toplevel_fullscreen(surface.wl_surface(), None, false, true);
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
+        if !self.client_state_request_allowed(
+            surface.wl_surface(),
+            crate::shell::ClientStateRequest::Maximize,
+            true,
+            true,
+        ) {
+            return;
+        }
         self.set_toplevel_maximized(surface.wl_surface(), true, true);
     }
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        if !self.client_state_request_allowed(
+            surface.wl_surface(),
+            crate::shell::ClientStateRequest::Maximize,
+            false,
+            true,
+        ) {
+            return;
+        }
         self.set_toplevel_maximized(surface.wl_surface(), false, true);
     }
 
     fn minimize_request(&mut self, surface: ToplevelSurface) {
+        if !self.client_state_request_allowed(
+            surface.wl_surface(),
+            crate::shell::ClientStateRequest::Minimize,
+            true,
+            false,
+        ) {
+            return;
+        }
         self.set_toplevel_minimized(surface.wl_surface(), true);
     }
 

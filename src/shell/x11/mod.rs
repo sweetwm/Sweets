@@ -39,6 +39,17 @@ pub(super) struct PendingX11View {
 }
 
 impl ShellState {
+    pub(super) fn pending_x11_opening_policy(
+        &self,
+        window: u32,
+    ) -> Option<&sweets_config::OpeningPolicy> {
+        self.pending_x11
+            .iter()
+            .find(|pending| pending.surface.window_id() == window)
+            .and_then(|pending| pending.opening.as_ref())
+            .map(super::OpeningDecision::policy)
+    }
+
     pub(crate) fn add_x11_window(&mut self, surface: X11Surface) {
         if surface.is_override_redirect() {
             self.add_x11_override_redirect_window(surface);

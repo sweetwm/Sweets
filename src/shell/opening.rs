@@ -78,6 +78,24 @@ pub(super) struct OpeningDecision {
     geometry_deferred: bool,
 }
 
+/// a runtime state transition requested by the window itself
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ClientStateRequest {
+    Maximize,
+    Minimize,
+    Fullscreen,
+}
+
+impl ClientStateRequest {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Maximize => "maximize",
+            Self::Minimize => "minimize",
+            Self::Fullscreen => "fullscreen",
+        }
+    }
+}
+
 impl OpeningDecision {
     pub(super) fn resolve(
         generation: u64,
@@ -218,6 +236,38 @@ impl ShellState {
             != Some(false)
     }
 
+    /// retained opening policy for one managed Wayland root; unresolved
+    /// pre-map requests remain part of the client's initial state
+    pub(crate) fn client_state_request_allowed(
+        &self,
+        surface: &WlSurface,
+        request: ClientStateRequest,
+    ) -> bool {
+        let policy = self
+            .views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+            .and_then(|view| view.opening_decision())
+            .map(OpeningDecision::policy);
+        client_state_request_allowed(policy, request)
+    }
+
+    /// the same retained policy for one managed X11 window
+    pub(crate) fn x11_client_state_request_allowed(
+        &self,
+        window: u32,
+        request: ClientStateRequest,
+    ) -> bool {
+        let policy = self
+            .views
+            .iter()
+            .find(|view| view.x11_window_id() == Some(window))
+            .and_then(|view| view.opening_decision())
+            .map(OpeningDecision::policy)
+            .or_else(|| self.pending_x11_opening_policy(window));
+        client_state_request_allowed(policy, request)
+    }
+
     fn view_activation_policy(
         &self,
         matches: impl Fn(&crate::shell::view::View) -> bool,
@@ -280,13 +330,69 @@ impl ShellState {
     }
 }
 
+fn client_state_request_allowed(
+    policy: Option<&OpeningPolicy>,
+    request: ClientStateRequest,
+) -> bool {
+    let configured = policy.and_then(|policy| match request {
+        ClientStateRequest::Maximize => policy.maximize_requests(),
+        ClientStateRequest::Minimize => policy.minimize_requests(),
+        ClientStateRequest::Fullscreen => policy.fullscreen_requests(),
+    });
+    configured != Some(false)
+}
+
 #[cfg(test)]
 mod tests {
     use std::{path::Path, time::Instant};
 
     use sweets_config::{ViewIdentity, load_source};
 
-    use super::{OpeningDecision, OpeningRuleSet, STARTUP_WINDOW};
+    use super::{
+        ClientStateRequest, OpeningDecision, OpeningRuleSet, STARTUP_WINDOW,
+        client_state_request_allowed,
+    };
+
+    #[test]
+    fn client_state_requests_default_allowed_and_each_rule_veto_is_independent() {
+        let config = load_source(
+            Path::new("/test/requests.lua"),
+            br#"
+                sweets.window_rule({
+                    app_id = "game",
+                    maximize_requests = false,
+                    minimize_requests = true,
+                    fullscreen_requests = false,
+                })
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("request rule should load: {error}"));
+        let policy = config
+            .resolve_opening_policy(&ViewIdentity::xdg(
+                Some("game".to_owned()),
+                None,
+                false,
+                false,
+            ))
+            .unwrap_or_else(|error| panic!("request rule should resolve: {error}"));
+
+        assert!(client_state_request_allowed(
+            None,
+            ClientStateRequest::Maximize
+        ));
+        assert!(!client_state_request_allowed(
+            Some(&policy),
+            ClientStateRequest::Maximize
+        ));
+        assert!(client_state_request_allowed(
+            Some(&policy),
+            ClientStateRequest::Minimize
+        ));
+        assert!(!client_state_request_allowed(
+            Some(&policy),
+            ClientStateRequest::Fullscreen
+        ));
+    }
 
     #[test]
     fn generic_placement_keeps_transient_with_parent_but_explicit_rule_can_reassign() {
