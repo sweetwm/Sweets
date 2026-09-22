@@ -214,6 +214,10 @@ sweets.border({
 -- what makes it easy to see where a window is being placed. It is absent by
 -- default, and an absent value is the focus state's own opacity, so nothing
 -- changes until one is written.
+--
+-- `dim_inactive` is either a black strength from 0.0 through 1.0, a
+-- #RRGGBB[AA] overlay colour, or false. A window rule may use false to clear a
+-- dim selected by an earlier rule.
 sweets.window({
     corner_radius = 12,
  -- opacity = { focused = 1.0, unfocused = 0.92, dragged = 0.7 },

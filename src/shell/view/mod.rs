@@ -394,7 +394,7 @@ impl View {
     pub(super) fn dim_element(
         &mut self,
         content: LayoutRect,
-        dim: sweets_config::ViewDim,
+        dim: super::appearance::opacity::DrawnDim,
         output_name: &str,
         radius: sweets_config::CornerRadius,
         special: bool,

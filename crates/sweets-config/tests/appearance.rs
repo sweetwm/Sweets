@@ -546,6 +546,50 @@ fn dim_inactive_resolves_from_focus_and_is_overridden_by_a_rule()
     Ok(())
 }
 
+#[test]
+fn dim_inactive_accepts_colours_and_false_clears_an_earlier_rule()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br##"
+            sweets.window({ dim_inactive = "#80402080" })
+            sweets.window_rule({ app_id = "foot", dim_inactive = false })
+            sweets.window_rule({ app_id = "mpv", dim_inactive = "#10203040" })
+        "##,
+    )?;
+    let resolved = |app_id: &str| {
+        config.resolve_view_appearance(&ViewIdentity::xdg(
+            Some(app_id.to_owned()),
+            None,
+            false,
+            false,
+        ))
+    };
+
+    assert_eq!(
+        resolved("other")
+            .dim_inactive()
+            .color()
+            .map(|color| color.channels()),
+        Some([0x80, 0x40, 0x20, 0x80])
+    );
+    assert_eq!(resolved("foot").dim_inactive(), ViewDim::NONE);
+    assert_eq!(
+        resolved("mpv")
+            .dim_inactive()
+            .color()
+            .map(|color| color.channels()),
+        Some([0x10, 0x20, 0x30, 0x40])
+    );
+    assert_eq!(
+        load_source(source(), b"sweets.window({ dim_inactive = false })")?
+            .window()
+            .dim_inactive(),
+        ViewDim::NONE
+    );
+    Ok(())
+}
+
 /// a dim is a live appearance property, so a reload that changes only it must
 /// still be seen as a visual change and reach the held presentation
 #[test]
@@ -633,6 +677,8 @@ fn dim_inactive_rejects_values_outside_its_range() {
         b"sweets.window({ dim_inactive = 1.01 })".as_slice(),
         b"sweets.window({ dim_inactive = 0/0 })".as_slice(),
         b"sweets.window({ dim_inactive = \"half\" })".as_slice(),
+        b"sweets.window({ dim_inactive = true })".as_slice(),
+        br##"sweets.window({ dim_inactive = "#12345" })"##.as_slice(),
         b"sweets.window({ dim_inactive = {} })".as_slice(),
         b"sweets.window_rule({ app_id = \"foot\", dim_inactive = 2 })".as_slice(),
         // a layer surface has no focus state to resolve a dim from

@@ -1644,7 +1644,7 @@ fn fallback_shadow_element(
 /// the dim a degraded fallback draws, with a scene identity of its own
 fn fallback_dim_element(
     content: LayoutRect,
-    dim: sweets_config::ViewDim,
+    dim: super::appearance::opacity::DrawnDim,
     output_name: &str,
     radius: sweets_config::CornerRadius,
     special: bool,
@@ -1658,12 +1658,7 @@ fn fallback_dim_element(
         id: Id::new(),
         commit: CommitCounter::default(),
         kind: SceneFillKind::Whole,
-        fill: BorderFill::solid(smithay::backend::renderer::Color32F::new(
-            0.0,
-            0.0,
-            0.0,
-            dim.value(),
-        )),
+        fill: BorderFill::solid(smithay::backend::renderer::Color32F::from(dim.channels())),
         geometry: rectangle,
         shape: rectangle,
         content: rectangle,

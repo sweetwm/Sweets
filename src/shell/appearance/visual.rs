@@ -71,7 +71,7 @@ struct BlockOutFill {
 struct DimFill {
     id: Id,
     commit: CommitCounter,
-    parameters: Option<(sweets_config::ViewDim, sweets_config::CornerRadius)>,
+    parameters: Option<(super::opacity::DrawnDim, sweets_config::CornerRadius)>,
 }
 
 impl ViewVisual {
@@ -200,7 +200,7 @@ impl ViewVisual {
     pub(in crate::shell) fn dim_element(
         &mut self,
         content: LayoutRect,
-        dim: sweets_config::ViewDim,
+        dim: super::opacity::DrawnDim,
         output_name: &str,
         radius: sweets_config::CornerRadius,
         special: bool,
@@ -219,7 +219,7 @@ impl ViewVisual {
             id: self.dim.id.clone(),
             commit: self.dim.commit,
             kind: SceneFillKind::Whole,
-            fill: BorderFill::solid(Color32F::new(0.0, 0.0, 0.0, dim.value())),
+            fill: BorderFill::solid(Color32F::from(dim.channels())),
             geometry: rectangle,
             shape: rectangle,
             content: rectangle,

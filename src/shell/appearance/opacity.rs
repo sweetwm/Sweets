@@ -6,13 +6,53 @@ use crate::{animation::Timeline, desktop::ViewId};
 
 use crate::shell::{ShellState, View};
 
+/// one dim colour after the configured straight colour has crossed into the
+/// renderer's premultiplied space
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::shell) struct DrawnDim([f32; 4]);
+
+impl DrawnDim {
+    pub(in crate::shell) const NONE: Self = Self([0.0; 4]);
+
+    pub(in crate::shell) fn from_config(dim: ViewDim) -> Self {
+        let channels = dim.color().map_or_else(
+            || [0.0, 0.0, 0.0, dim.alpha()],
+            super::border::premultiplied,
+        );
+        Self(channels)
+    }
+
+    fn interpolate(self, to: Self, progress: f32) -> Self {
+        let progress = progress.clamp(0.0, 1.0);
+        Self(std::array::from_fn(|index| {
+            self.0[index] + (to.0[index] - self.0[index]) * progress
+        }))
+    }
+
+    pub(in crate::shell) const fn channels(self) -> [f32; 4] {
+        self.0
+    }
+
+    pub(in crate::shell) const fn alpha(self) -> f32 {
+        self.0[3]
+    }
+
+    pub(in crate::shell) const fn is_none(self) -> bool {
+        self.alpha() <= 0.0
+    }
+}
+
+// DrawnDim is constructed only from finite configured channels and bounded
+// interpolation, so its equality is reflexive.
+impl Eq for DrawnDim {}
+
 /// what one view is drawn with: its whole-content opacity, the factor a drag
 /// attenuates its backdrop effect by, and how far its content is darkened
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) struct DrawnOpacity {
     pub(in crate::shell) content: ViewOpacity,
     pub(in crate::shell) backdrop: ViewOpacity,
-    pub(in crate::shell) dim: ViewDim,
+    pub(in crate::shell) dim: DrawnDim,
 }
 
 impl DrawnOpacity {
@@ -21,7 +61,7 @@ impl DrawnOpacity {
         Self {
             content,
             backdrop: ViewOpacity::OPAQUE,
-            dim: ViewDim::NONE,
+            dim: DrawnDim::NONE,
         }
     }
 
@@ -32,9 +72,7 @@ impl DrawnOpacity {
         Self {
             content: axis(from.content, to.content),
             backdrop: axis(from.backdrop, to.backdrop),
-            dim: ViewDim::clamped(
-                from.dim.value() + (to.dim.value() - from.dim.value()) * progress,
-            ),
+            dim: from.dim.interpolate(to.dim, progress),
         }
     }
 }
@@ -137,7 +175,7 @@ fn drawn_target(
     DrawnOpacity {
         content,
         backdrop,
-        dim: decision.dim_value(dim_state),
+        dim: DrawnDim::from_config(decision.dim_value(dim_state)),
     }
 }
 
@@ -243,7 +281,7 @@ impl ShellState {
 mod tests {
     use std::time::Duration;
 
-    use super::{DrawnOpacity, OpacityFade};
+    use super::{DrawnDim, DrawnOpacity, OpacityFade};
     use sweets_config::{ViewDim, ViewOpacity};
 
     fn opacity(value: f64) -> ViewOpacity {
@@ -261,7 +299,7 @@ mod tests {
         DrawnOpacity {
             content: opacity(content),
             backdrop: opacity(backdrop),
-            dim: ViewDim::NONE,
+            dim: DrawnDim::NONE,
         }
     }
 
@@ -344,7 +382,9 @@ mod tests {
         let unfocused = DrawnOpacity {
             content: opacity(0.7),
             backdrop: ViewOpacity::OPAQUE,
-            dim: ViewDim::new(0.4).expect("the test dim is inside the validated range"),
+            dim: DrawnDim::from_config(
+                ViewDim::new(0.4).expect("the test dim is inside the validated range"),
+            ),
         };
         let mut fade = OpacityFade::default();
         fade.prepare(settled(1.0), Duration::ZERO, true, spec(160));
@@ -356,12 +396,31 @@ mod tests {
             .expect("the fade is still running at its midpoint");
         assert!(midpoint.content.value() > 0.7 && midpoint.content.value() < 1.0);
         assert!(
-            midpoint.dim.value() > 0.0 && midpoint.dim.value() < 0.4,
+            midpoint.dim.alpha() > 0.0 && midpoint.dim.alpha() < 0.4,
             "{midpoint:?}"
         );
 
         assert!(!fade.prepare(unfocused, Duration::from_millis(160), true, spec(160)));
         assert_eq!(fade.sample, Some(unfocused));
+    }
+
+    #[test]
+    fn a_coloured_dim_is_premultiplied_before_it_is_blended() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/dim.lua"),
+            br##"sweets.window({ dim_inactive = "#80402080" })"##,
+        )
+        .expect("the test dim configuration must load");
+        let target = DrawnDim::from_config(config.window().dim_inactive());
+        let [red, green, blue, alpha] = target.channels();
+
+        assert!((red - 128.0 / 255.0 * alpha).abs() < f32::EPSILON);
+        assert!((green - 64.0 / 255.0 * alpha).abs() < f32::EPSILON);
+        assert!((blue - 32.0 / 255.0 * alpha).abs() < f32::EPSILON);
+        assert!((alpha - 128.0 / 255.0).abs() < f32::EPSILON);
+
+        let halfway = DrawnDim::NONE.interpolate(target, 0.5).channels();
+        assert_eq!(halfway, target.channels().map(|channel| channel * 0.5));
     }
 
     #[test]

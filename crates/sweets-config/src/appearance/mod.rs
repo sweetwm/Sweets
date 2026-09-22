@@ -37,37 +37,56 @@ impl Default for ViewOpacity {
     }
 }
 
-/// how far an unfocused window's own content is darkened, `0.0` disabling it
+/// the colour drawn over an unfocused window's own content
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ViewDim(f32);
+pub struct ViewDim {
+    color: Option<Rgba>,
+    alpha: f32,
+}
 
 impl ViewDim {
     /// no darkening at all, which is also what a focused window resolves
-    pub const NONE: Self = Self(0.0);
+    pub const NONE: Self = Self {
+        color: None,
+        alpha: 0.0,
+    };
 
-    /// validates a finite value in the inclusive `0.0..=1.0` range
+    /// validates the legacy black-dim strength in the inclusive `0.0..=1.0`
+    /// range
     pub fn new(value: f64) -> Option<Self> {
-        (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(Self(value as f32))
+        (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(Self {
+            color: None,
+            alpha: value as f32,
+        })
     }
 
-    /// renderer overlay alpha
-    pub fn value(self) -> f32 {
-        self.0
+    /// creates a coloured dim; a transparent colour draws nothing
+    pub const fn from_color(color: Rgba) -> Self {
+        Self {
+            color: Some(color),
+            alpha: color.channels()[3] as f32 / 255.0,
+        }
+    }
+
+    /// configured colour, absent for the legacy numeric black form
+    pub const fn color(self) -> Option<Rgba> {
+        self.color
+    }
+
+    /// overlay alpha, retaining the full precision of the numeric form
+    pub const fn alpha(self) -> f32 {
+        self.alpha
     }
 
     /// dim draws nothing, so the render path emits no term at all
     /// rather than compositing a fully transparent one every frame
     pub fn is_none(self) -> bool {
-        self.0 <= 0.0
-    }
-
-    /// clamps computed renderer alpha into the validated range
-    pub fn clamped(value: f32) -> Self {
-        Self::new(f64::from(value.clamp(0.0, 1.0))).unwrap_or(Self::NONE)
+        self.alpha <= 0.0
     }
 }
 
-// viewDim can contain only finite values, so its equality is reflexive
+// ViewDim can contain only validated finite alpha values, so its equality is
+// reflexive.
 impl Eq for ViewDim {}
 
 impl Default for ViewDim {

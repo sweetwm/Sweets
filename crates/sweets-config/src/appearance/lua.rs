@@ -49,6 +49,20 @@ fn parse_opacity(value: Value, field: &str) -> mlua::Result<ViewOpacity> {
 }
 
 pub(crate) fn parse_dim(value: Value, field: &str) -> mlua::Result<ViewDim> {
+    if let Value::Boolean(false) = value {
+        return Ok(ViewDim::NONE);
+    }
+    if let Value::String(text) = value {
+        let message = || {
+            schema_error(format!(
+                "{field} must be a finite number between 0.0 and 1.0, #RRGGBB, #RRGGBBAA, or false"
+            ))
+        };
+        let text = text.to_str().map_err(|_| message())?;
+        return crate::lua::parse_color(&text)
+            .map(ViewDim::from_color)
+            .ok_or_else(message);
+    }
     let value = number_value(value, field)?;
     ViewDim::new(value)
         .ok_or_else(|| schema_error(format!("{field} must be finite and between 0.0 and 1.0")))
