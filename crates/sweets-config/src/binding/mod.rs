@@ -189,6 +189,8 @@ pub enum BindingAction {
     ToggleSpecialWorkspace(SpecialName),
     MoveToSpecialWorkspace(SpecialName),
     SwitchToPreviousWorkspace,
+    SwitchRelativeWorkspace(CycleDirection),
+    MoveToRelativeWorkspace(CycleDirection),
     ToggleFullscreen,
     /// tells the focused window it is fullscreen without moving it
     ToggleWindowedFullscreen,
@@ -215,6 +217,7 @@ pub enum BindingAction {
     ChangeMasterCount(MasterCountChange),
     SetLayout(LayoutKind),
     FocusDirection(Direction),
+    FocusOrWorkspace(Direction),
     FocusOutput(Direction),
     FocusOutputCycle(CycleDirection),
     MoveDirection(Direction),

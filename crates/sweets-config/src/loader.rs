@@ -512,6 +512,8 @@ mod tests {
         );
         assert_eq!(loaded.config().general().workspace_count(), 10);
         assert!(!loaded.config().general().workspace_move_follow());
+        assert!(!loaded.config().general().workspace_wrap());
+        assert!(!loaded.config().general().workspace_skip_empty());
         assert!(loaded.config().general().focus_cross_monitor());
         assert!(loaded.config().general().move_cross_monitor());
         assert!(loaded.config().general().drag_center_cursor());

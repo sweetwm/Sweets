@@ -308,13 +308,38 @@ impl State {
             return;
         }
         self.layers.clear_on_demand_focus();
-        let change = self.shell.focus_direction(direction);
-        let focus_changed = change.is_some();
-        self.apply_keyboard_focus(change);
+        let outcome = self.shell.focus_direction(direction);
+        let focus_changed = outcome.focus.is_some();
+        self.apply_keyboard_focus(outcome.focus);
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         if focus_changed {
             self.follow_focused_toplevel();
+        }
+    }
+
+    pub(crate) fn focus_or_workspace(&mut self, direction: Direction) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.layers.clear_on_demand_focus();
+        let outcome = self.shell.focus_direction(direction);
+        let focus_changed = outcome.focus.is_some();
+        self.apply_keyboard_focus(outcome.focus);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        if outcome.moved {
+            if focus_changed {
+                self.follow_focused_toplevel();
+            }
+            return;
+        }
+        let relative = match direction {
+            Direction::Left | Direction::Up => CycleDirection::Previous,
+            Direction::Right | Direction::Down => CycleDirection::Next,
+        };
+        if let Some(target) = self.shell.relative_workspace_target(relative) {
+            self.switch_workspace(target);
         }
     }
 
@@ -643,6 +668,20 @@ impl State {
         self.switch_workspace(previous);
     }
 
+    pub(crate) fn switch_relative_workspace(&mut self, direction: CycleDirection) {
+        let Some(target) = self.shell.relative_workspace_target(direction) else {
+            return;
+        };
+        self.switch_workspace(target);
+    }
+
+    pub(crate) fn move_focused_to_relative_workspace(&mut self, direction: CycleDirection) {
+        let Some(target) = self.shell.relative_workspace_target(direction) else {
+            return;
+        };
+        self.move_focused_to_workspace(target);
+    }
+
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) {
         if self.is_session_locked() || !self.shell.workspace_enabled(workspace) {
             return;
@@ -732,6 +771,14 @@ impl State {
 
     pub(crate) fn replace_workspace_back_and_forth(&mut self, enabled: bool) {
         self.shell.replace_workspace_back_and_forth(enabled);
+    }
+
+    pub(crate) fn replace_workspace_wrap(&mut self, enabled: bool) {
+        self.shell.replace_workspace_wrap(enabled);
+    }
+
+    pub(crate) fn replace_workspace_skip_empty(&mut self, enabled: bool) {
+        self.shell.replace_workspace_skip_empty(enabled);
     }
 
     pub(crate) fn replace_workspace_move_follow(&mut self, follow: bool) {

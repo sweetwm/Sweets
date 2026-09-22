@@ -44,6 +44,14 @@ impl ShellState {
         self.workspace_back_and_forth = enabled;
     }
 
+    pub(crate) fn replace_workspace_wrap(&mut self, enabled: bool) {
+        self.workspace_wrap = enabled;
+    }
+
+    pub(crate) fn replace_workspace_skip_empty(&mut self, enabled: bool) {
+        self.workspace_skip_empty = enabled;
+    }
+
     pub(crate) fn replace_focus_cross_monitor(&mut self, enabled: bool) {
         self.focus_cross_monitor = enabled;
     }

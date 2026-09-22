@@ -115,20 +115,17 @@ impl State {
         };
         let execution = match binding.action() {
             sweets_config::GestureAction::Workspace => {
-                let Some(current) = self.shell.workspace_on_output(output) else {
-                    self.pointer_extensions.compositor_swipe = Some(CompositorSwipe::Unavailable);
-                    return;
-                };
                 let forward = matches!(
                     direction,
                     sweets_config::GestureDirection::Left | sweets_config::GestureDirection::Up
                 ) == settings.natural();
-                let number = if forward {
-                    current.number().checked_add(1)
+                let direction = if forward {
+                    crate::desktop::CycleDirection::Next
                 } else {
-                    current.number().checked_sub(1)
+                    crate::desktop::CycleDirection::Previous
                 };
-                let Some(target) = number.and_then(crate::desktop::WorkspaceId::from_number) else {
+                let Some(target) = self.shell.relative_workspace_target_on(output, direction)
+                else {
                     self.pointer_extensions.compositor_swipe = Some(CompositorSwipe::Unavailable);
                     return;
                 };

@@ -67,6 +67,11 @@ pub(crate) struct WorkspaceActionOutcome {
     pub(crate) switched: bool,
 }
 
+pub(crate) struct DirectionalFocusOutcome {
+    pub(crate) focus: Option<KeyboardFocusChange>,
+    pub(crate) moved: bool,
+}
+
 use appearance::AppearanceRuleSet;
 pub(crate) use layer::{
     LayerAnimationRefusal, LayerAppearanceUpdate, LayerScene, LayerShellSnapshot,
@@ -133,6 +138,8 @@ pub(crate) struct ShellState {
     dim_around: DimAroundFills,
     workspace_move_follow: bool,
     workspace_back_and_forth: bool,
+    workspace_wrap: bool,
+    workspace_skip_empty: bool,
     focus_cross_monitor: bool,
     move_cross_monitor: bool,
     drag_center_cursor: bool,
@@ -253,6 +260,8 @@ impl ShellState {
             dim_around: DimAroundFills::default(),
             workspace_move_follow: config.general().workspace_move_follow(),
             workspace_back_and_forth: config.general().workspace_back_and_forth(),
+            workspace_wrap: config.general().workspace_wrap(),
+            workspace_skip_empty: config.general().workspace_skip_empty(),
             focus_cross_monitor: config.general().focus_cross_monitor(),
             move_cross_monitor: config.general().move_cross_monitor(),
             drag_center_cursor: config.general().drag_center_cursor(),
@@ -890,7 +899,7 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn focus_direction(&mut self, direction: Direction) -> Option<KeyboardFocusChange> {
+    pub(crate) fn focus_direction(&mut self, direction: Direction) -> DirectionalFocusOutcome {
         let geometry = self.committed_tiled_geometry();
         let shared_slot = self
             .desktop
@@ -899,10 +908,10 @@ impl ShellState {
         if shared_slot {
             self.capture_resize_presentation();
         }
-        if self
+        let moved = self
             .desktop
-            .focus_direction(direction, &geometry, self.focus_cross_monitor)
-        {
+            .focus_direction(direction, &geometry, self.focus_cross_monitor);
+        if moved {
             if shared_slot {
                 self.stage_resize_transaction();
             }
@@ -910,7 +919,10 @@ impl ShellState {
         } else if shared_slot {
             self.finish_resize_transactions();
         }
-        self.deliver_keyboard_focus()
+        DirectionalFocusOutcome {
+            focus: self.deliver_keyboard_focus(),
+            moved,
+        }
     }
 
     pub(crate) fn focus_output(&mut self, direction: Direction) -> Option<KeyboardFocusChange> {
@@ -1227,6 +1239,69 @@ impl ShellState {
     /// workspace selected output showed before its last switch
     pub(crate) fn previous_workspace(&self) -> Option<WorkspaceId> {
         self.desktop.previous_workspace_of_selected_output()
+    }
+
+    /// relative target from the selected output, excluding a full-cycle no-op
+    pub(crate) fn relative_workspace_target(
+        &self,
+        direction: CycleDirection,
+    ) -> Option<WorkspaceId> {
+        let target = self.desktop.relative_workspace(
+            direction,
+            self.workspace_wrap,
+            self.workspace_skip_empty,
+        );
+        let target = self.relative_workspace_target_or_log(target, direction, "selected output")?;
+        if self.desktop.selected_output_shows(target) {
+            debug!(
+                ?direction,
+                workspace = target.number(),
+                "relative workspace navigation refused: walk returned to its source"
+            );
+            return None;
+        }
+        Some(target)
+    }
+
+    /// relative target from one named output, used by driven workspace gestures
+    pub(crate) fn relative_workspace_target_on(
+        &self,
+        output_name: &str,
+        direction: CycleDirection,
+    ) -> Option<WorkspaceId> {
+        let target = self.desktop.relative_workspace_on(
+            output_name,
+            direction,
+            self.workspace_wrap,
+            self.workspace_skip_empty,
+        );
+        let target = self.relative_workspace_target_or_log(target, direction, output_name)?;
+        if self.desktop.workspace_on_output(output_name) == Some(target) {
+            debug!(
+                ?direction,
+                origin = output_name,
+                workspace = target.number(),
+                "relative workspace navigation refused: walk returned to its source"
+            );
+            return None;
+        }
+        Some(target)
+    }
+
+    fn relative_workspace_target_or_log(
+        &self,
+        target: Option<WorkspaceId>,
+        direction: CycleDirection,
+        origin: &str,
+    ) -> Option<WorkspaceId> {
+        let Some(target) = target else {
+            debug!(
+                ?direction,
+                origin, "relative workspace navigation refused: no neighbour"
+            );
+            return None;
+        };
+        Some(target)
     }
 
     /// redirect a switch that would do nothing to the outputs previous workspace

@@ -204,8 +204,4 @@ impl ShellState {
                 .iter()
                 .any(super::WorkspaceTransition::is_driven)
     }
-
-    pub(crate) fn workspace_on_output(&self, output_name: &str) -> Option<WorkspaceId> {
-        self.desktop.workspace_on_output(output_name)
-    }
 }

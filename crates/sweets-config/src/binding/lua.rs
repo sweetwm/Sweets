@@ -281,6 +281,14 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::TogglePin
     } else if name.eq_ignore_ascii_case("workspace_previous") {
         BindingAction::SwitchToPreviousWorkspace
+    } else if name.eq_ignore_ascii_case("workspace_relative_next") {
+        BindingAction::SwitchRelativeWorkspace(CycleDirection::Next)
+    } else if name.eq_ignore_ascii_case("workspace_relative_prev") {
+        BindingAction::SwitchRelativeWorkspace(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("workspace_move_relative_next") {
+        BindingAction::MoveToRelativeWorkspace(CycleDirection::Next)
+    } else if name.eq_ignore_ascii_case("workspace_move_relative_prev") {
+        BindingAction::MoveToRelativeWorkspace(CycleDirection::Previous)
     } else if name.eq_ignore_ascii_case("toggle_fullscreen") {
         BindingAction::ToggleFullscreen
     } else if name.eq_ignore_ascii_case("toggle_windowed_fullscreen") {
@@ -361,6 +369,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::ToggleFullWidth
     } else if name.eq_ignore_ascii_case("expand_column") {
         BindingAction::ExpandColumn
+    } else if let Some(direction) = named_direction(name, "focus_or_workspace_") {
+        BindingAction::FocusOrWorkspace(direction)
     } else if let Some(direction) = named_direction(name, "focus_") {
         BindingAction::FocusDirection(direction)
     } else if let Some(direction) = named_direction(name, "focus_output_") {

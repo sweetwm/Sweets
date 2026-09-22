@@ -81,6 +81,10 @@ sweets.general({
     workspace_move_follow = false,
     -- Re-pressing the current workspace's key returns to the previous one.
     workspace_back_and_forth = false,
+    -- Let relative workspace actions wrap from the last workspace to the first.
+    workspace_wrap = false,
+    -- Let relative workspace actions pass over workspaces with no windows.
+    workspace_skip_empty = false,
     -- Continue directional focus onto adjacent monitors.
     focus_cross_monitor = true,
     -- Move windows across monitor edges.
@@ -957,6 +961,16 @@ for number = 1, 9 do
 end
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
+
+-- Relative workspace navigation. The `focus_or_workspace_*` actions first use
+-- ordinary directional focus, then cross to the previous or next workspace
+-- only when no window or monitor is available in that direction.
+-- sweets.bind("MOD+Ctrl+Right", "workspace_relative_next")
+-- sweets.bind("MOD+Ctrl+Left", "workspace_relative_prev")
+-- sweets.bind("MOD+Ctrl+Shift+Right", "workspace_move_relative_next")
+-- sweets.bind("MOD+Ctrl+Shift+Left", "workspace_move_relative_prev")
+-- sweets.bind("MOD+Alt+Left", "focus_or_workspace_left")
+-- sweets.bind("MOD+Alt+Right", "focus_or_workspace_right")
 
 -- Toggle the special workspace or move the focused window into it. Both take an
 -- optional name, so several separate scratchpads can be bound; omitting it

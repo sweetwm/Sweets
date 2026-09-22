@@ -53,12 +53,14 @@ pub(crate) enum Action {
     ChangeMasterCount(sweets_config::MasterCountChange),
     SetLayout(sweets_config::LayoutKind),
     FocusDirection(Direction),
+    FocusOrWorkspace(Direction),
     FocusOutput(Direction),
     FocusOutputCycle(CycleDirection),
     MoveDirection(Direction),
     MoveToOutput(Direction),
     MoveToOutputCycle(CycleDirection),
     MoveToWorkspace(WorkspaceId),
+    MoveToRelativeWorkspace(CycleDirection),
     Quit,
     ReloadConfig,
     DismissError,
@@ -66,6 +68,7 @@ pub(crate) enum Action {
     SetBindingMode(BindingModeIndex),
     ResizeFocused(ResizeAxis, ResizeDirection),
     SwitchWorkspace(WorkspaceId),
+    SwitchRelativeWorkspace(CycleDirection),
     ToggleFloating,
     TogglePin,
     ToggleSpecialWorkspace(sweets_config::SpecialName),
@@ -112,12 +115,14 @@ impl Action {
             Self::ChangeMasterCount(sweets_config::MasterCountChange::Remove) => "remove-master",
             Self::SetLayout(_) => "set-layout",
             Self::FocusDirection(_) => "focus-direction",
+            Self::FocusOrWorkspace(_) => "focus-or-workspace",
             Self::FocusOutput(_) => "focus-output",
             Self::FocusOutputCycle(_) => "focus-output-cycle",
             Self::MoveDirection(_) => "move-direction",
             Self::MoveToOutput(_) => "move-to-output",
             Self::MoveToOutputCycle(_) => "move-to-output-cycle",
             Self::MoveToWorkspace(_) => "move-to-workspace",
+            Self::MoveToRelativeWorkspace(_) => "move-to-relative-workspace",
             Self::Quit => "quit",
             Self::ReloadConfig => "reload-config",
             Self::DismissError => "dismiss-error",
@@ -125,6 +130,7 @@ impl Action {
             Self::SetBindingMode(_) => "binding-mode",
             Self::ResizeFocused(_, _) => "resize-focused",
             Self::SwitchWorkspace(_) => "switch-workspace",
+            Self::SwitchRelativeWorkspace(_) => "switch-relative-workspace",
             Self::ToggleFloating => "toggle-floating",
             Self::TogglePin => "toggle-pin",
             Self::ToggleSpecialWorkspace(_) => "special-toggle",
@@ -840,6 +846,12 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::TogglePin => Action::TogglePin,
         BindingAction::ToggleSpecialWorkspace(name) => Action::ToggleSpecialWorkspace(name.clone()),
         BindingAction::SwitchToPreviousWorkspace => Action::SwitchToPreviousWorkspace,
+        BindingAction::SwitchRelativeWorkspace(direction) => {
+            Action::SwitchRelativeWorkspace(runtime_cycle(*direction))
+        }
+        BindingAction::MoveToRelativeWorkspace(direction) => {
+            Action::MoveToRelativeWorkspace(runtime_cycle(*direction))
+        }
         BindingAction::MoveToSpecialWorkspace(name) => Action::MoveToSpecialWorkspace(name.clone()),
         BindingAction::ToggleFullscreen => Action::ToggleFullscreen,
         BindingAction::ToggleWindowedFullscreen => Action::ToggleWindowedFullscreen,
@@ -877,6 +889,9 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::SetLayout(layout) => Action::SetLayout(*layout),
         BindingAction::FocusDirection(direction) => {
             Action::FocusDirection(runtime_direction(*direction))
+        }
+        BindingAction::FocusOrWorkspace(direction) => {
+            Action::FocusOrWorkspace(runtime_direction(*direction))
         }
         BindingAction::FocusOutput(direction) => Action::FocusOutput(runtime_direction(*direction)),
         BindingAction::FocusOutputCycle(direction) => {

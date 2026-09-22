@@ -524,6 +524,8 @@ pub struct GeneralConfig {
     workspace_count: u8,
     workspace_move_follow: bool,
     workspace_back_and_forth: bool,
+    workspace_wrap: bool,
+    workspace_skip_empty: bool,
     focus_cross_monitor: bool,
     move_cross_monitor: bool,
     drag_center_cursor: bool,
@@ -565,6 +567,16 @@ impl GeneralConfig {
     /// whether re-selecting the workspace an output already shows returns to its previous one
     pub fn workspace_back_and_forth(&self) -> bool {
         self.workspace_back_and_forth
+    }
+
+    /// whether relative workspace navigation wraps at the configured bounds
+    pub fn workspace_wrap(&self) -> bool {
+        self.workspace_wrap
+    }
+
+    /// whether relative workspace navigation passes over empty workspaces
+    pub fn workspace_skip_empty(&self) -> bool {
+        self.workspace_skip_empty
     }
 
     /// whether directional focus may continue onto an adjacent monitor
@@ -642,6 +654,14 @@ impl GeneralConfig {
         self.workspace_back_and_forth = enabled;
     }
 
+    pub(crate) fn set_workspace_wrap(&mut self, enabled: bool) {
+        self.workspace_wrap = enabled;
+    }
+
+    pub(crate) fn set_workspace_skip_empty(&mut self, enabled: bool) {
+        self.workspace_skip_empty = enabled;
+    }
+
     pub(crate) fn set_focus_cross_monitor(&mut self, enabled: bool) {
         self.focus_cross_monitor = enabled;
     }
@@ -692,6 +712,8 @@ impl Default for GeneralConfig {
             workspace_count: DEFAULT_WORKSPACE_COUNT,
             workspace_move_follow: false,
             workspace_back_and_forth: false,
+            workspace_wrap: false,
+            workspace_skip_empty: false,
             focus_cross_monitor: true,
             move_cross_monitor: true,
             drag_center_cursor: true,

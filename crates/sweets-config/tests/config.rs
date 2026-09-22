@@ -253,6 +253,34 @@ fn workspace_previous_binds_without_an_argument() -> Result<(), sweets_config::C
     )
     .expect_err("an unknown action name must be rejected");
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+
+    for (name, expected) in [
+        (
+            "workspace_relative_next",
+            BindingAction::SwitchRelativeWorkspace(CycleDirection::Next),
+        ),
+        (
+            "workspace_relative_prev",
+            BindingAction::SwitchRelativeWorkspace(CycleDirection::Previous),
+        ),
+        (
+            "workspace_move_relative_next",
+            BindingAction::MoveToRelativeWorkspace(CycleDirection::Next),
+        ),
+        (
+            "workspace_move_relative_prev",
+            BindingAction::MoveToRelativeWorkspace(CycleDirection::Previous),
+        ),
+    ] {
+        let lua = format!(r#"sweets.bind("MOD+Tab", "{name}")"#);
+        let loaded = load_source(source(), lua.as_bytes())?;
+        assert!(
+            loaded
+                .bindings()
+                .iter()
+                .any(|binding| binding.action() == &expected)
+        );
+    }
     Ok(())
 }
 
@@ -548,6 +576,8 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert_eq!(loaded.general().workspace_count(), 10);
     assert!(!loaded.general().workspace_move_follow());
     assert!(!loaded.general().workspace_back_and_forth());
+    assert!(!loaded.general().workspace_wrap());
+    assert!(!loaded.general().workspace_skip_empty());
     assert!(loaded.general().drag_center_cursor());
     assert!(!loaded.general().snap().enabled());
     assert_eq!(loaded.general().snap().monitor_gap(), 10);
@@ -889,6 +919,8 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 workspace_move_follow = true,
                 drag_center_cursor = false,
                 workspace_back_and_forth = true,
+                workspace_wrap = true,
+                workspace_skip_empty = true,
                 snap = { enabled = true, monitor_gap = 24, respect_gaps = true },
                 resize_on_border = true,
                 resize_border_grab = 12,
@@ -1031,6 +1063,8 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.general().workspace_move_follow());
     assert!(!loaded.general().drag_center_cursor());
     assert!(loaded.general().workspace_back_and_forth());
+    assert!(loaded.general().workspace_wrap());
+    assert!(loaded.general().workspace_skip_empty());
     assert!(loaded.general().snap().enabled());
     assert_eq!(loaded.general().snap().monitor_gap(), 24);
     assert!(loaded.general().border_resize().enabled());
@@ -1320,6 +1354,8 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ snap = { respect_gaps = "yes" } })"#,
         br#"sweets.general({ snap = { enable = true } })"#,
         br#"sweets.general({ workspace_back_and_forth = 1 })"#,
+        br#"sweets.general({ workspace_wrap = 1 })"#,
+        br#"sweets.general({ workspace_skip_empty = 1 })"#,
         br#"sweets.general({ resize_on_border = 1 })"#,
         br#"sweets.general({ resize_border_grab = -1 })"#,
         br#"sweets.general({ resize_border_grab = 65 })"#,
@@ -2422,7 +2458,7 @@ fn binding_action(
 
 #[test]
 fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_config::ConfigError> {
-    const PLAIN: [&str; 70] = [
+    const PLAIN: [&str; 78] = [
         "close",
         "force_close",
         "quit",
@@ -2433,6 +2469,10 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         "toggle_floating",
         "toggle_pin",
         "workspace_previous",
+        "workspace_relative_next",
+        "workspace_relative_prev",
+        "workspace_move_relative_next",
+        "workspace_move_relative_prev",
         "toggle_fullscreen",
         "toggle_windowed_fullscreen",
         "toggle_maximize",
@@ -2475,6 +2515,10 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         "focus_right",
         "focus_up",
         "focus_down",
+        "focus_or_workspace_left",
+        "focus_or_workspace_right",
+        "focus_or_workspace_up",
+        "focus_or_workspace_down",
         "focus_output_left",
         "focus_output_right",
         "focus_output_up",
