@@ -817,6 +817,39 @@ fn opt_outs_are_overlaid_opening_properties() -> Result<(), sweets_config::Confi
     Ok(())
 }
 
+#[test]
+fn client_state_request_policy_overlays_and_defaults_to_allowed()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ app_id = { prefix = "org.example." }, maximize_requests = false, minimize_requests = false })
+            sweets.window_rule({ app_id = "org.example.Player", maximize_requests = true, fullscreen_requests = false })
+        "#,
+    )?;
+    let resolve = |app_id: &str| {
+        config
+            .resolve_opening_policy(&ViewIdentity::xdg(
+                Some(app_id.to_owned()),
+                None,
+                false,
+                false,
+            ))
+            .unwrap_or_else(|error| panic!("rule should resolve: {error}"))
+    };
+
+    let player = resolve("org.example.Player");
+    assert_eq!(player.maximize_requests(), Some(true));
+    assert_eq!(player.minimize_requests(), Some(false));
+    assert_eq!(player.fullscreen_requests(), Some(false));
+
+    let unmatched = resolve("foot");
+    assert_eq!(unmatched.maximize_requests(), None);
+    assert_eq!(unmatched.minimize_requests(), None);
+    assert_eq!(unmatched.fullscreen_requests(), None);
+    Ok(())
+}
+
 /// each opt-out is an opening property in its own right, so a rule may carry
 /// nothing else, and the appearance-only API must not accept either
 #[test]
@@ -824,6 +857,9 @@ fn opt_outs_stand_alone_and_stay_out_of_the_appearance_api() {
     for source_text in [
         br#"sweets.window_rule({ app_id = "gcr-prompter", animation = false })"#.as_slice(),
         br#"sweets.window_rule({ app_id = "obs", shortcuts_inhibit = false })"#.as_slice(),
+        br#"sweets.window_rule({ app_id = "game", maximize_requests = false })"#.as_slice(),
+        br#"sweets.window_rule({ app_id = "game", minimize_requests = false })"#.as_slice(),
+        br#"sweets.window_rule({ app_id = "game", fullscreen_requests = false })"#.as_slice(),
     ] {
         load_source(source(), source_text).expect("an opt-out alone is a complete rule");
     }
@@ -832,6 +868,9 @@ fn opt_outs_stand_alone_and_stay_out_of_the_appearance_api() {
         r#"sweets.appearance_rule({ app_id = "obs", shortcuts_inhibit = false })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "obs", animation = "no" })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "obs", shortcuts_inhibit = 0 })"#.to_owned(),
+        r#"sweets.appearance_rule({ app_id = "game", maximize_requests = false })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "game", minimize_requests = "no" })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "game", fullscreen_requests = 0 })"#.to_owned(),
     ] {
         let error = load_source(source(), rejected.as_bytes())
             .expect_err("invalid or misplaced opt-out must be rejected");

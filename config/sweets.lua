@@ -765,6 +765,21 @@ sweets.animations({
 --
 -- sweets.window_rule({ app_id = "org.gnome.Boxes", shortcuts_inhibit = false })
 
+-- maximize_requests, minimize_requests and fullscreen_requests control later
+-- state changes requested by the application itself. false refuses both
+-- directions where the protocol provides them. This does not block your
+-- bindings or IPC actions. Use maximized = false or fullscreen = false above
+-- for the state requested before the first map instead. Refusing fullscreen
+-- can expose assumptions in games, so test the application in windowed mode.
+-- Remove the rule and relaunch to change the policy of an existing window.
+--
+-- sweets.window_rule({
+--     app_id = "org.example.Game",
+--     maximize_requests = false,
+--     minimize_requests = false,
+--     fullscreen_requests = false,
+-- })
+
 -- Capture privacy
 
 -- block_out_from replaces a window with a solid black rectangle in screen

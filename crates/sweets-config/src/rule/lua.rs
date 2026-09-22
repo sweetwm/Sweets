@@ -111,6 +111,9 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut column_width = None;
     let mut animation = None;
     let mut shortcuts_inhibit = None;
+    let mut maximize_requests = None;
+    let mut minimize_requests = None;
+    let mut fullscreen_requests = None;
     let mut opacity = crate::OpacityStates::default();
     let mut dim_inactive = None;
     let mut dim_around = None;
@@ -233,6 +236,30 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 shortcuts_inhibit = Some(boolean_value(
                     value,
                     &format!("{} shortcuts_inhibit", api.context()),
+                )?);
+                Ok(())
+            }
+            "maximize_requests" if api.accepts_opening() => {
+                opening_property = true;
+                maximize_requests = Some(boolean_value(
+                    value,
+                    &format!("{} maximize_requests", api.context()),
+                )?);
+                Ok(())
+            }
+            "minimize_requests" if api.accepts_opening() => {
+                opening_property = true;
+                minimize_requests = Some(boolean_value(
+                    value,
+                    &format!("{} minimize_requests", api.context()),
+                )?);
+                Ok(())
+            }
+            "fullscreen_requests" if api.accepts_opening() => {
+                opening_property = true;
+                fullscreen_requests = Some(boolean_value(
+                    value,
+                    &format!("{} fullscreen_requests", api.context()),
                 )?);
                 Ok(())
             }
@@ -360,6 +387,9 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
         column_width,
         animation,
         shortcuts_inhibit,
+        maximize_requests,
+        minimize_requests,
+        fullscreen_requests,
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;

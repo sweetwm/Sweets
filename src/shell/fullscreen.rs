@@ -16,6 +16,26 @@ pub(crate) enum WindowedFullscreen {
 }
 
 impl ShellState {
+    /// acknowledges a refused XDG maximize or fullscreen request with a
+    /// configure carrying the compositor's retained state
+    pub(crate) fn acknowledge_toplevel_state_request(&mut self, surface: &WlSurface) {
+        let Some(id) = self
+            .views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+            .map(View::id)
+        else {
+            return;
+        };
+        let configured = self.sync_toplevel_configure(id);
+        if !configured {
+            self.views
+                .iter()
+                .find(|view| view.id() == id)
+                .map(View::send_configure);
+        }
+    }
+
     pub(crate) fn toggle_focused_fullscreen(&mut self) -> (bool, Option<KeyboardFocusChange>) {
         let Some(focused) = self.desktop.focused() else {
             return (false, self.deliver_keyboard_focus());

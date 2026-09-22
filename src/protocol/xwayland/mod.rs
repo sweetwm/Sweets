@@ -21,6 +21,24 @@ use super::{State, desktop::activation::ActivationOutcome};
 mod output;
 
 impl State {
+    fn x11_client_state_request_allowed(
+        &self,
+        window: u32,
+        request: crate::shell::ClientStateRequest,
+        requested: bool,
+    ) -> bool {
+        let allowed = self.shell.x11_client_state_request_allowed(window, request);
+        if !allowed {
+            debug!(
+                window,
+                request = request.as_str(),
+                requested,
+                "refused X11 client state request by window rule"
+            );
+        }
+        allowed
+    }
+
     pub(crate) fn replace_xwayland_client(
         &mut self,
         client: Option<smithay::reexports::wayland_server::Client>,
@@ -315,6 +333,13 @@ impl State {
     }
 
     pub(crate) fn x11_set_fullscreen(&mut self, window: u32, fullscreen: bool) {
+        if !self.x11_client_state_request_allowed(
+            window,
+            crate::shell::ClientStateRequest::Fullscreen,
+            fullscreen,
+        ) {
+            return;
+        }
         if let Some(root) = self.shell.x11_surface_root(window) {
             self.set_toplevel_fullscreen(&root, None, fullscreen, true);
         } else {
@@ -324,6 +349,13 @@ impl State {
     }
 
     pub(crate) fn x11_set_maximized(&mut self, window: u32, maximized: bool) {
+        if !self.x11_client_state_request_allowed(
+            window,
+            crate::shell::ClientStateRequest::Maximize,
+            maximized,
+        ) {
+            return;
+        }
         if let Some(root) = self.shell.x11_surface_root(window) {
             self.set_toplevel_maximized(&root, maximized, true);
         } else {
@@ -333,6 +365,13 @@ impl State {
     }
 
     pub(crate) fn x11_set_minimized(&mut self, window: u32, minimized: bool) {
+        if !self.x11_client_state_request_allowed(
+            window,
+            crate::shell::ClientStateRequest::Minimize,
+            minimized,
+        ) {
+            return;
+        }
         if let Some(root) = self.shell.x11_surface_root(window) {
             self.set_toplevel_minimized(&root, minimized);
         } else {

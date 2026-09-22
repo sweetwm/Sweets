@@ -158,6 +158,9 @@ pub struct OpeningPolicy {
     pub(crate) column_width: Option<crate::ColumnWidth>,
     pub(crate) animation: Option<bool>,
     pub(crate) shortcuts_inhibit: Option<bool>,
+    pub(crate) maximize_requests: Option<bool>,
+    pub(crate) minimize_requests: Option<bool>,
+    pub(crate) fullscreen_requests: Option<bool>,
 }
 
 impl OpeningPolicy {
@@ -252,6 +255,21 @@ impl OpeningPolicy {
         self.shortcuts_inhibit
     }
 
+    /// window may ask to enter or leave maximized state
+    pub fn maximize_requests(&self) -> Option<bool> {
+        self.maximize_requests
+    }
+
+    /// window may ask to enter or leave minimized state
+    pub fn minimize_requests(&self) -> Option<bool> {
+        self.minimize_requests
+    }
+
+    /// window may ask to enter or leave fullscreen state
+    pub fn fullscreen_requests(&self) -> Option<bool> {
+        self.fullscreen_requests
+    }
+
     pub(crate) fn validated(self) -> Result<Self, RuleResolutionError> {
         self.validate()?;
         Ok(self)
@@ -311,6 +329,15 @@ impl OpeningPolicy {
         }
         if later.shortcuts_inhibit.is_some() {
             self.shortcuts_inhibit = later.shortcuts_inhibit;
+        }
+        if later.maximize_requests.is_some() {
+            self.maximize_requests = later.maximize_requests;
+        }
+        if later.minimize_requests.is_some() {
+            self.minimize_requests = later.minimize_requests;
+        }
+        if later.fullscreen_requests.is_some() {
+            self.fullscreen_requests = later.fullscreen_requests;
         }
     }
 
