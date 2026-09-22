@@ -290,6 +290,36 @@ impl State {
         changed
     }
 
+    pub(crate) fn change_gaps(
+        &mut self,
+        target: sweets_config::GapsTarget,
+        direction: ResizeDirection,
+    ) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.change_gaps(target, direction);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    pub(crate) fn toggle_gaps(&mut self) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.toggle_gaps();
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
     pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) -> bool {
         if self.is_session_locked() {
             return false;
@@ -440,6 +470,15 @@ impl State {
 
     pub(crate) fn clear_stacking_overrides(&mut self) -> bool {
         let changed = self.shell.clear_stacking_overrides();
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    pub(crate) fn clear_gaps_overrides(&mut self) -> bool {
+        let changed = self.shell.clear_gaps_overrides();
         if changed {
             self.repair_pointer();
             self.redraw_requested = true;

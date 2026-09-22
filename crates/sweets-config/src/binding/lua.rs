@@ -3,9 +3,9 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
-    BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, InputSelector,
-    KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange, MonitorPower,
-    RecentWindowsScope, ResizeAxis, ResizeDirection, SpecialName, StackingToggle,
+    BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, GapsTarget,
+    InputSelector, KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange,
+    MonitorPower, RecentWindowsScope, ResizeAxis, ResizeDirection, SpecialName, StackingToggle,
     binding::{BindOptions, BindingCooldown, BindingDescription, BindingOptions, DeclaredAction},
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -325,6 +325,18 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
             scope: recent_windows_scope(argument)?,
         }));
     }
+    if name.eq_ignore_ascii_case("gaps_grow") {
+        return Ok(DeclaredAction::Action(BindingAction::ChangeGaps {
+            target: gaps_target(argument)?,
+            direction: ResizeDirection::Grow,
+        }));
+    }
+    if name.eq_ignore_ascii_case("gaps_shrink") {
+        return Ok(DeclaredAction::Action(BindingAction::ChangeGaps {
+            target: gaps_target(argument)?,
+            direction: ResizeDirection::Shrink,
+        }));
+    }
     reject_argument(name, argument)?;
 
     let action = if name.eq_ignore_ascii_case("close") {
@@ -409,6 +421,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::ResetLayout(LayoutResetScope::Current)
     } else if name.eq_ignore_ascii_case("reset_all_layouts") {
         BindingAction::ResetLayout(LayoutResetScope::All)
+    } else if name.eq_ignore_ascii_case("toggle_gaps") {
+        BindingAction::ToggleGaps
     } else if name.eq_ignore_ascii_case("cycle_master_position") {
         BindingAction::CycleMasterPosition(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_master_position_reverse") {
@@ -561,6 +575,20 @@ fn recent_windows_scope(value: Value) -> mlua::Result<RecentWindowsScope> {
         Err(schema_error(
             "recent-windows binding scope must be workspace, monitor, or all",
         ))
+    }
+}
+
+fn gaps_target(value: Value) -> mlua::Result<GapsTarget> {
+    if value.is_nil() {
+        return Ok(GapsTarget::Inner);
+    }
+    let target = string_value(value, "gaps binding target")?;
+    if target.eq_ignore_ascii_case("inner") {
+        Ok(GapsTarget::Inner)
+    } else if target.eq_ignore_ascii_case("outer") {
+        Ok(GapsTarget::Outer)
+    } else {
+        Err(schema_error("gaps binding target must be inner or outer"))
     }
 }
 

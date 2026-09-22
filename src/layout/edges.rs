@@ -38,6 +38,15 @@ impl LayoutEdges {
         )
     }
 
+    pub(crate) fn offset(self, amount: i32) -> Self {
+        Self::new(
+            self.top.saturating_add(amount),
+            self.bottom.saturating_add(amount),
+            self.left.saturating_add(amount),
+            self.right.saturating_add(amount),
+        )
+    }
+
     /// whether both axes can hold this inset with a pixel left over
     pub(crate) fn fits(self, bounds: LayoutRect) -> bool {
         self.left.saturating_add(self.right) < bounds.size.0.max(0)

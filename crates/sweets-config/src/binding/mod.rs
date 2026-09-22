@@ -104,6 +104,14 @@ pub enum RecentWindowsScope {
     All,
 }
 
+/// part of the selected workspace's gaps changed by a runtime action
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum GapsTarget {
+    #[default]
+    Inner,
+    Outer,
+}
+
 /// XKB group the keyboard_layout action selects
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KeyboardLayoutTarget {
@@ -231,6 +239,11 @@ pub enum BindingAction {
     ExpandColumn,
     CycleLayout(CycleDirection),
     ResetLayout(LayoutResetScope),
+    ChangeGaps {
+        target: GapsTarget,
+        direction: ResizeDirection,
+    },
+    ToggleGaps,
     CycleMasterPosition(CycleDirection),
     ChangeMasterCount(MasterCountChange),
     SetLayout(LayoutKind),

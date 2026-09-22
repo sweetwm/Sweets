@@ -162,7 +162,12 @@ impl DesktopState {
     pub(super) fn gaps_for(&self, workspace: &WorkspaceRecord) -> LayoutGaps {
         let [output, place] = self.place_layers(workspace.id);
         let layout = self.layout_styles.get(workspace.layout);
-        layout.over_gaps(place.over_gaps(output.over_gaps(self.gaps)))
+        let configured = layout.over_gaps(place.over_gaps(output.over_gaps(self.gaps)));
+        match workspace.runtime_gaps {
+            Some(super::RuntimeGaps::Visible(gaps)) => gaps,
+            Some(super::RuntimeGaps::Hidden(_)) => LayoutGaps::default(),
+            None => configured,
+        }
     }
 
     /// the border width a view inherits when no window rule sets one

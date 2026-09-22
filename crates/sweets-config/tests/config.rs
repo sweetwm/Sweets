@@ -497,6 +497,61 @@ fn recent_window_bindings_accept_a_bounded_optional_scope() -> Result<(), sweets
 }
 
 #[test]
+fn gap_bindings_accept_a_bounded_optional_target() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind("MOD+1", "gaps_grow")
+            sweets.bind("MOD+2", "gaps_shrink", "outer")
+            sweets.bind("MOD+3", "gaps_grow", "INNER")
+            sweets.bind("MOD+4", "toggle_gaps")
+        "#,
+    )?;
+    let actions = loaded
+        .bindings()
+        .iter()
+        .filter_map(|binding| match binding.action() {
+            BindingAction::ChangeGaps { target, direction } => Some((*target, *direction)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        actions,
+        vec![
+            (
+                sweets_config::GapsTarget::Inner,
+                sweets_config::ResizeDirection::Grow,
+            ),
+            (
+                sweets_config::GapsTarget::Outer,
+                sweets_config::ResizeDirection::Shrink,
+            ),
+            (
+                sweets_config::GapsTarget::Inner,
+                sweets_config::ResizeDirection::Grow,
+            ),
+        ]
+    );
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| matches!(binding.action(), BindingAction::ToggleGaps))
+    );
+
+    for invalid in [
+        br#"sweets.bind("MOD+1", "gaps_grow", "both")"#.as_slice(),
+        br#"sweets.bind("MOD+1", "gaps_shrink", 1)"#.as_slice(),
+        br#"sweets.bind("MOD+1", "toggle_gaps", "inner")"#.as_slice(),
+    ] {
+        let error =
+            load_source(source(), invalid).expect_err("an invalid gaps target must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
+}
+
+#[test]
 fn config_error_bar_style_is_typed_and_layered() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(
         source(),
@@ -1042,6 +1097,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 new_window = "stack",
                 reorder_ratio = 0.6,
                 floating_step = 24,
+                gaps_step = 7,
                 cycle = { "deck", "tile", "centered" },
             })
             sweets.gaps({
@@ -1189,6 +1245,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Stack);
     assert_eq!(loaded.layout().reorder_ratio().value(), 0.6);
     assert_eq!(loaded.layout().floating_step(), 24);
+    assert_eq!(loaded.layout().gaps_step(), 7);
     assert_eq!(
         loaded.layout().cycle(),
         [
@@ -1502,6 +1559,10 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.layout({ floating_step = 1025 })"#,
         br#"sweets.layout({ floating_step = 24.5 })"#,
         br#"sweets.layout({ floating_step = "24" })"#,
+        br#"sweets.layout({ gaps_step = 0 })"#,
+        br#"sweets.layout({ gaps_step = 4097 })"#,
+        br#"sweets.layout({ gaps_step = 7.5 })"#,
+        br#"sweets.layout({ gaps_step = "7" })"#,
         br#"sweets.layout({ cycle = "tile" })"#,
         br#"sweets.layout({ cycle = {} })"#,
         br#"sweets.layout({ cycle = { "tile", "tile" } })"#,
@@ -2563,7 +2624,7 @@ fn binding_action(
 
 #[test]
 fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_config::ConfigError> {
-    const PLAIN: [&str; 78] = [
+    const PLAIN: [&str; 81] = [
         "close",
         "force_close",
         "quit",
@@ -2602,6 +2663,9 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         "cycle_layout_reverse",
         "reset_layout",
         "reset_all_layouts",
+        "gaps_grow",
+        "gaps_shrink",
+        "toggle_gaps",
         "cycle_master_position",
         "cycle_master_position_reverse",
         "add_master",
@@ -2661,7 +2725,13 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         ][index / 30];
         let key = format!("F{}", index % 30 + 1);
         lua.push_str(&format!("sweets.bind(\"{modifiers}+{key}\", \"{name}\")\n"));
-        let argument = matches!(*name, "recent_next" | "recent_previous").then_some("all");
+        let argument = if matches!(*name, "recent_next" | "recent_previous") {
+            Some("all")
+        } else if matches!(*name, "gaps_grow" | "gaps_shrink") {
+            Some("inner")
+        } else {
+            None
+        };
         expected.push((format!("{shown}+{key}"), *name, argument));
     }
     lua.push_str(

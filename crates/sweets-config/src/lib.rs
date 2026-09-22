@@ -52,9 +52,9 @@ pub use binding::{
     BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingCooldown, BindingDescription,
     BindingKey, BindingModeIndex, BindingModeName, BindingModeSet, BindingModifiers, BindingScroll,
     BindingTrigger, BindingsOverlayConfig, ColumnEdge, ColumnSide, CycleDirection,
-    DEFAULT_BINDING_MODE, DirectCommand, Direction, KeyboardLayoutTarget, LayoutResetScope,
-    MasterCountChange, ModKey, ModeIndicatorConfig, ModeIndicatorPosition, MonitorPower,
-    RecentWindowsScope, ResizeAxis, ResizeDirection, ScrollDirection, StackingToggle,
+    DEFAULT_BINDING_MODE, DirectCommand, Direction, GapsTarget, KeyboardLayoutTarget,
+    LayoutResetScope, MasterCountChange, ModKey, ModeIndicatorConfig, ModeIndicatorPosition,
+    MonitorPower, RecentWindowsScope, ResizeAxis, ResizeDirection, ScrollDirection, StackingToggle,
 };
 pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
 pub use border::{BorderConfig, BorderOverride, BorderPaint, BorderState, BorderWidthOverride};
@@ -82,10 +82,10 @@ pub use loader::{
     load_user, load_user_attempt, resolve_user_path, resolve_watch_paths,
 };
 pub use model::{
-    Config, DEFAULT_WORKSPACE_COUNT, FLOATING_STEP_MAX, FLOATING_STEP_MIN, GeneralConfig,
-    KeyboardConfig, LayoutConfig, LayoutKind, LidSwitch, MasterCount, MasterPosition,
-    NewWindowPlacement, PowerKey, RenderUnfocusedFps, ReorderRatio, Rgba, SpawnOrigin,
-    WORKSPACE_COUNT_MAX, WindowRuleDeprecation, WorkspaceMode, XWaylandConfig,
+    Config, DEFAULT_WORKSPACE_COUNT, FLOATING_STEP_MAX, FLOATING_STEP_MIN, GAPS_STEP_MAX,
+    GAPS_STEP_MIN, GeneralConfig, KeyboardConfig, LayoutConfig, LayoutKind, LidSwitch, MasterCount,
+    MasterPosition, NewWindowPlacement, PowerKey, RenderUnfocusedFps, ReorderRatio, Rgba,
+    SpawnOrigin, WORKSPACE_COUNT_MAX, WindowRuleDeprecation, WorkspaceMode, XWaylandConfig,
 };
 pub use notify::NotifyConfig;
 pub use output::{

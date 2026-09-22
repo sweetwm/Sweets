@@ -10,6 +10,7 @@ mod border;
 mod dialog;
 mod floating;
 mod fullscreen;
+mod gaps;
 mod layout_config;
 mod lifecycle;
 mod master;
@@ -411,6 +412,7 @@ struct WorkspaceRecord {
     master_count_overridden: bool,
     master_position: MasterPosition,
     master_position_overridden: bool,
+    runtime_gaps: Option<RuntimeGaps>,
     dwindle_ratios: Vec<MasterRatio>,
     grid_row_weights: Vec<u32>,
     strip_direction: sweets_config::StripDirection,
@@ -442,6 +444,7 @@ impl WorkspaceRecord {
             master_count_overridden: false,
             master_position,
             master_position_overridden: false,
+            runtime_gaps: None,
             dwindle_ratios: Vec::new(),
             grid_row_weights: Vec::new(),
             strip_direction,
@@ -451,6 +454,12 @@ impl WorkspaceRecord {
             scroll_camera: None,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RuntimeGaps {
+    Visible(LayoutGaps),
+    Hidden(Option<LayoutGaps>),
 }
 
 #[derive(Clone)]
@@ -495,6 +504,7 @@ pub(crate) struct DesktopState {
     new_window: sweets_config::NewWindowPlacement,
     reorder_ratio: sweets_config::ReorderRatio,
     floating_step: u16,
+    gaps_step: u16,
     layout_cycle: Vec<LayoutKind>,
     outputs: Vec<OutputRecord>,
     output_memory: Vec<OutputMemory>,
@@ -577,6 +587,7 @@ impl DesktopState {
             new_window: sweets_config::NewWindowPlacement::default(),
             reorder_ratio: sweets_config::ReorderRatio::default(),
             floating_step: sweets_config::LayoutConfig::default().floating_step(),
+            gaps_step: sweets_config::LayoutConfig::default().gaps_step(),
             snap: sweets_config::SnapConfig::default(),
             scrolling: sweets_config::ScrollingConfig::default(),
             next_column_id: 1,

@@ -57,9 +57,7 @@ impl DesktopState {
         else {
             return false;
         };
-        let Some(policy) = reset_policy(layout) else {
-            return false;
-        };
+        let policy = reset_policy(layout).unwrap_or_default();
         let default_ratio = self.default_master_ratio;
         let default_count = self.default_master_count;
         let default_position = self.default_master_position;
@@ -69,6 +67,7 @@ impl DesktopState {
             let Some(workspace) = self.workspace_mut(workspace_id) else {
                 return false;
             };
+            changed |= workspace.runtime_gaps.take().is_some();
             if policy.master_ratio {
                 changed |=
                     workspace.master_ratio != default_ratio || workspace.master_ratio_overridden;
