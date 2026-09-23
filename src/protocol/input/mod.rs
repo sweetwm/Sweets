@@ -13,6 +13,7 @@ pub(in crate::protocol) mod hot_corner;
 mod keyboard_layout;
 pub(in crate::protocol) mod method;
 pub(in crate::protocol) mod pointer;
+mod pointer_warp;
 pub(in crate::protocol) mod seat;
 pub(in crate::protocol) mod selection;
 pub(in crate::protocol) mod shortcuts;
