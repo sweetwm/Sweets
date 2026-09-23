@@ -654,6 +654,7 @@ sweets.animations({
 --     adaptive_sync = true,
 -- })
 -- sweets.window_rule({ app_id = "mpv", fullscreen = true })
+-- sweets.window_rule({ app_id = "firefox", scroll_factor = 0.75 })
 
 -- Window appearance
 

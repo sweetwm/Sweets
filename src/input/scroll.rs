@@ -90,13 +90,22 @@ pub(super) struct ScrollScaler {
 }
 
 impl ScrollScaler {
-    pub(super) fn scale(&mut self, mut frame: AxisFrame, factor: ScrollFactor) -> AxisFrame {
-        if factor.is_default() {
-            self.remainder = (0.0, 0.0);
+    pub(super) fn reset(&mut self) {
+        self.remainder = (0.0, 0.0);
+    }
+
+    pub(super) fn scale(
+        &mut self,
+        mut frame: AxisFrame,
+        device: ScrollFactor,
+        window: ScrollFactor,
+    ) -> AxisFrame {
+        if device.is_default() && window.is_default() {
+            self.reset();
             return frame;
         }
-        let horizontal = factor.horizontal().as_f64();
-        let vertical = factor.vertical().as_f64();
+        let horizontal = device.horizontal().as_f64() * window.horizontal().as_f64();
+        let vertical = device.vertical().as_f64() * window.vertical().as_f64();
         frame.axis = (frame.axis.0 * horizontal, frame.axis.1 * vertical);
         frame.v120 = frame.v120.map(|(left, up)| {
             (
@@ -178,15 +187,46 @@ mod tests {
     }
 
     #[test]
+    fn focus_change_discards_fractional_wheel_units() {
+        let mut scaler = ScrollScaler::default();
+        assert_eq!(
+            scaler.scale(wheel(1), uniform(0.5), uniform(1.0)).v120,
+            Some((0, 0))
+        );
+        scaler.reset();
+        assert_eq!(
+            scaler.scale(wheel(1), uniform(0.5), uniform(1.0)).v120,
+            Some((0, 0))
+        );
+        assert_eq!(
+            scaler.scale(wheel(2), uniform(0.5), uniform(1.0)).v120,
+            Some((0, 1))
+        );
+    }
+
+    #[test]
+    fn device_and_window_factors_share_one_carry() {
+        let mut scaler = ScrollScaler::default();
+        assert_eq!(
+            scaler.scale(wheel(15), uniform(0.5), uniform(0.5)).v120,
+            Some((0, 3))
+        );
+        assert_eq!(
+            scaler.scale(wheel(15), uniform(0.5), uniform(0.5)).v120,
+            Some((0, 4))
+        );
+    }
+
+    #[test]
     fn a_small_factor_still_scrolls_a_high_resolution_wheel() {
         let factor = uniform(0.05);
         let mut scaler = ScrollScaler::default();
         let delivered: i32 = (0..8)
-            .filter_map(|_| scaler.scale(wheel(15), factor).v120)
+            .filter_map(|_| scaler.scale(wheel(15), factor, uniform(1.0)).v120)
             .map(|(_, vertical)| vertical)
             .sum();
         assert_eq!(delivered, 6, "one detent at 0.05 is six v120 units");
-        let reversed = scaler.scale(wheel(-120), factor).v120;
+        let reversed = scaler.scale(wheel(-120), factor, uniform(1.0)).v120;
         assert_eq!(reversed, Some((0, -6)), "a reversal starts from zero");
     }
 }

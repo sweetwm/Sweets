@@ -1,4 +1,6 @@
-use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::{
+    reexports::wayland_server::protocol::wl_surface::WlSurface, wayland::compositor::get_parent,
+};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -206,6 +208,29 @@ impl ShellState {
             monitor_missing: decision.monitor_missing(),
             geometry_deferred: decision.geometry_deferred(),
         })
+    }
+
+    /// retained scroll policy for the view owning a focused surface, including
+    /// subsurfaces and XDG popups. Called only when protocol pointer focus changes.
+    pub(crate) fn scroll_factor_for_surface(
+        &self,
+        surface: &WlSurface,
+    ) -> sweets_config::ScrollFactor {
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        let view_id = self
+            .views
+            .iter()
+            .find(|view| view.root_surface() == &root)
+            .map(|view| view.id())
+            .or_else(|| self.popup_root_view(&root));
+        view_id
+            .and_then(|id| self.views.iter().find(|view| view.id() == id))
+            .and_then(|view| view.opening_decision())
+            .and_then(|decision| decision.policy().scroll_factor())
+            .unwrap_or(sweets_config::ScrollFactor::DEFAULT)
     }
 
     /// retained xdg-activation policy for the managed view owning surface

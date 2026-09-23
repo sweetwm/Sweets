@@ -101,6 +101,7 @@ impl State {
             frame,
             InputOrigin::VirtualPointer,
             sweets_config::ScrollFactor::DEFAULT,
+            false,
         ) {
             self.queue_action(dispatched);
         }

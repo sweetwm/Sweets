@@ -151,7 +151,7 @@ fn enabled_error(field: &str) -> mlua::Error {
 
 /// a bare number scales both axes, a table names the axes it changes and
 /// leaves the other one unscaled
-fn parse_scroll_factor(value: Value, field: &str) -> mlua::Result<ScrollFactor> {
+pub(crate) fn parse_scroll_factor(value: Value, field: &str) -> mlua::Result<ScrollFactor> {
     let Value::Table(table) = value else {
         return Ok(ScrollFactor::uniform(parse_axis_factor(value, field)?));
     };

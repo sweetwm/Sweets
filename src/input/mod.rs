@@ -53,6 +53,8 @@ pub(crate) struct InputState {
     shortcuts: ShortcutState,
     scroll_ticks: ScrollTicks,
     scroll_scaler: ScrollScaler,
+    scroll_focus: Option<ObjectId>,
+    window_scroll_factor: sweets_config::ScrollFactor,
     pointer_config: sweets_config::PointerConfig,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     pressed_pointer_buttons: Vec<u32>,
@@ -79,6 +81,8 @@ impl InputState {
             shortcuts: ShortcutState::new(config),
             scroll_ticks: ScrollTicks::default(),
             scroll_scaler: ScrollScaler::default(),
+            scroll_focus: None,
+            window_scroll_factor: sweets_config::ScrollFactor::DEFAULT,
             pointer_config: config.pointer(),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pressed_pointer_buttons: Vec::new(),
@@ -384,13 +388,37 @@ impl InputState {
         )
     }
 
+    pub(crate) fn scroll_focus_matches(&self, focus: &Option<ObjectId>) -> bool {
+        &self.scroll_focus == focus
+    }
+
+    /// updates the cached recipient rule only on a real protocol focus change
+    pub(crate) fn set_scroll_focus(
+        &mut self,
+        focus: Option<ObjectId>,
+        factor: sweets_config::ScrollFactor,
+    ) {
+        if self.scroll_focus != focus {
+            self.scroll_focus = focus;
+            self.window_scroll_factor = factor;
+            self.scroll_scaler.reset();
+        }
+    }
+
     /// scales a frame the bindings declined, for delivery to a client
     pub(crate) fn scale_scroll(
         &mut self,
         frame: AxisFrame,
-        factor: sweets_config::ScrollFactor,
+        device_factor: sweets_config::ScrollFactor,
+        physical: bool,
     ) -> AxisFrame {
-        self.scroll_scaler.scale(frame, factor)
+        let window_factor = if physical {
+            self.window_scroll_factor
+        } else {
+            sweets_config::ScrollFactor::DEFAULT
+        };
+        self.scroll_scaler
+            .scale(frame, device_factor, window_factor)
     }
 
     pub(crate) fn forget_scroll_ticks(&mut self) {
@@ -508,6 +536,7 @@ fn handle_event_with_transform<I: InputBackend>(
             axis_frame::<I>(&event),
             InputOrigin::Physical,
             scroll_factor,
+            transform.is_none(),
         ),
         InputEvent::GestureSwipeBegin { event } => {
             state.pointer_gesture_swipe_begin(event.fingers(), event.time_msec());

@@ -109,6 +109,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut corner_radius = None;
     let mut on_activate = None;
     let mut column_width = None;
+    let mut scroll_factor = None;
     let mut animation = None;
     let mut shortcuts_inhibit = None;
     let mut maximize_requests = None;
@@ -212,6 +213,14 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 column_width = Some(crate::scrolling::lua::column_width_value(
                     value,
                     "window rule column_width",
+                )?);
+                Ok(())
+            }
+            "scroll_factor" if api.accepts_opening() => {
+                opening_property = true;
+                scroll_factor = Some(crate::input::lua::parse_scroll_factor(
+                    value,
+                    "window rule scroll_factor",
                 )?);
                 Ok(())
             }
@@ -385,6 +394,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
         corner_radius,
         on_activate,
         column_width,
+        scroll_factor,
         animation,
         shortcuts_inhibit,
         maximize_requests,
