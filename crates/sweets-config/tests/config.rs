@@ -1974,6 +1974,45 @@ fn key_sequences_are_typed_bounded_and_prefix_free() -> Result<(), sweets_config
 }
 
 #[test]
+fn window_rule_scroll_factor_accepts_axis_forms_and_rejects_zero()
+-> Result<(), sweets_config::ConfigError> {
+    use sweets_config::ViewIdentity;
+
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ app_id = "scalar", scroll_factor = 0.75 })
+            sweets.window_rule({ app_id = "axis", scroll_factor = { vertical = 1.5 } })
+        "#,
+    )?;
+    let scalar = loaded
+        .resolve_opening_policy(&ViewIdentity::xdg(
+            Some("scalar".into()),
+            None,
+            false,
+            false,
+        ))
+        .expect("valid scalar rule");
+    let axis = loaded
+        .resolve_opening_policy(&ViewIdentity::xdg(Some("axis".into()), None, false, false))
+        .expect("valid axis rule");
+    let scalar_factor = scalar.scroll_factor().expect("scalar rule factor");
+    let axis_factor = axis.scroll_factor().expect("axis rule factor");
+    assert_eq!(scalar_factor.horizontal().as_f64(), 0.75);
+    assert_eq!(scalar_factor.vertical().as_f64(), 0.75);
+    assert_eq!(axis_factor.horizontal().as_f64(), 1.0);
+    assert_eq!(axis_factor.vertical().as_f64(), 1.5);
+    assert!(
+        load_source(
+            source(),
+            br#"sweets.window_rule({ app_id = "bad", scroll_factor = 0 })"#
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn sandbox_and_resource_limits_fail_closed() {
     let unavailable = load_source(
         source(),

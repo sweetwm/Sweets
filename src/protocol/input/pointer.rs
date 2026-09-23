@@ -301,6 +301,7 @@ impl State {
         frame: AxisFrame,
         origin: crate::input::InputOrigin,
         scroll_factor: sweets_config::ScrollFactor,
+        native_scroll: bool,
     ) -> Option<DispatchedAction> {
         self.input.cancel_tap_candidate();
         self.input.record_pointer_time(frame.time);
@@ -312,7 +313,7 @@ impl State {
         if let Some(dispatched) = self.match_pointer_scroll(&frame) {
             return dispatched;
         }
-        let frame = self.input.scale_scroll(frame, scroll_factor);
+        let frame = self.input.scale_scroll(frame, scroll_factor, native_scroll);
         let pointer = self.pointer();
         pointer.axis(self, frame);
         pointer.frame(self);
@@ -642,7 +643,14 @@ impl State {
             .and_then(|(surface, origin)| surface.surface_id().map(|id| (id, *origin)));
         let focus_changed = self.input.pointer_focus != focus_snapshot;
         self.input.pointer_focus = focus_snapshot;
-        if !always_send_motion && !focus_changed {
+        let protocol_focus_id = self
+            .pointer()
+            .current_focus()
+            .and_then(|focus| focus.surface_id());
+        if !always_send_motion
+            && !focus_changed
+            && self.input.scroll_focus_matches(&protocol_focus_id)
+        {
             self.refresh_pointer_constraint(time);
             return PointerFocusUpdate {
                 target,
@@ -662,7 +670,22 @@ impl State {
             },
         );
         pointer.frame(self);
-        if pointer.current_focus() != previous_protocol_focus {
+        let current_protocol_focus = pointer.current_focus();
+        let focus_id = current_protocol_focus
+            .as_ref()
+            .and_then(|focus| focus.surface_id());
+        if !self.input.scroll_focus_matches(&focus_id) {
+            let surface = current_protocol_focus
+                .as_ref()
+                .and_then(|focus| focus.wl_surface_owned());
+            let factor = surface
+                .as_ref()
+                .map_or(sweets_config::ScrollFactor::DEFAULT, |surface| {
+                    self.shell.scroll_factor_for_surface(surface)
+                });
+            self.input.set_scroll_focus(focus_id, factor);
+        }
+        if current_protocol_focus != previous_protocol_focus {
             self.pointer_focus_will_change();
         }
         self.finish_pointer_focus_dispatch();

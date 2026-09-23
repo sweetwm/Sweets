@@ -168,6 +168,7 @@ pub struct OpeningPolicy {
     pub(crate) corner_radius: Option<CornerRadius>,
     pub(crate) on_activate: Option<OnActivate>,
     pub(crate) column_width: Option<crate::ColumnWidth>,
+    pub(crate) scroll_factor: Option<crate::ScrollFactor>,
     pub(crate) animation: Option<bool>,
     pub(crate) shortcuts_inhibit: Option<bool>,
     pub(crate) maximize_requests: Option<bool>,
@@ -257,6 +258,11 @@ impl OpeningPolicy {
         self.column_width
     }
 
+    /// scroll multiplier retained for this window and its popups
+    pub fn scroll_factor(&self) -> Option<crate::ScrollFactor> {
+        self.scroll_factor
+    }
+
     /// window keeps its own whole-object animations
     pub fn animation(&self) -> Option<bool> {
         self.animation
@@ -335,6 +341,9 @@ impl OpeningPolicy {
         }
         if later.column_width.is_some() {
             self.column_width = later.column_width;
+        }
+        if later.scroll_factor.is_some() {
+            self.scroll_factor = later.scroll_factor;
         }
         if later.animation.is_some() {
             self.animation = later.animation;
