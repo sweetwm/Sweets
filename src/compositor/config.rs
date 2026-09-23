@@ -117,6 +117,8 @@ impl State {
             report.window_rules_changed,
             report.visible_desktop_changed(),
         );
+        // An accepted reload re-arms only after leaving the currently occupied zone.
+        self.seed_hot_corners();
         self.clear_config_error();
         if report.bindings_changed {
             // an open list reads the committed set, which is only now current
@@ -231,6 +233,7 @@ impl State {
 
         let bindings_changed = bindings_differ(candidate, &previous);
         let gestures_changed = candidate.gestures() != previous.gestures();
+        let hot_corners_changed = candidate.hot_corners() != previous.hot_corners();
         let switch_bindings_changed = candidate.switch_bindings() != previous.switch_bindings();
         let background_changed =
             candidate.general().background() != previous.general().background();
@@ -368,6 +371,9 @@ impl State {
         }
         if gestures_changed {
             self.replace_gestures(candidate.gestures());
+        }
+        if hot_corners_changed {
+            self.replace_hot_corners(candidate.hot_corners());
         }
         if mode_indicator_changed {
             self.replace_mode_indicator_config(candidate.mode_indicator());
@@ -561,6 +567,7 @@ impl State {
         Ok(ConfigApplyReport {
             bindings_changed,
             gestures_changed,
+            hot_corners_changed,
             switch_bindings_changed,
             background_changed,
             keymap_changed,
@@ -631,6 +638,7 @@ impl State {
 struct ConfigApplyReport {
     bindings_changed: bool,
     gestures_changed: bool,
+    hot_corners_changed: bool,
     switch_bindings_changed: bool,
     background_changed: bool,
     keymap_changed: bool,
@@ -699,6 +707,7 @@ impl ConfigApplyReport {
     fn changed(&self) -> bool {
         self.bindings_changed
             || self.gestures_changed
+            || self.hot_corners_changed
             || self.switch_bindings_changed
             || self.background_changed
             || self.keymap_changed

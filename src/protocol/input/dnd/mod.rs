@@ -23,7 +23,7 @@ use super::pointer_extensions::PointerSuspension;
 mod icon;
 
 pub(in crate::protocol) struct DndState {
-    active: bool,
+    pub(in crate::protocol) active: bool,
     owner: Option<DndOwner>,
     icon: Option<DndIcon>,
     serial: Option<Serial>,

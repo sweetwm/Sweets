@@ -3,12 +3,13 @@ use std::sync::Arc;
 use crate::{
     AnimationsConfig, Binding, BindingAction, BindingModeIndex, BindingModeSet,
     BindingsOverlayConfig, BlurConfig, BorderConfig, CursorConfig, DirectCommand,
-    EnvironmentVariable, GapsConfig, GestureConfig, InputConfig, LayerAppearance, LayerIdentity,
-    LayerRule, LayoutStylesConfig, ModKey, ModeIndicatorConfig, MonitorRule, NotifyConfig,
-    OpeningPolicy, PointerConfig, RecentWindowsConfig, RuleResolutionError, ScrollingConfig,
-    ShadowConfig, SnapConfig, SpecialConfig, SpecialName, SwitchBinding, ViewAppearance,
-    ViewIdentity, WindowConfig, WindowRule, WorkspaceRule, binding::emergency::emergency_bindings,
-    resolve_layer_appearance, resolve_view_appearance, rule::resolve_opening_policy,
+    EnvironmentVariable, GapsConfig, GestureConfig, HotCornerConfig, InputConfig, LayerAppearance,
+    LayerIdentity, LayerRule, LayoutStylesConfig, ModKey, ModeIndicatorConfig, MonitorRule,
+    NotifyConfig, OpeningPolicy, PointerConfig, RecentWindowsConfig, RuleResolutionError,
+    ScrollingConfig, ShadowConfig, SnapConfig, SpecialConfig, SpecialName, SwitchBinding,
+    ViewAppearance, ViewIdentity, WindowConfig, WindowRule, WorkspaceRule,
+    binding::emergency::emergency_bindings, resolve_layer_appearance, resolve_view_appearance,
+    rule::resolve_opening_policy,
 };
 
 /// maximum numbered workspace supported by Sweets actions and protocols
@@ -41,6 +42,7 @@ pub struct Config {
     keyboard: KeyboardConfig,
     input: InputConfig,
     gestures: GestureConfig,
+    hot_corners: HotCornerConfig,
     bindings: Vec<Binding>,
     binding_modes: Arc<[BindingModeSet]>,
     switch_bindings: Arc<[SwitchBinding]>,
@@ -181,6 +183,11 @@ impl Config {
         &self.gestures
     }
 
+    /// pointer-entry actions for configured output corners
+    pub fn hot_corners(&self) -> &HotCornerConfig {
+        &self.hot_corners
+    }
+
     /// canonical key bindings and fully typed actions
     pub fn bindings(&self) -> &[Binding] {
         &self.bindings
@@ -247,6 +254,16 @@ impl Config {
                 | crate::GestureAction::Discrete(BindingAction::MoveToSpecialWorkspace(name)) => {
                     name
                 }
+                _ => continue,
+            };
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+        for corner in self.hot_corners.declarations() {
+            let name = match corner.action() {
+                BindingAction::ToggleSpecialWorkspace { name, .. }
+                | BindingAction::MoveToSpecialWorkspace(name) => name,
                 _ => continue,
             };
             if !names.contains(name) {
@@ -415,6 +432,10 @@ impl Config {
         self.gestures = gestures;
     }
 
+    pub(crate) fn set_hot_corners(&mut self, corners: HotCornerConfig) {
+        self.hot_corners = corners;
+    }
+
     pub(crate) fn set_session(
         &mut self,
         environment: Arc<[EnvironmentVariable]>,
@@ -480,6 +501,7 @@ impl Default for Config {
             keyboard: KeyboardConfig::default(),
             input: InputConfig::default(),
             gestures: GestureConfig::default(),
+            hot_corners: HotCornerConfig::default(),
             bindings,
             binding_modes: Arc::from([]),
             switch_bindings: Arc::from([]),

@@ -163,6 +163,7 @@ impl State {
 
     pub(crate) fn sync_output_power_modes(&mut self, modes: &[(String, bool)]) {
         self.output_power.sync_modes(modes);
+        self.rebuild_hot_corners();
         let mut released_output = false;
         for (output_name, powered) in modes {
             self.set_output_frame_active(output_name, *powered);
@@ -179,6 +180,7 @@ impl State {
         let changed = self.output_power.apply(output_name, powered);
         if changed {
             self.invalidate_capture_generation();
+            self.rebuild_hot_corners();
         }
         self.set_output_frame_active(output_name, powered);
         self.session_lock_output_power_changed(output_name, powered);

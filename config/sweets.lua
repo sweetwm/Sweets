@@ -1214,6 +1214,18 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { allow_when_loc
 --     natural = true,
 -- })
 
+-- === Hot corners ===
+
+-- A physical pointer entering one of these output corners runs the action once.
+-- Declarations append across configuration layers, so installed examples stay
+-- commented. The size is in logical pixels; no corners are active by default.
+-- sweets.hot_corner("top-left", "special_toggle", "notes")
+-- sweets.hot_corner("bottom-right", "spawn", { "fuzzel" }, { size = 4 })
+-- sweets.hot_corner("top-right", "workspace_relative_next", nil, {
+--     monitor = "DP-1",
+--     fullscreen = true,
+-- })
+
 -- === Binding modes ===
 
 -- A mode is a named binding set that replaces the global one until you leave

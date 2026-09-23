@@ -39,6 +39,7 @@ pub(crate) struct Candidate {
     switch_binding_builder: crate::switch::SwitchBindingBuilder,
     input_builder: crate::input::InputBuilder,
     gesture_builder: crate::gesture::lua::GestureBuilder,
+    hot_corner_builder: crate::hot_corner::lua::Builder,
     session_builder: SessionBuilder,
     output_builder: OutputBuilder,
     rule_builder: WindowRuleBuilder,
@@ -71,6 +72,10 @@ impl Candidate {
 
     pub(crate) fn gesture_builder_mut(&mut self) -> &mut crate::gesture::lua::GestureBuilder {
         &mut self.gesture_builder
+    }
+
+    pub(crate) fn hot_corner_builder_mut(&mut self) -> &mut crate::hot_corner::lua::Builder {
+        &mut self.hot_corner_builder
     }
 
     pub(crate) fn rule_builder_mut(&mut self) -> &mut WindowRuleBuilder {
@@ -133,6 +138,7 @@ impl Candidate {
         self.keyboard_seen = false;
         self.input_builder.begin_layer();
         self.gesture_builder.begin_layer();
+        self.hot_corner_builder.begin_layer();
         self.binding_builder.begin_layer();
         self.session_builder.begin_layer();
         self.output_builder.begin_layer();
@@ -284,6 +290,11 @@ fn finish_candidate<'a>(
         .finish(mod_key, |name| candidate.config.binding_mode_index(name))
         .map_err(|(layer, error)| invalid(layer_path(layer), error))?;
     candidate.config.set_gestures(gestures);
+    let corners = std::mem::take(&mut candidate.hot_corner_builder);
+    let corners = corners
+        .finish(|name| candidate.config.binding_mode_index(name))
+        .map_err(|(layer, error)| invalid(layer_path(layer), error))?;
+    candidate.config.set_hot_corners(corners);
     let session = std::mem::take(&mut candidate.session_builder);
     let (environment, startup_commands) = session.finish();
     candidate.config.set_session(environment, startup_commands);
@@ -408,6 +419,7 @@ fn install_api(
     crate::pointer::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::input::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::gesture::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::hot_corner::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::binding::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::switch::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::session::lua::install(lua, &sweets, Rc::clone(&candidate))?;

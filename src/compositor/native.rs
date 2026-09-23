@@ -272,6 +272,7 @@ impl State {
             return;
         }
         self.resume_capture();
+        self.seed_hot_corners();
         self.resume_native_input_method();
         self.resume_native_pointer_interactions();
         self.capture_engine.invalidate();
