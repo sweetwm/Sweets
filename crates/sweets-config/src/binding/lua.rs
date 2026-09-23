@@ -183,6 +183,17 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
     };
     let mut options = ParsedBindingOptions::default();
     for_each_field(table, "binding options", |key, value| match key.as_str() {
+        "allow_inhibiting" => {
+            if entry != BindEntry::Key {
+                return Err(schema_error(format!(
+                    "binding option allow_inhibiting is accepted only by sweets.bind; {} is a pointer binding and shortcut inhibition is keyboard-only",
+                    entry.name()
+                )));
+            }
+            options.common.allow_inhibiting =
+                boolean_value(value, "binding option allow_inhibiting")?;
+            Ok(())
+        }
         "allow_when_locked" => {
             options.common.allow_when_locked =
                 boolean_value(value, "binding option allow_when_locked")?;

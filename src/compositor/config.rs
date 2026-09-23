@@ -881,6 +881,13 @@ mod tests {
     }
 
     #[test]
+    fn editing_only_allow_inhibiting_rebuilds_the_bindings() {
+        let before = config(r#"sweets.bind("F2", "close")"#);
+        let after = config(r#"sweets.bind("F2", "close", { allow_inhibiting = false })"#);
+        assert!(bindings_differ(&after, &before));
+    }
+
+    #[test]
     fn editing_only_a_binding_option_still_rebuilds_the_bindings() {
         let plain = config(r#"sweets.bind("XF86AudioRaiseVolume", "spawn", { "up" })"#);
         let repeating = config(

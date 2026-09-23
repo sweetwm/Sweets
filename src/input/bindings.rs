@@ -471,8 +471,8 @@ fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> Mo
             error!("discarding an internally invalid configured action");
             continue;
         };
-        let allows_inhibited =
-            matches!(action, BoundAction::Queued(Action::ToggleShortcutsInhibit));
+        let allows_inhibited = !binding.allows_inhibiting()
+            || matches!(action, BoundAction::Queued(Action::ToggleShortcutsInhibit));
         let allows_when_locked = binding.allows_when_locked();
         let mut node = 0;
         let mut path = vec![0];
@@ -1630,6 +1630,87 @@ mod tests {
             now,
         );
         assert!(matches!(release, FilterResult::Intercept(None)));
+    }
+
+    #[test]
+    fn inhibited_shared_prefix_consumes_the_non_exempt_branch_and_balances_releases() {
+        let config = sweets_config::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"
+                sweets.bind("MOD+b f", "close", { allow_inhibiting = false })
+                sweets.bind("MOD+b c", "close")
+            "#,
+        )
+        .expect("mixed-prefix bindings");
+        let mut shortcuts = ShortcutState::new(&config);
+        let now = Instant::now();
+        let logo = Some(BindingModifiers::new(false, false, false, true));
+        let none = Some(BindingModifiers::new(false, false, false, false));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(48),
+                KeyState::Pressed,
+                logo,
+                Some(key::KEY_b),
+                None,
+                true,
+                now
+            ),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(48),
+                KeyState::Released,
+                none,
+                Some(key::KEY_b),
+                None,
+                true,
+                now
+            ),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(54),
+                KeyState::Pressed,
+                none,
+                Some(key::KEY_c),
+                None,
+                true,
+                now
+            ),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(54),
+                KeyState::Released,
+                none,
+                Some(key::KEY_c),
+                None,
+                true,
+                now
+            ),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(41),
+                KeyState::Pressed,
+                none,
+                Some(key::KEY_f),
+                None,
+                true,
+                now
+            ),
+            FilterResult::Forward
+        ));
     }
 
     #[test]

@@ -342,13 +342,27 @@ impl BindingDescription {
 
 /// behavior declared after a bindings action. A redeclaration replaces all of
 /// it together with the action
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct BindingOptions {
     pub(crate) allow_when_locked: bool,
+    pub(crate) allow_inhibiting: bool,
     pub(crate) cooldown: BindingCooldown,
     pub(crate) repeat: bool,
     pub(crate) on_release: bool,
     pub(crate) description: Option<BindingDescription>,
+}
+
+impl Default for BindingOptions {
+    fn default() -> Self {
+        Self {
+            allow_when_locked: false,
+            allow_inhibiting: true,
+            cooldown: BindingCooldown::default(),
+            repeat: false,
+            on_release: false,
+            description: None,
+        }
+    }
 }
 
 /// one canonical trigger sequence and its typed action
@@ -387,6 +401,10 @@ impl Binding {
 
     pub fn allows_when_locked(&self) -> bool {
         self.options.allow_when_locked
+    }
+
+    pub fn allows_inhibiting(&self) -> bool {
+        self.options.allow_inhibiting
     }
 
     pub fn cooldown(&self) -> BindingCooldown {
@@ -758,6 +776,11 @@ fn validate(
     }
     let options = &bind.options;
     if options.on_release {
+        if !options.allow_inhibiting {
+            return Err(format!(
+                "{declaration} may not combine on = \"release\" with allow_inhibiting = false because release bindings forward both key edges to the client"
+            ));
+        }
         if !matches!(sequence, [BindingTrigger::Key(_)]) {
             return Err(format!(
                 "{declaration} may not set on = \"release\" because it requires one key, not a sequence or pointer trigger"
