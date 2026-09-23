@@ -113,8 +113,8 @@ impl DesktopState {
             self.normalize_other_covers(workspace, id);
         }
 
-        let new_window = self.new_window;
         let scrolling_index = self.scrolling_insertion_index(workspace);
+        let insertion_index = self.new_tiled_insertion_index(workspace);
         if let Some(record) = self.workspace_mut(workspace) {
             match mode {
                 ViewMode::Tiled if let Some(index) = scrolling_index => {
@@ -122,12 +122,9 @@ impl DesktopState {
                         .tiled_order
                         .insert(index.min(record.tiled_order.len()), id);
                 }
-                ViewMode::Tiled => match new_window {
-                    sweets_config::NewWindowPlacement::Master => {
-                        record.tiled_order.insert(0, id);
-                    }
-                    sweets_config::NewWindowPlacement::Stack => record.tiled_order.push(id),
-                },
+                ViewMode::Tiled => record
+                    .tiled_order
+                    .insert(insertion_index.unwrap_or(record.tiled_order.len()), id),
                 ViewMode::Floating => record.floating_stack.push(id),
             }
         }
@@ -149,6 +146,26 @@ impl DesktopState {
             self.reveal_view(id);
         }
         true
+    }
+
+    /// raw order index, retaining minimized entries ahead of the new view
+    pub(super) fn new_tiled_insertion_index(&self, workspace: WorkspaceRef) -> Option<usize> {
+        let record = self.workspace(workspace)?;
+        let index = match self.new_window {
+            sweets_config::NewWindowPlacement::Master => 0,
+            sweets_config::NewWindowPlacement::Stack => record.tiled_order.len(),
+            sweets_config::NewWindowPlacement::AfterFocused => record
+                .focused
+                .filter(|id| self.is_normal_tiled_participant(*id))
+                .and_then(|id| {
+                    record
+                        .tiled_order
+                        .iter()
+                        .position(|candidate| *candidate == id)
+                })
+                .map_or(record.tiled_order.len(), |index| index + 1),
+        };
+        Some(index)
     }
 
     pub(crate) fn unmap_view(&mut self, id: ViewId) -> bool {
@@ -439,6 +456,110 @@ mod tests {
             Some(LayoutRect::new((400, 0), (400, 600)))
         );
         assert_eq!(desktop.focused(), Some(second));
+    }
+
+    #[test]
+    fn after_focused_inserts_after_the_target_workspaces_focused_tile() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        assert!(desktop.replace_new_window(sweets_config::NewWindowPlacement::AfterFocused));
+        assert!(desktop.set_layout(crate::layout::LayoutKind::Columns));
+        let views = (0..3)
+            .map(|_| {
+                let id = desktop.create_view(false).unwrap_or(ViewId(0));
+                assert!(desktop.map_view(id));
+                id
+            })
+            .collect::<Vec<_>>();
+        assert!(desktop.focus(views[1]));
+        let next = desktop.create_view(false).unwrap_or(ViewId(0));
+        let preview = desktop.initial_target(next);
+        assert!(desktop.map_view(next));
+        assert_eq!(
+            desktop.tiled_order(),
+            vec![views[0], views[1], next, views[2]]
+        );
+        assert_eq!(desktop.target(next), preview);
+    }
+
+    #[test]
+    fn after_focused_appends_when_focus_is_floating() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        assert!(desktop.replace_new_window(sweets_config::NewWindowPlacement::AfterFocused));
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        for id in [first, second, floating] {
+            assert!(desktop.map_view(id));
+        }
+        let next = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(next));
+        assert_eq!(desktop.tiled_order(), vec![first, second, next]);
+    }
+
+    #[test]
+    fn after_focused_keeps_a_minimized_neighbour_in_raw_order() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        assert!(desktop.replace_new_window(sweets_config::NewWindowPlacement::AfterFocused));
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+        let dormant = desktop.create_view(false).unwrap_or(ViewId(0));
+        for id in [first, second, dormant] {
+            assert!(desktop.map_view(id));
+        }
+        assert!(desktop.set_minimized(dormant, true));
+        assert_eq!(desktop.focused(), Some(second));
+        let next = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(next));
+        let workspace = desktop.active_workspace_id();
+        assert_eq!(
+            desktop
+                .workspace(workspace)
+                .unwrap_or_else(|| panic!("active workspace exists"))
+                .tiled_order,
+            vec![first, second, next, dormant]
+        );
+    }
+
+    #[test]
+    fn after_focused_uses_the_destination_workspaces_focus() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        assert!(desktop.replace_new_window(sweets_config::NewWindowPlacement::AfterFocused));
+        let other = WorkspaceId::from_number(2).unwrap_or_else(|| panic!("workspace 2 is valid"));
+        let first = desktop
+            .create_view_on_workspace(false, other)
+            .unwrap_or(ViewId(0));
+        let second = desktop
+            .create_view_on_workspace(false, other)
+            .unwrap_or(ViewId(0));
+        assert!(desktop.map_view(first));
+        assert!(desktop.map_view_with_focus(second, false));
+        let next = desktop
+            .create_view_on_workspace(false, other)
+            .unwrap_or(ViewId(0));
+        assert!(desktop.map_view_with_focus(next, false));
+        assert_eq!(
+            desktop
+                .workspace(other.into())
+                .unwrap_or_else(|| panic!("destination workspace exists"))
+                .tiled_order,
+            vec![first, next, second]
+        );
     }
 
     #[test]
