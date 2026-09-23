@@ -140,8 +140,8 @@ sweets.layout({
     master_count = 1,
     -- Side occupied by the master area.
     master_position = "left", -- left | right | top | bottom
-    -- Insert new tiled windows into the master or stack.
-    new_window = "master",
+    -- Insert at master, at stack end, or after the focused tile.
+    new_window = "master", -- master | stack | after_focused
     -- Drag threshold for reordering. Lower values reorder sooner.
     reorder_ratio = 0.3, -- 0.1 through 0.9
     -- Logical pixels one keyboard floating move or resize action travels.

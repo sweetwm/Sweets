@@ -693,8 +693,9 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
         }
         "new_window" => {
             let text = string_value(value, "layout.new_window")?;
-            let placement = crate::NewWindowPlacement::parse(&text)
-                .ok_or_else(|| schema_error("layout.new_window must be master or stack"))?;
+            let placement = crate::NewWindowPlacement::parse(&text).ok_or_else(|| {
+                schema_error("layout.new_window must be master, stack, or after_focused")
+            })?;
             config.layout_mut().set_new_window(placement);
             Ok(())
         }

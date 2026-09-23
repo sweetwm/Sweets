@@ -1551,6 +1551,7 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.layout({ master_position = "center" })"#,
         br#"sweets.layout({ new_window = true })"#,
         br#"sweets.layout({ new_window = "top" })"#,
+        br#"sweets.layout({ new_window = "before_focused" })"#,
         br#"sweets.layout({ reorder_ratio = "soon" })"#,
         br#"sweets.layout({ reorder_ratio = 0.09 })"#,
         br#"sweets.layout({ reorder_ratio = 0.91 })"#,
@@ -2089,6 +2090,19 @@ fn allow_when_locked_is_rejected_outside_a_single_key_spawn() {
         };
         assert_eq!(error.kind(), ConfigErrorKind::Invalid);
     }
+}
+
+#[test]
+fn after_focused_is_a_valid_new_window_placement() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"sweets.layout({ new_window = "after_focused" })"#,
+    )?;
+    assert_eq!(
+        loaded.layout().new_window(),
+        NewWindowPlacement::AfterFocused
+    );
+    Ok(())
 }
 
 #[test]

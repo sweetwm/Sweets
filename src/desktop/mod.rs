@@ -777,10 +777,12 @@ impl DesktopState {
             dwindle_ratios: &[],
         }
         .slots();
-        match self.new_window {
-            sweets_config::NewWindowPlacement::Master => targets.into_iter().next(),
-            sweets_config::NewWindowPlacement::Stack => targets.into_iter().last(),
-        }
+        let insertion = self.new_tiled_insertion_index(view.workspace)?;
+        let slot = workspace.tiled_order[..insertion]
+            .iter()
+            .filter(|id| self.participates_in_tiled_layout(**id))
+            .count();
+        targets.into_iter().nth(slot)
     }
 
     pub(crate) fn focused(&self) -> Option<ViewId> {

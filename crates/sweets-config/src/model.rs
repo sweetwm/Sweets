@@ -1141,6 +1141,8 @@ pub enum NewWindowPlacement {
     Master,
     /// append after existing tiled windows so the master remains unchanged
     Stack,
+    /// insert immediately after the focused tiled window, or append
+    AfterFocused,
 }
 
 impl NewWindowPlacement {
@@ -1149,6 +1151,8 @@ impl NewWindowPlacement {
             Some(Self::Master)
         } else if name.eq_ignore_ascii_case("stack") {
             Some(Self::Stack)
+        } else if name.eq_ignore_ascii_case("after_focused") {
+            Some(Self::AfterFocused)
         } else {
             None
         }
