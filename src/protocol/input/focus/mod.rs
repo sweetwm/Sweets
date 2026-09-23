@@ -164,6 +164,11 @@ macro_rules! delegate_pointer {
 impl PointerTarget<State> for KeyboardFocusTarget {
     fn enter(&self, seat: &Seat<State>, state: &mut State, event: &MotionEvent) {
         delegate_pointer!(self, enter(seat, state, event));
+        if let Self::Wayland(surface) = self {
+            state
+                .input
+                .record_pointer_enter_serial(event.serial, surface.id());
+        }
     }
 
     fn motion(&self, seat: &Seat<State>, state: &mut State, event: &MotionEvent) {

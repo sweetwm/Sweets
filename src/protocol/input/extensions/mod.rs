@@ -167,6 +167,10 @@ impl State {
         }
     }
 
+    pub(in crate::protocol) fn pointer_interactions_suspended(&self) -> bool {
+        !self.pointer_extensions.suspensions.is_active()
+    }
+
     pub(in crate::protocol) fn suspend_pointer_interactions(
         &mut self,
         reason: PointerSuspension,

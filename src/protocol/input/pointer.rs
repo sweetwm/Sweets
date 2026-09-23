@@ -30,12 +30,17 @@ struct PointerFocusUpdate {
 pub(in crate::protocol::input) enum PointerRelocation {
     Input(crate::input::InputOrigin),
     Constraint,
+    ClientWarp,
     FocusFollow,
     WorkspaceFollow,
     NewWindowFollow,
 }
 
 impl PointerRelocation {
+    fn preserves_explicit_focus(self) -> bool {
+        matches!(self, Self::ClientWarp) || self.is_automatic_follow()
+    }
+
     fn is_automatic_follow(self) -> bool {
         matches!(
             self,
@@ -546,9 +551,11 @@ impl State {
             if matches!(relocation, PointerRelocation::Input(_)) {
                 self.input.pointer_observed = true;
             }
-            if relocation.is_automatic_follow() {
+            if relocation.preserves_explicit_focus() {
                 self.update_pointer_focus_inner(time, false);
-                self.apply_follow_cursor_visibility();
+                if relocation.is_automatic_follow() {
+                    self.apply_follow_cursor_visibility();
+                }
             }
             return false;
         }
@@ -568,7 +575,7 @@ impl State {
         self.input.pointer_location = location;
         if self.is_session_locked() {
             self.update_keyboard_focus();
-        } else if !relocation.is_automatic_follow() && !self.pointer().is_grabbed() {
+        } else if !relocation.preserves_explicit_focus() && !self.pointer().is_grabbed() {
             let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
             self.apply_keyboard_focus(change);
             if output_changed {
@@ -576,7 +583,7 @@ impl State {
             }
         }
         let focus = self.update_pointer_focus_inner(time, true);
-        if focus.target_root_changed && !relocation.is_automatic_follow() {
+        if focus.target_root_changed && !relocation.preserves_explicit_focus() {
             self.focus_toplevel_on_pointer_entry(focus.target.as_ref());
         }
         if remember_position && let Some(target) = focus.target.as_ref() {

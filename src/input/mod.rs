@@ -57,6 +57,7 @@ pub(crate) struct InputState {
     window_scroll_factor: sweets_config::ScrollFactor,
     pointer_config: sweets_config::PointerConfig,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
+    recent_pointer_enters: VecDeque<(Serial, ObjectId)>,
     pressed_pointer_buttons: Vec<u32>,
     click_reveal: Option<u32>,
     pointer_time: u32,
@@ -85,6 +86,7 @@ impl InputState {
             window_scroll_factor: sweets_config::ScrollFactor::DEFAULT,
             pointer_config: config.pointer(),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
+            recent_pointer_enters: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pressed_pointer_buttons: Vec::new(),
             click_reveal: None,
             pointer_time: 0,
@@ -137,6 +139,23 @@ impl InputState {
                 && created.elapsed() <= RECENT_INPUT_SERIAL_AGE
                 && focus.same_client_as(root)
         })
+    }
+
+    pub(crate) fn record_pointer_enter_serial(&mut self, serial: Serial, surface: ObjectId) {
+        if self.recent_pointer_enters.len() == RECENT_INPUT_SERIAL_LIMIT {
+            self.recent_pointer_enters.pop_front();
+        }
+        self.recent_pointer_enters.push_back((serial, surface));
+    }
+
+    pub(crate) fn recognizes_pointer_enter_serial(
+        &self,
+        serial: Serial,
+        surface: &ObjectId,
+    ) -> bool {
+        self.recent_pointer_enters
+            .iter()
+            .any(|(known, entered)| *known == serial && entered.same_client_as(surface))
     }
 
     pub(crate) fn arm_click_reveal(&mut self, button: Option<u32>) {
