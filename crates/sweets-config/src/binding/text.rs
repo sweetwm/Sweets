@@ -129,8 +129,10 @@ impl BindingAction {
             ),
             Self::MoveToOutputCycle(CycleDirection::Next) => "move_output_next",
             Self::MoveToOutputCycle(CycleDirection::Previous) => "move_output_prev",
-            Self::SwitchWorkspace(_) => "workspace",
+            Self::SwitchWorkspace { .. } => "workspace",
+            Self::SwitchToEmptyWorkspace => "workspace_empty",
             Self::MoveToWorkspace(_) => "workspace_move",
+            Self::MoveToEmptyWorkspace => "workspace_move_empty",
             Self::ResizeFocused { axis, direction } => match (axis, direction) {
                 (Horizontal, Grow) => "resize_grow",
                 (Horizontal, Shrink) => "resize_shrink",
@@ -160,7 +162,7 @@ impl BindingAction {
     pub fn argument_text(&self, modes: &[BindingModeSet]) -> Option<String> {
         match self {
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
-            Self::SwitchWorkspace(number) | Self::MoveToWorkspace(number) => {
+            Self::SwitchWorkspace { number, .. } | Self::MoveToWorkspace(number) => {
                 Some(number.to_string())
             }
             Self::SetLayout(layout) => Some(layout.name().to_owned()),

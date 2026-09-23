@@ -255,8 +255,13 @@ pub enum BindingAction {
     MoveDirection(Direction),
     MoveToOutput(Direction),
     MoveToOutputCycle(CycleDirection),
-    SwitchWorkspace(u8),
+    SwitchWorkspace {
+        number: u8,
+        spawn: Option<DirectCommand>,
+    },
+    SwitchToEmptyWorkspace,
     MoveToWorkspace(u8),
+    MoveToEmptyWorkspace,
     ResizeFocused {
         axis: ResizeAxis,
         direction: ResizeDirection,

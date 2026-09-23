@@ -3,6 +3,7 @@ use crate::desktop::{
     ResizeDirection, ViewId, WorkspaceId,
 };
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use tracing::debug;
 
 use super::State;
 use super::pointer_extensions::PointerSuspension;
@@ -767,6 +768,44 @@ impl State {
         let Some(target) = self.shell.relative_workspace_target(direction) else {
             return;
         };
+        self.move_focused_to_workspace(target);
+    }
+
+    pub(crate) fn selected_output_shows_empty_workspace(&self, workspace: WorkspaceId) -> bool {
+        self.shell.selected_output_shows(workspace) && self.shell.selected_workspace_is_empty()
+    }
+
+    pub(crate) fn switch_to_empty_workspace(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        let Some(target) = self.shell.first_empty_workspace_target() else {
+            return;
+        };
+        if self.shell.selected_output_shows(target) {
+            debug!(
+                workspace = target.number(),
+                "empty workspace switch was already there"
+            );
+            return;
+        }
+        self.switch_workspace(target);
+    }
+
+    pub(crate) fn move_focused_to_empty_workspace(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        let Some(target) = self.shell.first_empty_workspace_target() else {
+            return;
+        };
+        if self.shell.selected_output_shows(target) {
+            debug!(
+                workspace = target.number(),
+                "empty workspace move was already there"
+            );
+            return;
+        }
         self.move_focused_to_workspace(target);
     }
 

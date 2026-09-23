@@ -69,7 +69,12 @@ pub(crate) enum Action {
     ShowBindings,
     SetBindingMode(BindingModeIndex),
     ResizeFocused(ResizeAxis, ResizeDirection),
-    SwitchWorkspace(WorkspaceId),
+    SwitchWorkspace {
+        workspace: WorkspaceId,
+        spawn: Option<sweets_config::DirectCommand>,
+    },
+    SwitchToEmptyWorkspace,
+    MoveToEmptyWorkspace,
     SwitchRelativeWorkspace(CycleDirection),
     ToggleFloating,
     ToggleAllFloating,
@@ -141,7 +146,9 @@ impl Action {
             Self::ShowBindings => "show-bindings",
             Self::SetBindingMode(_) => "binding-mode",
             Self::ResizeFocused(_, _) => "resize-focused",
-            Self::SwitchWorkspace(_) => "switch-workspace",
+            Self::SwitchWorkspace { .. } => "switch-workspace",
+            Self::SwitchToEmptyWorkspace => "switch-empty-workspace",
+            Self::MoveToEmptyWorkspace => "move-to-empty-workspace",
             Self::SwitchRelativeWorkspace(_) => "switch-relative-workspace",
             Self::ToggleFloating => "toggle-floating",
             Self::ToggleAllFloating => "toggle-all-floating",
@@ -1078,9 +1085,12 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::MoveToOutputCycle(direction) => {
             Action::MoveToOutputCycle(runtime_cycle(*direction))
         }
-        BindingAction::SwitchWorkspace(number) => {
-            Action::SwitchWorkspace(WorkspaceId::from_number(*number)?)
-        }
+        BindingAction::SwitchWorkspace { number, spawn } => Action::SwitchWorkspace {
+            workspace: WorkspaceId::from_number(*number)?,
+            spawn: spawn.clone(),
+        },
+        BindingAction::SwitchToEmptyWorkspace => Action::SwitchToEmptyWorkspace,
+        BindingAction::MoveToEmptyWorkspace => Action::MoveToEmptyWorkspace,
         BindingAction::MoveToWorkspace(number) => {
             Action::MoveToWorkspace(WorkspaceId::from_number(*number)?)
         }

@@ -749,7 +749,11 @@ mod tests {
         ));
         assert!(config.bindings().iter().any(|binding| {
             binding.sequence() == [alt_two]
-                && binding.action() == &BindingAction::SwitchWorkspace(2)
+                && binding.action()
+                    == &BindingAction::SwitchWorkspace {
+                        number: 2,
+                        spawn: None,
+                    }
         }));
         assert!(config.bindings().iter().any(|binding| {
             binding.sequence()
