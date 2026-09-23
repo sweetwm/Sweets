@@ -185,14 +185,20 @@ impl State {
         let virtual_keyboard =
             virtual_keyboard::VirtualKeyboardState::new(display, configured_keyboard)?;
 
-        let primary_selection = PrimarySelectionState::new::<Self>(display);
+        let primary_selection = PrimarySelectionState::new_with_filter::<Self, _>(
+            display,
+            super::client::client_may_use_primary_selection,
+        );
+        // pinned Smithay copies this state's filter into wlr-data-control
+        let data_control_primary = PrimarySelectionState::new::<Self>(display);
         let wlr_data_control = WlrDataControlState::new::<Self, _>(
             display,
-            Some(&primary_selection),
+            Some(&data_control_primary),
             |client: &smithay::reexports::wayland_server::Client| {
                 security::client_may_use(client, sweets_config::PermissionProtocol::DataControl)
             },
         );
+        display.remove_global::<Self>(data_control_primary.global());
         let ext_data_control = ExtDataControlState::new::<Self, _>(
             display,
             Some(&primary_selection),
@@ -255,6 +261,7 @@ impl State {
             dmabuf_global: None,
             explicit_sync: super::surface::explicit_sync::ExplicitSyncState::new(),
             primary_selection,
+            primary_selection_enabled: config.general().primary_selection(),
             wlr_data_control,
             ext_data_control,
             workspace_manager,

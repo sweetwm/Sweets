@@ -58,12 +58,50 @@ impl SelectionBridgeState {
 }
 
 impl State {
+    pub(crate) fn primary_selection_bridge_enabled(&self, target: SelectionTarget) -> bool {
+        !matches!(target, SelectionTarget::Primary) || self.primary_selection_enabled
+    }
+
+    pub(crate) fn replace_primary_selection(&mut self, enabled: bool) {
+        if self.primary_selection_enabled == enabled {
+            return;
+        }
+        self.primary_selection_enabled = enabled;
+        if !enabled {
+            if let Some(xwm) = self.xwm_id() {
+                self.clear_x11_selection(xwm, SelectionTarget::Primary);
+            }
+            self.selection_bridge
+                .pending_x11_transfers
+                .retain(|transfer| !matches!(transfer.owner.target, SelectionTarget::Primary));
+        }
+        if let Some(xwm) = self.xwm.as_mut() {
+            let mime_types = enabled
+                .then(|| self.selection_bridge.primary_mime_types.clone())
+                .flatten();
+            if let Err(error) = xwm.new_selection(SelectionTarget::Primary, mime_types) {
+                warn!(%error, "failed to update XWayland primary-selection bridge");
+            }
+        }
+        debug!(
+            enabled,
+            "changed primary-selection availability for new clients and XWayland bridge"
+        );
+    }
+
     pub(crate) fn install_x11_selection(
         &mut self,
         xwm: XwmId,
         target: SelectionTarget,
         mime_types: Vec<String>,
     ) {
+        if !self.primary_selection_bridge_enabled(target) {
+            debug!(
+                ?target,
+                "declined X11 primary selection while the bridge is disabled"
+            );
+            return;
+        }
         let mime_types = bounded_mime_types(mime_types);
         *self.selection_bridge.wayland_mime_types_mut(target) = None;
         if mime_types.is_empty() {
@@ -120,6 +158,9 @@ impl State {
         ];
         let Some(xwm) = self.xwm.as_mut() else { return };
         for (target, mime_types) in selections {
+            if matches!(target, SelectionTarget::Primary) && !self.primary_selection_enabled {
+                continue;
+            }
             if let Err(error) = xwm.new_selection(target, mime_types) {
                 warn!(%error, ?target, "failed to replay Wayland selection to XWayland");
             }
@@ -132,8 +173,9 @@ impl State {
         std::mem::take(&mut self.selection_bridge.pending_x11_transfers)
     }
 
-    pub(crate) fn x11_selection_access_allowed(&self, xwm: XwmId) -> bool {
-        !self.is_session_locked()
+    pub(crate) fn x11_selection_access_allowed(&self, xwm: XwmId, target: SelectionTarget) -> bool {
+        self.primary_selection_bridge_enabled(target)
+            && !self.is_session_locked()
             && !self.input_method_is_suspended()
             && self
                 .keyboard
@@ -165,6 +207,13 @@ impl SelectionHandler for State {
         self.selection_bridge
             .wayland_mime_types_mut(target)
             .clone_from(&mime_types);
+        if !self.primary_selection_bridge_enabled(target) {
+            debug!(
+                ?target,
+                "declined Wayland primary selection for XWayland while the bridge is disabled"
+            );
+            return;
+        }
         let Some(xwm) = self.xwm.as_mut() else { return };
         if let Err(error) = xwm.new_selection(target, mime_types) {
             warn!(%error, ?target, "failed to mirror Wayland selection into XWayland");

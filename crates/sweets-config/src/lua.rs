@@ -534,6 +534,11 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_workspace_skip_empty(enabled);
             Ok(())
         }
+        "primary_selection" => {
+            let enabled = boolean_value(value, "general.primary_selection")?;
+            config.general_mut().set_primary_selection(enabled);
+            Ok(())
+        }
         "focus_cross_monitor" => {
             let enabled = boolean_value(value, "general.focus_cross_monitor")?;
             config.general_mut().set_focus_cross_monitor(enabled);

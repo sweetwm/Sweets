@@ -173,8 +173,8 @@ impl XwmHandler for State {
         self.x11_move_request(window.window_id(), button);
     }
 
-    fn allow_selection_access(&mut self, xwm: XwmId, _selection: SelectionTarget) -> bool {
-        super::selection::allow_access(self, xwm)
+    fn allow_selection_access(&mut self, xwm: XwmId, selection: SelectionTarget) -> bool {
+        super::selection::allow_access(self, xwm, selection)
     }
 
     fn send_selection(

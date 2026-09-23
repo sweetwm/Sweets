@@ -551,6 +551,7 @@ pub struct GeneralConfig {
     workspace_back_and_forth: bool,
     workspace_wrap: bool,
     workspace_skip_empty: bool,
+    primary_selection: bool,
     focus_cross_monitor: bool,
     move_cross_monitor: bool,
     drag_center_cursor: bool,
@@ -602,6 +603,11 @@ impl GeneralConfig {
     /// whether relative workspace navigation passes over empty workspaces
     pub fn workspace_skip_empty(&self) -> bool {
         self.workspace_skip_empty
+    }
+
+    /// whether new Wayland clients may bind the primary-selection global
+    pub fn primary_selection(&self) -> bool {
+        self.primary_selection
     }
 
     /// whether directional focus may continue onto an adjacent monitor
@@ -687,6 +693,10 @@ impl GeneralConfig {
         self.workspace_skip_empty = enabled;
     }
 
+    pub(crate) fn set_primary_selection(&mut self, enabled: bool) {
+        self.primary_selection = enabled;
+    }
+
     pub(crate) fn set_focus_cross_monitor(&mut self, enabled: bool) {
         self.focus_cross_monitor = enabled;
     }
@@ -739,6 +749,7 @@ impl Default for GeneralConfig {
             workspace_back_and_forth: false,
             workspace_wrap: false,
             workspace_skip_empty: false,
+            primary_selection: true,
             focus_cross_monitor: true,
             move_cross_monitor: true,
             drag_center_cursor: true,

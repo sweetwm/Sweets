@@ -28,6 +28,18 @@ pub(crate) struct ConnectionData {
     pub(in crate::protocol) process: Option<ClientProcess>,
     /// the privileged protocol groups this client may bind, fixed at connect
     pub(in crate::protocol) permissions: sweets_config::PermissionSet,
+    /// primary selection global visibility, fixed when this client connects
+    pub(in crate::protocol) primary_selection: bool,
+}
+
+pub(in crate::protocol) fn client_may_use_primary_selection(client: &Client) -> bool {
+    let allowed = client
+        .get_data::<ConnectionData>()
+        .is_some_and(|data| data.primary_selection);
+    if !allowed {
+        debug!(client = ?client.id(), "hid primary-selection global from client");
+    }
+    allowed
 }
 
 pub(crate) fn compositor_state_for_client(client: &Client) -> &CompositorClientState {
@@ -78,6 +90,7 @@ impl State {
             restricted,
             process,
             permissions,
+            primary_selection: self.primary_selection_enabled,
         }
     }
 }

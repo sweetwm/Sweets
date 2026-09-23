@@ -85,6 +85,8 @@ sweets.general({
     workspace_wrap = false,
     -- Let relative workspace actions pass over workspaces with no windows.
     workspace_skip_empty = false,
+    -- Disable cross-application middle-click paste for clients launched afterward.
+    -- primary_selection = false,
     -- Continue directional focus onto adjacent monitors.
     focus_cross_monitor = true,
     -- Move windows across monitor edges.
