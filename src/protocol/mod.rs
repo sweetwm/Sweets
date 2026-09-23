@@ -131,6 +131,7 @@ pub(crate) struct State {
     dmabuf_global: Option<DmabufGlobal>,
     explicit_sync: surface::explicit_sync::ExplicitSyncState,
     primary_selection: PrimarySelectionState,
+    primary_selection_enabled: bool,
     wlr_data_control: WlrDataControlState,
     ext_data_control: ExtDataControlState,
     workspace_manager: workspace::WorkspaceManagerState,

@@ -190,6 +190,7 @@ impl State {
             workspace_back_and_forth_changed = report.workspace_back_and_forth_changed,
             workspace_wrap_changed = report.workspace_wrap_changed,
             workspace_skip_empty_changed = report.workspace_skip_empty_changed,
+            primary_selection_changed = report.primary_selection_changed,
             focus_cross_monitor_changed = report.focus_cross_monitor_changed,
             move_cross_monitor_changed = report.move_cross_monitor_changed,
             drag_center_cursor_changed = report.drag_center_cursor_changed,
@@ -286,6 +287,8 @@ impl State {
             candidate.general().workspace_wrap() != previous.general().workspace_wrap();
         let workspace_skip_empty_changed =
             candidate.general().workspace_skip_empty() != previous.general().workspace_skip_empty();
+        let primary_selection_changed =
+            candidate.general().primary_selection() != previous.general().primary_selection();
         let focus_cross_monitor_changed =
             candidate.general().focus_cross_monitor() != previous.general().focus_cross_monitor();
         let move_cross_monitor_changed =
@@ -434,6 +437,9 @@ impl State {
         }
         if workspace_skip_empty_changed {
             self.replace_workspace_skip_empty(candidate.general().workspace_skip_empty());
+        }
+        if primary_selection_changed {
+            self.replace_primary_selection(candidate.general().primary_selection());
         }
         if focus_cross_monitor_changed {
             self.replace_focus_cross_monitor(candidate.general().focus_cross_monitor());
@@ -605,6 +611,7 @@ impl State {
             workspace_back_and_forth_changed,
             workspace_wrap_changed,
             workspace_skip_empty_changed,
+            primary_selection_changed,
             focus_cross_monitor_changed,
             move_cross_monitor_changed,
             drag_center_cursor_changed,
@@ -676,6 +683,7 @@ struct ConfigApplyReport {
     workspace_back_and_forth_changed: bool,
     workspace_wrap_changed: bool,
     workspace_skip_empty_changed: bool,
+    primary_selection_changed: bool,
     focus_cross_monitor_changed: bool,
     move_cross_monitor_changed: bool,
     drag_center_cursor_changed: bool,
@@ -744,6 +752,7 @@ impl ConfigApplyReport {
             || self.workspace_back_and_forth_changed
             || self.workspace_wrap_changed
             || self.workspace_skip_empty_changed
+            || self.primary_selection_changed
             || self.focus_cross_monitor_changed
             || self.move_cross_monitor_changed
             || self.drag_center_cursor_changed

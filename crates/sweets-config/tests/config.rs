@@ -2092,6 +2092,21 @@ fn allow_when_locked_is_rejected_outside_a_single_key_spawn() {
 }
 
 #[test]
+fn primary_selection_defaults_on_and_rejects_invalid_values()
+-> Result<(), sweets_config::ConfigError> {
+    assert!(load_source(source(), b"")?.general().primary_selection());
+    assert!(
+        !load_source(source(), b"sweets.general({ primary_selection = false })")?
+            .general()
+            .primary_selection()
+    );
+    let invalid = load_source(source(), b"sweets.general({ primary_selection = 0 })")
+        .expect_err("primary_selection requires a boolean");
+    assert!(invalid.to_string().contains("general.primary_selection"));
+    Ok(())
+}
+
+#[test]
 fn allow_inhibiting_defaults_true_and_can_be_disabled_for_a_key()
 -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(

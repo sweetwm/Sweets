@@ -17,6 +17,10 @@ use super::State;
 impl State {
     pub(crate) fn dispatch_x11_selection_transfers(&mut self) {
         for transfer in self.take_pending_x11_selection_transfers() {
+            if !self.primary_selection_bridge_enabled(transfer.owner.target) {
+                debug!(target = ?transfer.owner.target, "discarded disabled X11 primary selection transfer");
+                continue;
+            }
             let Some(xwm) = self.xwm_for_selection_transfer(transfer.owner.xwm) else {
                 debug!(
                     xwm = ?transfer.owner.xwm,
@@ -40,11 +44,11 @@ impl State {
         mime_type: String,
         fd: std::os::fd::OwnedFd,
     ) {
-        if !self.x11_selection_access_allowed(xwm) {
+        if !self.x11_selection_access_allowed(xwm, target) {
             debug!(
                 ?xwm,
                 ?target,
-                "denied X11 selection read after focus policy changed"
+                "denied X11 selection read by focus or primary-selection policy"
             );
             return;
         }
@@ -80,8 +84,15 @@ impl State {
     }
 }
 
-pub(super) fn allow_access(state: &State, xwm: XwmId) -> bool {
-    state.compositor_xwm_matches(xwm) && state.x11_selection_access_allowed(xwm)
+pub(super) fn allow_access(state: &State, xwm: XwmId, target: SelectionTarget) -> bool {
+    if !state.primary_selection_bridge_enabled(target) {
+        debug!(
+            ?target,
+            "declined XWayland primary selection access while bridge is disabled"
+        );
+        return false;
+    }
+    state.compositor_xwm_matches(xwm) && state.x11_selection_access_allowed(xwm, target)
 }
 
 pub(super) fn install(
