@@ -85,7 +85,7 @@ impl CompositorHandler for State {
                 self.arm_layer_close_animations(work_area_changed);
             }
         }
-        let transition = self.shell.handle_commit(surface);
+        let transition = self.shell.handle_commit(surface, self.opening_pointer());
         self.sync_view_capture_constraints();
         let membership_changed = input_method_mapping_changed
             || layer_commit.membership_changed

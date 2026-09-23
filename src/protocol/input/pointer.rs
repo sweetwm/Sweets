@@ -344,6 +344,12 @@ impl State {
         Some(dispatched)
     }
 
+    pub(crate) fn opening_pointer(&self) -> Option<(f64, f64)> {
+        self.input
+            .pointer_observed
+            .then_some((self.input.pointer_location.x, self.input.pointer_location.y))
+    }
+
     /// starts the pointer in the middle of the output the desktop selected,
     /// which is the one focus_at_startup names when a rule sets it
     pub(crate) fn place_pointer_at_startup(&mut self) {
@@ -536,6 +542,9 @@ impl State {
             return false;
         };
         if location == self.input.pointer_location {
+            if matches!(relocation, PointerRelocation::Input(_)) {
+                self.input.pointer_observed = true;
+            }
             if relocation.is_automatic_follow() {
                 self.update_pointer_focus_inner(time, false);
                 self.apply_follow_cursor_visibility();
@@ -544,6 +553,9 @@ impl State {
         }
         if !relocation.is_automatic_follow() && self.pointer_constraint_blocks(location, time) {
             return false;
+        }
+        if matches!(relocation, PointerRelocation::Input(_)) {
+            self.input.pointer_observed = true;
         }
 
         let remember_position = matches!(

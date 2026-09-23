@@ -117,7 +117,11 @@ impl ShellState {
         }
     }
 
-    pub(crate) fn map_x11_window(&mut self, surface: X11Surface) -> Option<WlSurface> {
+    pub(crate) fn map_x11_window(
+        &mut self,
+        surface: X11Surface,
+        pointer: Option<(f64, f64)>,
+    ) -> Option<WlSurface> {
         self.ensure_pending_x11(surface.clone());
         let window = surface.window_id();
         let Some(index) = self
@@ -163,7 +167,7 @@ impl ShellState {
                 surface.is_transient_for().is_some(),
             );
             let (mut decision, error) = self.opening_rules.resolve(identity);
-            self.apply_opening_decision(id, &mut decision, error);
+            self.apply_opening_decision(id, &mut decision, error, pointer);
             self.desktop.set_rule_border_width(
                 id,
                 self.appearance_rules

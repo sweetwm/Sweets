@@ -5,16 +5,24 @@ use crate::CornerRadius;
 /// maximum logical-pixel value accepted by rule geometry.
 pub const WINDOW_RULE_GEOMETRY_MAX: f64 = 16_384.0;
 
-/// one finite positive geometry value from an opening rule.
+/// one finite geometry value; only anchored offsets may be zero.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RuleLength {
     /// fraction of the target output work area in `0 < value <= 1`.
     Fraction(u64),
-    /// logical pixels in `1 < value <= 16384`.
+    /// logical pixels in `1 < value <= 16384`, or zero for an offset.
     LogicalPixels(u64),
 }
 
 impl RuleLength {
+    pub(crate) fn offset(value: f64) -> Option<Self> {
+        if value == 0.0 {
+            Some(Self::LogicalPixels(0.0_f64.to_bits()))
+        } else {
+            Self::new(value)
+        }
+    }
+
     pub(crate) fn new(value: f64) -> Option<Self> {
         if !value.is_finite() || value <= 0.0 || value > WINDOW_RULE_GEOMETRY_MAX {
             return None;
@@ -92,6 +100,10 @@ pub enum RulePosition {
     Anchor(WindowAnchor),
     /// work-area-relative or logical-pixel `(x, y)` coordinates.
     Coordinates(RuleLength, RuleLength),
+    /// a named anchor moved inward by x and y offsets
+    AnchoredOffset(WindowAnchor, RuleLength, RuleLength),
+    /// center on the opening pointer when it is on the target output
+    Pointer,
 }
 
 /// requested stacking class for an opening view

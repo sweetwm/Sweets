@@ -835,7 +835,7 @@ sweets.animations({
 --     title = "Picture-in-Picture",
 --     pin = true,
 --     size = { 480, 270 },
---     position = "bottom-right",
+--     position = { anchor = "bottom-right", x = 32, y = 32 },
 -- })
 
 -- Layer rules

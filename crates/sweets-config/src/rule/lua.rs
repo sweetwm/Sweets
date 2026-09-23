@@ -569,25 +569,37 @@ fn parse_size(value: Value, context: &str) -> mlua::Result<RuleSize> {
 
 fn parse_position(value: Value) -> mlua::Result<RulePosition> {
     match value {
-        Value::String(_) => {
-            let value = string_value(value, "window rule position")?;
-            let anchor = match value.as_str() {
-                "center" => WindowAnchor::Center,
-                "top-left" => WindowAnchor::TopLeft,
-                "top" => WindowAnchor::Top,
-                "top-right" => WindowAnchor::TopRight,
-                "left" => WindowAnchor::Left,
-                "right" => WindowAnchor::Right,
-                "bottom-left" => WindowAnchor::BottomLeft,
-                "bottom" => WindowAnchor::Bottom,
-                "bottom-right" => WindowAnchor::BottomRight,
-                _ => {
+        Value::String(value) => {
+            let value = string_value(Value::String(value), "window rule position")?;
+            if value == "pointer" {
+                return Ok(RulePosition::Pointer);
+            }
+            Ok(RulePosition::Anchor(parse_anchor(&value)?))
+        }
+        Value::Table(table) if table.raw_len() == 0 => {
+            let mut count = 0;
+            table.for_each::<Value, Value>(|key, _| {
+                count += 1;
+                let name = string_value(key, "window rule position key")?;
+                if !matches!(name.as_str(), "anchor" | "x" | "y") {
                     return Err(schema_error(format!(
-                        "unknown window rule position `{value}`"
+                        "unknown window rule position field `{name}`"
                     )));
                 }
-            };
-            Ok(RulePosition::Anchor(anchor))
+                Ok(())
+            })?;
+            if count != 3 {
+                return Err(schema_error(
+                    "window rule anchored position requires anchor, x, and y",
+                ));
+            }
+            let anchor = string_value(
+                table.raw_get::<Value>("anchor")?,
+                "window rule position anchor",
+            )?;
+            let x = parse_offset(table.raw_get::<Value>("x")?, "window rule position x")?;
+            let y = parse_offset(table.raw_get::<Value>("y")?, "window rule position y")?;
+            Ok(RulePosition::AnchoredOffset(parse_anchor(&anchor)?, x, y))
         }
         Value::Table(table) => {
             validate_pair_shape(&table, "window rule position")?;
@@ -597,10 +609,42 @@ fn parse_position(value: Value) -> mlua::Result<RulePosition> {
             ))
         }
         value => Err(schema_error(format!(
-            "window rule position must be an anchor string or pair, got {}",
+            "window rule position must be an anchor, pointer, pair, or anchored offset, got {}",
             value.type_name()
         ))),
     }
+}
+
+fn parse_anchor(value: &str) -> mlua::Result<WindowAnchor> {
+    match value {
+        "center" => Ok(WindowAnchor::Center),
+        "top-left" => Ok(WindowAnchor::TopLeft),
+        "top" => Ok(WindowAnchor::Top),
+        "top-right" => Ok(WindowAnchor::TopRight),
+        "left" => Ok(WindowAnchor::Left),
+        "right" => Ok(WindowAnchor::Right),
+        "bottom-left" => Ok(WindowAnchor::BottomLeft),
+        "bottom" => Ok(WindowAnchor::Bottom),
+        "bottom-right" => Ok(WindowAnchor::BottomRight),
+        _ => Err(schema_error(format!(
+            "unknown window rule position `{value}`"
+        ))),
+    }
+}
+
+fn parse_offset(value: Value, field: &str) -> mlua::Result<RuleLength> {
+    let number = match value {
+        Value::Integer(value) => value as f64,
+        Value::Number(value) => value,
+        value => {
+            return Err(schema_error(format!(
+                "{field} must be a number, got {}",
+                value.type_name()
+            )));
+        }
+    };
+    RuleLength::offset(number)
+        .ok_or_else(|| schema_error(format!("{field} must be finite and 0 through 16384")))
 }
 
 fn parse_length(value: Value, field: &str) -> mlua::Result<RuleLength> {

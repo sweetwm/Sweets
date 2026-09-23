@@ -113,7 +113,7 @@ impl State {
     }
 
     pub(crate) fn x11_map_window(&mut self, surface: X11Surface) {
-        let root = self.shell.map_x11_window(surface);
+        let root = self.shell.map_x11_window(surface, self.opening_pointer());
         self.retry_legacy_x11_associations();
         if let Some(root) = root {
             self.finish_x11_surface_change(&root, true);
@@ -429,7 +429,7 @@ impl State {
 
     fn finish_x11_surface_change(&mut self, root: &WlSurface, commit_existing: bool) {
         let transition = if commit_existing {
-            self.shell.handle_commit(root)
+            self.shell.handle_commit(root, self.opening_pointer())
         } else {
             SurfaceTransition::None
         };

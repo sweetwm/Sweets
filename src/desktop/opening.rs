@@ -19,6 +19,7 @@ impl DesktopState {
         id: ViewId,
         policy: &OpeningPolicy,
         allow_workspace_reassignment: bool,
+        pointer: Option<(f64, f64)>,
     ) -> OpeningPlacementReport {
         let mut report = OpeningPlacementReport::default();
         if !self
@@ -75,7 +76,7 @@ impl DesktopState {
         }
         if policy.size().is_some() || policy.position().is_some() {
             report.geometry_deferred =
-                !self.set_opening_floating_geometry(id, policy.size(), policy.position());
+                !self.set_opening_floating_geometry(id, policy.size(), policy.position(), pointer);
         }
         if policy.pinned() == Some(true) {
             let outcome = self.set_view_pinned(id, true);
@@ -183,7 +184,11 @@ impl DesktopState {
         id: ViewId,
         size: Option<RuleSize>,
         position: Option<RulePosition>,
+        pointer: Option<(f64, f64)>,
     ) -> bool {
+        let output_bounds = self
+            .view(id)
+            .and_then(|view| self.full_bounds_for_workspace(view.workspace));
         let Some(bounds) = self.bounds_for_view(id) else {
             return false;
         };
@@ -201,7 +206,9 @@ impl DesktopState {
             .and_then(|view| view.floating_geometry)
             .unwrap_or_else(|| floating::initial_geometry(bounds));
         let geometry = position
-            .map(|position| position_geometry(bounds, geometry.size, position))
+            .map(|position| {
+                position_geometry(bounds, output_bounds, geometry.size, position, pointer)
+            })
             .unwrap_or(geometry);
         let geometry = clamp_contained(geometry, bounds);
         let Some(view) = self
@@ -215,6 +222,17 @@ impl DesktopState {
         view.floating_geometry = Some(geometry);
         true
     }
+
+    pub(crate) fn refresh_pointer_opening_position(
+        &mut self,
+        id: ViewId,
+        position: Option<RulePosition>,
+        pointer: Option<(f64, f64)>,
+    ) {
+        if position == Some(RulePosition::Pointer) {
+            self.set_opening_floating_geometry(id, None, position, pointer);
+        }
+    }
 }
 
 pub(super) fn resolve_length(value: RuleLength, extent: i32) -> i32 {
@@ -226,7 +244,22 @@ pub(super) fn resolve_length(value: RuleLength, extent: i32) -> i32 {
     value.floor().clamp(1.0, f64::from(i32::MAX)) as i32
 }
 
-fn position_geometry(bounds: LayoutRect, size: (i32, i32), position: RulePosition) -> LayoutRect {
+fn resolve_offset(value: RuleLength, extent: i32) -> i32 {
+    let value = if value.is_fraction() {
+        value.value() * f64::from(extent.max(1))
+    } else {
+        value.value()
+    };
+    value.floor().clamp(0.0, f64::from(i32::MAX)) as i32
+}
+
+fn position_geometry(
+    bounds: LayoutRect,
+    output_bounds: Option<LayoutRect>,
+    size: (i32, i32),
+    position: RulePosition,
+    pointer: Option<(f64, f64)>,
+) -> LayoutRect {
     let location = match position {
         RulePosition::Anchor(anchor) => anchor_location(bounds, size, anchor),
         RulePosition::Coordinates(x, y) => (
@@ -239,6 +272,43 @@ fn position_geometry(bounds: LayoutRect, size: (i32, i32), position: RulePositio
                 .1
                 .saturating_add(resolve_length(y, bounds.size.1)),
         ),
+        RulePosition::AnchoredOffset(anchor, x, y) => {
+            let base = anchor_location(bounds, size, anchor);
+            let x = resolve_offset(x, bounds.size.0);
+            let y = resolve_offset(y, bounds.size.1);
+            let dx = match anchor {
+                WindowAnchor::TopRight | WindowAnchor::Right | WindowAnchor::BottomRight => -x,
+                _ => x,
+            };
+            let dy = match anchor {
+                WindowAnchor::BottomLeft | WindowAnchor::Bottom | WindowAnchor::BottomRight => -y,
+                _ => y,
+            };
+            (base.0.saturating_add(dx), base.1.saturating_add(dy))
+        }
+        RulePosition::Pointer => match (pointer, output_bounds) {
+            (Some((x, y)), Some(output))
+                if x >= f64::from(output.location.0)
+                    && y >= f64::from(output.location.1)
+                    && x < f64::from(output.location.0.saturating_add(output.size.0))
+                    && y < f64::from(output.location.1.saturating_add(output.size.1)) =>
+            {
+                (
+                    (x - f64::from(size.0) / 2.0).round() as i32,
+                    (y - f64::from(size.1) / 2.0).round() as i32,
+                )
+            }
+            (None, _) => {
+                tracing::debug!("pointer placement fell back to center: no input pointer position");
+                anchor_location(bounds, size, WindowAnchor::Center)
+            }
+            _ => {
+                tracing::debug!(
+                    "pointer placement fell back to center: pointer is outside opening output"
+                );
+                anchor_location(bounds, size, WindowAnchor::Center)
+            }
+        },
     };
     LayoutRect::new(location, size)
 }
@@ -341,7 +411,7 @@ mod tests {
         let id = desktop.create_view(false).unwrap_or(ViewId(0));
 
         assert_eq!(
-            desktop.apply_opening_policy(id, &policy, true),
+            desktop.apply_opening_policy(id, &policy, true, None),
             OpeningPlacementReport::default()
         );
         assert!(desktop.is_floating(id));
@@ -393,7 +463,7 @@ mod tests {
                     ..Default::default()
                 },
             );
-            desktop.apply_opening_policy(id, &policy, true);
+            desktop.apply_opening_policy(id, &policy, true, None);
             assert_eq!(
                 desktop.initial_target(id).map(|geometry| geometry.location),
                 Some(expected),
@@ -401,6 +471,96 @@ mod tests {
             );
             desktop.remove_view(id);
         }
+    }
+
+    #[test]
+    fn offset_anchors_pointer_and_output_fallback() {
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+        let mut desktop = desktop();
+        for (anchor, expected) in [
+            ("center", (380, 342)),
+            ("top-left", (32, 64)),
+            ("top", (380, 64)),
+            ("top-right", (664, 64)),
+            ("left", (32, 342)),
+            ("right", (664, 342)),
+            ("bottom-left", (32, 572)),
+            ("bottom", (380, 572)),
+            ("bottom-right", (664, 572)),
+        ] {
+            let policy = policy(
+                &format!(
+                    r#"sweets.window_rule({{
+                    app_id = "app", size = {{ 300, 200 }},
+                    position = {{ anchor = "{anchor}", x = 32, y = 24 }},
+                }})"#
+                ),
+                &identity,
+            );
+            let id = desktop.create_view(false).unwrap_or(ViewId(0));
+            desktop.apply_opening_policy(id, &policy, true, None);
+            assert_eq!(
+                desktop.initial_target(id).map(|rect| rect.location),
+                Some(expected),
+                "{anchor}"
+            );
+            desktop.remove_view(id);
+        }
+        let fractional = policy(
+            r#"sweets.window_rule({ app_id = "app", size = { 300, 200 },
+                position = { anchor = "bottom-right", x = 0.1, y = 0.1 } })"#,
+            &identity,
+        );
+        let id = desktop.create_view(false).unwrap_or(ViewId(0));
+        desktop.apply_opening_policy(id, &fractional, true, None);
+        assert_eq!(
+            desktop.initial_target(id).map(|rect| rect.location),
+            Some((596, 520))
+        );
+        desktop.remove_view(id);
+
+        let pointer = policy(
+            r#"sweets.window_rule({ app_id = "app", size = { 300, 200 }, position = "pointer" })"#,
+            &identity,
+        );
+        for (point, expected) in [
+            (Some((500.0, 400.0)), (348, 298)),
+            (Some((990.0, 790.0)), (696, 596)),
+            (Some((1500.0, 400.0)), (348, 318)),
+            (None, (348, 318)),
+        ] {
+            let id = desktop.create_view(false).unwrap_or(ViewId(0));
+            desktop.apply_opening_policy(id, &pointer, true, point);
+            assert_eq!(
+                desktop.initial_target(id).map(|rect| rect.location),
+                Some(expected),
+                "{point:?}"
+            );
+            desktop.remove_view(id);
+        }
+    }
+
+    #[test]
+    fn pointer_rule_repositions_after_spawn_origin_selects_another_output() {
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+        let policy = policy(
+            r#"sweets.window_rule({ app_id = "app", size = { 300, 200 }, position = "pointer" })"#,
+            &identity,
+        );
+        let mut desktop = desktop();
+        let origin = desktop.spawn_origin_workspace();
+        assert!(desktop.switch_workspace(WorkspaceId::from_number(2).expect("second workspace")));
+        let id = desktop.create_view(false).expect("pending view");
+        desktop.apply_opening_policy(id, &policy, true, Some((1500.0, 450.0)));
+        assert_eq!(
+            desktop.place_unmapped_at_origin(id, origin),
+            Some(super::super::OriginPlacement::Moved)
+        );
+        desktop.refresh_pointer_opening_position(id, policy.position(), Some((1500.0, 450.0)));
+        assert_eq!(
+            desktop.initial_target(id).map(|rect| rect.location),
+            Some((348, 318))
+        );
     }
 
     #[test]
@@ -420,7 +580,7 @@ mod tests {
         let mut desktop = desktop();
         let id = desktop.create_view(true).unwrap_or(ViewId(0));
 
-        let report = desktop.apply_opening_policy(id, &policy, true);
+        let report = desktop.apply_opening_policy(id, &policy, true, None);
         assert!(report.monitor_missing);
         assert!(!desktop.is_floating(id));
         assert!(desktop.is_maximized(id));
@@ -508,7 +668,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        desktop.apply_opening_policy(forced_tiled, &tiled, true);
+        desktop.apply_opening_policy(forced_tiled, &tiled, true, None);
         assert_eq!(
             desktop.apply_size_hint_opening_policy(forced_tiled, tiled.floating()),
             None
@@ -533,7 +693,7 @@ mod tests {
         );
         let mut desktop = desktop();
         let floating_id = desktop.create_view(false).unwrap_or(ViewId(0));
-        desktop.apply_opening_policy(floating_id, &floating, true);
+        desktop.apply_opening_policy(floating_id, &floating, true, None);
         assert_eq!(
             desktop.initial_target(floating_id),
             Some(LayoutRect::new((1_896, 696), (304, 204)))
@@ -552,7 +712,7 @@ mod tests {
             &identity,
         );
         let fullscreen_id = desktop.create_view(false).unwrap_or(ViewId(0));
-        desktop.apply_opening_policy(fullscreen_id, &fullscreen, true);
+        desktop.apply_opening_policy(fullscreen_id, &fullscreen, true, None);
         assert!(desktop.is_fullscreen(fullscreen_id));
         assert_eq!(
             desktop.initial_target(fullscreen_id),
@@ -574,7 +734,7 @@ mod tests {
             &identity,
         );
         let quiet_id = desktop.create_view(false).unwrap_or(ViewId(0));
-        desktop.apply_opening_policy(quiet_id, &quiet, true);
+        desktop.apply_opening_policy(quiet_id, &quiet, true, None);
         desktop.map_view_with_focus(quiet_id, desktop.auto_focus_on_map(quiet_id));
         assert_eq!(desktop.focused(), Some(existing));
 
@@ -584,7 +744,7 @@ mod tests {
         );
         let eager_id = desktop.create_view(false).unwrap_or(ViewId(0));
         desktop.set_auto_focus_on_map(eager_id, false);
-        desktop.apply_opening_policy(eager_id, &eager, true);
+        desktop.apply_opening_policy(eager_id, &eager, true, None);
         assert!(!desktop.auto_focus_on_map(eager_id));
     }
 }

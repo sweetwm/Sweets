@@ -877,3 +877,46 @@ fn opt_outs_stand_alone_and_stay_out_of_the_appearance_api() {
         assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{rejected}");
     }
 }
+
+#[test]
+fn anchored_offsets_and_pointer_are_validated() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(source(), br#"
+        sweets.window_rule({ app_id = "offset", position = { anchor = "bottom-right", x = 0, y = 0.25 } })
+        sweets.window_rule({ app_id = "pointer", position = "pointer" })
+    "#)?;
+    let offset = config
+        .resolve_opening_policy(&ViewIdentity::xdg(
+            Some("offset".to_owned()),
+            None,
+            false,
+            false,
+        ))
+        .expect("offset opening rule should resolve");
+    let Some(RulePosition::AnchoredOffset(WindowAnchor::BottomRight, x, y)) = offset.position()
+    else {
+        panic!("anchored offset expected")
+    };
+    assert_eq!(x.value(), 0.0);
+    assert_eq!(y.value(), 0.25);
+    let pointer = config
+        .resolve_opening_policy(&ViewIdentity::xdg(
+            Some("pointer".to_owned()),
+            None,
+            false,
+            false,
+        ))
+        .expect("pointer opening rule should resolve");
+    assert_eq!(pointer.position(), Some(RulePosition::Pointer));
+    for invalid in [
+        r#"sweets.window_rule({ app_id = "bad", position = { anchor = "left", x = -1, y = 3 } })"#,
+        r#"sweets.window_rule({ app_id = "bad", position = { anchor = "left", x = 1 } })"#,
+        r#"sweets.window_rule({ app_id = "bad", position = { anchor = "left", x = 1, y = 2, z = 3 } })"#,
+        r#"sweets.window_rule({ app_id = "bad", position = { 1, 2, anchor = "left" } })"#,
+    ] {
+        assert!(
+            load_source(source(), invalid.as_bytes()).is_err(),
+            "{invalid}"
+        );
+    }
+    Ok(())
+}

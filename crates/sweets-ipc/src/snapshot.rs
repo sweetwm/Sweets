@@ -411,6 +411,12 @@ pub enum RulePositionSnapshot {
         x: RuleLengthSnapshot,
         y: RuleLengthSnapshot,
     },
+    AnchoredOffset {
+        anchor: RuleAnchor,
+        x: RuleLengthSnapshot,
+        y: RuleLengthSnapshot,
+    },
+    Pointer,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -682,6 +688,32 @@ mod tests {
                 r#"{"corner_radius":{"top_left":2,"top_right":4,"bottom_right":6,"bottom_left":8,"middle":1}}"#
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn floating_positions_round_trip_as_typed_ipc_shapes() {
+        use super::{RuleAnchor, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot};
+        let position = RulePositionSnapshot::AnchoredOffset {
+            anchor: RuleAnchor::BottomRight,
+            x: RuleLengthSnapshot {
+                value: 32.0,
+                unit: RuleLengthUnit::LogicalPixels,
+            },
+            y: RuleLengthSnapshot {
+                value: 0.1,
+                unit: RuleLengthUnit::Fraction,
+            },
+        };
+        for value in [position, RulePositionSnapshot::Pointer] {
+            let json = serde_json::to_string(&value).expect("position should encode");
+            let decoded: RulePositionSnapshot =
+                serde_json::from_str(&json).expect("position should decode");
+            assert_eq!(decoded, value);
+        }
+        assert_eq!(
+            serde_json::to_string(&RulePositionSnapshot::Pointer).expect("pointer should encode"),
+            "\"pointer\""
         );
     }
 
