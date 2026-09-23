@@ -554,6 +554,10 @@ impl State {
         if relocation.is_automatic_follow() {
             self.apply_follow_cursor_visibility();
         }
+        self.handle_hot_corner_motion(matches!(
+            relocation,
+            PointerRelocation::Input(crate::input::InputOrigin::Physical)
+        ));
         self.redraw_requested = true;
         trace!(
             old_x = previous.x,

@@ -169,6 +169,7 @@ pub(crate) struct State {
     window_grab_cancelled: bool,
     pending_new_window_follow: Option<PendingNewWindowFollow>,
     input: InputState,
+    hot_corners: input::hot_corner::HotCornerState,
     cursor_theme: CursorThemeState,
     outputs: Vec<output_lifecycle::RegisteredOutput>,
     retired_output_globals: Vec<GlobalId>,

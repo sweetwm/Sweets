@@ -149,7 +149,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
 }
 
 /// a bare string names a connector, a table names the monitor's own identity
-fn parse_selector(value: Value) -> mlua::Result<MonitorSelector> {
+pub(crate) fn parse_selector(value: Value) -> mlua::Result<MonitorSelector> {
     let Value::Table(table) = value else {
         return Ok(MonitorSelector::Connector(string_value(
             value,

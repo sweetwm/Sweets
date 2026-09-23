@@ -11,6 +11,7 @@ mod edges;
 mod error;
 mod gaps;
 mod gesture;
+mod hot_corner;
 mod include;
 mod input;
 mod layer_rule;
@@ -66,6 +67,7 @@ pub use gaps::GapsConfig;
 pub use gesture::{
     GESTURE_LIMIT, GestureAction, GestureBinding, GestureConfig, GestureDirection, GestureSettings,
 };
+pub use hot_corner::{Corner, HOT_CORNER_LIMIT, HotCorner, HotCornerConfig};
 pub use input::{
     AccelProfile, AccelSpeed, ClickMethod, InputConfig, InputEnabled, InputRule, InputSelector,
     InputSettings, ResolvedInputConfig, ScrollAxisFactor, ScrollButton, ScrollFactor, ScrollMethod,

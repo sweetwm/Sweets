@@ -295,6 +295,9 @@ impl State {
             window_grab_cancelled: false,
             pending_new_window_follow: None,
             input: InputState::new(config),
+            hot_corners: super::input::hot_corner::HotCornerState::new(
+                config.hot_corners().clone(),
+            ),
             cursor_theme,
             outputs: Vec::new(),
             retired_output_globals: Vec::new(),
