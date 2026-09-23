@@ -250,6 +250,31 @@ fn rotating_a_strip_rolls_whole_columns_and_keeps_their_minimized_members() {
 }
 
 #[test]
+fn order_move_swaps_columns_and_carries_a_minimized_end_member() {
+    let mut desktop = strip_desktop();
+    let views = (0..5).map(|_| open(&mut desktop)).collect::<Vec<_>>();
+    assert!(desktop.focus_and_reveal(views[1]));
+    assert!(desktop.consume_or_expel(ColumnSide::Left));
+    assert!(desktop.focus_and_reveal(views[2]));
+    assert!(desktop.consume_or_expel(ColumnSide::Left));
+    assert!(desktop.set_minimized(views[2], true));
+    assert!(desktop.focus_and_reveal(views[3]));
+
+    assert!(desktop.move_cycled_tile(CycleDirection::Next));
+    assert_eq!(desktop.focused(), Some(views[3]));
+    assert!(desktop.set_minimized(views[2], false));
+    assert_eq!(
+        desktop.tiled_order(),
+        vec![views[0], views[1], views[2], views[4], views[3]]
+    );
+    assert_eq!(left_edge(&desktop, views[0]), left_edge(&desktop, views[2]));
+
+    assert!(desktop.move_cycled_tile(CycleDirection::Previous));
+    assert_eq!(desktop.tiled_order(), views);
+    assert_eq!(desktop.focused(), Some(views[3]));
+}
+
+#[test]
 fn directional_focus_and_moves_follow_columns_rather_than_geometry() {
     let mut desktop = strip_desktop();
     let top = open(&mut desktop);

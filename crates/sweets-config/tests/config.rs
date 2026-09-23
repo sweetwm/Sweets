@@ -2853,7 +2853,7 @@ fn binding_action(
 
 #[test]
 fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_config::ConfigError> {
-    const PLAIN: [&str; 83] = [
+    const PLAIN: [&str; 85] = [
         "close",
         "force_close",
         "quit",
@@ -2882,6 +2882,8 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         "recent_previous",
         "focus_urgent",
         "swap_with_master",
+        "move_next",
+        "move_prev",
         "rotate_next",
         "rotate_prev",
         "focus_master",
@@ -2953,6 +2955,7 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
             ("Ctrl+Alt", "CTRL+ALT"),
             ("Ctrl+Shift", "CTRL+SHIFT"),
             ("Alt+Shift", "ALT+SHIFT"),
+            ("Ctrl+Alt+Shift", "CTRL+ALT+SHIFT"),
         ][index / 30];
         let key = format!("F{}", index % 30 + 1);
         lua.push_str(&format!("sweets.bind(\"{modifiers}+{key}\", \"{name}\")\n"));

@@ -390,6 +390,9 @@ impl State {
                 input::Action::RotateStack(direction) => {
                     self.rotate_stack(direction);
                 }
+                input::Action::MoveCycle(direction) => {
+                    self.move_cycled_tile(direction);
+                }
                 input::Action::FocusMaster => {
                     self.focus_master();
                 }

@@ -1081,6 +1081,10 @@ sweets.bind("MOD+Shift+U", "reset_all_layouts")
 -- where it is, and jump to the master slot or back to the stack.
 -- sweets.bind("MOD+Shift+J", "rotate_next")
 -- sweets.bind("MOD+Shift+K", "rotate_prev")
+-- Swap the focused tile with the next or previous tiled-order neighbour.
+-- On a scrolling workspace the whole column moves, wrapping at the ends.
+-- sweets.bind("MOD+Alt+J", "move_next")
+-- sweets.bind("MOD+Alt+K", "move_prev")
 -- sweets.bind("MOD+Return", "focus_master")
 
 -- Scrolling layout: stack a window into the neighbouring column or take it out,
