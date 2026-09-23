@@ -228,6 +228,7 @@ impl State {
             self.reset_binding_mode(BindingModeReset::ConfigReload);
             self.backend.clear_input_overrides();
             self.clear_stacking_overrides();
+            self.clear_opacity_overrides();
             self.clear_gaps_overrides();
             return Ok(ConfigApplyReport::default());
         }
@@ -359,6 +360,7 @@ impl State {
         self.input_state().cancel_tap_candidate();
         self.backend.clear_input_overrides();
         self.clear_stacking_overrides();
+        self.clear_opacity_overrides();
         self.clear_gaps_overrides();
         if input_changed {
             self.backend.replace_input_config(candidate.input());

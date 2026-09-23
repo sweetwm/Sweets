@@ -30,6 +30,7 @@ impl BindingAction {
             Self::ToggleAllFloating => "toggle_all_floating",
             Self::ToggleStacking(StackingToggle::Above) => "toggle_above",
             Self::ToggleStacking(StackingToggle::Below) => "toggle_below",
+            Self::ToggleOpacity => "toggle_opacity",
             Self::MonitorPower(_) => "monitor_power",
             Self::TogglePin => "toggle_pin",
             Self::ToggleSpecialWorkspace { .. } => "special_toggle",

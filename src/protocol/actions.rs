@@ -8,6 +8,22 @@ use super::State;
 use super::pointer_extensions::PointerSuspension;
 
 impl State {
+    pub(crate) fn toggle_focused_opacity(&mut self) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        let changed = self.shell.toggle_focused_opacity();
+        self.redraw_requested |= changed;
+        changed
+    }
+
+    /// a valid reload clears runtime opacity requests even when the file is unchanged
+    pub(crate) fn clear_opacity_overrides(&mut self) -> bool {
+        let changed = self.shell.clear_opacity_overrides();
+        self.redraw_requested |= changed;
+        changed
+    }
+
     pub(crate) fn close_focused_window(&mut self) {
         if self.is_session_locked() {
             return;

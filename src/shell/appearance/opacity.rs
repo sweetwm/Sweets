@@ -159,14 +159,10 @@ impl OpacityFade {
     }
 }
 
-/// the opacity pair and the dim one view's appearance resolves in a given state
-fn drawn_target(
-    decision: super::AppearanceDecision,
-    state: OpacityState,
-    dim_state: DimState,
-) -> DrawnOpacity {
-    let content = decision.opacity_value(state);
-    let settled = decision.opacity_value(OpacityState::new(state.focused(), false));
+/// the opacity pair and dim one view resolves in a given state
+fn drawn_target(view: &View, state: OpacityState, dim_state: DimState) -> DrawnOpacity {
+    let content = view.resolved_opacity_value(state);
+    let settled = view.resolved_opacity_value(OpacityState::new(state.focused(), false));
     let backdrop = if settled.value() > 0.0 {
         ViewOpacity::clamped(content.value() / settled.value())
     } else {
@@ -175,11 +171,84 @@ fn drawn_target(
     DrawnOpacity {
         content,
         backdrop,
-        dim: DrawnDim::from_config(decision.dim_value(dim_state)),
+        dim: DrawnDim::from_config(view.appearance_decision().dim_value(dim_state)),
+    }
+}
+
+impl View {
+    pub(in crate::shell) fn resolved_opacity_value(&self, state: OpacityState) -> ViewOpacity {
+        if self.opacity_override {
+            ViewOpacity::OPAQUE
+        } else {
+            self.appearance_decision().opacity_value(state)
+        }
+    }
+
+    fn opaque_in_every_state(&self) -> bool {
+        [
+            OpacityState::FOCUSED,
+            OpacityState::UNFOCUSED,
+            OpacityState::new(true, true),
+            OpacityState::new(false, true),
+        ]
+        .into_iter()
+        .all(|state| self.appearance_decision().opacity_value(state) == ViewOpacity::OPAQUE)
     }
 }
 
 impl ShellState {
+    pub(crate) fn toggle_focused_opacity(&mut self) -> bool {
+        let Some(id) = self.desktop.focused() else {
+            tracing::debug!("toggle opacity: nothing is focused");
+            return false;
+        };
+        let Some(view) = self.views.iter_mut().find(|view| view.id() == id) else {
+            tracing::debug!(?id, "toggle opacity: focused view is unavailable");
+            return false;
+        };
+        if !view.opacity_override && view.opaque_in_every_state() {
+            tracing::debug!(?id, "toggle opacity: view is already opaque in every state");
+            return false;
+        }
+        view.opacity_override = !view.opacity_override;
+        let opaque = view.opacity_override;
+        self.refresh_presented_opacity(id);
+        tracing::info!(?id, opaque, "toggled window opacity override");
+        true
+    }
+
+    pub(crate) fn clear_opacity_overrides(&mut self) -> bool {
+        let changed = self
+            .views
+            .iter_mut()
+            .filter_map(|view| {
+                if !view.opacity_override {
+                    return None;
+                }
+                view.opacity_override = false;
+                // A reload adopts its resolved appearance whole, including
+                // an override it clears, rather than starting a new fade.
+                view.opacity_fade.forget();
+                Some(view.id())
+            })
+            .collect::<Vec<_>>();
+        for id in &changed {
+            self.refresh_presented_opacity(*id);
+        }
+        !changed.is_empty()
+    }
+
+    fn refresh_presented_opacity(&mut self, id: ViewId) {
+        let visually_focused = self.visually_focused_view();
+        let Some(view) = self.views.iter().find(|view| view.id() == id) else {
+            return;
+        };
+        let decision = view.appearance_decision();
+        let opacity = self.view_opacity_target(view, visually_focused);
+        let dim = self.view_dim_target(view, visually_focused);
+        self.replace_presented_appearance_decision(id, decision, opacity, dim);
+    }
+
     /// the focus and drag state one view's configured opacity resolves through
     pub(in crate::shell) fn opacity_state_for(
         &self,
@@ -204,15 +273,14 @@ impl ShellState {
         )
     }
 
-    /// the opacity this view's configuration resolves for its current focus
-    /// and drag state, before any crossfade
+    /// the opacity this view resolves for its current focus and drag state,
+    /// including a runtime override, before any crossfade
     pub(in crate::shell) fn view_opacity_target(
         &self,
         view: &View,
         visually_focused: Option<ViewId>,
     ) -> ViewOpacity {
-        view.appearance_decision()
-            .opacity_value(self.opacity_state_for(view.id(), visually_focused))
+        view.resolved_opacity_value(self.opacity_state_for(view.id(), visually_focused))
     }
 
     /// the dim this view's configuration resolves for its current focus and
@@ -229,8 +297,7 @@ impl ShellState {
     /// the opacity this view is drawn with right now
     pub(in crate::shell) fn drawn_opacity(&self, view: &View) -> DrawnOpacity {
         view.opacity_fade.opacity(DrawnOpacity::settled(
-            view.appearance_decision()
-                .opacity_value(OpacityState::FOCUSED),
+            view.resolved_opacity_value(OpacityState::FOCUSED),
         ))
     }
 
@@ -258,7 +325,7 @@ impl ShellState {
                 visually_focused == Some(view.id()),
                 fullscreen.contains(&view.id()),
             );
-            let target = drawn_target(view.appearance_decision(), state, dim_state);
+            let target = drawn_target(view, state, dim_state);
             live |= view
                 .opacity_fade
                 .prepare(target, sampled_at, master_enabled, spec);

@@ -386,6 +386,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::ToggleStacking(StackingToggle::Above)
     } else if name.eq_ignore_ascii_case("toggle_below") {
         BindingAction::ToggleStacking(StackingToggle::Below)
+    } else if name.eq_ignore_ascii_case("toggle_opacity") {
+        BindingAction::ToggleOpacity
     } else if name.eq_ignore_ascii_case("toggle_pin") {
         BindingAction::TogglePin
     } else if name.eq_ignore_ascii_case("workspace_previous") {

@@ -100,7 +100,7 @@ impl PresentedAppearance {
         self
     }
 
-    /// adopts a reloaded decision, and the opacity and dim it now resolves
+    /// updates a held decision and its resolved opacity and dim
     pub(super) fn replace_decision(
         &mut self,
         decision: AppearanceDecision,
@@ -575,11 +575,11 @@ impl ShellState {
                 view.border_fade.forget();
             }
             view.set_appearance_decision(decision);
-            updated.push((view.id(), decision));
+            updated.push((index, view.id(), decision));
         }
         let visually_focused = self.visually_focused_view();
-        for (view_id, decision) in updated {
-            let opacity = decision.opacity_value(self.opacity_state_for(view_id, visually_focused));
+        for (index, view_id, decision) in updated {
+            let opacity = self.view_opacity_target(&self.views[index], visually_focused);
             let dim = decision.dim_value(self.dim_state_for(view_id, visually_focused));
             self.replace_presented_appearance_decision(view_id, decision, opacity, dim);
             if geometry_changed {

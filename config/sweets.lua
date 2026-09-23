@@ -928,6 +928,10 @@ sweets.bind("MOD+Shift+M", "restore_minimized")
 -- sweets.bind("MOD+A", "toggle_above")
 -- sweets.bind("MOD+Shift+A", "toggle_below")
 
+-- Temporarily make the focused window fully opaque in every state. Press
+-- again to restore its configured opacity; a valid reload also clears it.
+-- sweets.bind("MOD+O", "toggle_opacity")
+
 -- Give every ordinary window on the selected workspace one floating state.
 -- If any is tiled they all float; press again to tile them. Pinned, minimized,
 -- maximized and fullscreen windows are left alone.
