@@ -271,6 +271,67 @@ fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config
 }
 
 #[test]
+fn empty_workspace_bindings_and_numbered_spawn_validate() -> Result<(), sweets_config::ConfigError>
+{
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind("MOD+n", "workspace_empty")
+            sweets.bind("MOD+Shift+n", "workspace_move_empty")
+            sweets.bind("MOD+2", "workspace", 2, {
+                spawn = { "foot", "--app-id", "browser" },
+                cooldown = 1000,
+            })
+        "#,
+    )?;
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| { binding.action() == &BindingAction::SwitchToEmptyWorkspace })
+    );
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| { binding.action() == &BindingAction::MoveToEmptyWorkspace })
+    );
+    let numbered = loaded
+        .bindings()
+        .iter()
+        .find(|binding| {
+            matches!(
+                binding.action(),
+                BindingAction::SwitchWorkspace { number: 2, .. }
+            )
+        })
+        .expect("numbered workspace binding");
+    let BindingAction::SwitchWorkspace {
+        spawn: Some(command),
+        ..
+    } = numbered.action()
+    else {
+        panic!("workspace spawn command should be retained");
+    };
+    assert_eq!(command.argv(), ["foot", "--app-id", "browser"]);
+    assert_eq!(numbered.cooldown().interval(), Duration::from_millis(1000));
+    for invalid in [
+        br#"sweets.bind("MOD+n", "workspace_empty", 2)"#.as_slice(),
+        br#"sweets.bind("MOD+n", "workspace_move_empty", { spawn = { "foot" } })"#.as_slice(),
+        br#"sweets.bind("MOD+n", "workspace_move", 2, { spawn = { "foot" } })"#.as_slice(),
+        br#"sweets.bind("MOD+n", "workspace", 2, { spawn = {} })"#.as_slice(),
+    ] {
+        assert_eq!(
+            load_source(source(), invalid)
+                .expect_err("invalid binding")
+                .kind(),
+            ConfigErrorKind::Invalid
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn workspace_previous_binds_without_an_argument() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(
         source(),
@@ -904,7 +965,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
             binding.action(),
             BindingAction::FocusOutput(_)
                 | BindingAction::MoveToOutput(_)
-                | BindingAction::SwitchWorkspace(_)
+                | BindingAction::SwitchWorkspace { .. }
                 | BindingAction::MoveToWorkspace(_)
         )
     }));
@@ -958,7 +1019,11 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_0);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(workspace_ten)]
-            && binding.action() == &BindingAction::SwitchWorkspace(10)
+            && binding.action()
+                == &BindingAction::SwitchWorkspace {
+                    number: 10,
+                    spawn: None,
+                }
     }));
 
     let focus_output_left = BindingKey::new(
@@ -2406,7 +2471,10 @@ fn scroll_bindings_carry_a_bounded_cooldown() -> Result<(), sweets_config::Confi
             ScrollDirection::Right,
         ))
         .action(),
-        &BindingAction::SwitchWorkspace(3)
+        &BindingAction::SwitchWorkspace {
+            number: 3,
+            spawn: None
+        }
     );
     Ok(())
 }
@@ -2785,7 +2853,7 @@ fn binding_action(
 
 #[test]
 fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_config::ConfigError> {
-    const PLAIN: [&str; 81] = [
+    const PLAIN: [&str; 83] = [
         "close",
         "force_close",
         "quit",
@@ -2796,6 +2864,8 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         "toggle_floating",
         "toggle_pin",
         "workspace_previous",
+        "workspace_empty",
+        "workspace_move_empty",
         "workspace_relative_next",
         "workspace_relative_prev",
         "workspace_move_relative_next",

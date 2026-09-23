@@ -147,6 +147,50 @@ impl DesktopState {
         None
     }
 
+    /// Lowest numbered empty workspace that can open on the selected output.
+    pub(crate) fn first_empty_workspace(&self) -> Option<WorkspaceId> {
+        if self.special_workspace_active() {
+            return None;
+        }
+        let selected = self.selected_output_record()?;
+        let current = selected.workspace?;
+        (1..=self.workspace_count).find_map(|number| {
+            let candidate = WorkspaceId {
+                number,
+                output: current.output(),
+            };
+            if self.workspace(candidate.into()).is_none()
+                || self.workspace_is_occupied(candidate)
+                || self
+                    .output_id_for_workspace(candidate.into())
+                    .is_some_and(|output| output != selected.id)
+            {
+                return None;
+            }
+            let pinned_elsewhere = self.workspace_pins.iter().any(|pin| {
+                pin.workspace.number() == number
+                    && pin.monitor != selected.name
+                    && self.outputs.iter().any(|output| output.name == pin.monitor)
+            });
+            let other_home = self.workspace_retains_home(candidate)
+                && self
+                    .workspace(candidate.into())
+                    .and_then(|workspace| workspace.home_output)
+                    .is_some_and(|home| {
+                        home != selected.id && self.outputs.iter().any(|output| output.id == home)
+                    });
+            (!pinned_elsewhere && !other_home).then_some(candidate)
+        })
+    }
+
+    pub(crate) fn selected_workspace_is_empty(&self) -> bool {
+        !self.special_workspace_active()
+            && self
+                .selected_output_record()
+                .and_then(|output| output.workspace)
+                .is_some_and(|workspace| !self.workspace_is_occupied(workspace))
+    }
+
     fn workspace_is_occupied(&self, workspace: WorkspaceId) -> bool {
         self.views.iter().any(|view| {
             view.lifecycle == ViewLifecycle::Mapped
@@ -734,6 +778,59 @@ mod tests {
             .expect("next workspace");
         assert_eq!(next.number(), 2);
         assert_eq!(next.output(), current.output());
+    }
+
+    #[test]
+    fn first_empty_workspace_stays_on_selected_output_and_counts_minimized() {
+        let mut desktop = two_output_desktop();
+        desktop.replace_workspace_count(4);
+        assert_eq!(desktop.first_empty_workspace(), Some(workspace(1)));
+        let first = desktop.create_view(false).expect("first view");
+        assert!(desktop.map_view(first));
+        assert!(desktop.set_minimized(first, true));
+        assert!(!desktop.selected_workspace_is_empty());
+        assert_eq!(
+            desktop.first_empty_workspace(),
+            Some(workspace(3)),
+            "workspace 2 is visible on the other output"
+        );
+        assert!(desktop.switch_workspace(workspace(3)));
+        assert!(desktop.selected_workspace_is_empty());
+        assert_eq!(
+            desktop.first_empty_workspace(),
+            Some(workspace(3)),
+            "the lowest empty target may already be selected"
+        );
+
+        let mut per_monitor = per_monitor_desktop();
+        let local = per_monitor
+            .selected_numbered_workspace_id()
+            .expect("local identity");
+        assert_eq!(per_monitor.first_empty_workspace(), Some(local));
+        let second = per_monitor.create_view(false).expect("per-monitor view");
+        assert!(per_monitor.map_view(second));
+        let candidate = per_monitor
+            .first_empty_workspace()
+            .expect("local empty target");
+        assert_eq!(candidate.number(), 2);
+        assert_eq!(candidate.output(), local.output());
+    }
+
+    #[test]
+    fn first_empty_workspace_skips_a_hidden_pin_on_another_output() {
+        let mut desktop = two_output_desktop();
+        desktop.replace_workspace_count(4);
+        let config = sweets_config::load_source(
+            std::path::Path::new("empty-pin-test.lua"),
+            br#"sweets.workspace(3, { monitor = "right" })"#,
+        )
+        .expect("workspace pin");
+        desktop.set_workspace_rules(config.workspace_rules());
+        let first = desktop.create_view(false).expect("first view");
+        assert!(desktop.map_view(first));
+        assert_eq!(desktop.first_empty_workspace(), Some(workspace(4)));
+        assert!(desktop.switch_workspace(workspace(4)));
+        assert_eq!(desktop.selected_output_name(), Some("left"));
     }
 
     #[test]

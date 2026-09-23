@@ -1339,6 +1339,22 @@ impl ShellState {
         self.desktop.previous_workspace_of_selected_output()
     }
 
+    pub(crate) fn first_empty_workspace_target(&self) -> Option<WorkspaceId> {
+        let target = self.desktop.first_empty_workspace();
+        if target.is_none() {
+            debug!("empty workspace action refused: no eligible workspace");
+        }
+        target
+    }
+
+    pub(crate) fn selected_workspace_is_empty(&self) -> bool {
+        self.desktop.selected_workspace_is_empty()
+    }
+
+    pub(crate) fn selected_output_shows(&self, workspace: WorkspaceId) -> bool {
+        self.desktop.selected_output_shows(workspace)
+    }
+
     /// relative target from the selected output, excluding a full-cycle no-op
     pub(crate) fn relative_workspace_target(
         &self,

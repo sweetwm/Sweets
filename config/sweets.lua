@@ -1015,6 +1015,15 @@ sweets.bind("MOD+Shift+0", "workspace_move", 10)
 -- sweets.bind("MOD+Alt+Left", "focus_or_workspace_left")
 -- sweets.bind("MOD+Alt+Right", "focus_or_workspace_right")
 
+-- Find the first empty workspace on this monitor, or move the focused window
+-- there. A numbered workspace key can also start its first application.
+-- sweets.bind("MOD+N", "workspace_empty")
+-- sweets.bind("MOD+Shift+N", "workspace_move_empty")
+-- sweets.bind("MOD+2", "workspace", 2, {
+--     spawn = { "firefox" },
+--     cooldown = 1000,
+-- })
+
 -- Temporarily change power on the selected output without removing it.
 -- sweets.bind("MOD+Ctrl+P", "monitor_power", "toggle")
 

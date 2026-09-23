@@ -489,9 +489,34 @@ impl State {
                 input::Action::ResizeFocused(axis, direction) => {
                     self.resize_focused(axis, direction);
                 }
-                input::Action::SwitchWorkspace(workspace) => {
-                    self.switch_workspace(workspace);
+                input::Action::SwitchWorkspace { workspace, spawn } => {
+                    if let Some(command) = spawn {
+                        // A repeated numbered key may otherwise invoke back-and-forth.
+                        // Keep an empty selected target in place so its command opens there.
+                        if !self.selected_output_shows_empty_workspace(workspace) {
+                            self.switch_workspace(workspace);
+                        }
+                        if !self.is_session_locked()
+                            && self.selected_output_shows_empty_workspace(workspace)
+                        {
+                            let token = self.mint_spawn_token();
+                            self.processes.launch(
+                                &command,
+                                token.as_ref().map(|token| token.as_str()),
+                                queued.requested_at.elapsed(),
+                            );
+                        } else {
+                            debug!(
+                                workspace = workspace.number(),
+                                "workspace spawn refused: requested target is not selected and empty"
+                            );
+                        }
+                    } else {
+                        self.switch_workspace(workspace);
+                    }
                 }
+                input::Action::SwitchToEmptyWorkspace => self.switch_to_empty_workspace(),
+                input::Action::MoveToEmptyWorkspace => self.move_focused_to_empty_workspace(),
                 input::Action::SwitchRelativeWorkspace(direction) => {
                     self.switch_relative_workspace(direction);
                 }

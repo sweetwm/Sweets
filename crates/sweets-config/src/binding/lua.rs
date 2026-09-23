@@ -249,19 +249,24 @@ fn with_action_options(
     let Some(spawn) = special_spawn else {
         return Ok(action);
     };
-    let DeclaredAction::Action(BindingAction::ToggleSpecialWorkspace { name, spawn: None }) =
-        action
-    else {
-        return Err(schema_error(
-            "binding option spawn is accepted only by special_toggle",
-        ));
-    };
-    Ok(DeclaredAction::Action(
-        BindingAction::ToggleSpecialWorkspace {
-            name,
+    match action {
+        DeclaredAction::Action(BindingAction::ToggleSpecialWorkspace { name, spawn: None }) => Ok(
+            DeclaredAction::Action(BindingAction::ToggleSpecialWorkspace {
+                name,
+                spawn: Some(spawn),
+            }),
+        ),
+        DeclaredAction::Action(BindingAction::SwitchWorkspace {
+            number,
+            spawn: None,
+        }) => Ok(DeclaredAction::Action(BindingAction::SwitchWorkspace {
+            number,
             spawn: Some(spawn),
-        },
-    ))
+        })),
+        _ => Err(schema_error(
+            "binding option spawn is accepted only by special_toggle or workspace",
+        )),
+    }
 }
 
 pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
@@ -279,9 +284,10 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         )));
     }
     if name.eq_ignore_ascii_case("workspace") {
-        return Ok(DeclaredAction::Action(BindingAction::SwitchWorkspace(
-            workspace(argument)?,
-        )));
+        return Ok(DeclaredAction::Action(BindingAction::SwitchWorkspace {
+            number: workspace(argument)?,
+            spawn: None,
+        }));
     }
     if name.eq_ignore_ascii_case("workspace_move") {
         return Ok(DeclaredAction::Action(BindingAction::MoveToWorkspace(
@@ -392,6 +398,10 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::TogglePin
     } else if name.eq_ignore_ascii_case("workspace_previous") {
         BindingAction::SwitchToPreviousWorkspace
+    } else if name.eq_ignore_ascii_case("workspace_empty") {
+        BindingAction::SwitchToEmptyWorkspace
+    } else if name.eq_ignore_ascii_case("workspace_move_empty") {
+        BindingAction::MoveToEmptyWorkspace
     } else if name.eq_ignore_ascii_case("workspace_relative_next") {
         BindingAction::SwitchRelativeWorkspace(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("workspace_relative_prev") {
