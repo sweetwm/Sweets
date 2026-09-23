@@ -772,6 +772,16 @@ impl ShellState {
         true
     }
 
+    pub(crate) fn move_cycled_tile(&mut self, direction: CycleDirection) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.move_cycled_tile(direction) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
     pub(crate) fn focus_master(&mut self) -> Option<KeyboardFocusChange> {
         let shared_slot = self
             .desktop

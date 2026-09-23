@@ -230,6 +230,7 @@ pub enum BindingAction {
     FocusUrgent,
     SwapWithMaster,
     RotateStack(CycleDirection),
+    MoveCycle(CycleDirection),
     FocusMaster,
     CenterWindow,
     ConsumeOrExpel(ColumnSide),

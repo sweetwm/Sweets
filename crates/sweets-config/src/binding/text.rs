@@ -62,6 +62,8 @@ impl BindingAction {
             Self::SwapWithMaster => "swap_with_master",
             Self::RotateStack(CycleDirection::Next) => "rotate_next",
             Self::RotateStack(CycleDirection::Previous) => "rotate_prev",
+            Self::MoveCycle(CycleDirection::Next) => "move_next",
+            Self::MoveCycle(CycleDirection::Previous) => "move_prev",
             Self::FocusMaster => "focus_master",
             Self::CenterWindow => "center_window",
             Self::ConsumeOrExpel(ColumnSide::Left) => "consume_or_expel_left",

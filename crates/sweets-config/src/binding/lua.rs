@@ -434,6 +434,10 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::RotateStack(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("rotate_prev") {
         BindingAction::RotateStack(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("move_next") {
+        BindingAction::MoveCycle(CycleDirection::Next)
+    } else if name.eq_ignore_ascii_case("move_prev") {
+        BindingAction::MoveCycle(CycleDirection::Previous)
     } else if name.eq_ignore_ascii_case("focus_master") {
         BindingAction::FocusMaster
     } else if name.eq_ignore_ascii_case("focus_output_next") {

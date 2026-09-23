@@ -139,6 +139,20 @@ impl State {
         changed
     }
 
+    /// exchanges the focused tile or column with its next layout order neighbour
+    pub(crate) fn move_cycled_tile(&mut self, direction: CycleDirection) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = self.shell.move_cycled_tile(direction);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
     /// focuses the master slot, or its stack when the master already has focus
     pub(crate) fn focus_master(&mut self) {
         if self.is_session_locked() {

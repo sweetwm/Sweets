@@ -40,6 +40,63 @@ impl DesktopState {
         true
     }
 
+    /// exchanges the focused tile or whole strip column with its order neighbour
+    pub(crate) fn move_cycled_tile(&mut self, direction: CycleDirection) -> bool {
+        let Some(current) = self.focused() else {
+            debug!(?direction, "order move ignored: nothing is focused");
+            return false;
+        };
+        if self.is_covering(current) || !self.is_normal_tiled_participant(current) {
+            debug!(
+                ?direction,
+                view = current.number(),
+                "order move ignored: focused window has no tiled slot"
+            );
+            return false;
+        }
+        let Some(workspace_id) = self.workspace_for_view(current) else {
+            return false;
+        };
+        let groups = self.rotation_groups(workspace_id);
+        let Some(current_index) = self
+            .workspace(workspace_id)
+            .and_then(|workspace| workspace.tiled_order.iter().position(|id| *id == current))
+        else {
+            return false;
+        };
+        let Some(position) = groups
+            .iter()
+            .position(|(start, end)| (*start..=*end).contains(&current_index))
+        else {
+            return false;
+        };
+        if groups.len() < 2 {
+            debug!(
+                ?direction,
+                "order move ignored: the workspace has one tile or column"
+            );
+            return false;
+        }
+        let other = match direction {
+            CycleDirection::Next => (position + 1) % groups.len(),
+            CycleDirection::Previous => (position + groups.len() - 1) % groups.len(),
+        };
+        let Some(workspace) = self.workspace_mut(workspace_id) else {
+            return false;
+        };
+        let pair = if position < other {
+            [groups[position], groups[other]]
+        } else {
+            [groups[other], groups[position]]
+        };
+        if !rotate_groups(&mut workspace.tiled_order, &pair, direction) {
+            return false;
+        }
+        self.retile_workspace(workspace_id);
+        self.reveal_view(current);
+        true
+    }
+
     /// focuses the master slot or its stack when the master already has focus
     pub(crate) fn focus_master(&mut self) -> bool {
         let Some(workspace_id) = self.selected_workspace_id() else {
@@ -212,6 +269,51 @@ mod tests {
             assert!(desktop.set_view_floating(second, true, (200, 100)));
             assert!(!desktop.rotate_stack(CycleDirection::Next));
         }
+    }
+
+    #[test]
+    fn order_moves_swap_the_focused_tile_with_wrap_and_leave_focus_alone() {
+        for layout in LayoutKind::ALL {
+            if layout == LayoutKind::Scrolling {
+                continue;
+            }
+            let mut desktop = desktop_with_output();
+            desktop.set_layout(layout);
+            let first = mapped(&mut desktop);
+            assert!(!desktop.move_cycled_tile(CycleDirection::Next));
+            let second = mapped(&mut desktop);
+            let third = mapped(&mut desktop);
+            assert_eq!(desktop.tiled_order(), vec![third, second, first]);
+            assert!(desktop.move_cycled_tile(CycleDirection::Next));
+            assert_eq!(desktop.tiled_order(), vec![second, third, first]);
+            assert_eq!(desktop.focused(), Some(third));
+            assert!(desktop.move_cycled_tile(CycleDirection::Previous));
+            assert_eq!(desktop.tiled_order(), vec![third, second, first]);
+            assert!(desktop.move_cycled_tile(CycleDirection::Previous));
+            assert_eq!(desktop.tiled_order(), vec![first, second, third]);
+            assert_eq!(desktop.focused(), Some(third));
+            assert!(desktop.set_minimized(second, true));
+            assert!(desktop.move_cycled_tile(CycleDirection::Next));
+            assert!(desktop.set_minimized(second, false));
+            assert_eq!(
+                desktop.tiled_order(),
+                vec![third, second, first],
+                "dormant entries stay between exchanged flat participants"
+            );
+            assert!(desktop.focus(second));
+            assert!(desktop.set_view_floating(second, true, (200, 100)));
+            assert!(!desktop.move_cycled_tile(CycleDirection::Next));
+        }
+    }
+
+    #[test]
+    fn order_move_refuses_a_covering_focused_window() {
+        let mut desktop = desktop_with_output();
+        let first = mapped(&mut desktop);
+        let second = mapped(&mut desktop);
+        assert!(desktop.set_maximized(second, true));
+        assert!(!desktop.move_cycled_tile(CycleDirection::Next));
+        assert_eq!(desktop.tiled_order(), vec![second, first]);
     }
 
     #[test]
