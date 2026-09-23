@@ -100,6 +100,15 @@ fn validate_response(response: &Response, expected_id: u64) -> Result<(), Error>
 
 fn print_human(response: Response) -> Result<(), Error> {
     match response.outcome {
+        Outcome::Success(ResponseData::Pointer(snapshot)) => {
+            println!("x: {}", snapshot.x);
+            println!("y: {}", snapshot.y);
+            println!(
+                "output: {}",
+                snapshot.output.as_ref().map_or("none", |output| &output.0)
+            );
+            Ok(())
+        }
         Outcome::Success(ResponseData::Xwayland(snapshot)) => print_xwayland(snapshot),
         Outcome::Success(ResponseData::WindowIcon(snapshot)) => print_window_icon(snapshot),
         Outcome::Success(ResponseData::Binds(snapshot)) => {

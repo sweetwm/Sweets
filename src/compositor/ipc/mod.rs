@@ -220,6 +220,7 @@ impl State {
             RequestKind::Workspace(workspace) => {
                 self.ipc_workspace(workspace).map(ResponseData::Workspace)
             }
+            RequestKind::Pointer => self.ipc_pointer().map(ResponseData::Pointer),
             RequestKind::Batch(batch) => self.ipc_batch(batch, handle).map(ResponseData::Batch),
             RequestKind::ReplayEvents(replay) => self
                 .ipc_replay_events(replay, handle)

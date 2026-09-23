@@ -21,11 +21,11 @@ pub use snapshot::{
     InputEnabled, InputSettings, InputSnapshot, LayerAppearanceSnapshot, LayerBlurMode,
     LayerBlurPolicy, LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot,
     LockSnapshot, MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot,
-    RuleAnchor, RuleBackend, RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot,
-    RuleLengthUnit, RuleMatcherSnapshot, RulePositionSnapshot, RulePredicatesSnapshot,
-    RuleSizeSnapshot, RuleStacking, RuleStringPredicate, ScrollFactor, ScrollMethod,
-    SpecialWorkspaceSnapshot, StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState,
-    TapButtonMap, Transform, WindowIconBufferSnapshot, WindowIconPixelFormat,
+    PointerSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic, RuleIdentitySnapshot,
+    RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot, RulePositionSnapshot,
+    RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking, RuleStringPredicate, ScrollFactor,
+    ScrollMethod, SpecialWorkspaceSnapshot, StringMatchSnapshot, SwitchKind, SwitchSnapshot,
+    SwitchState, TapButtonMap, Transform, WindowIconBufferSnapshot, WindowIconPixelFormat,
     WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind, WindowRuleSnapshot, WindowSnapshot,
     WorkspaceSnapshot,
 };
@@ -36,7 +36,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 38;
+pub const PROTOCOL_VERSION: u16 = 39;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -46,7 +46,7 @@ pub const MAX_REPLAY_BYTES: usize = 128 * 1024;
 pub const MAX_STRING_BYTES: usize = 512;
 pub const MAX_BATCH_ITEMS: usize = 32;
 pub const MAX_BATCH_COST: usize = 32;
-pub const BATCH_WORKSPACE_COST: usize = 1;
+pub const BATCH_WORKSPACE_COST: usize = 4;
 pub const BATCH_WINDOW_COST: usize = 4;
 pub const BATCH_OUTPUT_COST: usize = 4;
 pub const BATCH_INPUT_COST: usize = 16;
@@ -85,6 +85,7 @@ pub enum RequestKind {
     Output(OutputId),
     Workspaces,
     Workspace(WorkspaceSelector),
+    Pointer,
     Batch(BatchQuery),
     ReplayEvents(EventReplayQuery),
     ResumeEvents(EventReplayQuery),
@@ -374,6 +375,7 @@ pub enum ResponseData {
     Output(OutputSnapshot),
     Workspaces(Vec<WorkspaceSnapshot>),
     Workspace(WorkspaceSnapshot),
+    Pointer(PointerSnapshot),
     Batch(BatchResult),
     ReplayedEvents(EventReplay),
     Resumed(EventResumeAck),

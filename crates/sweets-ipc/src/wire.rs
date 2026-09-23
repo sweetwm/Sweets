@@ -119,9 +119,9 @@ mod tests {
         InputEnabled, InputId, InputSettings, InputSnapshot, IpcError, LayerAppearanceSnapshot,
         LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerId, LayerKeyboardInteractivity,
         LayerKind, LayerSnapshot, LayoutKind, MasterPosition, ModeSnapshot, Outcome, OutputId,
-        OutputSnapshot, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
-        Response, ResponseData, ScrollFactor, ScrollMethod, TapButtonMap, Transform, WindowId,
-        WindowOutput, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
+        OutputSnapshot, PROTOCOL_VERSION, PointerSnapshot, Request, RequestKind, ResizeAxis,
+        ResizeDirection, Response, ResponseData, ScrollFactor, ScrollMethod, TapButtonMap,
+        Transform, WindowId, WindowOutput, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
     };
 
     use super::{FrameDecoder, FrameError, decode_response, encode_request, encode_response};
@@ -650,6 +650,7 @@ mod tests {
                                 active: true,
                                 layout: LayoutKind::Grid,
                                 master_position: MasterPosition::Top,
+                                windows: vec![WindowId(42)],
                             },
                         )),
                     },
@@ -759,7 +760,7 @@ mod tests {
             .expect("maximum-cost escaped output batch must fit its response frame");
         assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
 
-        let workspace_items = (0..crate::MAX_BATCH_ITEMS)
+        let workspace_items = (0..(crate::MAX_BATCH_COST / crate::BATCH_WORKSPACE_COST))
             .map(|index| {
                 let selector = WorkspaceSelector {
                     number: WorkspaceId((index % 10 + 1) as u8),
@@ -774,6 +775,7 @@ mod tests {
                             active: true,
                             layout: LayoutKind::Dwindle,
                             master_position: MasterPosition::Bottom,
+                            windows: vec![WindowId(u64::MAX); crate::MAX_WINDOWS],
                         },
                     )),
                 }
@@ -880,5 +882,69 @@ mod tests {
         let encoded = encode_response(&frame_response)
             .expect("maximum-count frame batch must fit its response frame");
         assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
+    }
+
+    #[test]
+    fn pointer_and_plural_workspace_snapshots_fit_the_wire_contract() {
+        let request = Request {
+            version: PROTOCOL_VERSION,
+            id: 39,
+            request: RequestKind::Pointer,
+        };
+        let encoded = encode_request(&request).expect("pointer request encodes");
+        let mut decoder = FrameDecoder::new();
+        assert_eq!(
+            decoder.push(&encoded).expect("pointer request decodes"),
+            Some(request)
+        );
+
+        let pointer = Response::success(
+            39,
+            ResponseData::Pointer(PointerSnapshot {
+                x: 1600.25,
+                y: 360.5,
+                output: Some(OutputId("HL-8".to_owned())),
+            }),
+        );
+        let encoded = encode_response(&pointer).expect("pointer response encodes");
+        assert_eq!(
+            decode_response(&encoded).expect("pointer response decodes"),
+            pointer
+        );
+
+        let mut workspaces = (1..=crate::MAX_WORKSPACES)
+            .map(|number| WorkspaceSnapshot {
+                id: WorkspaceId(((number - 1) % 10 + 1) as u8),
+                output: Some(OutputId(format!("HL-{number}"))),
+                active: number == 1,
+                layout: LayoutKind::Tile,
+                master_position: MasterPosition::Left,
+                windows: Vec::new(),
+            })
+            .collect::<Vec<_>>();
+        workspaces[0].windows = vec![WindowId(u64::MAX); crate::MAX_WINDOWS];
+        let plural = Response::success(40, ResponseData::Workspaces(workspaces));
+        let encoded = encode_response(&plural).expect("maximum plural workspace response encodes");
+        assert_eq!(
+            decode_response(&encoded).expect("plural response decodes"),
+            plural
+        );
+
+        let escaped_output = "\0".repeat(crate::MAX_STRING_BYTES);
+        let Response {
+            outcome: Outcome::Success(ResponseData::Workspaces(mut workspaces)),
+            ..
+        } = plural
+        else {
+            panic!("plural response must retain workspaces");
+        };
+        for workspace in &mut workspaces {
+            workspace.output = Some(OutputId(escaped_output.clone()));
+        }
+        let oversized = Response::success(41, ResponseData::Workspaces(workspaces));
+        assert!(matches!(
+            encode_response(&oversized),
+            Err(FrameError::TooLarge)
+        ));
     }
 }

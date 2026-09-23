@@ -45,6 +45,28 @@ impl PointerRelocation {
 }
 
 impl State {
+    /// compositor owned logical position and the registered output containing it
+    pub(crate) fn ipc_pointer_state(&self) -> (Point<f64, Logical>, Option<String>) {
+        let location = self.input.pointer_location;
+        let output = output_containing_pointer(
+            location,
+            self.outputs
+                .iter()
+                .filter(|registered| {
+                    registered.size.w > 0
+                        && registered.size.h > 0
+                        && self.output_is_powered(&registered.output.name())
+                })
+                .map(|registered| {
+                    (
+                        registered.output.name(),
+                        Rectangle::new(registered.output.current_location(), registered.size),
+                    )
+                }),
+        );
+        (location, output)
+    }
+
     pub(crate) fn cursor_snapshot(&self) -> CursorSnapshot {
         CursorSnapshot {
             location: self.input.pointer_location,
@@ -753,10 +775,55 @@ impl State {
     }
 }
 
+fn output_containing_pointer(
+    point: Point<f64, Logical>,
+    outputs: impl Iterator<Item = (String, Rectangle<i32, Logical>)>,
+) -> Option<String> {
+    outputs
+        .filter_map(|(name, bounds)| bounds.to_f64().contains(point).then_some(name))
+        .next()
+}
+
 fn root_surface(surface: &WlSurface) -> WlSurface {
     let mut root = surface.clone();
     while let Some(parent) = get_parent(&root) {
         root = parent;
     }
     root
+}
+
+#[cfg(test)]
+mod pointer_snapshot_tests {
+    use smithay::utils::{Logical, Point, Rectangle};
+
+    use super::output_containing_pointer;
+
+    #[test]
+    fn output_lookup_uses_half_open_bounds_and_allows_no_output() {
+        let outputs = || {
+            [
+                (
+                    "left".to_owned(),
+                    Rectangle::<i32, Logical>::new((0, 0).into(), (100, 100).into()),
+                ),
+                (
+                    "right".to_owned(),
+                    Rectangle::<i32, Logical>::new((100, 0).into(), (100, 100).into()),
+                ),
+            ]
+            .into_iter()
+        };
+        assert_eq!(
+            output_containing_pointer(Point::from((99.999, 40.0)), outputs()),
+            Some("left".to_owned())
+        );
+        assert_eq!(
+            output_containing_pointer(Point::from((100.0, 40.0)), outputs()),
+            Some("right".to_owned())
+        );
+        assert_eq!(
+            output_containing_pointer(Point::from((0.0, 0.0)), std::iter::empty()),
+            None
+        );
+    }
 }

@@ -267,6 +267,19 @@ mod tests {
     }
 
     #[test]
+    fn mapped_membership_change_emits_workspace_event() {
+        let mut tracker = EventTracker::default();
+        let baseline = observed();
+        tracker.seed(baseline.clone());
+
+        let mut changed = baseline;
+        changed.workspaces[0].windows.push(WindowId(2));
+        let events = tracker.observe(changed);
+        assert_eq!(events.len(), 1);
+        assert!(matches!(events[0].event, EventKind::Workspace(_)));
+    }
+
+    #[test]
     fn observation_break_reserves_a_sequence_gap() {
         let mut tracker = EventTracker::default();
         let baseline = observed();
@@ -387,6 +400,7 @@ mod tests {
                     active: true,
                     layout: LayoutKind::Tile,
                     master_position: MasterPosition::Left,
+                    windows: vec![WindowId(1)],
                 },
                 WorkspaceSnapshot {
                     id: WorkspaceId(2),
@@ -394,6 +408,7 @@ mod tests {
                     active: false,
                     layout: LayoutKind::Tile,
                     master_position: MasterPosition::Left,
+                    windows: Vec::new(),
                 },
             ],
             outputs: Vec::new(),

@@ -5,13 +5,13 @@ use sweets_ipc::{
     LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerId,
     LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LayoutKind, MasterPosition,
     MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputId, OutputSnapshot,
-    PROTOCOL_VERSION, RuleAnchor, RuleBackend, RuleDiagnostic, RuleIdentitySnapshot,
-    RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot, RulePositionSnapshot,
-    RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking, RuleStringPredicate,
-    SpecialWorkspaceSnapshot, StringMatchSnapshot, Transform, WindowIconBufferSnapshot,
-    WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconQuery, WindowIconSnapshot, WindowId,
-    WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceId, WorkspaceSelector,
-    WorkspaceSnapshot,
+    PROTOCOL_VERSION, PointerSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
+    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
+    RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking,
+    RuleStringPredicate, SpecialWorkspaceSnapshot, StringMatchSnapshot, Transform,
+    WindowIconBufferSnapshot, WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconQuery,
+    WindowIconSnapshot, WindowId, WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceId,
+    WorkspaceSelector, WorkspaceSnapshot,
 };
 
 use super::{State, bounded, bounded_count, validate_input_id, validate_output_id};
@@ -36,7 +36,15 @@ impl State {
     pub(super) fn ipc_workspaces(&self) -> Result<Vec<WorkspaceSnapshot>, IpcError> {
         let snapshots = self.ipc_workspace_snapshots();
         bounded_count(snapshots.len(), sweets_ipc::MAX_WORKSPACES, "workspaces")?;
-        Ok(snapshots.into_iter().map(workspace_snapshot).collect())
+        bounded_count(
+            snapshots
+                .iter()
+                .map(|snapshot| snapshot.windows.len())
+                .sum(),
+            sweets_ipc::MAX_WINDOWS,
+            "workspace windows",
+        )?;
+        snapshots.into_iter().map(workspace_snapshot).collect()
     }
 
     pub(super) fn ipc_workspace(
@@ -66,7 +74,23 @@ impl State {
             }
         })?
         .map(workspace_snapshot)
+        .transpose()?
         .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "workspace target was not found"))
+    }
+
+    pub(super) fn ipc_pointer(&self) -> Result<PointerSnapshot, IpcError> {
+        let (location, output) = self.ipc_pointer_state();
+        if !location.x.is_finite() || !location.y.is_finite() {
+            return Err(IpcError::new(
+                ErrorCode::Internal,
+                "pointer position is not finite",
+            ));
+        }
+        Ok(PointerSnapshot {
+            x: location.x,
+            y: location.y,
+            output: output.map(|name| OutputId(bounded(&name))),
+        })
     }
 
     pub(super) fn ipc_batch(
@@ -281,6 +305,7 @@ pub(super) fn capabilities() -> Capabilities {
             "output",
             "workspaces",
             "workspace",
+            "pointer",
             "batch",
             "replay_events",
             "special_workspace",
@@ -391,14 +416,26 @@ fn validate_batch(batch: &BatchQuery) -> Result<(), IpcError> {
     Ok(())
 }
 
-fn workspace_snapshot(snapshot: crate::desktop::WorkspaceSnapshot) -> WorkspaceSnapshot {
-    WorkspaceSnapshot {
+fn workspace_snapshot(
+    snapshot: crate::desktop::WorkspaceSnapshot,
+) -> Result<WorkspaceSnapshot, IpcError> {
+    bounded_count(
+        snapshot.windows.len(),
+        sweets_ipc::MAX_WINDOWS,
+        "workspace windows",
+    )?;
+    Ok(WorkspaceSnapshot {
         id: WorkspaceId(snapshot.id.number()),
         output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
         active: snapshot.active,
         layout: ipc_layout(snapshot.layout),
         master_position: ipc_master_position(snapshot.master_position),
-    }
+        windows: snapshot
+            .windows
+            .into_iter()
+            .map(|view| WindowId(view.number()))
+            .collect(),
+    })
 }
 
 fn window_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> WindowSnapshot {
