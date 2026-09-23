@@ -52,7 +52,11 @@ impl ShellState {
         self.views.push(view);
     }
 
-    pub(crate) fn handle_commit(&mut self, surface: &WlSurface) -> SurfaceTransition {
+    pub(crate) fn handle_commit(
+        &mut self,
+        surface: &WlSurface,
+        pointer: Option<(f64, f64)>,
+    ) -> SurfaceTransition {
         let Some(index) = self
             .views
             .iter()
@@ -80,7 +84,7 @@ impl ShellState {
             && let Some(identity) = self.views[index].opening_identity()
         {
             let (mut decision, error) = self.opening_rules.resolve(identity);
-            self.apply_opening_decision(id, &mut decision, error);
+            self.apply_opening_decision(id, &mut decision, error, pointer);
             let appearance = self.appearance_rules.resolve(decision.identity());
             self.views[index].set_opening_decision(decision);
             self.views[index].set_appearance_decision(appearance);
@@ -100,7 +104,7 @@ impl ShellState {
         }
         if !was_mapped && self.views[index].spawn_origin.is_some() {
             // redeemed before the rules resolved, the configure below follows it
-            let placement = self.apply_held_spawn_origin(index);
+            let placement = self.apply_held_spawn_origin(index, pointer);
             debug!(
                 ?id,
                 placement = placement.as_str(),

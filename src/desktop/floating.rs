@@ -964,7 +964,7 @@ mod tests {
                 aspect: None,
             },
         ));
-        desktop.apply_opening_policy(view, &policy, true);
+        desktop.apply_opening_policy(view, &policy, true, None);
         assert!(desktop.map_view(view));
 
         // 300x200 content plus a border on both sides, centered in the output

@@ -175,7 +175,7 @@ impl XdgActivationHandler for State {
         if let Some(origin) = token_data.user_data.get::<SpawnOrigin>()
             && self
                 .shell
-                .claim_spawn_origin(&surface, origin.workspace)
+                .claim_spawn_origin(&surface, origin.workspace, self.opening_pointer())
                 .is_some()
         {
             // a pending window: the token places it and does nothing else

@@ -284,6 +284,7 @@ impl ShellState {
         view: crate::desktop::ViewId,
         decision: &mut OpeningDecision,
         error: Option<RuleResolutionError>,
+        pointer: Option<(f64, f64)>,
     ) {
         if let Some(error) = error {
             let identity = decision.identity();
@@ -299,6 +300,7 @@ impl ShellState {
             view,
             decision.policy(),
             decision.allows_workspace_reassignment(),
+            pointer,
         );
         decision.monitor_missing = report.monitor_missing;
         decision.geometry_deferred = report.geometry_deferred;

@@ -42,8 +42,8 @@ impl DesktopState {
             .find(|view| view.id == id && view.lifecycle == ViewLifecycle::Unmapped)?;
         view.workspace = origin;
         if view.mode == ViewMode::Floating {
-            // a rule size or position was resolved against the old area, so
-            // keep its offset rather than dropping it
+            // preserve ordinary opening geometry's offset. pointer rule is
+            // recalculated by the shell after this move against the new output
             view.floating_geometry = match (view.floating_geometry, from, to) {
                 (Some(geometry), Some(from), Some(to)) => {
                     Some(floating::translate_recoverable(geometry, from, to))

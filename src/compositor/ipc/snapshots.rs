@@ -739,23 +739,37 @@ fn rule_length_snapshot(length: sweets_config::RuleLength) -> RuleLengthSnapshot
     }
 }
 
+fn rule_anchor_snapshot(anchor: sweets_config::WindowAnchor) -> RuleAnchor {
+    match anchor {
+        sweets_config::WindowAnchor::Center => RuleAnchor::Center,
+        sweets_config::WindowAnchor::TopLeft => RuleAnchor::TopLeft,
+        sweets_config::WindowAnchor::Top => RuleAnchor::Top,
+        sweets_config::WindowAnchor::TopRight => RuleAnchor::TopRight,
+        sweets_config::WindowAnchor::Left => RuleAnchor::Left,
+        sweets_config::WindowAnchor::Right => RuleAnchor::Right,
+        sweets_config::WindowAnchor::BottomLeft => RuleAnchor::BottomLeft,
+        sweets_config::WindowAnchor::Bottom => RuleAnchor::Bottom,
+        sweets_config::WindowAnchor::BottomRight => RuleAnchor::BottomRight,
+    }
+}
+
 fn rule_position_snapshot(position: sweets_config::RulePosition) -> RulePositionSnapshot {
     match position {
-        sweets_config::RulePosition::Anchor(anchor) => RulePositionSnapshot::Anchor(match anchor {
-            sweets_config::WindowAnchor::Center => RuleAnchor::Center,
-            sweets_config::WindowAnchor::TopLeft => RuleAnchor::TopLeft,
-            sweets_config::WindowAnchor::Top => RuleAnchor::Top,
-            sweets_config::WindowAnchor::TopRight => RuleAnchor::TopRight,
-            sweets_config::WindowAnchor::Left => RuleAnchor::Left,
-            sweets_config::WindowAnchor::Right => RuleAnchor::Right,
-            sweets_config::WindowAnchor::BottomLeft => RuleAnchor::BottomLeft,
-            sweets_config::WindowAnchor::Bottom => RuleAnchor::Bottom,
-            sweets_config::WindowAnchor::BottomRight => RuleAnchor::BottomRight,
-        }),
+        sweets_config::RulePosition::Anchor(anchor) => {
+            RulePositionSnapshot::Anchor(rule_anchor_snapshot(anchor))
+        }
         sweets_config::RulePosition::Coordinates(x, y) => RulePositionSnapshot::Coordinates {
             x: rule_length_snapshot(x),
             y: rule_length_snapshot(y),
         },
+        sweets_config::RulePosition::AnchoredOffset(anchor, x, y) => {
+            RulePositionSnapshot::AnchoredOffset {
+                anchor: rule_anchor_snapshot(anchor),
+                x: rule_length_snapshot(x),
+                y: rule_length_snapshot(y),
+            }
+        }
+        sweets_config::RulePosition::Pointer => RulePositionSnapshot::Pointer,
     }
 }
 

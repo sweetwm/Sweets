@@ -39,6 +39,7 @@ impl ShellState {
         &mut self,
         surface: &WlSurface,
         origin: WorkspaceRef,
+        pointer: Option<(f64, f64)>,
     ) -> Option<SpawnPlacement> {
         let index = self
             .views
@@ -48,7 +49,7 @@ impl ShellState {
             return None;
         }
         self.views[index].spawn_origin = Some(origin);
-        let placement = self.apply_held_spawn_origin(index);
+        let placement = self.apply_held_spawn_origin(index, pointer);
         if placement == SpawnPlacement::Moved {
             // the client may already hold a configure sized for the old slot
             self.sync_toplevel_configure(self.views[index].id());
@@ -64,7 +65,11 @@ impl ShellState {
     }
 
     /// applies an origin held from before the opening rules resolved
-    pub(super) fn apply_held_spawn_origin(&mut self, index: usize) -> SpawnPlacement {
+    pub(super) fn apply_held_spawn_origin(
+        &mut self,
+        index: usize,
+        pointer: Option<(f64, f64)>,
+    ) -> SpawnPlacement {
         let view = &self.views[index];
         let id = view.id();
         let Some(decision) = view.opening_decision() else {
@@ -74,8 +79,14 @@ impl ShellState {
             return SpawnPlacement::AlreadyThere;
         };
         let refusal = spawn_origin_refusal(decision);
+        let position = decision.policy().position();
         self.views[index].spawn_origin = None;
-        refusal.unwrap_or_else(|| self.place_at_spawn_origin(id, origin))
+        let placement = refusal.unwrap_or_else(|| self.place_at_spawn_origin(id, origin));
+        if placement == SpawnPlacement::Moved {
+            self.desktop
+                .refresh_pointer_opening_position(id, position, pointer);
+        }
+        placement
     }
 
     fn place_at_spawn_origin(&mut self, id: ViewId, origin: WorkspaceRef) -> SpawnPlacement {
