@@ -593,6 +593,61 @@ mod tests {
     }
 
     #[test]
+    fn workspace_snapshots_report_mapped_owners_including_minimized_and_carried_pin() {
+        let mut desktop = two_output_desktop();
+        let tiled = desktop.create_view(false).expect("tiled view");
+        let floating = desktop.create_view(true).expect("floating view");
+        assert!(desktop.map_view(tiled));
+        assert!(desktop.map_view(floating));
+        assert!(desktop.set_minimized(tiled, true));
+
+        let first = desktop
+            .workspace_snapshot(1, None)
+            .expect("unambiguous")
+            .expect("workspace one");
+        assert_eq!(first.windows, vec![tiled, floating]);
+        assert!(
+            desktop
+                .workspace_snapshot(3, None)
+                .expect("unambiguous")
+                .expect("workspace three")
+                .windows
+                .is_empty()
+        );
+
+        assert_eq!(
+            desktop.set_view_pinned(floating, true),
+            crate::desktop::pin::PinOutcome::Pinned
+        );
+        assert!(desktop.switch_workspace(workspace(3)));
+        assert_eq!(
+            desktop
+                .workspace_snapshot(1, None)
+                .expect("unambiguous")
+                .expect("workspace one")
+                .windows,
+            vec![tiled]
+        );
+        assert_eq!(
+            desktop
+                .workspace_snapshot(3, None)
+                .expect("unambiguous")
+                .expect("workspace three")
+                .windows,
+            vec![floating]
+        );
+        assert!(desktop.unmap_view(floating));
+        assert!(
+            desktop
+                .workspace_snapshot(3, None)
+                .expect("unambiguous")
+                .expect("workspace three")
+                .windows
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn preview_preserves_logical_state_and_matches_the_eventual_switch() {
         for mut desktop in [two_output_desktop(), per_monitor_desktop()] {
             let source = desktop.create_view(false).expect("source");

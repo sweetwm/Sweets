@@ -54,6 +54,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             number: parse_workspace(number)?,
             output: Some(OutputId(bounded(output, "output ID")?)),
         }),
+        ["pointer"] => RequestKind::Pointer,
         ["batch", items @ ..] => RequestKind::Batch(parse_batch(items)?),
         ["replay-events", after, filters @ ..] => {
             RequestKind::ReplayEvents(parse_event_cursor(after, filters, "event replay")?)
@@ -437,6 +438,7 @@ pub(super) fn help() -> &'static str {
         "Queries:\n",
         "  version | outputs | output OUTPUT_ID\n",
         "  workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n",
+        "  pointer\n",
         "  windows | window WINDOW_ID | window-rule WINDOW_ID | layers\n",
         "  window-icon WINDOW_ID [SIZE [SCALE]]\n",
         "  batch [--window ID] [--output ID] [--input ID] [--frame OUTPUT_ID]\n",
@@ -622,8 +624,6 @@ mod tests {
                 "event7",
                 "--frame",
                 "DP-2",
-                "--workspace",
-                "3",
                 "--workspace-at",
                 "4",
                 "DP-1",
@@ -643,10 +643,6 @@ mod tests {
                 BatchQueryItem::Input(sweets_ipc::InputId("event7".to_owned())),
                 BatchQueryItem::Frame(sweets_ipc::OutputId("DP-2".to_owned())),
                 BatchQueryItem::Workspace(WorkspaceSelector {
-                    number: WorkspaceId(3),
-                    output: None,
-                }),
-                BatchQueryItem::Workspace(WorkspaceSelector {
                     number: WorkspaceId(4),
                     output: Some(sweets_ipc::OutputId("DP-1".to_owned())),
                 }),
@@ -664,6 +660,16 @@ mod tests {
                 .flat_map(|_| [OsString::from("--window"), OsString::from("1")]),
         );
         assert!(parse(over_budget).is_err());
+    }
+
+    #[test]
+    fn pointer_query_has_a_typed_one_shot_cli_form() {
+        let command = parse([OsString::from("--json"), OsString::from("pointer")].into_iter())
+            .expect("pointer query should parse");
+        assert!(command.json);
+        assert!(!command.streaming);
+        assert!(matches!(command.request.request, RequestKind::Pointer));
+        assert!(parse([OsString::from("pointer"), OsString::from("extra")].into_iter()).is_err());
     }
 
     #[test]

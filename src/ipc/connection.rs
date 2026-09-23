@@ -74,17 +74,7 @@ impl IpcConnection {
     }
 
     pub(crate) fn send_response(&self, response: &Response) -> io::Result<()> {
-        let encoded = encode_response(response)
-            .or_else(|_| {
-                encode_response(&Response::error(
-                    response.id,
-                    IpcError::new(
-                        ErrorCode::LimitExceeded,
-                        "response exceeds the IPC size limit",
-                    ),
-                ))
-            })
-            .map_err(io::Error::other)?;
+        let encoded = response_bytes(response)?;
         match send_bytes(self.stream.as_raw_fd(), &encoded)? {
             encoded_len if encoded_len == encoded.len() => Ok(()),
             _ => Err(io::Error::new(
@@ -120,6 +110,20 @@ impl IpcConnection {
     pub(crate) fn has_pending_output(&self) -> bool {
         !self.output.borrow().frames.is_empty()
     }
+}
+
+fn response_bytes(response: &Response) -> io::Result<Vec<u8>> {
+    encode_response(response)
+        .or_else(|_| {
+            encode_response(&Response::error(
+                response.id,
+                IpcError::new(
+                    ErrorCode::LimitExceeded,
+                    "response exceeds the IPC size limit",
+                ),
+            ))
+        })
+        .map_err(io::Error::other)
 }
 
 impl AsFd for IpcConnection {
@@ -201,7 +205,12 @@ fn send_bytes(fd: std::os::fd::RawFd, bytes: &[u8]) -> io::Result<usize> {
 mod tests {
     use std::{cell::RefCell, os::unix::net::UnixStream, rc::Rc, sync::Arc};
 
-    use super::IpcConnection;
+    use sweets_ipc::{
+        ErrorCode, LayoutKind, MasterPosition, Outcome, OutputId, Response, ResponseData,
+        WorkspaceId, WorkspaceSnapshot, decode_response,
+    };
+
+    use super::{IpcConnection, response_bytes};
 
     #[test]
     fn subscriber_queue_rejects_unbounded_output() {
@@ -216,5 +225,26 @@ mod tests {
             .enqueue_event(Arc::from(vec![0_u8; half]))
             .unwrap_or_else(|error| panic!("second bounded frame must queue: {error}"));
         assert!(connection.enqueue_event(Arc::from([0_u8])).is_err());
+    }
+
+    #[test]
+    fn oversized_plural_membership_returns_a_typed_limit_error() {
+        let workspaces = (0..sweets_ipc::MAX_WORKSPACES)
+            .map(|_| WorkspaceSnapshot {
+                id: WorkspaceId(1),
+                output: Some(OutputId("\0".repeat(sweets_ipc::MAX_STRING_BYTES))),
+                active: false,
+                layout: LayoutKind::Tile,
+                master_position: MasterPosition::Left,
+                windows: Vec::new(),
+            })
+            .collect();
+        let encoded = response_bytes(&Response::success(39, ResponseData::Workspaces(workspaces)))
+            .expect("typed limit response must fit");
+        let response = decode_response(&encoded).expect("typed response decodes");
+        assert!(matches!(
+            response.outcome,
+            Outcome::Error(error) if error.code == ErrorCode::LimitExceeded
+        ));
     }
 }

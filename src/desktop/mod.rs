@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use sweets_config::SpecialName;
 
 use crate::layout::{
@@ -185,6 +186,7 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) active: bool,
     pub(crate) layout: LayoutKind,
     pub(crate) master_position: MasterPosition,
+    pub(crate) windows: Vec<ViewId>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -919,11 +921,25 @@ impl DesktopState {
     }
 
     pub(crate) fn workspace_snapshots(&self) -> Vec<WorkspaceSnapshot> {
+        let mut members: HashMap<WorkspaceId, Vec<ViewId>> = HashMap::new();
+        for view in &self.views {
+            if view.lifecycle == ViewLifecycle::Mapped
+                && let Some(workspace) = view.workspace.numbered()
+            {
+                members.entry(workspace).or_default().push(view.id);
+            }
+        }
         self.workspaces
             .iter()
             .filter_map(|workspace| Some((workspace, workspace.id.numbered()?)))
             .filter(|(_, workspace)| self.workspace_enabled(*workspace))
-            .map(|(record, workspace)| self.workspace_snapshot_for(record, workspace))
+            .map(|(record, workspace)| {
+                self.workspace_snapshot_for(
+                    record,
+                    workspace,
+                    members.remove(&workspace).unwrap_or_default(),
+                )
+            })
             .collect()
     }
 
@@ -949,7 +965,8 @@ impl DesktopState {
             else {
                 return Ok(None);
             };
-            let snapshot = self.workspace_snapshot_for(record, workspace);
+            let snapshot =
+                self.workspace_snapshot_for(record, workspace, self.workspace_windows(workspace));
             return Ok((snapshot.output_name.as_deref() == Some(output_name)).then_some(snapshot));
         }
 
@@ -966,13 +983,29 @@ impl DesktopState {
         if matches.next().is_some() {
             return Err(WorkspaceSnapshotError::Ambiguous);
         }
-        Ok(Some(self.workspace_snapshot_for(record, workspace)))
+        Ok(Some(self.workspace_snapshot_for(
+            record,
+            workspace,
+            self.workspace_windows(workspace),
+        )))
+    }
+
+    fn workspace_windows(&self, workspace: WorkspaceId) -> Vec<ViewId> {
+        self.views
+            .iter()
+            .filter(|view| {
+                view.lifecycle == ViewLifecycle::Mapped
+                    && view.workspace == WorkspaceRef::Numbered(workspace)
+            })
+            .map(|view| view.id)
+            .collect()
     }
 
     fn workspace_snapshot_for(
         &self,
         record: &WorkspaceRecord,
         workspace: WorkspaceId,
+        windows: Vec<ViewId>,
     ) -> WorkspaceSnapshot {
         WorkspaceSnapshot {
             id: workspace,
@@ -987,6 +1020,7 @@ impl DesktopState {
                 .any(|output| output.workspace == record.id.numbered()),
             layout: record.layout,
             master_position: record.master_position,
+            windows,
         }
     }
 

@@ -108,6 +108,19 @@ pub struct WorkspaceSnapshot {
     pub active: bool,
     pub layout: LayoutKind,
     pub master_position: MasterPosition,
+    /// mapped window IDs owned by this numbered workspace, in creation order
+    pub windows: Vec<WindowId>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PointerSnapshot {
+    /// global logical coordinate retained by the compositor
+    pub x: f64,
+    /// global logical coordinate retained by the compositor
+    pub y: f64,
+    /// containing output, if any active output contains the position
+    pub output: Option<OutputId>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
