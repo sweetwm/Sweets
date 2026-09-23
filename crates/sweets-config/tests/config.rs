@@ -2092,6 +2092,59 @@ fn allow_when_locked_is_rejected_outside_a_single_key_spawn() {
 }
 
 #[test]
+fn allow_inhibiting_defaults_true_and_can_be_disabled_for_a_key()
+-> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"sweets.bind("F2", "close", { allow_inhibiting = false })"#,
+    )?;
+    let f2 = loaded
+        .bindings()
+        .iter()
+        .find(|binding| {
+            binding.sequence()
+                == [BindingTrigger::Key(BindingKey::new(
+                    BindingModifiers::new(false, false, false, false),
+                    key::KEY_F2,
+                ))]
+        })
+        .expect("configured F2 binding");
+    assert!(!f2.allows_inhibiting());
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| binding.allows_inhibiting())
+    );
+    Ok(())
+}
+
+#[test]
+fn allow_inhibiting_rejects_pointer_and_release_bindings() {
+    for (entry, source_text) in [
+        (
+            "sweets.bind_mouse",
+            br#"sweets.bind_mouse("MOD+BTN_MIDDLE", "close", { allow_inhibiting = false })"#
+                .as_slice(),
+        ),
+        (
+            "sweets.bind_scroll",
+            br#"sweets.bind_scroll("MOD+ScrollDown", "close", { allow_inhibiting = false })"#
+                .as_slice(),
+        ),
+        (
+            "on = \"release\"",
+            br#"sweets.bind("F2", "close", { on = "release", allow_inhibiting = false })"#
+                .as_slice(),
+        ),
+    ] {
+        let error =
+            load_source(source(), source_text).expect_err("invalid option combination must fail");
+        assert!(error.to_string().contains(entry), "{error}");
+    }
+}
+
+#[test]
 fn binding_options_follow_an_argument_and_replace_a_missing_one()
 -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(

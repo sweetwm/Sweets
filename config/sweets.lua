@@ -1094,6 +1094,11 @@ sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 --   playback    -> playerctl
 -- Volume changes by 5% and is capped at 100%.
 --
+-- Set allow_inhibiting = false on a keyboard binding that should still run
+-- while a focused VM, game, or remote client inhibits shortcuts. The client
+-- does not receive that key. Example (uncomment only if desired):
+-- sweets.bind("MOD+1", "workspace", 1, { allow_inhibiting = false })
+--
 -- The lock screen ignores every binding unless it sets allow_when_locked. Only
 -- a single-key spawn may set it, so nothing here can be used to get past the
 -- lock. Remove it from a key you would rather not have working while locked.
