@@ -60,6 +60,8 @@ pub(super) struct View {
     /// the view's whole-content opacity and the crossfade carrying it, the
     /// other half of the same focus change. See [`OpacityFade`]
     pub(super) opacity_fade: OpacityFade,
+    /// runtime request to draw this view fully opaque in every focus and drag state
+    pub(super) opacity_override: bool,
     /// the view's geometry motion, if one is running. See
     /// [`super::transition::motion::GeometryMotion`] for why this is one field.
     pub(super) motion: Option<super::transition::motion::GeometryMotion>,
@@ -91,6 +93,7 @@ impl View {
             border_fade: BorderFade::default(),
             shadow_fade: BorderFade::default(),
             opacity_fade: OpacityFade::default(),
+            opacity_override: false,
             motion: None,
             open: None,
             content_revision: 0,
@@ -124,6 +127,7 @@ impl View {
             border_fade: BorderFade::default(),
             shadow_fade: BorderFade::default(),
             opacity_fade: OpacityFade::default(),
+            opacity_override: false,
             motion: None,
             open: None,
             content_revision: 0,

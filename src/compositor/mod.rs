@@ -504,6 +504,9 @@ impl State {
                 input::Action::ToggleAllFloating => {
                     self.toggle_all_floating();
                 }
+                input::Action::ToggleOpacity => {
+                    self.toggle_focused_opacity();
+                }
                 input::Action::ToggleStacking(stacking) => {
                     let class = match stacking {
                         sweets_config::StackingToggle::Above => {

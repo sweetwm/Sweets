@@ -74,6 +74,7 @@ pub(crate) enum Action {
     ToggleFloating,
     ToggleAllFloating,
     ToggleStacking(sweets_config::StackingToggle),
+    ToggleOpacity,
     MonitorPower(sweets_config::MonitorPower),
     TogglePin,
     ToggleSpecialWorkspace {
@@ -145,6 +146,7 @@ impl Action {
             Self::ToggleFloating => "toggle-floating",
             Self::ToggleAllFloating => "toggle-all-floating",
             Self::ToggleStacking(_) => "toggle-stacking",
+            Self::ToggleOpacity => "toggle-opacity",
             Self::MonitorPower(_) => "monitor-power",
             Self::TogglePin => "toggle-pin",
             Self::ToggleSpecialWorkspace { .. } => "special-toggle",
@@ -1002,6 +1004,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::ToggleFloating => Action::ToggleFloating,
         BindingAction::ToggleAllFloating => Action::ToggleAllFloating,
         BindingAction::ToggleStacking(stacking) => Action::ToggleStacking(*stacking),
+        BindingAction::ToggleOpacity => Action::ToggleOpacity,
         BindingAction::MonitorPower(power) => Action::MonitorPower(*power),
         BindingAction::TogglePin => Action::TogglePin,
         BindingAction::ToggleSpecialWorkspace { name, spawn } => Action::ToggleSpecialWorkspace {

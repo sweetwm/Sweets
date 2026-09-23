@@ -233,8 +233,8 @@ impl PresentedScene {
 
     /// applies a live appearance decision to a view that is already held.
     ///
-    /// a reload restyles held windows at their source geometry without
-    /// restarting the transaction, so this touches appearance and nothing else.
+    /// a reload or runtime override restyles held windows at their source
+    /// geometry without restarting the transaction.
     pub(super) fn replace_appearance_decision(
         &mut self,
         view_id: ViewId,
