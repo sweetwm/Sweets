@@ -277,6 +277,19 @@ fn with_action_options(
 }
 
 pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
+    if name.eq_ignore_ascii_case("quit") {
+        let confirm = match argument {
+            Value::Nil => true,
+            value => {
+                let value = string_value(value, "quit binding argument")?;
+                if value != "now" {
+                    return Err(schema_error("quit binding argument must be `now`"));
+                }
+                false
+            }
+        };
+        return Ok(DeclaredAction::Action(BindingAction::Quit { confirm }));
+    }
     if name.eq_ignore_ascii_case("mode") {
         // the named set may be declared by a later line or a later source, so
         // the reference is resolved once the whole configuration is known
@@ -381,8 +394,6 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::Close
     } else if name.eq_ignore_ascii_case("force_close") {
         BindingAction::ForceClose
-    } else if name.eq_ignore_ascii_case("quit") {
-        BindingAction::Quit
     } else if name.eq_ignore_ascii_case("reload") {
         BindingAction::ReloadConfig
     } else if name.eq_ignore_ascii_case("dismiss_error") {

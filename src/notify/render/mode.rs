@@ -120,6 +120,27 @@ pub(crate) fn render_indicator(
     })
 }
 
+/// the quit notice uses the mode palette but occupies the centre of each
+/// output, moving below a config error bar if that bar reaches the centre
+pub(crate) fn render_quit_notice(
+    content: &ModeIndicatorContent,
+    style: &ModeIndicatorConfig,
+    output: IndicatorOutputSpec,
+) -> Result<RenderedOverlay, String> {
+    let origin = output.output.location;
+    let size = output.output.size;
+    let top_inset = output.top_inset;
+    let mut rendered = render_indicator(content, style, output)?;
+    let width = logical_extent(rendered.pixel_size.w, rendered.buffer_scale);
+    let height = logical_extent(rendered.pixel_size.h, rendered.buffer_scale);
+    let x = (size.w - width).max(0) / 2;
+    let y = ((size.h - height).max(0) / 2)
+        .max(top_inset)
+        .min((size.h - height).max(0));
+    rendered.location = origin + Point::from((x, y));
+    Ok(rendered)
+}
+
 /// rounds a physical extent up into its logical one. The raster scale is at
 /// least one, so the division is always defined
 pub(crate) fn logical_extent(pixels: i32, raster_scale: i32) -> i32 {

@@ -115,6 +115,7 @@ impl State {
         self.outputs = outputs;
         self.config_error_bars.outputs_changed();
         self.mode_indicator.outputs_changed();
+        self.quit_confirmation.outputs_changed();
         self.switcher_outputs_changed();
         self.bindings_overlay_outputs_changed();
         self.sync_session_lock_outputs();
@@ -179,6 +180,7 @@ impl State {
         }
         self.config_error_bars.outputs_changed();
         self.mode_indicator.outputs_changed();
+        self.quit_confirmation.outputs_changed();
         self.switcher_outputs_changed();
         self.bindings_overlay_outputs_changed();
         self.sync_session_lock_outputs();

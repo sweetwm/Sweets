@@ -17,7 +17,7 @@ use super::{
 
 /// one slot per overlay kind, so a mode-indicator render can never displace a
 /// config-error render waiting behind it
-const NOTIFY_KINDS: usize = 4;
+const NOTIFY_KINDS: usize = 5;
 const REQUEST_CAPACITY: usize = NOTIFY_KINDS;
 const RESULT_CAPACITY: usize = NOTIFY_KINDS * 2;
 
@@ -35,6 +35,7 @@ pub(crate) struct NotifyLoader {
 pub(crate) enum NotifyRequest {
     ConfigError(ConfigErrorBarRequest),
     ModeIndicator(ModeIndicatorRequest),
+    QuitNotice(ModeIndicatorRequest),
     Switcher(SwitcherRequest),
     Bindings(BindingsRequest),
 }
@@ -44,8 +45,9 @@ impl NotifyRequest {
         match self {
             Self::ConfigError(_) => 0,
             Self::ModeIndicator(_) => 1,
-            Self::Switcher(_) => 2,
-            Self::Bindings(_) => 3,
+            Self::QuitNotice(_) => 2,
+            Self::Switcher(_) => 3,
+            Self::Bindings(_) => 4,
         }
     }
 
@@ -53,6 +55,7 @@ impl NotifyRequest {
         match self {
             Self::ConfigError(request) => request.revision,
             Self::ModeIndicator(request) => request.revision,
+            Self::QuitNotice(request) => request.revision,
             Self::Switcher(request) => request.revision,
             Self::Bindings(request) => request.revision,
         }
@@ -70,6 +73,12 @@ impl NotifyRequest {
                 revision: request.revision,
                 indicators: render_each(request.revision, request.outputs, |output| {
                     render::render_indicator(&request.content, &request.style, output)
+                }),
+            }),
+            Self::QuitNotice(request) => NotifyResult::QuitNotice(ModeIndicatorResult {
+                revision: request.revision,
+                indicators: render_each(request.revision, request.outputs, |output| {
+                    render::render_quit_notice(&request.content, &request.style, output)
                 }),
             }),
             Self::Switcher(request) => NotifyResult::Switcher(SwitcherResult {
@@ -107,6 +116,7 @@ impl NotifyRequest {
 pub(crate) enum NotifyResult {
     ConfigError(ConfigErrorBarResult),
     ModeIndicator(ModeIndicatorResult),
+    QuitNotice(ModeIndicatorResult),
     Switcher(SwitcherResult),
     Bindings(BindingsResult),
 }
@@ -116,6 +126,7 @@ impl NotifyResult {
         match self {
             Self::ConfigError(result) => result.revision,
             Self::ModeIndicator(result) => result.revision,
+            Self::QuitNotice(result) => result.revision,
             Self::Switcher(result) => result.revision,
             Self::Bindings(result) => result.revision,
         }
@@ -295,7 +306,7 @@ fn worker_loop(requests: Receiver<NotifyRequest>, results: channel::SyncSender<N
     while let Ok(request) = requests.recv() {
         // coalescing is per kind: the newest request of each kind is rendered
         // and older ones of that kind alone are dropped
-        let mut pending: [Option<NotifyRequest>; NOTIFY_KINDS] = [None, None, None, None];
+        let mut pending: [Option<NotifyRequest>; NOTIFY_KINDS] = std::array::from_fn(|_| None);
         let kind = request.kind();
         pending[kind] = Some(request);
         while let Ok(newer) = requests.try_recv() {

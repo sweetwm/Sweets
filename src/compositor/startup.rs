@@ -375,6 +375,9 @@ impl Runtime {
                 calloop::channel::Event::Msg(NotifyResult::ModeIndicator(result)) => {
                     state.apply_mode_indicator_result(result);
                 }
+                calloop::channel::Event::Msg(NotifyResult::QuitNotice(result)) => {
+                    state.apply_quit_notice_result(result);
+                }
                 calloop::channel::Event::Msg(NotifyResult::Bindings(result)) => {
                     state.apply_bindings_overlay_result(result);
                 }

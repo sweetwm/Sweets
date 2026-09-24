@@ -20,7 +20,12 @@ pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<Binding> {
         BindingAction::Spawn(DirectCommand::new(vec!["foot".to_owned()])),
     );
     push(&mut bindings, base, key::KEY_q, BindingAction::Close);
-    push(&mut bindings, base | SHIFT, key::KEY_q, BindingAction::Quit);
+    push(
+        &mut bindings,
+        base | SHIFT,
+        key::KEY_q,
+        BindingAction::Quit { confirm: true },
+    );
     push(
         &mut bindings,
         base | SHIFT,

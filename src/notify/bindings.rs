@@ -34,15 +34,7 @@ impl BindingsContent {
                 None => (action_text(binding, modes), false),
             };
             BindingsRow {
-                trigger: bounded_text(
-                    &if binding.on_release() {
-                        format!("{} (release)", binding.trigger_text())
-                    } else {
-                        binding.trigger_text()
-                    },
-                    TRIGGER_BYTES,
-                    ELLIPSIS,
-                ),
+                trigger: bounded_text(&binding.display_trigger_text(), TRIGGER_BYTES, ELLIPSIS),
                 label: bounded_text(&label, LABEL_BYTES, ELLIPSIS),
                 described,
             }

@@ -63,6 +63,7 @@ mod desktop;
 mod input;
 pub(crate) use input::KeyboardFocusTarget;
 mod output;
+mod quit;
 mod responsiveness;
 pub(crate) use responsiveness::{ForceCloseOutcome, PING_TIMEOUT, TERMINATE_GRACE};
 mod scene;
@@ -187,6 +188,7 @@ pub(crate) struct State {
     animation_profiler: crate::animation::AnimationProfiler,
     config_error_bars: crate::notify::ConfigErrorBars,
     mode_indicator: crate::notify::ModeIndicator,
+    quit_confirmation: quit::QuitConfirmation,
     bindings_overlay: crate::notify::BindingsOverlay,
     switcher: crate::switcher::RecentSwitcher,
     switcher_overlay: crate::notify::SwitcherOverlay,

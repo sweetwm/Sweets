@@ -958,7 +958,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     let quit_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_q);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(quit_key)]
-            && binding.action() == &BindingAction::Quit
+            && binding.action() == &BindingAction::Quit { confirm: true }
     }));
     let reload_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_r);
     assert!(loaded.bindings().iter().any(|binding| {
@@ -3269,6 +3269,32 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
             .collect::<HashSet<_>>()
     };
     assert_eq!(triggers(&again), triggers(&loaded));
+    Ok(())
+}
+
+#[test]
+fn quit_confirms_by_default_and_now_is_explicit() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.bind("MOD+Ctrl+Shift+Q", "quit", "now")
+            sweets.bind_mouse("MOD+BTN_MIDDLE", "quit")
+            sweets.bind("MOD+Z", "quit", { on = "release" })
+        "#,
+    )?;
+    assert!(config.bindings().iter().any(|binding| {
+        binding.trigger_text() == "SUPER+CTRL+SHIFT+q"
+            && binding.action() == &BindingAction::Quit { confirm: false }
+    }));
+    assert!(config.bindings().iter().any(|binding| {
+        binding.trigger_text() == "SUPER+BTN_MIDDLE"
+            && binding.action() == &BindingAction::Quit { confirm: true }
+    }));
+    assert!(config.bindings().iter().any(|binding| {
+        binding.display_trigger_text() == "SUPER+z (release)"
+            && binding.action() == &BindingAction::Quit { confirm: true }
+    }));
+    assert!(load_source(source(), br#"sweets.bind("MOD+Y", "quit", "later")"#).is_err());
     Ok(())
 }
 

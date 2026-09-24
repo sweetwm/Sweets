@@ -1262,6 +1262,10 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 
 -- === Binding modes ===
 
+-- The emergency MOD+Shift+Q binding asks for a second press within three
+-- seconds before ending the session. A different quit binding can opt out:
+-- sweets.bind("MOD+Ctrl+Shift+Q", "quit", "now")
+
 -- A mode is a named binding set that replaces the global one until you leave
 -- it. Bare arrow keys resize here, and mean whatever they normally mean once
 -- Escape returns you to "default".
