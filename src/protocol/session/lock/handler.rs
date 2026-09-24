@@ -135,6 +135,7 @@ impl State {
         self.clear_quit_confirmation();
         self.reset_binding_mode(BindingModeReset::SessionLock);
         self.cancel_recent_windows(crate::switcher::SwitcherCancel::SessionLock);
+        self.remember_current_keyboard_layout();
         self.suspend_pointer_interactions(PointerSuspension::SessionLock, 0);
         self.cancel_active_grabs();
         self.suspend_session_lock_input_method();

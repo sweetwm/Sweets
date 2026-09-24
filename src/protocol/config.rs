@@ -3,6 +3,16 @@ use smithay::input::keyboard::{Error as KeyboardError, XkbConfig};
 use super::{State, pointer_extensions::PointerSuspension};
 
 impl State {
+    pub(crate) fn replace_keyboard_track_layout(
+        &mut self,
+        tracking: sweets_config::KeyboardTrackLayout,
+    ) {
+        if tracking != self.keyboard_track_layout {
+            self.shell.reset_keyboard_layouts();
+            self.keyboard_track_layout = tracking;
+        }
+    }
+
     pub(crate) fn replace_window_config(&mut self, config: sweets_config::WindowConfig) {
         self.shell.replace_window_config(config);
         self.redraw_requested = true;

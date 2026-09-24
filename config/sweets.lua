@@ -353,6 +353,8 @@ sweets.keyboard({
     -- layout = "",
     -- variant = "",
     -- options = "",
+    -- Track the XKB group per window instead of for the whole seat.
+    -- track_layout = "window",
     repeat_delay = 200,
     repeat_rate = 25,
     numlock = true,

@@ -1233,7 +1233,15 @@ impl LayoutKind {
     }
 }
 
-/// keyboard keymap and repeat settings
+/// active XKB group belongs to the whole seat or each window
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum KeyboardTrackLayout {
+    #[default]
+    Global,
+    Window,
+}
+
+/// keyboard keymap, repeat, and layout tracking settings
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeyboardConfig {
     rules: String,
@@ -1241,6 +1249,7 @@ pub struct KeyboardConfig {
     layout: String,
     variant: String,
     options: String,
+    track_layout: KeyboardTrackLayout,
     repeat_delay: i32,
     repeat_rate: i32,
     numlock: bool,
@@ -1270,6 +1279,11 @@ impl KeyboardConfig {
     /// comma-separated XKB options, or an empty string for the default
     pub fn options(&self) -> &str {
         &self.options
+    }
+
+    /// whether the active XKB group follows each managed window
+    pub fn track_layout(&self) -> KeyboardTrackLayout {
+        self.track_layout
     }
 
     /// delay in milliseconds before key repeat begins
@@ -1307,6 +1321,10 @@ impl KeyboardConfig {
         self.options = value;
     }
 
+    pub(crate) fn set_track_layout(&mut self, value: KeyboardTrackLayout) {
+        self.track_layout = value;
+    }
+
     pub(crate) fn set_repeat_delay(&mut self, value: i32) {
         self.repeat_delay = value;
     }
@@ -1328,6 +1346,7 @@ impl Default for KeyboardConfig {
             layout: String::new(),
             variant: String::new(),
             options: String::new(),
+            track_layout: KeyboardTrackLayout::Global,
             repeat_delay: 200,
             repeat_rate: 25,
             numlock: true,

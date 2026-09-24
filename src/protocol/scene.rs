@@ -268,8 +268,7 @@ impl State {
                     target = "session-lock",
                     "updated keyboard focus"
                 );
-                self.restore_physical_keyboard_after_virtual("keyboard-focus-change");
-                keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+                self.set_keyboard_focus_with_layout(focus);
                 self.redraw_requested = true;
             }
             self.clear_text_input_focus();
@@ -303,10 +302,39 @@ impl State {
             ?target,
             "updated keyboard focus"
         );
-        self.restore_physical_keyboard_after_virtual("keyboard-focus-change");
-        keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+        self.set_keyboard_focus_with_layout(focus);
         self.redraw_requested = true;
         self.sync_foreign_toplevel_protocol();
+    }
+
+    fn set_keyboard_focus_with_layout(&mut self, focus: Option<KeyboardFocusTarget>) {
+        let keyboard = self.keyboard.clone();
+        let previous = keyboard.current_focus();
+        self.restore_physical_keyboard_after_virtual("keyboard-focus-change");
+
+        if self.keyboard_track_layout == sweets_config::KeyboardTrackLayout::Window {
+            let (current, count) = self.current_keyboard_layout();
+            if let Some(id) = previous
+                .as_ref()
+                .and_then(KeyboardFocusTarget::wl_surface_owned)
+                .and_then(|surface| self.shell.keyboard_focus_view(&surface))
+            {
+                self.shell.remember_keyboard_layout(id, current);
+            }
+            let wanted = focus
+                .as_ref()
+                .and_then(KeyboardFocusTarget::wl_surface_owned)
+                .and_then(|surface| self.shell.keyboard_focus_view(&surface))
+                .and_then(|id| self.shell.keyboard_layout(id))
+                .map(|layout| layout.min(count.saturating_sub(1) as u32));
+            if let Some(wanted) = wanted.filter(|wanted| *wanted != current) {
+                // The leaving client must receive leave before the group changes,
+                // and the entering client must receive its group with enter.
+                keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+                self.restore_keyboard_layout(wanted);
+            }
+        }
+        keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
     }
 }
 

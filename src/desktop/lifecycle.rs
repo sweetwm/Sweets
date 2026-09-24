@@ -41,6 +41,7 @@ impl DesktopState {
             .flatten();
         self.views.push(ViewRecord {
             id,
+            keyboard_layout: 0,
             workspace,
             lifecycle: ViewLifecycle::Unmapped,
             closing: false,

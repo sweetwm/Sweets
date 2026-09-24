@@ -14,6 +14,38 @@ enum Outcome {
 }
 
 impl State {
+    pub(in crate::protocol) fn remember_current_keyboard_layout(&mut self) {
+        if self.keyboard_track_layout != sweets_config::KeyboardTrackLayout::Window {
+            return;
+        }
+        let current_focus = self.keyboard.current_focus();
+        let Some(id) = current_focus
+            .as_ref()
+            .and_then(super::KeyboardFocusTarget::wl_surface_owned)
+            .and_then(|surface| self.shell.keyboard_focus_view(&surface))
+        else {
+            return;
+        };
+        let (layout, _) = self.current_keyboard_layout();
+        self.shell.remember_keyboard_layout(id, layout);
+    }
+
+    pub(in crate::protocol) fn current_keyboard_layout(&mut self) -> (u32, usize) {
+        let keyboard = self.keyboard.clone();
+        keyboard.with_xkb_state(self, |context| {
+            with_xkb(context.xkb(), |xkb| {
+                (xkb.active_layout().0, xkb.layouts().count())
+            })
+        })
+    }
+
+    pub(in crate::protocol) fn restore_keyboard_layout(&mut self, layout: u32) {
+        let keyboard = self.keyboard.clone();
+        keyboard.with_xkb_state(self, |mut context| {
+            context.set_layout(Layout(layout));
+        });
+    }
+
     /// selects the active XKB group. The keymap is untouched, so this is not a
     /// keyboard reload: it moves the group later key presses are looked up in
     pub(crate) fn set_keyboard_layout(&mut self, target: KeyboardLayoutTarget) {

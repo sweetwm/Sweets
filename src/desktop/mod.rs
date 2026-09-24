@@ -395,6 +395,7 @@ fn constrain_aspect(mut size: (i32, i32), aspect: Option<((i32, i32), (i32, i32)
 #[derive(Clone)]
 struct ViewRecord {
     id: ViewId,
+    keyboard_layout: u32,
     workspace: WorkspaceRef,
     lifecycle: ViewLifecycle,
     closing: bool,
@@ -823,6 +824,22 @@ impl DesktopState {
             .and_then(|id| self.workspace(id))
             .and_then(|workspace| workspace.focused)
             .filter(|id| self.is_focusable(*id))
+    }
+
+    pub(crate) fn keyboard_layout(&self, id: ViewId) -> Option<u32> {
+        self.view(id).map(|view| view.keyboard_layout)
+    }
+
+    pub(crate) fn remember_keyboard_layout(&mut self, id: ViewId, layout: u32) {
+        if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
+            view.keyboard_layout = layout;
+        }
+    }
+
+    pub(crate) fn reset_keyboard_layouts(&mut self) {
+        for view in &mut self.views {
+            view.keyboard_layout = 0;
+        }
     }
 
     pub(crate) fn is_mapped(&self, id: ViewId) -> bool {

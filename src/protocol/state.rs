@@ -291,6 +291,7 @@ impl State {
             seat_state,
             seat,
             keyboard,
+            keyboard_track_layout: configured_keyboard.track_layout(),
             pending_keyboard_leds: None,
             pointer,
             popup_manager: PopupManager::default(),
