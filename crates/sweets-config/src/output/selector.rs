@@ -95,6 +95,8 @@ pub enum MonitorSelector {
     Connector(String),
     /// the monitor's own identity, so a rule survives moving between ports
     Description(MonitorDescription),
+    /// an output no connector or description rule selected
+    Fallback,
 }
 
 impl MonitorSelector {
@@ -103,6 +105,7 @@ impl MonitorSelector {
         match self {
             Self::Connector(name) => name == identity.connector,
             Self::Description(description) => description.matches(identity),
+            Self::Fallback => false,
         }
     }
 
@@ -110,7 +113,7 @@ impl MonitorSelector {
     pub fn connector(&self) -> Option<&str> {
         match self {
             Self::Connector(name) => Some(name),
-            Self::Description(_) => None,
+            Self::Description(_) | Self::Fallback => None,
         }
     }
 }
@@ -124,4 +127,9 @@ pub fn applicable_monitor_rule<'a>(
         .iter()
         .find(|rule| rule.selector().connector() == Some(identity.connector))
         .or_else(|| rules.iter().find(|rule| rule.selector().matches(identity)))
+        .or_else(|| {
+            rules
+                .iter()
+                .find(|rule| matches!(rule.selector(), MonitorSelector::Fallback))
+        })
 }

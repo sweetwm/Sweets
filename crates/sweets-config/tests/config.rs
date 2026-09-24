@@ -5,9 +5,9 @@ use sweets_config::{
     BindingScroll, BindingTrigger, ClickMethod, ColumnEdge, ColumnSide, Config, ConfigErrorKind,
     CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior, InputEnabled,
     InputSelector, LayoutKind, LayoutResetScope, MasterCountChange, MasterPosition, ModKey,
-    MonitorTransform, NewWindowPlacement, RecentWindowsScope, ResizeAxis, ResizeDirection,
-    ScrollButton, ScrollDirection, ScrollMethod, SpecialName, SwitchTrigger, TapButtonMap,
-    WorkspaceMode, load_source,
+    MonitorSelector, MonitorTransform, NewWindowPlacement, RecentWindowsScope, ResizeAxis,
+    ResizeDirection, ScrollButton, ScrollDirection, ScrollMethod, SpecialName, SwitchTrigger,
+    TapButtonMap, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -125,6 +125,47 @@ fn border_colors_accept_gradients() -> Result<(), sweets_config::ConfigError> {
 
 fn source() -> &'static Path {
     Path::new("/test/sweets.lua")
+}
+
+#[test]
+fn fallback_monitor_rule_accepts_per_output_fields_and_rejects_unsafe_fields()
+-> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"sweets.monitor("*", {
+            mode = "highest_refresh", scale = "auto", transform = "90",
+            adaptive_sync = "on_demand", rgb_range = "full",
+            gaps = { inner = 4 }, struts = { top = 2 },
+        })"#,
+    )?;
+    let [rule] = loaded.monitor_rules() else {
+        panic!("one fallback rule expected");
+    };
+    assert_eq!(rule.selector(), &MonitorSelector::Fallback);
+    assert_eq!(rule.connector(), None);
+    assert_eq!(rule.position(), None);
+    assert_eq!(rule.enabled(), None);
+    assert!(!rule.focus_at_startup());
+    assert_eq!(rule.style().gaps().inner(), Some(4));
+    assert_eq!(rule.struts().map(Edges::top), Some(2));
+    assert!(matches!(
+        rule.scale(),
+        Some(sweets_config::MonitorScaleRequest::Auto)
+    ));
+
+    for invalid in [
+        br#"sweets.monitor("*", { position = { 0, 0 } })"#.as_slice(),
+        br#"sweets.monitor("*", { enabled = false })"#.as_slice(),
+        br#"sweets.monitor("*", { enabled = true })"#.as_slice(),
+        br#"sweets.monitor("*", { focus_at_startup = false })"#.as_slice(),
+        br#"sweets.monitor("*", { focus_at_startup = true })"#.as_slice(),
+        br#"sweets.monitor("*", {})"#.as_slice(),
+        br#"sweets.monitor("*", { scale = 1.5 }); sweets.monitor("*", { scale = 2 })"#.as_slice(),
+    ] {
+        let error = load_source(source(), invalid).expect_err("invalid fallback must reject");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
 }
 
 #[test]
