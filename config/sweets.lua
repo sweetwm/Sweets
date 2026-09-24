@@ -1123,18 +1123,19 @@ sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 -- a single-key spawn may set it, so nothing here can be used to get past the
 -- lock. Remove it from a key you would rather not have working while locked.
 --
+-- all_modes = true keeps a default-set binding active in named modes.
 -- repeating = true runs a binding again while its key is held, at the
 -- sweets.keyboard repeat_delay and repeat_rate. It is off unless set, and the
 -- toggles below leave it off. cooldown is the smallest gap in milliseconds
 -- between two runs of any binding, and description is a short label for it.
-sweets.bind("XF86AudioRaiseVolume", "spawn", { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+", }, { allow_when_locked = true, repeating = true })
-sweets.bind("XF86AudioLowerVolume", "spawn", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-", }, { allow_when_locked = true, repeating = true })
-sweets.bind("XF86AudioMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle", }, { allow_when_locked = true })
-sweets.bind("XF86AudioMicMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle", }, { allow_when_locked = true })
+sweets.bind("XF86AudioRaiseVolume", "spawn", { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+", }, { all_modes = true, allow_when_locked = true, repeating = true })
+sweets.bind("XF86AudioLowerVolume", "spawn", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-", }, { all_modes = true, allow_when_locked = true, repeating = true })
+sweets.bind("XF86AudioMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle", }, { all_modes = true, allow_when_locked = true })
+sweets.bind("XF86AudioMicMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle", }, { all_modes = true, allow_when_locked = true })
 
 -- Backlight brightness: step 5%.
-sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+", }, { allow_when_locked = true, repeating = true })
-sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-", }, { allow_when_locked = true, repeating = true })
+sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+", }, { all_modes = true, allow_when_locked = true, repeating = true })
+sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-", }, { all_modes = true, allow_when_locked = true, repeating = true })
 
 -- Turn the touchpad off and on again. A reload restores the configured value.
 sweets.bind("XF86TouchpadToggle", "toggle_input", "touchpad")
@@ -1144,8 +1145,8 @@ sweets.bind("XF86TouchpadToggle", "toggle_input", "touchpad")
 -- level jumps 10%. `libinput debug-events` shows whether yours does.
 
 -- Keyboard backlight, on laptops that expose one as an LED class.
--- sweets.bind("XF86KbdBrightnessUp", "spawn", { "brightnessctl", "-d", "*::kbd_backlight", "set", "10%+", }, { allow_when_locked = true, repeating = true })
--- sweets.bind("XF86KbdBrightnessDown", "spawn", { "brightnessctl", "-d", "*::kbd_backlight", "set", "10%-", }, { allow_when_locked = true, repeating = true })
+-- sweets.bind("XF86KbdBrightnessUp", "spawn", { "brightnessctl", "-d", "*::kbd_backlight", "set", "10%+", }, { all_modes = true, allow_when_locked = true, repeating = true })
+-- sweets.bind("XF86KbdBrightnessDown", "spawn", { "brightnessctl", "-d", "*::kbd_backlight", "set", "10%-", }, { all_modes = true, allow_when_locked = true, repeating = true })
 
 -- The lock key, where the keyboard has one. Sweets has no lock action: the
 -- session locker is yours, and this spawns it.
@@ -1159,11 +1160,11 @@ sweets.bind("XF86TouchpadToggle", "toggle_input", "touchpad")
 -- sweets.bind("XF86PowerOff", "spawn", { "veila", "lock" })
 
 -- Media playback control.
-sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause", }, { allow_when_locked = true })
-sweets.bind("XF86AudioPause", "spawn", { "playerctl", "play-pause", }, { allow_when_locked = true })
-sweets.bind("XF86AudioNext", "spawn", { "playerctl", "next", }, { allow_when_locked = true })
-sweets.bind("XF86AudioPrev", "spawn", { "playerctl", "previous", }, { allow_when_locked = true })
-sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { allow_when_locked = true })
+sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause", }, { all_modes = true, allow_when_locked = true })
+sweets.bind("XF86AudioPause", "spawn", { "playerctl", "play-pause", }, { all_modes = true, allow_when_locked = true })
+sweets.bind("XF86AudioNext", "spawn", { "playerctl", "next", }, { all_modes = true, allow_when_locked = true })
+sweets.bind("XF86AudioPrev", "spawn", { "playerctl", "previous", }, { all_modes = true, allow_when_locked = true })
+sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = true, allow_when_locked = true })
 
 -- Optional examples
 
