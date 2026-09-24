@@ -15,6 +15,22 @@ pub(crate) enum GrabKind {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct AspectRatio {
+    content: (i32, i32),
+    border: i32,
+}
+
+impl AspectRatio {
+    pub(crate) fn from_outer(outer: (i32, i32), border: i32) -> Option<Self> {
+        let content = (
+            outer.0.saturating_sub(border),
+            outer.1.saturating_sub(border),
+        );
+        (content.0 > 0 && content.1 > 0).then_some(Self { content, border })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ResizeEdge {
     pub(crate) left: bool,
     pub(crate) right: bool,
@@ -217,6 +233,13 @@ impl DesktopState {
                 target.size.1.saturating_add(step).max(MINIMUM_SIZE.1),
             ),
         };
+        let size = if self.keep_aspect_ratio(id) {
+            let border = self.border_width(id).saturating_mul(2);
+            AspectRatio::from_outer(target.size, border)
+                .map_or(size, |aspect| aspect_size(aspect, size, axis))
+        } else {
+            size
+        };
         // the top-left corner anchors the resize, so only the right and bottom
         // edges travel and a repeated keypress keeps growing the same way
         let geometry = self.constrain_floating_geometry(
@@ -269,17 +292,28 @@ impl DesktopState {
         self.target(id)
     }
 
+    pub(crate) fn keep_aspect_ratio(&self, id: ViewId) -> bool {
+        self.view(id).is_some_and(|view| view.keep_aspect_ratio)
+    }
+
     pub(crate) fn update_floating_grab(
         &mut self,
         id: ViewId,
         origin: LayoutRect,
         kind: GrabKind,
+        aspect: Option<AspectRatio>,
         delta: (i32, i32),
         pointer: (f64, f64),
     ) -> bool {
         if !self.is_focusable(id) || !self.is_floating(id) || self.is_covering(id) {
             return false;
         }
+        // content ratio stays fixed for the grab, a live border-style
+        // change still uses the current decoration width for outer geometry
+        let aspect = aspect.map(|mut ratio| {
+            ratio.border = self.border_width(id).saturating_mul(2);
+            ratio
+        });
         // a move belongs to whichever output the pointer is over; a resize
         // cannot change output, so it keeps the view's own
         let output = match kind {
@@ -312,10 +346,32 @@ impl DesktopState {
         // anything downstream sees it, so a snapped grab is indistinguishable
         // from a freehand one that happened to land on the same coordinate
         let output = output.or_else(|| self.output_for_view(id));
-        let geometry = self.snap_floating_geometry(id, geometry, snap_edges(kind), output);
+        let driver = match (kind, aspect) {
+            (GrabKind::Resize(edges), Some(ratio)) => Some(aspect_driver(edges, delta, ratio)),
+            _ => None,
+        };
+        let snap = match driver {
+            Some(ResizeAxis::Horizontal) => (snap_edges(kind).0, SnapEdges::Fixed),
+            Some(ResizeAxis::Vertical) => (SnapEdges::Fixed, snap_edges(kind).1),
+            None => snap_edges(kind),
+        };
+        let geometry = self.snap_floating_geometry(id, geometry, snap, output);
+        let geometry = match (kind, aspect, driver) {
+            (GrabKind::Resize(edges), Some(ratio), Some(driver)) => {
+                aspect_geometry(origin, geometry, edges, ratio, driver)
+            }
+            _ => geometry,
+        };
         let geometry = match kind {
             GrabKind::Move => geometry,
-            GrabKind::Resize(edges) => self.constrain_floating_geometry(id, geometry, edges),
+            GrabKind::Resize(edges) => {
+                let constrained = self.constrain_floating_geometry(id, geometry, edges);
+                if aspect.is_some() {
+                    center_unpulled_axes(geometry, constrained, edges)
+                } else {
+                    constrained
+                }
+            }
         };
         let geometry = clamp_recoverable(geometry, bounds);
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
@@ -550,6 +606,110 @@ fn resized_geometry(origin: LayoutRect, edges: ResizeEdge, delta: (i32, i32)) ->
     LayoutRect::new(location, size)
 }
 
+fn aspect_size(aspect: AspectRatio, requested: (i32, i32), driver: ResizeAxis) -> (i32, i32) {
+    let (width, height) = aspect.content;
+    let border = aspect.border;
+    match driver {
+        ResizeAxis::Horizontal => (
+            requested.0,
+            scaled_dimension(requested.0.saturating_sub(border).max(1), height, width)
+                .saturating_add(border),
+        ),
+        ResizeAxis::Vertical => (
+            scaled_dimension(requested.1.saturating_sub(border).max(1), width, height)
+                .saturating_add(border),
+            requested.1,
+        ),
+    }
+}
+
+fn scaled_dimension(value: i32, numerator: i32, denominator: i32) -> i32 {
+    let scaled = (i64::from(value) * i64::from(numerator) + i64::from(denominator) / 2)
+        / i64::from(denominator);
+    scaled.clamp(1, i64::from(i32::MAX)) as i32
+}
+
+fn aspect_driver(edges: ResizeEdge, delta: (i32, i32), aspect: AspectRatio) -> ResizeAxis {
+    if !edges.left && !edges.right {
+        return ResizeAxis::Vertical;
+    }
+    if !edges.top && !edges.bottom {
+        return ResizeAxis::Horizontal;
+    }
+    if i64::from(delta.0).abs() * i64::from(aspect.content.1)
+        >= i64::from(delta.1).abs() * i64::from(aspect.content.0)
+    {
+        ResizeAxis::Horizontal
+    } else {
+        ResizeAxis::Vertical
+    }
+}
+
+fn aspect_geometry(
+    origin: LayoutRect,
+    requested: LayoutRect,
+    edges: ResizeEdge,
+    aspect: AspectRatio,
+    driver: ResizeAxis,
+) -> LayoutRect {
+    let size = aspect_size(aspect, requested.size, driver);
+    let x = if edges.left {
+        origin
+            .location
+            .0
+            .saturating_add(origin.size.0.saturating_sub(size.0))
+    } else if edges.right {
+        origin.location.0
+    } else {
+        origin
+            .location
+            .0
+            .saturating_add((origin.size.0 - size.0) / 2)
+    };
+    let y = if edges.top {
+        origin
+            .location
+            .1
+            .saturating_add(origin.size.1.saturating_sub(size.1))
+    } else if edges.bottom {
+        origin.location.1
+    } else {
+        origin
+            .location
+            .1
+            .saturating_add((origin.size.1 - size.1) / 2)
+    };
+    LayoutRect::new((x, y), size)
+}
+
+fn center_unpulled_axes(
+    requested: LayoutRect,
+    constrained: LayoutRect,
+    edges: ResizeEdge,
+) -> LayoutRect {
+    LayoutRect::new(
+        (
+            if !edges.left && !edges.right {
+                constrained
+                    .location
+                    .0
+                    .saturating_add((requested.size.0 - constrained.size.0) / 2)
+            } else {
+                constrained.location.0
+            },
+            if !edges.top && !edges.bottom {
+                constrained
+                    .location
+                    .1
+                    .saturating_add((requested.size.1 - constrained.size.1) / 2)
+            } else {
+                constrained.location.1
+            },
+        ),
+        constrained.size,
+    )
+}
+
 /// which edge of each axis this grab is allowed to snap
 fn snap_edges(kind: GrabKind) -> (SnapEdges, SnapEdges) {
     let GrabKind::Resize(edges) = kind else {
@@ -620,7 +780,10 @@ pub(super) fn clamp_recoverable(geometry: LayoutRect, bounds: LayoutRect) -> Lay
 
 #[cfg(test)]
 mod tests {
-    use super::{Direction, GrabKind, ResizeAxis, ResizeDirection, ResizeEdge};
+    use super::{
+        AspectRatio, Direction, GrabKind, ResizeAxis, ResizeDirection, ResizeEdge, aspect_driver,
+        aspect_geometry, resized_geometry,
+    };
     use crate::{
         desktop::{CycleDirection, DEFAULT_WORKSPACE, DesktopState, ViewId, WorkspaceId},
         layout::LayoutRect,
@@ -628,6 +791,113 @@ mod tests {
 
     fn workspace(number: u8) -> WorkspaceId {
         WorkspaceId::from_number(number).unwrap_or(DEFAULT_WORKSPACE)
+    }
+
+    #[test]
+    fn aspect_resize_keeps_anchors_for_each_edge_and_corner() {
+        let origin = LayoutRect::new((100, 100), (400, 300));
+        let aspect = AspectRatio::from_outer(origin.size, 0).expect("positive content size");
+        let cases = [
+            (
+                ResizeEdge::new(false, true, false, false),
+                (120, 0),
+                LayoutRect::new((100, 55), (520, 390)),
+            ),
+            (
+                ResizeEdge::new(true, false, false, false),
+                (120, 0),
+                LayoutRect::new((220, 145), (280, 210)),
+            ),
+            (
+                ResizeEdge::new(false, false, true, false),
+                (0, 60),
+                LayoutRect::new((140, 160), (320, 240)),
+            ),
+            (
+                ResizeEdge::new(false, false, false, true),
+                (0, 60),
+                LayoutRect::new((60, 100), (480, 360)),
+            ),
+            (
+                ResizeEdge::new(true, false, true, false),
+                (80, 30),
+                LayoutRect::new((180, 160), (320, 240)),
+            ),
+            (
+                ResizeEdge::new(false, true, false, true),
+                (40, 90),
+                LayoutRect::new((100, 100), (520, 390)),
+            ),
+        ];
+        for (edges, delta, expected) in cases {
+            let requested = resized_geometry(origin, edges, delta);
+            let driver = aspect_driver(edges, delta, aspect);
+            assert_eq!(
+                aspect_geometry(origin, requested, edges, aspect, driver),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn an_opening_rule_keeps_keyboard_resize_ratio_until_size_hints_win() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/floating.lua"),
+            br#"sweets.window_rule({ app_id = "video", floating = true, keep_aspect_ratio = true, max_size = { 660, 490 } })"#,
+        ).expect("aspect rule should load");
+        let policy = config
+            .resolve_opening_policy(&sweets_config::ViewIdentity::xdg(
+                Some("video".to_owned()),
+                None,
+                false,
+                false,
+            ))
+            .expect("aspect rule should resolve");
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let view = desktop.create_view(true).expect("output has a workspace");
+        desktop.apply_opening_policy(view, &policy, true, None);
+        assert!(desktop.map_view(view));
+        assert!(desktop.resize_focused_floating(ResizeAxis::Horizontal, ResizeDirection::Grow));
+        // requested 690x517 is bounded to 664x494 by the rule's content limit
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((180, 160), (664, 494)))
+        );
+    }
+
+    #[test]
+    fn a_corner_snap_moves_only_the_aspect_driving_edge() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        desktop.replace_snap(sweets_config::SnapConfig::new(true, 100, 0, false));
+        let view = desktop.create_view(true).expect("output has a workspace");
+        assert!(desktop.map_view(view));
+        let origin = desktop
+            .begin_floating_grab(view)
+            .expect("floating view is grabbable");
+        let border = desktop.border_width(view).saturating_mul(2);
+        let aspect = AspectRatio::from_outer(origin.size, border).expect("positive content size");
+        assert!(desktop.update_floating_grab(
+            view,
+            origin,
+            GrabKind::Resize(ResizeEdge::new(false, true, false, true)),
+            Some(aspect),
+            (170, 100),
+            (990.0, 740.0),
+        ));
+        // right edge snaps to 1000, the bottom edge stays at 775, following
+        // the captured content ratio rather than snapping independently to 800
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((180, 160), (820, 615)))
+        );
     }
 
     #[test]
@@ -667,6 +937,7 @@ mod tests {
             floating,
             origin,
             GrabKind::Move,
+            None,
             (10_000, 10_000),
             (999.0, 799.0),
         ));
@@ -701,6 +972,7 @@ mod tests {
             floating,
             origin,
             GrabKind::Move,
+            None,
             (10_000, 10_000),
             (999.0, 799.0),
         ));
@@ -995,6 +1267,7 @@ mod tests {
             view,
             origin,
             GrabKind::Resize(top_left),
+            None,
             (100, 50),
             (0.0, 0.0),
         ));
@@ -1007,6 +1280,7 @@ mod tests {
             view,
             origin,
             GrabKind::Resize(top_left),
+            None,
             (10_000, 10_000),
             (0.0, 0.0),
         ));
@@ -1042,6 +1316,7 @@ mod tests {
             view,
             origin,
             GrabKind::Resize(bottom_right),
+            None,
             (1, 1),
             (0.0, 0.0),
         ));
@@ -1056,6 +1331,7 @@ mod tests {
             view,
             origin,
             GrabKind::Resize(bottom_right),
+            None,
             (2, 2),
             (0.0, 0.0),
         ));
@@ -1086,6 +1362,7 @@ mod tests {
             view,
             origin,
             GrabKind::Move,
+            None,
             (900, 0),
             (1_000.0, 300.0),
         ));
@@ -1110,6 +1387,7 @@ mod tests {
             view,
             origin,
             GrabKind::Move,
+            None,
             (900, 0),
             (1_000.0, 300.0),
         ));

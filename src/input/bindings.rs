@@ -225,7 +225,7 @@ impl VirtualTerminal {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GrabRequest {
     Move,
-    Resize,
+    Resize { keep_aspect: bool },
 }
 
 /// what one binding runs when it matches
@@ -1001,8 +1001,10 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
     if let BindingAction::MoveWindow = action {
         return Some(BoundAction::Grab(GrabRequest::Move));
     }
-    if let BindingAction::ResizeWindow = action {
-        return Some(BoundAction::Grab(GrabRequest::Resize));
+    if let BindingAction::ResizeWindow { keep_aspect } = action {
+        return Some(BoundAction::Grab(GrabRequest::Resize {
+            keep_aspect: *keep_aspect,
+        }));
     }
     let action = match action {
         BindingAction::Spawn(command) => Action::Spawn(command.clone()),
@@ -1116,7 +1118,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
             Action::ResizeFloating(runtime_axis(*axis), runtime_resize(*direction))
         }
         // both are answered above, before any queued action is built
-        BindingAction::MoveWindow | BindingAction::ResizeWindow => return None,
+        BindingAction::MoveWindow | BindingAction::ResizeWindow { .. } => return None,
     };
     Some(BoundAction::Queued(action))
 }
@@ -2017,7 +2019,9 @@ mod tests {
         );
         assert_eq!(
             shortcuts.match_button(0x111, SUPER, false, Instant::now()),
-            Some(ButtonMatch::Grab(GrabRequest::Resize))
+            Some(ButtonMatch::Grab(GrabRequest::Resize {
+                keep_aspect: false
+            }))
         );
         assert_eq!(
             shortcuts.match_button(0x112, SUPER, false, Instant::now()),

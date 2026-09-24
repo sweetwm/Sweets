@@ -48,7 +48,8 @@ impl State {
         let Some(kind) = self.compositor_grab_kind(target, request) else {
             return false;
         };
-        self.start_compositor_grab(target, kind, button, serial)
+        let keep_aspect = matches!(request, GrabRequest::Resize { keep_aspect: true });
+        self.start_compositor_grab(target, kind, keep_aspect, button, serial)
     }
 
     /// starts the resize a bare press on a window's border or on the gap
@@ -63,7 +64,8 @@ impl State {
         if self.is_session_locked() || self.pointer.is_grabbed() {
             return false;
         }
-        let started = self.start_compositor_grab(target, GrabKind::Resize(edge), button, serial);
+        let started =
+            self.start_compositor_grab(target, GrabKind::Resize(edge), false, button, serial);
         if !started {
             debug!(?edge, "declined a border resize this layout cannot make");
         }
@@ -74,6 +76,7 @@ impl State {
         &mut self,
         target: &PointerTarget,
         kind: GrabKind,
+        keep_aspect: bool,
         button: u32,
         serial: Serial,
     ) -> bool {
@@ -82,6 +85,7 @@ impl State {
         let pointer = self.input.pointer_location;
         let source = WindowGrabSource::Compositor {
             pointer: (pointer.x, pointer.y),
+            keep_aspect,
         };
         let Some(start) = self
             .shell
@@ -229,7 +233,7 @@ impl State {
     ) -> Option<GrabKind> {
         match request {
             GrabRequest::Move => Some(GrabKind::Move),
-            GrabRequest::Resize => {
+            GrabRequest::Resize { .. } => {
                 let geometry = self.shell.target_for_surface(&target.focus_surface)?;
                 Some(GrabKind::Resize(ResizeEdge::from_quadrant(
                     geometry,

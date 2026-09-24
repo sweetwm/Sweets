@@ -157,12 +157,13 @@ impl BindingAction {
                 (Vertical, Shrink) => "resize_floating_shrink_vertical",
             },
             Self::MoveWindow => "move_window",
-            Self::ResizeWindow => "resize_window",
+            Self::ResizeWindow { .. } => "resize_window",
         }
     }
 
     pub fn argument_text(&self, modes: &[BindingModeSet]) -> Option<String> {
         match self {
+            Self::ResizeWindow { keep_aspect: true } => Some("keep_aspect".to_owned()),
             Self::Quit { confirm: false } => Some("now".to_owned()),
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
             Self::SwitchWorkspace { number, .. } | Self::MoveToWorkspace(number) => {

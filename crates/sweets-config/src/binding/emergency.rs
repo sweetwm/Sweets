@@ -119,7 +119,12 @@ pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<Binding> {
         },
     );
     push_button(&mut bindings, base, BTN_LEFT, BindingAction::MoveWindow);
-    push_button(&mut bindings, base, BTN_RIGHT, BindingAction::ResizeWindow);
+    push_button(
+        &mut bindings,
+        base,
+        BTN_RIGHT,
+        BindingAction::ResizeWindow { keep_aspect: false },
+    );
     bindings
 }
 

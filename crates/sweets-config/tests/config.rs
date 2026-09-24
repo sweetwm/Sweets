@@ -2490,7 +2490,7 @@ fn mouse_bindings_start_from_the_built_in_grabs() -> Result<(), sweets_config::C
     assert_eq!(action_for(button(0x110)), Some(&BindingAction::MoveWindow));
     assert_eq!(
         action_for(button(0x111)),
-        Some(&BindingAction::ResizeWindow)
+        Some(&BindingAction::ResizeWindow { keep_aspect: false })
     );
 
     // a declaration replaces one of them, and unbind removes the gesture
@@ -2516,7 +2516,53 @@ fn mouse_bindings_start_from_the_built_in_grabs() -> Result<(), sweets_config::C
             BindingModifiers::new(false, true, false, true),
             0x112,
         ))),
-        Some(&BindingAction::ResizeWindow)
+        Some(&BindingAction::ResizeWindow { keep_aspect: false })
+    );
+    Ok(())
+}
+
+#[test]
+fn aspect_resize_rule_and_binding_keep_their_distinct_scopes()
+-> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ app_id = "video", keep_aspect_ratio = true })
+            sweets.window_rule({ app_id = "video", keep_aspect_ratio = false })
+            sweets.bind_mouse("MOD+Shift+BTN_RIGHT", "resize_window", "keep_aspect")
+            sweets.bind_mouse("MOD+BTN_MIDDLE", "resize_window", { description = "Plain resize" })
+        "#,
+    )?;
+    let policy = loaded
+        .resolve_opening_policy(&sweets_config::ViewIdentity::xdg(
+            Some("video".to_owned()),
+            None,
+            false,
+            false,
+        ))
+        .expect("valid opening policy");
+    assert_eq!(policy.keep_aspect_ratio(), Some(false));
+    assert!(
+        loaded.bindings().iter().any(|binding| {
+            binding.action() == &BindingAction::ResizeWindow { keep_aspect: true }
+        })
+    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.action() == &BindingAction::ResizeWindow { keep_aspect: false }
+    }));
+    assert!(
+        load_source(
+            source(),
+            br#"sweets.bind_mouse("MOD+BTN_RIGHT", "resize_window", "stretch")"#
+        )
+        .is_err()
+    );
+    assert!(
+        load_source(
+            source(),
+            br#"sweets.window_rule({ app_id = "video", keep_aspect_ratio = 1 })"#
+        )
+        .is_err()
     );
     Ok(())
 }

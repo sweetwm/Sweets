@@ -74,6 +74,9 @@ impl DesktopState {
                 maximum: policy.max_size(),
             },
         );
+        if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
+            view.keep_aspect_ratio = policy.keep_aspect_ratio().unwrap_or(false);
+        }
         if let Some(width) = policy.column_width() {
             self.set_opening_column_width(id, width);
         }
