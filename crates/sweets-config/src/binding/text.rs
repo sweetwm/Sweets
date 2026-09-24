@@ -5,8 +5,9 @@ use xkbcommon::xkb;
 use super::{
     ALT, Binding, BindingAction, BindingModeSet, BindingModifiers, BindingTrigger, CTRL,
     ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, Direction, GapsTarget,
-    KeyboardLayoutTarget, LayoutResetScope, MasterCountChange, MonitorPower, ResizeAxis,
-    ResizeDirection, SHIFT, SUPER, ScrollDirection, StackingToggle, pointer::button_name,
+    ISO_LEVEL3_SHIFT, ISO_LEVEL5_SHIFT, KeyboardLayoutTarget, LayoutResetScope, MasterCountChange,
+    MonitorPower, ResizeAxis, ResizeDirection, SHIFT, SUPER, ScrollDirection, StackingToggle,
+    pointer::button_name,
 };
 
 impl BindingAction {
@@ -254,6 +255,11 @@ fn write_trigger(text: &mut String, trigger: BindingTrigger) {
                 text.push_str(&name);
             }
         }
+        BindingTrigger::KeyCode(key) => {
+            let (modifiers, code) = key.parts();
+            write_modifiers(text, modifiers);
+            let _ = write!(text, "code:{code}");
+        }
         BindingTrigger::Button(button) => {
             let (modifiers, code) = button.parts();
             write_modifiers(text, modifiers);
@@ -282,6 +288,8 @@ fn write_modifiers(text: &mut String, modifiers: BindingModifiers) {
         (CTRL, "CTRL"),
         (ALT, "ALT"),
         (SHIFT, "SHIFT"),
+        (ISO_LEVEL3_SHIFT, "ALTGR"),
+        (ISO_LEVEL5_SHIFT, "ISO_LEVEL5_SHIFT"),
     ] {
         if modifiers.bits() & bit != 0 {
             text.push_str(name);

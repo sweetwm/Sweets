@@ -7,11 +7,25 @@ pub struct BindingModifiers(u8);
 impl BindingModifiers {
     /// builds the modifier value used by the compositor hot path
     pub const fn new(ctrl: bool, shift: bool, alt: bool, super_key: bool) -> Self {
+        Self::with_levels(ctrl, shift, alt, super_key, false, false)
+    }
+
+    /// includes XKB level modifiers in physical shortcut matching
+    pub const fn with_levels(
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+        super_key: bool,
+        level3: bool,
+        level5: bool,
+    ) -> Self {
         Self(
             ((ctrl as u8) * CTRL)
                 | ((shift as u8) * SHIFT)
                 | ((alt as u8) * ALT)
-                | ((super_key as u8) * SUPER),
+                | ((super_key as u8) * SUPER)
+                | ((level3 as u8) * super::ISO_LEVEL3_SHIFT)
+                | ((level5 as u8) * super::ISO_LEVEL5_SHIFT),
         )
     }
 
@@ -49,6 +63,27 @@ impl BindingKey {
     }
     pub(crate) const fn parts(self) -> (BindingModifiers, u32) {
         (self.modifiers, self.keysym)
+    }
+}
+
+/// canonical typed combination for an XKB keycode and held modifiers
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct BindingKeyCode {
+    modifiers: BindingModifiers,
+    code: u32,
+}
+
+impl BindingKeyCode {
+    pub const fn new(modifiers: BindingModifiers, code: u32) -> Self {
+        Self { modifiers, code }
+    }
+
+    pub const fn code(self) -> u32 {
+        self.code
+    }
+
+    pub(crate) const fn parts(self) -> (BindingModifiers, u32) {
+        (self.modifiers, self.code)
     }
 }
 
@@ -103,6 +138,7 @@ impl BindingScroll {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BindingTrigger {
     Key(BindingKey),
+    KeyCode(BindingKeyCode),
     Button(BindingButton),
     Scroll(BindingScroll),
 }

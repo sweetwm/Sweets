@@ -77,7 +77,7 @@ impl PowerKeyInhibitor {
         self.take(processes);
         if !self.bound {
             warn!(
-                "general.power_key is compositor but no binding names XF86PowerOff, \
+                "general.power_key is compositor but no binding names XF86PowerOff or code:124, \
                  so the power key does nothing"
             );
         }

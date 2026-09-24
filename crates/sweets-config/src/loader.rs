@@ -339,14 +339,82 @@ mod tests {
     };
 
     use crate::{
-        BindingAction, BindingKey, BindingModifiers, BindingTrigger, Direction, Edges,
-        KeyboardTrackLayout, LayoutKind, ModKey, MonitorPower, NewWindowPlacement, StackingToggle,
+        BindingAction, BindingKey, BindingKeyCode, BindingModifiers, BindingTrigger, Direction,
+        Edges, KeyboardTrackLayout, LayoutKind, ModKey, MonitorPower, NewWindowPlacement,
+        StackingToggle,
     };
     use xkbcommon::xkb::keysyms as key;
 
     use super::{ConfigOrigin, load_paths, load_source, resolve_from, system_path_from_executable};
 
     static TEST_DIRECTORY_ID: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn physical_keys_and_level_modifiers_are_distinct_triggers() {
+        let config = load_source(
+            "physical.lua",
+            br#"
+                sweets.bind("Ctrl+h", "close")
+                sweets.bind("Ctrl+code:43", "reload")
+                sweets.bind("AltGr+h", "focus_left")
+                sweets.bind("ISO_Level3_Shift+j", "focus_right")
+                sweets.bind("Mod5+k", "focus_up")
+                sweets.bind("ISO_Level5_Shift+l", "focus_down")
+            "#,
+        )
+        .expect("physical and symbol bindings may coexist");
+        let bindings = config.bindings();
+        let ctrl = BindingModifiers::new(true, false, false, false);
+        let level3 = BindingModifiers::with_levels(false, false, false, false, true, false);
+        let level5 = BindingModifiers::with_levels(false, false, false, false, false, true);
+        for (trigger, action) in [
+            (
+                BindingTrigger::Key(BindingKey::new(ctrl, key::KEY_h)),
+                BindingAction::Close,
+            ),
+            (
+                BindingTrigger::KeyCode(BindingKeyCode::new(ctrl, 43)),
+                BindingAction::ReloadConfig,
+            ),
+            (
+                BindingTrigger::Key(BindingKey::new(level3, key::KEY_h)),
+                BindingAction::FocusDirection(Direction::Left),
+            ),
+            (
+                BindingTrigger::Key(BindingKey::new(level3, key::KEY_j)),
+                BindingAction::FocusDirection(Direction::Right),
+            ),
+            (
+                BindingTrigger::Key(BindingKey::new(level3, key::KEY_k)),
+                BindingAction::FocusDirection(Direction::Up),
+            ),
+            (
+                BindingTrigger::Key(BindingKey::new(level5, key::KEY_l)),
+                BindingAction::FocusDirection(Direction::Down),
+            ),
+        ] {
+            assert!(
+                bindings
+                    .iter()
+                    .any(|binding| binding.sequence() == [trigger] && binding.action() == &action)
+            );
+        }
+
+        for code in ["7", "256", "-1", "nope"] {
+            let source = format!("sweets.bind(\"Ctrl+code:{code}\", \"close\")");
+            let error = load_source("bad-code.lua", source.as_bytes())
+                .expect_err("invalid XKB code must fail");
+            assert!(error.to_string().contains("8 to 255"), "{error}");
+        }
+        assert!(load_source("bad-code.lua", br#"sweets.bind("code:+8", "close")"#).is_err());
+
+        let power = load_source(
+            "power.lua",
+            br#"sweets.bind("code:124", "spawn", { "true" })"#,
+        )
+        .expect("physical power key should load");
+        assert!(power.binds_power_key());
+    }
 
     #[test]
     fn keyboard_tracking_accepts_window_mode() {

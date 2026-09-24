@@ -413,6 +413,12 @@ sweets.keyboard({
 -- still reach the focused application.
 -- sweets.bind("Super_L", "spawn", { "fuzzel" }, { on = "release" })
 
+-- Bind a physical key by its XKB code (the number shown by wev). For example,
+-- `code:51` follows that key position across layout changes. AltGr,
+-- ISO_Level3_Shift, and Mod5 name level 3; ISO_Level5_Shift names level 5.
+-- sweets.bind("MOD+code:51", "special_toggle")
+-- sweets.bind("AltGr+Return", "spawn", { "foot" })
+
 -- Lid and tablet switches require explicit bindings.
 -- Commands use direct argv and also run while locked.
 --

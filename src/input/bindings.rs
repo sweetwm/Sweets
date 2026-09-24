@@ -9,8 +9,8 @@ use smithay::{
     input::keyboard::{FilterResult, KeysymHandle, ModifiersState, keysyms},
 };
 use sweets_config::{
-    BindingAction, BindingButton, BindingKey, BindingModeIndex, BindingModifiers, BindingScroll,
-    BindingTrigger, ColumnEdge as ConfigColumnEdge, ColumnSide as ConfigColumnSide,
+    BindingAction, BindingButton, BindingKey, BindingKeyCode, BindingModeIndex, BindingModifiers,
+    BindingScroll, BindingTrigger, ColumnEdge as ConfigColumnEdge, ColumnSide as ConfigColumnSide,
     CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
     LayoutResetScope as ConfigLayoutResetScope, RecentWindowsSelection,
     ResizeAxis as ConfigResizeAxis, ResizeDirection as ConfigResizeDirection, ScrollDirection,
@@ -255,6 +255,7 @@ struct ModeTrie {
     nodes: Vec<ShortcutNode>,
     scroll_modifiers: Vec<ScrollModifiers>,
     release_keysyms: HashSet<u32>,
+    release_keycodes: HashSet<u32>,
 }
 
 pub(super) struct ShortcutState {
@@ -371,20 +372,45 @@ const KEY_SEQUENCE_TIMEOUT: Duration = Duration::from_secs(1);
 const DEFAULT_MODE: usize = 0;
 
 /// canonical modifier set a binding is matched against
-/// the modifier set held right now, with a level shift reading as none held
+/// the modifier set held right now, including XKB level shifts
 pub(crate) fn binding_modifiers_for(modifiers: &ModifiersState) -> BindingModifiers {
-    binding_modifiers(modifiers).unwrap_or(BindingModifiers::new(false, false, false, false))
+    BindingModifiers::with_levels(
+        modifiers.ctrl,
+        modifiers.shift,
+        modifiers.alt,
+        modifiers.logo,
+        modifiers.iso_level3_shift,
+        modifiers.iso_level5_shift,
+    )
 }
 
 pub(super) fn binding_modifiers(modifiers: &ModifiersState) -> Option<BindingModifiers> {
-    (!modifiers.iso_level3_shift && !modifiers.iso_level5_shift).then(|| {
-        BindingModifiers::new(
-            modifiers.ctrl,
-            modifiers.shift,
-            modifiers.alt,
-            modifiers.logo,
-        )
-    })
+    Some(binding_modifiers_for(modifiers))
+}
+
+/// physical key edge wins over a symbol edge with the same modifiers
+fn key_child(
+    nodes: &[ShortcutNode],
+    starting_node: usize,
+    modifiers: Option<BindingModifiers>,
+    keycode: Keycode,
+    keysym: Option<u32>,
+) -> Option<usize> {
+    let modifiers = modifiers?;
+    let children = &nodes.get(starting_node)?.children;
+    children
+        .get(&BindingTrigger::KeyCode(BindingKeyCode::new(
+            modifiers,
+            keycode.raw(),
+        )))
+        .copied()
+        .or_else(|| {
+            keysym.and_then(|keysym| {
+                children
+                    .get(&BindingTrigger::Key(BindingKey::new(modifiers, keysym)))
+                    .copied()
+            })
+        })
 }
 
 impl ShortcutState {
@@ -504,6 +530,7 @@ fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> Mo
         nodes: vec![ShortcutNode::default()],
         scroll_modifiers: Vec::new(),
         release_keysyms: HashSet::new(),
+        release_keycodes: HashSet::new(),
     };
     for binding in bindings {
         let Some(mut action) = bound_action(binding.action()) else {
@@ -543,10 +570,16 @@ fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> Mo
         trie.nodes[node].cooldown = binding.cooldown().interval();
         trie.nodes[node].repeats = binding.repeats();
         trie.nodes[node].on_release = binding.on_release();
-        if binding.on_release()
-            && let [BindingTrigger::Key(key)] = binding.sequence()
-        {
-            trie.release_keysyms.insert(key.keysym());
+        if binding.on_release() {
+            match binding.sequence() {
+                [BindingTrigger::Key(key)] => {
+                    trie.release_keysyms.insert(key.keysym());
+                }
+                [BindingTrigger::KeyCode(key)] => {
+                    trie.release_keycodes.insert(key.code());
+                }
+                _ => {}
+            }
         }
         if let [BindingTrigger::Scroll(scroll)] = binding.sequence() {
             trie.record_scroll_modifiers(scroll.modifiers(), allows_when_locked);
@@ -793,7 +826,8 @@ impl ShortcutState {
                     .modes
                     .get(self.resolving_mode(locked))
                     .is_some_and(|mode| {
-                        keysym.is_some_and(|sym| mode.release_keysyms.contains(&sym))
+                        mode.release_keycodes.contains(&keycode.raw())
+                            || keysym.is_some_and(|sym| mode.release_keysyms.contains(&sym))
                     }))
             .then_some(TapCandidate {
                 keycode,
@@ -870,17 +904,13 @@ impl ShortcutState {
         }
 
         let starting_node = self.pending.map_or(0, |pending| pending.node);
-        let Some(key) = event
-            .modifiers
-            .zip(event.keysym)
-            .map(|(modifiers, keysym)| BindingTrigger::Key(BindingKey::new(modifiers, keysym)))
-        else {
-            return self.consume_mismatch(event.keycode, starting_node);
-        };
-        let Some(child) = nodes
-            .get(starting_node)
-            .and_then(|node| node.children.get(&key).copied())
-        else {
+        let Some(child) = key_child(
+            nodes,
+            starting_node,
+            event.modifiers,
+            event.keycode,
+            event.keysym,
+        ) else {
             return self.consume_mismatch(event.keycode, starting_node);
         };
         let Some(child_node) = nodes.get(child) else {
@@ -915,16 +945,9 @@ impl ShortcutState {
 
     /// runs a release leaf beside the forwarded key release, never consuming it
     fn run_release_binding(&mut self, event: &ShortcutEvent, inhibited: bool, now: Instant) {
-        let Some(trigger) = event
-            .modifiers
-            .zip(event.keysym)
-            .map(|(modifiers, keysym)| BindingTrigger::Key(BindingKey::new(modifiers, keysym)))
-        else {
-            return;
-        };
         let mode = self.resolving_mode(event.locked);
         let Some(node) = self.modes.get_mut(mode).and_then(|trie| {
-            let child = *trie.nodes.first()?.children.get(&trigger)?;
+            let child = key_child(&trie.nodes, 0, event.modifiers, event.keycode, event.keysym)?;
             trie.nodes.get_mut(child)
         }) else {
             return;
@@ -1201,6 +1224,108 @@ mod tests {
             "#,
         )
         .expect("test chord configuration should load")
+    }
+
+    #[test]
+    fn keycode_edge_precedes_symbol_edge_and_matches_without_a_symbol() {
+        let config = sweets_config::load_source(
+            Path::new("/test/physical.lua"),
+            br#"
+                sweets.bind("Ctrl+h", "close")
+                sweets.bind("Ctrl+code:43", "reload")
+            "#,
+        )
+        .expect("keycode and symbol bindings may coexist");
+        let mut shortcuts = ShortcutState::new(&config);
+        let ctrl = Some(BindingModifiers::new(true, false, false, false));
+        let now = Instant::now();
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(43),
+                KeyState::Pressed,
+                ctrl,
+                Some(key::KEY_h),
+                None,
+                false,
+                now
+            ),
+            FilterResult::Intercept(Some(Action::ReloadConfig))
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(43),
+                KeyState::Released,
+                ctrl,
+                Some(key::KEY_h),
+                None,
+                false,
+                now
+            ),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(43),
+                KeyState::Pressed,
+                ctrl,
+                None,
+                None,
+                false,
+                now
+            ),
+            FilterResult::Intercept(Some(Action::ReloadConfig))
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(44),
+                KeyState::Pressed,
+                ctrl,
+                Some(key::KEY_h),
+                None,
+                false,
+                now
+            ),
+            FilterResult::Intercept(Some(Action::Close))
+        ));
+    }
+
+    #[test]
+    fn keycode_release_tap_uses_the_same_precedence_as_press() {
+        let config = sweets_config::load_source(
+            Path::new("/test/physical-tap.lua"),
+            br#"
+                sweets.bind("h", "close")
+                sweets.bind("code:43", "reload", { on = "release" })
+            "#,
+        )
+        .expect("release keycode binding should load");
+        let mut shortcuts = ShortcutState::new(&config);
+        let now = Instant::now();
+        for state in [KeyState::Pressed, KeyState::Released] {
+            assert!(matches!(
+                shortcuts.filter_event(
+                    ShortcutEvent {
+                        keycode: Keycode::new(43),
+                        state,
+                        modifiers: Some(BindingModifiers::new(false, false, false, false)),
+                        keysym: Some(key::KEY_h),
+                        virtual_terminal: None,
+                        locked: false,
+                    },
+                    false,
+                    now
+                ),
+                FilterResult::Forward
+            ));
+        }
+        assert!(matches!(
+            shortcuts.take_release_action().map(|action| action.action),
+            Some(Action::ReloadConfig)
+        ));
     }
 
     #[test]
