@@ -100,6 +100,23 @@ pub enum MonitorSelector {
 }
 
 impl MonitorSelector {
+    /// bytes retained by a rule using this selector
+    pub fn owned_bytes(&self) -> usize {
+        match self {
+            Self::Connector(name) => name.len(),
+            Self::Description(description) => [
+                description.make.as_ref(),
+                description.model.as_ref(),
+                description.serial.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
+            .map(String::len)
+            .sum(),
+            Self::Fallback => 0,
+        }
+    }
+
     /// whether this selector names identity
     pub fn matches(&self, identity: &MonitorIdentity<'_>) -> bool {
         match self {

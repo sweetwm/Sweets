@@ -519,6 +519,7 @@ impl State {
         let workspace_placement_changed = if output_positions_changed {
             let display = self.display_handle.clone();
             let outputs = self.backend.outputs();
+            self.set_monitor_identities(self.backend.connected_for_resolution());
             let power_states = self.backend.output_power_states();
             let dma_configs = self.backend.capture_dma_configs();
             self.sync_outputs_with_workspace_rules(&display, outputs, candidate.workspace_rules());
@@ -544,6 +545,12 @@ impl State {
         }
         if window_rules_changed {
             self.replace_opening_rules(generation, candidate.window_rules());
+        }
+        if workspace_rules_changed || window_rules_changed {
+            self.backend.log_policy_selector_resolutions(
+                candidate.workspace_rules(),
+                candidate.window_rules(),
+            );
         }
         let appearance_update = self.replace_appearance_rules(generation, candidate.window_rules());
         let layer_appearance_update = if layer_rules_changed {

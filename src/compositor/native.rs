@@ -402,8 +402,11 @@ impl State {
         }
         // a connector that just appeared may be the one a description rule names
         let resolved = self.backend.resolve_monitor_rules(config.monitor_rules());
+        self.backend
+            .log_policy_selector_resolutions(config.workspace_rules(), config.window_rules());
         self.replace_output_overrides(&resolved);
         let outputs = self.backend.outputs();
+        self.set_monitor_identities(self.backend.connected_for_resolution());
         let display = self.display_handle.clone();
         let power_states = self.backend.output_power_states();
         let dma_configs = self.backend.capture_dma_configs();

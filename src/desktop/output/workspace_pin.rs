@@ -157,7 +157,8 @@ impl DesktopState {
             .filter_map(|pin| {
                 outputs
                     .iter()
-                    .find(|output| output.name == pin.monitor)
+                    .filter(|output| pin.monitor.matches(&output.monitor_identity.borrowed()))
+                    .min_by(|left, right| left.name.cmp(&right.name))
                     .map(|output| {
                         let workspace =
                             if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
@@ -224,7 +225,7 @@ pub(in crate::desktop) fn workspace_pins(
         .filter_map(|rule| {
             Some(WorkspacePin {
                 workspace: WorkspaceId::from_number(rule.number())?,
-                monitor: rule.monitor()?.to_owned(),
+                monitor: rule.monitor()?.clone(),
             })
         })
         .collect::<Vec<_>>();

@@ -1614,9 +1614,19 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.monitor_rules()[0].style().is_empty());
     assert_eq!(loaded.workspace_rules().len(), 3);
     assert_eq!(loaded.workspace_rules()[0].number(), 1);
-    assert_eq!(loaded.workspace_rules()[0].monitor(), Some("eDP-1"));
+    assert_eq!(
+        loaded.workspace_rules()[0]
+            .monitor()
+            .and_then(sweets_config::MonitorSelector::connector),
+        Some("eDP-1")
+    );
     assert_eq!(loaded.workspace_rules()[1].number(), 4);
-    assert_eq!(loaded.workspace_rules()[1].monitor(), Some("DP-1"));
+    assert_eq!(
+        loaded.workspace_rules()[1]
+            .monitor()
+            .and_then(sweets_config::MonitorSelector::connector),
+        Some("DP-1")
+    );
     let sixth = &loaded.workspace_rules()[2];
     assert_eq!(sixth.monitor(), None);
     assert_eq!(sixth.layout(), Some(LayoutKind::Monocle));
@@ -1624,6 +1634,21 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(sixth.style().window().corner_radius().is_some());
     assert_eq!(sixth.style().gaps(), Default::default());
     Ok(())
+}
+
+#[test]
+fn workspace_monitor_accepts_a_description_and_rejects_an_empty_one() {
+    let configured = load_source(
+        source(),
+        br#"sweets.workspace(2, { monitor = { make = "DEL", serial = "B" } })"#,
+    )
+    .expect("description pin is valid");
+    assert!(matches!(
+        configured.workspace_rules()[0].monitor(),
+        Some(MonitorSelector::Description(description))
+            if description.make() == Some("DEL") && description.serial() == Some("B")
+    ));
+    assert!(load_source(source(), br#"sweets.workspace(2, { monitor = {} })"#).is_err());
 }
 
 #[test]

@@ -10,11 +10,17 @@ pub(crate) enum BackendMode {
 
 impl BackendMode {
     pub(crate) fn from_env() -> Result<Self, BackendModeError> {
-        match env::var("SWEETS_BACKEND") {
+        let mode = match env::var("SWEETS_BACKEND") {
             Ok(value) => Self::parse(&value),
             Err(env::VarError::NotPresent) => Ok(Self::Nested),
             Err(error) => Err(BackendModeError::Unreadable(error)),
+        }?;
+        if mode == Self::Native
+            && env::var("SWEETS_HEADLESS_OUTPUTS").is_ok_and(|value| value.contains(":edid="))
+        {
+            return Err(BackendModeError::SyntheticEdidRequiresHeadless);
         }
+        Ok(mode)
     }
 
     fn parse(value: &str) -> Result<Self, BackendModeError> {
@@ -40,11 +46,36 @@ pub(crate) fn headless_output_specs()
 fn parse_output_spec(entry: &str) -> Result<super::headless::HeadlessOutputSpec, BackendModeError> {
     let invalid = || BackendModeError::InvalidOutputs(entry.to_owned());
     let (name, geometry) = entry.trim().split_once(':').ok_or_else(invalid)?;
-    let (geometry, internal) = match geometry.split_once(':') {
-        Some((geometry, "internal")) => (geometry, true),
-        Some(_) => return Err(invalid()),
-        None => (geometry, false),
-    };
+    let mut components = geometry.split(':');
+    let geometry = components.next().ok_or_else(invalid)?;
+    let mut internal = false;
+    let mut identity = super::output_config::OutputIdentity::default();
+    let mut has_edid = false;
+    for component in components {
+        if component == "internal" && !internal {
+            internal = true;
+        } else if let Some(edid) = component.strip_prefix("edid=") {
+            if has_edid {
+                return Err(invalid());
+            }
+            let fields = edid.split(';').collect::<Vec<_>>();
+            if fields.len() != 3
+                || fields.iter().any(|field| {
+                    field.is_empty()
+                        || field.len() > 128
+                        || !field.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+                })
+            {
+                return Err(invalid());
+            }
+            identity.make = Some(fields[0].to_owned());
+            identity.model = Some(fields[1].to_owned());
+            identity.serial = Some(fields[2].to_owned());
+            has_edid = true;
+        } else {
+            return Err(invalid());
+        }
+    }
     let (size, scale) = geometry.split_once('@').ok_or_else(invalid)?;
     let (width, height) = size.split_once('x').ok_or_else(invalid)?;
     let width = width.trim().parse::<i32>().map_err(|_| invalid())?;
@@ -68,6 +99,7 @@ fn parse_output_spec(entry: &str) -> Result<super::headless::HeadlessOutputSpec,
         size: (width, height).into(),
         scale,
         internal,
+        identity,
     })
 }
 
@@ -76,6 +108,7 @@ pub(crate) enum BackendModeError {
     Unknown(String),
     Unreadable(env::VarError),
     InvalidOutputs(String),
+    SyntheticEdidRequiresHeadless,
 }
 
 impl fmt::Display for BackendModeError {
@@ -89,8 +122,11 @@ impl fmt::Display for BackendModeError {
             Self::InvalidOutputs(entry) => write!(
                 formatter,
                 "invalid SWEETS_HEADLESS_OUTPUTS entry '{entry}'; \
-                 expected NAME:WIDTHxHEIGHT@SCALE[:internal]"
+                 expected NAME:WIDTHxHEIGHT@SCALE[:internal][:edid=MAKE;MODEL;SERIAL]"
             ),
+            Self::SyntheticEdidRequiresHeadless => {
+                write!(formatter, "synthetic EDID requires SWEETS_BACKEND=headless")
+            }
         }
     }
 }
@@ -98,8 +134,26 @@ impl fmt::Display for BackendModeError {
 impl Error for BackendModeError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Unknown(_) | Self::InvalidOutputs(_) => None,
+            Self::Unknown(_) | Self::InvalidOutputs(_) | Self::SyntheticEdidRequiresHeadless => {
+                None
+            }
             Self::Unreadable(error) => Some(error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_output_spec;
+
+    #[test]
+    fn synthetic_edid_fields_survive_the_headless_output_grammar() {
+        let outputs = "DP-1:800x600@1:edid=DEL;Panel;A,DP-2:800x600@1:edid=DEL;Panel;B"
+            .split(',')
+            .map(parse_output_spec)
+            .collect::<Result<Vec<_>, _>>()
+            .expect("two outputs parse independently");
+        assert_eq!(outputs[1].identity.serial.as_deref(), Some("B"));
+        assert!(parse_output_spec("DP-1:800x600@1:edid=DEL,Panel,B").is_err());
     }
 }

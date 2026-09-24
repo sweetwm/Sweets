@@ -11,6 +11,35 @@ fn source() -> &'static Path {
 }
 
 #[test]
+fn opening_monitor_accepts_a_description_and_rejects_an_empty_one() {
+    let configured = load_source(
+        source(),
+        br#"sweets.window_rule({ app_id = "app", monitor = { make = "DEL" } })"#,
+    )
+    .expect("description opening selector is valid");
+    let policy = configured
+        .resolve_opening_policy(&ViewIdentity::xdg(
+            Some("app".to_owned()),
+            None,
+            false,
+            false,
+        ))
+        .expect("rule resolves");
+    assert!(matches!(
+        policy.monitor(),
+        Some(sweets_config::MonitorSelector::Description(description))
+            if description.make() == Some("DEL")
+    ));
+    assert!(
+        load_source(
+            source(),
+            br#"sweets.window_rule({ app_id = "app", monitor = {} })"#
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn popup_only_window_rule_is_valid() -> Result<(), sweets_config::ConfigError> {
     let config = load_source(
         source(),
@@ -175,7 +204,12 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
     let policy = config
         .resolve_opening_policy(&x11)
         .expect("X11 class normalization matches the XWayland rule");
-    assert_eq!(policy.monitor(), Some("DP-1"));
+    assert_eq!(
+        policy
+            .monitor()
+            .and_then(sweets_config::MonitorSelector::connector),
+        Some("DP-1")
+    );
     assert_eq!(policy.workspace(), None);
     assert_eq!(policy.focus(), None);
     assert!(

@@ -161,10 +161,11 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
 /// a bare string names a connector, a table names the monitor's own identity
 pub(crate) fn parse_selector(value: Value) -> mlua::Result<MonitorSelector> {
     let Value::Table(table) = value else {
-        return Ok(MonitorSelector::Connector(string_value(
-            value,
-            "monitor name",
-        )?));
+        let name = string_value(value, "monitor name")?;
+        if name.is_empty() {
+            return Err(schema_error("monitor name must not be empty"));
+        }
+        return Ok(MonitorSelector::Connector(name));
     };
     let mut make = None;
     let mut model = None;
@@ -260,7 +261,7 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
             Ok(())
         }
         "monitor" => {
-            monitor = Some(string_value(value, "workspace monitor")?);
+            monitor = Some(parse_selector(value)?);
             Ok(())
         }
         "layout" => {

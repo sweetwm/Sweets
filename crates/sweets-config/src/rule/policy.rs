@@ -153,7 +153,7 @@ impl OnActivate {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct OpeningPolicy {
     pub(crate) workspace: Option<u8>,
-    pub(crate) monitor: Option<String>,
+    pub(crate) monitor: Option<crate::MonitorSelector>,
     pub(crate) floating: Option<bool>,
     pub(crate) pinned: Option<bool>,
     pub(crate) focus: Option<bool>,
@@ -182,9 +182,9 @@ impl OpeningPolicy {
         self.workspace
     }
 
-    /// requested output connector name
-    pub fn monitor(&self) -> Option<&str> {
-        self.monitor.as_deref()
+    /// requested output selector
+    pub fn monitor(&self) -> Option<&crate::MonitorSelector> {
+        self.monitor.as_ref()
     }
 
     /// requested floating state
@@ -410,7 +410,9 @@ impl OpeningPolicy {
     }
 
     pub(super) fn owned_bytes(&self) -> usize {
-        self.monitor.as_ref().map_or(0, String::len)
+        self.monitor
+            .as_ref()
+            .map_or(0, crate::MonitorSelector::owned_bytes)
     }
 }
 

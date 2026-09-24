@@ -177,6 +177,7 @@ pub(crate) struct State {
     hot_corners: input::hot_corner::HotCornerState,
     cursor_theme: CursorThemeState,
     outputs: Vec<output_lifecycle::RegisteredOutput>,
+    monitor_identities: Vec<crate::desktop::MonitorOutputIdentity>,
     retired_output_globals: Vec<GlobalId>,
     timing_surfaces: Vec<Weak<WlSurface>>,
     frame_diagnostics: crate::frame::FrameDiagnostics,

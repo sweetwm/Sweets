@@ -41,6 +41,7 @@ pub(crate) struct HeadlessOutputSpec {
     pub(crate) size: Size<i32, Physical>,
     pub(crate) scale: sweets_config::MonitorScale,
     pub(crate) internal: bool,
+    pub(crate) identity: crate::backend::output_config::OutputIdentity,
 }
 
 struct HeadlessOutput {
@@ -56,6 +57,7 @@ struct HeadlessOutput {
     presented_secure: bool,
     powered: bool,
     internal: bool,
+    identity: crate::backend::output_config::OutputIdentity,
     enabled: bool,
     runtime_monitor_override: bool,
 }
@@ -129,6 +131,7 @@ impl HeadlessBackend {
                 presented_secure: false,
                 powered: true,
                 internal: spec.internal,
+                identity: spec.identity.clone(),
                 enabled: true,
                 runtime_monitor_override: false,
             });
@@ -154,6 +157,23 @@ impl HeadlessBackend {
             .iter()
             .filter(|output| output.enabled)
             .map(|output| (output.output.clone(), output.logical_size))
+            .collect()
+    }
+
+    pub(crate) fn connected_for_resolution(
+        &self,
+    ) -> Vec<crate::backend::output_config::ConnectedOutput> {
+        self.outputs
+            .iter()
+            .map(|output| crate::backend::output_config::ConnectedOutput {
+                name: output.output.name(),
+                identity: output.identity.clone(),
+                internal: output.internal,
+                physical_size_mm: (0, 0),
+                modes: Vec::new(),
+                adaptive_sync_supported: false,
+                rgb_range_supported: false,
+            })
             .collect()
     }
 
@@ -270,9 +290,21 @@ impl HeadlessBackend {
                 crate::backend::OutputHeadSnapshot {
                     name: output.output.name(),
                     description: format!("Sweets - Headless - {}", output.output.name()),
-                    make: "Sweets".to_owned(),
-                    model: "Headless".to_owned(),
-                    serial_number: "Unknown".to_owned(),
+                    make: output
+                        .identity
+                        .make
+                        .clone()
+                        .unwrap_or_else(|| "Sweets".to_owned()),
+                    model: output
+                        .identity
+                        .model
+                        .clone()
+                        .unwrap_or_else(|| "Headless".to_owned()),
+                    serial_number: output
+                        .identity
+                        .serial
+                        .clone()
+                        .unwrap_or_else(|| "Unknown".to_owned()),
                     physical_size_mm: (0, 0),
                     modes: vec![mode],
                     enabled: output.enabled,

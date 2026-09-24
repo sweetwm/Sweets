@@ -161,6 +161,7 @@ impl Runtime {
                         "nested backend did not create its synthetic output",
                     )
                 })?;
+                compositor.set_monitor_identities(backend.connected_for_resolution());
                 compositor.register_output(&display.handle(), output, size);
                 compositor.sync_output_power_modes(&backend.output_power_states());
                 backend.request_redraw();
@@ -190,6 +191,7 @@ impl Runtime {
                 compositor.replace_output_overrides(
                     &backend.resolve_monitor_rules(config.monitor_rules()),
                 );
+                compositor.set_monitor_identities(backend.connected_for_resolution());
                 compositor.sync_outputs(&display.handle(), backend.outputs());
                 compositor.sync_output_power_modes(&backend.output_power_states());
                 backend.request_redraw();
@@ -212,6 +214,7 @@ impl Runtime {
                 compositor.replace_output_overrides(
                     &backend.resolve_monitor_rules(config.monitor_rules()),
                 );
+                compositor.set_monitor_identities(backend.connected_for_resolution());
                 compositor.sync_outputs(&display.handle(), backend.outputs());
                 compositor.sync_output_power_modes(&backend.output_power_states());
                 native_sources = Some(native::install_sources(
@@ -222,6 +225,7 @@ impl Runtime {
                 Backend::Native(Box::new(backend))
             }
         };
+        backend.log_policy_selector_resolutions(config.workspace_rules(), config.window_rules());
         compositor.place_pointer_at_startup();
         compositor.deferred_commits =
             crate::protocol::surface::deferred_commit::DeferredCommits::from_env(matches!(

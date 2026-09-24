@@ -469,10 +469,12 @@ sweets.keyboard({
 
 -- Workspaces
 
--- Pin a workspace to a connector. It returns there after reconnect.
+-- Pin a workspace to a connector or to the EDID identity shown by
+-- `sweets msg outputs`. A description follows its panel across ports.
 --
 -- sweets.workspace(1, { name = "web", monitor = "eDP-1" })
 -- sweets.workspace(4, { name = "code", monitor = "DP-1" })
+-- sweets.workspace(2, { monitor = { make = "DEL", serial = "123" } })
 -- Names label panels and IPC; actions still use workspace numbers.
 --
 -- Give a workspace its own starting layout and appearance. `layout` is where
@@ -658,6 +660,7 @@ sweets.animations({
 --     monitor = "DP-1",
 --     adaptive_sync = true,
 -- })
+-- A window rule's monitor may also be { make = "DEL", serial = "123" }.
 -- sweets.window_rule({ app_id = "mpv", fullscreen = true })
 -- sweets.window_rule({ app_id = "firefox", scroll_factor = 0.75 })
 

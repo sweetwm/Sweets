@@ -254,6 +254,7 @@ impl DesktopState {
             id,
             identity: descriptor.identity,
             name: descriptor.name,
+            monitor_identity: descriptor.monitor_identity,
             bounds: descriptor.bounds,
             work_area_source,
             work_area,
