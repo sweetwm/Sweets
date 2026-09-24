@@ -129,6 +129,8 @@ pub(crate) struct ShellState {
     unmanaged_focus: Vec<x11::X11WindowId>,
     x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
+    /// per-frame projection of live modern window capture sessions
+    captured_views: Vec<crate::desktop::ViewId>,
     window: sweets_config::WindowConfig,
     blur: sweets_config::BlurConfig,
     blur_epoch: u64,
@@ -252,6 +254,7 @@ impl ShellState {
             unmanaged_focus: Vec::new(),
             x11_coordinates: Default::default(),
             border,
+            captured_views: Vec::new(),
             window: config.window(),
             blur: config.blur(),
             blur_epoch: 0,

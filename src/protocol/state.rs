@@ -502,7 +502,8 @@ impl State {
     /// per turn rather than per output: a window's border is the same colour on
     /// every output it is drawn on
     pub(crate) fn prepare_border_frame(&mut self, sampled_at: std::time::Duration) -> bool {
-        self.shell.prepare_border_frame(sampled_at)
+        let captured = self.captured_view_ids();
+        self.shell.prepare_border_frame(sampled_at, &captured)
     }
 
     pub(crate) fn accept_border_frame(&self) -> bool {

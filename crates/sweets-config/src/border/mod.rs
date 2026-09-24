@@ -16,6 +16,9 @@ pub struct BorderConfig {
     unfocused: BorderPaint,
     urgent: BorderPaint,
     unresponsive: BorderPaint,
+    pinned: Option<BorderPaint>,
+    above: Option<BorderPaint>,
+    captured: Option<BorderPaint>,
 }
 
 /// which of a view's paints its border takes. A hung window is marked even
@@ -23,19 +26,40 @@ pub struct BorderConfig {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BorderState {
     Unresponsive,
+    Captured,
     Focused,
     Urgent,
+    Pinned,
+    Above,
     Unfocused,
 }
 
+/// live compositor facts that can change a window's border paint
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BorderFacts {
+    pub focused: bool,
+    pub urgent: bool,
+    pub unresponsive: bool,
+    pub captured: bool,
+    pub pinned: bool,
+    pub above: bool,
+}
+
 impl BorderState {
-    pub fn resolve(focused: bool, urgent: bool, unresponsive: bool) -> Self {
-        if unresponsive {
+    /// ranks live facts; an optional marker with no paint falls through
+    pub fn resolve(facts: BorderFacts, has_paint: impl Fn(Self) -> bool) -> Self {
+        if facts.unresponsive {
             Self::Unresponsive
-        } else if focused {
+        } else if facts.captured && has_paint(Self::Captured) {
+            Self::Captured
+        } else if facts.focused {
             Self::Focused
-        } else if urgent {
+        } else if facts.urgent {
             Self::Urgent
+        } else if facts.pinned && has_paint(Self::Pinned) {
+            Self::Pinned
+        } else if facts.above && has_paint(Self::Above) {
+            Self::Above
         } else {
             Self::Unfocused
         }
@@ -76,12 +100,27 @@ impl BorderConfig {
         self.unresponsive
     }
 
-    pub fn paint_for(self, state: BorderState) -> BorderPaint {
+    pub fn pinned(self) -> Option<BorderPaint> {
+        self.pinned
+    }
+
+    pub fn above(self) -> Option<BorderPaint> {
+        self.above
+    }
+
+    pub fn captured(self) -> Option<BorderPaint> {
+        self.captured
+    }
+
+    pub fn paint_for(self, state: BorderState) -> Option<BorderPaint> {
         match state {
-            BorderState::Unresponsive => self.unresponsive,
-            BorderState::Focused => self.focused,
-            BorderState::Urgent => self.urgent,
-            BorderState::Unfocused => self.unfocused,
+            BorderState::Unresponsive => Some(self.unresponsive),
+            BorderState::Captured => self.captured,
+            BorderState::Focused => Some(self.focused),
+            BorderState::Urgent => Some(self.urgent),
+            BorderState::Pinned => self.pinned,
+            BorderState::Above => self.above,
+            BorderState::Unfocused => Some(self.unfocused),
         }
     }
 
@@ -108,6 +147,18 @@ impl BorderConfig {
     pub(crate) fn set_unresponsive(&mut self, paint: BorderPaint) {
         self.unresponsive = paint;
     }
+
+    pub(crate) fn set_pinned(&mut self, paint: BorderPaint) {
+        self.pinned = Some(paint);
+    }
+
+    pub(crate) fn set_above(&mut self, paint: BorderPaint) {
+        self.above = Some(paint);
+    }
+
+    pub(crate) fn set_captured(&mut self, paint: BorderPaint) {
+        self.captured = Some(paint);
+    }
 }
 
 impl Default for BorderConfig {
@@ -119,6 +170,9 @@ impl Default for BorderConfig {
             unfocused: BorderPaint::solid(Rgba::new(0x33, 0x33, 0x38, 0xff)),
             urgent: BorderPaint::solid(Rgba::new(0xf7, 0x76, 0x8e, 0xff)),
             unresponsive: BorderPaint::solid(Rgba::new(0xe0, 0xaf, 0x68, 0xff)),
+            pinned: None,
+            above: None,
+            captured: None,
         }
     }
 }

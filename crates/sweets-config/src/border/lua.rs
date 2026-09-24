@@ -54,12 +54,21 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         "unresponsive" => set_paint(value, "border.unresponsive", |paint| {
             config.border_mut().set_unresponsive(paint);
         }),
+        "pinned" => set_paint(value, "border.pinned", |paint| {
+            config.border_mut().set_pinned(paint);
+        }),
+        "above" => set_paint(value, "border.above", |paint| {
+            config.border_mut().set_above(paint);
+        }),
+        "captured" => set_paint(value, "border.captured", |paint| {
+            config.border_mut().set_captured(paint);
+        }),
         _ => Err(schema_error(format!("unknown border field `{key}`"))),
     })
 }
 
 /// parses a rule's border, which is either a boolean or a table naming any
-/// of width, focused, unfocused, urgent and unresponsive
+/// of width and the global border states
 pub(crate) fn parse_override(value: Value, field: &str) -> mlua::Result<BorderOverride> {
     if let Value::Boolean(enabled) = value {
         return Ok(BorderOverride {
@@ -74,7 +83,7 @@ pub(crate) fn parse_override(value: Value, field: &str) -> mlua::Result<BorderOv
     let Value::Table(table) = value else {
         return Err(schema_error(format!(
             "{field} must be false, true, or a table naming width, focused, \
-             unfocused, urgent, or unresponsive"
+             unfocused, urgent, unresponsive, pinned, above, or captured"
         )));
     };
     let mut resolved = BorderOverride::default();
@@ -105,11 +114,23 @@ pub(crate) fn parse_override(value: Value, field: &str) -> mlua::Result<BorderOv
             resolved.unresponsive = Some(parse_paint(value, &format!("{field}.unresponsive"))?);
             Ok(())
         }
+        "pinned" => {
+            resolved.pinned = Some(parse_paint(value, &format!("{field}.pinned"))?);
+            Ok(())
+        }
+        "above" => {
+            resolved.above = Some(parse_paint(value, &format!("{field}.above"))?);
+            Ok(())
+        }
+        "captured" => {
+            resolved.captured = Some(parse_paint(value, &format!("{field}.captured"))?);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown {field} field `{key}`"))),
     })?;
     if resolved.is_empty() {
         return Err(schema_error(format!(
-            "{field} requires a width, focused, unfocused, urgent, or unresponsive field"
+            "{field} requires a width, focused, unfocused, urgent, unresponsive, pinned, above, or captured field"
         )));
     }
     Ok(resolved)

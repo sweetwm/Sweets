@@ -204,6 +204,10 @@ sweets.border({
     urgent = colors.red,
     -- A window that ignored a close for five seconds; see force_close.
     unresponsive = colors.yellow,
+    -- Optional live markers; leave unset to use the ordinary focus paint.
+    -- pinned = colors.blue,
+    -- above = colors.green,
+    -- captured = colors.red,
 })
 
 -- Managed window corner radius in logical pixels.

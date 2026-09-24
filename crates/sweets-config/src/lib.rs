@@ -59,7 +59,9 @@ pub use binding::{
     MonitorPower, RecentWindowsScope, ResizeAxis, ResizeDirection, ScrollDirection, StackingToggle,
 };
 pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
-pub use border::{BorderConfig, BorderOverride, BorderPaint, BorderState, BorderWidthOverride};
+pub use border::{
+    BorderConfig, BorderFacts, BorderOverride, BorderPaint, BorderState, BorderWidthOverride,
+};
 pub use border_resize::BorderResize;
 pub use cursor::CursorConfig;
 pub use edges::Edges;

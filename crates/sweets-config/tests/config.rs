@@ -123,6 +123,42 @@ fn border_colors_accept_gradients() -> Result<(), sweets_config::ConfigError> {
     Ok(())
 }
 
+#[test]
+fn optional_live_border_paints_load_for_global_and_window_rule()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br##"sweets.border({ pinned = "#112233", above = "#445566", captured = { "#778899", "#aabbcc" } })
+        sweets.window_rule({ app_id = "demo", border = { captured = "#ddeeff" } })"##,
+    )?;
+    assert_eq!(
+        stops(config.border().pinned().expect("configured pinned paint")),
+        vec![[0x11, 0x22, 0x33, 0xff]]
+    );
+    assert_eq!(
+        stops(config.border().above().expect("configured above paint")),
+        vec![[0x44, 0x55, 0x66, 0xff]]
+    );
+    assert_eq!(
+        stops(
+            config
+                .border()
+                .captured()
+                .expect("configured captured paint")
+        ),
+        vec![[0x77, 0x88, 0x99, 0xff], [0xaa, 0xbb, 0xcc, 0xff]]
+    );
+    let identity = sweets_config::ViewIdentity::xdg(Some("demo".to_owned()), None, false, false);
+    let overlay =
+        sweets_config::resolve_view_appearance(config.window(), config.window_rules(), &identity)
+            .border();
+    assert_eq!(
+        stops(overlay.captured().expect("configured captured paint")),
+        vec![[0xdd, 0xee, 0xff, 0xff]]
+    );
+    Ok(())
+}
+
 fn source() -> &'static Path {
     Path::new("/test/sweets.lua")
 }
