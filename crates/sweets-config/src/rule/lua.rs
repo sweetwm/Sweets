@@ -145,7 +145,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
             }
             "monitor" if api.accepts_opening() => {
                 opening_property = true;
-                monitor = Some(nonempty_string(value, "window rule monitor")?);
+                monitor = Some(crate::output::lua::parse_selector(value)?);
                 Ok(())
             }
             "floating" if api.accepts_opening() => {
@@ -685,14 +685,6 @@ fn parse_stacking(value: Value) -> mlua::Result<WindowStacking> {
             "window rule stacking must be normal, above, or below",
         )),
     }
-}
-
-fn nonempty_string(value: Value, field: &str) -> mlua::Result<String> {
-    let value = string_value(value, field)?;
-    if value.is_empty() {
-        return Err(schema_error(format!("{field} must not be empty")));
-    }
-    Ok(value)
 }
 
 pub(crate) fn table_value(value: Value, field: &str) -> mlua::Result<Table> {

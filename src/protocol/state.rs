@@ -311,6 +311,7 @@ impl State {
             ),
             cursor_theme,
             outputs: Vec::new(),
+            monitor_identities: Vec::new(),
             retired_output_globals: Vec::new(),
             timing_surfaces: Vec::new(),
             frame_diagnostics: crate::frame::FrameDiagnostics::new(),

@@ -15,7 +15,7 @@ use tracing::info;
 
 use super::State;
 use super::pointer_extensions::PointerSuspension;
-use crate::desktop::{OutputDescriptor, OutputIdentity};
+use crate::desktop::{MonitorOutputIdentity, OutputDescriptor, OutputIdentity};
 
 pub(in crate::protocol) struct RegisteredOutput {
     pub(in crate::protocol) output: Output,
@@ -25,6 +25,20 @@ pub(in crate::protocol) struct RegisteredOutput {
 }
 
 impl State {
+    pub(crate) fn set_monitor_identities(
+        &mut self,
+        outputs: Vec<crate::backend::output_config::ConnectedOutput>,
+    ) {
+        self.monitor_identities = outputs
+            .into_iter()
+            .map(|output| MonitorOutputIdentity {
+                connector: output.name,
+                make: output.identity.make,
+                model: output.identity.model,
+                serial: output.identity.serial,
+            })
+            .collect();
+    }
     pub(in crate::protocol) fn output_name_from_resource(
         &self,
         resource: &smithay::reexports::wayland_server::protocol::wl_output::WlOutput,
@@ -317,19 +331,28 @@ impl State {
             .map(|output| {
                 let location = output.output.current_location();
                 let properties = output.output.physical_properties();
-                OutputDescriptor::new(
+                let name = output.output.name();
+                let descriptor = OutputDescriptor::new(
                     OutputIdentity::new(
-                        &output.output.name(),
+                        &name,
                         &properties.make,
                         &properties.model,
                         &properties.serial_number,
                     ),
-                    output.output.name(),
+                    name.clone(),
                     crate::layout::LayoutRect::new(
                         (location.x, location.y),
                         (output.size.w, output.size.h),
                     ),
-                )
+                );
+                match self
+                    .monitor_identities
+                    .iter()
+                    .find(|identity| identity.connector == name)
+                {
+                    Some(identity) => descriptor.with_monitor_identity(identity.clone()),
+                    None => descriptor,
+                }
             })
             .collect()
     }

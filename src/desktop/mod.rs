@@ -176,6 +176,27 @@ pub(crate) struct OutputDescriptor {
     identity: OutputIdentity,
     name: String,
     bounds: LayoutRect,
+    monitor_identity: MonitorOutputIdentity,
+}
+
+/// EDID identity supplied by the backend, separate from Smithay's output label
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct MonitorOutputIdentity {
+    pub(crate) connector: String,
+    pub(crate) make: Option<String>,
+    pub(crate) model: Option<String>,
+    pub(crate) serial: Option<String>,
+}
+
+impl MonitorOutputIdentity {
+    fn borrowed(&self) -> sweets_config::MonitorIdentity<'_> {
+        sweets_config::MonitorIdentity {
+            connector: &self.connector,
+            make: self.make.as_deref(),
+            model: self.model.as_deref(),
+            serial: self.serial.as_deref(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -201,9 +222,18 @@ impl OutputDescriptor {
     pub(crate) fn new(identity: OutputIdentity, name: String, bounds: LayoutRect) -> Self {
         Self {
             identity,
+            monitor_identity: MonitorOutputIdentity {
+                connector: name.clone(),
+                ..MonitorOutputIdentity::default()
+            },
             name,
             bounds,
         }
+    }
+
+    pub(crate) fn with_monitor_identity(mut self, identity: MonitorOutputIdentity) -> Self {
+        self.monitor_identity = identity;
+        self
     }
 
     pub(crate) fn bounds(&self) -> LayoutRect {
@@ -471,6 +501,7 @@ struct OutputRecord {
     id: OutputId,
     identity: OutputIdentity,
     name: String,
+    monitor_identity: MonitorOutputIdentity,
     bounds: LayoutRect,
     work_area_source: LayoutRect,
     work_area: LayoutRect,
@@ -489,7 +520,7 @@ struct OutputMemory {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WorkspacePin {
     workspace: WorkspaceId,
-    monitor: String,
+    monitor: sweets_config::MonitorSelector,
 }
 
 #[derive(Clone)]

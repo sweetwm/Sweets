@@ -332,7 +332,7 @@ impl ShellState {
         if report.monitor_missing {
             warn!(
                 ?view,
-                monitor = decision.policy().monitor(),
+                monitor = ?decision.policy().monitor(),
                 "opening-rule monitor is unavailable; retaining fallback workspace"
             );
         }

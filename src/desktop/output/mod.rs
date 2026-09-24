@@ -490,6 +490,15 @@ mod tests {
         OutputDescriptor::test(name, LayoutRect::new((x, 0), (800, 600)))
     }
 
+    fn identified_output(name: &str, x: i32, serial: &str) -> OutputDescriptor {
+        output(name, x).with_monitor_identity(super::super::MonitorOutputIdentity {
+            connector: name.to_owned(),
+            make: Some("DEL".to_owned()),
+            model: Some("Panel".to_owned()),
+            serial: Some(serial.to_owned()),
+        })
+    }
+
     fn workspace(number: u8) -> WorkspaceId {
         WorkspaceId::from_number(number).unwrap_or(super::super::DEFAULT_WORKSPACE)
     }
@@ -796,5 +805,46 @@ mod tests {
             2
         );
         assert!(!desktop.replace_workspace_rules(config.workspace_rules()));
+    }
+
+    #[test]
+    fn description_pin_follows_a_panel_across_connectors_and_disconnect() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            identified_output("DP-1", 0, "A"),
+            identified_output("DP-2", 800, "B"),
+        ]);
+        let view = desktop.create_view(false).expect("workspace has room");
+        assert!(desktop.map_view(view));
+        let config = workspace_rules(
+            br#"sweets.workspace(1, { monitor = { make = "DEL", serial = "B" } })"#,
+        );
+        assert!(desktop.replace_workspace_rules(config.workspace_rules()));
+        assert_eq!(desktop.output_name_for_view(view), Some("DP-2"));
+
+        desktop.sync_outputs(vec![identified_output("DP-1", 0, "A")]);
+        assert_eq!(desktop.output_name_for_view(view), Some("DP-1"));
+
+        desktop.sync_outputs(vec![
+            identified_output("DP-1", 0, "B"),
+            identified_output("DP-2", 800, "A"),
+        ]);
+        assert_eq!(desktop.output_name_for_view(view), Some("DP-1"));
+    }
+
+    #[test]
+    fn ambiguous_description_pin_chooses_the_first_connector_name() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            identified_output("DP-2", 800, "B"),
+            identified_output("DP-1", 0, "A"),
+        ]);
+        let view = desktop
+            .create_view_on_workspace(false, workspace(1))
+            .expect("workspace has room");
+        assert!(desktop.map_view(view));
+        let config = workspace_rules(br#"sweets.workspace(1, { monitor = { make = "DEL" } })"#);
+        assert!(desktop.replace_workspace_rules(config.workspace_rules()));
+        assert_eq!(desktop.output_name_for_view(view), Some("DP-1"));
     }
 }

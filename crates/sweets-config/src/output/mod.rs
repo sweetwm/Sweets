@@ -221,7 +221,7 @@ impl MonitorRule {
 pub struct WorkspaceRule {
     number: u8,
     name: Option<String>,
-    monitor: Option<String>,
+    monitor: Option<MonitorSelector>,
     layout: Option<crate::LayoutKind>,
     style: crate::StyleOverride,
 }
@@ -230,7 +230,7 @@ impl WorkspaceRule {
     pub(crate) fn new(
         number: u8,
         name: Option<String>,
-        monitor: Option<String>,
+        monitor: Option<MonitorSelector>,
         layout: Option<crate::LayoutKind>,
         style: crate::StyleOverride,
     ) -> Self {
@@ -253,9 +253,9 @@ impl WorkspaceRule {
         self.name.as_deref()
     }
 
-    /// user-visible connector name used as this workspace's home, if pinned
-    pub fn monitor(&self) -> Option<&str> {
-        self.monitor.as_deref()
+    /// selector used as this workspace's home, if pinned
+    pub fn monitor(&self) -> Option<&MonitorSelector> {
+        self.monitor.as_ref()
     }
 
     /// the layout this workspace starts in, or layout.default when omitted
@@ -345,7 +345,7 @@ impl OutputBuilder {
 
     pub(crate) fn push_workspace(&mut self, rule: WorkspaceRule) -> Result<(), String> {
         let number = rule.number();
-        if rule.monitor().is_some_and(str::is_empty) {
+        if rule.monitor().and_then(MonitorSelector::connector) == Some("") {
             return Err("workspace monitor name must not be empty".to_owned());
         }
         if rule.name.is_none()

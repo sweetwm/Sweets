@@ -416,11 +416,8 @@ impl Backend {
         output_config::startup_focus_output(&self.connected_for_resolution(), rules)
     }
 
-    /// the connected outputs as monitor-rule resolution sees them
-    ///
-    /// Only the native backend has an EDID to match a description against, the
-    /// others carry their connector name and nothing else
-    fn connected_for_resolution(&self) -> Vec<output_config::ConnectedOutput> {
+    /// connected outputs as monitor rule resolution sees them
+    pub(crate) fn connected_for_resolution(&self) -> Vec<output_config::ConnectedOutput> {
         let bare = |name: String| output_config::ConnectedOutput {
             name,
             identity: output_config::OutputIdentity::default(),
@@ -433,11 +430,46 @@ impl Backend {
         match self {
             Self::Native(backend) => backend.connected_for_resolution(),
             Self::Nested(backend) => vec![bare(backend.output().name())],
-            Self::Headless(backend) => backend
-                .outputs()
-                .into_iter()
-                .map(|(output, _)| bare(output.name()))
-                .collect(),
+            Self::Headless(backend) => backend.connected_for_resolution(),
+        }
+    }
+
+    pub(crate) fn log_policy_selector_resolutions(
+        &self,
+        workspace_rules: &[sweets_config::WorkspaceRule],
+        window_rules: &[sweets_config::WindowRule],
+    ) {
+        let mut outputs = self.connected_for_resolution();
+        outputs.sort_by(|left, right| left.name.cmp(&right.name));
+        let report = |kind: &str, number: usize, selector: &sweets_config::MonitorSelector| {
+            let matched = outputs
+                .iter()
+                .find(|output| selector.matches(&output.monitor_identity()));
+            match matched {
+                Some(output) => tracing::info!(
+                    kind,
+                    number,
+                    ?selector,
+                    output = output.name,
+                    "policy monitor selector resolved"
+                ),
+                None => tracing::warn!(
+                    kind,
+                    number,
+                    ?selector,
+                    "policy monitor selector matches no connected output"
+                ),
+            }
+        };
+        for rule in workspace_rules {
+            if let Some(selector) = rule.monitor() {
+                report("workspace", usize::from(rule.number()), selector);
+            }
+        }
+        for (index, rule) in window_rules.iter().enumerate() {
+            if let Some(selector) = rule.policy().monitor() {
+                report("window_rule", index + 1, selector);
+            }
         }
     }
 

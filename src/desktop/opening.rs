@@ -35,7 +35,8 @@ impl DesktopState {
                     let output = self
                         .outputs
                         .iter()
-                        .find(|output| output.name == monitor)
+                        .filter(|output| monitor.matches(&output.monitor_identity.borrowed()))
+                        .min_by(|left, right| left.name.cmp(&right.name))
                         .map(|output| output.id);
                     report.monitor_missing = output.is_none();
                     output
@@ -51,7 +52,12 @@ impl DesktopState {
                     })
                     .or_else(|| {
                         let monitor = policy.monitor()?;
-                        self.workspace_for_output_name(monitor)
+                        let output = self
+                            .outputs
+                            .iter()
+                            .filter(|output| monitor.matches(&output.monitor_identity.borrowed()))
+                            .min_by(|left, right| left.name.cmp(&right.name))?;
+                        self.workspace_for_output_name(&output.name)
                     })
             })
             .flatten();
@@ -389,6 +395,35 @@ mod tests {
             ),
         ]);
         desktop
+    }
+
+    #[test]
+    fn opening_description_resolves_at_the_pre_map_fence() {
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+        let policy = policy(
+            r#"sweets.window_rule({ app_id = "app", monitor = { make = "DEL", serial = "B" } })"#,
+            &identity,
+        );
+        let mut desktop = DesktopState::default();
+        let target = OutputDescriptor::test("DP-2", LayoutRect::new((800, 0), (800, 600)))
+            .with_monitor_identity(crate::desktop::MonitorOutputIdentity {
+                connector: "DP-2".to_owned(),
+                make: Some("DEL".to_owned()),
+                model: Some("Panel".to_owned()),
+                serial: Some("B".to_owned()),
+            });
+        desktop.sync_outputs(vec![
+            OutputDescriptor::test("DP-1", LayoutRect::new((0, 0), (800, 600))),
+            target,
+        ]);
+        let id = desktop
+            .create_view(false)
+            .expect("view allocation succeeds");
+        assert_eq!(
+            desktop.apply_opening_policy(id, &policy, true, None),
+            OpeningPlacementReport::default()
+        );
+        assert_eq!(desktop.output_name_for_view(id), Some("DP-2"));
     }
 
     #[test]
