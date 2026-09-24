@@ -177,8 +177,10 @@ impl WorkspaceManagerState {
         };
 
         let output_changed = self.workspaces[index].snapshot.output_name != snapshot.output_name;
-        let state_changed = self.workspaces[index].snapshot.active != snapshot.active;
-        if !output_changed && !state_changed {
+        let state_changed = self.workspaces[index].snapshot.active != snapshot.active
+            || self.workspaces[index].snapshot.urgent != snapshot.urgent;
+        let name_changed = self.workspaces[index].snapshot.name != snapshot.name;
+        if !output_changed && !state_changed && !name_changed {
             return false;
         }
 
@@ -189,8 +191,16 @@ impl WorkspaceManagerState {
         if output_changed {
             self.send_membership(&self.workspaces[index], true);
         }
+        if name_changed {
+            for instance in &self.workspaces[index].instances {
+                instance.name(self.workspaces[index].snapshot.name.clone());
+            }
+        }
         if state_changed {
-            let state = workspace_state(self.workspaces[index].snapshot.active);
+            let state = workspace_state(
+                self.workspaces[index].snapshot.active,
+                self.workspaces[index].snapshot.urgent,
+            );
             for instance in &self.workspaces[index].instances {
                 instance.state(state);
             }
@@ -257,7 +267,7 @@ impl WorkspaceManagerState {
 }
 
 impl State {
-    pub(in crate::protocol) fn sync_workspace_protocol(&mut self) {
+    pub(crate) fn sync_workspace_protocol(&mut self) {
         let outputs = self
             .outputs
             .iter()
@@ -311,24 +321,27 @@ impl WorkspaceData {
         manager.workspace(&workspace);
         let number = self.snapshot.id.number();
         workspace.id(self.snapshot.protocol_id.clone());
-        workspace.name(number.to_string());
+        workspace.name(self.snapshot.name.clone());
         workspace.coordinates(
             [0_u32, u32::from(number.saturating_sub(1))]
                 .into_iter()
                 .flat_map(u32::to_ne_bytes)
                 .collect(),
         );
-        workspace.state(workspace_state(self.snapshot.active));
+        workspace.state(workspace_state(self.snapshot.active, self.snapshot.urgent));
         workspace.capabilities(ext_workspace_handle_v1::WorkspaceCapabilities::Activate);
         self.instances.push(workspace.clone());
         Some(workspace)
     }
 }
 
-fn workspace_state(active: bool) -> ext_workspace_handle_v1::State {
+fn workspace_state(active: bool, urgent: bool) -> ext_workspace_handle_v1::State {
+    let mut state = ext_workspace_handle_v1::State::empty();
     if active {
-        ext_workspace_handle_v1::State::Active
-    } else {
-        ext_workspace_handle_v1::State::empty()
+        state |= ext_workspace_handle_v1::State::Active;
     }
+    if urgent {
+        state |= ext_workspace_handle_v1::State::Urgent;
+    }
+    state
 }

@@ -21,6 +21,7 @@ impl XdgSystemBellHandler for State {
             return;
         }
         if changed {
+            self.sync_workspace_protocol();
             self.redraw_requested = true;
             debug!(
                 surface = ?surface.id(),

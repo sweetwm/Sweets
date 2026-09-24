@@ -105,7 +105,9 @@ pub enum Transform {
 pub struct WorkspaceSnapshot {
     pub id: WorkspaceId,
     pub output: Option<OutputId>,
+    pub name: String,
     pub active: bool,
+    pub urgent: bool,
     pub layout: LayoutKind,
     pub master_position: MasterPosition,
     /// mapped window IDs owned by this numbered workspace, in creation order
@@ -361,7 +363,7 @@ pub enum RuleBackend {
 #[serde(deny_unknown_fields)]
 pub struct OpeningPolicySnapshot {
     pub workspace: Option<WorkspaceId>,
-    pub monitor: Option<OutputId>,
+    pub monitor: Option<RuleMonitorSelectorSnapshot>,
     pub floating: Option<bool>,
     pub focus: Option<bool>,
     pub size: Option<RuleSizeSnapshot>,
@@ -371,6 +373,20 @@ pub struct OpeningPolicySnapshot {
     pub adaptive_sync: Option<bool>,
     pub stacking: Option<RuleStacking>,
     pub corner_radius: Option<CornerRadiusSnapshot>,
+}
+
+/// the selector an opening rule requested, before it was resolved to an output
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RuleMonitorSelectorSnapshot {
+    Connector {
+        connector: OutputId,
+    },
+    Description {
+        make: Option<String>,
+        model: Option<String>,
+        serial: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -637,6 +653,8 @@ pub struct BindingSnapshot {
     pub argument: Option<String>,
     pub description: Option<String>,
     pub allow_when_locked: bool,
+    pub allow_inhibiting: bool,
+    pub all_modes: bool,
     pub repeating: bool,
     pub on: BindingEdge,
     pub cooldown_ms: u16,
@@ -657,6 +675,35 @@ mod tests {
         SwitchKind, SwitchSnapshot, SwitchState, Transform,
     };
     use crate::{InputId, OutputId};
+
+    #[test]
+    fn tagged_monitor_selectors_round_trip_without_changing_policy_meaning() {
+        for selector in [
+            super::RuleMonitorSelectorSnapshot::Connector {
+                connector: OutputId("DP-1".to_owned()),
+            },
+            super::RuleMonitorSelectorSnapshot::Description {
+                make: Some("DEL".to_owned()),
+                model: Some("Panel".to_owned()),
+                serial: None,
+            },
+        ] {
+            let policy = OpeningPolicySnapshot {
+                monitor: Some(selector),
+                ..OpeningPolicySnapshot::default()
+            };
+            let encoded = serde_json::to_string(&policy).expect("encode selector");
+            let decoded: OpeningPolicySnapshot =
+                serde_json::from_str(&encoded).expect("decode selector");
+            assert_eq!(decoded, policy);
+        }
+        assert!(
+            serde_json::from_str::<OpeningPolicySnapshot>(
+                r#"{"monitor":{"kind":"connector","connector":"DP-1","extra":true}}"#,
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn opening_corner_radius_round_trips_in_css_order() {

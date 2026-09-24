@@ -90,6 +90,10 @@ impl CompositorHandler for State {
         let membership_changed = input_method_mapping_changed
             || layer_commit.membership_changed
             || !matches!(transition, SurfaceTransition::None);
+        let toplevel_membership_changed = matches!(
+            &transition,
+            SurfaceTransition::Mapped(_) | SurfaceTransition::Unmapped(_)
+        );
         let mut mapped_toplevel = None;
         let repair_pointer = match transition {
             SurfaceTransition::None => {
@@ -130,6 +134,9 @@ impl CompositorHandler for State {
         if membership_changed {
             self.sync_surface_output_membership();
             self.sync_foreign_toplevel_protocol();
+        }
+        if toplevel_membership_changed {
+            self.sync_workspace_protocol();
         }
         if repair_pointer {
             self.repair_pointer();

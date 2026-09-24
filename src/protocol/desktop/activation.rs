@@ -204,6 +204,9 @@ impl XdgActivationHandler for State {
                     return;
                 }
                 self.redraw_requested |= changed;
+                if changed {
+                    self.sync_workspace_protocol();
+                }
             }
             ActivationOutcome::Focus => {
                 let (managed, change) = self.shell.activate_toplevel(&surface);

@@ -7,8 +7,8 @@ use sweets_ipc::{
     MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputId, OutputSnapshot,
     PROTOCOL_VERSION, PointerSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
     RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
-    RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking,
-    RuleStringPredicate, SpecialWorkspaceSnapshot, StringMatchSnapshot, Transform,
+    RuleMonitorSelectorSnapshot, RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot,
+    RuleStacking, RuleStringPredicate, SpecialWorkspaceSnapshot, StringMatchSnapshot, Transform,
     WindowIconBufferSnapshot, WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconQuery,
     WindowIconSnapshot, WindowId, WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceId,
     WorkspaceSelector, WorkspaceSnapshot,
@@ -427,7 +427,9 @@ fn workspace_snapshot(
     Ok(WorkspaceSnapshot {
         id: WorkspaceId(snapshot.id.number()),
         output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
+        name: snapshot.name,
         active: snapshot.active,
+        urgent: snapshot.urgent,
         layout: ipc_layout(snapshot.layout),
         master_position: ipc_master_position(snapshot.master_position),
         windows: snapshot
@@ -700,7 +702,11 @@ fn string_match_snapshot(matcher: &sweets_config::StringMatch) -> StringMatchSna
 fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPolicySnapshot {
     OpeningPolicySnapshot {
         workspace: policy.workspace().map(WorkspaceId),
-        monitor: policy.monitor().map(|name| OutputId(bounded(name))),
+        monitor: policy
+            .monitor()
+            .map(|name| RuleMonitorSelectorSnapshot::Connector {
+                connector: OutputId(bounded(name)),
+            }),
         floating: policy.floating(),
         focus: policy.focus(),
         size: policy.size().map(|size| RuleSizeSnapshot {
@@ -895,6 +901,29 @@ mod tests {
         assert_eq!(snapshot.appearance.blur_ignore_alpha, Some(0.35));
         assert!(!snapshot.appearance.global_blur_enabled);
         assert!(!snapshot.appearance.blur_effect_requested);
+    }
+
+    #[test]
+    fn connector_rule_diagnostic_reports_the_requested_selector() {
+        let config = sweets_config::load_source(
+            Path::new("/test/rule-monitor-ipc.lua"),
+            br#"sweets.window_rule({ app_id = "app", monitor = "DP-1" })"#,
+        )
+        .expect("connector rule loads");
+        let policy = config
+            .resolve_opening_policy(&sweets_config::ViewIdentity::xdg(
+                Some("app".to_owned()),
+                None,
+                false,
+                false,
+            ))
+            .expect("rule resolves");
+        assert_eq!(
+            opening_policy_snapshot(&policy).monitor,
+            Some(sweets_ipc::RuleMonitorSelectorSnapshot::Connector {
+                connector: sweets_ipc::OutputId("DP-1".to_owned()),
+            })
+        );
     }
 
     #[test]

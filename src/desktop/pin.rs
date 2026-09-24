@@ -233,7 +233,22 @@ mod tests {
         assert_eq!(desktop.set_view_pinned(pinned, true), PinOutcome::Pinned);
         assert_eq!(desktop.set_view_pinned(pinned, true), PinOutcome::Unchanged);
 
+        assert!(desktop.set_urgent(pinned));
+        assert!(
+            desktop
+                .workspace_snapshot(1, None)
+                .expect("workspace")
+                .expect("one")
+                .urgent
+        );
         assert!(desktop.switch_workspace(workspace(3)));
+        assert!(
+            desktop
+                .workspace_snapshot(3, None)
+                .expect("workspace")
+                .expect("three")
+                .urgent
+        );
         assert!(!desktop.is_visible(ordinary));
         assert!(desktop.is_visible(pinned));
         assert_eq!(

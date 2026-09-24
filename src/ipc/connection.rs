@@ -234,6 +234,8 @@ mod tests {
                 id: WorkspaceId(1),
                 output: Some(OutputId("\0".repeat(sweets_ipc::MAX_STRING_BYTES))),
                 active: false,
+                name: "x".repeat(32),
+                urgent: false,
                 layout: LayoutKind::Tile,
                 master_position: MasterPosition::Left,
                 windows: Vec::new(),

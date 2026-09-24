@@ -228,7 +228,10 @@ impl State {
         currently_active: Option<u32>,
     ) {
         if self.is_session_locked() || self.input_method_is_suspended() {
-            self.shell.set_x11_attention(window, true);
+            if self.shell.set_x11_attention(window, true) {
+                self.sync_workspace_protocol();
+                self.redraw_requested = true;
+            }
             return;
         }
         let already_focused = self.shell.focused_x11_window() == Some(window);
@@ -258,6 +261,9 @@ impl State {
             ActivationOutcome::Urgency => {
                 let changed = self.shell.set_x11_attention(window, true);
                 self.redraw_requested |= changed;
+                if changed {
+                    self.sync_workspace_protocol();
+                }
                 tracing::debug!(
                     window,
                     timestamp,
@@ -279,6 +285,7 @@ impl State {
     pub(crate) fn x11_property_changed(&mut self, window: u32) {
         self.shell.refresh_pending_x11_properties(window);
         self.shell.refresh_x11_relationships(window);
+        self.sync_workspace_protocol();
         self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
@@ -399,6 +406,9 @@ impl State {
                 .set_pending_x11_state(window, |state| state.urgent = urgent);
         }
         self.redraw_requested |= changed;
+        if changed {
+            self.sync_workspace_protocol();
+        }
     }
 
     pub(crate) fn x11_disconnected(&mut self) {
@@ -446,6 +456,7 @@ impl State {
             self.consider_follow_new_window(mapped);
         }
         self.sync_surface_output_membership();
+        self.sync_workspace_protocol();
         self.sync_foreign_toplevel_protocol();
         self.repair_pointer();
         self.redraw_requested = true;
@@ -457,6 +468,7 @@ impl State {
         self.leave_surface_outputs(root);
         self.repair_keyboard_focus();
         self.sync_surface_output_membership();
+        self.sync_workspace_protocol();
         self.sync_foreign_toplevel_protocol();
         self.repair_pointer();
         self.redraw_requested = true;

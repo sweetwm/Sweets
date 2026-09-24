@@ -274,6 +274,43 @@ mod tests {
     }
 
     #[test]
+    fn workspace_urgency_folds_mapped_members_including_minimized_views() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let first = desktop.create_view(false).expect("first");
+        let second = desktop.create_view(false).expect("second");
+        let focused = desktop.create_view(false).expect("focused");
+        assert!(desktop.map_view(first));
+        assert!(desktop.map_view(second));
+        assert!(desktop.map_view(focused));
+        assert!(desktop.set_urgent(first));
+        assert!(desktop.set_urgent(second));
+        assert!(desktop.set_minimized(first, true));
+        let current = |desktop: &DesktopState| {
+            desktop
+                .workspace_snapshots()
+                .into_iter()
+                .find(|workspace| workspace.id.number() == 1)
+                .expect("workspace one")
+        };
+        assert!(current(&desktop).urgent);
+        assert!(current(&desktop).windows.contains(&first));
+        assert!(desktop.set_urgent_state(first, false));
+        assert!(current(&desktop).urgent, "another urgent window remains");
+        assert!(desktop.set_urgent_state(second, false));
+        assert!(!current(&desktop).urgent);
+        assert!(desktop.set_urgent(second));
+        assert!(desktop.focus(second));
+        assert!(
+            !current(&desktop).urgent,
+            "focus clears the last urgent mark"
+        );
+    }
+
+    #[test]
     fn smart_borders_ignore_floats_and_urgency_clears_on_focus_and_unmap() {
         let mut desktop = DesktopState::default();
         let bounds = LayoutRect::new((0, 0), (1000, 800));

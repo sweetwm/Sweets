@@ -52,14 +52,15 @@ impl OutputOverrides {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct WorkspaceOverride {
     style: StyleLayer,
     layout: Option<LayoutKind>,
+    name: Option<String>,
 }
 
 /// the workspace level, one entry per workspace number
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct WorkspaceOverrides(
     [WorkspaceOverride; sweets_config::WORKSPACE_COUNT_MAX as usize],
 );
@@ -72,18 +73,21 @@ impl WorkspaceOverrides {
                 *entry = WorkspaceOverride {
                     style: StyleLayer::from_config(rule.style()),
                     layout: rule.layout(),
+                    name: rule.name().map(str::to_owned),
                 };
             }
         }
         overrides
     }
 
-    fn get(&self, number: u8) -> WorkspaceOverride {
+    fn get(&self, number: u8) -> Option<&WorkspaceOverride> {
         usize::from(number)
             .checked_sub(1)
             .and_then(|index| self.0.get(index))
-            .copied()
-            .unwrap_or_default()
+    }
+
+    pub(super) fn name(&self, number: u8) -> Option<&str> {
+        self.get(number).and_then(|entry| entry.name.as_deref())
     }
 
     fn entry_mut(&mut self, number: u8) -> Option<&mut WorkspaceOverride> {
@@ -100,6 +104,7 @@ impl WorkspaceOverrides {
                 *entry = WorkspaceOverride {
                     style: *style,
                     layout: *layout,
+                    name: None,
                 };
             }
         }
@@ -129,7 +134,16 @@ impl DesktopState {
         if self.workspace_overrides == overrides {
             return false;
         }
+        let layout_or_style_changed = self
+            .workspace_overrides
+            .0
+            .iter()
+            .zip(overrides.0.iter())
+            .any(|(before, after)| before.layout != after.layout || before.style != after.style);
         self.workspace_overrides = overrides;
+        if !layout_or_style_changed {
+            return false;
+        }
         let default_layout = self.default_layout;
         for workspace in self
             .workspaces
@@ -137,7 +151,11 @@ impl DesktopState {
             .filter(|workspace| !workspace.layout_overridden)
         {
             let number = workspace.id.numbered().map_or(0, |id| id.number());
-            workspace.layout = overrides.get(number).layout.unwrap_or(default_layout);
+            workspace.layout = self
+                .workspace_overrides
+                .get(number)
+                .and_then(|entry| entry.layout)
+                .unwrap_or(default_layout);
         }
         self.retile_shown_workspaces();
         !self.outputs.is_empty()
@@ -147,7 +165,11 @@ impl DesktopState {
     pub(super) fn configured_layout(&self, workspace: WorkspaceRef) -> LayoutKind {
         workspace
             .numbered()
-            .and_then(|id| self.workspace_overrides.get(id.number()).layout)
+            .and_then(|id| {
+                self.workspace_overrides
+                    .get(id.number())
+                    .and_then(|entry| entry.layout)
+            })
             .unwrap_or(self.default_layout)
     }
 
@@ -209,7 +231,11 @@ impl DesktopState {
             .unwrap_or_default();
         let place = workspace
             .numbered()
-            .map(|id| self.workspace_overrides.get(id.number()).style)
+            .and_then(|id| {
+                self.workspace_overrides
+                    .get(id.number())
+                    .map(|entry| entry.style)
+            })
             .unwrap_or_default();
         [output, place]
     }

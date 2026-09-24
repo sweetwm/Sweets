@@ -532,6 +532,10 @@ impl State {
         } else {
             false
         };
+        if workspace_rules_changed {
+            // name-only reload changes no workspace placement.
+            self.sync_workspace_protocol();
+        }
         if monitor_rules_changed {
             if !output_positions_changed {
                 self.sync_output_administration();

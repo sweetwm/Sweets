@@ -241,10 +241,24 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
             .ok_or_else(|| schema_error("sweets.workspace requires a rule table"))?,
         "workspace rule",
     )?;
+    let mut name = None;
     let mut monitor = None;
     let mut layout = None;
     let mut style = StyleOverride::default();
     for_each_string_field(table, "workspace", |key, value| match key.as_str() {
+        "name" => {
+            let label = string_value(value, "workspace name")?;
+            if label.trim().is_empty()
+                || label.chars().count() > 32
+                || label.chars().any(char::is_control)
+            {
+                return Err(schema_error(format!(
+                    "workspace {number} name must contain 1 to 32 printable characters"
+                )));
+            }
+            name = Some(label);
+            Ok(())
+        }
         "monitor" => {
             monitor = Some(string_value(value, "workspace monitor")?);
             Ok(())
@@ -259,7 +273,7 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
         _ => parse_section(&key, value, &mut style, "workspace")
             .unwrap_or_else(|| Err(schema_error(format!("unknown workspace field `{key}`")))),
     })?;
-    Ok(WorkspaceRule::new(number, monitor, layout, style))
+    Ok(WorkspaceRule::new(number, name, monitor, layout, style))
 }
 
 fn parse_position(value: Value) -> mlua::Result<(i32, i32)> {
