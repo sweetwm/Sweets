@@ -609,9 +609,10 @@ fn recent_window_bindings_accept_a_bounded_optional_scope() -> Result<(), sweets
         .bindings()
         .iter()
         .filter_map(|binding| match binding.action() {
-            BindingAction::RecentWindows { direction, scope } => {
-                Some((*direction, *scope, binding.cooldown().interval()))
-            }
+            BindingAction::RecentWindows {
+                direction,
+                selection,
+            } => Some((*direction, selection.scope, binding.cooldown().interval())),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -655,6 +656,48 @@ fn recent_window_bindings_accept_a_bounded_optional_scope() -> Result<(), sweets
         assert_eq!(error.kind(), ConfigErrorKind::Invalid);
     }
     Ok(())
+}
+
+#[test]
+fn recent_window_filter_table_and_existing_options_are_distinct()
+-> Result<(), sweets_config::ConfigError> {
+    use sweets_config::{RecentWindowsFilter, RecentWindowsSelection};
+
+    let loaded = load_source(
+        source(),
+        br#"
+        sweets.bind("Alt+grave", "recent_next", { scope = "monitor", filter = "app_id" }, { cooldown = 125 })
+        sweets.bind("Alt+Tab", "recent_previous", { cooldown = 250 })
+    "#,
+    )?;
+    let recent = loaded
+        .bindings()
+        .iter()
+        .filter(|binding| matches!(binding.action(), BindingAction::RecentWindows { .. }))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        recent[0].action(),
+        &BindingAction::RecentWindows {
+            direction: CycleDirection::Next,
+            selection: RecentWindowsSelection {
+                scope: RecentWindowsScope::Monitor,
+                filter: RecentWindowsFilter::AppId,
+            },
+        }
+    );
+    assert_eq!(recent[0].cooldown().interval(), Duration::from_millis(125));
+    assert_eq!(recent[1].cooldown().interval(), Duration::from_millis(250));
+    Ok(())
+}
+
+#[test]
+fn recent_window_filter_rejects_unknown_fields_and_values() {
+    for declaration in [
+        r#"sweets.bind("Alt+Tab", "recent_next", { filter = "title" })"#,
+        r#"sweets.bind("Alt+Tab", "recent_next", { scope = "all", bogus = true })"#,
+    ] {
+        assert!(load_source(source(), declaration.as_bytes()).is_err());
+    }
 }
 
 #[test]

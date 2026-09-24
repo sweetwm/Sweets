@@ -10,13 +10,15 @@ use crate::{
 };
 
 impl State {
-    /// one `recent_next` or `recent_previous`. Opening freezes the recency
-    /// order, so committing a focus part way through cannot reorder the list
-    /// under the user's hand
+    pub(crate) fn recent_windows_is_open(&self) -> bool {
+        self.switcher.is_open()
+    }
+
+    /// one recent_next or recent_previous
     pub(crate) fn advance_recent_windows(
         &mut self,
         direction: CycleDirection,
-        scope: sweets_config::RecentWindowsScope,
+        selection: sweets_config::RecentWindowsSelection,
     ) {
         if !self.switcher.config().enabled() {
             return;
@@ -34,7 +36,7 @@ impl State {
             Vec::new()
         } else {
             self.shell
-                .recent_window_entries(scope, self.switcher.config().max_windows())
+                .recent_window_entries(selection, self.switcher.config().max_windows())
         };
         let hold = self.held_binding_modifiers();
         match self
@@ -63,6 +65,10 @@ impl State {
     fn recent_windows_may_open(&self) -> bool {
         if self.pointer.is_grabbed() {
             debug!("declined to open the recent-windows switcher under a pointer grab");
+            return false;
+        }
+        if self.keyboard().is_grabbed() {
+            debug!("declined to open the recent-windows switcher under a keyboard grab");
             return false;
         }
         let sliding = self
@@ -107,6 +113,10 @@ impl State {
             self.cancel_recent_windows(SwitcherCancel::PointerGrab);
             return;
         }
+        if self.keyboard().is_grabbed() {
+            self.cancel_recent_windows(SwitcherCancel::KeyboardGrab);
+            return;
+        }
         if self.shortcuts_inhibited_for_keyboard_focus() {
             self.cancel_recent_windows(SwitcherCancel::ShortcutsInhibited);
             return;
@@ -119,11 +129,7 @@ impl State {
         }
     }
 
-    /// the modifiers that opened the switcher are all released, so its
-    /// selection becomes the focus. It is asked once per turn from the fold
-    /// above rather than from the key event, because a modifier held through a
-    /// keymap swap or a virtual keyboard never reaches the physical dispatcher
-    fn commit_recent_windows(&mut self) {
+    pub(crate) fn commit_recent_windows(&mut self) {
         let Some((selected, drawn)) = self.switcher.commit() else {
             return;
         };
@@ -148,9 +154,6 @@ impl State {
         self.refresh_switcher_overlay();
     }
 
-    /// a reload replaces the behavior and appearance, and closes a live
-    /// switcher: its frozen order and its held modifiers were both taken under
-    /// the previous configuration
     pub(crate) fn replace_recent_windows_config(
         &mut self,
         config: &sweets_config::RecentWindowsConfig,

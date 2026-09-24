@@ -12,8 +12,8 @@ use sweets_config::{
     BindingAction, BindingButton, BindingKey, BindingModeIndex, BindingModifiers, BindingScroll,
     BindingTrigger, ColumnEdge as ConfigColumnEdge, ColumnSide as ConfigColumnSide,
     CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
-    LayoutResetScope as ConfigLayoutResetScope, RecentWindowsScope, ResizeAxis as ConfigResizeAxis,
-    ResizeDirection as ConfigResizeDirection, ScrollDirection,
+    LayoutResetScope as ConfigLayoutResetScope, RecentWindowsSelection,
+    ResizeAxis as ConfigResizeAxis, ResizeDirection as ConfigResizeDirection, ScrollDirection,
 };
 use tracing::{debug, error, trace};
 
@@ -33,7 +33,9 @@ pub(crate) enum Action {
     ForceClose,
     FocusCycle(CycleDirection),
     FocusLast,
-    RecentWindows(CycleDirection, RecentWindowsScope),
+    RecentWindows(CycleDirection, RecentWindowsSelection),
+    CommitRecentWindows,
+    CancelRecentWindows,
     FocusUrgent,
     SwapWithMaster,
     RotateStack(CycleDirection),
@@ -113,6 +115,8 @@ impl Action {
             Self::FocusLast => "focus-last",
             Self::RecentWindows(CycleDirection::Next, _) => "recent-next",
             Self::RecentWindows(CycleDirection::Previous, _) => "recent-previous",
+            Self::CommitRecentWindows => "recent-commit",
+            Self::CancelRecentWindows => "recent-cancel",
             Self::FocusUrgent => "focus-urgent",
             Self::SwapWithMaster => "swap-with-master",
             Self::RotateStack(_) => "rotate-stack",
@@ -384,6 +388,27 @@ pub(super) fn binding_modifiers(modifiers: &ModifiersState) -> Option<BindingMod
 }
 
 impl ShortcutState {
+    pub(super) fn intercept_switcher_key(
+        &mut self,
+        keycode: Keycode,
+        state: KeyState,
+        keysym: u32,
+        switcher_open: bool,
+    ) -> Option<DispatchedAction> {
+        if !switcher_open || state != KeyState::Pressed {
+            return None;
+        }
+        let action = match keysym {
+            keysyms::KEY_Escape => Action::CancelRecentWindows,
+            keysyms::KEY_Return | keysyms::KEY_KP_Enter => Action::CommitRecentWindows,
+            _ => return None,
+        };
+        self.pending = None;
+        self.repeat.cancel(BindingRepeatCancel::OtherKeyPressed);
+        self.suppressed_keys.insert(keycode);
+        Some(DispatchedAction::denied(action))
+    }
+
     pub(super) fn new(config: &sweets_config::Config) -> Self {
         let mut state = Self {
             modes: Vec::new(),
@@ -1045,9 +1070,10 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::Minimize => Action::Minimize,
         BindingAction::RestoreMinimized => Action::RestoreMinimized,
         BindingAction::FocusLast => Action::FocusLast,
-        BindingAction::RecentWindows { direction, scope } => {
-            Action::RecentWindows(runtime_cycle(*direction), *scope)
-        }
+        BindingAction::RecentWindows {
+            direction,
+            selection,
+        } => Action::RecentWindows(runtime_cycle(*direction), *selection),
         BindingAction::FocusUrgent => Action::FocusUrgent,
         BindingAction::SwapWithMaster => Action::SwapWithMaster,
         BindingAction::RotateStack(direction) => Action::RotateStack(runtime_cycle(*direction)),
@@ -1175,6 +1201,49 @@ mod tests {
             "#,
         )
         .expect("test chord configuration should load")
+    }
+
+    #[test]
+    fn escape_cancels_an_open_switcher_and_its_release_stays_suppressed() {
+        let mut shortcuts = ShortcutState::new(&sweets_config::Config::default());
+        let code = Keycode::new(1);
+        let now = Instant::now();
+        let press =
+            shortcuts.intercept_switcher_key(code, KeyState::Pressed, key::KEY_Escape, true);
+        assert!(matches!(
+            press.map(|action| action.action),
+            Some(Action::CancelRecentWindows)
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                code,
+                KeyState::Released,
+                None,
+                Some(key::KEY_Escape),
+                None,
+                false,
+                now
+            ),
+            FilterResult::Intercept(None)
+        ));
+    }
+
+    #[test]
+    fn return_commits_only_while_the_switcher_is_open() {
+        let mut shortcuts = ShortcutState::new(&sweets_config::Config::default());
+        let code = Keycode::new(28);
+        assert!(
+            shortcuts
+                .intercept_switcher_key(code, KeyState::Pressed, key::KEY_Return, false)
+                .is_none()
+        );
+        let press =
+            shortcuts.intercept_switcher_key(code, KeyState::Pressed, key::KEY_Return, true);
+        assert!(matches!(
+            press.map(|action| action.action),
+            Some(Action::CommitRecentWindows)
+        ));
     }
 
     #[expect(

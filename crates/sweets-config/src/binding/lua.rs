@@ -5,7 +5,8 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use crate::{
     BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, GapsTarget,
     InputSelector, KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange,
-    MonitorPower, RecentWindowsScope, ResizeAxis, ResizeDirection, SpecialName, StackingToggle,
+    MonitorPower, RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis,
+    ResizeDirection, SpecialName, StackingToggle,
     binding::{BindOptions, BindingCooldown, BindingDescription, BindingOptions, DeclaredAction},
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -14,7 +15,7 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 8] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 10] = [
     "spawn",
     "workspace",
     "workspace_move",
@@ -23,6 +24,8 @@ const ACTIONS_WITH_ARGUMENT: [&str; 8] = [
     "mode",
     "toggle_input",
     "monitor_power",
+    "recent_next",
+    "recent_previous",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -147,8 +150,19 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
     let takes_argument = ACTIONS_WITH_ARGUMENT
         .iter()
         .any(|name| action.eq_ignore_ascii_case(name));
+    let recent_action = action.eq_ignore_ascii_case("recent_next")
+        || action.eq_ignore_ascii_case("recent_previous");
     let argument = if takes_argument {
-        arguments.pop_front().unwrap_or(Value::Nil)
+        match arguments.front() {
+            Some(Value::Table(table))
+                if recent_action
+                    && !table.contains_key("scope")?
+                    && !table.contains_key("filter")? =>
+            {
+                Value::Nil
+            }
+            _ => arguments.pop_front().unwrap_or(Value::Nil),
+        }
     } else {
         match arguments.front() {
             // table here is the options, anything else stays the argument so
@@ -367,13 +381,13 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
     if name.eq_ignore_ascii_case("recent_next") {
         return Ok(DeclaredAction::Action(BindingAction::RecentWindows {
             direction: CycleDirection::Next,
-            scope: recent_windows_scope(argument)?,
+            selection: recent_windows_selection(argument)?,
         }));
     }
     if name.eq_ignore_ascii_case("recent_previous") {
         return Ok(DeclaredAction::Action(BindingAction::RecentWindows {
             direction: CycleDirection::Previous,
-            scope: recent_windows_scope(argument)?,
+            selection: recent_windows_selection(argument)?,
         }));
     }
     if name.eq_ignore_ascii_case("gaps_grow") {
@@ -634,10 +648,43 @@ fn workspace(value: Value) -> mlua::Result<u8> {
     Ok(number as u8)
 }
 
-fn recent_windows_scope(value: Value) -> mlua::Result<RecentWindowsScope> {
+fn recent_windows_selection(value: Value) -> mlua::Result<RecentWindowsSelection> {
     if value.is_nil() {
-        return Ok(RecentWindowsScope::All);
+        return Ok(RecentWindowsSelection::default());
     }
+    if let Value::Table(table) = value {
+        let mut selection = RecentWindowsSelection::default();
+        for_each_field(
+            table,
+            "recent-windows binding argument",
+            |key, value| match key.as_str() {
+                "scope" => {
+                    selection.scope = recent_windows_scope(value)?;
+                    Ok(())
+                }
+                "filter" => {
+                    let filter = string_value(value, "recent-windows binding filter")?;
+                    if filter == "app_id" {
+                        selection.filter = RecentWindowsFilter::AppId;
+                        Ok(())
+                    } else {
+                        Err(schema_error("recent-windows binding filter must be app_id"))
+                    }
+                }
+                _ => Err(schema_error(format!(
+                    "unknown recent-windows binding field `{key}`"
+                ))),
+            },
+        )?;
+        return Ok(selection);
+    }
+    Ok(RecentWindowsSelection {
+        scope: recent_windows_scope(value)?,
+        ..Default::default()
+    })
+}
+
+fn recent_windows_scope(value: Value) -> mlua::Result<RecentWindowsScope> {
     let scope = string_value(value, "recent-windows binding scope")?;
     if scope.eq_ignore_ascii_case("workspace") {
         Ok(RecentWindowsScope::Workspace)

@@ -639,19 +639,61 @@ impl ShellState {
 
     pub(crate) fn recent_window_entries(
         &self,
-        scope: sweets_config::RecentWindowsScope,
+        selection: sweets_config::RecentWindowsSelection,
         limit: usize,
     ) -> Vec<crate::switcher::SwitcherEntry> {
-        self.desktop
-            .recent_views_in(scope)
+        let app_id = match selection.filter {
+            sweets_config::RecentWindowsFilter::None => None,
+            sweets_config::RecentWindowsFilter::AppId => {
+                let Some(focused) = self.desktop.focused() else {
+                    debug!("recent-windows app filter refused: no focused window");
+                    return Vec::new();
+                };
+                let Some(view) = self.views.iter().find(|view| view.id() == focused) else {
+                    debug!("recent-windows app filter refused: focused view is unavailable");
+                    return Vec::new();
+                };
+                let metadata = view.metadata();
+                let Some(id) = metadata
+                    .app_id
+                    .filter(|id| !id.is_empty())
+                    .or_else(|| metadata.class.filter(|id| !id.is_empty()))
+                else {
+                    debug!(
+                        "recent-windows app filter refused: focused window has no application ID"
+                    );
+                    return Vec::new();
+                };
+                Some(id)
+            }
+        };
+        let recent = self.desktop.recent_views_in(selection.scope);
+        if app_id.is_some() && recent.first().copied() != self.desktop.focused() {
+            debug!(
+                "recent-windows app filter refused: focused window is outside the selected scope"
+            );
+            return Vec::new();
+        }
+        recent
             .into_iter()
             .filter_map(|id| {
                 let view = self.views.iter().find(|view| view.id() == id)?;
                 let metadata = view.metadata();
+                let identity = metadata
+                    .app_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .or_else(|| metadata.class.as_deref().filter(|id| !id.is_empty()));
+                if app_id
+                    .as_deref()
+                    .is_some_and(|expected| identity != Some(expected))
+                {
+                    return None;
+                }
                 Some(crate::switcher::SwitcherEntry::new(
                     id,
                     metadata.title.as_deref(),
-                    metadata.app_id.as_deref().or(metadata.class.as_deref()),
+                    identity,
                     metadata.icon,
                 ))
             })

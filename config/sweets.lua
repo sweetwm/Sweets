@@ -1326,6 +1326,10 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 -- the two windows you were using in that scope.
 -- sweets.bind("Alt+Tab", "recent_next", "workspace")
 -- sweets.bind("Alt+Shift+Tab", "recent_previous", "workspace")
+-- To walk only windows of the focused application, use a filter table.
+-- sweets.bind("Alt+grave", "recent_next", { scope = "all", filter = "app_id" })
+-- sweets.bind("Alt+Shift+grave", "recent_previous", { scope = "all", filter = "app_id" })
+-- Escape cancels an open walk; Return commits its selection immediately.
 
 -- debounce is how long a window must be focused before it counts as recently
 -- used, so windows crossed on the way somewhere else stay out of the list;
