@@ -582,6 +582,7 @@ impl State {
         if visible_animation_changed {
             self.request_redraw();
         }
+        self.replace_keyboard_track_layout(candidate.keyboard().track_layout());
         self.cancel_pending_shortcut_sequence();
 
         Ok(ConfigApplyReport {

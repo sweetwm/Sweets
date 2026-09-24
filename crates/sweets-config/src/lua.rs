@@ -809,6 +809,20 @@ fn parse_keyboard(table: Table, config: &mut Config) -> mlua::Result<()> {
         "options" => set_keyboard_string(value, "keyboard.options", |text| {
             config.keyboard_mut().set_options(text);
         }),
+        "track_layout" => {
+            let value = string_value(value, "keyboard.track_layout")?;
+            let tracking = match value.as_str() {
+                "global" => crate::KeyboardTrackLayout::Global,
+                "window" => crate::KeyboardTrackLayout::Window,
+                _ => {
+                    return Err(schema_error(
+                        "keyboard.track_layout must be `global` or `window`",
+                    ));
+                }
+            };
+            config.keyboard_mut().set_track_layout(tracking);
+            Ok(())
+        }
         "repeat_delay" => {
             let value = integer_value(value, "keyboard.repeat_delay", 0, 5_000)?;
             config.keyboard_mut().set_repeat_delay(value);

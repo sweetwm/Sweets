@@ -70,6 +70,7 @@ impl State {
         if self.input_method.suspensions.native_session {
             let keyboard = self.keyboard.clone();
             if keyboard.current_focus().is_some() {
+                self.remember_current_keyboard_layout();
                 self.restore_physical_keyboard_after_virtual("input-method-suspension");
                 keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
             }
@@ -121,6 +122,7 @@ impl State {
         }
         self.suspend_active_input_method_grab();
         let keyboard = self.keyboard.clone();
+        self.remember_current_keyboard_layout();
         self.restore_physical_keyboard_after_virtual("input-method-suspension");
         keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
         self.clear_text_input_focus();

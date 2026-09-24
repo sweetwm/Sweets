@@ -1621,6 +1621,25 @@ impl ShellState {
             .or_else(|| Some(crate::protocol::KeyboardFocusTarget::wayland(root)))
     }
 
+    pub(crate) fn keyboard_focus_view(&self, surface: &WlSurface) -> Option<ViewId> {
+        self.views
+            .iter()
+            .find(|view| view.root_surface() == surface && self.desktop.is_mapped(view.id()))
+            .map(View::id)
+    }
+
+    pub(crate) fn keyboard_layout(&self, id: ViewId) -> Option<u32> {
+        self.desktop.keyboard_layout(id)
+    }
+
+    pub(crate) fn remember_keyboard_layout(&mut self, id: ViewId, layout: u32) {
+        self.desktop.remember_keyboard_layout(id, layout);
+    }
+
+    pub(crate) fn reset_keyboard_layouts(&mut self) {
+        self.desktop.reset_keyboard_layouts();
+    }
+
     pub(crate) fn x11_surface_for_root(&self, root: &WlSurface) -> Option<X11Surface> {
         self.views
             .iter()

@@ -85,9 +85,10 @@ pub use loader::{
 };
 pub use model::{
     Config, DEFAULT_WORKSPACE_COUNT, FLOATING_STEP_MAX, FLOATING_STEP_MIN, GAPS_STEP_MAX,
-    GAPS_STEP_MIN, GeneralConfig, KeyboardConfig, LayoutConfig, LayoutKind, LidSwitch, MasterCount,
-    MasterPosition, NewWindowPlacement, PowerKey, RenderUnfocusedFps, ReorderRatio, Rgba,
-    SpawnOrigin, WORKSPACE_COUNT_MAX, WindowRuleDeprecation, WorkspaceMode, XWaylandConfig,
+    GAPS_STEP_MIN, GeneralConfig, KeyboardConfig, KeyboardTrackLayout, LayoutConfig, LayoutKind,
+    LidSwitch, MasterCount, MasterPosition, NewWindowPlacement, PowerKey, RenderUnfocusedFps,
+    ReorderRatio, Rgba, SpawnOrigin, WORKSPACE_COUNT_MAX, WindowRuleDeprecation, WorkspaceMode,
+    XWaylandConfig,
 };
 pub use notify::NotifyConfig;
 pub use output::{

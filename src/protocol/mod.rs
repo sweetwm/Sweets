@@ -160,6 +160,7 @@ pub(crate) struct State {
     seat_state: SeatState<Self>,
     seat: Seat<Self>,
     keyboard: KeyboardHandle<Self>,
+    keyboard_track_layout: sweets_config::KeyboardTrackLayout,
     pending_keyboard_leds: Option<LedState>,
     pointer: PointerHandle<Self>,
     popup_manager: PopupManager,

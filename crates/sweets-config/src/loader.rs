@@ -339,14 +339,41 @@ mod tests {
     };
 
     use crate::{
-        BindingAction, BindingKey, BindingModifiers, BindingTrigger, Direction, Edges, LayoutKind,
-        ModKey, MonitorPower, NewWindowPlacement, StackingToggle,
+        BindingAction, BindingKey, BindingModifiers, BindingTrigger, Direction, Edges,
+        KeyboardTrackLayout, LayoutKind, ModKey, MonitorPower, NewWindowPlacement, StackingToggle,
     };
     use xkbcommon::xkb::keysyms as key;
 
     use super::{ConfigOrigin, load_paths, load_source, resolve_from, system_path_from_executable};
 
     static TEST_DIRECTORY_ID: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn keyboard_tracking_accepts_window_mode() {
+        let config = load_source(
+            "keyboard.lua",
+            br#"sweets.keyboard({ layout = "us,lv", track_layout = "window" })"#,
+        )
+        .expect("window tracking should load");
+        assert_eq!(
+            config.keyboard().track_layout(),
+            KeyboardTrackLayout::Window
+        );
+    }
+
+    #[test]
+    fn keyboard_tracking_rejects_unknown_mode() {
+        let error = load_source(
+            "keyboard.lua",
+            br#"sweets.keyboard({ track_layout = "windows" })"#,
+        )
+        .expect_err("an unknown tracking mode must fail");
+        assert!(
+            error
+                .to_string()
+                .contains("keyboard.track_layout must be `global` or `window`")
+        );
+    }
 
     #[test]
     fn layouts_defaults_and_bindings_are_typed() {
