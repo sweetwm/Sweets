@@ -169,7 +169,7 @@ pub struct OpeningPolicy {
     pub(crate) on_activate: Option<OnActivate>,
     pub(crate) column_width: Option<crate::ColumnWidth>,
     pub(crate) scroll_factor: Option<crate::ScrollFactor>,
-    pub(crate) animation: Option<bool>,
+    pub(crate) animation: crate::WindowAnimationRule,
     pub(crate) shortcuts_inhibit: Option<bool>,
     pub(crate) maximize_requests: Option<bool>,
     pub(crate) minimize_requests: Option<bool>,
@@ -265,6 +265,11 @@ impl OpeningPolicy {
 
     /// window keeps its own whole-object animations
     pub fn animation(&self) -> Option<bool> {
+        self.animation.enabled()
+    }
+
+    /// retained per-family whole window animation rule
+    pub fn animation_rule(&self) -> crate::WindowAnimationRule {
         self.animation
     }
 
@@ -345,9 +350,7 @@ impl OpeningPolicy {
         if later.scroll_factor.is_some() {
             self.scroll_factor = later.scroll_factor;
         }
-        if later.animation.is_some() {
-            self.animation = later.animation;
-        }
+        self.animation.overlay(later.animation);
         if later.shortcuts_inhibit.is_some() {
             self.shortcuts_inhibit = later.shortcuts_inhibit;
         }

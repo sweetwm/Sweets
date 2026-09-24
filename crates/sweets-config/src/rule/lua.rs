@@ -74,7 +74,10 @@ fn install_api(
                     .ok_or_else(|| schema_error(format!("sweets.{name} requires a rule table")))?,
                 api.context(),
             )?;
-            let rule = parse_rule(table, api)?;
+            let rule = {
+                let candidate = candidate.borrow();
+                parse_rule(table, api, &candidate.curves)?
+            };
             let mut candidate = candidate.borrow_mut();
             match api {
                 RuleApi::Canonical => {}
@@ -91,7 +94,11 @@ fn install_api(
     )
 }
 
-fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
+fn parse_rule(
+    table: Table,
+    api: RuleApi,
+    curves: &crate::animation::curve::CurveRegistry,
+) -> mlua::Result<WindowRule> {
     let mut matcher = MatcherBuilder::default();
     let mut workspace = None;
     let mut monitor = None;
@@ -110,7 +117,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut on_activate = None;
     let mut column_width = None;
     let mut scroll_factor = None;
-    let mut animation = None;
+    let mut animation = crate::WindowAnimationRule::default();
     let mut shortcuts_inhibit = None;
     let mut maximize_requests = None;
     let mut minimize_requests = None;
@@ -234,10 +241,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
             }
             "animation" if api.accepts_opening() => {
                 opening_property = true;
-                animation = Some(boolean_value(
-                    value,
-                    &format!("{} animation", api.context()),
-                )?);
+                animation = crate::animation::lua::parse_window_rule_animation(value, curves)?;
                 Ok(())
             }
             "shortcuts_inhibit" if api.accepts_opening() => {

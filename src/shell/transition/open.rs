@@ -174,10 +174,7 @@ impl OpeningPresentation {
 impl ShellState {
     pub(in crate::shell) fn mark_initial_open_fade(&mut self, id: ViewId) {
         let spec = self.animations.window_open();
-        let eligible = self.animations.enabled()
-            && spec.enabled()
-            && !spec.duration().is_zero()
-            && self.desktop.is_visible(id);
+        let eligible = self.animations.enabled() && spec.enabled() && self.desktop.is_visible(id);
         if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
             view.pending_open_fade = eligible;
             view.pending_restore_fade = false;
@@ -255,24 +252,24 @@ impl ShellState {
                 continue;
             }
             let restoring = restore_ids.contains(id);
-            let family_enabled = if restoring {
-                restore_spec.enabled() && !restore_spec.duration().is_zero()
+            // one member's rule never decides whether the whole round is coordinated
+            let family = if restoring {
+                sweets_config::WindowAnimationFamily::Minimize
             } else {
-                open_spec.enabled() && !open_spec.duration().is_zero()
+                sweets_config::WindowAnimationFamily::Open
             };
-            if !family_enabled {
-                continue;
-            }
-            // one member's refusal is never a decision about the round, so this
-            // is read per view rather than folded into the pending membership
-            if !self.view_animations_enabled(*id) {
+            let Some((spec, from_rule)) = self.view_animation_spec(
+                *id,
+                family,
+                if restoring { restore_spec } else { open_spec },
+            ) else {
                 tracing::debug!(
                     ?id,
                     restore = restoring,
                     "window opening skipped because a window rule turned its animations off"
                 );
                 continue;
-            }
+            };
             let Some((outer, content, output_name)) =
                 self.presented_view_target(*id)
                     .and_then(|(outer, content)| {
@@ -300,12 +297,7 @@ impl ShellState {
                 );
                 continue;
             }
-            let resolved = self.resolve_visibility(
-                if restoring { restore_spec } else { open_spec },
-                outer,
-                &output_name,
-                *id,
-            );
+            let resolved = self.resolve_visibility(spec, outer, &output_name, *id);
             let generation = self.next_generation();
             let spec = resolved.spec();
             // a resolved direction cannot say where it came from, and a report
@@ -315,6 +307,7 @@ impl ShellState {
                 output = output_name,
                 generation = generation.get(),
                 restore = restoring,
+                rule_style = from_rule,
                 effect = spec.effect().name(),
                 slide_fades = spec.slide_fades(),
                 direction = resolved.direction().name(),

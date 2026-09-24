@@ -54,22 +54,28 @@ impl ShellState {
     }
 
     pub(in crate::shell) fn begin_minimize_presentation(&mut self, id: ViewId) -> bool {
-        let spec = self.animations.window_minimize();
-        if !self.animations.enabled()
-            || !spec.enabled()
-            || spec.duration().is_zero()
-            || !self.desktop.is_visible(id)
+        if !self.desktop.is_visible(id)
             || !self.presentation_order().any(|candidate| candidate == id)
         {
             return false;
         }
-        if !self.view_animations_enabled(id) {
+        let global = self.animations.window_minimize();
+        if !self.animations.enabled() || !global.enabled() {
+            tracing::debug!(
+                ?id,
+                "window minimize skipped because its global animation family is disabled"
+            );
+            return false;
+        }
+        let Some((spec, from_rule)) =
+            self.view_animation_spec(id, sweets_config::WindowAnimationFamily::Minimize, global)
+        else {
             tracing::debug!(
                 ?id,
                 "window minimize skipped because a window rule turned its animations off"
             );
             return false;
-        }
+        };
         let reversed = self
             .outgoing_of_mut(OutgoingKind::is_minimizing)
             .find(|presentation| presentation.view_id() == id)
@@ -110,6 +116,12 @@ impl ShellState {
             return false;
         }
         let resolved = self.resolve_visibility(spec, opening.outer, &output_name, id);
+        tracing::debug!(
+            ?id,
+            rule_style = from_rule,
+            effect = spec.effect().name(),
+            "started a window minimize"
+        );
         let generation = self.next_generation();
         self.presentation.outgoing.push(OutgoingPresentation::new(
             id,
@@ -128,10 +140,7 @@ impl ShellState {
 
     pub(in crate::shell) fn mark_restore_fade(&mut self, id: ViewId) -> bool {
         let spec = self.animations.window_minimize();
-        let eligible = self.animations.enabled()
-            && spec.enabled()
-            && !spec.duration().is_zero()
-            && self.desktop.is_mapped(id);
+        let eligible = self.animations.enabled() && spec.enabled() && self.desktop.is_mapped(id);
         if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
             view.pending_restore_fade = eligible;
             view.pending_restore_barrier = None;

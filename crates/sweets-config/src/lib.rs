@@ -41,8 +41,9 @@ pub use animation::{
     ANIMATION_DURATION_MAX_MS, AnimationCurve, AnimationDuration, AnimationSpec, AnimationsConfig,
     EDGELESS_DIRECTION, LayerAnimationSpec, SlideDistance, SlideOrigin,
     SpecialWorkspaceAnimationSpec, WindowAnimationDirection, WindowAnimationDistance,
-    WindowAnimationScale, WindowAnimationSpec, WindowAnimationType, WindowOpenAnimationSpec,
-    WorkspaceAnimationDirection, WorkspaceAnimationSpec,
+    WindowAnimationFamily, WindowAnimationRule, WindowAnimationScale, WindowAnimationSpec,
+    WindowAnimationType, WindowOpenAnimationSpec, WorkspaceAnimationDirection,
+    WorkspaceAnimationSpec,
 };
 pub use appearance::{
     AppearancePolicy, BlockOutFrom, CaptureKind, DimAround, DimState, IdleInhibitMode,
