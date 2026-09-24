@@ -92,7 +92,9 @@ pub(crate) fn install(
             let action = crate::binding::lua::parse_action(&action_name, argument)?;
             if matches!(
                 action,
-                DeclaredAction::Action(BindingAction::MoveWindow | BindingAction::ResizeWindow)
+                DeclaredAction::Action(
+                    BindingAction::MoveWindow | BindingAction::ResizeWindow { .. }
+                )
             ) {
                 return Err(schema_error(
                     "hot_corner actions cannot start an interactive pointer grab",

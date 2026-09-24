@@ -142,7 +142,7 @@ fn parse_declaration(table: Table) -> mlua::Result<GestureTemplate> {
             DeclaredAction::Action(action) => {
                 if matches!(
                     action,
-                    crate::BindingAction::MoveWindow | crate::BindingAction::ResizeWindow
+                    crate::BindingAction::MoveWindow | crate::BindingAction::ResizeWindow { .. }
                 ) {
                     return Err(schema_error(
                         "gesture actions cannot start an interactive pointer grab",

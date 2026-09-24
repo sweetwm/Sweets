@@ -388,6 +388,23 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
             direction: ResizeDirection::Shrink,
         }));
     }
+    if name.eq_ignore_ascii_case("resize_window") {
+        let keep_aspect = match argument {
+            Value::Nil => false,
+            value => {
+                let value = string_value(value, "resize_window binding argument")?;
+                if value != "keep_aspect" {
+                    return Err(schema_error(
+                        "resize_window binding argument must be `keep_aspect`",
+                    ));
+                }
+                true
+            }
+        };
+        return Ok(DeclaredAction::Action(BindingAction::ResizeWindow {
+            keep_aspect,
+        }));
+    }
     reject_argument(name, argument)?;
 
     let action = if name.eq_ignore_ascii_case("close") {
@@ -470,8 +487,6 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::CenterWindow
     } else if name.eq_ignore_ascii_case("move_window") {
         BindingAction::MoveWindow
-    } else if name.eq_ignore_ascii_case("resize_window") {
-        BindingAction::ResizeWindow
     } else if name.eq_ignore_ascii_case("cycle_layout") {
         BindingAction::CycleLayout(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_layout_reverse") {

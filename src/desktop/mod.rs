@@ -37,7 +37,7 @@ mod style_tests;
 mod workspace;
 pub(crate) use workspace::WorkspacePreview;
 
-pub(crate) use floating::{GrabKind, ResizeEdge};
+pub(crate) use floating::{AspectRatio, GrabKind, ResizeEdge};
 pub(crate) use navigation::{CycleDirection, Direction};
 pub(crate) use output::{
     OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
@@ -412,6 +412,7 @@ struct ViewRecord {
     rule_border_width: Option<u16>,
     size_hints: WindowSizeHints,
     rule_size_bounds: RuleSizeBounds,
+    keep_aspect_ratio: bool,
     stacking: StackingClass,
     stacking_override: Option<StackingClass>,
     auto_focus_on_map: bool,

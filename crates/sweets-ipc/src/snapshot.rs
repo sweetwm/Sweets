@@ -373,6 +373,7 @@ pub struct OpeningPolicySnapshot {
     pub adaptive_sync: Option<bool>,
     pub stacking: Option<RuleStacking>,
     pub corner_radius: Option<CornerRadiusSnapshot>,
+    pub keep_aspect_ratio: Option<bool>,
 }
 
 /// the selector an opening rule requested, before it was resolved to an output

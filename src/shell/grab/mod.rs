@@ -1,7 +1,7 @@
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use crate::{
-    desktop::{GrabKind, TiledMove, TiledMoveAnchor, TiledResize, ViewId},
+    desktop::{AspectRatio, GrabKind, TiledMove, TiledMoveAnchor, TiledResize, ViewId},
     layout::LayoutRect,
 };
 
@@ -10,14 +10,21 @@ use super::ShellState;
 mod centering;
 
 pub(crate) enum WindowGrabStart {
-    Floating { view_id: ViewId, origin: LayoutRect },
+    Floating {
+        view_id: ViewId,
+        origin: LayoutRect,
+        aspect: Option<AspectRatio>,
+    },
     Tiled(TiledMove),
     TiledResize(TiledResize),
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum WindowGrabSource {
-    Compositor { pointer: (f64, f64) },
+    Compositor {
+        pointer: (f64, f64),
+        keep_aspect: bool,
+    },
     Client,
 }
 
@@ -84,7 +91,7 @@ impl ShellState {
                     let visual_origin = self.presented_target(id)?.0;
                     let cover_vacated_slot = self.desktop.tiled_move_needs_vacated_cover(id);
                     let anchor = match source {
-                        WindowGrabSource::Compositor { pointer } if self.drag_center_cursor => {
+                        WindowGrabSource::Compositor { pointer, .. } if self.drag_center_cursor => {
                             TiledMoveAnchor::CenterAt(pointer)
                         }
                         WindowGrabSource::Compositor { .. } | WindowGrabSource::Client => {
@@ -122,6 +129,21 @@ impl ShellState {
         }
 
         let origin = self.desktop.begin_floating_grab(id)?;
+        let keep_aspect = matches!(
+            source,
+            WindowGrabSource::Compositor {
+                keep_aspect: true,
+                ..
+            }
+        ) || self.desktop.keep_aspect_ratio(id);
+        let aspect = (matches!(kind, GrabKind::Resize(_)) && keep_aspect)
+            .then(|| {
+                AspectRatio::from_outer(
+                    origin.size,
+                    self.desktop.border_width(id).saturating_mul(2),
+                )
+            })
+            .flatten();
         if kind == GrabKind::Move && !self.desktop.begin_move_overlay(id) {
             return None;
         }
@@ -134,6 +156,7 @@ impl ShellState {
         Some(WindowGrabStart::Floating {
             view_id: id,
             origin,
+            aspect,
         })
     }
 
@@ -163,13 +186,15 @@ impl ShellState {
                 }
                 changed
             }
-            WindowGrabStart::Floating { view_id, .. } => {
+            WindowGrabStart::Floating {
+                view_id, aspect, ..
+            } => {
                 let Some(origin) = grab.floating_origin() else {
                     return false;
                 };
                 let changed = self
                     .desktop
-                    .update_floating_grab(*view_id, origin, kind, delta, point);
+                    .update_floating_grab(*view_id, origin, kind, *aspect, delta, point);
                 if changed && matches!(kind, GrabKind::Resize(_)) {
                     self.stage_resize_transaction();
                 }

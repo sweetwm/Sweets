@@ -275,7 +275,9 @@ pub enum BindingAction {
         direction: ResizeDirection,
     },
     MoveWindow,
-    ResizeWindow,
+    ResizeWindow {
+        keep_aspect: bool,
+    },
 }
 
 /// stacking class a binding toggles against the normal class
@@ -295,7 +297,7 @@ pub enum MonitorPower {
 
 impl BindingAction {
     const fn requires_button(&self) -> bool {
-        matches!(self, Self::MoveWindow | Self::ResizeWindow)
+        matches!(self, Self::MoveWindow | Self::ResizeWindow { .. })
     }
 }
 

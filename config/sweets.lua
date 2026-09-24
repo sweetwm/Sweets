@@ -665,6 +665,7 @@ sweets.animations({
 -- A window rule's monitor may also be { make = "DEL", serial = "123" }.
 -- sweets.window_rule({ app_id = "mpv", fullscreen = true })
 -- sweets.window_rule({ app_id = "firefox", scroll_factor = 0.75 })
+-- sweets.window_rule({ app_id = "sweets-aspect-demo", floating = true, keep_aspect_ratio = true })
 
 -- Window appearance
 
@@ -1212,6 +1213,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 -- to remove that gesture entirely.
 -- sweets.bind_mouse("MOD+BTN_LEFT", "move_window")
 -- sweets.bind_mouse("MOD+BTN_RIGHT", "resize_window")
+-- sweets.bind_mouse("MOD+Shift+BTN_RIGHT", "resize_window", "keep_aspect")
 -- sweets.bind_mouse("MOD+BTN_MIDDLE", "close")
 
 -- A bound button is swallowed, and acts on the window it was pressed over.

@@ -169,6 +169,7 @@ pub struct OpeningPolicy {
     pub(crate) on_activate: Option<OnActivate>,
     pub(crate) column_width: Option<crate::ColumnWidth>,
     pub(crate) scroll_factor: Option<crate::ScrollFactor>,
+    pub(crate) keep_aspect_ratio: Option<bool>,
     pub(crate) animation: crate::WindowAnimationRule,
     pub(crate) shortcuts_inhibit: Option<bool>,
     pub(crate) maximize_requests: Option<bool>,
@@ -263,6 +264,11 @@ impl OpeningPolicy {
         self.scroll_factor
     }
 
+    /// preserve the starting ratio during an interactive floating resize
+    pub fn keep_aspect_ratio(&self) -> Option<bool> {
+        self.keep_aspect_ratio
+    }
+
     /// window keeps its own whole-object animations
     pub fn animation(&self) -> Option<bool> {
         self.animation.enabled()
@@ -349,6 +355,9 @@ impl OpeningPolicy {
         }
         if later.scroll_factor.is_some() {
             self.scroll_factor = later.scroll_factor;
+        }
+        if later.keep_aspect_ratio.is_some() {
+            self.keep_aspect_ratio = later.keep_aspect_ratio;
         }
         self.animation.overlay(later.animation);
         if later.shortcuts_inhibit.is_some() {

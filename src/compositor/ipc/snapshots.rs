@@ -741,6 +741,7 @@ fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPoli
                 bottom_left,
             }
         }),
+        keep_aspect_ratio: policy.keep_aspect_ratio(),
     }
 }
 

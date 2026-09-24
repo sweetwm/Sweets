@@ -58,6 +58,7 @@ impl DesktopState {
             rule_border_width: None,
             size_hints: super::WindowSizeHints::default(),
             rule_size_bounds: super::RuleSizeBounds::default(),
+            keep_aspect_ratio: false,
             stacking: super::StackingClass::Normal,
             stacking_override: None,
             auto_focus_on_map: true,

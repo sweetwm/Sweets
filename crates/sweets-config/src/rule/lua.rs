@@ -117,6 +117,7 @@ fn parse_rule(
     let mut on_activate = None;
     let mut column_width = None;
     let mut scroll_factor = None;
+    let mut keep_aspect_ratio = None;
     let mut animation = crate::WindowAnimationRule::default();
     let mut shortcuts_inhibit = None;
     let mut maximize_requests = None;
@@ -229,6 +230,11 @@ fn parse_rule(
                     value,
                     "window rule scroll_factor",
                 )?);
+                Ok(())
+            }
+            "keep_aspect_ratio" if api.accepts_opening() => {
+                opening_property = true;
+                keep_aspect_ratio = Some(boolean_value(value, "window rule keep_aspect_ratio")?);
                 Ok(())
             }
             "on_xdg_activate" if api.accepts_opening() => {
@@ -399,6 +405,7 @@ fn parse_rule(
         on_activate,
         column_width,
         scroll_factor,
+        keep_aspect_ratio,
         animation,
         shortcuts_inhibit,
         maximize_requests,
