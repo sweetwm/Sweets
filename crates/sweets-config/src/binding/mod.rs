@@ -352,6 +352,7 @@ impl BindingDescription {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct BindingOptions {
     pub(crate) allow_when_locked: bool,
+    pub(crate) all_modes: bool,
     pub(crate) allow_inhibiting: bool,
     pub(crate) cooldown: BindingCooldown,
     pub(crate) repeat: bool,
@@ -363,6 +364,7 @@ impl Default for BindingOptions {
     fn default() -> Self {
         Self {
             allow_when_locked: false,
+            all_modes: false,
             allow_inhibiting: true,
             cooldown: BindingCooldown::default(),
             repeat: false,
@@ -451,6 +453,7 @@ pub(crate) enum DeclaredAction {
 pub(crate) struct BindOptions {
     pub(crate) action: DeclaredAction,
     pub(crate) options: BindingOptions,
+    pub(crate) all_modes_declared: bool,
 }
 
 enum PendingKind {
@@ -584,6 +587,13 @@ impl BindingBuilder {
         trigger: PendingTrigger,
         kind: PendingKind,
     ) -> Result<(), String> {
+        if self.active.is_some()
+            && matches!(&kind, PendingKind::Bind(bind) if bind.all_modes_declared)
+        {
+            return Err(
+                "binding option all_modes may only be declared in the default set".to_owned(),
+            );
+        }
         let layer = self.layer;
         let set = &mut self.sets[self.active.unwrap_or(0)];
         if set.pending.len() == BINDING_LIMIT {
@@ -613,7 +623,12 @@ impl BindingBuilder {
             .filter_map(|set| set.name.clone())
             .collect::<Vec<_>>();
         let mut sets = self.sets;
-        let default = build_set(sets.remove(0).pending, mod_key, &names, None)?;
+        let default = build_set(sets.remove(0).pending, mod_key, &names, None, 0, &[])?;
+        let shared = default
+            .iter()
+            .filter(|binding| binding.options.all_modes)
+            .cloned()
+            .collect::<Vec<_>>();
         let modes = sets
             .into_iter()
             .map(|set| {
@@ -624,7 +639,14 @@ impl BindingBuilder {
                         unreachable!("the fallback mode name is a valid identifier")
                     })
                 });
-                let bindings = build_set(set.pending, mod_key, &names, Some(&name))?;
+                let bindings = build_set(
+                    set.pending,
+                    mod_key,
+                    &names,
+                    Some(&name),
+                    set.declared_layer,
+                    &shared,
+                )?;
                 Ok(BindingModeSet::new(name, bindings))
             })
             .collect::<Result<Vec<_>, (usize, String)>>()?;
@@ -637,8 +659,20 @@ fn build_set(
     mod_key: ModKey,
     names: &[BindingModeName],
     owner: Option<&BindingModeName>,
+    owner_layer: usize,
+    shared: &[Binding],
 ) -> Result<Vec<Binding>, (usize, String)> {
     let mut bindings = emergency_bindings(mod_key);
+    for binding in shared {
+        if let Some(index) = bindings
+            .iter()
+            .position(|existing| existing.sequence() == binding.sequence())
+        {
+            bindings[index] = binding.clone();
+        } else {
+            bindings.push(binding.clone());
+        }
+    }
     let mut mentioned = HashSet::new();
     let mut layer = 0;
     let mut leaves_mode = false;
@@ -669,6 +703,14 @@ fn build_set(
             PendingKind::Bind(bind) => {
                 let action = resolve_action(&declaration, bind.action, names, owner)
                     .map_err(|error| (pending.layer, error))?;
+                if bind.options.all_modes
+                    && matches!(action, BindingAction::SetMode(index) if !index.is_default())
+                {
+                    return Err((
+                        pending.layer,
+                        format!("{declaration} may not use all_modes to enter a named mode"),
+                    ));
+                }
                 leaves_mode |= action == BindingAction::SetMode(BindingModeIndex::DEFAULT);
                 let resolved = ResolvedBind {
                     action,
@@ -717,8 +759,34 @@ fn build_set(
             }
         }
     }
+    for (index, binding) in bindings.iter().enumerate() {
+        if bindings[index + 1..]
+            .iter()
+            .any(|other| sequences_are_ambiguous(binding.sequence(), other.sequence()))
+        {
+            let name = owner.map_or("default", BindingModeName::as_str);
+            return Err((
+                owner_layer,
+                format!(
+                    "binding mode `{name}` has an ambiguous key-sequence prefix after shared bindings"
+                ),
+            ));
+        }
+    }
+    if bindings.len() > BINDING_LIMIT {
+        let name = owner.map_or("default", BindingModeName::as_str);
+        return Err((
+            layer,
+            format!(
+                "binding mode `{name}` exceeds the {BINDING_LIMIT}-binding limit after shared bindings"
+            ),
+        ));
+    }
     if let Some(mode) = owner
-        && !leaves_mode
+        && !(leaves_mode
+            && bindings.iter().any(|binding| {
+                binding.action() == &BindingAction::SetMode(BindingModeIndex::DEFAULT)
+            }))
     {
         return Err((
             layer,

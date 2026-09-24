@@ -36,6 +36,7 @@ enum BindEntry {
 struct ParsedBindingOptions {
     common: BindingOptions,
     special_spawn: Option<DirectCommand>,
+    all_modes_declared: bool,
 }
 
 impl BindEntry {
@@ -170,6 +171,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
         BindOptions {
             action,
             options: options.common,
+            all_modes_declared: options.all_modes_declared,
         },
     ))
 }
@@ -197,6 +199,11 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
         "allow_when_locked" => {
             options.common.allow_when_locked =
                 boolean_value(value, "binding option allow_when_locked")?;
+            Ok(())
+        }
+        "all_modes" => {
+            options.common.all_modes = boolean_value(value, "binding option all_modes")?;
+            options.all_modes_declared = true;
             Ok(())
         }
         "cooldown" => {

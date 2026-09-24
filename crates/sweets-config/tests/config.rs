@@ -2720,6 +2720,115 @@ fn binding_modes_replace_the_default_set_without_leaking_into_it()
 }
 
 #[test]
+fn all_modes_bindings_merge_under_mode_overrides_and_unbinds()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.bind("F6", "close", { all_modes = true })
+            sweets.bind("F7", "close")
+            sweets.bind_scroll("ScrollUp", "close", { all_modes = true })
+            sweets.mode("resize", function()
+                sweets.bind("F6", "minimize")
+                sweets.bind("Escape", "mode", "default")
+            end)
+            sweets.mode("quiet", function()
+                sweets.unbind("ScrollUp")
+                sweets.bind("Escape", "mode", "default")
+            end)
+        "#,
+    )?;
+    let f6 = BindingTrigger::Key(BindingKey::new(
+        BindingModifiers::new(false, false, false, false),
+        key::KEY_F6,
+    ));
+    let f7 = BindingTrigger::Key(BindingKey::new(
+        BindingModifiers::new(false, false, false, false),
+        key::KEY_F7,
+    ));
+    let scroll = BindingTrigger::Scroll(BindingScroll::new(
+        BindingModifiers::new(false, false, false, false),
+        ScrollDirection::Up,
+    ));
+    assert_eq!(
+        binding_action(config.bindings(), f6),
+        Some(&BindingAction::Close)
+    );
+    assert_eq!(
+        binding_action(config.binding_modes()[0].bindings(), f6),
+        Some(&BindingAction::Minimize)
+    );
+    assert_eq!(
+        binding_action(config.binding_modes()[0].bindings(), scroll),
+        Some(&BindingAction::Close)
+    );
+    assert!(binding_action(config.binding_modes()[0].bindings(), f7).is_none());
+    assert!(binding_action(config.binding_modes()[1].bindings(), scroll).is_none());
+    Ok(())
+}
+
+#[test]
+fn all_modes_rejects_nested_mode_entries_and_reports_merged_ambiguity() {
+    for source_text in [
+        r#"sweets.mode("resize", function()
+                sweets.bind("Escape", "mode", "default")
+                sweets.bind("F6", "close", { all_modes = false })
+            end)"#,
+        r#"sweets.bind("F6", "mode", "resize", { all_modes = true })
+            sweets.mode("resize", function() sweets.bind("Escape", "mode", "default") end)"#,
+    ] {
+        assert!(
+            load_source(source(), source_text.as_bytes()).is_err(),
+            "{source_text}"
+        );
+    }
+    let error = load_source(
+        source(),
+        br#"
+            sweets.bind("MOD+B", "close", { all_modes = true })
+            sweets.mode("resize", function()
+                sweets.bind("Escape", "mode", "default")
+                sweets.bind("MOD+B f", "close")
+            end)
+        "#,
+    )
+    .expect_err("shared prefix and mode sequence must be rejected");
+    let message = error.to_string();
+    assert!(message.contains("resize"), "{message}");
+    assert!(message.contains("ambiguous"), "{message}");
+
+    // The default set can remove a built-in key before adding a longer shared
+    // sequence, but the built-in key still exists in each named mode.
+    let error = load_source(
+        source(),
+        br#"
+            sweets.unbind("MOD+Q")
+            sweets.bind("MOD+Q f", "close", { all_modes = true })
+            sweets.mode("resize", function()
+                sweets.bind("Escape", "mode", "default")
+            end)
+        "#,
+    )
+    .expect_err("shared sequence must conflict with the mode's built-in key");
+    let message = error.to_string();
+    assert!(message.contains("resize"), "{message}");
+    assert!(message.contains("ambiguous"), "{message}");
+
+    load_source(
+        source(),
+        br#"
+            sweets.unbind("MOD+Q")
+            sweets.bind("MOD+Q f", "close", { all_modes = true })
+            sweets.mode("resize", function()
+                sweets.unbind("MOD+Q")
+                sweets.bind("Escape", "mode", "default")
+            end)
+        "#,
+    )
+    .expect("removing the conflicting built-in key in the mode resolves the prefix");
+}
+
+#[test]
 fn binding_modes_fail_closed_on_stuck_states_and_bad_names() {
     for (source_text, reason) in [
         (
