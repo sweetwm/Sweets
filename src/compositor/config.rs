@@ -117,6 +117,7 @@ impl State {
             report.window_rules_changed,
             report.visible_desktop_changed(),
         );
+        self.clear_quit_confirmation();
         // An accepted reload re-arms only after leaving the currently occupied zone.
         self.seed_hot_corners();
         self.clear_config_error();

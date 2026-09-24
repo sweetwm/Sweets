@@ -9,6 +9,7 @@ use crate::shell::{SceneElement, SceneMemory, SceneOverlay};
 /// bound on the displayed name. The configuration boundary already caps a mode
 /// name far below this, so the bound only has to be safe rather than tight
 const NAME_BYTES: usize = 64;
+const NOTICE_BYTES: usize = 256;
 const ELLIPSIS: &str = "…";
 
 /// bounded text the indicator draws for one active mode
@@ -23,6 +24,12 @@ impl ModeIndicatorContent {
             name: bounded_text(name, NAME_BYTES, ELLIPSIS),
         }
     }
+
+    fn notice(text: &str) -> Self {
+        Self {
+            name: bounded_text(text, NOTICE_BYTES, ELLIPSIS),
+        }
+    }
 }
 
 /// compositor-owned overlay naming the active binding mode on every enabled
@@ -35,6 +42,8 @@ pub(crate) struct ModeIndicator {
     style: sweets_config::ModeIndicatorConfig,
     render_needed: bool,
     indicators: Vec<Indicator>,
+    overlay: SceneOverlay,
+    respect_enabled: bool,
 }
 
 struct Indicator {
@@ -51,6 +60,16 @@ impl ModeIndicator {
             style,
             render_needed: false,
             indicators: Vec::new(),
+            overlay: SceneOverlay::ModeIndicator,
+            respect_enabled: true,
+        }
+    }
+
+    pub(crate) fn quit_notice(style: sweets_config::ModeIndicatorConfig) -> Self {
+        Self {
+            overlay: SceneOverlay::QuitNotice,
+            respect_enabled: false,
+            ..Self::new(style)
         }
     }
 
@@ -58,8 +77,14 @@ impl ModeIndicator {
     /// whether the display changed and therefore owes a redraw
     pub(crate) fn show(&mut self, mode: Option<&str>) -> bool {
         let content = mode
-            .filter(|_| self.style.enabled())
-            .map(ModeIndicatorContent::new);
+            .filter(|_| !self.respect_enabled || self.style.enabled())
+            .map(|text| {
+                if self.overlay == SceneOverlay::QuitNotice {
+                    ModeIndicatorContent::notice(text)
+                } else {
+                    ModeIndicatorContent::new(text)
+                }
+            });
         if content == self.content {
             return false;
         }
@@ -81,7 +106,7 @@ impl ModeIndicator {
         if self.content.is_none() {
             return false;
         }
-        if !self.style.enabled() {
+        if self.respect_enabled && !self.style.enabled() {
             self.content = None;
             self.revision = next_revision(self.revision);
             self.render_needed = false;
@@ -162,7 +187,7 @@ impl ModeIndicator {
             .iter()
             .map(|indicator| {
                 SceneElement::Memory(SceneMemory {
-                    overlay: SceneOverlay::ModeIndicator,
+                    overlay: self.overlay,
                     buffer: indicator.buffer.clone(),
                     location: indicator.location,
                     output_name: indicator.output_name.clone(),

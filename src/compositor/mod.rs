@@ -471,11 +471,14 @@ impl State {
                 input::Action::MoveToRelativeWorkspace(direction) => {
                     self.move_focused_to_relative_workspace(direction);
                 }
-                input::Action::Quit => {
-                    info!("quit shortcut requested compositor shutdown");
-                    self.shutdown_requested = true;
-                    self.pending_actions.clear();
-                    break;
+                input::Action::Quit { confirm, trigger } => {
+                    let style = self.active_config.current().mode_indicator().clone();
+                    if self.request_quit(confirm, trigger.as_deref(), &style) {
+                        info!("quit binding requested compositor shutdown");
+                        self.shutdown_requested = true;
+                        self.pending_actions.clear();
+                        break;
+                    }
                 }
                 input::Action::ReloadConfig => {
                     self.request_config_reload();
@@ -1203,6 +1206,15 @@ impl State {
                 .map_err(calloop::Error::from)
                 .context("registering session-lock surface deadline")?;
         }
+        if let Some((generation, delay)) = self.take_quit_confirmation_deadline() {
+            loop_handle
+                .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                    state.handle_quit_confirmation_timeout(generation);
+                    TimeoutAction::Drop
+                })
+                .map_err(calloop::Error::from)
+                .context("registering quit confirmation deadline")?;
+        }
         for (client, generation) in self.take_ping_deadlines() {
             loop_handle
                 .insert_source(
@@ -1278,6 +1290,13 @@ impl State {
                 .request(NotifyRequest::ModeIndicator(request))
         {
             self.retry_mode_indicator_render();
+        }
+        if let Some(request) = self.take_quit_notice_request()
+            && !self
+                .notify_loader
+                .request(NotifyRequest::QuitNotice(request))
+        {
+            self.retry_quit_notice_render();
         }
         if let Some(request) = self.take_switcher_render_request()
             && !self.notify_loader.request(NotifyRequest::Switcher(request))

@@ -132,6 +132,7 @@ impl State {
             return;
         }
         self.input.cancel_pending_shortcut_sequence();
+        self.clear_quit_confirmation();
         self.reset_binding_mode(BindingModeReset::SessionLock);
         self.cancel_recent_windows(crate::switcher::SwitcherCancel::SessionLock);
         self.suspend_pointer_interactions(PointerSuspension::SessionLock, 0);

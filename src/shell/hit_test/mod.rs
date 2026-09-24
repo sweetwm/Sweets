@@ -248,6 +248,7 @@ pub(crate) struct SceneSolid {
 pub(crate) enum SceneOverlay {
     ConfigError,
     ModeIndicator,
+    QuitNotice,
     Switcher,
     Bindings,
 }

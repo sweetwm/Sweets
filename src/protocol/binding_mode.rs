@@ -68,6 +68,7 @@ impl State {
     }
 
     fn announce_binding_mode(&mut self) {
+        self.clear_quit_confirmation();
         self.cancel_recent_windows(crate::switcher::SwitcherCancel::BindingMode);
         let mode = self.input.binding_mode().map(str::to_owned);
         match mode.as_deref() {

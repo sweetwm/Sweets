@@ -64,7 +64,10 @@ pub(crate) enum Action {
     MoveToOutputCycle(CycleDirection),
     MoveToWorkspace(WorkspaceId),
     MoveToRelativeWorkspace(CycleDirection),
-    Quit,
+    Quit {
+        confirm: bool,
+        trigger: Option<String>,
+    },
     ReloadConfig,
     DismissError,
     ShowBindings,
@@ -142,7 +145,7 @@ impl Action {
             Self::MoveToOutputCycle(_) => "move-to-output-cycle",
             Self::MoveToWorkspace(_) => "move-to-workspace",
             Self::MoveToRelativeWorkspace(_) => "move-to-relative-workspace",
-            Self::Quit => "quit",
+            Self::Quit { .. } => "quit",
             Self::ReloadConfig => "reload-config",
             Self::DismissError => "dismiss-error",
             Self::ShowBindings => "show-bindings",
@@ -478,10 +481,13 @@ fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> Mo
         release_keysyms: HashSet::new(),
     };
     for binding in bindings {
-        let Some(action) = bound_action(binding.action()) else {
+        let Some(mut action) = bound_action(binding.action()) else {
             error!("discarding an internally invalid configured action");
             continue;
         };
+        if let BoundAction::Queued(Action::Quit { trigger, .. }) = &mut action {
+            *trigger = Some(binding.display_trigger_text());
+        }
         let allows_inhibited = !binding.allows_inhibiting()
             || matches!(action, BoundAction::Queued(Action::ToggleShortcutsInhibit));
         let allows_when_locked = binding.allows_when_locked();
@@ -1002,7 +1008,10 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::Spawn(command) => Action::Spawn(command.clone()),
         BindingAction::Close => Action::Close,
         BindingAction::ForceClose => Action::ForceClose,
-        BindingAction::Quit => Action::Quit,
+        BindingAction::Quit { confirm } => Action::Quit {
+            confirm: *confirm,
+            trigger: None,
+        },
         BindingAction::ReloadConfig => Action::ReloadConfig,
         BindingAction::DismissError => Action::DismissError,
         BindingAction::ShowBindings => Action::ShowBindings,

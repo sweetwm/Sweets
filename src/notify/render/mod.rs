@@ -22,7 +22,7 @@ mod mode;
 mod switcher;
 
 pub(crate) use bindings::render_bindings;
-pub(crate) use mode::{logical_extent, render_indicator};
+pub(crate) use mode::{logical_extent, render_indicator, render_quit_notice};
 pub(crate) use switcher::render_switcher;
 
 pub(super) fn render_bar(

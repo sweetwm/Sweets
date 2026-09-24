@@ -18,7 +18,7 @@ impl BindingAction {
             Self::Spawn(_) => "spawn",
             Self::Close => "close",
             Self::ForceClose => "force_close",
-            Self::Quit => "quit",
+            Self::Quit { .. } => "quit",
             Self::ReloadConfig => "reload",
             Self::DismissError => "dismiss_error",
             Self::ShowBindings => "show_bindings",
@@ -163,6 +163,7 @@ impl BindingAction {
 
     pub fn argument_text(&self, modes: &[BindingModeSet]) -> Option<String> {
         match self {
+            Self::Quit { confirm: false } => Some("now".to_owned()),
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
             Self::SwitchWorkspace { number, .. } | Self::MoveToWorkspace(number) => {
                 Some(number.to_string())
@@ -213,6 +214,16 @@ impl BindingAction {
 }
 
 impl Binding {
+    /// trigger label displayed to the user, including a release gesture
+    pub fn display_trigger_text(&self) -> String {
+        let trigger = self.trigger_text();
+        if self.on_release() {
+            format!("{trigger} (release)")
+        } else {
+            trigger
+        }
+    }
+
     /// the trigger spelled the way `sweets.bind` accepts it, with `MOD`
     /// resolved to the modifier it stands for
     pub fn trigger_text(&self) -> String {

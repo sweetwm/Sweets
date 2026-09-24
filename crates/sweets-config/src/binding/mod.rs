@@ -190,7 +190,9 @@ pub enum BindingAction {
     Close,
     /// ends the focused window's process: SIGTERM, then SIGKILL
     ForceClose,
-    Quit,
+    Quit {
+        confirm: bool,
+    },
     ReloadConfig,
     DismissError,
     /// opens the overlay listing the active binding set
