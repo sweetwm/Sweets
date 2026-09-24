@@ -1,6 +1,8 @@
 use xkbcommon::xkb::{self, keysyms as key};
 
-use crate::binding::{BindingKey, BindingTrigger, ModKey, modifier::ModifierTemplate};
+use crate::binding::{
+    BindingKey, BindingKeyCode, BindingTrigger, ModKey, modifier::ModifierTemplate,
+};
 
 const KEY_SPEC_LIMIT_BYTES: usize = 128;
 pub(crate) const KEY_SEQUENCE_STEP_LIMIT: usize = 8;
@@ -8,15 +10,22 @@ pub(crate) const KEY_SEQUENCE_STEP_LIMIT: usize = 8;
 #[derive(Clone, Copy)]
 pub(crate) struct KeyTemplate {
     modifiers: ModifierTemplate,
-    keysym: u32,
+    target: KeyTarget,
+}
+
+#[derive(Clone, Copy)]
+enum KeyTarget {
+    Keysym(u32),
+    Code(u32),
 }
 
 impl KeyTemplate {
     pub(crate) fn resolve(self, mod_key: ModKey) -> Result<BindingTrigger, String> {
-        Ok(BindingTrigger::Key(BindingKey::new(
-            self.modifiers.resolve(mod_key)?,
-            self.keysym,
-        )))
+        let modifiers = self.modifiers.resolve(mod_key)?;
+        Ok(match self.target {
+            KeyTarget::Keysym(keysym) => BindingTrigger::Key(BindingKey::new(modifiers, keysym)),
+            KeyTarget::Code(code) => BindingTrigger::KeyCode(BindingKeyCode::new(modifiers, code)),
+        })
     }
 }
 
@@ -52,9 +61,31 @@ fn parse_key(spec: &str) -> Result<KeyTemplate, String> {
     }
 
     let modifiers = ModifierTemplate::parse(parts)?;
+    if key_name
+        .get(..5)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("code:"))
+    {
+        let digits = &key_name[5..];
+        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err("key code must be a decimal XKB keycode from 8 to 255".to_owned());
+        }
+        let code = digits
+            .parse::<u32>()
+            .map_err(|_| "key code must be a decimal XKB keycode from 8 to 255".to_owned())?;
+        if !(8..=255).contains(&code) {
+            return Err("key code must be a decimal XKB keycode from 8 to 255".to_owned());
+        }
+        return Ok(KeyTemplate {
+            modifiers,
+            target: KeyTarget::Code(code),
+        });
+    }
     let keysym = xkb::keysym_from_name(key_name, xkb::KEYSYM_CASE_INSENSITIVE).raw();
     if keysym == key::KEY_NoSymbol {
         return Err(format!("unknown key `{key_name}`"));
     }
-    Ok(KeyTemplate { modifiers, keysym })
+    Ok(KeyTemplate {
+        modifiers,
+        target: KeyTarget::Keysym(keysym),
+    })
 }

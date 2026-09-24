@@ -1,7 +1,9 @@
-use crate::binding::{ALT, BindingModifiers, CTRL, ModKey, SHIFT, SUPER};
+use crate::binding::{
+    ALT, BindingModifiers, CTRL, ISO_LEVEL3_SHIFT, ISO_LEVEL5_SHIFT, ModKey, SHIFT, SUPER,
+};
 
 /// placeholder bit for `MOD`, replaced by the configured modifier
-const COMPOSITOR: u8 = 1 << 4;
+const COMPOSITOR: u8 = 1 << 6;
 
 /// modifier bits parsed from a specification, before `MOD`
 #[derive(Clone, Copy)]
@@ -44,6 +46,13 @@ fn modifier_bit(name: &str) -> Option<u8> {
         Some(SHIFT)
     } else if name.eq_ignore_ascii_case("alt") || name.eq_ignore_ascii_case("mod1") {
         Some(ALT)
+    } else if name.eq_ignore_ascii_case("altgr")
+        || name.eq_ignore_ascii_case("iso_level3_shift")
+        || name.eq_ignore_ascii_case("mod5")
+    {
+        Some(ISO_LEVEL3_SHIFT)
+    } else if name.eq_ignore_ascii_case("iso_level5_shift") {
+        Some(ISO_LEVEL5_SHIFT)
     } else if name.eq_ignore_ascii_case("super")
         || name.eq_ignore_ascii_case("logo")
         || name.eq_ignore_ascii_case("mod4")

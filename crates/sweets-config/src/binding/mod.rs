@@ -22,7 +22,8 @@ pub use self::{
     },
     overlay::BindingsOverlayConfig,
     trigger::{
-        BindingButton, BindingKey, BindingModifiers, BindingScroll, BindingTrigger, ScrollDirection,
+        BindingButton, BindingKey, BindingKeyCode, BindingModifiers, BindingScroll, BindingTrigger,
+        ScrollDirection,
     },
 };
 
@@ -37,6 +38,8 @@ pub(crate) const CTRL: u8 = 1;
 pub(crate) const SHIFT: u8 = 1 << 1;
 pub(crate) const ALT: u8 = 1 << 2;
 pub(crate) const SUPER: u8 = 1 << 3;
+pub(crate) const ISO_LEVEL3_SHIFT: u8 = 1 << 4;
+pub(crate) const ISO_LEVEL5_SHIFT: u8 = 1 << 5;
 const BINDING_LIMIT: usize = 256;
 
 /// modifier selected by `MOD` in a key specification
@@ -462,6 +465,8 @@ pub(crate) fn binds_power_key(bindings: &[Binding]) -> bool {
     bindings.iter().any(|binding| {
         binding.sequence.iter().any(|trigger| match trigger {
             BindingTrigger::Key(key) => key.parts().1 == keysyms::KEY_XF86PowerOff,
+            // XKB keycodes are evdev codes plus 8; KEY_POWER is evdev 116.
+            BindingTrigger::KeyCode(key) => key.code() == 124,
             BindingTrigger::Button(_) | BindingTrigger::Scroll(_) => false,
         })
     })
@@ -878,7 +883,10 @@ fn validate(
                 "{declaration} may not combine on = \"release\" with allow_inhibiting = false because release bindings forward both key edges to the client"
             ));
         }
-        if !matches!(sequence, [BindingTrigger::Key(_)]) {
+        if !matches!(
+            sequence,
+            [BindingTrigger::Key(_) | BindingTrigger::KeyCode(_)]
+        ) {
             return Err(format!(
                 "{declaration} may not set on = \"release\" because it requires one key, not a sequence or pointer trigger"
             ));
@@ -911,7 +919,7 @@ fn validate(
     }
     if options.repeat {
         let refusal = match sequence {
-            [BindingTrigger::Key(_)] => None,
+            [BindingTrigger::Key(_) | BindingTrigger::KeyCode(_)] => None,
             [BindingTrigger::Button(_)] => {
                 Some("a held mouse button starts a grab or a click, never a repeated action")
             }

@@ -52,12 +52,12 @@ pub use appearance::{
 };
 pub use binding::{
     BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingCooldown, BindingDescription,
-    BindingKey, BindingModeIndex, BindingModeName, BindingModeSet, BindingModifiers, BindingScroll,
-    BindingTrigger, BindingsOverlayConfig, ColumnEdge, ColumnSide, CycleDirection,
-    DEFAULT_BINDING_MODE, DirectCommand, Direction, GapsTarget, KeyboardLayoutTarget,
-    LayoutResetScope, MasterCountChange, ModKey, ModeIndicatorConfig, ModeIndicatorPosition,
-    MonitorPower, RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis,
-    ResizeDirection, ScrollDirection, StackingToggle,
+    BindingKey, BindingKeyCode, BindingModeIndex, BindingModeName, BindingModeSet,
+    BindingModifiers, BindingScroll, BindingTrigger, BindingsOverlayConfig, ColumnEdge, ColumnSide,
+    CycleDirection, DEFAULT_BINDING_MODE, DirectCommand, Direction, GapsTarget,
+    KeyboardLayoutTarget, LayoutResetScope, MasterCountChange, ModKey, ModeIndicatorConfig,
+    ModeIndicatorPosition, MonitorPower, RecentWindowsFilter, RecentWindowsScope,
+    RecentWindowsSelection, ResizeAxis, ResizeDirection, ScrollDirection, StackingToggle,
 };
 pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
 pub use border::{
