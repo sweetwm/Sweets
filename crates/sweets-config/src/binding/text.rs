@@ -184,14 +184,17 @@ impl BindingAction {
                 }
                 .to_owned(),
             ),
-            Self::RecentWindows { scope, .. } => Some(
-                match scope {
+            Self::RecentWindows { selection, .. } => {
+                let scope = match selection.scope {
                     super::RecentWindowsScope::Workspace => "workspace",
                     super::RecentWindowsScope::Monitor => "monitor",
                     super::RecentWindowsScope::All => "all",
-                }
-                .to_owned(),
-            ),
+                };
+                Some(match selection.filter {
+                    super::RecentWindowsFilter::None => scope.to_owned(),
+                    super::RecentWindowsFilter::AppId => format!("{scope}, app_id"),
+                })
+            }
             Self::ChangeGaps { target, .. } => Some(
                 match target {
                     GapsTarget::Inner => "inner",

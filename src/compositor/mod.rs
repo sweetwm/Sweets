@@ -378,8 +378,12 @@ impl State {
                 input::Action::FocusLast => {
                     self.focus_last();
                 }
-                input::Action::RecentWindows(direction, scope) => {
-                    self.advance_recent_windows(direction, scope);
+                input::Action::RecentWindows(direction, selection) => {
+                    self.advance_recent_windows(direction, selection);
+                }
+                input::Action::CommitRecentWindows => self.commit_recent_windows(),
+                input::Action::CancelRecentWindows => {
+                    self.cancel_recent_windows(crate::switcher::SwitcherCancel::User);
                 }
                 input::Action::FocusUrgent => {
                     self.focus_urgent();

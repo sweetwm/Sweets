@@ -18,8 +18,10 @@ pub(crate) enum SwitcherCancel {
     SessionDeactivated,
     PointerGrab,
     ShortcutsInhibited,
+    KeyboardGrab,
     BindingMode,
     ConfigReload,
+    User,
     /// every window it listed has gone
     Empty,
 }
@@ -31,8 +33,10 @@ impl SwitcherCancel {
             Self::SessionDeactivated => "session deactivated",
             Self::PointerGrab => "pointer grab",
             Self::ShortcutsInhibited => "shortcuts inhibited",
+            Self::KeyboardGrab => "keyboard grab",
             Self::BindingMode => "binding mode change",
             Self::ConfigReload => "configuration reload",
+            Self::User => "Escape",
             Self::Empty => "no window left to select",
         }
     }

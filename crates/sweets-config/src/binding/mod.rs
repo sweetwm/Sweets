@@ -104,6 +104,20 @@ pub enum RecentWindowsScope {
     All,
 }
 
+/// optional narrowing of the switcher's frozen candidate list
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RecentWindowsFilter {
+    #[default]
+    None,
+    AppId,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RecentWindowsSelection {
+    pub scope: RecentWindowsScope,
+    pub filter: RecentWindowsFilter,
+}
+
 /// part of the selected workspace's gaps changed by a runtime action
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum GapsTarget {
@@ -227,7 +241,7 @@ pub enum BindingAction {
     FocusLast,
     RecentWindows {
         direction: CycleDirection,
-        scope: RecentWindowsScope,
+        selection: RecentWindowsSelection,
     },
     FocusUrgent,
     SwapWithMaster,

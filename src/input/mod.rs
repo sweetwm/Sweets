@@ -465,6 +465,17 @@ impl InputState {
                 .filter(keycode, key_state, modifiers, keysym, shortcuts_inhibited)
         }
     }
+
+    fn intercept_switcher_key(
+        &mut self,
+        keycode: Keycode,
+        key_state: KeyState,
+        keysym: u32,
+        switcher_open: bool,
+    ) -> Option<DispatchedAction> {
+        self.shortcuts
+            .intercept_switcher_key(keycode, key_state, keysym, switcher_open)
+    }
 }
 
 /// dispatches a native event, scroll_factor belongs to the device that
@@ -664,6 +675,9 @@ fn handle_keyboard_event<I: InputBackend>(
     // A custom grab owns its own ordering - the input method's already sends the
     // key first - so only the default path is taken over. See Interception
     let reorder = !keyboard.is_grabbed();
+    if !reorder && state.recent_windows_is_open() {
+        state.cancel_recent_windows(crate::switcher::SwitcherCancel::KeyboardGrab);
+    }
     let before = keyboard.modifier_state();
     let outcome = keyboard.input(
         state,
@@ -672,6 +686,15 @@ fn handle_keyboard_event<I: InputBackend>(
         serial,
         time,
         move |state, modifiers, keysym| {
+            let switcher_open = state.recent_windows_is_open();
+            if let Some(action) = state.input_state().intercept_switcher_key(
+                keycode,
+                key_state,
+                keysym.modified_sym().raw(),
+                switcher_open,
+            ) {
+                return FilterResult::Intercept(Interception::Consumed(Some(action)));
+            }
             let locked = state.is_session_locked();
             let filtered = state.input_state().filter_shortcut(
                 keycode,
