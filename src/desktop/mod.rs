@@ -184,6 +184,8 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) protocol_id: String,
     pub(crate) output_name: Option<String>,
     pub(crate) active: bool,
+    pub(crate) name: String,
+    pub(crate) urgent: bool,
     pub(crate) layout: LayoutKind,
     pub(crate) master_position: MasterPosition,
     pub(crate) windows: Vec<ViewId>,
@@ -923,12 +925,14 @@ impl DesktopState {
     }
 
     pub(crate) fn workspace_snapshots(&self) -> Vec<WorkspaceSnapshot> {
-        let mut members: HashMap<WorkspaceId, Vec<ViewId>> = HashMap::new();
+        let mut members: HashMap<WorkspaceId, (Vec<ViewId>, bool)> = HashMap::new();
         for view in &self.views {
             if view.lifecycle == ViewLifecycle::Mapped
                 && let Some(workspace) = view.workspace.numbered()
             {
-                members.entry(workspace).or_default().push(view.id);
+                let entry = members.entry(workspace).or_default();
+                entry.0.push(view.id);
+                entry.1 |= view.urgent.is_some();
             }
         }
         self.workspaces
@@ -936,11 +940,8 @@ impl DesktopState {
             .filter_map(|workspace| Some((workspace, workspace.id.numbered()?)))
             .filter(|(_, workspace)| self.workspace_enabled(*workspace))
             .map(|(record, workspace)| {
-                self.workspace_snapshot_for(
-                    record,
-                    workspace,
-                    members.remove(&workspace).unwrap_or_default(),
-                )
+                let (windows, urgent) = members.remove(&workspace).unwrap_or_default();
+                self.workspace_snapshot_for(record, workspace, windows, urgent)
             })
             .collect()
     }
@@ -967,8 +968,8 @@ impl DesktopState {
             else {
                 return Ok(None);
             };
-            let snapshot =
-                self.workspace_snapshot_for(record, workspace, self.workspace_windows(workspace));
+            let (windows, urgent) = self.workspace_windows(workspace);
+            let snapshot = self.workspace_snapshot_for(record, workspace, windows, urgent);
             return Ok((snapshot.output_name.as_deref() == Some(output_name)).then_some(snapshot));
         }
 
@@ -985,22 +986,24 @@ impl DesktopState {
         if matches.next().is_some() {
             return Err(WorkspaceSnapshotError::Ambiguous);
         }
+        let (windows, urgent) = self.workspace_windows(workspace);
         Ok(Some(self.workspace_snapshot_for(
-            record,
-            workspace,
-            self.workspace_windows(workspace),
+            record, workspace, windows, urgent,
         )))
     }
 
-    fn workspace_windows(&self, workspace: WorkspaceId) -> Vec<ViewId> {
-        self.views
-            .iter()
-            .filter(|view| {
-                view.lifecycle == ViewLifecycle::Mapped
-                    && view.workspace == WorkspaceRef::Numbered(workspace)
-            })
-            .map(|view| view.id)
-            .collect()
+    fn workspace_windows(&self, workspace: WorkspaceId) -> (Vec<ViewId>, bool) {
+        let mut windows = Vec::new();
+        let mut urgent = false;
+        for view in &self.views {
+            if view.lifecycle == ViewLifecycle::Mapped
+                && view.workspace == WorkspaceRef::Numbered(workspace)
+            {
+                windows.push(view.id);
+                urgent |= view.urgent.is_some();
+            }
+        }
+        (windows, urgent)
     }
 
     fn workspace_snapshot_for(
@@ -1008,6 +1011,7 @@ impl DesktopState {
         record: &WorkspaceRecord,
         workspace: WorkspaceId,
         windows: Vec<ViewId>,
+        urgent: bool,
     ) -> WorkspaceSnapshot {
         WorkspaceSnapshot {
             id: workspace,
@@ -1016,6 +1020,11 @@ impl DesktopState {
                 |output| format!("{}@{}", workspace.number(), output.0),
             ),
             output_name: self.workspace_group_output_name(workspace),
+            name: self
+                .workspace_overrides
+                .name(workspace.number())
+                .map_or_else(|| workspace.number().to_string(), str::to_owned),
+            urgent,
             active: self
                 .outputs
                 .iter()

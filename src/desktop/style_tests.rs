@@ -160,6 +160,41 @@ fn an_output_strut_replaces_the_global_one_and_never_compounds() {
 }
 
 #[test]
+fn workspace_name_reload_updates_each_per_monitor_instance_without_retile() {
+    let mut desktop = DesktopState::new(
+        LayoutKind::Tile,
+        crate::layout::MasterRatio::default(),
+        crate::layout::MasterPosition::default(),
+        LayoutGaps::default(),
+        LayoutBorder::default(),
+        sweets_config::WorkspaceMode::PerMonitor,
+    );
+    desktop.sync_outputs(vec![output("left", 0), output("right", 800)]);
+    for (name, expected_change) in [("web", false), ("code", false)] {
+        let source = format!("sweets.workspace(2, {{ name = \"{name}\" }})");
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/workspace-name.lua"),
+            source.as_bytes(),
+        )
+        .expect("valid workspace name");
+        assert_eq!(
+            desktop.replace_workspace_overrides(WorkspaceOverrides::from_rules(
+                config.workspace_rules()
+            )),
+            expected_change,
+            "a name-only reload has no layout work",
+        );
+        let named = desktop
+            .workspace_snapshots()
+            .into_iter()
+            .filter(|workspace| workspace.id.number() == 2)
+            .collect::<Vec<_>>();
+        assert_eq!(named.len(), 2);
+        assert!(named.iter().all(|workspace| workspace.name == name));
+    }
+}
+
+#[test]
 fn a_workspace_layout_seeds_and_reloads_but_never_replaces_a_runtime_choice() {
     let mut desktop = DesktopState::default();
     desktop.sync_outputs(vec![output("left", 0)]);

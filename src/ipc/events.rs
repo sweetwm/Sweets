@@ -267,6 +267,33 @@ mod tests {
     }
 
     #[test]
+    fn workspace_urgency_emits_only_when_aggregate_changes() {
+        let mut tracker = EventTracker::default();
+        let baseline = observed();
+        tracker.seed(baseline.clone());
+        let mut first = baseline;
+        first.workspaces[0].urgent = true;
+        assert!(matches!(tracker.observe(first.clone()).as_slice(), [event]
+            if matches!(event.event, EventKind::Workspace(_))));
+        // second window may become urgent without changing the workspace's
+        // already-true aggregate. The workspace history stays quiet.
+        first.windows[0].urgent = true;
+        let events = tracker.observe(first.clone());
+        assert!(
+            events
+                .iter()
+                .all(|event| !matches!(event.event, EventKind::Workspace(_)))
+        );
+        first.workspaces[0].urgent = false;
+        assert!(
+            tracker
+                .observe(first)
+                .iter()
+                .any(|event| matches!(event.event, EventKind::Workspace(_)))
+        );
+    }
+
+    #[test]
     fn mapped_membership_change_emits_workspace_event() {
         let mut tracker = EventTracker::default();
         let baseline = observed();
@@ -398,6 +425,8 @@ mod tests {
                     id: WorkspaceId(1),
                     output: None,
                     active: true,
+                    name: "1".to_owned(),
+                    urgent: false,
                     layout: LayoutKind::Tile,
                     master_position: MasterPosition::Left,
                     windows: vec![WindowId(1)],
@@ -406,6 +435,8 @@ mod tests {
                     id: WorkspaceId(2),
                     output: None,
                     active: false,
+                    name: "2".to_owned(),
+                    urgent: false,
                     layout: LayoutKind::Tile,
                     master_position: MasterPosition::Left,
                     windows: Vec::new(),

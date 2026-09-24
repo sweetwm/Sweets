@@ -81,6 +81,8 @@ mod tests {
                 argument: Some("fuzzel".to_owned()),
                 description: None,
                 allow_when_locked: false,
+                allow_inhibiting: true,
+                all_modes: false,
                 repeating: false,
                 on: BindingEdge::Release,
                 cooldown_ms: 0,

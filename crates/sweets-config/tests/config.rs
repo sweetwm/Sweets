@@ -128,6 +128,29 @@ fn source() -> &'static Path {
 }
 
 #[test]
+fn workspace_names_are_printable_bounded_labels() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"sweets.workspace(1, { name = "web" }); sweets.workspace(2, { name = "web" })"#,
+    )?;
+    assert_eq!(loaded.workspace_rules()[0].name(), Some("web"));
+    assert_eq!(loaded.workspace_rules()[1].name(), Some("web"));
+    let maximum = format!("sweets.workspace(3, {{ name = \"{}\" }})", "é".repeat(32));
+    assert!(load_source(source(), maximum.as_bytes()).is_ok());
+    for invalid in [
+        "sweets.workspace(3, { name = \"\" })".to_owned(),
+        "sweets.workspace(3, { name = \"   \" })".to_owned(),
+        "sweets.workspace(3, { name = \"a\\n\" })".to_owned(),
+        format!("sweets.workspace(3, {{ name = \"{}\" }})", "é".repeat(33)),
+    ] {
+        let error = load_source(source(), invalid.as_bytes()).expect_err("invalid name");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+        assert!(error.to_string().contains("workspace 3 name"));
+    }
+    Ok(())
+}
+
+#[test]
 fn fallback_monitor_rule_accepts_per_output_fields_and_rejects_unsafe_fields()
 -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(

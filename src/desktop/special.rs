@@ -436,6 +436,25 @@ mod tests {
     }
 
     #[test]
+    fn urgent_special_view_does_not_mark_numbered_workspace() {
+        let mut desktop = desktop();
+        let base = desktop.create_view(false).expect("base view");
+        assert!(desktop.map_view(base));
+        let special = desktop.create_view(false).expect("special view");
+        assert!(desktop.map_view(special));
+        assert!(desktop.move_focused_to_special_workspace(&named("notes")));
+        assert!(desktop.set_urgent(special));
+        assert!(desktop.special_workspace_contains(special));
+        assert!(
+            !desktop
+                .workspace_snapshot(1, None)
+                .expect("workspace")
+                .expect("one")
+                .urgent
+        );
+    }
+
+    #[test]
     fn explicit_output_focus_rehosts_special_workspace_and_remembered_float_geometry() {
         let mut desktop = desktop();
         assert!(desktop.toggle_special_workspace(&SpecialName::default()));

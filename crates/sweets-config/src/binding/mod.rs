@@ -416,6 +416,10 @@ impl Binding {
         self.options.allow_inhibiting
     }
 
+    pub fn applies_in_all_modes(&self) -> bool {
+        self.options.all_modes
+    }
+
     pub fn cooldown(&self) -> BindingCooldown {
         self.options.cooldown
     }

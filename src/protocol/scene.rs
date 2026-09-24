@@ -183,6 +183,9 @@ impl State {
         change: Option<KeyboardFocusChange>,
     ) {
         self.update_keyboard_focus();
+        if change.is_some() {
+            self.sync_workspace_protocol();
+        }
         self.redraw_requested |= change.is_some();
     }
 

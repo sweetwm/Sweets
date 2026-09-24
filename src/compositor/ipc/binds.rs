@@ -57,6 +57,8 @@ fn binding_snapshot(binding: &Binding, modes: &[BindingModeSet]) -> BindingSnaps
             .description()
             .map(|description| clipped(description.as_str(), MAX_BINDING_DESCRIPTION_BYTES)),
         allow_when_locked: binding.allows_when_locked(),
+        allow_inhibiting: binding.allows_inhibiting(),
+        all_modes: binding.applies_in_all_modes(),
         repeating: binding.repeats(),
         on: if binding.on_release() {
             BindingEdge::Release

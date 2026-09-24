@@ -471,8 +471,9 @@ sweets.keyboard({
 
 -- Pin a workspace to a connector. It returns there after reconnect.
 --
--- sweets.workspace(1, { monitor = "eDP-1" })
--- sweets.workspace(4, { monitor = "DP-1" })
+-- sweets.workspace(1, { name = "web", monitor = "eDP-1" })
+-- sweets.workspace(4, { name = "code", monitor = "DP-1" })
+-- Names label panels and IPC; actions still use workspace numbers.
 --
 -- Give a workspace its own starting layout and appearance. `layout` is where
 -- it starts and returns on reload; cycle_layout still changes it.

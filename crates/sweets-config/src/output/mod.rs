@@ -220,6 +220,7 @@ impl MonitorRule {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorkspaceRule {
     number: u8,
+    name: Option<String>,
     monitor: Option<String>,
     layout: Option<crate::LayoutKind>,
     style: crate::StyleOverride,
@@ -228,12 +229,14 @@ pub struct WorkspaceRule {
 impl WorkspaceRule {
     pub(crate) fn new(
         number: u8,
+        name: Option<String>,
         monitor: Option<String>,
         layout: Option<crate::LayoutKind>,
         style: crate::StyleOverride,
     ) -> Self {
         Self {
             number,
+            name,
             monitor,
             layout,
             style,
@@ -243,6 +246,11 @@ impl WorkspaceRule {
     /// workspace number from 1 through 10
     pub fn number(&self) -> u8 {
         self.number
+    }
+
+    /// optional label published to panels, shared by every instance of this number
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// user-visible connector name used as this workspace's home, if pinned
@@ -340,7 +348,11 @@ impl OutputBuilder {
         if rule.monitor().is_some_and(str::is_empty) {
             return Err("workspace monitor name must not be empty".to_owned());
         }
-        if rule.monitor.is_none() && rule.layout.is_none() && rule.style.is_empty() {
+        if rule.name.is_none()
+            && rule.monitor.is_none()
+            && rule.layout.is_none()
+            && rule.style.is_empty()
+        {
             return Err("workspace rule requires at least one field".to_owned());
         }
         if !self.layer_workspaces.insert(number) {
