@@ -103,6 +103,7 @@ impl HotCornerState {
                         let rank = match rule.monitor() {
                             Some(MonitorSelector::Connector(_)) => 2,
                             Some(MonitorSelector::Description(_)) => 1,
+                            Some(MonitorSelector::Fallback) => 0,
                             None => 0,
                         };
                         (rank, *order)

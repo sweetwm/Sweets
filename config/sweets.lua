@@ -423,7 +423,11 @@ sweets.keyboard({
 
 -- Run `sweets msg outputs` for connector names and monitor identities.
 -- Positions are logical; modes are physical. Each rule needs one field.
--- Unlisted monitors use backend defaults and automatic placement.
+-- Unlisted monitors use backend defaults and automatic placement unless a
+-- fallback rule supplies per-output defaults. The fallback never changes a
+-- monitor named by connector or description; it cannot set position, enabled,
+-- or focus_at_startup.
+-- sweets.monitor("*", { scale = "auto", mode = "highest_refresh" })
 --
 -- Name a monitor by what it reports about itself and the rule survives moving
 -- the cable to another port. Every field you give must match. A connector rule

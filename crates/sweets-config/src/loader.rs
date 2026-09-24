@@ -898,6 +898,37 @@ mod tests {
     }
 
     #[test]
+    fn user_fallback_replaces_installed_fallback_as_one_rule() {
+        let directory = test_directory();
+        let user_path = directory.join("user.lua");
+        let system_path = directory.join("system.lua");
+        std::fs::write(
+            &system_path,
+            "sweets.monitor(\"*\", { scale = 1.5, mode = \"highest\" })",
+        )
+        .expect("write installed fallback");
+        std::fs::write(&user_path, "sweets.monitor(\"*\", { scale = 2 })")
+            .expect("write user fallback");
+
+        let loaded = load_paths(user_path, Some(system_path)).expect("load layered fallback");
+        let [rule] = loaded.config().monitor_rules() else {
+            panic!("one effective fallback expected");
+        };
+        assert_eq!(rule.selector(), &crate::MonitorSelector::Fallback);
+        assert_eq!(
+            rule.mode(),
+            None,
+            "the installed field must not leak through"
+        );
+        assert_eq!(
+            rule.scale()
+                .and_then(crate::MonitorScaleRequest::fixed)
+                .map(crate::MonitorScale::as_f64),
+            Some(2.0)
+        );
+    }
+
+    #[test]
     fn included_singletons_follow_installed_and_user_layer_boundaries() {
         let directory = test_directory();
         let user_path = directory.join("user.lua");

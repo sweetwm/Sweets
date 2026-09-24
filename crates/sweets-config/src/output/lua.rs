@@ -55,11 +55,13 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
             "sweets.monitor expects exactly a name and rule table",
         ));
     }
-    let selector = parse_selector(
-        arguments
-            .pop_front()
-            .ok_or_else(|| schema_error("sweets.monitor requires a name"))?,
-    )?;
+    let selector = match arguments
+        .pop_front()
+        .ok_or_else(|| schema_error("sweets.monitor requires a name"))?
+    {
+        Value::String(name) if name.to_str()?.as_ref() == "*" => MonitorSelector::Fallback,
+        value => parse_selector(value)?,
+    };
     let table = table_value(
         arguments
             .pop_front()
@@ -78,57 +80,65 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     let mut focus_at_startup = false;
     let mut style = StyleOverride::default();
     let mut struts = None;
-    for_each_string_field(table, "monitor", |key, value| match key.as_str() {
-        "position" => {
-            position = Some(parse_position(value)?);
-            Ok(())
+    for_each_string_field(table, "monitor", |key, value| {
+        if matches!(selector, MonitorSelector::Fallback)
+            && matches!(key.as_str(), "position" | "enabled" | "focus_at_startup")
+        {
+            return Err(schema_error(format!(
+                "fallback monitor rule may not set `{key}`"
+            )));
         }
-        "mode" => {
-            mode = Some(parse_mode(value)?);
-            Ok(())
-        }
-        "refresh_hz" => {
-            refresh_millihertz = Some(parse_refresh(value)?);
-            Ok(())
-        }
-        "scale" => {
-            scale = Some(parse_scale(value)?);
-            Ok(())
-        }
-        "transform" => {
-            transform = Some(parse_transform(value)?);
-            Ok(())
-        }
-        "enabled" => {
-            enabled = Some(boolean_value(value, "monitor enabled")?);
-            Ok(())
-        }
-        "adaptive_sync" => {
-            adaptive_sync = Some(parse_adaptive_sync(value)?);
-            Ok(())
-        }
-        "rgb_range" => {
-            rgb_range = Some(parse_rgb_range(value)?);
-            Ok(())
-        }
-        "background" => {
-            let text = string_value(value, "monitor background")?;
-            background =
-                Some(parse_color(&text).ok_or_else(|| {
+        match key.as_str() {
+            "position" => {
+                position = Some(parse_position(value)?);
+                Ok(())
+            }
+            "mode" => {
+                mode = Some(parse_mode(value)?);
+                Ok(())
+            }
+            "refresh_hz" => {
+                refresh_millihertz = Some(parse_refresh(value)?);
+                Ok(())
+            }
+            "scale" => {
+                scale = Some(parse_scale(value)?);
+                Ok(())
+            }
+            "transform" => {
+                transform = Some(parse_transform(value)?);
+                Ok(())
+            }
+            "enabled" => {
+                enabled = Some(boolean_value(value, "monitor enabled")?);
+                Ok(())
+            }
+            "adaptive_sync" => {
+                adaptive_sync = Some(parse_adaptive_sync(value)?);
+                Ok(())
+            }
+            "rgb_range" => {
+                rgb_range = Some(parse_rgb_range(value)?);
+                Ok(())
+            }
+            "background" => {
+                let text = string_value(value, "monitor background")?;
+                background = Some(parse_color(&text).ok_or_else(|| {
                     schema_error("monitor background must be #RRGGBB or #RRGGBBAA")
                 })?);
-            Ok(())
+                Ok(())
+            }
+            "focus_at_startup" => {
+                focus_at_startup = boolean_value(value, "monitor focus_at_startup")?;
+                Ok(())
+            }
+            "struts" => {
+                struts = Some(edges_value(value, "monitor.struts")?);
+                Ok(())
+            }
+            _ => parse_section(&key, value, &mut style, "monitor")
+                .unwrap_or_else(|| Err(schema_error(format!("unknown monitor field `{key}`")))),
         }
-        "focus_at_startup" => {
-            focus_at_startup = boolean_value(value, "monitor focus_at_startup")?;
-            Ok(())
-        }
-        "struts" => {
-            struts = Some(edges_value(value, "monitor.struts")?);
-            Ok(())
-        }
-        _ => parse_section(&key, value, &mut style, "monitor")
-            .unwrap_or_else(|| Err(schema_error(format!("unknown monitor field `{key}`")))),
     })?;
     MonitorRule::with_selector(
         selector,

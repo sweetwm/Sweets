@@ -554,7 +554,9 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{adaptive_sync_enabled, disable_adaptive_sync, merge_monitor_rules};
+    use super::{
+        adaptive_sync_enabled, disable_adaptive_sync, merge_monitor_rules, reset_rgb_range,
+    };
 
     fn rule(name: &str, scale_units: u16) -> sweets_config::MonitorRule {
         sweets_config::MonitorRule::new(
@@ -624,6 +626,42 @@ mod tests {
 
         let mut unspecified = [rule("DP-3", 120)];
         assert!(!disable_adaptive_sync(&mut unspecified, "DP-3"));
+    }
+
+    #[test]
+    fn fallback_degradation_changes_only_one_resolved_connector() {
+        let fallback = sweets_config::MonitorRule::with_selector(
+            sweets_config::MonitorSelector::Fallback,
+            None,
+            None,
+            None,
+            Some(sweets_config::MonitorScaleRequest::Fixed(
+                sweets_config::MonitorScale::from_units(180).expect("valid scale"),
+            )),
+            None,
+            None,
+        )
+        .expect("valid fallback")
+        .with_adaptive_sync(Some(sweets_config::AdaptiveSyncMode::Always))
+        .with_rgb_range(Some(sweets_config::RgbRange::Full));
+        let mut rules = [fallback.resolved_to("DP-1"), fallback.resolved_to("DP-2")];
+
+        assert!(disable_adaptive_sync(&mut rules, "DP-1"));
+        assert!(reset_rgb_range(&mut rules, "DP-1"));
+        assert_eq!(
+            rules[0].adaptive_sync(),
+            Some(sweets_config::AdaptiveSyncMode::Disabled)
+        );
+        assert_eq!(rules[0].rgb_range(), Some(sweets_config::RgbRange::Auto));
+        assert_eq!(
+            rules[1].adaptive_sync(),
+            Some(sweets_config::AdaptiveSyncMode::Always)
+        );
+        assert_eq!(rules[1].rgb_range(), Some(sweets_config::RgbRange::Full));
+        assert_eq!(
+            fallback.selector(),
+            &sweets_config::MonitorSelector::Fallback
+        );
     }
 
     #[test]

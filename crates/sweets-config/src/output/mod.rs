@@ -265,6 +265,7 @@ impl WorkspaceRule {
 fn describe(selector: &MonitorSelector) -> String {
     match selector {
         MonitorSelector::Connector(name) => name.clone(),
+        MonitorSelector::Fallback => "*".to_owned(),
         MonitorSelector::Description(description) => {
             let field = |label: &str, value: Option<&str>| {
                 value.map(|value| format!("{label} = \"{value}\""))

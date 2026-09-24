@@ -74,6 +74,9 @@ pub(crate) fn log_monitor_resolution(
     for output in outputs {
         let identity = output.monitor_identity();
         match sweets_config::applicable_monitor_rule(rules, &identity) {
+            Some(rule) if matches!(rule.selector(), sweets_config::MonitorSelector::Fallback) => {
+                info!(output = output.name, "fallback monitor rule resolved");
+            }
             Some(rule) => info!(
                 output = output.name,
                 make = identity.make,
@@ -90,6 +93,10 @@ pub(crate) fn log_monitor_resolution(
         }
     }
     for rule in rules {
+        // an unused fallback is expected on a fully configured desk
+        if matches!(rule.selector(), sweets_config::MonitorSelector::Fallback) {
+            continue;
+        }
         if outputs
             .iter()
             .any(|output| rule.selector().matches(&output.monitor_identity()))
@@ -106,6 +113,7 @@ pub(crate) fn log_monitor_resolution(
 fn describe_selector(selector: &sweets_config::MonitorSelector) -> String {
     match selector {
         sweets_config::MonitorSelector::Connector(name) => format!("connector {name}"),
+        sweets_config::MonitorSelector::Fallback => "fallback".to_owned(),
         sweets_config::MonitorSelector::Description(description) => {
             let field =
                 |label: &str, value: Option<&str>| value.map(|value| format!("{label}={value}"));
@@ -257,6 +265,39 @@ mod tests {
                 ("DP-4".to_owned(), Some(1.5)),
             ]
         );
+    }
+
+    #[test]
+    fn fallback_is_third_tier_and_resolves_independently() {
+        for source in [
+            br#"
+                sweets.monitor("*", { scale = 1.25, adaptive_sync = true, rgb_range = "full" })
+                sweets.monitor({ make = "GSM" }, { scale = 1.5 })
+                sweets.monitor("DP-1", { scale = 2.0 })
+            "#
+            .as_slice(),
+            br#"
+                sweets.monitor("DP-1", { scale = 2.0 })
+                sweets.monitor({ make = "GSM" }, { scale = 1.5 })
+                sweets.monitor("*", { scale = 1.25, adaptive_sync = true, rgb_range = "full" })
+            "#
+            .as_slice(),
+        ] {
+            assert_eq!(
+                resolved_scales(&rig(), source),
+                vec![
+                    ("DP-1".to_owned(), Some(2.0)),
+                    ("DP-2".to_owned(), Some(1.25)),
+                    ("DP-4".to_owned(), Some(1.5)),
+                ]
+            );
+        }
+
+        let outputs = rig();
+        let configured = rules(br#"sweets.monitor("*", { scale = 1.25 })"#);
+        let once = resolve_monitor_rules(&outputs, &configured);
+        assert_eq!(once.len(), 3);
+        assert_eq!(resolve_monitor_rules(&outputs, &once), once);
     }
 
     #[test]
