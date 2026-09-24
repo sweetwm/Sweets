@@ -120,6 +120,7 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn new_session(&mut self, session: Session) {
+        self.redraw_requested |= source_view(&session.source()).is_some();
         self.capture.modern_sessions.push(session);
     }
 
@@ -168,6 +169,7 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn session_destroyed(&mut self, session: SessionRef) {
+        self.redraw_requested |= source_view(&session.source()).is_some();
         self.capture
             .modern_sessions
             .retain(|owned| owned != &session);

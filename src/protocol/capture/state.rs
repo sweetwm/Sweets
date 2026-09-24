@@ -22,6 +22,7 @@ impl State {
             return;
         }
         let sessions = std::mem::take(&mut self.capture.modern_sessions);
+        let previous_count = sessions.len();
         let mut retained = Vec::with_capacity(sessions.len());
         for session in sessions {
             let source = session.source();
@@ -41,6 +42,7 @@ impl State {
             retained.push(session);
         }
         self.capture.modern_sessions = retained;
+        self.redraw_requested |= self.capture.modern_sessions.len() != previous_count;
         self.capture.image_copy.cleanup();
     }
 
@@ -57,6 +59,7 @@ impl State {
     }
 
     pub(crate) fn suspend_capture(&mut self) {
+        self.redraw_requested |= !self.capture.modern_sessions.is_empty();
         self.capture.authorization.session_active = false;
         self.capture.generation = self.capture.generation.wrapping_add(1);
         self.capture.cancel();
@@ -70,7 +73,20 @@ impl State {
         self.capture.authorized()
     }
 
+    /// live window sessions only, output capture does not identify a window
+    pub(crate) fn captured_view_ids(&self) -> Vec<crate::desktop::ViewId> {
+        if !self.capture.authorized() {
+            return Vec::new();
+        }
+        self.capture
+            .modern_sessions
+            .iter()
+            .filter_map(|session| modern::source_view(&session.source()))
+            .collect()
+    }
+
     pub(crate) fn stop_capture_after_renderer_stall(&mut self) {
+        self.redraw_requested |= !self.capture.modern_sessions.is_empty();
         self.capture.authorization.renderer_healthy = false;
         self.capture.generation = self.capture.generation.wrapping_add(1);
         for request in self.capture.take_pending() {
@@ -79,6 +95,7 @@ impl State {
     }
 
     pub(in crate::protocol) fn suspend_capture_for_lock(&mut self) {
+        self.redraw_requested |= !self.capture.modern_sessions.is_empty();
         self.capture.authorization.lock_active = true;
         self.capture.generation = self.capture.generation.wrapping_add(1);
         self.capture.cancel();

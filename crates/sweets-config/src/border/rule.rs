@@ -15,6 +15,9 @@ pub struct BorderOverride {
     pub(crate) unfocused: Option<BorderPaint>,
     pub(crate) urgent: Option<BorderPaint>,
     pub(crate) unresponsive: Option<BorderPaint>,
+    pub(crate) pinned: Option<BorderPaint>,
+    pub(crate) above: Option<BorderPaint>,
+    pub(crate) captured: Option<BorderPaint>,
 }
 
 impl BorderOverride {
@@ -50,12 +53,27 @@ impl BorderOverride {
         self.unresponsive
     }
 
+    pub fn pinned(self) -> Option<BorderPaint> {
+        self.pinned
+    }
+
+    pub fn above(self) -> Option<BorderPaint> {
+        self.above
+    }
+
+    pub fn captured(self) -> Option<BorderPaint> {
+        self.captured
+    }
+
     /// the paint for one state, None inheriting it
     pub fn paint_for(self, state: BorderState) -> Option<BorderPaint> {
         match state {
             BorderState::Unresponsive => self.unresponsive,
+            BorderState::Captured => self.captured,
             BorderState::Focused => self.focused,
             BorderState::Urgent => self.urgent,
+            BorderState::Pinned => self.pinned,
+            BorderState::Above => self.above,
             BorderState::Unfocused => self.unfocused,
         }
     }
@@ -77,6 +95,15 @@ impl BorderOverride {
         if let Some(paint) = other.unresponsive {
             self.unresponsive = Some(paint);
         }
+        if let Some(paint) = other.pinned {
+            self.pinned = Some(paint);
+        }
+        if let Some(paint) = other.above {
+            self.above = Some(paint);
+        }
+        if let Some(paint) = other.captured {
+            self.captured = Some(paint);
+        }
     }
 
     pub(crate) fn is_empty(self) -> bool {
@@ -85,13 +112,16 @@ impl BorderOverride {
             && self.unfocused.is_none()
             && self.urgent.is_none()
             && self.unresponsive.is_none()
+            && self.pinned.is_none()
+            && self.above.is_none()
+            && self.captured.is_none()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{BorderOverride, BorderWidthOverride};
-    use crate::{BorderPaint, BorderState, Rgba};
+    use crate::{BorderFacts, BorderPaint, BorderState, Rgba};
 
     const RED: Rgba = Rgba::new(0xff, 0, 0, 0xff);
     const BLUE: Rgba = Rgba::new(0, 0, 0xff, 0xff);
@@ -133,15 +163,36 @@ mod tests {
     #[test]
     fn unresponsive_wins_over_focus_which_wins_over_urgency() {
         assert_eq!(
-            BorderState::resolve(true, true, true),
+            BorderState::resolve(
+                BorderFacts {
+                    focused: true,
+                    urgent: true,
+                    unresponsive: true,
+                    ..Default::default()
+                },
+                |_| true
+            ),
             BorderState::Unresponsive
         );
         assert_eq!(
-            BorderState::resolve(true, true, false),
+            BorderState::resolve(
+                BorderFacts {
+                    focused: true,
+                    urgent: true,
+                    ..Default::default()
+                },
+                |_| true
+            ),
             BorderState::Focused
         );
         assert_eq!(
-            BorderState::resolve(false, true, false),
+            BorderState::resolve(
+                BorderFacts {
+                    urgent: true,
+                    ..Default::default()
+                },
+                |_| true
+            ),
             BorderState::Urgent
         );
         let overlay = BorderOverride {

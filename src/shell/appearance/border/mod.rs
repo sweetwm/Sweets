@@ -3,7 +3,7 @@ mod fill;
 use std::time::Duration;
 
 use crate::animation::Timeline;
-use crate::desktop::ViewId;
+use crate::desktop::{DesktopState, ViewId};
 
 use crate::shell::ShellState;
 
@@ -112,9 +112,11 @@ impl ShellState {
             self.border,
             view.map(|view| view.appearance_decision().border())
                 .unwrap_or_default(),
-            sweets_config::BorderState::resolve(
+            border_facts(
+                &self.desktop,
+                &self.captured_views,
+                id,
                 visually_focused == Some(id),
-                self.desktop.is_urgent(id),
                 view.is_some_and(|view| view.unresponsive),
             ),
         ));
@@ -137,7 +139,13 @@ impl ShellState {
     /// advances every live border and shadow crossfade, once per compositor
     /// turn. The two are one focus change on one timeline, so a second clock
     /// over the same change could only ever disagree with the first
-    pub(crate) fn prepare_border_frame(&mut self, sampled_at: Duration) -> bool {
+    pub(crate) fn prepare_border_frame(
+        &mut self,
+        sampled_at: Duration,
+        captured_views: &[ViewId],
+    ) -> bool {
+        self.captured_views.clear();
+        self.captured_views.extend_from_slice(captured_views);
         let visually_focused = self.visually_focused_view();
         let master_enabled = self.animations.enabled();
         let spec = self.animations.border();
@@ -151,11 +159,7 @@ impl ShellState {
             let target = BorderFill::from_config(resolved_border_paint(
                 border,
                 view.appearance_decision().border(),
-                sweets_config::BorderState::resolve(
-                    focused,
-                    desktop.is_urgent(id),
-                    view.unresponsive,
-                ),
+                border_facts(desktop, captured_views, id, focused, view.unresponsive),
             ));
             live |= view
                 .border_fade
@@ -205,16 +209,40 @@ fn resolved_visual_focus(
         .or_else(|| presented.unwrap_or(current))
 }
 
+fn border_facts(
+    desktop: &DesktopState,
+    captured_views: &[ViewId],
+    id: ViewId,
+    focused: bool,
+    unresponsive: bool,
+) -> sweets_config::BorderFacts {
+    sweets_config::BorderFacts {
+        focused,
+        urgent: desktop.is_urgent(id),
+        unresponsive,
+        captured: captured_views.contains(&id),
+        pinned: desktop.is_pinned(id),
+        above: desktop.stacking_class(id) == crate::desktop::StackingClass::Above,
+    }
+}
+
 /// a matching rule's paint for this state wins over the global one and a
 /// rule naming only one state leaves the others inherited
 fn resolved_border_paint(
     config: sweets_config::BorderConfig,
     overlay: sweets_config::BorderOverride,
-    state: sweets_config::BorderState,
+    facts: sweets_config::BorderFacts,
 ) -> sweets_config::BorderPaint {
+    let state = sweets_config::BorderState::resolve(facts, |state| {
+        overlay
+            .paint_for(state)
+            .or(config.paint_for(state))
+            .is_some()
+    });
     overlay
         .paint_for(state)
-        .unwrap_or_else(|| config.paint_for(state))
+        .or(config.paint_for(state))
+        .unwrap_or_else(|| config.unfocused())
 }
 
 #[cfg(test)]
@@ -224,7 +252,7 @@ mod tests {
     use super::{BorderFade, BorderFill};
     use crate::desktop::DesktopState;
     use smithay::backend::renderer::Color32F;
-    use sweets_config::BorderState;
+    use sweets_config::BorderFacts;
 
     fn focused() -> BorderFill {
         BorderFill::solid(Color32F::new(1.0, 0.0, 0.0, 1.0))
@@ -344,15 +372,30 @@ mod tests {
         let config = sweets_config::BorderConfig::default();
         let none = sweets_config::BorderOverride::default();
         assert_eq!(
-            super::resolved_border_paint(config, none, BorderState::resolve(true, true, false)),
+            super::resolved_border_paint(
+                config,
+                none,
+                BorderFacts {
+                    focused: true,
+                    urgent: true,
+                    ..Default::default()
+                }
+            ),
             config.focused()
         );
         assert_eq!(
-            super::resolved_border_paint(config, none, BorderState::Urgent),
+            super::resolved_border_paint(
+                config,
+                none,
+                BorderFacts {
+                    urgent: true,
+                    ..Default::default()
+                }
+            ),
             config.urgent()
         );
         assert_eq!(
-            super::resolved_border_paint(config, none, BorderState::Unfocused),
+            super::resolved_border_paint(config, none, BorderFacts::default()),
             config.unfocused()
         );
     }
@@ -366,16 +409,108 @@ mod tests {
             "sweets.window_rule({ app_id = \"a\", border = { focused = \"#00ff00\" } })",
         );
         assert_eq!(
-            super::resolved_border_paint(config, overlay, BorderState::Focused).stops()[0].as_f32(),
+            super::resolved_border_paint(
+                config,
+                overlay,
+                BorderFacts {
+                    focused: true,
+                    ..Default::default()
+                }
+            )
+            .stops()[0]
+                .as_f32(),
             [0.0, 1.0, 0.0, 1.0]
         );
         assert_eq!(
-            super::resolved_border_paint(config, overlay, BorderState::Unfocused),
+            super::resolved_border_paint(config, overlay, BorderFacts::default()),
             config.unfocused()
         );
         assert_eq!(
-            super::resolved_border_paint(config, overlay, BorderState::Urgent),
+            super::resolved_border_paint(
+                config,
+                overlay,
+                BorderFacts {
+                    urgent: true,
+                    ..Default::default()
+                }
+            ),
             config.urgent()
+        );
+    }
+
+    #[test]
+    fn live_markers_follow_precedence_and_absent_paints_fall_through() {
+        let source = br##"sweets.border({
+            unfocused = "#111111", focused = "#222222", urgent = "#333333",
+            unresponsive = "#444444", pinned = "#555555",
+            above = "#666666", captured = "#777777",
+        })"##;
+        let config =
+            sweets_config::load_source(std::path::Path::new("/test/border-markers.lua"), source)
+                .expect("marker paints must load");
+        let border = *config.border();
+        let none = sweets_config::BorderOverride::default();
+        let mut facts = BorderFacts {
+            focused: true,
+            urgent: true,
+            unresponsive: true,
+            captured: true,
+            pinned: true,
+            above: true,
+        };
+        let mut observed = Vec::new();
+        for step in 0..7 {
+            observed.push(super::resolved_border_paint(border, none, facts));
+            match step {
+                0 => facts.unresponsive = false,
+                1 => facts.captured = false,
+                2 => facts.focused = false,
+                3 => facts.urgent = false,
+                4 => facts.pinned = false,
+                5 => facts.above = false,
+                _ => {}
+            }
+        }
+        assert_eq!(
+            observed,
+            [
+                border.unresponsive(),
+                border.captured().expect("configured captured paint"),
+                border.focused(),
+                border.urgent(),
+                border.pinned().expect("configured pinned paint"),
+                border.above().expect("configured above paint"),
+                border.unfocused(),
+            ]
+        );
+
+        let default = sweets_config::BorderConfig::default();
+        assert_eq!(
+            super::resolved_border_paint(
+                default,
+                none,
+                BorderFacts {
+                    captured: true,
+                    pinned: true,
+                    above: true,
+                    ..Default::default()
+                }
+            ),
+            default.unfocused()
+        );
+        let overlay = rule_border(
+            "sweets.window_rule({ app_id = \"a\", border = { captured = \"#abcdef\" } })",
+        );
+        assert_eq!(
+            super::resolved_border_paint(
+                default,
+                overlay,
+                BorderFacts {
+                    captured: true,
+                    ..Default::default()
+                }
+            ),
+            overlay.captured().expect("configured captured paint")
         );
     }
 
