@@ -6,6 +6,9 @@ use crate::{
     AnimationDuration, AnimationSpec, SlideDistance, SlideOrigin, WindowAnimationDistance,
     WindowAnimationScale, WindowAnimationType, WorkspaceAnimationDirection,
     animation::curve::{CurveRegistry, lua::curve_value},
+    animation::{
+        WindowAnimationFamily, WindowAnimationFamilyRule, WindowAnimationPatch, WindowAnimationRule,
+    },
     lua::{
         Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
         string_value,
@@ -182,6 +185,72 @@ fn parse_window_effect(
     curves: &CurveRegistry,
 ) -> mlua::Result<()> {
     parse_effect(table, section, EffectSet::Whole, spec, curves)
+}
+
+pub(crate) fn parse_window_rule_animation(
+    value: Value,
+    curves: &CurveRegistry,
+) -> mlua::Result<WindowAnimationRule> {
+    let Value::Table(table) = value else {
+        return Ok(WindowAnimationRule::from_enabled(boolean_value(
+            value,
+            "window rule animation",
+        )?));
+    };
+    let mut rule = WindowAnimationRule::default();
+    for_each_field(table, "window rule animation", |key, value| {
+        let family = match key.as_str() {
+            "open" => WindowAnimationFamily::Open,
+            "close" => WindowAnimationFamily::Close,
+            "minimize" => WindowAnimationFamily::Minimize,
+            _ => {
+                return Err(schema_error(format!(
+                    "unknown window rule animation field `{key}`"
+                )));
+            }
+        };
+        let section = format!("window rule animation.{key}");
+        let family_rule = if let Value::Table(fields) = value {
+            let mut patch = WindowAnimationPatch::default();
+            let mut spec = crate::WindowAnimationSpec::default();
+            for_each_field(fields, &section, |field, value| {
+                if field == "enabled" {
+                    return Err(schema_error(format!("unknown {section} field `enabled`")));
+                }
+                parse_effect_field(&field, value, &section, EffectSet::Whole, &mut spec, curves)?;
+                match field.as_str() {
+                    "type" => patch.effect = Some((spec.effect(), spec.slide_fades())),
+                    "scale" => patch.scale = Some(spec.scale()),
+                    "direction" => patch.origin = Some(spec.origin()),
+                    "distance" => patch.distance = Some(spec.distance()),
+                    "duration" => patch.duration = Some(spec.duration()),
+                    "curve" => patch.curve = Some(spec.curve()),
+                    _ => unreachable!("parse_effect_field validated the key"),
+                }
+                Ok(())
+            })?;
+            if patch.is_empty() {
+                return Err(schema_error(format!(
+                    "{section} requires at least one style field"
+                )));
+            }
+            WindowAnimationFamilyRule::Style(patch)
+        } else if !boolean_value(value, &section)? {
+            WindowAnimationFamilyRule::Disabled
+        } else {
+            return Err(schema_error(format!(
+                "{section} must be false or a style table"
+            )));
+        };
+        rule.set_family(family, family_rule);
+        Ok(())
+    })?;
+    if rule.is_empty() {
+        return Err(schema_error(
+            "window rule animation requires open, close, or minimize",
+        ));
+    }
+    Ok(rule)
 }
 
 /// layer section, which differs from a window section only in refusing

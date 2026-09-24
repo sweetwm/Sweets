@@ -774,6 +774,10 @@ sweets.animations({
 -- while its neighbours travel. Its neighbours still reflow around it normally.
 --
 -- sweets.window_rule({ app_id = "gcr-prompter", animation = false })
+-- sweets.window_rule({ app_id = "dropdown", animation = {
+--     open = { type = "slide", direction = "down", duration = 260 },
+--     minimize = false,
+-- } })
 
 -- shortcuts_inhibit = false refuses that window's requests to take over the
 -- keyboard, so your bindings keep working while it has focus. Only a client

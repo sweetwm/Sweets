@@ -243,13 +243,24 @@ impl ShellState {
         self.view_activation_policy(|view| view.x11_window_id() == Some(window))
     }
 
-    pub(in crate::shell) fn view_animations_enabled(&self, id: crate::desktop::ViewId) -> bool {
-        self.views
+    pub(in crate::shell) fn view_animation_spec(
+        &self,
+        id: crate::desktop::ViewId,
+        family: sweets_config::WindowAnimationFamily,
+        global: sweets_config::WindowAnimationSpec,
+    ) -> Option<(sweets_config::WindowAnimationSpec, bool)> {
+        if !self.animations.enabled() || !global.enabled() {
+            return None;
+        }
+        let rule = self
+            .views
             .iter()
             .find(|view| view.id() == id)
             .and_then(|view| view.opening_decision())
-            .and_then(|decision| decision.policy().animation())
-            != Some(false)
+            .map(|decision| decision.policy().animation_rule())
+            .unwrap_or_default();
+        let (spec, from_rule) = rule.resolve(family, global)?;
+        (!spec.duration().is_zero()).then_some((spec, from_rule))
     }
 
     pub(crate) fn shortcuts_inhibit_allowed(&self, surface: &WlSurface) -> bool {

@@ -391,6 +391,181 @@ impl Default for WindowAnimationSpec {
 /// compatibility name retained for the already public opening policy
 pub type WindowOpenAnimationSpec = WindowAnimationSpec;
 
+/// the three whole window transition families that may use opening rules
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WindowAnimationFamily {
+    Open,
+    Close,
+    Minimize,
+}
+
+/// fields from one rule, retained separately so later rules overlay field by field
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct WindowAnimationPatch {
+    pub(crate) effect: Option<(WindowAnimationType, bool)>,
+    pub(crate) scale: Option<WindowAnimationScale>,
+    pub(crate) origin: Option<SlideOrigin>,
+    pub(crate) distance: Option<SlideDistance>,
+    pub(crate) duration: Option<AnimationDuration>,
+    pub(crate) curve: Option<AnimationCurve>,
+}
+
+impl WindowAnimationPatch {
+    fn overlay(&mut self, later: Self) {
+        if later.effect.is_some() {
+            self.effect = later.effect;
+        }
+        if later.scale.is_some() {
+            self.scale = later.scale;
+        }
+        if later.origin.is_some() {
+            self.origin = later.origin;
+        }
+        if later.distance.is_some() {
+            self.distance = later.distance;
+        }
+        if later.duration.is_some() {
+            self.duration = later.duration;
+        }
+        if later.curve.is_some() {
+            self.curve = later.curve;
+        }
+    }
+
+    fn apply(self, mut spec: WindowAnimationSpec) -> WindowAnimationSpec {
+        if let Some((effect, slide_fades)) = self.effect {
+            spec.set_effect(effect);
+            spec.set_slide_fades(slide_fades);
+        }
+        if let Some(scale) = self.scale {
+            spec.set_scale(scale);
+        }
+        if let Some(origin) = self.origin {
+            spec.set_origin(origin);
+        }
+        if let Some(distance) = self.distance {
+            spec.set_distance(distance);
+        }
+        if let Some(duration) = self.duration {
+            spec.animation_mut().set_duration(duration);
+        }
+        if let Some(curve) = self.curve {
+            spec.animation_mut().set_curve(curve);
+        }
+        spec
+    }
+
+    pub(crate) fn is_empty(self) -> bool {
+        self == Self::default()
+    }
+}
+
+/// one familys rule, either refusing it or overlaying selected style fields
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WindowAnimationFamilyRule {
+    Disabled,
+    Style(WindowAnimationPatch),
+}
+
+impl WindowAnimationFamilyRule {
+    fn overlay(&mut self, later: Self) {
+        match (self, later) {
+            (Self::Style(current), Self::Style(patch)) => current.overlay(patch),
+            (current, later) => *current = later,
+        }
+    }
+}
+
+/// retained animation policy from ordered opening rules
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct WindowAnimationRule {
+    enabled: Option<bool>,
+    open: Option<WindowAnimationFamilyRule>,
+    close: Option<WindowAnimationFamilyRule>,
+    minimize: Option<WindowAnimationFamilyRule>,
+}
+
+impl WindowAnimationRule {
+    pub(crate) fn from_enabled(enabled: bool) -> Self {
+        Self {
+            enabled: Some(enabled),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn set_family(
+        &mut self,
+        family: WindowAnimationFamily,
+        rule: WindowAnimationFamilyRule,
+    ) {
+        *self.family_mut(family) = Some(rule);
+    }
+
+    pub(crate) fn is_empty(self) -> bool {
+        self.enabled.is_none()
+            && self.open.is_none()
+            && self.close.is_none()
+            && self.minimize.is_none()
+    }
+
+    pub(crate) fn overlay(&mut self, later: Self) {
+        if later.enabled.is_some() {
+            *self = later;
+            return;
+        }
+        for (family, rule) in [
+            (WindowAnimationFamily::Open, later.open),
+            (WindowAnimationFamily::Close, later.close),
+            (WindowAnimationFamily::Minimize, later.minimize),
+        ] {
+            if let Some(rule) = rule {
+                match self.family_mut(family) {
+                    Some(current) => current.overlay(rule),
+                    slot @ None => *slot = Some(rule),
+                }
+            }
+        }
+    }
+
+    fn family(self, family: WindowAnimationFamily) -> Option<WindowAnimationFamilyRule> {
+        match family {
+            WindowAnimationFamily::Open => self.open,
+            WindowAnimationFamily::Close => self.close,
+            WindowAnimationFamily::Minimize => self.minimize,
+        }
+    }
+
+    fn family_mut(
+        &mut self,
+        family: WindowAnimationFamily,
+    ) -> &mut Option<WindowAnimationFamilyRule> {
+        match family {
+            WindowAnimationFamily::Open => &mut self.open,
+            WindowAnimationFamily::Close => &mut self.close,
+            WindowAnimationFamily::Minimize => &mut self.minimize,
+        }
+    }
+
+    /// the retained whole window boolean, when one was declared
+    pub fn enabled(self) -> Option<bool> {
+        self.enabled
+    }
+
+    /// effective spec and whether a rule supplied its style "None" opts out
+    pub fn resolve(
+        self,
+        family: WindowAnimationFamily,
+        global: WindowAnimationSpec,
+    ) -> Option<(WindowAnimationSpec, bool)> {
+        match self.family(family) {
+            Some(WindowAnimationFamilyRule::Disabled) => None,
+            Some(WindowAnimationFamilyRule::Style(patch)) => Some((patch.apply(global), true)),
+            None if self.enabled == Some(false) => None,
+            None => Some((global, false)),
+        }
+    }
+}
+
 /// layer-shell transition settings using the shared whole object visual policy
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LayerAnimationSpec {

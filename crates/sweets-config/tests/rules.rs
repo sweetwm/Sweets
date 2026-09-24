@@ -852,6 +852,77 @@ fn opt_outs_are_overlaid_opening_properties() -> Result<(), sweets_config::Confi
 }
 
 #[test]
+fn window_animation_styles_overlay_and_clear_per_family() -> Result<(), sweets_config::ConfigError>
+{
+    use sweets_config::{WindowAnimationFamily as Family, WindowAnimationType as Type};
+    let config = load_source(
+        source(),
+        br#"
+        sweets.curve("custom", { 0, 0, 1, 1 })
+        sweets.window_rule({ app_id = "player", animation = {
+            open = { type = "slide", direction = "down", duration = 333, curve = "custom" },
+            close = { type = "zoom", scale = 0.6 }, minimize = false,
+        } })
+        sweets.window_rule({ app_id = "player", animation = { open = { distance = 77 } } })
+        sweets.window_rule({ app_id = "player", title = "reset", animation = true })
+    "#,
+    )?;
+    let global = config.animations().window_open();
+    let policy = config
+        .resolve_opening_policy(&ViewIdentity::xdg(
+            Some("player".into()),
+            None,
+            false,
+            false,
+        ))
+        .expect("valid rule");
+    let (open, from_rule) = policy
+        .animation_rule()
+        .resolve(Family::Open, global)
+        .expect("open style is enabled");
+    assert!(from_rule);
+    assert_eq!(open.effect(), Type::Slide);
+    assert_eq!(open.duration().milliseconds(), 333);
+    assert_eq!(open.distance().kind(), "fixed");
+    assert!(
+        policy
+            .animation_rule()
+            .resolve(Family::Minimize, config.animations().window_minimize())
+            .is_none()
+    );
+    assert_eq!(
+        policy
+            .animation_rule()
+            .resolve(Family::Close, config.animations().window_close())
+            .expect("close style is enabled")
+            .0
+            .effect(),
+        Type::Zoom
+    );
+    let reset = config
+        .resolve_opening_policy(&ViewIdentity::xdg(
+            Some("player".into()),
+            Some("reset".into()),
+            false,
+            false,
+        ))
+        .expect("valid rule");
+    assert_eq!(reset.animation(), Some(true));
+    assert_eq!(
+        reset.animation_rule().resolve(Family::Open, global),
+        Some((global, false))
+    );
+    assert!(
+        load_source(
+            source(),
+            br#"sweets.window_rule({ app_id = "x", animation = { open = { bogus = 1 } } })"#
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn client_state_request_policy_overlays_and_defaults_to_allowed()
 -> Result<(), sweets_config::ConfigError> {
     let config = load_source(
