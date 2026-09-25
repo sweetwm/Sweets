@@ -4,8 +4,8 @@ use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
     AppearancePolicy, BlurMode, IdleInhibitMode, OnActivate, OpeningPolicy, PopupAppearancePolicy,
-    RuleLength, RuleMatcher, RulePosition, RulePredicates, RuleSize, ViewBackend, WindowAnchor,
-    WindowRule, WindowStacking,
+    RuleLength, RuleMatcher, RulePosition, RulePredicates, RuleSize, SpecialName, ViewBackend,
+    WindowAnchor, WindowRule, WindowStacking,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
     string_match::string_match_value,
     window::lua::parse_corner_radius,
@@ -102,6 +102,7 @@ fn parse_rule(
     let mut matcher = MatcherBuilder::default();
     let mut workspace = None;
     let mut monitor = None;
+    let mut special = None;
     let mut floating = None;
     let mut pinned = None;
     let mut focus = None;
@@ -154,6 +155,14 @@ fn parse_rule(
             "monitor" if api.accepts_opening() => {
                 opening_property = true;
                 monitor = Some(crate::output::lua::parse_selector(value)?);
+                Ok(())
+            }
+            "special" if api.accepts_opening() => {
+                opening_property = true;
+                let name = string_value(value, "window rule special")?;
+                special = Some(SpecialName::parse(&name).ok_or_else(|| {
+                    schema_error("window rule special must be a 1..=32 byte ASCII identifier")
+                })?);
                 Ok(())
             }
             "floating" if api.accepts_opening() => {
@@ -387,9 +396,15 @@ fn parse_rule(
     }
 
     let matcher = matcher.finish(api.context())?;
+    if special.is_some() && (workspace.is_some() || monitor.is_some()) {
+        return Err(schema_error(
+            "window rule special cannot be combined with workspace or monitor",
+        ));
+    }
     let opening_policy = OpeningPolicy {
         workspace,
         monitor,
+        special,
         floating,
         pinned,
         focus,

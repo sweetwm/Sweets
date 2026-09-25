@@ -143,7 +143,8 @@ impl ShellState {
                     });
                 let kind = self.views[index].record_map();
                 self.capture_resize_presentation();
-                let focus_new = self.desktop.auto_focus_on_map(id);
+                let focus_new =
+                    self.desktop.auto_focus_on_map(id) && !self.desktop.hidden_special_contains(id);
                 self.desktop.map_view_with_focus(id, focus_new);
                 if kind == ToplevelMapKind::Initial {
                     self.mark_initial_open_fade(id);

@@ -1,6 +1,6 @@
 use std::{error::Error, fmt};
 
-use crate::CornerRadius;
+use crate::{CornerRadius, SpecialName};
 
 /// maximum logical-pixel value accepted by rule geometry.
 pub const WINDOW_RULE_GEOMETRY_MAX: f64 = 16_384.0;
@@ -154,6 +154,7 @@ impl OnActivate {
 pub struct OpeningPolicy {
     pub(crate) workspace: Option<u8>,
     pub(crate) monitor: Option<crate::MonitorSelector>,
+    pub(crate) special: Option<SpecialName>,
     pub(crate) floating: Option<bool>,
     pub(crate) pinned: Option<bool>,
     pub(crate) focus: Option<bool>,
@@ -186,6 +187,11 @@ impl OpeningPolicy {
     /// requested output selector
     pub fn monitor(&self) -> Option<&crate::MonitorSelector> {
         self.monitor.as_ref()
+    }
+
+    /// requested named special workspace
+    pub fn special(&self) -> Option<&SpecialName> {
+        self.special.as_ref()
     }
 
     /// requested floating state
@@ -307,9 +313,16 @@ impl OpeningPolicy {
     pub(super) fn overlay(&mut self, later: &Self) {
         if later.workspace.is_some() {
             self.workspace = later.workspace;
+            self.special = None;
         }
         if later.monitor.is_some() {
             self.monitor.clone_from(&later.monitor);
+            self.special = None;
+        }
+        if later.special.is_some() {
+            self.workspace = None;
+            self.monitor = None;
+            self.special.clone_from(&later.special);
         }
         if later.floating.is_some() {
             self.floating = later.floating;
@@ -401,6 +414,9 @@ impl OpeningPolicy {
         if self.fullscreen == Some(true) {
             return Some("fullscreen");
         }
+        if self.special.is_some() {
+            return Some("special");
+        }
         None
     }
 
@@ -425,6 +441,7 @@ impl OpeningPolicy {
         self.monitor
             .as_ref()
             .map_or(0, crate::MonitorSelector::owned_bytes)
+            + self.special.as_ref().map_or(0, |name| name.as_str().len())
     }
 }
 

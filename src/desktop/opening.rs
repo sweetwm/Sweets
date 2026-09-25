@@ -10,6 +10,7 @@ use sweets_config::{
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct OpeningPlacementReport {
     pub(crate) monitor_missing: bool,
+    pub(crate) special_unavailable: bool,
     pub(crate) geometry_deferred: bool,
 }
 
@@ -65,6 +66,15 @@ impl DesktopState {
             target_workspace.filter(|workspace| self.workspace_enabled(*workspace))
         {
             self.set_unmapped_workspace(id, workspace.into());
+        }
+        if allow_workspace_reassignment
+            && let Some(name) = policy.special()
+            && !self.place_unmapped_in_special(id, name)
+        {
+            report.special_unavailable = true;
+            if let Some(workspace) = self.selected_numbered_workspace_id() {
+                self.set_unmapped_workspace(id, workspace.into());
+            }
         }
 
         self.set_rule_size_bounds(
@@ -143,7 +153,11 @@ impl DesktopState {
             .and_then(|output| output.workspace)
     }
 
-    fn set_unmapped_workspace(&mut self, id: ViewId, workspace: super::WorkspaceRef) -> bool {
+    pub(super) fn set_unmapped_workspace(
+        &mut self,
+        id: ViewId,
+        workspace: super::WorkspaceRef,
+    ) -> bool {
         let Some(view) = self
             .views
             .iter_mut()
@@ -784,5 +798,90 @@ mod tests {
         desktop.set_auto_focus_on_map(eager_id, false);
         desktop.apply_opening_policy(eager_id, &eager, true, None);
         assert!(!desktop.auto_focus_on_map(eager_id));
+    }
+
+    #[test]
+    fn opening_rule_places_hidden_special_without_revealing_or_focusing_it() {
+        let identity = ViewIdentity::xdg(Some("music".to_owned()), None, false, false);
+        let policy = policy(
+            r#"sweets.window_rule({ app_id = "music", special = "music" })"#,
+            &identity,
+        );
+        let mut desktop = desktop();
+        let base = desktop.create_view(false).expect("base view");
+        assert!(desktop.map_view(base));
+        let selected = desktop.selected_output_name().map(str::to_owned);
+
+        let id = desktop.create_view(false).expect("special view");
+        assert_eq!(
+            desktop.apply_opening_policy(id, &policy, true, None),
+            OpeningPlacementReport::default()
+        );
+        assert!(desktop.hidden_special_contains(id));
+        assert!(desktop.map_view_with_focus(id, false));
+        assert_eq!(desktop.focused(), Some(base));
+        assert_eq!(desktop.selected_output_name(), selected.as_deref());
+        assert!(!desktop.is_visible(id));
+        assert_eq!(
+            desktop.special_name_for_view(id).map(|name| name.as_str()),
+            Some("music")
+        );
+
+        assert!(
+            desktop.toggle_special_workspace(
+                &sweets_config::SpecialName::parse("music").expect("name")
+            )
+        );
+        assert!(desktop.is_visible(id));
+        assert_eq!(desktop.focused(), Some(id));
+    }
+
+    #[test]
+    fn special_rule_reassigns_only_ordinary_windows_and_pin_is_refused() {
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+        let policy = policy(
+            r#"
+                sweets.window_rule({ app_id = "app", pin = true })
+                sweets.window_rule({ app_id = "app", special = "notes" })
+            "#,
+            &identity,
+        );
+        let mut desktop = desktop();
+        let id = desktop.create_view(false).expect("ordinary view");
+        desktop.apply_opening_policy(id, &policy, true, None);
+        assert!(desktop.special_workspace_contains(id));
+        assert!(!desktop.is_pinned(id));
+
+        let parent = desktop.create_view(false).expect("parent view");
+        let child = desktop
+            .create_view_on_workspace_ref(
+                true,
+                desktop.workspace_for_view(parent).expect("workspace"),
+            )
+            .expect("transient view");
+        desktop.apply_opening_policy(child, &policy, false, None);
+        assert_eq!(
+            desktop.workspace_for_view(child),
+            desktop.workspace_for_view(parent)
+        );
+    }
+
+    #[test]
+    fn seventeenth_special_rule_falls_back_to_numbered_workspace() {
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+        let policy = policy(
+            r#"sweets.window_rule({ app_id = "app", special = "overflow" })"#,
+            &identity,
+        );
+        let mut desktop = desktop();
+        for index in 0..sweets_config::MAX_SPECIAL_WORKSPACES {
+            let name =
+                sweets_config::SpecialName::parse(&format!("name{index}")).expect("valid name");
+            assert!(desktop.toggle_special_workspace(&name));
+        }
+        let id = desktop.create_view(false).expect("view");
+        let report = desktop.apply_opening_policy(id, &policy, true, None);
+        assert!(report.special_unavailable);
+        assert!(!desktop.special_workspace_contains(id));
     }
 }

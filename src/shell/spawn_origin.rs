@@ -133,6 +133,7 @@ mod tests {
         for rule in [
             r#"sweets.window_rule({ app_id = "app", workspace = 4 })"#,
             r#"sweets.window_rule({ app_id = "app", monitor = "HL-2" })"#,
+            r#"sweets.window_rule({ app_id = "app", special = "notes" })"#,
             r#"sweets.window_rule({ app_id = "app", pin = true })"#,
         ] {
             assert_eq!(

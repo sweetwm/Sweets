@@ -109,7 +109,9 @@ impl OpeningDecision {
             .rev()
             .find(|rule| {
                 rule.matcher().matches(&identity)
-                    && (rule.policy().workspace().is_some() || rule.policy().monitor().is_some())
+                    && (rule.policy().workspace().is_some()
+                        || rule.policy().monitor().is_some()
+                        || rule.policy().special().is_some())
             })
             .is_some_and(|rule| {
                 rule.matcher().require().dialog().is_some()
@@ -179,6 +181,7 @@ impl OpeningDecision {
     pub(super) fn places_window(&self) -> bool {
         self.policy.workspace().is_some()
             || self.policy.monitor().is_some()
+            || self.policy.special().is_some()
             || self.policy.pinned() == Some(true)
     }
 
@@ -347,6 +350,24 @@ impl ShellState {
                 "opening-rule monitor is unavailable; retaining fallback workspace"
             );
         }
+        if report.special_unavailable {
+            let rule = decision
+                .rules()
+                .iter()
+                .enumerate()
+                .rev()
+                .find_map(|(index, rule)| {
+                    (rule.matcher().matches(decision.identity())
+                        && rule.policy().special() == decision.policy().special())
+                    .then_some(index)
+                });
+            warn!(
+                ?view,
+                ?rule,
+                special = ?decision.policy().special(),
+                "opening-rule special workspace limit reached; using numbered placement"
+            );
+        }
         if report.geometry_deferred {
             warn!(
                 ?view,
@@ -451,9 +472,18 @@ mod tests {
         )
         .unwrap_or_else(|error| panic!("explicit transient rule should load: {error}"));
         let (explicit, error) =
-            OpeningDecision::resolve(0, explicit.window_rules().into(), identity);
+            OpeningDecision::resolve(0, explicit.window_rules().into(), identity.clone());
         assert!(error.is_none());
         assert!(explicit.allows_workspace_reassignment());
+
+        let special = load_source(
+            Path::new("/test/special.lua"),
+            br#"sweets.window_rule({ transient = true, special = "notes" })"#,
+        )
+        .expect("explicit special rule");
+        let (special, error) = OpeningDecision::resolve(0, special.window_rules().into(), identity);
+        assert!(error.is_none());
+        assert!(special.allows_workspace_reassignment());
     }
 
     #[test]
