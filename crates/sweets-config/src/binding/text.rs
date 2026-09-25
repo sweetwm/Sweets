@@ -118,6 +118,19 @@ impl BindingAction {
             ),
             Self::FocusOutputCycle(CycleDirection::Next) => "focus_output_next",
             Self::FocusOutputCycle(CycleDirection::Previous) => "focus_output_prev",
+            Self::SwapWorkspaceOutput(direction) => by_direction(
+                *direction,
+                [
+                    "workspace_swap_output_left",
+                    "workspace_swap_output_right",
+                    "workspace_swap_output_up",
+                    "workspace_swap_output_down",
+                ],
+            ),
+            Self::SwapWorkspaceOutputCycle(CycleDirection::Next) => "workspace_swap_output_next",
+            Self::SwapWorkspaceOutputCycle(CycleDirection::Previous) => {
+                "workspace_swap_output_prev"
+            }
             Self::MoveDirection(direction) => by_direction(
                 *direction,
                 ["move_left", "move_right", "move_up", "move_down"],

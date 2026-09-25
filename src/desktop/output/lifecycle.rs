@@ -199,7 +199,7 @@ impl DesktopState {
                 .views
                 .iter_mut()
                 .filter(|view| view.workspace == WorkspaceRef::from(workspace_id))
-                .filter(|view| view.mode == ViewMode::Floating)
+                .filter(|view| view.pinned.is_none())
             {
                 let Some(geometry) = view.floating_geometry else {
                     continue;

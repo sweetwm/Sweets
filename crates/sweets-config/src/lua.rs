@@ -504,6 +504,14 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_workspace_mode(mode);
             Ok(())
         }
+        "workspace_shown_elsewhere" => {
+            let text = string_value(value, "general.workspace_shown_elsewhere")?;
+            let policy = crate::WorkspaceShownElsewhere::parse(&text).ok_or_else(|| {
+                schema_error("general.workspace_shown_elsewhere must be select or swap")
+            })?;
+            config.general_mut().set_workspace_shown_elsewhere(policy);
+            Ok(())
+        }
         "workspace_count" => {
             let count = integer_value(
                 value,

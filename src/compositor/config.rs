@@ -186,6 +186,7 @@ impl State {
             cursor_changed = report.cursor_changed,
             pointer_changed = report.pointer_changed,
             workspace_mode_changed = report.workspace_mode_changed,
+            workspace_shown_elsewhere_changed = report.workspace_shown_elsewhere_changed,
             workspace_count_changed = report.workspace_count_changed,
             workspace_move_follow_changed = report.workspace_move_follow_changed,
             workspace_back_and_forth_changed = report.workspace_back_and_forth_changed,
@@ -281,6 +282,8 @@ impl State {
             candidate.general().workspace_count() != previous.general().workspace_count();
         let workspace_mode_changed =
             candidate.general().workspace_mode() != previous.general().workspace_mode();
+        let workspace_shown_elsewhere_changed = candidate.general().workspace_shown_elsewhere()
+            != previous.general().workspace_shown_elsewhere();
         let workspace_move_follow_changed = candidate.general().workspace_move_follow()
             != previous.general().workspace_move_follow();
         let workspace_back_and_forth_changed = candidate.general().workspace_back_and_forth()
@@ -621,6 +624,7 @@ impl State {
             cursor_changed,
             pointer_changed,
             workspace_mode_changed,
+            workspace_shown_elsewhere_changed,
             workspace_count_changed,
             workspace_move_follow_changed,
             workspace_back_and_forth_changed,
@@ -693,6 +697,7 @@ struct ConfigApplyReport {
     cursor_changed: bool,
     pointer_changed: bool,
     workspace_mode_changed: bool,
+    workspace_shown_elsewhere_changed: bool,
     workspace_count_changed: bool,
     workspace_move_follow_changed: bool,
     workspace_back_and_forth_changed: bool,
@@ -762,6 +767,7 @@ impl ConfigApplyReport {
             || self.cursor_changed
             || self.pointer_changed
             || self.workspace_mode_changed
+            || self.workspace_shown_elsewhere_changed
             || self.workspace_count_changed
             || self.workspace_move_follow_changed
             || self.workspace_back_and_forth_changed

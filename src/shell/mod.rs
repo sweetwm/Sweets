@@ -1370,11 +1370,20 @@ impl ShellState {
         (size.0.saturating_add(border), size.1.saturating_add(border))
     }
 
-    pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> WorkspaceActionOutcome {
+    pub(crate) fn switch_workspace(
+        &mut self,
+        workspace: WorkspaceId,
+        shown_elsewhere: sweets_config::WorkspaceShownElsewhere,
+    ) -> WorkspaceActionOutcome {
+        let workspace = self.back_and_forth_target(workspace);
+        if shown_elsewhere == sweets_config::WorkspaceShownElsewhere::Swap
+            && self.desktop.can_swap_visible_workspace(workspace)
+        {
+            return self.swap_workspace_action(|desktop| desktop.swap_visible_workspace(workspace));
+        }
         if self.workspace_is_driven() {
             self.settle_visual_presentation();
         }
-        let workspace = self.back_and_forth_target(workspace);
         self.prepare_workspace_switch_intent();
         self.capture_workspace_switch_presentation();
         let switched = self.desktop.switch_workspace(workspace);
@@ -1391,6 +1400,46 @@ impl ShellState {
             // desktop rejected the action, so it says nothing about a
             // slide already running: only the armed intents are dropped
             self.discard_workspace_switch_intents();
+            self.finish_resize_transactions();
+        }
+        WorkspaceActionOutcome {
+            focus: self.deliver_keyboard_focus(),
+            switched,
+        }
+    }
+
+    pub(crate) fn swap_workspace_with_adjacent_output(
+        &mut self,
+        direction: Direction,
+    ) -> WorkspaceActionOutcome {
+        self.swap_workspace_action(|desktop| desktop.swap_workspace_with_adjacent_output(direction))
+    }
+
+    pub(crate) fn swap_workspace_with_cycled_output(
+        &mut self,
+        direction: CycleDirection,
+    ) -> WorkspaceActionOutcome {
+        self.swap_workspace_action(|desktop| desktop.swap_workspace_with_cycled_output(direction))
+    }
+
+    fn swap_workspace_action(
+        &mut self,
+        action: impl FnOnce(&mut DesktopState) -> bool,
+    ) -> WorkspaceActionOutcome {
+        if self.workspace_is_driven() {
+            self.settle_visual_presentation();
+        }
+        self.capture_resize_presentation();
+        let switched = action(&mut self.desktop);
+        if switched {
+            self.settle_window_close_fades();
+            self.stage_resize_transaction();
+            self.sync_toplevel_configures();
+            if !self.presentation.is_active() {
+                self.reconfigure_popups_for_output();
+            }
+            info!("swapped workspaces between outputs");
+        } else {
             self.finish_resize_transactions();
         }
         WorkspaceActionOutcome {

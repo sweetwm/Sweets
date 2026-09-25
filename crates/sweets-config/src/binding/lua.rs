@@ -594,6 +594,10 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::FocusOutputCycle(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("focus_output_prev") {
         BindingAction::FocusOutputCycle(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("workspace_swap_output_next") {
+        BindingAction::SwapWorkspaceOutputCycle(CycleDirection::Next)
+    } else if name.eq_ignore_ascii_case("workspace_swap_output_prev") {
+        BindingAction::SwapWorkspaceOutputCycle(CycleDirection::Previous)
     } else if name.eq_ignore_ascii_case("move_output_next") {
         BindingAction::MoveToOutputCycle(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("move_output_prev") {
@@ -646,6 +650,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::FocusDirection(direction)
     } else if let Some(direction) = named_direction(name, "focus_output_") {
         BindingAction::FocusOutput(direction)
+    } else if let Some(direction) = named_direction(name, "workspace_swap_output_") {
+        BindingAction::SwapWorkspaceOutput(direction)
     } else if let Some(direction) = named_direction(name, "move_output_") {
         BindingAction::MoveToOutput(direction)
     } else if let Some(direction) = named_direction(name, "move_floating_") {
