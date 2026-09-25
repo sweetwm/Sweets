@@ -229,9 +229,9 @@ fn fallback_monitor_rule_accepts_per_output_fields_and_rejects_unsafe_fields()
 
 #[test]
 fn xwayland_has_a_strict_startup_contract() -> Result<(), sweets_config::ConfigError> {
-    assert!(Config::default().xwayland().enabled());
-    let disabled = load_source(source(), br#"sweets.xwayland({ enabled = false })"#)?;
-    assert!(!disabled.xwayland().enabled());
+    assert!(!Config::default().xwayland().enabled());
+    let enabled = load_source(source(), br#"sweets.xwayland({ enabled = true })"#)?;
+    assert!(enabled.xwayland().enabled());
 
     for invalid in [
         br#"sweets.xwayland({ enabled = "yes" })"#.as_slice(),
@@ -953,7 +953,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         loaded.general().spawn_origin().timeout(),
         Some(std::time::Duration::from_secs(30))
     );
-    assert!(loaded.xwayland().enabled());
+    assert!(!loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.layout().master_position(), MasterPosition::Left);
     assert_eq!(loaded.layout().master_count().get(), 1);

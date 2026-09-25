@@ -513,7 +513,7 @@ impl Default for Config {
 }
 
 /// rootless XWayland startup policy
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct XWaylandConfig {
     enabled: bool,
 }
@@ -526,12 +526,6 @@ impl XWaylandConfig {
 
     pub(crate) fn new(enabled: bool) -> Self {
         Self { enabled }
-    }
-}
-
-impl Default for XWaylandConfig {
-    fn default() -> Self {
-        Self { enabled: true }
     }
 }
 
