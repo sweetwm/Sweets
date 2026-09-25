@@ -659,10 +659,21 @@ impl State {
     /// queues an action a protocol dispatch matched, which cannot hand one back
     /// to the backend event loop the way physical input does
     pub(crate) fn queue_action(&mut self, dispatched: input::DispatchedAction) {
-        self.pending_actions.push_back(QueuedAction {
-            action: dispatched.action,
-            requested_at: Instant::now(),
-            lock_authority: dispatched.lock_authority,
+        let requested_at = Instant::now();
+        let grouped = !dispatched.remaining().is_empty();
+        let lock_authority = dispatched.lock_authority;
+        dispatched.for_each_member(|action| {
+            if grouped {
+                debug!(
+                    action = action.log_name(),
+                    "queued binding action list member"
+                );
+            }
+            self.pending_actions.push_back(QueuedAction {
+                action,
+                requested_at,
+                lock_authority,
+            });
         });
     }
 

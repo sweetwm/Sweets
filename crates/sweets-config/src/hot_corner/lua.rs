@@ -35,18 +35,13 @@ impl Builder {
     ) -> Result<HotCornerConfig, (usize, String)> {
         let mut declarations = Vec::with_capacity(self.declarations.len());
         for declaration in self.declarations {
-            let action = match declaration.action {
-                DeclaredAction::Action(action) => action,
-                DeclaredAction::Mode(name) => {
-                    let Some(index) = mode_index(&name) else {
-                        return Err((
-                            declaration.layer,
-                            format!("hot_corner names unknown binding mode `{name}`"),
-                        ));
-                    };
-                    BindingAction::SetMode(index)
-                }
-            };
+            let action = declaration
+                .action
+                .resolve(&|name| {
+                    mode_index(name)
+                        .ok_or_else(|| format!("hot_corner names unknown binding mode `{name}`"))
+                })
+                .map_err(|error| (declaration.layer, error))?;
             declarations.push(HotCorner::new(
                 declaration.corner,
                 action,
@@ -83,13 +78,22 @@ pub(crate) fn install(
                     "hot_corner corner must be top-left, top-right, bottom-right, or bottom-left",
                 )
             })?;
-            let action_name = string_value(
-                args.next()
-                    .ok_or_else(|| schema_error("hot_corner requires an action"))?,
-                "hot_corner action",
-            )?;
-            let argument = args.next().unwrap_or(Value::Nil);
-            let action = crate::binding::lua::parse_action(&action_name, argument)?;
+            let action_value = args
+                .next()
+                .ok_or_else(|| schema_error("hot_corner requires an action"))?;
+            let (action, options) = match action_value {
+                Value::Table(table) => {
+                    (crate::binding::lua::parse_action_list(table)?, args.next())
+                }
+                value => {
+                    let action_name = string_value(value, "hot_corner action")?;
+                    let argument = args.next().unwrap_or(Value::Nil);
+                    (
+                        crate::binding::lua::parse_action(&action_name, argument)?,
+                        args.next(),
+                    )
+                }
+            };
             if matches!(
                 action,
                 DeclaredAction::Action(
@@ -103,7 +107,7 @@ pub(crate) fn install(
             let mut size = 8;
             let mut monitor = None;
             let mut fullscreen = false;
-            if let Some(options) = args.next() {
+            if let Some(options) = options {
                 let Value::Table(options) = options else {
                     return Err(schema_error("hot_corner options must be a table"));
                 };
@@ -124,6 +128,9 @@ pub(crate) fn install(
                         _ => Err(schema_error(format!("unknown hot_corner option `{key}`"))),
                     }
                 })?;
+            }
+            if args.next().is_some() {
+                return Err(schema_error("hot_corner received too many arguments"));
             }
             let mut candidate = candidate.borrow_mut();
             let builder = candidate.hot_corner_builder_mut();

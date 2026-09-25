@@ -16,6 +16,7 @@ impl BindingAction {
         use ResizeAxis::{Horizontal, Vertical};
         use ResizeDirection::{Grow, Shrink};
         match self {
+            Self::Actions(_) => "actions",
             Self::Spawn(_) => "spawn",
             Self::Close => "close",
             Self::ForceClose => "force_close",
@@ -164,6 +165,16 @@ impl BindingAction {
 
     pub fn argument_text(&self, modes: &[BindingModeSet]) -> Option<String> {
         match self {
+            Self::Actions(actions) => Some(
+                actions
+                    .iter()
+                    .map(|action| match action.argument_text(modes) {
+                        Some(argument) => format!("{} {argument}", action.name()),
+                        None => action.name().to_owned(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" → "),
+            ),
             Self::ResizeWindow { keep_aspect: true } => Some("keep_aspect".to_owned()),
             Self::Quit { confirm: false } => Some("now".to_owned()),
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),

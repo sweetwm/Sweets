@@ -1220,6 +1220,10 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 -- sweets.bind("MOD+B c", "spawn", { "chromium" })
 -- sweets.bind("MOD+E", "spawn", { "foot", "nvim" })
 -- sweets.bind("MOD+D", "spawn", { "fuzzel" })
+-- sweets.bind("MOD+Alt+F", {
+--     { "toggle_floating" },
+--     { "center_window" },
+-- }, { description = "Float and centre" })
 --
 -- Override emergency bindings with sweets.bind or remove them with unbind.
 -- sweets.unbind("MOD+Space")
