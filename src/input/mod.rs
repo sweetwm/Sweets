@@ -29,7 +29,7 @@ mod scroll;
 
 pub(crate) use bindings::{
     Action, ButtonMatch, DispatchedAction, GrabRequest, HeldRepeat, LockAuthority, RepeatTick,
-    action_from_binding,
+    dispatched_from_binding,
 };
 use bindings::{ShortcutState, binding_modifiers};
 
@@ -729,7 +729,7 @@ fn handle_keyboard_event<I: InputBackend>(
     };
     let action = action.or_else(|| state.input_state().take_release_action());
     if let Some(dispatched) = &action {
-        info!(action = dispatched.action.log_name(), "shortcut matched");
+        info!(action = dispatched.log_name(), "shortcut matched");
     }
     action
 }

@@ -59,10 +59,7 @@ impl State {
             RepeatTick::Stale => None,
             RepeatTick::Continue(interval, dispatched) => {
                 if let Some(dispatched) = dispatched {
-                    trace!(
-                        action = dispatched.action.log_name(),
-                        "repeated a held binding"
-                    );
+                    trace!(action = dispatched.log_name(), "repeated a held binding");
                     self.queue_action(dispatched);
                 }
                 Some(interval)

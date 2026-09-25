@@ -41,6 +41,7 @@ pub(crate) const SUPER: u8 = 1 << 3;
 pub(crate) const ISO_LEVEL3_SHIFT: u8 = 1 << 4;
 pub(crate) const ISO_LEVEL5_SHIFT: u8 = 1 << 5;
 const BINDING_LIMIT: usize = 256;
+pub const BINDING_ACTION_LIMIT: usize = 8;
 
 /// modifier selected by `MOD` in a key specification
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -203,6 +204,8 @@ impl DirectCommand {
 /// fully typed action stored in a binding
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BindingAction {
+    /// bounded ordered actions sharing one trigger and its options
+    Actions(Arc<[BindingAction]>),
     Spawn(DirectCommand),
     Close,
     /// ends the focused window's process: SIGTERM, then SIGKILL
@@ -313,6 +316,14 @@ pub enum MonitorPower {
 }
 
 impl BindingAction {
+    /// individual actions, or this action itself when it is not a list
+    pub fn members(&self) -> &[Self] {
+        match self {
+            Self::Actions(actions) => actions,
+            action => std::slice::from_ref(action),
+        }
+    }
+
     const fn requires_button(&self) -> bool {
         matches!(self, Self::MoveWindow | Self::ResizeWindow { .. })
     }
@@ -475,6 +486,24 @@ pub(crate) fn binds_power_key(bindings: &[Binding]) -> bool {
 pub(crate) enum DeclaredAction {
     Action(BindingAction),
     Mode(String),
+    Actions(Vec<DeclaredAction>),
+}
+
+impl DeclaredAction {
+    pub(crate) fn resolve(
+        self,
+        mode: &impl Fn(&str) -> Result<BindingModeIndex, String>,
+    ) -> Result<BindingAction, String> {
+        match self {
+            Self::Action(action) => Ok(action),
+            Self::Mode(name) => Ok(BindingAction::SetMode(mode(&name)?)),
+            Self::Actions(actions) => actions
+                .into_iter()
+                .map(|action| action.resolve(mode))
+                .collect::<Result<Vec<_>, _>>()
+                .map(|actions| BindingAction::Actions(actions.into())),
+        }
+    }
 }
 
 pub(crate) struct BindOptions {
@@ -731,14 +760,18 @@ fn build_set(
                 let action = resolve_action(&declaration, bind.action, names, owner)
                     .map_err(|error| (pending.layer, error))?;
                 if bind.options.all_modes
-                    && matches!(action, BindingAction::SetMode(index) if !index.is_default())
+                    && action.members().iter().any(|action| {
+                        matches!(action, BindingAction::SetMode(index) if !index.is_default())
+                    })
                 {
                     return Err((
                         pending.layer,
                         format!("{declaration} may not use all_modes to enter a named mode"),
                     ));
                 }
-                leaves_mode |= action == BindingAction::SetMode(BindingModeIndex::DEFAULT);
+                leaves_mode |= action
+                    .members()
+                    .contains(&BindingAction::SetMode(BindingModeIndex::DEFAULT));
                 let resolved = ResolvedBind {
                     action,
                     options: bind.options,
@@ -812,7 +845,10 @@ fn build_set(
     if let Some(mode) = owner
         && !(leaves_mode
             && bindings.iter().any(|binding| {
-                binding.action() == &BindingAction::SetMode(BindingModeIndex::DEFAULT)
+                binding
+                    .action()
+                    .members()
+                    .contains(&BindingAction::SetMode(BindingModeIndex::DEFAULT))
             }))
     {
         return Err((
@@ -833,26 +869,22 @@ fn resolve_action(
     names: &[BindingModeName],
     owner: Option<&BindingModeName>,
 ) -> Result<BindingAction, String> {
-    let target = match action {
-        DeclaredAction::Action(action) => return Ok(action),
-        DeclaredAction::Mode(target) => target,
-    };
-    if target.eq_ignore_ascii_case(DEFAULT_BINDING_MODE) {
-        return Ok(BindingAction::SetMode(BindingModeIndex::DEFAULT));
-    }
-    if owner.is_some() {
-        return Err(format!(
-            "{declaration} may only name `{DEFAULT_BINDING_MODE}` because binding modes \
-             are entered from the default set and left back to it"
-        ));
-    }
-    let position = names
-        .iter()
-        .position(|name| name.as_str() == target)
-        .ok_or_else(|| format!("{declaration} names undeclared binding mode `{target}`"))?;
-    Ok(BindingAction::SetMode(BindingModeIndex::from_position(
-        position,
-    )))
+    action.resolve(&|target| {
+        if target.eq_ignore_ascii_case(DEFAULT_BINDING_MODE) {
+            return Ok(BindingModeIndex::DEFAULT);
+        }
+        if owner.is_some() {
+            return Err(format!(
+                "{declaration} may only name `{DEFAULT_BINDING_MODE}` because binding modes \
+                 are entered from the default set and left back to it"
+            ));
+        }
+        let position = names
+            .iter()
+            .position(|name| name.as_str() == target)
+            .ok_or_else(|| format!("{declaration} names undeclared binding mode `{target}`"))?;
+        Ok(BindingModeIndex::from_position(position))
+    })
 }
 
 fn parse_key_spec(spec: &str) -> Result<PendingTrigger, String> {
@@ -938,4 +970,113 @@ fn validate(
 fn sequences_are_ambiguous(left: &[BindingTrigger], right: &[BindingTrigger]) -> bool {
     left.len() < right.len() && right.starts_with(left)
         || right.len() < left.len() && left.starts_with(right)
+}
+
+#[cfg(test)]
+mod action_list_tests {
+    use std::path::Path;
+
+    use super::BindingAction;
+
+    fn load(source: &str) -> Result<crate::Config, String> {
+        crate::load_source(Path::new("/test/actions.lua"), source.as_bytes())
+            .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn every_discrete_trigger_accepts_the_same_ordered_action_list() {
+        let config = load(
+            r#"
+                sweets.bind("MOD+Alt+F", { { "toggle_floating" }, { "center_window" } },
+                    { description = "Float and centre" })
+                sweets.bind_mouse("MOD+BTN_MIDDLE", { { "toggle_floating" }, { "center_window" } })
+                sweets.bind_scroll("MOD+ScrollDown", { { "toggle_floating" }, { "center_window" } },
+                    { cooldown = 150 })
+                sweets.hot_corner("top-left", { { "special_toggle", "music" }, { "layout", "grid" } },
+                    { size = 12 })
+                sweets.gesture({ fingers = 4, direction = "up",
+                    action = { { "toggle_floating" }, { "center_window" } } })
+                sweets.mode("launch", function()
+                    sweets.bind("Escape", { { "close" }, { "mode", "default" } })
+                end)
+                sweets.bind("MOD+L", "mode", "launch")
+            "#,
+        )
+        .expect("bounded lists on every discrete trigger");
+        let lists = config
+            .bindings()
+            .iter()
+            .filter(|binding| matches!(binding.action(), BindingAction::Actions(_)))
+            .collect::<Vec<_>>();
+        assert_eq!(lists.len(), 3);
+        assert_eq!(lists[0].action().name(), "actions");
+        assert_eq!(
+            lists[0]
+                .action()
+                .argument_text(config.binding_modes())
+                .as_deref(),
+            Some("toggle_floating → center_window")
+        );
+        assert_eq!(config.special_names()[0].as_str(), "music");
+        assert_eq!(
+            config.hot_corners().declarations()[0]
+                .action()
+                .members()
+                .len(),
+            2
+        );
+        assert_eq!(
+            config.gestures().bindings()[0].action().clone(),
+            crate::GestureAction::Discrete(lists[0].action().clone())
+        );
+        assert!(config.binding_modes()[0].bindings().iter().any(|binding|
+            matches!(binding.action(), BindingAction::Actions(actions)
+                if matches!(actions.last(), Some(BindingAction::SetMode(index)) if index.is_default()))));
+    }
+
+    #[test]
+    fn list_shape_member_policy_and_lock_boundary_are_validated() {
+        let invalid = [
+            r#"sweets.bind("MOD+F1", {})"#,
+            r#"sweets.bind("MOD+F1", { "close" })"#,
+            r#"sweets.bind("MOD+F1", { { "close" }, extra = true })"#,
+            r#"sweets.bind("MOD+F1", { { "close" }, [3] = { "close" } })"#,
+            r#"sweets.bind("MOD+F1", { { { "close" } } })"#,
+            r#"sweets.bind("MOD+F1", { { "move_window" } })"#,
+            r#"sweets.bind_mouse("MOD+BTN_MIDDLE", { { "resize_window" } })"#,
+            r#"sweets.bind("MOD+F1", { { "quit" }, { "close" } })"#,
+            r#"sweets.bind("MOD+F1", { { "mode", "default" }, { "close" } })"#,
+            r#"sweets.bind("MOD+F1", { { "spawn", { "true" } } }, { allow_when_locked = true })"#,
+            r#"sweets.bind("MOD+F1", { { "special_toggle", "notes" } }, { spawn = { "foot" } })"#,
+            r#"sweets.bind("MOD+F1", { { "special_toggle", "notes", { spawn = { "foot" } } } })"#,
+            r#"sweets.hot_corner("top-left", { { "close" } }, { size = 8 }, {})"#,
+            r#"sweets.gesture({ fingers = 4, direction = "up", action = { { "close" } }, argument = 1 })"#,
+        ];
+        for source in invalid {
+            assert!(load(source).is_err(), "accepted {source}");
+        }
+        let nine = format!(
+            "sweets.bind(\"MOD+F1\", {{ {} }})",
+            ["{ \"close\" }"; 9].join(", ")
+        );
+        assert!(load(&nine).is_err());
+    }
+
+    #[test]
+    fn action_list_equality_and_mode_policy_include_every_member() {
+        let source = |second: &str| {
+            format!("sweets.bind(\"MOD+F1\", {{ {{ \"toggle_floating\" }}, {{ \"{second}\" }} }})")
+        };
+        let first = load(&source("center_window")).expect("first");
+        let same = load(&source("center_window")).expect("same");
+        let different = load(&source("toggle_pin")).expect("different");
+        assert_eq!(first.bindings(), same.bindings());
+        assert_ne!(first.bindings(), different.bindings());
+
+        let all_modes = r#"
+            sweets.mode("launch", function() sweets.bind("Escape", "mode", "default") end)
+            sweets.bind("MOD+L", { { "close" }, { "mode", "launch" } }, { all_modes = true })
+        "#;
+        assert!(load(all_modes).is_err());
+    }
 }

@@ -7,7 +7,10 @@ use crate::{
     InputSelector, KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange,
     MonitorPower, RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis,
     ResizeDirection, SpecialName, StackingToggle,
-    binding::{BindOptions, BindingCooldown, BindingDescription, BindingOptions, DeclaredAction},
+    binding::{
+        BINDING_ACTION_LIMIT, BindOptions, BindingCooldown, BindingDescription, BindingOptions,
+        DeclaredAction,
+    },
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
 
@@ -143,7 +146,27 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
         return Err(schema_error(format!("{owner} requires an action")));
     };
     let spec = string_value(spec, "binding trigger specification")?;
-    let action = string_value(action, "binding action")?;
+    let action = match action {
+        Value::Table(table) => {
+            let options = match arguments.pop_front() {
+                Some(value) => parse_options(entry, value)?,
+                None => ParsedBindingOptions::default(),
+            };
+            if !arguments.is_empty() {
+                return Err(schema_error(format!("{owner} received too many arguments")));
+            }
+            let action = with_action_options(parse_action_list(table)?, options.special_spawn)?;
+            return Ok((
+                spec,
+                BindOptions {
+                    action,
+                    options: options.common,
+                    all_modes_declared: options.all_modes_declared,
+                },
+            ));
+        }
+        value => string_value(value, "binding action")?,
+    };
 
     // an action that takes no argument would otherwise need a `nil` placeholder
     // before its options, which this configuration deliberately avoids
@@ -188,6 +211,81 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
             all_modes_declared: options.all_modes_declared,
         },
     ))
+}
+
+/// one bounded ordered list of the same typed actions the single form accepts
+pub(crate) fn parse_action_list(table: Table) -> mlua::Result<DeclaredAction> {
+    let count = checked_array_len(&table, "binding action list", 1, BINDING_ACTION_LIMIT)?;
+    let mut actions = Vec::with_capacity(count);
+    for index in 1..=count {
+        let entry: Table = table.raw_get(index)?;
+        let entry_count = checked_array_len(&entry, "binding action entry", 1, 2)?;
+        let name = string_value(entry.raw_get(1)?, "binding action list member")?;
+        let argument = if entry_count == 2 {
+            entry.raw_get(2)?
+        } else {
+            Value::Nil
+        };
+        let action = parse_action(&name, argument)?;
+        if matches!(
+            action,
+            DeclaredAction::Action(BindingAction::MoveWindow | BindingAction::ResizeWindow { .. })
+        ) {
+            return Err(schema_error(format!(
+                "binding action list member {index} cannot start an interactive pointer grab"
+            )));
+        }
+        if index != count
+            && matches!(
+                action,
+                DeclaredAction::Action(BindingAction::Quit { .. }) | DeclaredAction::Mode(_)
+            )
+        {
+            return Err(schema_error(format!(
+                "binding action list member {index} must be last because quit and mode end the current action context"
+            )));
+        }
+        actions.push(action);
+    }
+    Ok(DeclaredAction::Actions(actions))
+}
+
+fn checked_array_len(
+    table: &Table,
+    context: &str,
+    minimum: usize,
+    maximum: usize,
+) -> mlua::Result<usize> {
+    let len = table.raw_len();
+    if !(minimum..=maximum).contains(&len) {
+        return Err(schema_error(format!(
+            "{context} must have {minimum}..={maximum} consecutive entries"
+        )));
+    }
+    let mut present = vec![false; len];
+    for pair in table.clone().pairs::<Value, Value>() {
+        let (key, _) = pair?;
+        let Value::Integer(index) = key else {
+            return Err(schema_error(format!(
+                "{context} must contain only array entries"
+            )));
+        };
+        let Ok(index) = usize::try_from(index) else {
+            return Err(schema_error(format!(
+                "{context} has an invalid array index"
+            )));
+        };
+        if index == 0 || index > len {
+            return Err(schema_error(format!(
+                "{context} has an invalid array index"
+            )));
+        }
+        present[index - 1] = true;
+    }
+    if present.iter().any(|present| !present) {
+        return Err(schema_error(format!("{context} must be consecutive")));
+    }
+    Ok(len)
 }
 
 fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOptions> {
@@ -284,6 +382,9 @@ fn with_action_options(
             number,
             spawn: Some(spawn),
         })),
+        DeclaredAction::Actions(_) => Err(schema_error(
+            "binding option spawn cannot be used with an action list",
+        )),
         _ => Err(schema_error(
             "binding option spawn is accepted only by special_toggle or workspace",
         )),

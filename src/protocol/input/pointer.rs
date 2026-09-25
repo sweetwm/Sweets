@@ -203,11 +203,7 @@ impl State {
                     // a bound button acts on the window it was pressed over,
                     // exactly as the interactive grab already does
                     self.focus_toplevel_under_pointer(target.as_ref());
-                    info!(
-                        button,
-                        action = dispatched.action.log_name(),
-                        "shortcut matched"
-                    );
+                    info!(button, action = dispatched.log_name(), "shortcut matched");
                     return Some(dispatched);
                 }
             }
@@ -352,7 +348,7 @@ impl State {
         }
         let dispatched = self.input.match_scroll(frame, &modifiers, locked);
         if let Some(dispatched) = &dispatched {
-            info!(action = dispatched.action.log_name(), "shortcut matched");
+            info!(action = dispatched.log_name(), "shortcut matched");
         }
         Some(dispatched)
     }

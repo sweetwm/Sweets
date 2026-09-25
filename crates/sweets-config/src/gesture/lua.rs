@@ -54,18 +54,15 @@ impl GestureBuilder {
             let action = match declaration.action {
                 TemplateAction::Workspace => GestureAction::Workspace,
                 TemplateAction::ScrollStrip => GestureAction::ScrollStrip,
-                TemplateAction::Binding(DeclaredAction::Action(action)) => {
-                    GestureAction::Discrete(action)
-                }
-                TemplateAction::Binding(DeclaredAction::Mode(name)) => {
-                    let Some(index) = mode_index(&name) else {
-                        return Err((
-                            declaration.layer,
-                            format!("gesture names unknown binding mode `{name}`"),
-                        ));
-                    };
-                    GestureAction::Discrete(crate::BindingAction::SetMode(index))
-                }
+                TemplateAction::Binding(action) => GestureAction::Discrete(
+                    action
+                        .resolve(&|name| {
+                            mode_index(name).ok_or_else(|| {
+                                format!("gesture names unknown binding mode `{name}`")
+                            })
+                        })
+                        .map_err(|error| (declaration.layer, error))?,
+                ),
             };
             bindings.push(GestureBinding::new(
                 declaration.fingers,
@@ -129,28 +126,32 @@ fn parse_declaration(table: Table) -> mlua::Result<GestureTemplate> {
     let direction = GestureDirection::parse(&direction_name).ok_or_else(|| {
         schema_error("gesture.direction must be horizontal, vertical, left, right, up, or down")
     })?;
-    let action_name = string_value(table.raw_get("action")?, "gesture.action")?;
-    let action = if action_name.eq_ignore_ascii_case("workspace") {
-        reject_action_argument(&table, &action_name)?;
-        TemplateAction::Workspace
-    } else if action_name.eq_ignore_ascii_case("scroll_strip") {
-        reject_action_argument(&table, &action_name)?;
-        TemplateAction::ScrollStrip
+    let action_value = table.raw_get::<Value>("action")?;
+    let action = if let Value::Table(actions) = action_value {
+        reject_action_argument(&table, "actions")?;
+        TemplateAction::Binding(crate::binding::lua::parse_action_list(actions)?)
     } else {
-        let argument = action_argument(&table)?;
-        match crate::binding::lua::parse_action(&action_name, argument)? {
-            DeclaredAction::Action(action) => {
-                if matches!(
-                    action,
+        let action_name = string_value(action_value, "gesture.action")?;
+        if action_name.eq_ignore_ascii_case("workspace") {
+            reject_action_argument(&table, &action_name)?;
+            TemplateAction::Workspace
+        } else if action_name.eq_ignore_ascii_case("scroll_strip") {
+            reject_action_argument(&table, &action_name)?;
+            TemplateAction::ScrollStrip
+        } else {
+            let argument = action_argument(&table)?;
+            let action = crate::binding::lua::parse_action(&action_name, argument)?;
+            if matches!(
+                action,
+                DeclaredAction::Action(
                     crate::BindingAction::MoveWindow | crate::BindingAction::ResizeWindow { .. }
-                ) {
-                    return Err(schema_error(
-                        "gesture actions cannot start an interactive pointer grab",
-                    ));
-                }
-                TemplateAction::Binding(DeclaredAction::Action(action))
+                )
+            ) {
+                return Err(schema_error(
+                    "gesture actions cannot start an interactive pointer grab",
+                ));
             }
-            action @ DeclaredAction::Mode(_) => TemplateAction::Binding(action),
+            TemplateAction::Binding(action)
         }
     };
     let modifiers = match table.raw_get::<Value>("mods")? {

@@ -191,6 +191,8 @@ pub(crate) enum LockAuthority {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DispatchedAction {
     pub(crate) action: Action,
+    /// original shared list; later members begin at index one
+    remaining: Option<Arc<[Action]>>,
     pub(crate) lock_authority: LockAuthority,
 }
 
@@ -198,6 +200,7 @@ impl DispatchedAction {
     pub(crate) fn denied(action: Action) -> Self {
         Self {
             action,
+            remaining: None,
             lock_authority: LockAuthority::Deny,
         }
     }
@@ -205,7 +208,42 @@ impl DispatchedAction {
     fn allowed(action: Action) -> Self {
         Self {
             action,
+            remaining: None,
             lock_authority: LockAuthority::Allow,
+        }
+    }
+
+    fn from_actions(actions: Arc<[Action]>, locked: bool) -> Option<Self> {
+        let action = actions.first()?.clone();
+        Some(Self {
+            action,
+            remaining: (actions.len() > 1).then_some(actions),
+            lock_authority: if locked {
+                LockAuthority::Allow
+            } else {
+                LockAuthority::Deny
+            },
+        })
+    }
+
+    pub(crate) fn log_name(&self) -> &'static str {
+        if self.remaining.is_none() {
+            self.action.log_name()
+        } else {
+            "actions"
+        }
+    }
+
+    pub(crate) fn remaining(&self) -> &[Action] {
+        self.remaining.as_ref().map_or(&[], |actions| &actions[1..])
+    }
+
+    pub(crate) fn for_each_member(self, mut emit: impl FnMut(Action)) {
+        emit(self.action);
+        if let Some(actions) = self.remaining {
+            for action in actions.iter().skip(1) {
+                emit(action.clone());
+            }
         }
     }
 }
@@ -235,7 +273,7 @@ pub(crate) enum GrabRequest {
 /// what one binding runs when it matches
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum BoundAction {
-    Queued(Action),
+    Queued(Arc<[Action]>),
     Grab(GrabRequest),
 }
 
@@ -537,11 +575,14 @@ fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> Mo
             error!("discarding an internally invalid configured action");
             continue;
         };
-        if let BoundAction::Queued(Action::Quit { trigger, .. }) = &mut action {
+        if let BoundAction::Queued(actions) = &mut action
+            && let Some(Action::Quit { trigger, .. }) = Arc::make_mut(actions).last_mut()
+        {
             *trigger = Some(binding.display_trigger_text());
         }
         let allows_inhibited = !binding.allows_inhibiting()
-            || matches!(action, BoundAction::Queued(Action::ToggleShortcutsInhibit));
+            || matches!(&action, BoundAction::Queued(actions)
+                if matches!(actions.as_ref(), [Action::ToggleShortcutsInhibit]));
         let allows_when_locked = binding.allows_when_locked();
         let mut node = 0;
         let mut path = vec![0];
@@ -640,7 +681,7 @@ impl ShortcutState {
         if locked && !node.allows_when_locked {
             return None;
         }
-        let BoundAction::Queued(action) = node.action.clone()? else {
+        let BoundAction::Queued(actions) = node.action.clone()? else {
             // a grab holds the button that started it, and the configuration
             // boundary refuses one on any other trigger
             error!("discarding an internally invalid configured scroll binding");
@@ -649,7 +690,7 @@ impl ShortcutState {
         if !node.try_run(now) {
             return None;
         }
-        Some(self.dispatched(action, locked))
+        self.dispatched(actions, locked)
     }
 
     /// resolves one pointer-button press, and records the button so its release
@@ -672,13 +713,13 @@ impl ShortcutState {
         }
         match node.action.clone()? {
             BoundAction::Grab(request) => Some(ButtonMatch::Grab(request)),
-            BoundAction::Queued(action) => {
+            BoundAction::Queued(actions) => {
                 let runs = node.try_run(now);
                 self.suppressed_buttons.insert(button);
                 if !runs {
                     return Some(ButtonMatch::CoolingDown);
                 }
-                Some(ButtonMatch::Action(self.dispatched(action, locked)))
+                self.dispatched(actions, locked).map(ButtonMatch::Action)
             }
         }
     }
@@ -688,12 +729,8 @@ impl ShortcutState {
         self.suppressed_buttons.remove(&button)
     }
 
-    fn dispatched(&self, action: Action, locked: bool) -> DispatchedAction {
-        if locked {
-            DispatchedAction::allowed(action)
-        } else {
-            DispatchedAction::denied(action)
-        }
+    fn dispatched(&self, actions: Arc<[Action]>, locked: bool) -> Option<DispatchedAction> {
+        DispatchedAction::from_actions(actions, locked)
     }
 
     pub(super) fn clear_suppressed_input(&mut self) {
@@ -743,7 +780,7 @@ impl ShortcutState {
             self.repeat.cancel(BindingRepeatCancel::BindingsReplaced);
             return RepeatTick::Stale;
         };
-        let Some(BoundAction::Queued(action)) = node.action.clone() else {
+        let Some(BoundAction::Queued(actions)) = node.action.clone() else {
             error!("stopped a binding repeat on a node without a queued action");
             self.repeat.cancel(BindingRepeatCancel::BindingsReplaced);
             return RepeatTick::Stale;
@@ -752,7 +789,7 @@ impl ShortcutState {
             trace!(keycode = ?held.keycode, "skipped a binding repeat inside its cooldown");
             return RepeatTick::Continue(interval, None);
         }
-        RepeatTick::Continue(interval, Some(self.dispatched(action, held.locked)))
+        RepeatTick::Continue(interval, self.dispatched(actions, held.locked))
     }
 
     pub(super) fn filter(
@@ -958,7 +995,7 @@ impl ShortcutState {
         {
             return;
         }
-        let Some(BoundAction::Queued(action)) = node.action.clone() else {
+        let Some(BoundAction::Queued(actions)) = node.action.clone() else {
             error!("discarding an invalid release binding action");
             return;
         };
@@ -966,7 +1003,7 @@ impl ShortcutState {
             debug!(keycode = ?event.keycode, "declined a release binding inside its cooldown");
             return;
         }
-        self.release_action = Some(self.dispatched(action, event.locked));
+        self.release_action = self.dispatched(actions, event.locked);
     }
 
     /// runs a matched key leaf and starts its repeat when it asked for one
@@ -986,7 +1023,7 @@ impl ShortcutState {
         else {
             return FilterResult::Intercept(None);
         };
-        let Some(BoundAction::Queued(action)) = node.action.clone() else {
+        let Some(BoundAction::Queued(actions)) = node.action.clone() else {
             // a grab holds the button that started it, and the configuration
             // boundary refuses one on a key binding
             error!("discarding an internally invalid configured key binding");
@@ -1007,7 +1044,7 @@ impl ShortcutState {
             debug!(keycode = ?event.keycode, "declined a key binding inside its cooldown");
             return FilterResult::Intercept(None);
         }
-        FilterResult::Intercept(Some(self.dispatched(action, event.locked)))
+        FilterResult::Intercept(self.dispatched(actions, event.locked))
     }
 
     fn consume_mismatch(
@@ -1046,6 +1083,16 @@ const fn runtime_side(side: ConfigColumnSide) -> ColumnSide {
 }
 
 fn bound_action(action: &BindingAction) -> Option<BoundAction> {
+    if let BindingAction::Actions(members) = action {
+        if members.is_empty() {
+            return None;
+        }
+        let actions = members
+            .iter()
+            .map(action_from_binding)
+            .collect::<Option<Vec<_>>>()?;
+        return Some(BoundAction::Queued(actions.into()));
+    }
     if let BindingAction::MoveWindow = action {
         return Some(BoundAction::Grab(GrabRequest::Move));
     }
@@ -1055,6 +1102,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         }));
     }
     let action = match action {
+        BindingAction::Actions(_) => return None,
         BindingAction::Spawn(command) => Action::Spawn(command.clone()),
         BindingAction::Close => Action::Close,
         BindingAction::ForceClose => Action::ForceClose,
@@ -1169,15 +1217,24 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         // both are answered above, before any queued action is built
         BindingAction::MoveWindow | BindingAction::ResizeWindow { .. } => return None,
     };
-    Some(BoundAction::Queued(action))
+    Some(BoundAction::Queued(Arc::from([action])))
 }
 
 /// converts a configuration action that can run through the queued path
 pub(crate) fn action_from_binding(action: &BindingAction) -> Option<Action> {
     match bound_action(action)? {
-        BoundAction::Queued(action) => Some(action),
+        BoundAction::Queued(actions) if actions.len() == 1 => actions.first().cloned(),
+        BoundAction::Queued(_) => None,
         BoundAction::Grab(_) => None,
     }
+}
+
+/// converts a discrete corner or gesture list to the ordinary queued path
+pub(crate) fn dispatched_from_binding(action: &BindingAction) -> Option<DispatchedAction> {
+    let BoundAction::Queued(actions) = bound_action(action)? else {
+        return None;
+    };
+    DispatchedAction::from_actions(actions, false)
 }
 
 fn runtime_cycle(direction: ConfigCycleDirection) -> CycleDirection {
@@ -1617,6 +1674,7 @@ mod tests {
             FilterResult::Intercept(Some(DispatchedAction {
                 action: Action::ChangeVt(vt),
                 lock_authority: LockAuthority::Allow,
+                ..
             })) if vt.number() == 2
         ));
         assert!(matches!(
@@ -2202,6 +2260,96 @@ mod tests {
     }
 
     const SUPER: Option<BindingModifiers> = Some(BindingModifiers::new(false, false, false, true));
+
+    #[test]
+    fn key_pointer_and_scroll_lists_dispatch_their_members_in_order() {
+        let config = sweets_config::load_source(
+            Path::new("/test/actions.lua"),
+            br#"
+                sweets.bind("Ctrl+F1", { { "toggle_floating" }, { "center_window" } })
+                sweets.bind_mouse("MOD+BTN_MIDDLE", { { "toggle_floating" }, { "center_window" } })
+                sweets.bind_scroll("MOD+ScrollDown", { { "toggle_floating" }, { "center_window" } })
+                sweets.bind("Ctrl+F2", { { "close" }, { "quit", "now" } }, { on = "release" })
+                sweets.hot_corner("top-left", { { "toggle_floating" }, { "center_window" } })
+                sweets.gesture({ fingers = 4, direction = "up",
+                    action = { { "toggle_floating" }, { "center_window" } } })
+            "#,
+        )
+        .expect("list configuration");
+        let mut shortcuts = ShortcutState::new(&config);
+        let now = Instant::now();
+        let ctrl = Some(BindingModifiers::new(true, false, false, false));
+        let press = shortcuts.filter_event(
+            ShortcutEvent {
+                keycode: Keycode::new(67),
+                state: KeyState::Pressed,
+                modifiers: ctrl,
+                keysym: Some(key::KEY_F1),
+                virtual_terminal: None,
+                locked: false,
+            },
+            false,
+            now,
+        );
+        let FilterResult::Intercept(Some(dispatched)) = press else {
+            panic!("key list did not dispatch");
+        };
+        assert_eq!(dispatched.action, Action::ToggleFloating);
+        assert_eq!(dispatched.remaining(), [Action::CenterWindow]);
+        assert_eq!(dispatched.log_name(), "actions");
+
+        let Some(ButtonMatch::Action(dispatched)) =
+            shortcuts.match_button(0x112, SUPER, false, now)
+        else {
+            panic!("mouse list did not dispatch");
+        };
+        assert_eq!(dispatched.action, Action::ToggleFloating);
+        assert_eq!(dispatched.remaining(), [Action::CenterWindow]);
+        assert!(shortcuts.release_suppressed_button(0x112));
+
+        let dispatched = shortcuts
+            .match_scroll(ScrollDirection::Down, SUPER, false, now)
+            .expect("scroll list");
+        assert_eq!(dispatched.action, Action::ToggleFloating);
+        assert_eq!(dispatched.remaining(), [Action::CenterWindow]);
+
+        for action in [
+            config.hot_corners().declarations()[0].action(),
+            match config.gestures().bindings()[0].action() {
+                sweets_config::GestureAction::Discrete(action) => action,
+                _ => panic!("gesture must be discrete"),
+            },
+        ] {
+            let dispatched = super::dispatched_from_binding(action).expect("discrete list");
+            assert_eq!(dispatched.action, Action::ToggleFloating);
+            assert_eq!(dispatched.remaining(), [Action::CenterWindow]);
+        }
+
+        for state in [KeyState::Pressed, KeyState::Released] {
+            let result = shortcuts.filter_event(
+                ShortcutEvent {
+                    keycode: Keycode::new(68),
+                    state,
+                    modifiers: ctrl,
+                    keysym: Some(key::KEY_F2),
+                    virtual_terminal: None,
+                    locked: false,
+                },
+                false,
+                now,
+            );
+            assert!(matches!(result, FilterResult::Forward));
+        }
+        let release = shortcuts.take_release_action().expect("release list");
+        assert_eq!(release.action, Action::Close);
+        assert!(matches!(
+            release.remaining().last(),
+            Some(Action::Quit {
+                trigger: Some(_),
+                ..
+            })
+        ));
+    }
 
     #[test]
     fn a_mouse_binding_shares_the_trie_with_the_built_in_grabs() {

@@ -2,7 +2,7 @@ use smithay::utils::{Logical, Point};
 use sweets_config::{BindingAction, Corner, HotCornerConfig, MonitorIdentity, MonitorSelector};
 
 use super::State;
-use crate::input::{DispatchedAction, action_from_binding};
+use crate::input::dispatched_from_binding;
 
 #[derive(Clone, Copy, Debug)]
 struct Zone {
@@ -239,8 +239,8 @@ impl State {
         if !allow_fullscreen && self.shell.fullscreen_at(point) {
             return;
         }
-        if let Some(action) = action_from_binding(&action) {
-            self.queue_action(DispatchedAction::denied(action));
+        if let Some(dispatched) = dispatched_from_binding(&action) {
+            self.queue_action(dispatched);
         }
     }
 }

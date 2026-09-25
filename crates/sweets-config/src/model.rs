@@ -235,40 +235,28 @@ impl Config {
         let mut names: Vec<SpecialName> = Vec::new();
         let sets = std::iter::once(self.bindings())
             .chain(self.binding_modes().iter().map(BindingModeSet::bindings));
-        for binding in sets.flatten() {
-            let name = match binding.action() {
-                BindingAction::ToggleSpecialWorkspace { name, .. }
-                | BindingAction::MoveToSpecialWorkspace(name) => name,
-                _ => continue,
-            };
-            if !names.contains(name) {
-                names.push(name.clone());
+        let mut collect_names = |action: &BindingAction| {
+            for member in action.members() {
+                let name = match member {
+                    BindingAction::ToggleSpecialWorkspace { name, .. }
+                    | BindingAction::MoveToSpecialWorkspace(name) => name,
+                    _ => continue,
+                };
+                if !names.contains(name) {
+                    names.push(name.clone());
+                }
             }
+        };
+        for binding in sets.flatten() {
+            collect_names(binding.action());
         }
         for gesture in self.gestures.bindings() {
-            let name = match gesture.action() {
-                crate::GestureAction::Discrete(BindingAction::ToggleSpecialWorkspace {
-                    name,
-                    ..
-                })
-                | crate::GestureAction::Discrete(BindingAction::MoveToSpecialWorkspace(name)) => {
-                    name
-                }
-                _ => continue,
-            };
-            if !names.contains(name) {
-                names.push(name.clone());
+            if let crate::GestureAction::Discrete(action) = gesture.action() {
+                collect_names(action);
             }
         }
         for corner in self.hot_corners.declarations() {
-            let name = match corner.action() {
-                BindingAction::ToggleSpecialWorkspace { name, .. }
-                | BindingAction::MoveToSpecialWorkspace(name) => name,
-                _ => continue,
-            };
-            if !names.contains(name) {
-                names.push(name.clone());
-            }
+            collect_names(corner.action());
         }
         for rule in self.window_rules() {
             if let Some(name) = rule.policy().special()

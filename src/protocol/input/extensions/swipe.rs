@@ -5,7 +5,7 @@ use smithay::{
 
 use super::{CompositorSwipe, GestureKind};
 use crate::{
-    input::{DispatchedAction, GestureEnd, GestureUpdate, action_from_binding},
+    input::{GestureEnd, GestureUpdate, dispatched_from_binding},
     protocol::State,
 };
 
@@ -179,10 +179,10 @@ impl State {
             Some(CompositorSwipe::Discrete { fired }) if !*fired => {
                 if progress >= settings.cancel_ratio() {
                     if let sweets_config::GestureAction::Discrete(action) = binding.action()
-                        && let Some(action) = action_from_binding(action)
+                        && let Some(dispatched) = dispatched_from_binding(action)
                     {
                         *fired = true;
-                        Some(action)
+                        Some(dispatched)
                     } else {
                         *fired = true;
                         None
@@ -193,8 +193,8 @@ impl State {
             }
             Some(CompositorSwipe::Discrete { .. } | CompositorSwipe::Unavailable) | None => None,
         };
-        if let Some(action) = queued {
-            self.queue_action(DispatchedAction::denied(action));
+        if let Some(dispatched) = queued {
+            self.queue_action(dispatched);
         }
     }
 
@@ -232,9 +232,9 @@ impl State {
             Some(CompositorSwipe::Discrete { fired: false }) if !cancelled => {
                 if progress >= settings.cancel_ratio()
                     && let sweets_config::GestureAction::Discrete(action) = binding.action()
-                    && let Some(action) = action_from_binding(action)
+                    && let Some(dispatched) = dispatched_from_binding(action)
                 {
-                    self.queue_action(DispatchedAction::denied(action));
+                    self.queue_action(dispatched);
                 }
             }
             Some(CompositorSwipe::Discrete { fired: false }) => {}
