@@ -378,6 +378,9 @@ impl Runtime {
                 calloop::channel::Event::Msg(NotifyResult::QuitNotice(result)) => {
                     state.apply_quit_notice_result(result);
                 }
+                calloop::channel::Event::Msg(NotifyResult::LockNotice(result)) => {
+                    state.apply_lock_notice_result(result);
+                }
                 calloop::channel::Event::Msg(NotifyResult::Bindings(result)) => {
                     state.apply_bindings_overlay_result(result);
                 }

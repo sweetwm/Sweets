@@ -630,6 +630,11 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_power_key(power_key);
             Ok(())
         }
+        "lock_restart" => {
+            let command = crate::binding::lua::parse_direct_command(value, "general.lock_restart")?;
+            config.general_mut().set_lock_restart(command);
+            Ok(())
+        }
         "spawn_origin_placement" => {
             let enabled = boolean_value(value, "general.spawn_origin_placement")?;
             config.general_mut().spawn_origin_mut().set_enabled(enabled);

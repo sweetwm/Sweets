@@ -249,6 +249,7 @@ pub(crate) enum SceneOverlay {
     ConfigError,
     ModeIndicator,
     QuitNotice,
+    LockNotice,
     Switcher,
     Bindings,
 }

@@ -562,6 +562,7 @@ pub struct GeneralConfig {
     spawn_origin: SpawnOrigin,
     lid_switch: LidSwitch,
     power_key: PowerKey,
+    lock_restart: Option<crate::DirectCommand>,
 }
 
 impl GeneralConfig {
@@ -661,6 +662,11 @@ impl GeneralConfig {
         self.power_key
     }
 
+    /// optional direct argv used to restart a crashed session locker
+    pub fn lock_restart(&self) -> Option<&crate::DirectCommand> {
+        self.lock_restart.as_ref()
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
     }
@@ -736,6 +742,10 @@ impl GeneralConfig {
     pub(crate) fn set_power_key(&mut self, power_key: PowerKey) {
         self.power_key = power_key;
     }
+
+    pub(crate) fn set_lock_restart(&mut self, command: crate::DirectCommand) {
+        self.lock_restart = Some(command);
+    }
 }
 
 impl Default for GeneralConfig {
@@ -760,7 +770,32 @@ impl Default for GeneralConfig {
             spawn_origin: SpawnOrigin::default(),
             lid_switch: LidSwitch::default(),
             power_key: PowerKey::default(),
+            lock_restart: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod lock_restart_tests {
+    use std::path::Path;
+
+    #[test]
+    fn lock_restart_accepts_only_bounded_direct_argv() {
+        let config = crate::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"sweets.general({ lock_restart = { "swaylock", "--daemonize" } })"#,
+        )
+        .expect("direct argv should load");
+        let command = config.general().lock_restart().expect("restart command");
+        assert_eq!(command.program(), "swaylock");
+        assert_eq!(command.arguments(), &["--daemonize"]);
+
+        let error = crate::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"sweets.general({ lock_restart = "swaylock" })"#,
+        )
+        .expect_err("shell strings must be rejected");
+        assert!(error.to_string().contains("direct argv table"));
     }
 }
 

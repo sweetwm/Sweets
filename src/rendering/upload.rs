@@ -34,6 +34,7 @@ impl UploadSubject {
             Self::Overlay(SceneOverlay::ConfigError) => "the configuration-error bar",
             Self::Overlay(SceneOverlay::ModeIndicator) => "the binding-mode indicator",
             Self::Overlay(SceneOverlay::QuitNotice) => "the quit confirmation notice",
+            Self::Overlay(SceneOverlay::LockNotice) => "the abandoned-lock notice",
             Self::Overlay(SceneOverlay::Switcher) => "the window switcher",
             Self::Overlay(SceneOverlay::Bindings) => "the bindings overlay",
         }
@@ -121,6 +122,7 @@ pub(super) struct OverlayUploads {
     config_error: UploadLatch,
     mode_indicator: UploadLatch,
     quit_notice: UploadLatch,
+    lock_notice: UploadLatch,
     switcher: UploadLatch,
     bindings: UploadLatch,
 }
@@ -137,6 +139,7 @@ impl OverlayUploads {
             SceneOverlay::ConfigError => &self.config_error,
             SceneOverlay::ModeIndicator => &self.mode_indicator,
             SceneOverlay::QuitNotice => &self.quit_notice,
+            SceneOverlay::LockNotice => &self.lock_notice,
             SceneOverlay::Switcher => &self.switcher,
             SceneOverlay::Bindings => &self.bindings,
         };

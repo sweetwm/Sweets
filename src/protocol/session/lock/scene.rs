@@ -12,10 +12,14 @@ impl SessionLock {
         if !self.is_secure() {
             return Vec::new();
         }
-        self.outputs
-            .iter()
-            .flat_map(LockOutput::scene_elements)
-            .collect()
+        let mut elements =
+            if self.notice_armed && !self.outputs.iter().any(LockOutput::surface_mapped) {
+                self.notice.scene_elements()
+            } else {
+                Vec::new()
+            };
+        elements.extend(self.outputs.iter().flat_map(LockOutput::scene_elements));
+        elements
     }
 
     pub(in crate::protocol) fn scene_surfaces(&self) -> Vec<SceneSurface> {

@@ -73,13 +73,24 @@ impl ModeIndicator {
         }
     }
 
+    pub(crate) fn lock_notice() -> Self {
+        Self {
+            overlay: SceneOverlay::LockNotice,
+            respect_enabled: false,
+            ..Self::new(sweets_config::ModeIndicatorConfig::default())
+        }
+    }
+
     /// announces one mode, or clears the overlay for the default set. Returns
     /// whether the display changed and therefore owes a redraw
     pub(crate) fn show(&mut self, mode: Option<&str>) -> bool {
         let content = mode
             .filter(|_| !self.respect_enabled || self.style.enabled())
             .map(|text| {
-                if self.overlay == SceneOverlay::QuitNotice {
+                if matches!(
+                    self.overlay,
+                    SceneOverlay::QuitNotice | SceneOverlay::LockNotice
+                ) {
                     ModeIndicatorContent::notice(text)
                 } else {
                     ModeIndicatorContent::new(text)
@@ -147,6 +158,10 @@ impl ModeIndicator {
             style: self.style.clone(),
             outputs,
         })
+    }
+
+    pub(crate) fn wants_render(&self) -> bool {
+        self.render_needed && self.content.is_some()
     }
 
     pub(crate) fn retry_render(&mut self) {
