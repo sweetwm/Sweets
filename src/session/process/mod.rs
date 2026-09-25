@@ -18,6 +18,7 @@ mod shutdown;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ProcessTag {
     Ordinary,
+    LockRestart,
     SessionReset,
     EnvironmentCleanup,
     ActivationSync,
@@ -134,6 +135,19 @@ impl ProcessLauncher {
             );
             self.children.push(process);
         }
+    }
+
+    pub(crate) fn launch_lock_restart(&mut self, direct: &sweets_config::DirectCommand) -> bool {
+        let Some(process) = self.spawn_direct(direct, ProcessTag::LockRestart, false) else {
+            return false;
+        };
+        info!(
+            command = process.program.as_str(),
+            pid = process.pid,
+            "launched replacement screen locker"
+        );
+        self.children.push(process);
+        true
     }
 
     pub(crate) fn launch_helper(

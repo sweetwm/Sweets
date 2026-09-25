@@ -8,7 +8,7 @@ use smithay::{
         LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker,
     },
 };
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::shell::{PointerTarget, SceneElement, SceneSurface};
 
@@ -24,6 +24,64 @@ impl State {
 
     pub(crate) fn take_session_lock_deadline(&mut self) -> Option<(u64, Duration)> {
         self.session_lock.take_deadline_request()
+    }
+
+    pub(crate) fn take_lock_notice_deadline(&mut self) -> Option<(u64, Duration)> {
+        self.session_lock.take_notice_deadline()
+    }
+
+    pub(crate) fn handle_lock_notice_timeout(&mut self, generation: u64) {
+        if self.session_lock.show_notice(generation) {
+            info!("showing abandoned-lock notice on secure covers");
+            self.redraw_requested = true;
+        }
+    }
+
+    pub(crate) fn take_lock_notice_request(
+        &mut self,
+    ) -> Option<crate::notify::ModeIndicatorRequest> {
+        if !self.session_lock.notice.wants_render() {
+            return None;
+        }
+        let outputs = self
+            .inset_output_specs()
+            .into_iter()
+            .map(|mut output| {
+                output.top_inset = 0;
+                output
+            })
+            .collect();
+        self.session_lock.take_notice_render_request(outputs)
+    }
+
+    pub(crate) fn retry_lock_notice_render(&mut self) {
+        self.session_lock.notice.retry_render();
+    }
+
+    pub(crate) fn apply_lock_notice_result(&mut self, result: crate::notify::ModeIndicatorResult) {
+        self.redraw_requested |= self.session_lock.apply_notice_result(result);
+    }
+
+    pub(crate) fn take_lock_restart_attempt(&mut self) -> Option<u8> {
+        self.session_lock.take_restart_attempt()
+    }
+
+    pub(crate) fn lock_notice_is_abandoned(&self) -> bool {
+        self.session_lock.phase == super::LockPhase::Abandoned
+    }
+
+    pub(crate) fn arm_lock_restart_retry(&mut self) {
+        self.session_lock.arm_restart_retry();
+    }
+
+    pub(crate) fn take_lock_restart_retry_deadline(&mut self) -> Option<(u64, Duration)> {
+        self.session_lock.take_restart_retry_deadline()
+    }
+
+    pub(crate) fn handle_lock_restart_retry_timeout(&mut self, generation: u64) {
+        if self.session_lock.accepts_restart_retry(generation) {
+            self.restart_failed_locker();
+        }
     }
 
     pub(crate) fn handle_session_lock_timeout(&mut self, generation: u64) {
@@ -52,6 +110,7 @@ impl State {
             .map(|output| (output.output.clone(), output.size))
             .collect::<Vec<_>>();
         self.session_lock.sync_outputs(&active);
+        self.session_lock.notice.outputs_changed();
         if self.session_lock.surfaces_ready() {
             self.enter_secure_lock();
         } else if self.session_lock.confirm_if_secure() {
@@ -70,6 +129,13 @@ impl State {
             });
         if !owned {
             return false;
+        }
+        debug!(
+            ready = self.session_lock.surfaces_ready(),
+            "session-lock surface committed"
+        );
+        if self.session_lock.clear_notice_after_surface_map() {
+            info!("cleared abandoned-lock notice after replacement surface mapped");
         }
         if self.session_lock.surfaces_ready() {
             self.enter_secure_lock();
@@ -114,6 +180,7 @@ impl State {
             }
             LockPrune::Abandoned => {
                 warn!("session locker disappeared; retaining opaque secure covers");
+                self.restart_failed_locker();
                 self.suspend_capture_for_lock();
                 self.update_keyboard_focus();
                 self.repair_pointer();
@@ -131,6 +198,7 @@ impl State {
         if !self.session_lock.begin_locking() {
             return;
         }
+        info!("entering secure session-lock presentation");
         self.input.cancel_pending_shortcut_sequence();
         self.clear_quit_confirmation();
         self.reset_binding_mode(BindingModeReset::SessionLock);

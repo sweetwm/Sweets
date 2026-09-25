@@ -11,6 +11,8 @@ pub(crate) use diagnostic::ConfigErrorBarContent;
 pub(crate) use mode::{ModeIndicator, ModeIndicatorContent};
 pub(crate) use state::{ConfigErrorBars, output_spec};
 pub(crate) use switcher::{SwitcherContent, SwitcherIcon, SwitcherOverlay, SwitcherRow};
+#[cfg(test)]
+pub(crate) use worker::RenderedOverlay;
 pub(crate) use worker::{
     BindingsRequest, BindingsResult, ConfigErrorBarRequest, ConfigErrorBarResult,
     IndicatorOutputSpec, ModeIndicatorRequest, ModeIndicatorResult, SwitcherRequest,

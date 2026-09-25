@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use crate::notify::{ModeIndicator, ModeIndicatorRequest, ModeIndicatorResult};
+
 use smithay::{
     output::Output,
     reexports::{
@@ -20,6 +22,10 @@ mod scene;
 mod tests;
 
 const LOCK_SURFACE_WAIT: Duration = Duration::from_secs(1);
+const LOCK_NOTICE_WAIT: Duration = Duration::from_secs(1);
+const LOCK_RESTART_RETRY_WAIT: Duration = Duration::from_secs(2);
+const LOCK_RESTART_LIMIT: u8 = 3;
+const LOCK_NOTICE: &str = "Screen locker stopped or crashed. Session stays locked.";
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
 enum LockPhase {
@@ -57,6 +63,13 @@ pub(in crate::protocol) struct SessionLock {
     outputs: Vec<LockOutput>,
     generation: u64,
     deadline_request: Option<u64>,
+    notice: ModeIndicator,
+    notice_armed: bool,
+    notice_generation: u64,
+    notice_deadline_request: Option<u64>,
+    restart_attempts: u8,
+    restart_retry_generation: u64,
+    restart_retry_deadline_request: Option<u64>,
 }
 
 impl SessionLock {
@@ -74,6 +87,13 @@ impl SessionLock {
             outputs: Vec::new(),
             generation: 0,
             deadline_request: None,
+            notice: ModeIndicator::lock_notice(),
+            notice_armed: false,
+            notice_generation: 0,
+            notice_deadline_request: None,
+            restart_attempts: 0,
+            restart_retry_generation: 0,
+            restart_retry_deadline_request: None,
         }
     }
 
@@ -92,6 +112,10 @@ impl SessionLock {
             return LockRequest::Rejected;
         }
         if matches!(self.phase, LockPhase::Locked | LockPhase::Abandoned) {
+            if self.phase == LockPhase::Locked {
+                self.arm_notice();
+            }
+            self.clear_restart_retry();
             self.clear_surfaces();
             let lock = confirmation.ext_session_lock().clone();
             confirmation.lock();
@@ -186,6 +210,9 @@ impl SessionLock {
         self.confirmation = None;
         self.lock = None;
         self.deadline_request = None;
+        self.clear_notice();
+        self.clear_restart_retry();
+        self.restart_attempts = 0;
         self.clear_surfaces();
         for output in &mut self.outputs {
             output.secure_presented = false;
@@ -204,6 +231,9 @@ impl SessionLock {
                 self.confirmation = None;
                 self.deadline_request = None;
                 self.clear_surfaces();
+                if result == LockPrune::Abandoned {
+                    self.arm_notice();
+                }
                 return result;
             }
         }
@@ -214,6 +244,7 @@ impl SessionLock {
                 self.phase = phase;
                 self.lock = None;
                 self.clear_surfaces();
+                self.arm_notice();
                 return result;
             }
         }
@@ -290,6 +321,86 @@ impl SessionLock {
         self.deadline_request
             .take()
             .map(|generation| (generation, LOCK_SURFACE_WAIT))
+    }
+
+    fn arm_notice(&mut self) {
+        if self.notice_armed {
+            return;
+        }
+        self.clear_notice();
+        self.notice_armed = true;
+        self.notice_deadline_request = Some(self.notice_generation);
+    }
+
+    fn clear_notice(&mut self) {
+        self.notice_armed = false;
+        self.notice_generation = self.notice_generation.wrapping_add(1).max(1);
+        self.notice_deadline_request = None;
+        self.notice.show(None);
+    }
+
+    fn take_notice_deadline(&mut self) -> Option<(u64, Duration)> {
+        self.notice_deadline_request
+            .take()
+            .map(|generation| (generation, LOCK_NOTICE_WAIT))
+    }
+
+    fn show_notice(&mut self, generation: u64) -> bool {
+        generation == self.notice_generation
+            && self.notice_armed
+            && self.is_secure()
+            && !self.outputs.iter().any(LockOutput::surface_mapped)
+            && self.notice.show(Some(LOCK_NOTICE))
+    }
+
+    fn clear_notice_after_surface_map(&mut self) -> bool {
+        if !self.notice_armed || !self.outputs.iter().any(LockOutput::surface_mapped) {
+            return false;
+        }
+        self.clear_notice();
+        true
+    }
+
+    fn take_restart_attempt(&mut self) -> Option<u8> {
+        if self.restart_attempts >= LOCK_RESTART_LIMIT {
+            return None;
+        }
+        self.restart_attempts += 1;
+        Some(self.restart_attempts)
+    }
+
+    fn arm_restart_retry(&mut self) {
+        if self.phase != LockPhase::Abandoned || self.restart_attempts >= LOCK_RESTART_LIMIT {
+            return;
+        }
+        self.clear_restart_retry();
+        self.restart_retry_deadline_request = Some(self.restart_retry_generation);
+    }
+
+    fn clear_restart_retry(&mut self) {
+        self.restart_retry_generation = self.restart_retry_generation.wrapping_add(1).max(1);
+        self.restart_retry_deadline_request = None;
+    }
+
+    fn take_restart_retry_deadline(&mut self) -> Option<(u64, Duration)> {
+        self.restart_retry_deadline_request
+            .take()
+            .map(|generation| (generation, LOCK_RESTART_RETRY_WAIT))
+    }
+
+    fn accepts_restart_retry(&self, generation: u64) -> bool {
+        generation == self.restart_retry_generation && self.phase == LockPhase::Abandoned
+    }
+
+    fn take_notice_render_request(
+        &mut self,
+        outputs: Vec<crate::notify::IndicatorOutputSpec>,
+    ) -> Option<ModeIndicatorRequest> {
+        self.notice.take_render_request(outputs)
+    }
+
+    fn apply_notice_result(&mut self, result: ModeIndicatorResult) -> bool {
+        self.notice.apply(result)
     }
 }
 

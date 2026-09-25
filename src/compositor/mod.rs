@@ -216,6 +216,27 @@ impl RuntimeData {
 }
 
 impl State {
+    pub(crate) fn restart_failed_locker(&mut self) {
+        let Some(command) = self
+            .active_config
+            .current()
+            .general()
+            .lock_restart()
+            .cloned()
+        else {
+            return;
+        };
+        let Some(attempt) = self.take_lock_restart_attempt() else {
+            return;
+        };
+        info!(
+            attempt,
+            command = command.program(),
+            "restarting failed screen locker"
+        );
+        let _ = self.processes.launch_lock_restart(&command);
+    }
+
     fn handle_session_timer(&mut self, now: Instant) -> TimeoutAction {
         let runtime = &mut **self;
         match runtime.session.handle_timeout(now, &mut runtime.processes) {
@@ -247,9 +268,16 @@ impl State {
             return;
         }
         if signal == Signal::SIGCHLD {
-            let runtime = &mut **self;
-            for exit in runtime.processes.reap_finished() {
-                runtime.session.handle_exit(exit, &mut runtime.processes);
+            let exits = self.processes.reap_finished();
+            for exit in exits {
+                if exit.tag == crate::session::ProcessTag::LockRestart {
+                    if self.lock_notice_is_abandoned() {
+                        self.arm_lock_restart_retry();
+                    }
+                } else {
+                    let runtime = &mut **self;
+                    runtime.session.handle_exit(exit, &mut runtime.processes);
+                }
             }
             return;
         }
@@ -751,6 +779,9 @@ impl State {
             }
         };
         let callback_time = self.backend.elapsed();
+        if status.secure_presented {
+            self.session_lock_output_presented(output);
+        }
         // a headless frame is complete when `render` returns, so this is the same boundary the
         // display backends use: the renderer has taken its immutable source/destination copy, which
         // is what releases a round queued behind a live resize.
@@ -1263,6 +1294,24 @@ impl State {
             }
         }
         self.prune_disconnected_surfaces();
+        if let Some((generation, delay)) = self.take_lock_notice_deadline() {
+            loop_handle
+                .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                    state.handle_lock_notice_timeout(generation);
+                    TimeoutAction::Drop
+                })
+                .map_err(calloop::Error::from)
+                .context("registering abandoned-lock notice deadline")?;
+        }
+        if let Some((generation, delay)) = self.take_lock_restart_retry_deadline() {
+            loop_handle
+                .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                    state.handle_lock_restart_retry_timeout(generation);
+                    TimeoutAction::Drop
+                })
+                .map_err(calloop::Error::from)
+                .context("registering failed-locker retry deadline")?;
+        }
         self.cleanup_popups();
         self.release_unpresented_timing(crate::frame::monotonic_now());
         self.request_notify_overlay_renders();
@@ -1301,6 +1350,13 @@ impl State {
                 .request(NotifyRequest::QuitNotice(request))
         {
             self.retry_quit_notice_render();
+        }
+        if let Some(request) = self.take_lock_notice_request()
+            && !self
+                .notify_loader
+                .request(NotifyRequest::LockNotice(request))
+        {
+            self.retry_lock_notice_render();
         }
         if let Some(request) = self.take_switcher_render_request()
             && !self.notify_loader.request(NotifyRequest::Switcher(request))

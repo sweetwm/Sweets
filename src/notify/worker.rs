@@ -17,7 +17,7 @@ use super::{
 
 /// one slot per overlay kind, so a mode-indicator render can never displace a
 /// config-error render waiting behind it
-const NOTIFY_KINDS: usize = 5;
+const NOTIFY_KINDS: usize = 6;
 const REQUEST_CAPACITY: usize = NOTIFY_KINDS;
 const RESULT_CAPACITY: usize = NOTIFY_KINDS * 2;
 
@@ -36,6 +36,7 @@ pub(crate) enum NotifyRequest {
     ConfigError(ConfigErrorBarRequest),
     ModeIndicator(ModeIndicatorRequest),
     QuitNotice(ModeIndicatorRequest),
+    LockNotice(ModeIndicatorRequest),
     Switcher(SwitcherRequest),
     Bindings(BindingsRequest),
 }
@@ -46,8 +47,9 @@ impl NotifyRequest {
             Self::ConfigError(_) => 0,
             Self::ModeIndicator(_) => 1,
             Self::QuitNotice(_) => 2,
-            Self::Switcher(_) => 3,
-            Self::Bindings(_) => 4,
+            Self::LockNotice(_) => 3,
+            Self::Switcher(_) => 4,
+            Self::Bindings(_) => 5,
         }
     }
 
@@ -56,6 +58,7 @@ impl NotifyRequest {
             Self::ConfigError(request) => request.revision,
             Self::ModeIndicator(request) => request.revision,
             Self::QuitNotice(request) => request.revision,
+            Self::LockNotice(request) => request.revision,
             Self::Switcher(request) => request.revision,
             Self::Bindings(request) => request.revision,
         }
@@ -76,6 +79,12 @@ impl NotifyRequest {
                 }),
             }),
             Self::QuitNotice(request) => NotifyResult::QuitNotice(ModeIndicatorResult {
+                revision: request.revision,
+                indicators: render_each(request.revision, request.outputs, |output| {
+                    render::render_quit_notice(&request.content, &request.style, output)
+                }),
+            }),
+            Self::LockNotice(request) => NotifyResult::LockNotice(ModeIndicatorResult {
                 revision: request.revision,
                 indicators: render_each(request.revision, request.outputs, |output| {
                     render::render_quit_notice(&request.content, &request.style, output)
@@ -117,6 +126,7 @@ pub(crate) enum NotifyResult {
     ConfigError(ConfigErrorBarResult),
     ModeIndicator(ModeIndicatorResult),
     QuitNotice(ModeIndicatorResult),
+    LockNotice(ModeIndicatorResult),
     Switcher(SwitcherResult),
     Bindings(BindingsResult),
 }
@@ -127,6 +137,7 @@ impl NotifyResult {
             Self::ConfigError(result) => result.revision,
             Self::ModeIndicator(result) => result.revision,
             Self::QuitNotice(result) => result.revision,
+            Self::LockNotice(result) => result.revision,
             Self::Switcher(result) => result.revision,
             Self::Bindings(result) => result.revision,
         }
