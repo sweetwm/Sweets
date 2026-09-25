@@ -92,6 +92,7 @@ impl State {
         elements.extend(self.layer_scene_elements(&[Layer::Overlay], purpose));
         elements.extend(special);
         elements.extend(self.shell.special_dim_element());
+        elements.extend(self.shell.special_blur_element());
         elements.extend(
             shell
                 .iter()

@@ -2,7 +2,9 @@ use std::{cell::RefCell, rc::Rc};
 
 use mlua::{Lua, Table};
 
-use crate::lua::{Candidate, for_each_field, parse_color, schema_error, string_value};
+use crate::lua::{
+    Candidate, boolean_value, for_each_field, parse_color, schema_error, string_value,
+};
 
 pub(crate) fn install(
     lua: &Lua,
@@ -29,6 +31,12 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             let color = parse_color(&text)
                 .ok_or_else(|| schema_error("special.dim must be #RRGGBB or #RRGGBBAA"))?;
             config.special_mut().set_dim(color);
+            Ok(())
+        }
+        "blur" => {
+            config
+                .special_mut()
+                .set_blur(boolean_value(value, "special.blur")?);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown special field `{key}`"))),

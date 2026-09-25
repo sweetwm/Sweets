@@ -306,10 +306,11 @@ fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config
         Config::default().special().dim().channels(),
         [0, 0, 0, 0xa6]
     );
+    assert!(!Config::default().special().blur());
     let loaded = load_source(
         source(),
         br##"
-            sweets.special({ dim = "#12345678" })
+            sweets.special({ dim = "#12345678", blur = true })
             sweets.bind("MOD+s", "special_toggle")
             sweets.bind("MOD+Shift+s", "special_move")
             sweets.bind("MOD+grave", "special_toggle", "notes", {
@@ -320,6 +321,7 @@ fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config
         "##,
     )?;
     assert_eq!(loaded.special().dim().channels(), [0x12, 0x34, 0x56, 0x78]);
+    assert!(loaded.special().blur());
     assert!(loaded.bindings().iter().any(|binding| {
         binding.action()
             == &BindingAction::ToggleSpecialWorkspace {
@@ -357,6 +359,7 @@ fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config
 
     for invalid in [
         br##"sweets.special({ dim = "123456" })"##.as_slice(),
+        br#"sweets.special({ blur = "true" })"#.as_slice(),
         br#"sweets.special({ opacity = 50 })"#.as_slice(),
         br#"sweets.special({}); sweets.special({})"#.as_slice(),
         br#"sweets.bind("MOD+x", "close", { spawn = { "foot" } })"#.as_slice(),
@@ -1134,6 +1137,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert_eq!(loaded.layout().reorder_ratio().value(), 0.3);
     assert_eq!(loaded.window().corner_radius().corners(), [12; 4]);
     assert_eq!(loaded.special().dim().channels(), [0, 0, 0, 0xa6]);
+    assert!(!loaded.special().blur());
     assert!(loaded.bindings().iter().any(|binding| {
         binding.action()
             == &BindingAction::ToggleSpecialWorkspace {

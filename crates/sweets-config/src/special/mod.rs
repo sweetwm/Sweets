@@ -8,6 +8,7 @@ use crate::Rgba;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SpecialConfig {
     dim: Rgba,
+    blur: bool,
 }
 
 impl SpecialConfig {
@@ -16,8 +17,17 @@ impl SpecialConfig {
         self.dim
     }
 
+    /// blur the numbered desktop behind the special workspace overlay
+    pub const fn blur(self) -> bool {
+        self.blur
+    }
+
     pub(crate) fn set_dim(&mut self, dim: Rgba) {
         self.dim = dim;
+    }
+
+    pub(crate) fn set_blur(&mut self, blur: bool) {
+        self.blur = blur;
     }
 }
 
@@ -25,6 +35,7 @@ impl Default for SpecialConfig {
     fn default() -> Self {
         Self {
             dim: Rgba::new(0x00, 0x00, 0x00, 0xa6),
+            blur: false,
         }
     }
 }
