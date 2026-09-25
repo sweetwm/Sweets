@@ -455,6 +455,12 @@ impl ShellState {
                     || effective_popup_blur(old, view.appearance_decision())
                         != effective_popup_blur(config, view.appearance_decision()))
         });
+        let special_blur_changed = self.special_blur
+            && self.presented_special_output().is_some()
+            && (old.enabled() != config.enabled()
+                || (old.enabled()
+                    && (old.strength() != config.strength() || old.finish() != config.finish())));
+        let visible_changed = visible_changed || special_blur_changed;
         self.blur = config;
         self.blur_epoch = self.blur_epoch.wrapping_add(1);
         let ids = self.views.iter().map(View::id).collect::<Vec<_>>();

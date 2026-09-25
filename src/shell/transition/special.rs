@@ -375,7 +375,7 @@ mod tests {
         animation::TransitionGeneration,
         desktop::{DesktopState, OutputDescriptor, OutputIdentity},
         layout::LayoutRect,
-        shell::ShellState,
+        shell::{SceneElement, ShellState},
     };
 
     fn spec(effect: &str) -> sweets_config::SpecialWorkspaceAnimationSpec {
@@ -564,7 +564,9 @@ mod tests {
     #[test]
     fn shell_toggle_handoffs_empty_overlay_and_reverses_from_accepted_frame() {
         let mut shell = shell(
-            "sweets.animations({ enabled = true, special_workspace = { type = 'fade', duration = 100, curve = { 0, 0, 1, 1 } } })",
+            "sweets.animations({ enabled = true, special_workspace = { type = 'fade', duration = 100, curve = { 0, 0, 1, 1 } } })\n\
+             sweets.blur({ enabled = true, mode = 'optimized' })\n\
+             sweets.special({ blur = true, dim = '#00000000' })",
         );
         assert!(
             shell
@@ -577,6 +579,7 @@ mod tests {
             shell.special_workspace_transition_visibility(false),
             Some(0.0)
         );
+        assert!(shell.special_blur_element().is_none());
 
         assert!(shell.prepare_workspace_transition_frame("test", Duration::ZERO));
         assert!(shell.accept_workspace_transition_frame("test"));
@@ -586,6 +589,11 @@ mod tests {
             shell.special_workspace_transition_visibility(false),
             Some(0.5)
         );
+        let Some(SceneElement::Blur(blur)) = shell.special_blur_element() else {
+            panic!("the halfway special overlay needs its backdrop");
+        };
+        assert_eq!(blur.mode, sweets_config::BlurMode::Scene);
+        assert_eq!(blur.alpha, 0.5);
 
         assert!(
             shell
@@ -601,6 +609,9 @@ mod tests {
         assert_eq!(
             shell.special_workspace_transition_visibility(true),
             Some(0.5)
+        );
+        assert!(
+            matches!(shell.special_blur_element(), Some(SceneElement::Blur(blur)) if blur.alpha == 0.5)
         );
     }
 

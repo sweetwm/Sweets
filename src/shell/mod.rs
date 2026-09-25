@@ -137,6 +137,8 @@ pub(crate) struct ShellState {
     shadow: sweets_config::ShadowConfig,
     animations: sweets_config::AnimationsConfig,
     special_dim: sweets_config::Rgba,
+    special_blur: bool,
+    special_blur_visual: hit_test::SpecialBlurVisual,
     dim_around: DimAroundFills,
     workspace_move_follow: bool,
     workspace_back_and_forth: bool,
@@ -261,6 +263,8 @@ impl ShellState {
             shadow: config.shadow(),
             animations: config.animations(),
             special_dim: config.special().dim(),
+            special_blur: config.special().blur(),
+            special_blur_visual: hit_test::SpecialBlurVisual::default(),
             dim_around: DimAroundFills::default(),
             workspace_move_follow: config.general().workspace_move_follow(),
             workspace_back_and_forth: config.general().workspace_back_and_forth(),
@@ -311,6 +315,7 @@ impl ShellState {
 
     pub(crate) fn replace_special_config(&mut self, config: sweets_config::SpecialConfig) {
         self.special_dim = config.dim();
+        self.special_blur = config.blur();
     }
 
     pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {

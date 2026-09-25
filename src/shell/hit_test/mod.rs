@@ -123,6 +123,31 @@ pub(crate) struct SceneBlurAlphaMask {
     pub(crate) threshold: sweets_config::BlurIgnoreAlpha,
 }
 
+pub(crate) struct SpecialBlurVisual {
+    id: Id,
+    commit: CommitCounter,
+    last: Option<SpecialBlurParameters>,
+}
+
+impl Default for SpecialBlurVisual {
+    fn default() -> Self {
+        Self {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            last: None,
+        }
+    }
+}
+
+#[derive(Eq, PartialEq)]
+struct SpecialBlurParameters {
+    output_name: String,
+    bounds: LayoutRect,
+    strength: sweets_config::BlurStrength,
+    finish: sweets_config::BlurFinish,
+    alpha_bits: u32,
+}
+
 impl SceneSurface {
     pub(crate) fn visible_on_output(
         &self,
@@ -493,6 +518,54 @@ impl ShellState {
             false,
         )?
         .at(visibility)
+    }
+
+    /// the exact desktop backdrop, below the special dimmer and windows
+    pub(crate) fn special_blur_element(&mut self) -> Option<SceneElement> {
+        if !self.special_blur || !self.blur.enabled() {
+            self.special_blur_visual.last = None;
+            return None;
+        }
+        let Some((output_name, bounds)) = self.presented_special_output() else {
+            self.special_blur_visual.last = None;
+            return None;
+        };
+        let output_name = output_name.to_owned();
+        let visibility = self
+            .special_workspace_transition_visibility(true)
+            .unwrap_or(1.0)
+            .clamp(0.0, 1.0);
+        if visibility == 0.0 {
+            self.special_blur_visual.last = None;
+            return None;
+        }
+        let parameters = SpecialBlurParameters {
+            output_name: output_name.clone(),
+            bounds,
+            strength: self.blur.strength(),
+            finish: self.blur.finish(),
+            alpha_bits: visibility.to_bits(),
+        };
+        if self.special_blur_visual.last.as_ref() != Some(&parameters) {
+            self.special_blur_visual.commit.increment();
+            self.special_blur_visual.last = Some(parameters);
+        }
+        Some(SceneElement::Blur(SceneBlur {
+            id: self.special_blur_visual.id.clone(),
+            commit: self.special_blur_visual.commit,
+            geometry: Rectangle::new(bounds.location.into(), bounds.size.into()),
+            radius: Default::default(),
+            regions: None,
+            clip: None,
+            mode: sweets_config::BlurMode::Scene,
+            strength: self.blur.strength(),
+            finish: self.blur.finish(),
+            alpha: visibility,
+            alpha_mask: None,
+            output_name,
+            exclusive_output: true,
+            special: true,
+        }))
     }
 
     /// replaces every dimmer request in elements with one dimmer per output
