@@ -270,6 +270,13 @@ impl Config {
                 names.push(name.clone());
             }
         }
+        for rule in self.window_rules() {
+            if let Some(name) = rule.policy().special()
+                && !names.contains(name)
+            {
+                names.push(name.clone());
+            }
+        }
         names
     }
 

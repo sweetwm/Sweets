@@ -681,6 +681,7 @@ sweets.animations({
 -- })
 -- A window rule's monitor may also be { make = "DEL", serial = "123" }.
 -- sweets.window_rule({ app_id = "mpv", fullscreen = true })
+-- sweets.window_rule({ app_id = "spotify", special = "music" })
 -- sweets.window_rule({ app_id = "firefox", scroll_factor = 0.75 })
 -- sweets.window_rule({ app_id = "sweets-aspect-demo", floating = true, keep_aspect_ratio = true })
 

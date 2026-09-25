@@ -459,6 +459,7 @@ impl ShellState {
             .find(|view| view.root_surface() == surface);
         let focusable = candidate.is_some_and(|view| {
             self.desktop.auto_focus_on_map(view.id())
+                && !self.desktop.hidden_special_contains(view.id())
                 && view.x11_surface().is_none_or(|surface| {
                     x11::X11FocusIntent::from_icccm(surface.input_model(), surface.window_type())
                         .accepts_automatic_focus()

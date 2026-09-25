@@ -251,3 +251,57 @@ pub fn resolve_opening_policy(
     }
     resolved.finish()
 }
+
+#[cfg(test)]
+mod special_tests {
+    use std::path::Path;
+
+    use crate::{ViewIdentity, load_source};
+
+    fn load(source: &str) -> Result<crate::Config, String> {
+        load_source(Path::new("/test/special-rule.lua"), source.as_bytes())
+            .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn special_rule_rejects_invalid_names_and_conflicting_declarations() {
+        for source in [
+            r#"sweets.window_rule({ app_id = "app", special = "bad name" })"#,
+            r#"sweets.window_rule({ app_id = "app", special = "notes", workspace = 2 })"#,
+            r#"sweets.window_rule({ app_id = "app", special = "notes", monitor = "DP-1" })"#,
+            r#"sweets.window_rule({ app_id = "app", special = "notes", pin = true })"#,
+        ] {
+            assert!(load(source).is_err(), "accepted {source}");
+        }
+    }
+
+    #[test]
+    fn later_special_destination_wins_without_changing_existing_workspace_monitor_conflict() {
+        let config = load(
+            r#"
+                sweets.window_rule({ app_id = "app", workspace = 2 })
+                sweets.window_rule({ app_id = "app", special = "notes" })
+            "#,
+        )
+        .expect("valid rules");
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+        let policy = config
+            .resolve_opening_policy(&identity)
+            .expect("resolved policy");
+        assert_eq!(policy.special().map(|name| name.as_str()), Some("notes"));
+        assert_eq!(policy.workspace(), None);
+        assert_eq!(
+            config.special_names().last().map(|name| name.as_str()),
+            Some("notes")
+        );
+
+        let conflict = load(
+            r#"
+                sweets.window_rule({ app_id = "app", workspace = 2 })
+                sweets.window_rule({ app_id = "app", monitor = "DP-1" })
+            "#,
+        )
+        .expect("declarations are individually valid");
+        assert!(conflict.resolve_opening_policy(&identity).is_err());
+    }
+}

@@ -72,6 +72,22 @@ impl DesktopState {
             .is_some_and(WorkspaceRef::is_special)
     }
 
+    /// a view assigned to a hidden special must not claim automatic focus
+    pub(crate) fn hidden_special_contains(&self, id: ViewId) -> bool {
+        self.workspace_for_view(id).is_some_and(|workspace| {
+            workspace.is_special() && self.visible_special_ref() != Some(workspace)
+        })
+    }
+
+    /// assigns an unmapped view to a named special without revealing it
+    pub(crate) fn place_unmapped_in_special(&mut self, id: ViewId, name: &SpecialName) -> bool {
+        let Some(special) = self.ensure_special(name) else {
+            return false;
+        };
+        self.set_unmapped_workspace(id, WorkspaceRef::Special(special));
+        true
+    }
+
     /// every live special workspace, in creation order, with the views it holds
     pub(crate) fn special_workspaces(&self) -> Vec<(SpecialName, Option<&str>, Vec<ViewId>)> {
         self.specials
