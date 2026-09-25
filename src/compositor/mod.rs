@@ -216,6 +216,19 @@ impl RuntimeData {
 }
 
 impl State {
+    pub(crate) fn workspace_action_policy(
+        &self,
+    ) -> (
+        sweets_config::WorkspaceMode,
+        sweets_config::WorkspaceShownElsewhere,
+    ) {
+        let general = self.active_config.current().general();
+        (
+            general.workspace_mode(),
+            general.workspace_shown_elsewhere(),
+        )
+    }
+
     pub(crate) fn restart_failed_locker(&mut self) {
         let Some(command) = self
             .active_config
@@ -487,6 +500,12 @@ impl State {
                 }
                 input::Action::FocusOutputCycle(direction) => {
                     self.cycle_output_focus(direction);
+                }
+                input::Action::SwapWorkspaceOutput(direction) => {
+                    self.swap_workspace_with_adjacent_output(direction);
+                }
+                input::Action::SwapWorkspaceOutputCycle(direction) => {
+                    self.swap_workspace_with_cycled_output(direction);
                 }
                 input::Action::MoveDirection(direction) => {
                     self.move_focused(direction);

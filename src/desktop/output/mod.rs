@@ -190,7 +190,7 @@ impl DesktopState {
     }
 
     /// the monitor one step along the output registry, wrapping at either end
-    fn cycled_output(&self, direction: CycleDirection) -> Option<OutputId> {
+    pub(super) fn cycled_output(&self, direction: CycleDirection) -> Option<OutputId> {
         let current = self
             .selected_output
             .filter(|selected| self.outputs.iter().any(|output| output.id == *selected))
@@ -335,7 +335,7 @@ impl DesktopState {
         true
     }
 
-    fn adjacent_output(&self, direction: Direction) -> Option<OutputId> {
+    pub(super) fn adjacent_output(&self, direction: Direction) -> Option<OutputId> {
         let current = self
             .selected_output
             .filter(|selected| self.outputs.iter().any(|output| output.id == *selected))

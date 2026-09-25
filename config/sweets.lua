@@ -75,6 +75,8 @@ sweets.general({
     mod_key = "SUPER", -- SUPER | ALT | CTRL | SHIFT
     -- "shared" is global. "per_monitor" gives each monitor its own set.
     workspace_mode = "shared",
+    -- "select" focuses the output showing a workspace, "swap" brings it here
+    workspace_shown_elsewhere = "select",
     -- Usable workspaces (1-10). Update the binding loop below to match.
     workspace_count = 10,
     -- Follow windows moved to another workspace.
@@ -1028,6 +1030,7 @@ end
 -- sweets.bind("MOD+Ctrl+Shift+Tab", "focus_output_prev")
 -- sweets.bind("MOD+Ctrl+Shift+N", "move_output_next")
 -- sweets.bind("MOD+Ctrl+Shift+P", "move_output_prev")
+-- sweets.bind("MOD+Alt+Tab", "workspace_swap_output_next")
 
 -- Switch workspaces. Add Shift to move the focused window.
 -- general.workspace_move_follow controls whether focus follows.

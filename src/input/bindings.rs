@@ -61,6 +61,8 @@ pub(crate) enum Action {
     FocusOrWorkspace(Direction),
     FocusOutput(Direction),
     FocusOutputCycle(CycleDirection),
+    SwapWorkspaceOutput(Direction),
+    SwapWorkspaceOutputCycle(CycleDirection),
     MoveDirection(Direction),
     MoveToOutput(Direction),
     MoveToOutputCycle(CycleDirection),
@@ -144,6 +146,8 @@ impl Action {
             Self::FocusOrWorkspace(_) => "focus-or-workspace",
             Self::FocusOutput(_) => "focus-output",
             Self::FocusOutputCycle(_) => "focus-output-cycle",
+            Self::SwapWorkspaceOutput(_) => "workspace-swap-output",
+            Self::SwapWorkspaceOutputCycle(_) => "workspace-swap-output-cycle",
             Self::MoveDirection(_) => "move-direction",
             Self::MoveToOutput(_) => "move-to-output",
             Self::MoveToOutputCycle(_) => "move-to-output-cycle",
@@ -1186,6 +1190,12 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::FocusOutput(direction) => Action::FocusOutput(runtime_direction(*direction)),
         BindingAction::FocusOutputCycle(direction) => {
             Action::FocusOutputCycle(runtime_cycle(*direction))
+        }
+        BindingAction::SwapWorkspaceOutput(direction) => {
+            Action::SwapWorkspaceOutput(runtime_direction(*direction))
+        }
+        BindingAction::SwapWorkspaceOutputCycle(direction) => {
+            Action::SwapWorkspaceOutputCycle(runtime_cycle(*direction))
         }
         BindingAction::MoveDirection(direction) => {
             Action::MoveDirection(runtime_direction(*direction))

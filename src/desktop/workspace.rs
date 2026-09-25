@@ -269,6 +269,106 @@ impl DesktopState {
         true
     }
 
+    /// whether the requested shared workspace is visible elsewhere and movable
+    pub(crate) fn can_swap_visible_workspace(&self, workspace: WorkspaceId) -> bool {
+        if self.workspace_mode != sweets_config::WorkspaceMode::Shared
+            || !self.workspace_enabled(workspace)
+            || self.workspace_pinned(workspace)
+        {
+            return false;
+        }
+        let Some(selected) = self.selected_output else {
+            return false;
+        };
+        self.output_id_for_workspace(workspace.into())
+            .is_some_and(|output| output != selected)
+    }
+
+    /// exchanges the requested visible workspace with the selected output
+    pub(crate) fn swap_visible_workspace(&mut self, workspace: WorkspaceId) -> bool {
+        if !self.can_swap_visible_workspace(workspace) {
+            return false;
+        }
+        let Some(target) = self.output_id_for_workspace(workspace.into()) else {
+            return false;
+        };
+        self.swap_output_workspaces(target)
+    }
+
+    pub(crate) fn swap_workspace_with_adjacent_output(&mut self, direction: Direction) -> bool {
+        let Some(target) = self.adjacent_output(direction) else {
+            tracing::debug!(?direction, "workspace swap refused: no adjacent output");
+            return false;
+        };
+        self.swap_output_workspaces(target)
+    }
+
+    pub(crate) fn swap_workspace_with_cycled_output(&mut self, direction: CycleDirection) -> bool {
+        let Some(target) = self.cycled_output(direction) else {
+            tracing::debug!(?direction, "workspace swap refused: no other output");
+            return false;
+        };
+        self.swap_output_workspaces(target)
+    }
+
+    fn workspace_pinned(&self, workspace: WorkspaceId) -> bool {
+        self.workspace_pins
+            .iter()
+            .any(|pin| pin.workspace.number() == workspace.number())
+    }
+
+    fn swap_output_workspaces(&mut self, target: OutputId) -> bool {
+        if self.workspace_mode != sweets_config::WorkspaceMode::Shared {
+            tracing::debug!("workspace swap refused: workspace_mode is per_monitor");
+            return false;
+        }
+        if self.special_workspace_active() {
+            tracing::debug!("workspace swap refused: selected output shows the special workspace");
+            return false;
+        }
+        let Some(source) = self.selected_output else {
+            return false;
+        };
+        let Some(source_index) = self.outputs.iter().position(|output| output.id == source) else {
+            return false;
+        };
+        let Some(target_index) = self.outputs.iter().position(|output| output.id == target) else {
+            return false;
+        };
+        if source_index == target_index {
+            return false;
+        }
+        let (Some(source_workspace), Some(target_workspace)) = (
+            self.outputs[source_index].workspace,
+            self.outputs[target_index].workspace,
+        ) else {
+            tracing::debug!("workspace swap refused: an output has no numbered workspace");
+            return false;
+        };
+        if self.workspace_pinned(source_workspace) || self.workspace_pinned(target_workspace) {
+            tracing::debug!("workspace swap refused: a workspace is pinned to an output");
+            return false;
+        }
+
+        let source_bounds = self.outputs[source_index].work_area;
+        let target_bounds = self.outputs[target_index].work_area;
+        self.outputs[source_index].previous_workspace = Some(source_workspace);
+        self.outputs[target_index].previous_workspace = Some(target_workspace);
+        self.outputs[source_index].workspace = Some(target_workspace);
+        self.outputs[target_index].workspace = Some(source_workspace);
+        self.relocate_workspace(source_workspace, target_bounds, Some(target));
+        self.relocate_workspace(target_workspace, source_bounds, Some(source));
+        // Carry pinned views before retile, while their output-space rectangle
+        // still belongs to the output that keeps them.
+        self.carry_pinned_views();
+        self.retile_workspace(source_workspace.into());
+        self.retile_workspace(target_workspace.into());
+        self.repair_workspace_focus(source_workspace.into());
+        self.repair_workspace_focus(target_workspace.into());
+        self.remember_output_assignments_from_active();
+        true
+    }
+
     pub(crate) fn selected_output_shows(&self, workspace: WorkspaceId) -> bool {
         if !self.workspace_enabled(workspace) {
             return false;
@@ -1258,5 +1358,119 @@ mod tests {
         assert_eq!(previous(&desktop), Some(1));
         desktop.replace_workspace_mode(sweets_config::WorkspaceMode::PerMonitor);
         assert_eq!(previous(&desktop), None);
+    }
+
+    #[test]
+    fn a_shared_swap_moves_both_workspaces_and_remembered_floating_geometry() {
+        let mut desktop = two_output_desktop();
+        let left = desktop.create_view(false).expect("left view");
+        assert!(desktop.map_view(left));
+        assert!(desktop.toggle_focused_floating((400, 300)));
+        assert!(desktop.toggle_focused_floating((400, 300)));
+        let remembered = desktop
+            .view(left)
+            .and_then(|view| view.floating_geometry)
+            .expect("remembered floating rectangle");
+
+        assert!(desktop.focus_output(Direction::Right));
+        let right = desktop.create_view(false).expect("right view");
+        assert!(desktop.map_view(right));
+        assert!(desktop.focus_output(Direction::Left));
+        assert!(desktop.can_swap_visible_workspace(workspace(2)));
+        assert!(desktop.swap_visible_workspace(workspace(2)));
+
+        assert_eq!(desktop.selected_output_name(), Some("left"));
+        assert_eq!(desktop.workspace_on_output("left"), Some(workspace(2)));
+        assert_eq!(desktop.workspace_on_output("right"), Some(workspace(1)));
+        assert_eq!(desktop.output_name_for_view(left), Some("right"));
+        assert_eq!(desktop.output_name_for_view(right), Some("left"));
+        assert_eq!(desktop.focused(), Some(right));
+        assert_eq!(previous(&desktop), Some(1));
+        assert!(desktop.focus_output(Direction::Right));
+        assert_eq!(previous(&desktop), Some(2));
+        assert_eq!(
+            desktop.view(left).and_then(|view| view.floating_geometry),
+            Some(LayoutRect::new(
+                (remembered.location.0 + 800, remembered.location.1),
+                remembered.size,
+            ))
+        );
+    }
+
+    #[test]
+    fn a_swap_carries_pinned_windows_without_moving_their_output_geometry() {
+        let mut desktop = two_output_desktop();
+        let pinned = desktop.create_view(false).expect("pinned view");
+        assert!(desktop.map_view(pinned));
+        assert!(desktop.toggle_focused_floating((400, 300)));
+        assert_eq!(
+            desktop.set_view_pinned(pinned, true),
+            crate::desktop::pin::PinOutcome::Pinned
+        );
+        let original = desktop.target(pinned);
+        assert!(desktop.swap_workspace_with_adjacent_output(Direction::Right));
+        assert_eq!(desktop.output_name_for_view(pinned), Some("left"));
+        assert_eq!(
+            desktop.workspace_for_view(pinned),
+            Some(workspace(2).into())
+        );
+        assert_eq!(desktop.target(pinned), original);
+    }
+
+    #[test]
+    fn a_floating_window_reaches_its_new_outputs_work_area() {
+        let mut desktop = two_output_desktop();
+        let floating = desktop.create_view(false).expect("floating view");
+        assert!(desktop.map_view(floating));
+        assert!(desktop.toggle_focused_floating((400, 300)));
+        let original = desktop.target(floating).expect("floating target");
+        assert!(desktop.swap_workspace_with_cycled_output(CycleDirection::Next));
+        assert_eq!(desktop.output_name_for_view(floating), Some("right"));
+        assert_eq!(
+            desktop.target(floating),
+            Some(LayoutRect::new(
+                (original.location.0 + 800, original.location.1),
+                original.size,
+            ))
+        );
+    }
+
+    #[test]
+    fn pinned_workspaces_and_per_monitor_identities_refuse_exchange() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("workspace-swap-test.lua"),
+            br#"sweets.workspace(1, { monitor = "left" })"#,
+        )
+        .expect("workspace pin");
+        let mut desktop = two_output_desktop();
+        desktop.replace_workspace_rules(config.workspace_rules());
+        assert!(desktop.can_swap_visible_workspace(workspace(2)));
+        assert!(!desktop.swap_visible_workspace(workspace(2)));
+        assert_eq!(desktop.workspace_on_output("left"), Some(workspace(1)));
+        assert_eq!(desktop.workspace_on_output("right"), Some(workspace(2)));
+
+        let target_pin = sweets_config::load_source(
+            std::path::Path::new("workspace-swap-target.lua"),
+            br#"sweets.workspace(2, { monitor = "right" })"#,
+        )
+        .expect("target pin");
+        desktop.replace_workspace_rules(target_pin.workspace_rules());
+        assert!(!desktop.can_swap_visible_workspace(workspace(2)));
+        assert!(desktop.switch_workspace(workspace(2)));
+        assert_eq!(desktop.selected_output_name(), Some("right"));
+
+        let mut per_monitor = per_monitor_desktop();
+        assert!(!per_monitor.swap_workspace_with_adjacent_output(Direction::Right));
+        assert!(!per_monitor.swap_workspace_with_cycled_output(CycleDirection::Next));
+    }
+
+    #[test]
+    fn selected_special_overlay_refuses_workspace_exchange() {
+        let mut desktop = two_output_desktop();
+        assert!(desktop.toggle_special_workspace(&sweets_config::SpecialName::default()));
+        assert!(!desktop.swap_visible_workspace(workspace(2)));
+        assert!(!desktop.swap_workspace_with_adjacent_output(Direction::Right));
+        assert_eq!(desktop.workspace_on_output("left"), Some(workspace(1)));
+        assert_eq!(desktop.workspace_on_output("right"), Some(workspace(2)));
     }
 }

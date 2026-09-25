@@ -92,7 +92,7 @@ pub use model::{
     GAPS_STEP_MIN, GeneralConfig, KeyboardConfig, KeyboardTrackLayout, LayoutConfig, LayoutKind,
     LidSwitch, MasterCount, MasterPosition, NewWindowPlacement, PowerKey, RenderUnfocusedFps,
     ReorderRatio, Rgba, SpawnOrigin, WORKSPACE_COUNT_MAX, WindowRuleDeprecation, WorkspaceMode,
-    XWaylandConfig,
+    WorkspaceShownElsewhere, XWaylandConfig,
 };
 pub use notify::NotifyConfig;
 pub use output::{

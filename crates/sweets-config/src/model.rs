@@ -541,6 +541,7 @@ pub struct GeneralConfig {
     background: Rgba,
     mod_key: ModKey,
     workspace_mode: WorkspaceMode,
+    workspace_shown_elsewhere: WorkspaceShownElsewhere,
     workspace_count: u8,
     workspace_move_follow: bool,
     workspace_back_and_forth: bool,
@@ -574,6 +575,11 @@ impl GeneralConfig {
     /// how numbered workspaces are shared between monitors
     pub fn workspace_mode(&self) -> WorkspaceMode {
         self.workspace_mode
+    }
+
+    /// what a numbered workspace action does when another output shows it
+    pub fn workspace_shown_elsewhere(&self) -> WorkspaceShownElsewhere {
+        self.workspace_shown_elsewhere
     }
 
     /// number of usable numbered workspaces
@@ -674,6 +680,10 @@ impl GeneralConfig {
         self.workspace_mode = workspace_mode;
     }
 
+    pub(crate) fn set_workspace_shown_elsewhere(&mut self, policy: WorkspaceShownElsewhere) {
+        self.workspace_shown_elsewhere = policy;
+    }
+
     pub(crate) fn set_workspace_count(&mut self, workspace_count: u8) {
         self.workspace_count = workspace_count;
     }
@@ -749,6 +759,7 @@ impl Default for GeneralConfig {
             background: Rgba::new(6, 8, 10, 255),
             mod_key: ModKey::Super,
             workspace_mode: WorkspaceMode::default(),
+            workspace_shown_elsewhere: WorkspaceShownElsewhere::default(),
             workspace_count: DEFAULT_WORKSPACE_COUNT,
             workspace_move_follow: false,
             workspace_back_and_forth: false,
@@ -773,6 +784,34 @@ impl Default for GeneralConfig {
 #[cfg(test)]
 mod lock_restart_tests {
     use std::path::Path;
+
+    use super::WorkspaceShownElsewhere;
+
+    #[test]
+    fn workspace_shown_elsewhere_is_typed_and_defaults_to_select() {
+        let source = Path::new("/test/sweets.lua");
+        let default = crate::load_source(source, b"").expect("defaults");
+        assert_eq!(
+            default.general().workspace_shown_elsewhere(),
+            WorkspaceShownElsewhere::Select
+        );
+        let swap = crate::load_source(
+            source,
+            br#"sweets.general({ workspace_shown_elsewhere = "swap" })"#,
+        )
+        .expect("swap policy");
+        assert_eq!(
+            swap.general().workspace_shown_elsewhere(),
+            WorkspaceShownElsewhere::Swap
+        );
+        assert!(
+            crate::load_source(
+                source,
+                br#"sweets.general({ workspace_shown_elsewhere = "move" })"#,
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn lock_restart_accepts_only_bounded_direct_argv() {
@@ -800,6 +839,26 @@ pub enum WorkspaceMode {
     #[default]
     Shared,
     PerMonitor,
+}
+
+/// policy for a shared workspace already visible on another output
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WorkspaceShownElsewhere {
+    #[default]
+    Select,
+    Swap,
+}
+
+impl WorkspaceShownElsewhere {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("select") {
+            Some(Self::Select)
+        } else if name.eq_ignore_ascii_case("swap") {
+            Some(Self::Swap)
+        } else {
+            None
+        }
+    }
 }
 
 impl WorkspaceMode {

@@ -275,6 +275,8 @@ pub enum BindingAction {
     FocusOrWorkspace(Direction),
     FocusOutput(Direction),
     FocusOutputCycle(CycleDirection),
+    SwapWorkspaceOutput(Direction),
+    SwapWorkspaceOutputCycle(CycleDirection),
     MoveDirection(Direction),
     MoveToOutput(Direction),
     MoveToOutputCycle(CycleDirection),
@@ -977,6 +979,38 @@ mod action_list_tests {
     use std::path::Path;
 
     use super::BindingAction;
+
+    #[test]
+    fn workspace_swap_output_actions_parse_in_both_direction_forms() {
+        let config = load(
+            r#"
+                sweets.bind("MOD+F1", "workspace_swap_output_left")
+                sweets.bind("MOD+F2", "workspace_swap_output_right")
+                sweets.bind("MOD+F3", "workspace_swap_output_up")
+                sweets.bind("MOD+F4", "workspace_swap_output_down")
+                sweets.bind("MOD+F5", "workspace_swap_output_next")
+                sweets.bind("MOD+F6", "workspace_swap_output_prev")
+            "#,
+        )
+        .expect("swap actions");
+        let names = config
+            .bindings()
+            .iter()
+            .map(|binding| binding.action().name())
+            .filter(|name| name.starts_with("workspace_swap_output_"))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            [
+                "workspace_swap_output_left",
+                "workspace_swap_output_right",
+                "workspace_swap_output_up",
+                "workspace_swap_output_down",
+                "workspace_swap_output_next",
+                "workspace_swap_output_prev",
+            ]
+        );
+    }
 
     fn load(source: &str) -> Result<crate::Config, String> {
         crate::load_source(Path::new("/test/actions.lua"), source.as_bytes())

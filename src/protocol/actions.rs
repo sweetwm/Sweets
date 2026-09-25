@@ -835,10 +835,47 @@ impl State {
         if self.is_session_locked() || !self.shell.workspace_enabled(workspace) {
             return;
         }
+        let (mode, policy) = self.workspace_action_policy();
+        if policy == sweets_config::WorkspaceShownElsewhere::Swap
+            && mode == sweets_config::WorkspaceMode::PerMonitor
+        {
+            debug!("workspace swap policy refused: workspace_mode is per_monitor");
+            return;
+        }
         self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
-        let outcome = self.shell.switch_workspace(workspace);
+        let outcome = self.shell.switch_workspace(workspace, policy);
+        self.apply_keyboard_focus(outcome.focus);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        if outcome.switched {
+            self.follow_workspace();
+        }
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn swap_workspace_with_adjacent_output(&mut self, direction: Direction) {
+        self.run_workspace_swap(|shell| shell.swap_workspace_with_adjacent_output(direction));
+    }
+
+    pub(crate) fn swap_workspace_with_cycled_output(&mut self, direction: CycleDirection) {
+        self.run_workspace_swap(|shell| shell.swap_workspace_with_cycled_output(direction));
+    }
+
+    fn run_workspace_swap(
+        &mut self,
+        action: impl FnOnce(&mut crate::shell::ShellState) -> crate::shell::WorkspaceActionOutcome,
+    ) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let outcome = action(&mut self.shell);
         self.apply_keyboard_focus(outcome.focus);
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
