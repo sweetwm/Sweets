@@ -17,6 +17,11 @@ pub(crate) struct LayoutConfigUpdate<'a> {
 
 impl ShellState {
     pub(crate) fn replace_window_config(&mut self, config: sweets_config::WindowConfig) {
+        if self.window.modal_parent().dim() != config.modal_parent().dim() {
+            for view in &mut self.views {
+                view.opacity_fade.forget();
+            }
+        }
         self.window = config;
     }
 

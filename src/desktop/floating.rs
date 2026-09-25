@@ -927,7 +927,7 @@ mod tests {
             desktop.stacking_top_to_bottom().collect::<Vec<_>>(),
             vec![floating, tiled]
         );
-        assert!(desktop.cycle_focus(CycleDirection::Next));
+        assert!(desktop.cycle_focus_excluding(CycleDirection::Next, &[]));
         assert_eq!(desktop.focused(), Some(floating));
 
         let origin = desktop

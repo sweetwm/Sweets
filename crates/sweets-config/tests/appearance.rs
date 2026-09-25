@@ -2,12 +2,46 @@ use std::path::Path;
 
 use sweets_config::{
     BlurMode, BorderState, BorderWidthOverride, ConfigErrorKind, DimState, IdleInhibitMode,
-    IdleInhibitState, OpacityState, ViewAppearance, ViewDim, ViewIdentity, ViewOpacity,
-    WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_LIMIT, load_source,
+    IdleInhibitState, ModalParentFocus, OpacityState, ViewAppearance, ViewDim, ViewIdentity,
+    ViewOpacity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_LIMIT, load_source,
 };
 
 fn source() -> &'static Path {
     Path::new("/test/appearance.lua")
+}
+
+#[test]
+fn modal_parent_accepts_only_bounded_dim_and_known_focus_policy()
+-> Result<(), sweets_config::ConfigError> {
+    let configured = load_source(
+        source(),
+        br##"sweets.window({ modal_parent = { dim = "#00000066", focus = "dialog" } })"##,
+    )?;
+    assert_eq!(
+        configured.window().modal_parent().focus(),
+        ModalParentFocus::Dialog
+    );
+    assert_eq!(
+        configured.window().modal_parent().dim().alpha(),
+        102.0 / 255.0
+    );
+    assert_eq!(
+        sweets_config::WindowConfig::default()
+            .modal_parent()
+            .focus(),
+        ModalParentFocus::Parent
+    );
+    for invalid in [
+        r#"sweets.window({ modal_parent = { focus = "trap" } })"#,
+        r#"sweets.window({ modal_parent = { dim = 2 } })"#,
+        r#"sweets.window({ modal_parent = { unknown = true } })"#,
+    ] {
+        assert!(
+            load_source(source(), invalid.as_bytes()).is_err(),
+            "accepted {invalid}"
+        );
+    }
+    Ok(())
 }
 
 #[test]

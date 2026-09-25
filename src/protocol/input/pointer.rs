@@ -286,6 +286,13 @@ impl State {
             None
         } else {
             self.layers.clear_on_demand_focus();
+            if let Some(id) = self.shell.keyboard_focus_view(&target.focus_surface) {
+                let modal = self.shell.explicit_modal_focus_target(id);
+                if modal != id {
+                    self.focus_view(modal);
+                    return;
+                }
+            }
             self.shell.focus_toplevel(&target.focus_surface)
         };
         self.apply_keyboard_focus(change);

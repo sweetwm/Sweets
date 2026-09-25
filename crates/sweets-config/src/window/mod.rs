@@ -10,6 +10,42 @@ pub struct WindowConfig {
     unfocused_opacity: ViewOpacity,
     dragged_opacity: Option<ViewOpacity>,
     dim_inactive: ViewDim,
+    modal_parent: ModalParentConfig,
+}
+
+/// How a mapped modal child affects its parent.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ModalParentConfig {
+    dim: ViewDim,
+    focus: ModalParentFocus,
+}
+
+impl ModalParentConfig {
+    /// darkening applied while a mapped modal child names this window
+    pub const fn dim(self) -> ViewDim {
+        self.dim
+    }
+
+    /// where an explicit focus of this parent goes
+    pub const fn focus(self) -> ModalParentFocus {
+        self.focus
+    }
+
+    pub(crate) fn set_dim(&mut self, dim: ViewDim) {
+        self.dim = dim;
+    }
+
+    pub(crate) fn set_focus(&mut self, focus: ModalParentFocus) {
+        self.focus = focus;
+    }
+}
+
+/// Explicit focus requested for the parent of a mapped modal dialog.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ModalParentFocus {
+    #[default]
+    Parent,
+    Dialog,
 }
 
 /// four logical-pixel corner radii in CSS order.
@@ -93,6 +129,11 @@ impl WindowConfig {
     /// focus, disabled until a configuration names one
     pub const fn dim_inactive(self) -> ViewDim {
         self.dim_inactive
+    }
+
+    /// policy for a window with a mapped modal child
+    pub const fn modal_parent(self) -> ModalParentConfig {
+        self.modal_parent
     }
 
     pub(crate) fn set_dim_inactive(&mut self, dim: ViewDim) {

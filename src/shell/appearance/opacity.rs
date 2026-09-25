@@ -160,7 +160,7 @@ impl OpacityFade {
 }
 
 /// the opacity pair and dim one view resolves in a given state
-fn drawn_target(view: &View, state: OpacityState, dim_state: DimState) -> DrawnOpacity {
+fn drawn_target(view: &View, state: OpacityState, dim: ViewDim) -> DrawnOpacity {
     let content = view.resolved_opacity_value(state);
     let settled = view.resolved_opacity_value(OpacityState::new(state.focused(), false));
     let backdrop = if settled.value() > 0.0 {
@@ -171,7 +171,7 @@ fn drawn_target(view: &View, state: OpacityState, dim_state: DimState) -> DrawnO
     DrawnOpacity {
         content,
         backdrop,
-        dim: DrawnDim::from_config(view.appearance_decision().dim_value(dim_state)),
+        dim: DrawnDim::from_config(dim),
     }
 }
 
@@ -290,8 +290,20 @@ impl ShellState {
         view: &View,
         visually_focused: Option<ViewId>,
     ) -> ViewDim {
-        view.appearance_decision()
-            .dim_value(self.dim_state_for(view.id(), visually_focused))
+        self.modal_dim_target(
+            view.id(),
+            view.appearance_decision()
+                .dim_value(self.dim_state_for(view.id(), visually_focused)),
+        )
+    }
+
+    pub(in crate::shell) fn modal_dim_target(&self, id: ViewId, ordinary: ViewDim) -> ViewDim {
+        let modal = self.window.modal_parent().dim();
+        if !modal.is_none() && self.has_mapped_modal_child(id) && modal.alpha() > ordinary.alpha() {
+            modal
+        } else {
+            ordinary
+        }
     }
 
     /// the opacity this view is drawn with right now
@@ -315,6 +327,16 @@ impl ShellState {
             .filter(|view| self.desktop.is_fullscreen(view.id()))
             .map(View::id)
             .collect::<std::collections::HashSet<_>>();
+        let modal_parents = if self.window.modal_parent().dim().is_none() {
+            std::collections::HashSet::new()
+        } else {
+            self.views
+                .iter()
+                .filter(|view| self.has_mapped_modal_child(view.id()))
+                .map(View::id)
+                .collect::<std::collections::HashSet<_>>()
+        };
+        let modal_dim = self.window.modal_parent().dim();
         let mut live = false;
         for view in &mut self.views {
             let state = OpacityState::new(
@@ -325,7 +347,11 @@ impl ShellState {
                 visually_focused == Some(view.id()),
                 fullscreen.contains(&view.id()),
             );
-            let target = drawn_target(view, state, dim_state);
+            let mut dim = view.appearance_decision().dim_value(dim_state);
+            if modal_parents.contains(&view.id()) && modal_dim.alpha() > dim.alpha() {
+                dim = modal_dim;
+            }
+            let target = drawn_target(view, state, dim);
             live |= view
                 .opacity_fade
                 .prepare(target, sampled_at, master_enabled, spec);
