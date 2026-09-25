@@ -405,6 +405,12 @@ impl ShellState {
             return self.deliver_keyboard_focus();
         }
         let id = view.id();
+        if reveal == Some(RevealIntent::Policy) {
+            let redirected = self.explicit_modal_focus_target(id);
+            if redirected != id {
+                return self.activate_toplevel_by_id(redirected).1;
+            }
+        }
         let shared_slot = self.focus_can_change_presentation(id, reveal);
         if shared_slot {
             self.capture_resize_presentation();
@@ -470,7 +476,7 @@ impl ShellState {
         &mut self,
         surface: &WlSurface,
     ) -> (bool, Option<KeyboardFocusChange>) {
-        let Some(id) = self
+        let Some(requested) = self
             .views
             .iter()
             .find(|view| view.root_surface() == surface)
@@ -478,6 +484,7 @@ impl ShellState {
         else {
             return (false, None);
         };
+        let id = self.explicit_modal_focus_target(requested);
         let Some(workspace) = self.desktop.workspace_for_view(id) else {
             return (false, None);
         };
@@ -753,6 +760,7 @@ impl ShellState {
     }
 
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> Option<KeyboardFocusChange> {
+        let excluded = self.modal_focus_exclusions();
         let shared_slot = self
             .desktop
             .focused()
@@ -760,7 +768,7 @@ impl ShellState {
         if shared_slot {
             self.capture_resize_presentation();
         }
-        if self.desktop.cycle_focus(direction) {
+        if self.desktop.cycle_focus_excluding(direction, &excluded) {
             if shared_slot {
                 self.stage_resize_transaction();
                 self.sync_toplevel_configures();
@@ -770,10 +778,11 @@ impl ShellState {
         } else if shared_slot {
             self.finish_resize_transactions();
         }
-        self.deliver_keyboard_focus()
+        self.deliver_explicit_modal_focus()
     }
 
     pub(crate) fn focus_last(&mut self) -> Option<KeyboardFocusChange> {
+        let excluded = self.modal_focus_exclusions();
         let shared_slot = self
             .desktop
             .focused()
@@ -781,7 +790,7 @@ impl ShellState {
         if shared_slot {
             self.capture_resize_presentation();
         }
-        if self.desktop.focus_last() {
+        if self.desktop.focus_last_excluding(&excluded) {
             if shared_slot {
                 self.stage_resize_transaction();
             }
@@ -789,7 +798,7 @@ impl ShellState {
         } else if shared_slot {
             self.finish_resize_transactions();
         }
-        self.deliver_keyboard_focus()
+        self.deliver_explicit_modal_focus()
     }
 
     /// urgent window that has waited longest, for the caller to activate
@@ -843,7 +852,7 @@ impl ShellState {
         } else if shared_slot {
             self.finish_resize_transactions();
         }
-        self.deliver_keyboard_focus()
+        self.deliver_explicit_modal_focus()
     }
 
     pub(crate) fn consume_or_expel(&mut self, side: ColumnSide) -> bool {
@@ -887,7 +896,7 @@ impl ShellState {
         } else {
             self.finish_resize_transactions();
         }
-        self.deliver_keyboard_focus()
+        self.deliver_explicit_modal_focus()
     }
 
     /// scrolls the focused windows column into view after a click on it
@@ -977,7 +986,7 @@ impl ShellState {
             self.finish_resize_transactions();
         }
         DirectionalFocusOutcome {
-            focus: self.deliver_keyboard_focus(),
+            focus: self.deliver_explicit_modal_focus(),
             moved,
         }
     }
@@ -990,7 +999,7 @@ impl ShellState {
         } else {
             self.finish_resize_transactions();
         }
-        self.deliver_keyboard_focus()
+        self.deliver_explicit_modal_focus()
     }
 
     pub(crate) fn cycle_output_focus(
@@ -1004,7 +1013,7 @@ impl ShellState {
         } else {
             self.finish_resize_transactions();
         }
-        self.deliver_keyboard_focus()
+        self.deliver_explicit_modal_focus()
     }
 
     pub(crate) fn focus_output_at(

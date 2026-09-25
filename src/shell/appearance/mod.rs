@@ -580,7 +580,10 @@ impl ShellState {
         let visually_focused = self.visually_focused_view();
         for (index, view_id, decision) in updated {
             let opacity = self.view_opacity_target(&self.views[index], visually_focused);
-            let dim = decision.dim_value(self.dim_state_for(view_id, visually_focused));
+            let dim = self.modal_dim_target(
+                view_id,
+                decision.dim_value(self.dim_state_for(view_id, visually_focused)),
+            );
             self.replace_presented_appearance_decision(view_id, decision, opacity, dim);
             if geometry_changed {
                 self.desktop

@@ -22,11 +22,19 @@ pub(crate) enum Direction {
 }
 
 impl DesktopState {
-    pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> bool {
+    pub(crate) fn cycle_focus_excluding(
+        &mut self,
+        direction: CycleDirection,
+        excluded: &[ViewId],
+    ) -> bool {
         if self.focused().is_some_and(|id| self.is_covering(id)) {
             return false;
         }
-        let focus_order = self.focus_order();
+        let focus_order = self
+            .focus_order()
+            .into_iter()
+            .filter(|id| !excluded.contains(id))
+            .collect::<Vec<_>>();
         let Some(next) = cycle_target(&focus_order, self.focused(), direction) else {
             return false;
         };
@@ -34,14 +42,14 @@ impl DesktopState {
     }
 
     /// socuses the previously focused window on the selected workspace
-    pub(crate) fn focus_last(&mut self) -> bool {
+    pub(crate) fn focus_last_excluding(&mut self, excluded: &[ViewId]) -> bool {
         let Some(current) = self.focused() else {
             return false;
         };
         if self.is_covering(current) {
             return false;
         }
-        let Some(previous) = self.previous_focus_target(current) else {
+        let Some(previous) = self.previous_focus_target(current, excluded) else {
             return false;
         };
         self.focus_and_reveal(previous)
@@ -111,11 +119,13 @@ impl DesktopState {
         self.most_recent(masters.into_iter())
     }
 
-    fn previous_focus_target(&self, current: ViewId) -> Option<ViewId> {
+    fn previous_focus_target(&self, current: ViewId, excluded: &[ViewId]) -> Option<ViewId> {
         let selected = self.selected_workspace_id()?;
-        self.recent_views()
-            .into_iter()
-            .find(|id| *id != current && self.workspace_for_view(*id) == Some(selected))
+        self.recent_views().into_iter().find(|id| {
+            *id != current
+                && !excluded.contains(id)
+                && self.workspace_for_view(*id) == Some(selected)
+        })
     }
 
     pub(crate) fn focus_direction(
@@ -469,13 +479,38 @@ mod tests {
     use sweets_config::LayoutKind;
 
     #[test]
+    fn cycling_skips_a_modal_parent_without_trapping_focus_on_its_dialog() {
+        let (mut desktop, views) = four_view_desktop();
+        let [_, _, parent, dialog] = views;
+        assert_eq!(desktop.focused(), Some(dialog));
+
+        assert!(desktop.cycle_focus_excluding(CycleDirection::Next, &[parent]));
+        assert_ne!(desktop.focused(), Some(parent));
+        assert_ne!(desktop.focused(), Some(dialog));
+        assert!(desktop.cycle_focus_excluding(CycleDirection::Previous, &[parent]));
+        assert_eq!(desktop.focused(), Some(dialog));
+    }
+
+    #[test]
+    fn recent_focus_skips_a_modal_parent_to_reach_an_earlier_window() {
+        let (mut desktop, views) = four_view_desktop();
+        let [earlier, _, parent, dialog] = views;
+        assert!(desktop.focus(earlier));
+        assert!(desktop.focus(parent));
+        assert!(desktop.focus(dialog));
+
+        assert!(desktop.focus_last_excluding(&[parent]));
+        assert_eq!(desktop.focused(), Some(earlier));
+    }
+
+    #[test]
     fn navigation_uses_layout_order_geometry_and_recent_column_focus() {
         let (mut desktop, views) = four_view_desktop();
         let [oldest, second, third, master] = views;
 
-        assert!(desktop.cycle_focus(CycleDirection::Next));
+        assert!(desktop.cycle_focus_excluding(CycleDirection::Next, &[]));
         assert_eq!(desktop.focused(), Some(third));
-        assert!(desktop.cycle_focus(CycleDirection::Previous));
+        assert!(desktop.cycle_focus_excluding(CycleDirection::Previous, &[]));
         assert_eq!(desktop.focused(), Some(master));
 
         assert!(desktop.focus(second));
@@ -908,22 +943,22 @@ mod tests {
         let third = mapped(&mut desktop);
         assert_eq!(desktop.focused(), Some(third));
 
-        assert!(desktop.focus_last());
+        assert!(desktop.focus_last_excluding(&[]));
         assert_eq!(desktop.focused(), Some(second));
-        assert!(desktop.focus_last());
+        assert!(desktop.focus_last_excluding(&[]));
         assert_eq!(desktop.focused(), Some(third));
-        assert!(desktop.focus_last());
+        assert!(desktop.focus_last_excluding(&[]));
         assert_eq!(desktop.focused(), Some(second));
 
         select(&mut desktop, first);
         assert!(desktop.set_minimized(third, true));
-        assert!(desktop.focus_last());
+        assert!(desktop.focus_last_excluding(&[]));
         assert_eq!(desktop.focused(), Some(second));
 
         // unmapped entry stops resolving. view IDs are never reused
         select(&mut desktop, first);
         assert!(desktop.unmap_view(second));
-        assert!(!desktop.focus_last());
+        assert!(!desktop.focus_last_excluding(&[]));
         assert_eq!(desktop.focused(), Some(first));
     }
 

@@ -128,4 +128,4 @@ pub use special::{MAX_SPECIAL_WORKSPACES, SpecialConfig, SpecialName};
 pub use string_match::{StringMatch, StringPredicate};
 pub use style::{BorderStyleOverride, GapsStyleOverride, StyleOverride, WindowStyleOverride};
 pub use switch::{SwitchBinding, SwitchTrigger};
-pub use window::{CornerRadius, WindowConfig};
+pub use window::{CornerRadius, ModalParentConfig, ModalParentFocus, WindowConfig};

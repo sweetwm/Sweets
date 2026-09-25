@@ -4,8 +4,10 @@ use mlua::{Lua, Table, Value};
 
 use crate::{
     CornerRadius, WindowConfig,
-    lua::{Candidate, for_each_field, integer_value, schema_error},
+    lua::{Candidate, for_each_field, integer_value, schema_error, string_value},
 };
+
+use super::ModalParentFocus;
 
 pub(crate) fn install(
     lua: &Lua,
@@ -41,6 +43,38 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             let dim = crate::appearance::lua::parse_dim(value, "window.dim_inactive")?;
             config.window_mut().set_dim_inactive(dim);
             Ok(())
+        }
+        "modal_parent" => {
+            let Value::Table(table) = value else {
+                return Err(schema_error("window.modal_parent must be a table"));
+            };
+            for_each_field(table, "window.modal_parent", |key, value| {
+                match key.as_str() {
+                    "dim" => {
+                        let dim =
+                            crate::appearance::lua::parse_dim(value, "window.modal_parent.dim")?;
+                        config.window_mut().modal_parent.set_dim(dim);
+                        Ok(())
+                    }
+                    "focus" => {
+                        let focus = string_value(value, "window.modal_parent.focus")?;
+                        let focus = match focus.as_str() {
+                            "parent" => ModalParentFocus::Parent,
+                            "dialog" => ModalParentFocus::Dialog,
+                            _ => {
+                                return Err(schema_error(
+                                    "window.modal_parent.focus must be parent or dialog",
+                                ));
+                            }
+                        };
+                        config.window_mut().modal_parent.set_focus(focus);
+                        Ok(())
+                    }
+                    _ => Err(schema_error(format!(
+                        "unknown window.modal_parent field `{key}`"
+                    ))),
+                }
+            })
         }
         _ => Err(schema_error(format!("unknown window field `{key}`"))),
     })

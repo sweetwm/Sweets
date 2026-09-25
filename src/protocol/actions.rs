@@ -81,6 +81,8 @@ impl State {
         let change = self.shell.cycle_focus(direction);
         let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
         self.repair_pointer();
         if focus_changed {
             self.follow_focused_toplevel();
@@ -95,6 +97,8 @@ impl State {
         let change = self.shell.focus_last();
         let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
         self.repair_pointer();
         if focus_changed {
             self.follow_focused_toplevel();
@@ -162,6 +166,8 @@ impl State {
         let change = self.shell.focus_master();
         let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
         self.repair_pointer();
         if focus_changed {
             self.follow_focused_toplevel();
@@ -218,6 +224,8 @@ impl State {
         let change = self.shell.focus_column_edge(edge);
         let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
         self.repair_pointer();
         if focus_changed {
             self.follow_focused_toplevel();

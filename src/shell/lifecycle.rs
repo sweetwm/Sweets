@@ -99,7 +99,7 @@ impl ShellState {
                 id,
                 appearance,
                 appearance.opacity_value(state),
-                appearance.dim_value(dim_state),
+                self.modal_dim_target(id, appearance.dim_value(dim_state)),
             );
         }
         if !was_mapped && self.views[index].spawn_origin.is_some() {

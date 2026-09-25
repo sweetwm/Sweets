@@ -229,10 +229,14 @@ sweets.border({
 -- `dim_inactive` is either a black strength from 0.0 through 1.0, a
 -- #RRGGBB[AA] overlay colour, or false. A window rule may use false to clear a
 -- dim selected by an earlier rule.
+-- `modal_parent` affects a window while a mapped modal child names it as
+-- parent. `dim` has the same shape as dim_inactive; `focus = "dialog"` sends an
+-- explicit focus of the parent to the dialog. Both are disabled by default.
 sweets.window({
     corner_radius = 12,
  -- opacity = { focused = 1.0, unfocused = 0.92, dragged = 0.7 },
  -- dim_inactive = 0.15,
+ -- modal_parent = { dim = "#00000066", focus = "dialog" },
 })
 
 -- Drop shadow behind managed windows

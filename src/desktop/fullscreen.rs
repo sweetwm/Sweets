@@ -120,7 +120,7 @@ mod tests {
             vec![tiled]
         );
         assert!(!desktop.focus(sibling));
-        assert!(!desktop.cycle_focus(crate::desktop::CycleDirection::Next));
+        assert!(!desktop.cycle_focus_excluding(crate::desktop::CycleDirection::Next, &[]));
         assert!(!desktop.toggle_focused_floating((640, 480)));
 
         assert!(desktop.set_fullscreen(tiled, None, false));
