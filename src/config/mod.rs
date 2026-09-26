@@ -38,10 +38,11 @@ impl StartupConfig {
         error: ConfigError,
         watch_paths: Vec<PathBuf>,
         retry_paths: Vec<PathBuf>,
+        backend: sweets_config::ConfigBackend,
     ) -> Self {
         let path = sweets_config::resolve_user_path().unwrap_or_default();
         Self {
-            config: Config::default(),
+            config: Config::default_for(backend),
             path,
             origin: ActiveConfigOrigin::ErrorDefaults,
             error: Some(error),
@@ -288,7 +289,12 @@ mod tests {
             b"sweets.general({ focus_cross_monitor = 1 })",
         )
         .expect_err("invalid configuration should be rejected");
-        let startup = StartupConfig::fallback(error, Vec::new(), Vec::new());
+        let startup = StartupConfig::fallback(
+            error,
+            Vec::new(),
+            Vec::new(),
+            sweets_config::ConfigBackend::Native,
+        );
 
         assert!(startup.config().general().focus_cross_monitor());
         assert!(startup.config().general().move_cross_monitor());

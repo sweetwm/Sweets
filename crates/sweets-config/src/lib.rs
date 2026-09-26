@@ -84,8 +84,10 @@ pub use layer_rule::{
 };
 pub use layout_style::LayoutStylesConfig;
 pub use loader::{
-    ConfigLoad, ConfigLoadAttempt, ConfigOrigin, load_explicit, load_explicit_attempt, load_source,
-    load_user, load_user_attempt, resolve_user_path, resolve_watch_paths,
+    ConfigLoad, ConfigLoadAttempt, ConfigOrigin, load_explicit, load_explicit_attempt,
+    load_explicit_attempt_for, load_explicit_for, load_source, load_source_for, load_user,
+    load_user_attempt, load_user_attempt_for, load_user_for, resolve_user_path,
+    resolve_watch_paths,
 };
 pub use model::{
     Config, DEFAULT_WORKSPACE_COUNT, FLOATING_STEP_MAX, FLOATING_STEP_MIN, GAPS_STEP_MAX,
@@ -94,6 +96,18 @@ pub use model::{
     ReorderRatio, Rgba, SpawnOrigin, WORKSPACE_COUNT_MAX, WindowRuleDeprecation, WorkspaceMode,
     WorkspaceShownElsewhere, XWaylandConfig,
 };
+
+/// backend whose binding modifier should be resolved while loading config
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ConfigBackend {
+    /// Sweets runs inside another compositor.
+    Nested,
+    /// Sweets owns physical outputs.
+    #[default]
+    Native,
+    /// Sweets renders into offscreen test outputs.
+    Headless,
+}
 pub use notify::NotifyConfig;
 pub use output::{
     AdaptiveSyncMode, FRACTIONAL_SCALE_DENOMINATOR, MonitorDescription, MonitorIdentity,

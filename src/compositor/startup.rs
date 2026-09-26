@@ -85,9 +85,11 @@ impl Drop for StartupBackend {
 }
 
 impl Runtime {
-    pub(super) fn new(startup: &crate::config::StartupConfig) -> Result<Self, super::RuntimeError> {
+    pub(super) fn new(
+        startup: &crate::config::StartupConfig,
+        mode: BackendMode,
+    ) -> Result<Self, super::RuntimeError> {
         let config = startup.config();
-        let mode = BackendMode::from_env().context("selecting the compositor backend")?;
         let test_lid = crate::backend::test_lid::TestLid::from_env(mode == BackendMode::Native);
         // block process signals before any worker or backend may create a
         // thread. Otherwise SIGCHLD can bypass signalfd on an unblocked thread
@@ -314,7 +316,7 @@ impl Runtime {
             .context("registering session helper deadline")?;
 
         let (config_reloader, config_results) =
-            ReloadWorker::start().context("starting the config reload worker")?;
+            ReloadWorker::start(mode.into()).context("starting the config reload worker")?;
         event_loop
             .handle()
             .insert_source(config_results, |event, _, state| match event {

@@ -8,6 +8,16 @@ pub(crate) enum BackendMode {
     Headless,
 }
 
+impl From<BackendMode> for sweets_config::ConfigBackend {
+    fn from(mode: BackendMode) -> Self {
+        match mode {
+            BackendMode::Nested => Self::Nested,
+            BackendMode::Native => Self::Native,
+            BackendMode::Headless => Self::Headless,
+        }
+    }
+}
+
 impl BackendMode {
     pub(crate) fn from_env() -> Result<Self, BackendModeError> {
         let mode = match env::var("SWEETS_BACKEND") {
