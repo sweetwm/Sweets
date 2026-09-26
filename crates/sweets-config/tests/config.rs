@@ -3180,7 +3180,8 @@ fn binding_action(
 
 #[test]
 fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_config::ConfigError> {
-    const PLAIN: [&str; 85] = [
+    const PLAIN: [&str; 86] = [
+        "noop",
         "close",
         "force_close",
         "quit",

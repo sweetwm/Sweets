@@ -522,7 +522,9 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
     }
     reject_argument(name, argument)?;
 
-    let action = if name.eq_ignore_ascii_case("close") {
+    let action = if name.eq_ignore_ascii_case("noop") {
+        BindingAction::Noop
+    } else if name.eq_ignore_ascii_case("close") {
         BindingAction::Close
     } else if name.eq_ignore_ascii_case("force_close") {
         BindingAction::ForceClose

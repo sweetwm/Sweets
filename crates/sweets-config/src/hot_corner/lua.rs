@@ -94,6 +94,11 @@ pub(crate) fn install(
                     )
                 }
             };
+            if action.contains_noop() {
+                return Err(schema_error(
+                    "noop requires a press-triggered keyboard binding",
+                ));
+            }
             if matches!(
                 action,
                 DeclaredAction::Action(

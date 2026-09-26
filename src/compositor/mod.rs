@@ -366,6 +366,7 @@ impl State {
                 );
             }
             match queued.action {
+                input::Action::Noop => {}
                 input::Action::ChangeVt(vt) => {
                     if self.backend.native_mut().is_none() {
                         debug!(

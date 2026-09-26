@@ -154,6 +154,11 @@ fn parse_declaration(table: Table) -> mlua::Result<GestureTemplate> {
             TemplateAction::Binding(action)
         }
     };
+    if matches!(&action, TemplateAction::Binding(action) if action.contains_noop()) {
+        return Err(schema_error(
+            "noop requires a press-triggered keyboard binding",
+        ));
+    }
     let modifiers = match table.raw_get::<Value>("mods")? {
         Value::Nil => ModifierTemplate::parse(std::iter::empty::<&str>()),
         value => {
