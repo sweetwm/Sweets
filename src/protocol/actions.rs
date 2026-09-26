@@ -412,6 +412,49 @@ impl State {
         }
     }
 
+    pub(crate) fn focus_output_target(&mut self, selector: &sweets_config::MonitorSelector) {
+        if self.is_session_locked() {
+            return;
+        }
+        let Some(name) = self.shell.output_matching(selector) else {
+            debug!(
+                ?selector,
+                "output focus ignored: no matching enabled monitor"
+            );
+            return;
+        };
+        if !self.output_is_powered(name) {
+            debug!(
+                ?selector,
+                output = name,
+                "output focus ignored: monitor is powered off"
+            );
+            return;
+        }
+        if self.selected_output_name() == Some(name) {
+            debug!(
+                ?selector,
+                output = name,
+                "output focus ignored: monitor is already selected"
+            );
+            return;
+        }
+        let name = name.to_owned();
+        debug!(?selector, output = name, "output focus selector resolved");
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.focus_output_named(&name);
+        let focus_changed = change.is_some();
+        self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        if focus_changed {
+            self.follow_focused_toplevel();
+        }
+        self.redraw_requested = true;
+    }
+
     pub(crate) fn focus_output(&mut self, direction: Direction) {
         if self.is_session_locked() {
             return;

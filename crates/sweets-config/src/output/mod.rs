@@ -270,7 +270,7 @@ impl WorkspaceRule {
 }
 
 /// names a selector the way the user wrote it, for a diagnostic
-fn describe(selector: &MonitorSelector) -> String {
+pub(crate) fn describe(selector: &MonitorSelector) -> String {
     match selector {
         MonitorSelector::Connector(name) => name.clone(),
         MonitorSelector::Fallback => "*".to_owned(),

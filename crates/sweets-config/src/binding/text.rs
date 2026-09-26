@@ -108,6 +108,7 @@ impl BindingAction {
                     "focus_or_workspace_down",
                 ],
             ),
+            Self::FocusOutputTarget(_) => "focus_output",
             Self::FocusOutput(direction) => by_direction(
                 *direction,
                 [
@@ -196,6 +197,9 @@ impl BindingAction {
                 Some(number.to_string())
             }
             Self::SetLayout(layout) => Some(layout.name().to_owned()),
+            Self::FocusOutputTarget(selector) => {
+                Some(without_control(&crate::output::describe(selector)))
+            }
             Self::ToggleInput(selector) => Some(without_control(selector.as_str())),
             Self::SetKeyboardLayout(target) => Some(match target {
                 KeyboardLayoutTarget::Cycle(CycleDirection::Next) => "next".to_owned(),

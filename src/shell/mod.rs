@@ -997,6 +997,24 @@ impl ShellState {
         }
     }
 
+    pub(crate) fn output_matching(
+        &self,
+        selector: &sweets_config::MonitorSelector,
+    ) -> Option<&str> {
+        self.desktop.output_matching(selector)
+    }
+
+    pub(crate) fn focus_output_named(&mut self, name: &str) -> Option<KeyboardFocusChange> {
+        self.capture_resize_presentation();
+        if self.desktop.focus_output_named(name) {
+            self.stage_resize_transaction();
+            self.sync_toplevel_configures();
+        } else {
+            self.finish_resize_transactions();
+        }
+        self.deliver_explicit_modal_focus()
+    }
+
     pub(crate) fn focus_output(&mut self, direction: Direction) -> Option<KeyboardFocusChange> {
         self.capture_resize_presentation();
         if self.desktop.focus_output(direction) {

@@ -485,6 +485,46 @@ fn workspace_previous_binds_without_an_argument() -> Result<(), sweets_config::C
 }
 
 #[test]
+fn named_output_binding_keeps_description_arguments_and_rejects_invalid_selectors()
+-> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+        sweets.bind("F7", "focus_output", { make = "DEL", serial = "ABC" }, { cooldown = 20 })
+        sweets.bind("F8", "focus_output", "DP-2")
+        sweets.bind("F9", { { "focus_output", { model = "Panel" } }, { "focus_output", "DP-1" } })
+    "#,
+    )?;
+    let arguments = loaded
+        .bindings()
+        .iter()
+        .filter(|binding| binding.action().name() == "focus_output")
+        .filter_map(|binding| binding.action().argument_text(loaded.binding_modes()))
+        .collect::<Vec<_>>();
+    assert!(arguments.contains(&"make = \"DEL\", serial = \"ABC\"".to_owned()));
+    assert!(arguments.contains(&"DP-2".to_owned()));
+    for argument in [
+        "nil",
+        "true",
+        "42",
+        "\"\"",
+        "\"*\"",
+        "{}",
+        "{ make = \"\" }",
+        "{ typo = \"DEL\" }",
+        "{ \"DP-1\" }",
+        "{ model = string.rep(\"x\", 257) }",
+    ] {
+        let lua = format!("sweets.bind(\"F7\", \"focus_output\", {argument})");
+        assert!(
+            load_source(source(), lua.as_bytes()).is_err(),
+            "accepted {argument}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_config::ConfigError>
 {
     for (name, expected) in [

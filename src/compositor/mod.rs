@@ -496,6 +496,9 @@ impl State {
                 input::Action::FocusOrWorkspace(direction) => {
                     self.focus_or_workspace(direction);
                 }
+                input::Action::FocusOutputTarget(selector) => {
+                    self.focus_output_target(&selector);
+                }
                 input::Action::FocusOutput(direction) => {
                     self.focus_output(direction);
                 }

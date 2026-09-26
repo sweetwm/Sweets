@@ -128,6 +128,26 @@ impl DesktopState {
         true
     }
 
+    /// Resolves against the current enabled topology, using the same name-order
+    /// tie-break as workspace pins and opening rules.
+    pub(crate) fn output_matching(
+        &self,
+        selector: &sweets_config::MonitorSelector,
+    ) -> Option<&str> {
+        self.outputs
+            .iter()
+            .filter(|output| selector.matches(&output.monitor_identity.borrowed()))
+            .min_by(|left, right| left.name.cmp(&right.name))
+            .map(|output| output.name.as_str())
+    }
+
+    pub(crate) fn focus_output_named(&mut self, name: &str) -> bool {
+        let Some(output) = self.outputs.iter().find(|output| output.name == name) else {
+            return false;
+        };
+        self.focus_output_id(output.id)
+    }
+
     pub(crate) fn focus_output(&mut self, direction: Direction) -> bool {
         let Some(output) = self.adjacent_output(direction) else {
             return false;
@@ -830,6 +850,74 @@ mod tests {
             identified_output("DP-2", 800, "A"),
         ]);
         assert_eq!(desktop.output_name_for_view(view), Some("DP-1"));
+    }
+
+    #[test]
+    fn named_focus_resolves_live_identity_after_reorder_removal_and_reconnection() {
+        use sweets_config::{MonitorDescription, MonitorSelector, WorkspaceMode};
+
+        let description = MonitorSelector::Description(
+            MonitorDescription::new(Some("DEL".to_owned()), None, None).expect("valid identity"),
+        );
+        let connector = MonitorSelector::Connector("DP-2".to_owned());
+        for mode in [WorkspaceMode::Shared, WorkspaceMode::PerMonitor] {
+            let mut desktop = DesktopState::default();
+            desktop.replace_workspace_mode(mode);
+            desktop.sync_outputs(vec![
+                identified_output("DP-2", 800, "B"),
+                identified_output("DP-1", 0, "A"),
+            ]);
+            assert_eq!(desktop.output_matching(&description), Some("DP-1"));
+            desktop.focus_output_named("DP-1");
+            let left = desktop.create_view(false).expect("room");
+            assert!(desktop.map_view(left));
+            assert!(desktop.focus_output_named("DP-2"));
+            let right = desktop.create_view(false).expect("room");
+            assert!(desktop.map_view(right));
+            let memberships = [
+                desktop.workspace_for_view(left),
+                desktop.workspace_for_view(right),
+            ];
+            assert!(desktop.focus_output_named("DP-1"));
+            assert_eq!(desktop.focused(), Some(left));
+            assert!(!desktop.focus_output_named("missing"));
+            assert_eq!(desktop.focused(), Some(left));
+            desktop.sync_outputs(vec![
+                identified_output("DP-1", 0, "A"),
+                identified_output("DP-2", 800, "B"),
+            ]);
+            assert_eq!(desktop.output_matching(&description), Some("DP-1"));
+            let resolved = desktop
+                .output_matching(&connector)
+                .expect("connected")
+                .to_owned();
+            assert!(desktop.focus_output_named(&resolved));
+            assert_eq!(desktop.focused(), Some(right));
+            assert_eq!(
+                [
+                    desktop.workspace_for_view(left),
+                    desktop.workspace_for_view(right)
+                ],
+                memberships
+            );
+            desktop.sync_outputs(vec![identified_output("DP-1", 0, "A")]);
+            assert_eq!(desktop.output_matching(&connector), None);
+            desktop.sync_outputs(vec![
+                identified_output("DP-2", 800, "B"),
+                identified_output("DP-1", 0, "A"),
+            ]);
+            assert_eq!(desktop.output_matching(&connector), Some("DP-2"));
+            assert_eq!(desktop.output_matching(&description), Some("DP-1"));
+            let panel = MonitorSelector::Description(
+                MonitorDescription::new(None, None, Some("B".to_owned())).expect("valid identity"),
+            );
+            assert_eq!(desktop.output_matching(&panel), Some("DP-2"));
+            desktop.sync_outputs(vec![
+                identified_output("DP-1", 0, "B"),
+                identified_output("DP-2", 800, "A"),
+            ]);
+            assert_eq!(desktop.output_matching(&panel), Some("DP-1"));
+        }
     }
 
     #[test]
