@@ -17,6 +17,7 @@ impl BindingAction {
         use ResizeDirection::{Grow, Shrink};
         match self {
             Self::Actions(_) => "actions",
+            Self::Noop => "noop",
             Self::Spawn(_) => "spawn",
             Self::Close => "close",
             Self::ForceClose => "force_close",

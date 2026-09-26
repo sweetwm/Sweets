@@ -206,6 +206,8 @@ impl DirectCommand {
 pub enum BindingAction {
     /// bounded ordered actions sharing one trigger and its options
     Actions(Arc<[BindingAction]>),
+    /// consumes a press-triggered keyboard binding without a desktop action
+    Noop,
     Spawn(DirectCommand),
     Close,
     /// ends the focused window's process: SIGTERM, then SIGKILL
@@ -492,6 +494,17 @@ pub(crate) enum DeclaredAction {
 }
 
 impl DeclaredAction {
+    pub(crate) fn contains_noop(&self) -> bool {
+        match self {
+            Self::Action(action) => action
+                .members()
+                .iter()
+                .any(|action| matches!(action, BindingAction::Noop)),
+            Self::Actions(actions) => actions.iter().any(Self::contains_noop),
+            Self::Mode(_) => false,
+        }
+    }
+
     pub(crate) fn resolve(
         self,
         mode: &impl Fn(&str) -> Result<BindingModeIndex, String>,
@@ -911,6 +924,20 @@ fn validate(
         ));
     }
     let options = &bind.options;
+    if bind
+        .action
+        .members()
+        .iter()
+        .any(|action| matches!(action, BindingAction::Noop))
+        && (options.on_release
+            || sequence.iter().any(|trigger| {
+                !matches!(trigger, BindingTrigger::Key(_) | BindingTrigger::KeyCode(_))
+            }))
+    {
+        return Err(format!(
+            "{declaration}: noop requires a press-triggered keyboard binding"
+        ));
+    }
     if options.on_release {
         if !options.allow_inhibiting {
             return Err(format!(
@@ -1066,6 +1093,34 @@ mod action_list_tests {
         assert!(config.binding_modes()[0].bindings().iter().any(|binding|
             matches!(binding.action(), BindingAction::Actions(actions)
                 if matches!(actions.last(), Some(BindingAction::SetMode(index)) if index.is_default()))));
+    }
+
+    #[test]
+    fn noop_cannot_enter_a_trigger_that_forwards_or_focuses_input() {
+        for action in [r#""noop""#, r#"{ { "noop" }, { "close" } }"#] {
+            for source in [
+                format!(r#"sweets.bind("F7", {action}, {{ on = "release" }})"#),
+                format!(r#"sweets.bind_mouse("BTN_MIDDLE", {action})"#),
+                format!(r#"sweets.bind_scroll("ScrollDown", {action})"#),
+                format!(r#"sweets.hot_corner("top-left", {action})"#),
+                format!(
+                    r#"sweets.gesture({{ fingers = 4, direction = "up", action = {action} }})"#
+                ),
+            ] {
+                let error = load(&source).expect_err("noop must remain keyboard-only");
+                assert!(
+                    error.contains("noop requires a press-triggered keyboard binding"),
+                    "{source}: {error}"
+                );
+            }
+            assert!(
+                load(&format!(
+                    r#"sweets.bind("F7", {action}, {{ allow_when_locked = true }})"#
+                ))
+                .is_err()
+            );
+            assert!(load(&format!(r#"sweets.bind("F7", {action})"#)).is_ok());
+        }
     }
 
     #[test]

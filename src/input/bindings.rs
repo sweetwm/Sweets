@@ -27,6 +27,7 @@ use crate::desktop::{
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Action {
+    Noop,
     ChangeVt(VirtualTerminal),
     Spawn(sweets_config::DirectCommand),
     Close,
@@ -109,6 +110,7 @@ pub(crate) enum Action {
 impl Action {
     pub(crate) fn log_name(&self) -> &'static str {
         match self {
+            Self::Noop => "noop",
             Self::ChangeVt(_) => "change-vt",
             Self::Spawn(_) => "spawn",
             Self::Close => "close",
@@ -1107,6 +1109,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
     }
     let action = match action {
         BindingAction::Actions(_) => return None,
+        BindingAction::Noop => Action::Noop,
         BindingAction::Spawn(command) => Action::Spawn(command.clone()),
         BindingAction::Close => Action::Close,
         BindingAction::ForceClose => Action::ForceClose,
@@ -1710,6 +1713,7 @@ mod tests {
             br#"
                 sweets.bind("F1", "spawn", { "allowed" }, { allow_when_locked = true })
                 sweets.bind("F2", "spawn", { "denied" })
+                sweets.bind("F3", "noop")
             "#,
         )
         .expect("test locked configuration should load");
@@ -1767,6 +1771,23 @@ mod tests {
             ),
             FilterResult::Forward
         ));
+
+        for state in [KeyState::Pressed, KeyState::Released] {
+            assert!(matches!(
+                dispatch_at(
+                    &mut shortcuts,
+                    Keycode::new(69),
+                    state,
+                    Some(no_modifiers),
+                    Some(key::KEY_F3),
+                    None,
+                    false,
+                    true,
+                    now,
+                ),
+                FilterResult::Forward
+            ));
+        }
 
         let FilterResult::Intercept(Some(dispatched)) = dispatch_at(
             &mut shortcuts,
