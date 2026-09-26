@@ -472,8 +472,15 @@ impl Config {
 
 impl Default for Config {
     fn default() -> Self {
+        Self::default_for(crate::ConfigBackend::Native)
+    }
+}
+
+impl Config {
+    /// authoritative defaults resolved for one backend
+    pub fn default_for(backend: crate::ConfigBackend) -> Self {
         let general = GeneralConfig::default();
-        let bindings = emergency_bindings(general.mod_key());
+        let bindings = emergency_bindings(general.effective_mod_key(backend));
         Self {
             general,
             xwayland: XWaylandConfig::default(),
@@ -534,6 +541,7 @@ impl XWaylandConfig {
 pub struct GeneralConfig {
     background: Rgba,
     mod_key: ModKey,
+    mod_key_nested: Option<ModKey>,
     workspace_mode: WorkspaceMode,
     workspace_shown_elsewhere: WorkspaceShownElsewhere,
     workspace_count: u8,
@@ -561,9 +569,22 @@ impl GeneralConfig {
         self.background
     }
 
-    /// modifier substituted for MOD in key specifications
+    /// base modifier for MOD, before the optional nested override
     pub fn mod_key(&self) -> ModKey {
         self.mod_key
+    }
+
+    /// optional MOD override for the nested backend
+    pub fn mod_key_nested(&self) -> Option<ModKey> {
+        self.mod_key_nested
+    }
+
+    pub(crate) fn effective_mod_key(&self, backend: crate::ConfigBackend) -> ModKey {
+        if backend == crate::ConfigBackend::Nested {
+            self.mod_key_nested.unwrap_or(self.mod_key)
+        } else {
+            self.mod_key
+        }
     }
 
     /// how numbered workspaces are shared between monitors
@@ -670,6 +691,10 @@ impl GeneralConfig {
         self.mod_key = mod_key;
     }
 
+    pub(crate) fn set_mod_key_nested(&mut self, mod_key: ModKey) {
+        self.mod_key_nested = Some(mod_key);
+    }
+
     pub(crate) fn set_workspace_mode(&mut self, workspace_mode: WorkspaceMode) {
         self.workspace_mode = workspace_mode;
     }
@@ -752,6 +777,7 @@ impl Default for GeneralConfig {
         Self {
             background: Rgba::new(6, 8, 10, 255),
             mod_key: ModKey::Super,
+            mod_key_nested: None,
             workspace_mode: WorkspaceMode::default(),
             workspace_shown_elsewhere: WorkspaceShownElsewhere::default(),
             workspace_count: DEFAULT_WORKSPACE_COUNT,

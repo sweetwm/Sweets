@@ -49,10 +49,17 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let config = startup_config();
+    let backend = match backend::BackendMode::from_env() {
+        Ok(backend) => backend,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let config = startup_config(backend.into());
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting Sweets");
 
-    match compositor::run(&config) {
+    match compositor::run(&config, backend) {
         Ok(()) => {
             tracing::info!("Sweets stopped cleanly");
             ExitCode::SUCCESS
@@ -79,10 +86,17 @@ fn init_config(path: Option<std::path::PathBuf>, template: config::init::Templat
 }
 
 fn check_config(path: Option<std::path::PathBuf>) -> ExitCode {
+    let backend = match backend::BackendMode::from_env() {
+        Ok(backend) => backend.into(),
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let result = match path {
-        Some(path) => sweets_config::load_explicit(&path)
+        Some(path) => sweets_config::load_explicit_for(&path, backend)
             .map(|config| (path, false, config.window_rule_deprecation())),
-        None => sweets_config::load_user().map(|loaded| {
+        None => sweets_config::load_user_for(backend).map(|loaded| {
             let missing = loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults;
             (
                 loaded.path().to_path_buf(),
@@ -124,8 +138,8 @@ fn log_config_deprecation(config: &sweets_config::Config) {
     }
 }
 
-fn startup_config() -> config::StartupConfig {
-    let attempt = match sweets_config::load_user_attempt() {
+fn startup_config(backend: sweets_config::ConfigBackend) -> config::StartupConfig {
+    let attempt = match sweets_config::load_user_attempt_for(backend) {
         Ok(attempt) => attempt,
         Err(error) => {
             tracing::error!(%error, "configuration rejected; using safe defaults");
@@ -133,6 +147,7 @@ fn startup_config() -> config::StartupConfig {
                 error,
                 sweets_config::resolve_watch_paths().unwrap_or_default(),
                 Vec::new(),
+                backend,
             );
         }
     };
@@ -156,7 +171,7 @@ fn startup_config() -> config::StartupConfig {
         }
         Err(error) => {
             tracing::error!(%error, "configuration rejected; using safe defaults");
-            config::StartupConfig::fallback(error, watch_paths, retry_paths)
+            config::StartupConfig::fallback(error, watch_paths, retry_paths, backend)
         }
     }
 }

@@ -40,8 +40,11 @@ use crate::{
 
 pub(crate) use crate::protocol::State;
 
-pub fn run(config: &crate::config::StartupConfig) -> Result<(), RuntimeError> {
-    Runtime::new(config)?.run()
+pub fn run(
+    config: &crate::config::StartupConfig,
+    backend: crate::backend::BackendMode,
+) -> Result<(), RuntimeError> {
+    Runtime::new(config, backend)?.run()
 }
 
 struct Runtime {

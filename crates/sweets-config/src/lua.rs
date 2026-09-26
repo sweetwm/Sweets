@@ -145,16 +145,23 @@ impl Candidate {
     }
 }
 
-pub(super) fn evaluate(path: &Path, source: &[u8]) -> Result<Config, ConfigError> {
-    evaluate_layers(&[(path, source)])
+pub(super) fn evaluate(
+    path: &Path,
+    source: &[u8],
+    backend: crate::ConfigBackend,
+) -> Result<Config, ConfigError> {
+    evaluate_layers(&[(path, source)], backend)
 }
 
-pub(crate) fn evaluate_layers(sources: &[(&Path, &[u8])]) -> Result<Config, ConfigError> {
+pub(crate) fn evaluate_layers(
+    sources: &[(&Path, &[u8])],
+    backend: crate::ConfigBackend,
+) -> Result<Config, ConfigError> {
     let Some((first_path, _)) = sources.first() else {
-        return Ok(Config::default());
+        return Ok(Config::default_for(backend));
     };
     let last_path = sources.last().map(|(path, _)| *path).unwrap_or(first_path);
-    let (lua, candidate) = prepare(first_path, None)?;
+    let (lua, candidate) = prepare(first_path, None, backend)?;
     for (index, (path, source)) in sources.iter().enumerate() {
         if index > 0 {
             candidate.borrow_mut().begin_layer();
@@ -165,7 +172,7 @@ pub(crate) fn evaluate_layers(sources: &[(&Path, &[u8])]) -> Result<Config, Conf
             .exec()
             .map_err(|error| invalid(path, error))?;
     }
-    let config = finish_candidate(&candidate, |layer| {
+    let config = finish_candidate(&candidate, backend, |layer| {
         sources
             .get(layer)
             .map(|(path, _)| *path)
@@ -180,15 +187,15 @@ pub(crate) struct FileEvaluation {
     pub(crate) graph: ConfigSourceGraph,
 }
 
-pub(crate) fn evaluate_files(paths: &[&Path]) -> FileEvaluation {
+pub(crate) fn evaluate_files(paths: &[&Path], backend: crate::ConfigBackend) -> FileEvaluation {
     let Some(first_path) = paths.first().copied() else {
         return FileEvaluation {
-            outcome: Ok(Config::default()),
+            outcome: Ok(Config::default_for(backend)),
             graph: ConfigSourceGraph::default(),
         };
     };
     let sources = Rc::new(RefCell::new(SourceLoader::new()));
-    let outcome = evaluate_file_roots(paths, first_path, Rc::clone(&sources));
+    let outcome = evaluate_file_roots(paths, first_path, Rc::clone(&sources), backend);
     let graph = sources.borrow().graph();
     FileEvaluation { outcome, graph }
 }
@@ -197,8 +204,9 @@ fn evaluate_file_roots(
     paths: &[&Path],
     first_path: &Path,
     sources: Rc<RefCell<SourceLoader>>,
+    backend: crate::ConfigBackend,
 ) -> Result<Config, ConfigError> {
-    let (lua, candidate) = prepare(first_path, Some(Rc::clone(&sources)))?;
+    let (lua, candidate) = prepare(first_path, Some(Rc::clone(&sources)), backend)?;
     let mut root_paths = Vec::with_capacity(paths.len());
     for (index, path) in paths.iter().enumerate() {
         if index > 0 {
@@ -239,7 +247,7 @@ fn evaluate_file_roots(
         .last()
         .map(std::path::PathBuf::as_path)
         .unwrap_or(first_path);
-    let config = finish_candidate(&candidate, |layer| {
+    let config = finish_candidate(&candidate, backend, |layer| {
         root_paths
             .get(layer)
             .map(std::path::PathBuf::as_path)
@@ -252,6 +260,7 @@ fn evaluate_file_roots(
 fn prepare(
     first_path: &Path,
     sources: Option<Rc<RefCell<SourceLoader>>>,
+    backend: crate::ConfigBackend,
 ) -> Result<(Lua, Rc<RefCell<Candidate>>), ConfigError> {
     let libraries = StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH;
     let lua = Lua::new_with(libraries, LuaOptions::default())
@@ -259,7 +268,10 @@ fn prepare(
     lua.set_memory_limit(limits::MEMORY_BYTES)
         .map_err(|error| invalid(first_path, error))?;
     constrain_base_library(&lua).map_err(|error| invalid(first_path, error))?;
-    let candidate = Rc::new(RefCell::new(Candidate::default()));
+    let candidate = Rc::new(RefCell::new(Candidate {
+        config: Config::default_for(backend),
+        ..Candidate::default()
+    }));
     install_api(&lua, Rc::clone(&candidate), sources)
         .map_err(|error| invalid(first_path, error))?;
     limits::install(&lua).map_err(|error| invalid(first_path, error))?;
@@ -269,12 +281,13 @@ fn prepare(
 
 fn finish_candidate<'a>(
     candidate: &Rc<RefCell<Candidate>>,
+    backend: crate::ConfigBackend,
     layer_path: impl Fn(usize) -> &'a Path,
 ) -> Result<Config, ConfigError> {
     let mut candidate = candidate.borrow_mut();
     let builder = std::mem::take(&mut candidate.binding_builder);
     let (bindings, modes) = builder
-        .finish(candidate.config.general().mod_key())
+        .finish(candidate.config.general().effective_mod_key(backend))
         .map_err(|(layer, error)| invalid(layer_path(layer), error))?;
     candidate.config.set_bindings(bindings);
     candidate.config.set_binding_modes(modes);
@@ -285,7 +298,7 @@ fn finish_candidate<'a>(
     let input = std::mem::take(&mut candidate.input_builder);
     candidate.config.set_input(input.finish());
     let gestures = std::mem::take(&mut candidate.gesture_builder);
-    let mod_key = candidate.config.general().mod_key();
+    let mod_key = candidate.config.general().effective_mod_key(backend);
     let gestures = gestures
         .finish(mod_key, |name| candidate.config.binding_mode_index(name))
         .map_err(|(layer, error)| invalid(layer_path(layer), error))?;
@@ -494,6 +507,13 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             let mod_key = crate::ModKey::parse(&text)
                 .ok_or_else(|| schema_error("general.mod_key must be SUPER or ALT"))?;
             config.general_mut().set_mod_key(mod_key);
+            Ok(())
+        }
+        "mod_key_nested" => {
+            let text = string_value(value, "general.mod_key_nested")?;
+            let mod_key = crate::ModKey::parse(&text)
+                .ok_or_else(|| schema_error("general.mod_key_nested must be SUPER or ALT"))?;
+            config.general_mut().set_mod_key_nested(mod_key);
             Ok(())
         }
         "workspace_mode" => {

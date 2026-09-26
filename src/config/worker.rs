@@ -23,14 +23,16 @@ pub(crate) struct ReloadWorker {
 }
 
 impl ReloadWorker {
-    pub(crate) fn start() -> io::Result<(Self, channel::Channel<ReloadResult>)> {
+    pub(crate) fn start(
+        backend: sweets_config::ConfigBackend,
+    ) -> io::Result<(Self, channel::Channel<ReloadResult>)> {
         let (requests, request_rx) = mpsc::sync_channel(REQUEST_CAPACITY);
         let (results, result_rx) = channel::sync_channel(RESULT_CAPACITY);
         let latest_requested = Arc::new(AtomicU64::new(0));
         let worker_latest = Arc::clone(&latest_requested);
         let thread = thread::Builder::new()
             .name("sweets-config".to_owned())
-            .spawn(move || worker_loop(request_rx, worker_latest, results))?;
+            .spawn(move || worker_loop(request_rx, worker_latest, results, backend))?;
         Ok((
             Self {
                 requests: Some(requests),
@@ -116,11 +118,12 @@ fn worker_loop(
     requests: Receiver<()>,
     latest_requested: Arc<AtomicU64>,
     results: channel::SyncSender<ReloadResult>,
+    backend: sweets_config::ConfigBackend,
 ) {
     while requests.recv().is_ok() {
         let mut generation = latest_requested.load(Ordering::Acquire);
         loop {
-            let (outcome, watch_paths, retry_paths) = load_candidate();
+            let (outcome, watch_paths, retry_paths) = load_candidate(backend);
             let result = ReloadResult {
                 generation,
                 outcome,
@@ -149,12 +152,14 @@ fn drain_requests(requests: &Receiver<()>) {
     while let Ok(()) = requests.try_recv() {}
 }
 
-fn load_candidate() -> (
+fn load_candidate(
+    backend: sweets_config::ConfigBackend,
+) -> (
     Result<ReloadCandidate, sweets_config::ConfigError>,
     Vec<std::path::PathBuf>,
     Vec<std::path::PathBuf>,
 ) {
-    let attempt = match sweets_config::load_user_attempt() {
+    let attempt = match sweets_config::load_user_attempt_for(backend) {
         Ok(attempt) => attempt,
         Err(error) => return (Err(error), Vec::new(), Vec::new()),
     };

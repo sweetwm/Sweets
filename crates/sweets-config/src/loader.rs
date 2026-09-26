@@ -4,8 +4,8 @@ use std::{
 };
 
 use crate::{
-    Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, include::MAX_SOURCE_BYTES, lua,
-    source::push_unique,
+    Config, ConfigBackend, ConfigError, ConfigErrorKind, ConfigSourceGraph,
+    include::MAX_SOURCE_BYTES, lua, source::push_unique,
 };
 
 /// whether standard resolution used a file or the built-in defaults.
@@ -100,26 +100,56 @@ pub fn resolve_watch_paths() -> Result<Vec<PathBuf>, ConfigError> {
 ///
 /// if neither file exists, the authoritative built-in defaults are returned.
 pub fn load_user() -> Result<ConfigLoad, ConfigError> {
-    load_user_attempt()?.into_result()
+    load_user_for(ConfigBackend::Native)
+}
+
+/// loads standard configuration resolved for the selected backend.
+pub fn load_user_for(backend: ConfigBackend) -> Result<ConfigLoad, ConfigError> {
+    load_user_attempt_for(backend)?.into_result()
 }
 
 /// loads the standard layers while retaining safe attempted include paths.
 pub fn load_user_attempt() -> Result<ConfigLoadAttempt, ConfigError> {
+    load_user_attempt_for(ConfigBackend::Native)
+}
+
+/// loads standard layers and retains attempted include paths for this backend.
+pub fn load_user_attempt_for(backend: ConfigBackend) -> Result<ConfigLoadAttempt, ConfigError> {
     let user_path = resolve_user_path()?;
-    Ok(load_paths_attempt(user_path, resolve_system_path()))
+    Ok(load_paths_attempt(
+        user_path,
+        resolve_system_path(),
+        backend,
+    ))
 }
 
 /// loads an explicitly named file. Missing files are errors.
 pub fn load_explicit(path: impl AsRef<Path>) -> Result<Config, ConfigError> {
-    load_explicit_attempt(path)?
+    load_explicit_for(path, ConfigBackend::Native)
+}
+
+/// loads an explicitly named file for the selected backend
+pub fn load_explicit_for(
+    path: impl AsRef<Path>,
+    backend: ConfigBackend,
+) -> Result<Config, ConfigError> {
+    load_explicit_attempt_for(path, backend)?
         .into_result()
         .map(ConfigLoad::into_config)
 }
 
-/// loads one named root while retaining its successful or failed source graph.
+/// loads one named root while retaining its successful or failed source graph
 pub fn load_explicit_attempt(path: impl AsRef<Path>) -> Result<ConfigLoadAttempt, ConfigError> {
+    load_explicit_attempt_for(path, ConfigBackend::Native)
+}
+
+/// loads an explicitly named file and retains source paths for this backend
+pub fn load_explicit_attempt_for(
+    path: impl AsRef<Path>,
+    backend: ConfigBackend,
+) -> Result<ConfigLoadAttempt, ConfigError> {
     let path = absolute_path(path.as_ref())?;
-    let evaluation = lua::evaluate_files(&[&path]);
+    let evaluation = lua::evaluate_files(&[&path], backend);
     let mut watch_paths = vec![path.clone()];
     for source in evaluation.graph.watch_paths() {
         push_unique(&mut watch_paths, source);
@@ -135,13 +165,22 @@ pub fn load_explicit_attempt(path: impl AsRef<Path>) -> Result<ConfigLoadAttempt
     })
 }
 
-/// evaluates source bytes under the complete sandbox and returns owned types.
+/// evaluates source bytes under the complete sandbox and returns owned types
 pub fn load_source(path: impl AsRef<Path>, source: &[u8]) -> Result<Config, ConfigError> {
+    load_source_for(path, source, ConfigBackend::Native)
+}
+
+/// evaluates source bytes for the selected backend
+pub fn load_source_for(
+    path: impl AsRef<Path>,
+    source: &[u8],
+    backend: ConfigBackend,
+) -> Result<Config, ConfigError> {
     let path = path.as_ref();
     if source.len() as u64 > MAX_SOURCE_BYTES {
         return Err(source_too_large(path));
     }
-    lua::evaluate(path, source)
+    lua::evaluate(path, source, backend)
 }
 
 fn resolve_system_path() -> Option<PathBuf> {
@@ -156,10 +195,14 @@ fn system_path_from_executable(executable: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 fn load_paths(user_path: PathBuf, system_path: Option<PathBuf>) -> Result<ConfigLoad, ConfigError> {
-    load_paths_attempt(user_path, system_path).into_result()
+    load_paths_attempt(user_path, system_path, ConfigBackend::Native).into_result()
 }
 
-fn load_paths_attempt(user_path: PathBuf, system_path: Option<PathBuf>) -> ConfigLoadAttempt {
+fn load_paths_attempt(
+    user_path: PathBuf,
+    system_path: Option<PathBuf>,
+    backend: ConfigBackend,
+) -> ConfigLoadAttempt {
     let base_watch_paths = watch_paths(&user_path, system_path.as_deref());
     let system = system_path
         .as_deref()
@@ -187,6 +230,7 @@ fn load_paths_attempt(user_path: PathBuf, system_path: Option<PathBuf>) -> Confi
             user_path,
             base_watch_paths.clone(),
             ConfigSourceGraph::default(),
+            backend,
         );
         return ConfigLoadAttempt {
             outcome: Ok(load),
@@ -199,7 +243,7 @@ fn load_paths_attempt(user_path: PathBuf, system_path: Option<PathBuf>) -> Confi
         .last()
         .map(|path| (*path).to_path_buf())
         .unwrap_or_else(|| user_path.clone());
-    let evaluation = lua::evaluate_files(&roots);
+    let evaluation = lua::evaluate_files(&roots, backend);
     let mut attempted_watch_paths = base_watch_paths;
     for path in evaluation.graph.watch_paths() {
         push_unique(&mut attempted_watch_paths, path);
@@ -262,10 +306,11 @@ fn missing_load(
     path: PathBuf,
     watch_paths: Vec<PathBuf>,
     source_graph: ConfigSourceGraph,
+    backend: ConfigBackend,
 ) -> ConfigLoad {
     ConfigLoad {
         path,
-        config: Config::default(),
+        config: Config::default_for(backend),
         origin: ConfigOrigin::MissingDefaults,
         watch_paths,
         source_graph,
@@ -339,15 +384,72 @@ mod tests {
     };
 
     use crate::{
-        BindingAction, BindingKey, BindingKeyCode, BindingModifiers, BindingTrigger, Direction,
-        Edges, KeyboardTrackLayout, LayoutKind, ModKey, MonitorPower, NewWindowPlacement,
-        StackingToggle,
+        BindingAction, BindingButton, BindingKey, BindingKeyCode, BindingModifiers, BindingScroll,
+        BindingTrigger, ConfigBackend, Direction, Edges, KeyboardTrackLayout, LayoutKind, ModKey,
+        MonitorPower, NewWindowPlacement, ScrollDirection, StackingToggle,
     };
     use xkbcommon::xkb::keysyms as key;
 
-    use super::{ConfigOrigin, load_paths, load_source, resolve_from, system_path_from_executable};
+    use super::{
+        ConfigOrigin, load_paths, load_source, load_source_for, resolve_from,
+        system_path_from_executable,
+    };
 
     static TEST_DIRECTORY_ID: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn nested_mod_resolves_bindings_gestures_and_emergency_keys_at_load_time() {
+        let omitted = br#"sweets.bind("MOD+F8", "close")"#;
+        let native = load_source_for("omitted.lua", omitted, ConfigBackend::Native)
+            .expect("native defaults");
+        let nested = load_source_for("omitted.lua", omitted, ConfigBackend::Nested)
+            .expect("nested defaults");
+        assert_eq!(native.bindings(), nested.bindings());
+
+        let source = br#"
+            sweets.general({ mod_key = "SUPER", mod_key_nested = "ALT" })
+            sweets.bind("MOD+F8", "close")
+            sweets.bind("Super+F9", "close")
+            sweets.bind_mouse("MOD+BTN_LEFT", "move_window")
+            sweets.bind_scroll("MOD+ScrollDown", "close")
+            sweets.gesture({ fingers = 3, direction = "left", action = "workspace", mods = "MOD" })
+        "#;
+        let alt = BindingModifiers::new(false, false, true, false);
+        let super_key = BindingModifiers::new(false, false, false, true);
+        for (backend, main) in [
+            (ConfigBackend::Nested, alt),
+            (ConfigBackend::Native, super_key),
+            (ConfigBackend::Headless, super_key),
+        ] {
+            let config = load_source_for("nested-mod.lua", source, backend).expect("valid config");
+            assert!(config.bindings().iter().any(|binding| binding.sequence()
+                == [BindingTrigger::Key(BindingKey::new(main, key::KEY_F8))]));
+            assert!(config.bindings().iter().any(|binding| binding.sequence()
+                == [BindingTrigger::Key(BindingKey::new(super_key, key::KEY_F9))]));
+            assert!(config.bindings().iter().any(|binding| binding.sequence()
+                == [BindingTrigger::Button(BindingButton::new(main, 0x110))]));
+            assert!(config.bindings().iter().any(|binding| binding.sequence()
+                == [BindingTrigger::Scroll(BindingScroll::new(
+                    main,
+                    ScrollDirection::Down
+                ))]));
+            assert_eq!(config.gestures().bindings()[0].modifiers(), main);
+            assert!(config.bindings().iter().any(|binding| binding.sequence()
+                == [BindingTrigger::Key(BindingKey::new(main, key::KEY_q))]));
+        }
+    }
+
+    #[test]
+    fn nested_mod_collisions_are_validated_only_for_selected_backend() {
+        let source = br#"
+            sweets.general({ mod_key_nested = "ALT" })
+            sweets.bind("MOD+Alt+F8", "close")
+        "#;
+        assert!(load_source_for("collision.lua", source, ConfigBackend::Native).is_ok());
+        let error = load_source_for("collision.lua", source, ConfigBackend::Nested)
+            .expect_err("nested MOD duplicates explicit Alt");
+        assert!(error.to_string().contains("MOD duplicates"));
+    }
 
     #[test]
     fn physical_keys_and_level_modifiers_are_distinct_triggers() {
