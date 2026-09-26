@@ -1175,7 +1175,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert_eq!(loaded.layout().reorder_ratio().value(), 0.3);
-    assert_eq!(loaded.window().corner_radius().corners(), [12; 4]);
+    assert_eq!(loaded.window().corner_radius().corners(), [0; 4]);
     assert_eq!(loaded.special().dim().channels(), [0, 0, 0, 0xa6]);
     assert!(!loaded.special().blur());
     assert!(loaded.bindings().iter().any(|binding| {
