@@ -276,6 +276,7 @@ pub enum BindingAction {
     FocusDirection(Direction),
     FocusOrWorkspace(Direction),
     FocusOutput(Direction),
+    FocusOutputTarget(crate::MonitorSelector),
     FocusOutputCycle(CycleDirection),
     SwapWorkspaceOutput(Direction),
     SwapWorkspaceOutputCycle(CycleDirection),

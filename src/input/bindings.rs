@@ -61,6 +61,7 @@ pub(crate) enum Action {
     FocusDirection(Direction),
     FocusOrWorkspace(Direction),
     FocusOutput(Direction),
+    FocusOutputTarget(sweets_config::MonitorSelector),
     FocusOutputCycle(CycleDirection),
     SwapWorkspaceOutput(Direction),
     SwapWorkspaceOutputCycle(CycleDirection),
@@ -146,6 +147,7 @@ impl Action {
             Self::SetLayout(_) => "set-layout",
             Self::FocusDirection(_) => "focus-direction",
             Self::FocusOrWorkspace(_) => "focus-or-workspace",
+            Self::FocusOutputTarget(_) => "focus-output-target",
             Self::FocusOutput(_) => "focus-output",
             Self::FocusOutputCycle(_) => "focus-output-cycle",
             Self::SwapWorkspaceOutput(_) => "workspace-swap-output",
@@ -1190,6 +1192,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::FocusOrWorkspace(direction) => {
             Action::FocusOrWorkspace(runtime_direction(*direction))
         }
+        BindingAction::FocusOutputTarget(selector) => Action::FocusOutputTarget(selector.clone()),
         BindingAction::FocusOutput(direction) => Action::FocusOutput(runtime_direction(*direction)),
         BindingAction::FocusOutputCycle(direction) => {
             Action::FocusOutputCycle(runtime_cycle(*direction))

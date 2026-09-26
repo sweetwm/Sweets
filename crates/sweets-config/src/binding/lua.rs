@@ -18,8 +18,9 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 10] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 11] = [
     "spawn",
+    "focus_output",
     "workspace",
     "workspace_move",
     "layout",
@@ -502,6 +503,17 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
             target: gaps_target(argument)?,
             direction: ResizeDirection::Shrink,
         }));
+    }
+    if name.eq_ignore_ascii_case("focus_output") {
+        let selector = crate::output::lua::parse_selector(argument)?;
+        if selector.connector() == Some("*") {
+            return Err(schema_error(
+                "focus_output does not accept the fallback `*`",
+            ));
+        }
+        return Ok(DeclaredAction::Action(BindingAction::FocusOutputTarget(
+            selector,
+        )));
     }
     if name.eq_ignore_ascii_case("resize_window") {
         let keep_aspect = match argument {
