@@ -165,6 +165,7 @@ impl State {
         self.reveal_cursor_after_pointer_activity(origin);
         self.input.record_pointer_button(button, state);
         if state == ButtonState::Pressed {
+            self.input.pending_pointer_focus = None;
             self.note_bindings_overlay_input();
         }
         if state == ButtonState::Released && self.input.release_suppressed_button(button) {
@@ -546,6 +547,9 @@ impl State {
         time: u32,
         relocation: PointerRelocation,
     ) -> bool {
+        if !matches!(relocation, PointerRelocation::Input(_)) {
+            self.input.pending_pointer_focus = None;
+        }
         let Some(location) = clamp_to_outputs(location, self.output_geometries().into_iter())
         else {
             return false;
@@ -582,12 +586,17 @@ impl State {
             let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
             self.apply_keyboard_focus(change);
             if output_changed {
+                self.input.pending_pointer_focus = None;
                 self.sync_workspace_protocol();
             }
         }
         let focus = self.update_pointer_focus_inner(time, true);
-        if focus.target_root_changed && !relocation.preserves_explicit_focus() {
-            self.focus_toplevel_on_pointer_entry(focus.target.as_ref());
+        if matches!(relocation, PointerRelocation::Input(_))
+            || (self.input.pointer_config().focus_follows_mouse_threshold() == 0
+                && focus.target_root_changed
+                && !relocation.preserves_explicit_focus())
+        {
+            self.focus_toplevel_on_pointer_motion(focus.target.as_ref(), focus.target_root_changed);
         }
         if remember_position && let Some(target) = focus.target.as_ref() {
             self.shell
@@ -637,6 +646,14 @@ impl State {
         self.sync_border_resize_cursor_for(target.as_ref().and_then(|target| target.resize_edge));
         let target_root = target.as_ref().map(|target| target.focus_surface.id());
         let target_root_changed = self.input.pointer_target_root != target_root;
+        if self
+            .input
+            .pending_pointer_focus
+            .as_ref()
+            .is_some_and(|(pending, _)| Some(pending) != target_root.as_ref())
+        {
+            self.input.pending_pointer_focus = None;
+        }
         self.input.pointer_target_root = target_root;
         let focus = target.as_ref().and_then(|target| {
             target.surface.clone().map(|surface| {
@@ -706,12 +723,18 @@ impl State {
         }
     }
 
-    fn focus_toplevel_on_pointer_entry(&mut self, target: Option<&PointerTarget>) {
+    fn focus_toplevel_on_pointer_motion(
+        &mut self,
+        target: Option<&PointerTarget>,
+        target_root_changed: bool,
+    ) {
         // outermost, so a disabled policy cannot reorder the guards below it
         if !self.input.pointer_config().focus_follows_mouse() {
+            self.input.pending_pointer_focus = None;
             return;
         }
         if self.is_session_locked() || self.pointer().is_grabbed() {
+            self.input.pending_pointer_focus = None;
             return;
         }
         if self
@@ -721,18 +744,54 @@ impl State {
             .and_then(|focus| focus.wl_surface_owned())
             .is_some_and(|surface| self.layers.is_layer_root(&surface))
         {
+            self.input.pending_pointer_focus = None;
             return;
         }
         let Some(target) =
             target.filter(|target| !self.layers.is_layer_root(&target.focus_surface))
         else {
+            self.input.pending_pointer_focus = None;
             return;
         };
         if self
             .shell
             .retain_dialog_focus_on_pointer_entry(&target.focus_surface)
         {
+            self.input.pending_pointer_focus = None;
             return;
+        }
+        let threshold = self.input.pointer_config().focus_follows_mouse_threshold();
+        if threshold == 0 {
+            if !target_root_changed {
+                return;
+            }
+        } else {
+            if self.shell.is_focused_toplevel(&target.focus_surface) {
+                self.input.pending_pointer_focus = None;
+                return;
+            }
+            let target_id = target.focus_surface.id();
+            if target_root_changed {
+                self.input.pending_pointer_focus = Some((target_id, self.input.pointer_location));
+                debug!(
+                    threshold,
+                    "waiting for pointer movement before changing focus"
+                );
+                return;
+            }
+            let Some((pending, origin)) = self.input.pending_pointer_focus.as_ref() else {
+                return;
+            };
+            if *pending != target_id {
+                self.input.pending_pointer_focus = None;
+                return;
+            }
+            let delta = self.input.pointer_location - *origin;
+            let distance = f64::from(threshold);
+            if delta.x * delta.x + delta.y * delta.y < distance * distance {
+                return;
+            }
+            self.input.pending_pointer_focus = None;
         }
         let change = self
             .shell

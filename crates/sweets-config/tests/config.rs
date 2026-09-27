@@ -845,6 +845,10 @@ fn config_error_bar_style_is_typed_and_layered() -> Result<(), sweets_config::Co
 #[test]
 fn pointer_following_has_a_strict_safe_contract() -> Result<(), sweets_config::ConfigError> {
     assert!(Config::default().pointer().focus_follows_mouse());
+    assert_eq!(
+        Config::default().pointer().focus_follows_mouse_threshold(),
+        0
+    );
     assert!(!Config::default().pointer().follow_focus());
     assert!(!Config::default().pointer().follow_workspace());
     assert!(!Config::default().pointer().follow_new_window());
@@ -856,9 +860,10 @@ fn pointer_following_has_a_strict_safe_contract() -> Result<(), sweets_config::C
     );
     let enabled = load_source(
         source(),
-        br#"sweets.pointer({ focus_follows_mouse = false, follow_focus = true, follow_focus_restore = true, follow_workspace = true, follow_new_window = true, follow_new_window_dialogs = false, hide_when_following = true })"#,
+        br#"sweets.pointer({ focus_follows_mouse = false, focus_follows_mouse_threshold = 8, follow_focus = true, follow_focus_restore = true, follow_workspace = true, follow_new_window = true, follow_new_window_dialogs = false, hide_when_following = true })"#,
     )?;
     assert!(!enabled.pointer().focus_follows_mouse());
+    assert_eq!(enabled.pointer().focus_follows_mouse_threshold(), 8);
     assert!(enabled.pointer().follow_focus());
     assert!(enabled.pointer().follow_workspace());
     assert!(enabled.pointer().follow_new_window());
@@ -879,6 +884,10 @@ fn pointer_following_has_a_strict_safe_contract() -> Result<(), sweets_config::C
 
     for invalid in [
         br#"sweets.pointer({ focus_follows_mouse = "yes" })"#.as_slice(),
+        br#"sweets.pointer({ focus_follows_mouse_threshold = -1 })"#.as_slice(),
+        br#"sweets.pointer({ focus_follows_mouse_threshold = 101 })"#.as_slice(),
+        br#"sweets.pointer({ focus_follows_mouse_threshold = 1.5 })"#.as_slice(),
+        br#"sweets.pointer({ focus_follows_mouse_threshold = "8" })"#.as_slice(),
         br#"sweets.pointer({ follow_focus = "yes" })"#.as_slice(),
         br#"sweets.pointer({ follow_focus_restore = "yes" })"#.as_slice(),
         br#"sweets.pointer({ follow_workspace = "yes" })"#.as_slice(),
