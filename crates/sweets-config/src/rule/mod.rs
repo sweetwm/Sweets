@@ -8,8 +8,8 @@ use crate::{AppearancePolicy, PopupAppearancePolicy, StringMatch};
 
 pub use identity::{ViewBackend, ViewIdentity};
 pub use policy::{
-    OnActivate, OpeningPolicy, RuleLength, RulePosition, RuleResolutionError, RuleSize,
-    WINDOW_RULE_GEOMETRY_MAX, WindowAnchor, WindowStacking,
+    CLOSE_PROTECTION_MAX_MS, OnActivate, OpeningPolicy, RuleLength, RulePosition,
+    RuleResolutionError, RuleSize, WINDOW_RULE_GEOMETRY_MAX, WindowAnchor, WindowStacking,
 };
 
 /// maximum number of window rules retained by one resolved configuration

@@ -4,6 +4,8 @@ use crate::{CornerRadius, SpecialName};
 
 /// maximum logical-pixel value accepted by rule geometry.
 pub const WINDOW_RULE_GEOMETRY_MAX: f64 = 16_384.0;
+/// longest opening close-protection interval accepted from Lua, in milliseconds.
+pub const CLOSE_PROTECTION_MAX_MS: i32 = 5_000;
 
 /// one finite geometry value; only anchored offsets may be zero.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -171,6 +173,7 @@ pub struct OpeningPolicy {
     pub(crate) column_width: Option<crate::ColumnWidth>,
     pub(crate) scroll_factor: Option<crate::ScrollFactor>,
     pub(crate) keep_aspect_ratio: Option<bool>,
+    pub(crate) close_protection_ms: Option<u16>,
     pub(crate) animation: crate::WindowAnimationRule,
     pub(crate) shortcuts_inhibit: Option<bool>,
     pub(crate) maximize_requests: Option<bool>,
@@ -275,6 +278,11 @@ impl OpeningPolicy {
         self.keep_aspect_ratio
     }
 
+    /// duration after first map during which polite close requests are refused
+    pub fn close_protection_ms(&self) -> Option<u16> {
+        self.close_protection_ms
+    }
+
     /// window keeps its own whole-object animations
     pub fn animation(&self) -> Option<bool> {
         self.animation.enabled()
@@ -371,6 +379,9 @@ impl OpeningPolicy {
         }
         if later.keep_aspect_ratio.is_some() {
             self.keep_aspect_ratio = later.keep_aspect_ratio;
+        }
+        if later.close_protection_ms.is_some() {
+            self.close_protection_ms = later.close_protection_ms;
         }
         self.animation.overlay(later.animation);
         if later.shortcuts_inhibit.is_some() {
