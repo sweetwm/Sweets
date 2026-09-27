@@ -31,6 +31,7 @@ mod scrolling;
 mod snap;
 mod spawn_origin;
 mod special;
+mod stacking;
 mod style;
 #[cfg(test)]
 mod style_tests;
@@ -47,6 +48,7 @@ pub(crate) use reset::LayoutResetScope;
 pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};
 pub(crate) use scrolling::{ColumnEdge, ColumnSide, ColumnSizing, RevealIntent, StripGesture};
 pub(crate) use spawn_origin::OriginPlacement;
+pub(crate) use stacking::{FloatingStackDirection, FloatingStackRefusal};
 pub(crate) use style::{OutputOverrides, WorkspaceOverrides};
 
 const WORKSPACE_COUNT: u8 = sweets_config::WORKSPACE_COUNT_MAX;

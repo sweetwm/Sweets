@@ -543,6 +543,22 @@ impl State {
         }
     }
 
+    pub(crate) fn reorder_focused_floating(
+        &mut self,
+        direction: crate::desktop::FloatingStackDirection,
+    ) -> Result<bool, crate::desktop::FloatingStackRefusal> {
+        if self.is_session_locked() {
+            tracing::debug!(?direction, "floating stack move suppressed by session lock");
+            return Err(crate::desktop::FloatingStackRefusal::Locked);
+        }
+        let changed = self.shell.reorder_focused_floating(direction)?;
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        Ok(changed)
+    }
+
     pub(crate) fn toggle_focused_stacking(&mut self, class: crate::desktop::StackingClass) {
         if self.is_session_locked() {
             return;

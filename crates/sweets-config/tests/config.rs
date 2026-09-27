@@ -3258,7 +3258,7 @@ fn binding_action(
 
 #[test]
 fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_config::ConfigError> {
-    const PLAIN: [&str; 86] = [
+    const PLAIN: [&str; 88] = [
         "noop",
         "close",
         "force_close",
@@ -3268,6 +3268,8 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         "show_bindings",
         "toggle_shortcuts_inhibit",
         "toggle_floating",
+        "raise_floating",
+        "lower_floating",
         "toggle_pin",
         "workspace_previous",
         "workspace_empty",

@@ -593,6 +593,14 @@ impl State {
                 input::Action::ToggleAllFloating => {
                     self.toggle_all_floating();
                 }
+                input::Action::RaiseFloating => {
+                    let _ = self
+                        .reorder_focused_floating(crate::desktop::FloatingStackDirection::Raise);
+                }
+                input::Action::LowerFloating => {
+                    let _ = self
+                        .reorder_focused_floating(crate::desktop::FloatingStackDirection::Lower);
+                }
                 input::Action::ToggleOpacity => {
                     self.toggle_focused_opacity();
                 }
