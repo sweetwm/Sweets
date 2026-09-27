@@ -2,7 +2,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use mlua::{Lua, Table};
 
-use crate::lua::{Candidate, boolean_value, for_each_field, schema_error};
+use crate::lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error};
 
 pub(crate) fn install(
     lua: &Lua,
@@ -27,6 +27,13 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         "focus_follows_mouse" => {
             let follow = boolean_value(value, "pointer.focus_follows_mouse")?;
             config.pointer_mut().set_focus_follows_mouse(follow);
+            Ok(())
+        }
+        "focus_follows_mouse_threshold" => {
+            let threshold = integer_value(value, "pointer.focus_follows_mouse_threshold", 0, 100)?;
+            config
+                .pointer_mut()
+                .set_focus_follows_mouse_threshold(threshold as u16);
             Ok(())
         }
         "follow_focus" => {

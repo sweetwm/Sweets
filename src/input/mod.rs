@@ -65,6 +65,7 @@ pub(crate) struct InputState {
     pub(crate) pointer_observed: bool,
     pub(crate) pointer_focus: Option<(ObjectId, Point<f64, Logical>)>,
     pub(crate) pointer_target_root: Option<ObjectId>,
+    pub(crate) pending_pointer_focus: Option<(ObjectId, Point<f64, Logical>)>,
     pub(crate) cursor_image: CursorImageStatus,
     border_resize_cursor: Option<crate::desktop::ResizeEdge>,
     cursor_visibility: CursorVisibility,
@@ -94,6 +95,7 @@ impl InputState {
             pointer_observed: false,
             pointer_focus: None,
             pointer_target_root: None,
+            pending_pointer_focus: None,
             cursor_image: CursorImageStatus::default_named(),
             border_resize_cursor: None,
             cursor_visibility: CursorVisibility::Visible,
@@ -274,6 +276,7 @@ impl InputState {
 
     pub(crate) fn replace_pointer_config(&mut self, config: sweets_config::PointerConfig) -> bool {
         self.pointer_config = config;
+        self.pending_pointer_focus = None;
         self.apply_cursor_visibility_policy()
     }
 

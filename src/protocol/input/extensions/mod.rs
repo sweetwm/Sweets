@@ -176,6 +176,7 @@ impl State {
         reason: PointerSuspension,
         time: u32,
     ) {
+        self.input.pending_pointer_focus = None;
         self.cancel_compositor_swipe();
         if self.shell.workspace_is_driven() && self.settle_visual_presentation() {
             self.redraw_requested = true;
