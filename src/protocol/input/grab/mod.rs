@@ -6,6 +6,7 @@ use smithay::{
     },
     utils::{SERIAL_COUNTER, Serial},
 };
+use sweets_config::ResizeCorner;
 use tracing::debug;
 
 use crate::{
@@ -48,7 +49,13 @@ impl State {
         let Some(kind) = self.compositor_grab_kind(target, request) else {
             return false;
         };
-        let keep_aspect = matches!(request, GrabRequest::Resize { keep_aspect: true });
+        let keep_aspect = matches!(
+            request,
+            GrabRequest::Resize {
+                keep_aspect: true,
+                ..
+            }
+        );
         self.start_compositor_grab(target, kind, keep_aspect, button, serial)
     }
 
@@ -233,14 +240,33 @@ impl State {
     ) -> Option<GrabKind> {
         match request {
             GrabRequest::Move => Some(GrabKind::Move),
-            GrabRequest::Resize { .. } => {
-                let geometry = self.shell.target_for_surface(&target.focus_surface)?;
-                Some(GrabKind::Resize(ResizeEdge::from_quadrant(
-                    geometry,
-                    (self.input.pointer_location.x, self.input.pointer_location.y),
+            GrabRequest::Resize { corner, .. } => {
+                let (geometry, floating) =
+                    self.shell.grab_target_for_surface(&target.focus_surface)?;
+                let pointer = (self.input.pointer_location.x, self.input.pointer_location.y);
+                Some(GrabKind::Resize(resize_edge_for_corner(
+                    geometry, pointer, floating, corner,
                 )))
             }
         }
+    }
+}
+
+fn resize_edge_for_corner(
+    geometry: crate::layout::LayoutRect,
+    pointer: (f64, f64),
+    floating: bool,
+    corner: ResizeCorner,
+) -> ResizeEdge {
+    if !floating {
+        return ResizeEdge::from_quadrant(geometry, pointer);
+    }
+    match corner {
+        ResizeCorner::Automatic => ResizeEdge::from_quadrant(geometry, pointer),
+        ResizeCorner::TopLeft => ResizeEdge::new(true, false, true, false),
+        ResizeCorner::TopRight => ResizeEdge::new(false, true, true, false),
+        ResizeCorner::BottomLeft => ResizeEdge::new(true, false, false, true),
+        ResizeCorner::BottomRight => ResizeEdge::new(false, true, false, true),
     }
 }
 
@@ -283,4 +309,56 @@ pub(in crate::protocol) fn resize_edge_from_xdg(
         _ => return None,
     };
     edge.is_valid().then_some(edge)
+}
+
+#[cfg(test)]
+mod resize_corner_tests {
+    use sweets_config::ResizeCorner;
+
+    use super::resize_edge_for_corner;
+    use crate::{desktop::ResizeEdge, layout::LayoutRect};
+
+    #[test]
+    fn fixed_corner_overrides_pointer_quadrant_only_for_floating_grabs() {
+        let geometry = LayoutRect::new((100, 200), (200, 100));
+        let corners = [
+            (
+                ResizeCorner::TopLeft,
+                ResizeEdge::new(true, false, true, false),
+            ),
+            (
+                ResizeCorner::TopRight,
+                ResizeEdge::new(false, true, true, false),
+            ),
+            (
+                ResizeCorner::BottomLeft,
+                ResizeEdge::new(true, false, false, true),
+            ),
+            (
+                ResizeCorner::BottomRight,
+                ResizeEdge::new(false, true, false, true),
+            ),
+        ];
+        for (corner, expected) in corners {
+            for pointer in [
+                (125.0, 225.0),
+                (275.0, 225.0),
+                (125.0, 275.0),
+                (275.0, 275.0),
+            ] {
+                assert_eq!(
+                    resize_edge_for_corner(geometry, pointer, true, corner),
+                    expected
+                );
+                assert_eq!(
+                    resize_edge_for_corner(geometry, pointer, false, corner),
+                    ResizeEdge::from_quadrant(geometry, pointer)
+                );
+            }
+        }
+        assert_eq!(
+            resize_edge_for_corner(geometry, (125.0, 225.0), true, ResizeCorner::Automatic),
+            ResizeEdge::new(true, false, true, false)
+        );
+    }
 }

@@ -53,13 +53,17 @@ impl WindowGrabStart {
 }
 
 impl ShellState {
-    pub(crate) fn target_for_surface(&self, surface: &WlSurface) -> Option<LayoutRect> {
+    pub(crate) fn grab_target_for_surface(
+        &self,
+        surface: &WlSurface,
+    ) -> Option<(LayoutRect, bool)> {
         let id = self
             .views
             .iter()
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
-        self.presented_target(id).map(|(outer, _)| outer)
+        self.presented_target(id)
+            .map(|(outer, _)| (outer, self.desktop.is_floating(id)))
     }
 
     pub(crate) fn begin_window_grab(

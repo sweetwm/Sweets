@@ -78,6 +78,29 @@ pub enum Direction {
     Down,
 }
 
+/// corner selected by a compositor-initiated floating resize
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ResizeCorner {
+    #[default]
+    Automatic,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl ResizeCorner {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Automatic => "automatic",
+            Self::TopLeft => "top_left",
+            Self::TopRight => "top_right",
+            Self::BottomLeft => "bottom_left",
+            Self::BottomRight => "bottom_right",
+        }
+    }
+}
+
 /// side of scrolling column that a column action works toward
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ColumnSide {
@@ -302,6 +325,7 @@ pub enum BindingAction {
     MoveWindow,
     ResizeWindow {
         keep_aspect: bool,
+        corner: ResizeCorner,
     },
 }
 
@@ -1168,5 +1192,65 @@ mod action_list_tests {
             sweets.bind("MOD+L", { { "close" }, { "mode", "launch" } }, { all_modes = true })
         "#;
         assert!(load(all_modes).is_err());
+    }
+}
+
+#[cfg(test)]
+mod resize_corner_tests {
+    use std::path::Path;
+
+    use super::{BindingAction, ResizeCorner};
+
+    #[test]
+    fn resize_corner_and_aspect_reach_the_typed_binding_and_description() {
+        let source = r#"
+            sweets.bind_mouse("MOD+BTN_MIDDLE", "resize_window", "top_left")
+            sweets.bind_mouse("MOD+BTN_SIDE", "resize_window",
+                { corner = "bottom_right", keep_aspect = true },
+                { description = "Resize southeast" })
+            sweets.bind_mouse("MOD+BTN_EXTRA", "resize_window", { description = "Automatic" })
+        "#;
+        let config = crate::load_source(Path::new("/test/resize.lua"), source.as_bytes())
+            .expect("valid resize bindings");
+        let actions = config
+            .bindings()
+            .iter()
+            .filter_map(|binding| match binding.action() {
+                BindingAction::ResizeWindow {
+                    keep_aspect,
+                    corner,
+                } => Some((
+                    *keep_aspect,
+                    *corner,
+                    binding.action().argument_text(config.binding_modes()),
+                )),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(actions.contains(&(false, ResizeCorner::TopLeft, Some("top_left".to_owned()))));
+        assert!(actions.contains(&(
+            true,
+            ResizeCorner::BottomRight,
+            Some("bottom_right, keep_aspect".to_owned())
+        )));
+        assert!(actions.contains(&(false, ResizeCorner::Automatic, None)));
+    }
+
+    #[test]
+    fn resize_corner_rejects_unknown_names_and_fields() {
+        for argument in [
+            r#""center""#,
+            r#"{ corner = "north_west" }"#,
+            r#"{ corner = "top_left", keep_aspect = "yes" }"#,
+            r#"{ corner = "top_left", warp = true }"#,
+        ] {
+            let source =
+                format!("sweets.bind_mouse(\"MOD+BTN_MIDDLE\", \"resize_window\", {argument})");
+            assert!(
+                crate::load_source(Path::new("/test/resize-invalid.lua"), source.as_bytes())
+                    .is_err(),
+                "accepted {argument}"
+            );
+        }
     }
 }

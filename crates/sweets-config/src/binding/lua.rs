@@ -6,7 +6,7 @@ use crate::{
     BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, GapsTarget,
     InputSelector, KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange,
     MonitorPower, RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis,
-    ResizeDirection, SpecialName, StackingToggle,
+    ResizeCorner, ResizeDirection, SpecialName, StackingToggle,
     binding::{
         BINDING_ACTION_LIMIT, BindOptions, BindingCooldown, BindingDescription, BindingOptions,
         DeclaredAction,
@@ -18,7 +18,7 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 11] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 12] = [
     "spawn",
     "focus_output",
     "workspace",
@@ -30,6 +30,7 @@ const ACTIONS_WITH_ARGUMENT: [&str; 11] = [
     "monitor_power",
     "recent_next",
     "recent_previous",
+    "resize_window",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -176,12 +177,16 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
         .any(|name| action.eq_ignore_ascii_case(name));
     let recent_action = action.eq_ignore_ascii_case("recent_next")
         || action.eq_ignore_ascii_case("recent_previous");
+    let resize_action = action.eq_ignore_ascii_case("resize_window");
     let argument = if takes_argument {
         match arguments.front() {
             Some(Value::Table(table))
-                if recent_action
+                if (recent_action
                     && !table.contains_key("scope")?
-                    && !table.contains_key("filter")? =>
+                    && !table.contains_key("filter")?)
+                    || (resize_action
+                        && !table.contains_key("corner")?
+                        && !table.contains_key("keep_aspect")?) =>
             {
                 Value::Nil
             }
@@ -516,20 +521,10 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         )));
     }
     if name.eq_ignore_ascii_case("resize_window") {
-        let keep_aspect = match argument {
-            Value::Nil => false,
-            value => {
-                let value = string_value(value, "resize_window binding argument")?;
-                if value != "keep_aspect" {
-                    return Err(schema_error(
-                        "resize_window binding argument must be `keep_aspect`",
-                    ));
-                }
-                true
-            }
-        };
+        let (keep_aspect, corner) = resize_window_argument(argument)?;
         return Ok(DeclaredAction::Action(BindingAction::ResizeWindow {
             keep_aspect,
+            corner,
         }));
     }
     reject_argument(name, argument)?;
@@ -716,6 +711,59 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         return Err(schema_error(format!("unknown binding action `{name}`")));
     };
     Ok(DeclaredAction::Action(action))
+}
+
+fn resize_window_argument(value: Value) -> mlua::Result<(bool, ResizeCorner)> {
+    match value {
+        Value::Nil => Ok((false, ResizeCorner::Automatic)),
+        Value::Table(table) => {
+            let mut keep_aspect = false;
+            let mut corner = ResizeCorner::Automatic;
+            for_each_field(table, "resize_window binding argument", |key, value| {
+                match key.as_str() {
+                    "keep_aspect" => {
+                        keep_aspect = boolean_value(value, "resize_window keep_aspect")?;
+                    }
+                    "corner" => {
+                        corner = resize_corner(value)?;
+                    }
+                    _ => {
+                        return Err(schema_error(format!(
+                            "unknown resize_window binding field `{key}`"
+                        )));
+                    }
+                }
+                Ok(())
+            })?;
+            Ok((keep_aspect, corner))
+        }
+        value => {
+            let name = string_value(value, "resize_window binding argument")?;
+            if name == "keep_aspect" {
+                Ok((true, ResizeCorner::Automatic))
+            } else {
+                Ok((false, parse_resize_corner(&name)?))
+            }
+        }
+    }
+}
+
+fn resize_corner(value: Value) -> mlua::Result<ResizeCorner> {
+    let name = string_value(value, "resize_window corner")?;
+    parse_resize_corner(&name)
+}
+
+fn parse_resize_corner(name: &str) -> mlua::Result<ResizeCorner> {
+    match name {
+        "automatic" => Ok(ResizeCorner::Automatic),
+        "top_left" => Ok(ResizeCorner::TopLeft),
+        "top_right" => Ok(ResizeCorner::TopRight),
+        "bottom_left" => Ok(ResizeCorner::BottomLeft),
+        "bottom_right" => Ok(ResizeCorner::BottomRight),
+        _ => Err(schema_error(
+            "resize_window corner must be automatic, top_left, top_right, bottom_left, or bottom_right",
+        )),
+    }
 }
 
 fn named_direction(name: &str, prefix: &str) -> Option<Direction> {
