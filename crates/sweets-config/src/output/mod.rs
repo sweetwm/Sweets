@@ -223,6 +223,7 @@ pub struct WorkspaceRule {
     name: Option<String>,
     monitor: Option<MonitorSelector>,
     layout: Option<crate::LayoutKind>,
+    open_as_floating: Option<bool>,
     style: crate::StyleOverride,
 }
 
@@ -232,6 +233,7 @@ impl WorkspaceRule {
         name: Option<String>,
         monitor: Option<MonitorSelector>,
         layout: Option<crate::LayoutKind>,
+        open_as_floating: Option<bool>,
         style: crate::StyleOverride,
     ) -> Self {
         Self {
@@ -239,6 +241,7 @@ impl WorkspaceRule {
             name,
             monitor,
             layout,
+            open_as_floating,
             style,
         }
     }
@@ -261,6 +264,11 @@ impl WorkspaceRule {
     /// the layout this workspace starts in, or layout.default when omitted
     pub fn layout(&self) -> Option<crate::LayoutKind> {
         self.layout
+    }
+
+    /// whether new ordinary windows on this numbered workspace default to floating
+    pub fn open_as_floating(&self) -> Option<bool> {
+        self.open_as_floating
     }
 
     /// the appearance this workspace overrides over its output's values
@@ -351,6 +359,7 @@ impl OutputBuilder {
         if rule.name.is_none()
             && rule.monitor.is_none()
             && rule.layout.is_none()
+            && rule.open_as_floating.is_none()
             && rule.style.is_empty()
         {
             return Err("workspace rule requires at least one field".to_owned());

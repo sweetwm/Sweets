@@ -245,6 +245,7 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
     let mut name = None;
     let mut monitor = None;
     let mut layout = None;
+    let mut open_as_floating = None;
     let mut style = StyleOverride::default();
     for_each_string_field(table, "workspace", |key, value| match key.as_str() {
         "name" => {
@@ -271,10 +272,21 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
             })?);
             Ok(())
         }
+        "open_as_floating" => {
+            open_as_floating = Some(boolean_value(value, "workspace open_as_floating")?);
+            Ok(())
+        }
         _ => parse_section(&key, value, &mut style, "workspace")
             .unwrap_or_else(|| Err(schema_error(format!("unknown workspace field `{key}`")))),
     })?;
-    Ok(WorkspaceRule::new(number, name, monitor, layout, style))
+    Ok(WorkspaceRule::new(
+        number,
+        name,
+        monitor,
+        layout,
+        open_as_floating,
+        style,
+    ))
 }
 
 fn parse_position(value: Value) -> mlua::Result<(i32, i32)> {

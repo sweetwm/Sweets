@@ -213,6 +213,10 @@ impl View {
         self.opening.as_ref()
     }
 
+    pub(super) fn opening_decision_mut(&mut self) -> Option<&mut OpeningDecision> {
+        self.opening.as_mut()
+    }
+
     pub(super) fn set_opening_decision(&mut self, opening: OpeningDecision) {
         if self.opening.is_none() {
             self.opening = Some(opening);

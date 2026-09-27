@@ -279,6 +279,8 @@ pub struct WindowRuleSnapshot {
     pub generation: u64,
     pub identity: RuleIdentitySnapshot,
     pub policy: OpeningPolicySnapshot,
+    /// numbered workspace whose opening default floated this window, if any
+    pub workspace_floating_default: Option<WorkspaceId>,
     pub matched: Vec<MatchedRuleSnapshot>,
     pub excluded: Vec<ExcludedRuleSnapshot>,
     pub diagnostics: Vec<RuleDiagnostic>,

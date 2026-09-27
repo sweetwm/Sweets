@@ -56,6 +56,7 @@ impl OutputOverrides {
 struct WorkspaceOverride {
     style: StyleLayer,
     layout: Option<LayoutKind>,
+    open_as_floating: bool,
     name: Option<String>,
 }
 
@@ -73,6 +74,7 @@ impl WorkspaceOverrides {
                 *entry = WorkspaceOverride {
                     style: StyleLayer::from_config(rule.style()),
                     layout: rule.layout(),
+                    open_as_floating: rule.open_as_floating().unwrap_or(false),
                     name: rule.name().map(str::to_owned),
                 };
             }
@@ -90,6 +92,16 @@ impl WorkspaceOverrides {
         self.get(number).and_then(|entry| entry.name.as_deref())
     }
 
+    pub(super) fn opens_floating(&self, number: u8) -> bool {
+        self.get(number).is_some_and(|entry| entry.open_as_floating)
+    }
+
+    pub(super) fn opening_floating_defaults(
+        &self,
+    ) -> [bool; sweets_config::WORKSPACE_COUNT_MAX as usize] {
+        std::array::from_fn(|index| self.opens_floating(index as u8 + 1))
+    }
+
     fn entry_mut(&mut self, number: u8) -> Option<&mut WorkspaceOverride> {
         usize::from(number)
             .checked_sub(1)
@@ -104,6 +116,7 @@ impl WorkspaceOverrides {
                 *entry = WorkspaceOverride {
                     style: *style,
                     layout: *layout,
+                    open_as_floating: false,
                     name: None,
                 };
             }
@@ -113,6 +126,12 @@ impl WorkspaceOverrides {
 }
 
 impl DesktopState {
+    pub(crate) fn workspace_opening_floating_defaults(
+        &self,
+    ) -> [bool; sweets_config::WORKSPACE_COUNT_MAX as usize] {
+        self.workspace_overrides.opening_floating_defaults()
+    }
+
     /// installs the output level, re-deriving work areas and retiling what moved
     pub(crate) fn replace_output_overrides(&mut self, overrides: OutputOverrides) -> bool {
         if self.output_overrides == overrides {

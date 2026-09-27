@@ -258,6 +258,7 @@ impl State {
                 at_startup: identity.is_at_startup(),
             },
             policy: opening_policy_snapshot(&snapshot.policy),
+            workspace_floating_default: snapshot.workspace_floating_default.map(WorkspaceId),
             matched: matched_rule_snapshots(&snapshot.rules, &identity),
             excluded: excluded_rule_snapshots(&snapshot.rules, &identity),
             diagnostics,
