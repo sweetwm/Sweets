@@ -187,6 +187,23 @@ fn workspace_names_are_printable_bounded_labels() -> Result<(), sweets_config::C
 }
 
 #[test]
+fn workspace_floating_default_accepts_boolean_only() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"sweets.workspace(1, { open_as_floating = true }); sweets.workspace(2, { open_as_floating = false })"#,
+    )?;
+    assert_eq!(loaded.workspace_rules()[0].open_as_floating(), Some(true));
+    assert_eq!(loaded.workspace_rules()[1].open_as_floating(), Some(false));
+    for invalid in ["\"true\"", "1", "{}"] {
+        let lua = format!("sweets.workspace(1, {{ open_as_floating = {invalid} }})");
+        let error = load_source(source(), lua.as_bytes()).expect_err("invalid boolean");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+        assert!(error.to_string().contains("workspace open_as_floating"));
+    }
+    Ok(())
+}
+
+#[test]
 fn fallback_monitor_rule_accepts_per_output_fields_and_rejects_unsafe_fields()
 -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(

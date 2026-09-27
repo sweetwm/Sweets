@@ -80,9 +80,27 @@ impl ShellState {
         };
         let refusal = spawn_origin_refusal(decision);
         let position = decision.policy().position();
+        let explicit_floating = decision.policy().floating();
+        let previous_floating_default = decision.workspace_floating_default;
+        let floating_defaults = decision.workspace_floating_defaults;
         self.views[index].spawn_origin = None;
         let placement = refusal.unwrap_or_else(|| self.place_at_spawn_origin(id, origin));
         if placement == SpawnPlacement::Moved {
+            let source = self.desktop.reconcile_workspace_opening_floating(
+                id,
+                previous_floating_default,
+                explicit_floating,
+                &floating_defaults,
+            );
+            if let Some(decision) = self.views[index].opening_decision_mut() {
+                decision.workspace_floating_default = source;
+            }
+            if let Some(reason) = self
+                .desktop
+                .apply_size_hint_opening_policy(id, explicit_floating)
+            {
+                self.views[index].set_size_hint_floating_reason(reason);
+            }
             self.desktop
                 .refresh_pointer_opening_position(id, position, pointer);
         }

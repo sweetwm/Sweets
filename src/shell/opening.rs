@@ -25,6 +25,7 @@ pub(crate) struct OpeningRuleSnapshot {
     pub(crate) resolution_error: Option<RuleResolutionError>,
     pub(crate) monitor_missing: bool,
     pub(crate) geometry_deferred: bool,
+    pub(crate) workspace_floating_default: Option<u8>,
 }
 
 /// how long after compositor start a view still counts as a startup window
@@ -78,6 +79,8 @@ pub(super) struct OpeningDecision {
     resolution_error: Option<RuleResolutionError>,
     monitor_missing: bool,
     geometry_deferred: bool,
+    pub(super) workspace_floating_default: Option<u8>,
+    pub(super) workspace_floating_defaults: [bool; sweets_config::WORKSPACE_COUNT_MAX as usize],
 }
 
 /// a runtime state transition requested by the window itself
@@ -128,6 +131,9 @@ impl OpeningDecision {
                     resolution_error: None,
                     monitor_missing: false,
                     geometry_deferred: false,
+                    workspace_floating_default: None,
+                    workspace_floating_defaults: [false;
+                        sweets_config::WORKSPACE_COUNT_MAX as usize],
                 },
                 None,
             ),
@@ -141,6 +147,9 @@ impl OpeningDecision {
                     resolution_error: Some(error),
                     monitor_missing: false,
                     geometry_deferred: false,
+                    workspace_floating_default: None,
+                    workspace_floating_defaults: [false;
+                        sweets_config::WORKSPACE_COUNT_MAX as usize],
                 },
                 Some(error),
             ),
@@ -210,6 +219,7 @@ impl ShellState {
             resolution_error: decision.resolution_error(),
             monitor_missing: decision.monitor_missing(),
             geometry_deferred: decision.geometry_deferred(),
+            workspace_floating_default: decision.workspace_floating_default,
         })
     }
 
@@ -341,6 +351,13 @@ impl ShellState {
             decision.allows_workspace_reassignment(),
             pointer,
         );
+        decision.workspace_floating_defaults = self.desktop.workspace_opening_floating_defaults();
+        decision.workspace_floating_default = self.desktop.reconcile_workspace_opening_floating(
+            view,
+            None,
+            decision.policy().floating(),
+            &decision.workspace_floating_defaults,
+        );
         decision.monitor_missing = report.monitor_missing;
         decision.geometry_deferred = report.geometry_deferred;
         if report.monitor_missing {
@@ -384,6 +401,7 @@ impl ShellState {
             transient = identity.is_transient(),
             at_startup = identity.is_at_startup(),
             policy = ?decision.policy(),
+            workspace_floating_default = decision.workspace_floating_default,
             "resolved immutable opening policy"
         );
     }

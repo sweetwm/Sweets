@@ -15,6 +15,36 @@ pub(crate) struct OpeningPlacementReport {
 }
 
 impl DesktopState {
+    /// reconciles a pending view with its current numbered workspace destination
+    pub(crate) fn reconcile_workspace_opening_floating(
+        &mut self,
+        id: ViewId,
+        previous: Option<u8>,
+        explicit: Option<bool>,
+        defaults: &[bool; sweets_config::WORKSPACE_COUNT_MAX as usize],
+    ) -> Option<u8> {
+        if explicit.is_some() {
+            return None;
+        }
+        let number = self
+            .view(id)
+            .and_then(|view| view.workspace.numbered())
+            .map(WorkspaceId::number);
+        let wants_floating = number
+            .and_then(|number| defaults.get(usize::from(number - 1)).copied())
+            .unwrap_or(false);
+        if previous.is_some() {
+            if previous == number && wants_floating {
+                return previous;
+            }
+            self.set_unmapped_floating(id, false);
+        }
+        if wants_floating && self.set_unmapped_floating(id, true) {
+            return number;
+        }
+        None
+    }
+
     pub(crate) fn apply_opening_policy(
         &mut self,
         id: ViewId,
@@ -386,7 +416,7 @@ fn stacking_class(stacking: WindowStacking) -> StackingClass {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop::{OutputDescriptor, WindowSizeHints};
+    use crate::desktop::{OutputDescriptor, WindowSizeHints, WorkspaceOverrides};
     use std::path::Path;
     use sweets_config::{ViewIdentity, load_source};
 
@@ -412,6 +442,94 @@ mod tests {
             ),
         ]);
         desktop
+    }
+
+    #[test]
+    fn workspace_floating_default_uses_destination_and_yields_to_explicit_policy() {
+        let config = load_source(
+            Path::new("/test/workspace.lua"),
+            br#"sweets.workspace(2, { open_as_floating = true })"#,
+        )
+        .expect("workspace rule loads");
+        let mut desktop = desktop();
+        desktop
+            .replace_workspace_overrides(WorkspaceOverrides::from_rules(config.workspace_rules()));
+        let defaults = desktop.workspace_opening_floating_defaults();
+        let second = WorkspaceId::from_number(2).expect("second workspace");
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+
+        let ordinary = desktop.create_view(false).expect("pending view");
+        desktop.set_unmapped_workspace(ordinary, second.into());
+        assert_eq!(
+            desktop.reconcile_workspace_opening_floating(ordinary, None, None, &defaults),
+            Some(2)
+        );
+        assert!(desktop.is_floating(ordinary));
+        desktop.set_unmapped_workspace(
+            ordinary,
+            WorkspaceId::from_number(1).expect("first workspace").into(),
+        );
+        assert_eq!(
+            desktop.reconcile_workspace_opening_floating(ordinary, Some(2), None, &defaults),
+            None
+        );
+        assert!(!desktop.is_floating(ordinary));
+
+        let tiled = desktop.create_view(false).expect("pending view");
+        desktop.set_unmapped_workspace(tiled, second.into());
+        let explicit_tiled = policy(
+            r#"sweets.window_rule({ app_id = "app", floating = false })"#,
+            &identity,
+        );
+        desktop.apply_opening_policy(tiled, &explicit_tiled, true, None);
+        assert_eq!(
+            desktop.reconcile_workspace_opening_floating(
+                tiled,
+                None,
+                explicit_tiled.floating(),
+                &defaults,
+            ),
+            None
+        );
+        assert!(!desktop.is_floating(tiled));
+
+        let dialog = desktop.create_view(true).expect("pending dialog");
+        desktop.set_unmapped_workspace(dialog, second.into());
+        assert_eq!(
+            desktop.reconcile_workspace_opening_floating(dialog, None, None, &defaults),
+            None
+        );
+        assert!(desktop.is_floating(dialog));
+
+        let floating = desktop.create_view(false).expect("pending view");
+        desktop.set_unmapped_workspace(floating, second.into());
+        let explicit_floating = policy(
+            r#"sweets.window_rule({ app_id = "app", floating = true })"#,
+            &identity,
+        );
+        desktop.apply_opening_policy(floating, &explicit_floating, true, None);
+        assert_eq!(
+            desktop.reconcile_workspace_opening_floating(
+                floating,
+                None,
+                explicit_floating.floating(),
+                &defaults,
+            ),
+            None
+        );
+        assert!(desktop.is_floating(floating));
+
+        let existing_float = desktop.create_view(false).expect("pending view");
+        desktop.set_unmapped_workspace(existing_float, second.into());
+        assert_eq!(
+            desktop.reconcile_workspace_opening_floating(existing_float, None, None, &defaults),
+            Some(2)
+        );
+        desktop.map_view(existing_float);
+        desktop.map_view(ordinary);
+        desktop.replace_workspace_overrides(WorkspaceOverrides::default());
+        assert!(!desktop.is_floating(ordinary));
+        assert!(desktop.is_floating(existing_float));
     }
 
     #[test]
