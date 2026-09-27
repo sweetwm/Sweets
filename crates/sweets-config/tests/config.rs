@@ -6,8 +6,8 @@ use sweets_config::{
     CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior, InputEnabled,
     InputSelector, LayoutKind, LayoutResetScope, MasterCountChange, MasterPosition, ModKey,
     MonitorSelector, MonitorTransform, NewWindowPlacement, RecentWindowsScope, ResizeAxis,
-    ResizeDirection, ScrollButton, ScrollDirection, ScrollMethod, SpecialName, SwitchTrigger,
-    TapButtonMap, WorkspaceMode, load_source,
+    ResizeCorner, ResizeDirection, ScrollButton, ScrollDirection, ScrollMethod, SpecialName,
+    SwitchTrigger, TapButtonMap, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -2613,7 +2613,10 @@ fn mouse_bindings_start_from_the_built_in_grabs() -> Result<(), sweets_config::C
     assert_eq!(action_for(button(0x110)), Some(&BindingAction::MoveWindow));
     assert_eq!(
         action_for(button(0x111)),
-        Some(&BindingAction::ResizeWindow { keep_aspect: false })
+        Some(&BindingAction::ResizeWindow {
+            keep_aspect: false,
+            corner: ResizeCorner::Automatic,
+        })
     );
 
     // a declaration replaces one of them, and unbind removes the gesture
@@ -2639,7 +2642,10 @@ fn mouse_bindings_start_from_the_built_in_grabs() -> Result<(), sweets_config::C
             BindingModifiers::new(false, true, false, true),
             0x112,
         ))),
-        Some(&BindingAction::ResizeWindow { keep_aspect: false })
+        Some(&BindingAction::ResizeWindow {
+            keep_aspect: false,
+            corner: ResizeCorner::Automatic,
+        })
     );
     Ok(())
 }
@@ -2665,13 +2671,19 @@ fn aspect_resize_rule_and_binding_keep_their_distinct_scopes()
         ))
         .expect("valid opening policy");
     assert_eq!(policy.keep_aspect_ratio(), Some(false));
-    assert!(
-        loaded.bindings().iter().any(|binding| {
-            binding.action() == &BindingAction::ResizeWindow { keep_aspect: true }
-        })
-    );
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.action() == &BindingAction::ResizeWindow { keep_aspect: false }
+        binding.action()
+            == &BindingAction::ResizeWindow {
+                keep_aspect: true,
+                corner: ResizeCorner::Automatic,
+            }
+    }));
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.action()
+            == &BindingAction::ResizeWindow {
+                keep_aspect: false,
+                corner: ResizeCorner::Automatic,
+            }
     }));
     assert!(
         load_source(

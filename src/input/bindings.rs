@@ -275,7 +275,10 @@ impl VirtualTerminal {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GrabRequest {
     Move,
-    Resize { keep_aspect: bool },
+    Resize {
+        keep_aspect: bool,
+        corner: sweets_config::ResizeCorner,
+    },
 }
 
 /// what one binding runs when it matches
@@ -1104,9 +1107,14 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
     if let BindingAction::MoveWindow = action {
         return Some(BoundAction::Grab(GrabRequest::Move));
     }
-    if let BindingAction::ResizeWindow { keep_aspect } = action {
+    if let BindingAction::ResizeWindow {
+        keep_aspect,
+        corner,
+    } = action
+    {
         return Some(BoundAction::Grab(GrabRequest::Resize {
             keep_aspect: *keep_aspect,
+            corner: *corner,
         }));
     }
     let action = match action {
@@ -2396,7 +2404,8 @@ mod tests {
         assert_eq!(
             shortcuts.match_button(0x111, SUPER, false, Instant::now()),
             Some(ButtonMatch::Grab(GrabRequest::Resize {
-                keep_aspect: false
+                keep_aspect: false,
+                corner: sweets_config::ResizeCorner::Automatic,
             }))
         );
         assert_eq!(

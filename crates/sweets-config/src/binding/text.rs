@@ -6,8 +6,8 @@ use super::{
     ALT, Binding, BindingAction, BindingModeSet, BindingModifiers, BindingTrigger, CTRL,
     ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, Direction, GapsTarget,
     ISO_LEVEL3_SHIFT, ISO_LEVEL5_SHIFT, KeyboardLayoutTarget, LayoutResetScope, MasterCountChange,
-    MonitorPower, ResizeAxis, ResizeDirection, SHIFT, SUPER, ScrollDirection, StackingToggle,
-    pointer::button_name,
+    MonitorPower, ResizeAxis, ResizeCorner, ResizeDirection, SHIFT, SUPER, ScrollDirection,
+    StackingToggle, pointer::button_name,
 };
 
 impl BindingAction {
@@ -190,7 +190,15 @@ impl BindingAction {
                     .collect::<Vec<_>>()
                     .join(" → "),
             ),
-            Self::ResizeWindow { keep_aspect: true } => Some("keep_aspect".to_owned()),
+            Self::ResizeWindow {
+                keep_aspect,
+                corner,
+            } => match (*keep_aspect, *corner) {
+                (false, ResizeCorner::Automatic) => None,
+                (true, ResizeCorner::Automatic) => Some("keep_aspect".to_owned()),
+                (false, corner) => Some(corner.name().to_owned()),
+                (true, corner) => Some(format!("{}, keep_aspect", corner.name())),
+            },
             Self::Quit { confirm: false } => Some("now".to_owned()),
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
             Self::SwitchWorkspace { number, .. } | Self::MoveToWorkspace(number) => {
