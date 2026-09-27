@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
@@ -46,6 +48,8 @@ pub(super) struct View {
     committed_geometry: Option<Rectangle<i32, Logical>>,
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     mapped_once: bool,
+    /// stamped at first map, reload and remap never renew protection
+    close_protected_until: Option<Instant>,
     pub(super) pending_open_fade: bool,
     pub(super) pending_restore_fade: bool,
     pub(super) pending_restore_barrier: Option<smithay::wayland::compositor::Barrier>,
@@ -83,6 +87,7 @@ impl View {
             committed_geometry: None,
             pointer_position: None,
             mapped_once: false,
+            close_protected_until: None,
             pending_open_fade: false,
             pending_restore_fade: false,
             pending_restore_barrier: None,
@@ -117,6 +122,7 @@ impl View {
             committed_geometry: None,
             pointer_position: None,
             mapped_once: false,
+            close_protected_until: None,
             pending_open_fade: false,
             pending_restore_fade: false,
             pending_restore_barrier: None,
@@ -247,8 +253,22 @@ impl View {
             super::ToplevelMapKind::Remap
         } else {
             self.mapped_once = true;
+            self.close_protected_until = self
+                .opening
+                .as_ref()
+                .and_then(|decision| decision.policy().close_protection_ms())
+                .filter(|millis| *millis > 0)
+                .and_then(|millis| {
+                    Instant::now().checked_add(Duration::from_millis(millis.into()))
+                });
             super::ToplevelMapKind::Initial
         }
+    }
+
+    pub(super) fn close_protection_remaining(&self, now: Instant) -> Option<Duration> {
+        self.close_protected_until
+            .and_then(|deadline| deadline.checked_duration_since(now))
+            .filter(|remaining| !remaining.is_zero())
     }
 
     pub(super) fn commit(

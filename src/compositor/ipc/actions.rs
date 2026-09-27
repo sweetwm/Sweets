@@ -12,6 +12,7 @@ use crate::{
         ResizeDirection, WorkspaceId as DesktopWorkspaceId, WorkspaceRef,
     },
     protocol::ForceCloseOutcome,
+    shell::CloseOutcome,
 };
 
 use super::{State, bounded, validate_output_id};
@@ -41,14 +42,11 @@ impl State {
         let before = self.action_fingerprint();
         let special = match action {
             Action::Close => {
-                let focused = before.focused;
-                self.close_focused_window();
-                Some((focused, "close request sent"))
+                return close_result(self.close_focused_window());
             }
             Action::CloseWindow(view) => {
                 let view = self.mapped_view_id(view)?;
-                let accepted = self.close_view(view);
-                Some((accepted, "close request sent"))
+                return close_result(self.close_view(view));
             }
             Action::ForceClose => {
                 let outcome = self.force_close_focused_window();
@@ -397,6 +395,24 @@ fn force_close_result(outcome: ForceCloseOutcome) -> Result<ActionResult, IpcErr
         | ForceCloseOutcome::SignalFailed { .. } => ErrorCode::Unavailable,
     };
     Err(IpcError::new(code, outcome.message()))
+}
+
+fn close_result(outcome: CloseOutcome) -> Result<ActionResult, IpcError> {
+    match outcome {
+        CloseOutcome::Sent(_) => Ok(action_result(true, "close request sent")),
+        CloseOutcome::Protected(id) => Err(IpcError::new(
+            ErrorCode::Unavailable,
+            format!(
+                "close request for window {} refused by opening protection",
+                id.number()
+            ),
+        )),
+        CloseOutcome::NoWindow => Ok(action_result(false, "no window to close")),
+        CloseOutcome::Locked => Err(IpcError::new(
+            ErrorCode::Locked,
+            "action is suppressed while the secure session lock is active",
+        )),
+    }
 }
 
 fn action_message(changed: bool) -> &'static str {

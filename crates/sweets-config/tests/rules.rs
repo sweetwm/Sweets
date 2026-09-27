@@ -40,6 +40,50 @@ fn opening_monitor_accepts_a_description_and_rejects_an_empty_one() {
 }
 
 #[test]
+fn close_protection_is_bounded_and_later_zero_clears_an_earlier_rule() {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ backend = "xdg", close_protection_ms = 5000 })
+            sweets.window_rule({ app_id = "ordinary", close_protection_ms = 0 })
+        "#,
+    )
+    .expect("bounded durations and explicit zero are valid");
+    let protected = ViewIdentity::xdg(Some("protected".to_owned()), None, false, false);
+    let ordinary = ViewIdentity::xdg(Some("ordinary".to_owned()), None, false, false);
+    assert_eq!(
+        config
+            .resolve_opening_policy(&protected)
+            .expect("protected rule resolves")
+            .close_protection_ms(),
+        Some(5000)
+    );
+    assert_eq!(
+        config
+            .resolve_opening_policy(&ordinary)
+            .expect("zero override resolves")
+            .close_protection_ms(),
+        Some(0)
+    );
+
+    for invalid in ["-1", "5001", "1.5", "true", "\"100\""] {
+        let source_text =
+            format!("sweets.window_rule({{ app_id = \"app\", close_protection_ms = {invalid} }})");
+        assert!(
+            load_source(source(), source_text.as_bytes()).is_err(),
+            "invalid close protection was accepted: {invalid}"
+        );
+    }
+    assert!(
+        load_source(
+            source(),
+            br#"sweets.appearance_rule({ app_id = "app", close_protection_ms = 100 })"#
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn popup_only_window_rule_is_valid() -> Result<(), sweets_config::ConfigError> {
     let config = load_source(
         source(),

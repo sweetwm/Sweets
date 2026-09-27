@@ -2,6 +2,7 @@ use crate::desktop::{
     ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, Direction, LayoutResetScope, ResizeAxis,
     ResizeDirection, ViewId, WorkspaceId,
 };
+use crate::shell::CloseOutcome;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use tracing::debug;
 
@@ -25,28 +26,30 @@ impl State {
         changed
     }
 
-    pub(crate) fn close_focused_window(&mut self) {
+    pub(crate) fn close_focused_window(&mut self) -> CloseOutcome {
         if self.is_session_locked() {
-            return;
+            return CloseOutcome::Locked;
         }
-        if let Some(id) = self.shell.close_focused() {
+        let outcome = self.shell.close_focused();
+        if let CloseOutcome::Sent(id) = outcome {
             self.ping_view_owner(id);
         }
+        outcome
     }
 
-    pub(crate) fn close_view(&mut self, id: ViewId) -> bool {
+    pub(crate) fn close_view(&mut self, id: ViewId) -> CloseOutcome {
         if self.is_session_locked() {
-            return false;
+            return CloseOutcome::Locked;
         }
-        let accepted = self.shell.close_toplevel_by_id(id);
-        if accepted {
+        let outcome = self.shell.close_toplevel_by_id(id);
+        if let CloseOutcome::Sent(id) = outcome {
             self.ping_view_owner(id);
         }
-        accepted
+        outcome
     }
 
     pub(crate) fn close_toplevel_surface(&mut self, surface: &WlSurface) {
-        if let Some(id) = self.shell.close_toplevel(surface) {
+        if let CloseOutcome::Sent(id) = self.shell.close_toplevel(surface) {
             self.ping_view_owner(id);
         }
     }

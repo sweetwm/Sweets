@@ -374,6 +374,7 @@ pub struct OpeningPolicySnapshot {
     pub stacking: Option<RuleStacking>,
     pub corner_radius: Option<CornerRadiusSnapshot>,
     pub keep_aspect_ratio: Option<bool>,
+    pub close_protection_ms: Option<u16>,
 }
 
 /// the selector an opening rule requested, before it was resolved to an output
@@ -737,6 +738,18 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn opening_close_protection_survives_the_wire() {
+        let policy = OpeningPolicySnapshot {
+            close_protection_ms: Some(700),
+            ..OpeningPolicySnapshot::default()
+        };
+        let encoded = serde_json::to_string(&policy).expect("encode policy");
+        assert!(encoded.contains("\"close_protection_ms\":700"));
+        let decoded: OpeningPolicySnapshot = serde_json::from_str(&encoded).expect("decode policy");
+        assert_eq!(decoded, policy);
     }
 
     #[test]

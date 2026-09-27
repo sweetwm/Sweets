@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
@@ -70,6 +72,14 @@ pub(crate) struct WorkspaceActionOutcome {
 pub(crate) struct DirectionalFocusOutcome {
     pub(crate) focus: Option<KeyboardFocusChange>,
     pub(crate) moved: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CloseOutcome {
+    Sent(ViewId),
+    Protected(ViewId),
+    NoWindow,
+    Locked,
 }
 
 use appearance::AppearanceRuleSet;
@@ -551,32 +561,43 @@ impl ShellState {
         (true, self.desktop.set_urgent(id))
     }
 
-    pub(crate) fn close_focused(&self) -> Option<ViewId> {
-        let focused = self.desktop.focused()?;
-        let view = self.views.iter().find(|view| view.id() == focused)?;
-        view.send_close();
-        Some(focused)
+    pub(crate) fn close_focused(&self) -> CloseOutcome {
+        let Some(focused) = self.desktop.focused() else {
+            return CloseOutcome::NoWindow;
+        };
+        self.close_toplevel_by_id(focused)
     }
 
-    pub(crate) fn close_toplevel(&self, surface: &WlSurface) -> Option<ViewId> {
-        let view = self
+    pub(crate) fn close_toplevel(&self, surface: &WlSurface) -> CloseOutcome {
+        let Some(id) = self
             .views
             .iter()
-            .find(|view| view.root_surface() == surface && self.desktop.is_mapped(view.id()))?;
-        view.send_close();
-        Some(view.id())
+            .find(|view| view.root_surface() == surface && self.desktop.is_mapped(view.id()))
+            .map(View::id)
+        else {
+            return CloseOutcome::NoWindow;
+        };
+        self.close_toplevel_by_id(id)
     }
 
-    pub(crate) fn close_toplevel_by_id(&self, id: ViewId) -> bool {
+    pub(crate) fn close_toplevel_by_id(&self, id: ViewId) -> CloseOutcome {
         let Some(view) = self
             .views
             .iter()
             .find(|view| view.id() == id && self.desktop.is_mapped(id))
         else {
-            return false;
+            return CloseOutcome::NoWindow;
         };
+        if let Some(remaining) = view.close_protection_remaining(Instant::now()) {
+            debug!(
+                ?id,
+                remaining_ms = remaining.as_millis(),
+                "refused protected polite close"
+            );
+            return CloseOutcome::Protected(id);
+        }
         view.send_close();
-        true
+        CloseOutcome::Sent(id)
     }
 
     pub(crate) fn toplevel_kind_label(&self, surface: &WlSurface) -> Option<&'static str> {
