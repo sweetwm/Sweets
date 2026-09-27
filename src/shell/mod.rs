@@ -40,6 +40,7 @@ mod popup;
 mod relayout;
 mod render_unfocused;
 mod spawn_origin;
+mod stacking;
 mod transaction;
 mod transition;
 mod view;

@@ -131,6 +131,8 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["special-move"] => action(Action::MoveToSpecialWorkspace(None)),
         ["special-move", name] => action(Action::MoveToSpecialWorkspace(Some((*name).to_owned()))),
         ["toggle-floating"] => action(Action::ToggleFloating),
+        ["raise-floating"] => action(Action::RaiseFloating),
+        ["lower-floating"] => action(Action::LowerFloating),
         ["set-window-floating", window, floating] => {
             action(Action::SetWindowFloating(WindowFloating {
                 window: parse_window(window)?,

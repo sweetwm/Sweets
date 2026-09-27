@@ -122,6 +122,18 @@ impl State {
                 self.toggle_focused_floating();
                 None
             }
+            Action::RaiseFloating => {
+                let changed = self
+                    .reorder_focused_floating(crate::desktop::FloatingStackDirection::Raise)
+                    .map_err(|reason| IpcError::new(ErrorCode::Unavailable, reason.as_str()))?;
+                Some((changed, action_message(changed)))
+            }
+            Action::LowerFloating => {
+                let changed = self
+                    .reorder_focused_floating(crate::desktop::FloatingStackDirection::Lower)
+                    .map_err(|reason| IpcError::new(ErrorCode::Unavailable, reason.as_str()))?;
+                Some((changed, action_message(changed)))
+            }
             Action::SetWindowFloating(request) => {
                 let view = self.mapped_view_id(request.window)?;
                 let changed = self.set_view_floating(view, request.floating);

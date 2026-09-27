@@ -547,6 +547,10 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::ToggleFloating
     } else if name.eq_ignore_ascii_case("toggle_all_floating") {
         BindingAction::ToggleAllFloating
+    } else if name.eq_ignore_ascii_case("raise_floating") {
+        BindingAction::RaiseFloating
+    } else if name.eq_ignore_ascii_case("lower_floating") {
+        BindingAction::LowerFloating
     } else if name.eq_ignore_ascii_case("toggle_above") {
         BindingAction::ToggleStacking(StackingToggle::Above)
     } else if name.eq_ignore_ascii_case("toggle_below") {
