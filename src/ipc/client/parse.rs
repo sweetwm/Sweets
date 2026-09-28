@@ -103,6 +103,9 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["focus-output", direction] => action(Action::FocusOutput(parse_direction(direction)?)),
         ["move", direction] => action(Action::Move(parse_direction(direction)?)),
         ["move-to-output", direction] => action(Action::MoveToOutput(parse_direction(direction)?)),
+        ["move-to-output-keep-number", direction] => {
+            action(Action::MoveToOutputKeepNumber(parse_direction(direction)?))
+        }
         ["move-window-to-output", window, direction] => {
             action(Action::MoveWindowToOutput(WindowDirection {
                 window: parse_window(window)?,
@@ -461,6 +464,7 @@ pub(super) fn help() -> &'static str {
         "  focus DIRECTION | focus-output DIRECTION\n",
         "  focus-window WINDOW_ID\n",
         "  move DIRECTION | move-to-output DIRECTION\n",
+        "  move-to-output-keep-number DIRECTION\n",
         "  move-window-to-output WINDOW_ID DIRECTION\n",
         "  move-window-to-output-id WINDOW_ID OUTPUT_ID\n",
         "  switch-workspace NUMBER | workspace-previous\n",
@@ -829,6 +833,18 @@ mod tests {
 
     #[test]
     fn targeted_window_presentation_and_output_actions_are_explicit() {
+        let kept = parse(
+            [
+                OsString::from("move-to-output-keep-number"),
+                OsString::from("right"),
+            ]
+            .into_iter(),
+        )
+        .expect("number-preserving output move should parse");
+        assert!(matches!(
+            kept.request.request,
+            RequestKind::Action(Action::MoveToOutputKeepNumber(sweets_ipc::Direction::Right))
+        ));
         let moved = parse(
             [
                 OsString::from("move-window-to-output"),

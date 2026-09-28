@@ -45,7 +45,10 @@ fn an_arrival_is_a_column_of_its_own_after_the_focused_column_and_is_shown() {
     assert!(desktop.focus_output(Direction::Left));
     desktop.focus(second);
     assert_eq!(desktop.focused(), Some(second));
-    assert!(desktop.move_focused_to_output(Direction::Right));
+    assert!(desktop.move_focused_to_output(
+        Direction::Right,
+        crate::desktop::OutputMoveWorkspace::Visible
+    ));
     // after the focused column, whichever edge it crossed, and shown whole
     assert_eq!(left_edge(&desktop, far[0]), 1000);
     assert_eq!(left_edge(&desktop, second), 1500);
@@ -55,7 +58,10 @@ fn an_arrival_is_a_column_of_its_own_after_the_focused_column_and_is_shown() {
     assert!(desktop.focus_output(Direction::Left));
     desktop.focus(first);
     assert_eq!(desktop.focused(), Some(first));
-    assert!(desktop.move_focused_to_output(Direction::Right));
+    assert!(desktop.move_focused_to_output(
+        Direction::Right,
+        crate::desktop::OutputMoveWorkspace::Visible
+    ));
     // beside its old column mate, still its own column, and scrolled to
     assert_eq!(rect(&desktop, first).size.1, 600);
     assert_eq!(rect(&desktop, second).size.1, 600);

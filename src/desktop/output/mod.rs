@@ -19,6 +19,12 @@ pub(crate) use placement::{
 };
 pub(super) use workspace_pin::workspace_pins;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum OutputMoveWorkspace {
+    Visible,
+    KeepNumber,
+}
+
 impl DesktopState {
     /// every output that is showing a numbered workspace, with its bounds
     pub(crate) fn workspace_contexts(&self) -> Vec<(WorkspaceId, String, LayoutRect)> {
@@ -175,30 +181,39 @@ impl DesktopState {
         }
     }
 
-    pub(crate) fn move_focused_to_output(&mut self, direction: Direction) -> bool {
+    pub(crate) fn move_focused_to_output(
+        &mut self,
+        direction: Direction,
+        workspace: OutputMoveWorkspace,
+    ) -> bool {
         let Some(output_id) = self.adjacent_output(direction) else {
             return false;
         };
-        self.move_focused_to_output_id(output_id, Some(direction))
+        self.move_focused_to_output_id(output_id, Some(direction), workspace)
     }
 
     /// moves the focused window to the next or previous monitor
-    pub(crate) fn cycle_focused_to_output(&mut self, direction: CycleDirection) -> bool {
+    pub(crate) fn cycle_focused_to_output(
+        &mut self,
+        direction: CycleDirection,
+        workspace: OutputMoveWorkspace,
+    ) -> bool {
         let Some(output_id) = self.cycled_output(direction) else {
             debug!(?direction, "output cycle ignored: no other monitor");
             return false;
         };
         // cycle names a monitor rather than an edge, so the window enters at
         // the destination layout's own slot
-        self.move_focused_to_output_id(output_id, None)
+        self.move_focused_to_output_id(output_id, None, workspace)
     }
 
     fn move_focused_to_output_id(
         &mut self,
         output_id: OutputId,
         entering: Option<Direction>,
+        policy: OutputMoveWorkspace,
     ) -> bool {
-        let Some(workspace) = self
+        let Some(visible) = self
             .outputs
             .iter()
             .find(|output| output.id == output_id)
@@ -206,7 +221,44 @@ impl DesktopState {
         else {
             return false;
         };
-        self.move_focused_between_workspaces_entering(workspace.into(), Some(output_id), entering)
+        let workspace = match policy {
+            OutputMoveWorkspace::Visible => visible,
+            OutputMoveWorkspace::KeepNumber => {
+                if self.workspace_mode != sweets_config::WorkspaceMode::PerMonitor {
+                    return false;
+                }
+                let Some(number) = self
+                    .focused()
+                    .and_then(|view| self.workspace_for_view(view))
+                    .and_then(|workspace| workspace.numbered())
+                    .map(WorkspaceId::number)
+                else {
+                    return false;
+                };
+                let target = WorkspaceId::for_output(number, output_id);
+                let Some(unscoped) = WorkspaceId::from_number(number) else {
+                    return false;
+                };
+                // pin may assign this number to another connected output
+                if self.resolve_workspace_request(unscoped, Some(output_id)) != Some(target)
+                    || !self.workspace_enabled(target)
+                {
+                    return false;
+                }
+                target
+            }
+        };
+        if !self.move_focused_between_workspaces_entering(
+            workspace.into(),
+            Some(output_id),
+            entering,
+        ) {
+            return false;
+        }
+        if policy == OutputMoveWorkspace::KeepNumber {
+            self.switch_workspace(workspace);
+        }
+        true
     }
 
     /// the monitor one step along the output registry, wrapping at either end
@@ -590,7 +642,7 @@ mod tests {
         assert!(desktop.focus_direction(Direction::Right, &geometry, true));
         assert_eq!(desktop.focused(), Some(right));
 
-        assert!(desktop.move_focused_to_output(Direction::Left));
+        assert!(desktop.move_focused_to_output(Direction::Left, OutputMoveWorkspace::Visible));
         assert_eq!(desktop.output_name_for_view(right), Some("left"));
         assert_eq!(desktop.focused(), Some(right));
         assert!(desktop.is_floating(right));
@@ -600,6 +652,158 @@ mod tests {
                 && geometry.location.1 >= 0
                 && geometry.location.1 < 600
         }));
+    }
+
+    #[test]
+    fn keep_number_moves_to_hidden_per_monitor_workspace_and_reveals_it() {
+        let mut desktop = DesktopState::default();
+        assert!(desktop.replace_workspace_mode(sweets_config::WorkspaceMode::PerMonitor));
+        desktop.sync_outputs(vec![output("left", 0), output("right", 800)]);
+        assert!(desktop.switch_workspace(workspace(3)));
+        let moved = desktop.create_view(false).expect("view");
+        assert!(desktop.map_view(moved));
+        let left_id = desktop.selected_output.expect("left output");
+
+        assert!(desktop.focus_output(Direction::Right));
+        assert!(desktop.switch_workspace(workspace(3)));
+        let same_number_occupant = desktop.create_view(false).expect("view");
+        assert!(desktop.map_view(same_number_occupant));
+        assert!(desktop.switch_workspace(workspace(7)));
+        let right_id = desktop.selected_output.expect("right output");
+        let occupant = desktop.create_view(false).expect("view");
+        assert!(desktop.map_view(occupant));
+        assert!(desktop.focus_output(Direction::Left));
+
+        assert!(desktop.move_focused_to_output(Direction::Right, OutputMoveWorkspace::KeepNumber));
+        assert_eq!(
+            desktop.workspace_for_view(moved),
+            Some(WorkspaceId::for_output(3, right_id).into())
+        );
+        assert_eq!(
+            desktop.workspace_on_output("right"),
+            Some(WorkspaceId::for_output(3, right_id))
+        );
+        assert_eq!(desktop.selected_output_name(), Some("right"));
+        assert_eq!(desktop.focused(), Some(moved));
+        assert!(desktop.is_visible(moved));
+        assert!(desktop.is_visible(same_number_occupant));
+        assert!(!desktop.is_visible(occupant));
+
+        assert!(desktop.move_focused_to_output(Direction::Left, OutputMoveWorkspace::KeepNumber));
+        assert_eq!(
+            desktop.workspace_for_view(moved),
+            Some(WorkspaceId::for_output(3, left_id).into())
+        );
+        assert_eq!(
+            desktop.workspace_on_output("left"),
+            Some(WorkspaceId::for_output(3, left_id))
+        );
+        assert_eq!(desktop.focused(), Some(moved));
+
+        assert!(desktop.focus_output(Direction::Right));
+        assert!(desktop.switch_workspace(workspace(7)));
+        assert!(desktop.focus_output(Direction::Left));
+        assert!(desktop.move_focused_to_output(Direction::Right, OutputMoveWorkspace::Visible));
+        assert_eq!(
+            desktop.workspace_for_view(moved),
+            Some(WorkspaceId::for_output(7, right_id).into())
+        );
+        assert_eq!(desktop.focused(), Some(moved));
+
+        assert!(
+            desktop
+                .cycle_focused_to_output(CycleDirection::Previous, OutputMoveWorkspace::KeepNumber)
+        );
+        assert_eq!(
+            desktop.workspace_for_view(moved),
+            Some(WorkspaceId::for_output(7, left_id).into())
+        );
+        assert_eq!(
+            desktop.workspace_on_output("left"),
+            Some(WorkspaceId::for_output(7, left_id))
+        );
+        assert_eq!(desktop.selected_output_name(), Some("left"));
+        assert_eq!(desktop.focused(), Some(moved));
+    }
+
+    #[test]
+    fn keep_number_refuses_shared_pinned_and_disconnected_destinations() {
+        let mut shared = DesktopState::default();
+        shared.sync_outputs(vec![output("left", 0), output("right", 800)]);
+        let view = shared.create_view(false).expect("view");
+        assert!(shared.map_view(view));
+        assert!(!shared.move_focused_to_output(Direction::Right, OutputMoveWorkspace::KeepNumber));
+        assert_eq!(shared.workspace_for_view(view), Some(workspace(1).into()));
+
+        let mut desktop = DesktopState::default();
+        assert!(desktop.replace_workspace_mode(sweets_config::WorkspaceMode::PerMonitor));
+        let config = workspace_rules(br#"sweets.workspace(3, { monitor = "left" })"#);
+        desktop.set_workspace_rules(config.workspace_rules());
+        desktop.sync_outputs(vec![output("left", 0), output("right", 800)]);
+        desktop.switch_workspace(workspace(3));
+        let view = desktop.create_view(false).expect("view");
+        assert!(desktop.map_view(view));
+        let origin = desktop.workspace_for_view(view);
+        assert!(!desktop.move_focused_to_output(Direction::Right, OutputMoveWorkspace::KeepNumber));
+        assert_eq!(desktop.workspace_for_view(view), origin);
+        assert_eq!(desktop.selected_output_name(), Some("left"));
+
+        let stale_id = desktop
+            .outputs
+            .iter()
+            .find(|output| output.name == "right")
+            .expect("right")
+            .id;
+        desktop.sync_outputs(vec![output("left", 0)]);
+        assert!(!desktop.move_focused_to_output_id(
+            stale_id,
+            Some(Direction::Right),
+            OutputMoveWorkspace::KeepNumber
+        ));
+        assert_eq!(desktop.workspace_for_view(view), origin);
+    }
+
+    #[test]
+    fn keep_number_uses_existing_floating_and_covering_move_rules() {
+        let mut desktop = DesktopState::default();
+        assert!(desktop.replace_workspace_mode(sweets_config::WorkspaceMode::PerMonitor));
+        desktop.sync_outputs(vec![output("left", 0), output("right", 800)]);
+        assert!(desktop.switch_workspace(workspace(3)));
+        let floating = desktop.create_view(true).expect("view");
+        assert!(desktop.map_view(floating));
+        let before = desktop.target(floating).expect("floating geometry");
+        assert!(desktop.move_focused_to_output(Direction::Right, OutputMoveWorkspace::KeepNumber));
+        assert!(desktop.is_floating(floating));
+        assert_eq!(
+            desktop.target(floating),
+            Some(LayoutRect::new(
+                (before.location.0 + 800, before.location.1),
+                before.size,
+            ))
+        );
+
+        assert!(desktop.set_fullscreen(floating, None, true));
+        assert!(desktop.move_focused_to_output(Direction::Left, OutputMoveWorkspace::KeepNumber));
+        assert!(!desktop.is_fullscreen(floating));
+        assert!(desktop.is_floating(floating));
+        assert_eq!(desktop.focused(), Some(floating));
+        assert!(desktop.set_maximized(floating, true));
+        assert!(desktop.move_focused_to_output(Direction::Right, OutputMoveWorkspace::KeepNumber));
+        assert!(!desktop.is_maximized(floating));
+        assert!(desktop.is_floating(floating));
+    }
+
+    #[test]
+    fn keep_number_refuses_special_workspace_origin() {
+        let mut desktop = DesktopState::default();
+        assert!(desktop.replace_workspace_mode(sweets_config::WorkspaceMode::PerMonitor));
+        desktop.sync_outputs(vec![output("left", 0), output("right", 800)]);
+        let view = desktop.create_view(false).expect("view");
+        assert!(desktop.map_view(view));
+        assert!(desktop.move_focused_to_special_workspace(&sweets_config::SpecialName::default()));
+        let origin = desktop.workspace_for_view(view);
+        assert!(!desktop.move_focused_to_output(Direction::Right, OutputMoveWorkspace::KeepNumber));
+        assert_eq!(desktop.workspace_for_view(view), origin);
     }
 
     #[test]

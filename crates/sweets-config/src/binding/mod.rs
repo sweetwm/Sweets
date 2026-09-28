@@ -308,6 +308,8 @@ pub enum BindingAction {
     MoveDirection(Direction),
     MoveToOutput(Direction),
     MoveToOutputCycle(CycleDirection),
+    MoveToOutputKeepNumber(Direction),
+    MoveToOutputCycleKeepNumber(CycleDirection),
     SwitchWorkspace {
         number: u8,
         spawn: Option<DirectCommand>,

@@ -337,6 +337,7 @@ pub(super) fn capabilities() -> Capabilities {
             "focus_output",
             "move",
             "move_to_output",
+            "move_to_output_keep_number",
             "move_window_to_output",
             "move_window_to_output_id",
             "switch_workspace",
