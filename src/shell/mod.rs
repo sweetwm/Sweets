@@ -11,8 +11,8 @@ use tracing::{debug, info};
 use crate::{
     desktop::{
         ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction,
-        LayoutResetScope, OutputDescriptor, ResizeAxis, ResizeDirection, RevealIntent, ViewId,
-        WorkspaceId,
+        LayoutResetScope, OutputDescriptor, OutputMoveWorkspace, ResizeAxis, ResizeDirection,
+        RevealIntent, ViewId, WorkspaceId,
     },
     layout::LayoutRect,
 };
@@ -1077,13 +1077,14 @@ impl ShellState {
     pub(crate) fn move_focused_to_output(
         &mut self,
         direction: Direction,
+        workspace: OutputMoveWorkspace,
     ) -> Option<KeyboardFocusChange> {
         let moved = self.desktop.focused();
         let source_output = moved
             .and_then(|id| self.desktop.output_name_for_view(id))
             .map(str::to_owned);
         self.capture_resize_presentation();
-        if !self.desktop.move_focused_to_output(direction) {
+        if !self.desktop.move_focused_to_output(direction, workspace) {
             self.finish_resize_transactions();
             return self.deliver_keyboard_focus();
         }
@@ -1095,13 +1096,14 @@ impl ShellState {
     pub(crate) fn cycle_focused_to_output(
         &mut self,
         direction: CycleDirection,
+        workspace: OutputMoveWorkspace,
     ) -> Option<KeyboardFocusChange> {
         let moved = self.desktop.focused();
         let source_output = moved
             .and_then(|id| self.desktop.output_name_for_view(id))
             .map(str::to_owned);
         self.capture_resize_presentation();
-        if !self.desktop.cycle_focused_to_output(direction) {
+        if !self.desktop.cycle_focused_to_output(direction, workspace) {
             self.finish_resize_transactions();
             return self.deliver_keyboard_focus();
         }

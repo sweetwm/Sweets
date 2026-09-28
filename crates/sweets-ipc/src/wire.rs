@@ -288,6 +288,20 @@ mod tests {
 
     #[test]
     fn targeted_output_id_is_typed_and_rejects_extra_fields() {
+        let keep_number = Request {
+            version: PROTOCOL_VERSION,
+            id: 11,
+            request: RequestKind::Action(Action::MoveToOutputKeepNumber(crate::Direction::Right)),
+        };
+        let encoded = encode_request(&keep_number).expect("keep-number action must serialize");
+        let mut decoder = FrameDecoder::new();
+        assert_eq!(
+            decoder
+                .push(&encoded)
+                .expect("keep-number action must decode"),
+            Some(keep_number)
+        );
+
         let request = Request {
             version: PROTOCOL_VERSION,
             id: 10,

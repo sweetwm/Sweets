@@ -518,10 +518,28 @@ impl State {
                     self.move_focused(direction);
                 }
                 input::Action::MoveToOutput(direction) => {
-                    self.move_focused_to_output(direction);
+                    self.move_focused_to_output(
+                        direction,
+                        crate::desktop::OutputMoveWorkspace::Visible,
+                    );
                 }
                 input::Action::MoveToOutputCycle(direction) => {
-                    self.cycle_focused_to_output(direction);
+                    self.cycle_focused_to_output(
+                        direction,
+                        crate::desktop::OutputMoveWorkspace::Visible,
+                    );
+                }
+                input::Action::MoveToOutputKeepNumber(direction) => {
+                    self.move_focused_to_output(
+                        direction,
+                        crate::desktop::OutputMoveWorkspace::KeepNumber,
+                    );
+                }
+                input::Action::MoveToOutputCycleKeepNumber(direction) => {
+                    self.cycle_focused_to_output(
+                        direction,
+                        crate::desktop::OutputMoveWorkspace::KeepNumber,
+                    );
                 }
                 input::Action::MoveToWorkspace(workspace) => {
                     self.move_focused_to_workspace(workspace);

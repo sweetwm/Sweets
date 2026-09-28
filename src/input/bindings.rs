@@ -68,6 +68,8 @@ pub(crate) enum Action {
     MoveDirection(Direction),
     MoveToOutput(Direction),
     MoveToOutputCycle(CycleDirection),
+    MoveToOutputKeepNumber(Direction),
+    MoveToOutputCycleKeepNumber(CycleDirection),
     MoveToWorkspace(WorkspaceId),
     MoveToRelativeWorkspace(CycleDirection),
     Quit {
@@ -157,6 +159,8 @@ impl Action {
             Self::MoveDirection(_) => "move-direction",
             Self::MoveToOutput(_) => "move-to-output",
             Self::MoveToOutputCycle(_) => "move-to-output-cycle",
+            Self::MoveToOutputKeepNumber(_) => "move-to-output-keep-number",
+            Self::MoveToOutputCycleKeepNumber(_) => "move-to-output-cycle-keep-number",
             Self::MoveToWorkspace(_) => "move-to-workspace",
             Self::MoveToRelativeWorkspace(_) => "move-to-relative-workspace",
             Self::Quit { .. } => "quit",
@@ -1388,6 +1392,12 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         }
         BindingAction::MoveToOutputCycle(direction) => {
             Action::MoveToOutputCycle(runtime_cycle(*direction))
+        }
+        BindingAction::MoveToOutputKeepNumber(direction) => {
+            Action::MoveToOutputKeepNumber(runtime_direction(*direction))
+        }
+        BindingAction::MoveToOutputCycleKeepNumber(direction) => {
+            Action::MoveToOutputCycleKeepNumber(runtime_cycle(*direction))
         }
         BindingAction::SwitchWorkspace { number, spawn } => Action::SwitchWorkspace {
             workspace: WorkspaceId::from_number(*number)?,

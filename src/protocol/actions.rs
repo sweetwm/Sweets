@@ -1,6 +1,6 @@
 use crate::desktop::{
-    ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, Direction, LayoutResetScope, ResizeAxis,
-    ResizeDirection, ViewId, WorkspaceId,
+    ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, Direction, LayoutResetScope,
+    OutputMoveWorkspace, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
 };
 use crate::shell::CloseOutcome;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -1057,14 +1057,18 @@ impl State {
         self.shell.replace_drag_center_cursor(enabled);
     }
 
-    pub(crate) fn move_focused_to_output(&mut self, direction: Direction) {
+    pub(crate) fn move_focused_to_output(
+        &mut self,
+        direction: Direction,
+        workspace: OutputMoveWorkspace,
+    ) {
         if self.is_session_locked() {
             return;
         }
         self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
-        let change = self.shell.move_focused_to_output(direction);
+        let change = self.shell.move_focused_to_output(direction, workspace);
         self.apply_keyboard_focus(change);
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
@@ -1074,14 +1078,18 @@ impl State {
     }
 
     /// moves the focused window to the next or previous monitor
-    pub(crate) fn cycle_focused_to_output(&mut self, direction: CycleDirection) {
+    pub(crate) fn cycle_focused_to_output(
+        &mut self,
+        direction: CycleDirection,
+        workspace: OutputMoveWorkspace,
+    ) {
         if self.is_session_locked() {
             return;
         }
         self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
-        let change = self.shell.cycle_focused_to_output(direction);
+        let change = self.shell.cycle_focused_to_output(direction, workspace);
         self.apply_keyboard_focus(change);
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();

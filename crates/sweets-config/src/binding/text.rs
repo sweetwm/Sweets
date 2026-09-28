@@ -150,6 +150,21 @@ impl BindingAction {
             ),
             Self::MoveToOutputCycle(CycleDirection::Next) => "move_output_next",
             Self::MoveToOutputCycle(CycleDirection::Previous) => "move_output_prev",
+            Self::MoveToOutputKeepNumber(direction) => by_direction(
+                *direction,
+                [
+                    "move_output_keep_number_left",
+                    "move_output_keep_number_right",
+                    "move_output_keep_number_up",
+                    "move_output_keep_number_down",
+                ],
+            ),
+            Self::MoveToOutputCycleKeepNumber(CycleDirection::Next) => {
+                "move_output_keep_number_next"
+            }
+            Self::MoveToOutputCycleKeepNumber(CycleDirection::Previous) => {
+                "move_output_keep_number_prev"
+            }
             Self::SwitchWorkspace { .. } => "workspace",
             Self::SwitchToEmptyWorkspace => "workspace_empty",
             Self::MoveToWorkspace(_) => "workspace_move",

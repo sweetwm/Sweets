@@ -588,6 +588,14 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
             BindingAction::FocusOutput(Direction::Left),
         ),
         ("move_output_up", BindingAction::MoveToOutput(Direction::Up)),
+        (
+            "move_output_keep_number_right",
+            BindingAction::MoveToOutputKeepNumber(Direction::Right),
+        ),
+        (
+            "move_output_keep_number_next",
+            BindingAction::MoveToOutputCycleKeepNumber(CycleDirection::Next),
+        ),
         // column actions must win over the generic focus_ and move_ prefixes
         (
             "consume_or_expel_left",

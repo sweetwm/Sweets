@@ -75,7 +75,17 @@ impl State {
                 None
             }
             Action::MoveToOutput(direction) => {
-                self.move_focused_to_output(direction.into());
+                self.move_focused_to_output(
+                    direction.into(),
+                    crate::desktop::OutputMoveWorkspace::Visible,
+                );
+                None
+            }
+            Action::MoveToOutputKeepNumber(direction) => {
+                self.move_focused_to_output(
+                    direction.into(),
+                    crate::desktop::OutputMoveWorkspace::KeepNumber,
+                );
                 None
             }
             Action::MoveWindowToOutput(WindowDirection { window, direction }) => {

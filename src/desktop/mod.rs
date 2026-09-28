@@ -41,7 +41,8 @@ pub(crate) use workspace::WorkspacePreview;
 pub(crate) use floating::{AspectRatio, GrabKind, ResizeEdge};
 pub(crate) use navigation::{CycleDirection, Direction};
 pub(crate) use output::{
-    OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
+    OutputMoveWorkspace, OutputPlacement, OutputPlacementError, OutputPlacementInput,
+    resolve_output_placements,
 };
 pub(crate) use placement::{TiledMove, TiledMoveAnchor};
 pub(crate) use reset::LayoutResetScope;
