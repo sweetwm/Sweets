@@ -473,6 +473,7 @@ mod tests {
             description: Some(escaped(crate::MAX_BINDING_DESCRIPTION_BYTES)),
             allow_when_locked: false,
             allow_inhibiting: true,
+            allow_extra_modifiers: false,
             all_modes: false,
             repeating: false,
             on: crate::BindingEdge::Press,

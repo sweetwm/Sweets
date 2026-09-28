@@ -303,6 +303,16 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
     };
     let mut options = ParsedBindingOptions::default();
     for_each_field(table, "binding options", |key, value| match key.as_str() {
+        "allow_extra_modifiers" => {
+            if entry != BindEntry::Key {
+                return Err(schema_error(
+                    "binding option allow_extra_modifiers is accepted only by sweets.bind",
+                ));
+            }
+            options.common.allow_extra_modifiers =
+                boolean_value(value, "binding option allow_extra_modifiers")?;
+            Ok(())
+        }
         "allow_inhibiting" => {
             if entry != BindEntry::Key {
                 return Err(schema_error(format!(

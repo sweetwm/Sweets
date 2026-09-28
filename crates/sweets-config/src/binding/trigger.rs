@@ -41,6 +41,10 @@ impl BindingModifiers {
     pub const fn intersects(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }
+
+    pub const fn contains(self, required: Self) -> bool {
+        self.0 & required.0 == required.0
+    }
     pub(crate) const fn bits(self) -> u8 {
         self.0
     }
@@ -61,6 +65,9 @@ impl BindingKey {
     pub const fn keysym(self) -> u32 {
         self.keysym
     }
+    pub const fn modifiers(self) -> BindingModifiers {
+        self.modifiers
+    }
     pub(crate) const fn parts(self) -> (BindingModifiers, u32) {
         (self.modifiers, self.keysym)
     }
@@ -80,6 +87,10 @@ impl BindingKeyCode {
 
     pub const fn code(self) -> u32 {
         self.code
+    }
+
+    pub const fn modifiers(self) -> BindingModifiers {
+        self.modifiers
     }
 
     pub(crate) const fn parts(self) -> (BindingModifiers, u32) {

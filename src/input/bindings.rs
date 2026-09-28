@@ -306,6 +306,8 @@ pub(crate) enum ButtonMatch {
 struct ModeTrie {
     name: Option<Arc<str>>,
     nodes: Vec<ShortcutNode>,
+    extra_keysyms: HashMap<u32, (BindingModifiers, usize)>,
+    extra_keycodes: HashMap<u32, (BindingModifiers, usize)>,
     scroll_modifiers: Vec<ScrollModifiers>,
     release_keysyms: HashSet<u32>,
     release_keycodes: HashSet<u32>,
@@ -442,7 +444,7 @@ pub(super) fn binding_modifiers(modifiers: &ModifiersState) -> Option<BindingMod
 }
 
 /// physical key edge wins over a symbol edge with the same modifiers
-fn key_child(
+fn exact_key_child(
     nodes: &[ShortcutNode],
     starting_node: usize,
     modifiers: Option<BindingModifiers>,
@@ -464,6 +466,32 @@ fn key_child(
                     .copied()
             })
         })
+}
+
+/// exact chords win over permissive chords, physical keys win within each tier
+fn key_child(
+    trie: &ModeTrie,
+    starting_node: usize,
+    modifiers: Option<BindingModifiers>,
+    keycode: Keycode,
+    keysym: Option<u32>,
+) -> Option<usize> {
+    let active = modifiers?;
+    exact_key_child(&trie.nodes, starting_node, modifiers, keycode, keysym).or_else(|| {
+        if starting_node != 0 {
+            return None;
+        }
+        let matches = |(required, _): &(BindingModifiers, usize)| active.contains(*required);
+        trie.extra_keycodes
+            .get(&keycode.raw())
+            .filter(|candidate| matches(candidate))
+            .or_else(|| {
+                keysym
+                    .and_then(|keysym| trie.extra_keysyms.get(&keysym))
+                    .filter(|candidate| matches(candidate))
+            })
+            .map(|(_, node)| *node)
+    })
 }
 
 impl ShortcutState {
@@ -581,6 +609,8 @@ fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> Mo
     let mut trie = ModeTrie {
         name,
         nodes: vec![ShortcutNode::default()],
+        extra_keysyms: HashMap::new(),
+        extra_keycodes: HashMap::new(),
         scroll_modifiers: Vec::new(),
         release_keysyms: HashSet::new(),
         release_keycodes: HashSet::new(),
@@ -615,6 +645,19 @@ fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> Mo
         }
         if trie.nodes[node].action.replace(action).is_some() {
             error!("discarding a duplicate canonical configured binding");
+        }
+        if binding.allows_extra_modifiers() {
+            match binding.sequence() {
+                [BindingTrigger::Key(key)] => {
+                    trie.extra_keysyms
+                        .insert(key.keysym(), (key.modifiers(), node));
+                }
+                [BindingTrigger::KeyCode(key)] => {
+                    trie.extra_keycodes
+                        .insert(key.code(), (key.modifiers(), node));
+                }
+                _ => error!("discarding an invalid permissive key binding"),
+            }
         }
         if allows_inhibited {
             for node in path {
@@ -660,6 +703,124 @@ impl ModeTrie {
             modifiers,
             allows_when_locked,
         });
+    }
+}
+
+#[cfg(test)]
+mod extra_modifier_tests {
+    use std::{path::Path, time::Instant};
+
+    use smithay::{
+        backend::input::{KeyState, Keycode},
+        input::keyboard::{FilterResult, keysyms as key},
+    };
+    use sweets_config::BindingModifiers;
+
+    use super::{Action, ShortcutEvent, ShortcutState};
+
+    fn press(
+        source: &str,
+        modifiers: BindingModifiers,
+        code: u32,
+        symbol: u32,
+        inhibited: bool,
+        locked: bool,
+    ) -> FilterResult<Option<Action>> {
+        let config =
+            sweets_config::load_source(Path::new("/test/extra-modifiers.lua"), source.as_bytes())
+                .expect("valid binding configuration");
+        let mut shortcuts = ShortcutState::new(&config);
+        match shortcuts.filter_event(
+            ShortcutEvent {
+                keycode: Keycode::new(code),
+                state: KeyState::Pressed,
+                modifiers: Some(modifiers),
+                keysym: Some(symbol),
+                virtual_terminal: None,
+                locked,
+            },
+            inhibited,
+            Instant::now(),
+        ) {
+            FilterResult::Forward => FilterResult::Forward,
+            FilterResult::Intercept(action) => {
+                FilterResult::Intercept(action.map(|action| action.action))
+            }
+        }
+    }
+
+    #[test]
+    fn media_binding_accepts_each_extra_modifier() {
+        let source = r#"sweets.bind("XF86AudioMute", "close", { allow_extra_modifiers = true })"#;
+        for held in [
+            BindingModifiers::new(false, true, false, false),
+            BindingModifiers::new(true, false, false, false),
+            BindingModifiers::new(false, false, true, false),
+            BindingModifiers::new(false, false, false, true),
+            BindingModifiers::with_levels(false, false, false, false, true, false),
+        ] {
+            assert!(
+                matches!(
+                    press(source, held, 121, key::KEY_XF86AudioMute, false, false),
+                    FilterResult::Intercept(Some(Action::Close))
+                ),
+                "modifier {held:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_symbol_wins_over_permissive_physical_key() {
+        let source = r#"
+            sweets.bind("code:121", "close", { allow_extra_modifiers = true })
+            sweets.bind("Shift+XF86AudioMute", "reload")
+        "#;
+        assert!(matches!(
+            press(
+                source,
+                BindingModifiers::new(false, true, false, false),
+                121,
+                key::KEY_XF86AudioMute,
+                false,
+                false
+            ),
+            FilterResult::Intercept(Some(Action::ReloadConfig))
+        ));
+    }
+
+    #[test]
+    fn physical_fallback_survives_keysym_translation() {
+        let source = r#"sweets.bind("code:121", "close", { allow_extra_modifiers = true })"#;
+        assert!(matches!(
+            press(
+                source,
+                BindingModifiers::new(false, true, false, false),
+                121,
+                key::KEY_F8,
+                false,
+                false
+            ),
+            FilterResult::Intercept(Some(Action::Close))
+        ));
+    }
+
+    #[test]
+    fn permissive_match_keeps_inhibition_and_lock_gates() {
+        let source = r#"sweets.bind("XF86AudioMute", "close", { allow_extra_modifiers = true })"#;
+        let shift = BindingModifiers::new(false, true, false, false);
+        for (inhibited, locked) in [(true, false), (false, true)] {
+            assert!(matches!(
+                press(
+                    source,
+                    shift,
+                    121,
+                    key::KEY_XF86AudioMute,
+                    inhibited,
+                    locked
+                ),
+                FilterResult::Forward
+            ));
+        }
     }
 }
 
@@ -939,9 +1100,10 @@ impl ShortcutState {
         let mode = self.resolving_mode(event.locked);
         // a mode change and a lock both clear the pending sequence, so a
         // retained node always indexes the set now resolving
-        let Some(nodes) = self.modes.get(mode).map(|trie| trie.nodes.as_slice()) else {
+        let Some(trie) = self.modes.get(mode) else {
             return FilterResult::Forward;
         };
+        let nodes = trie.nodes.as_slice();
         if self.pending.is_some_and(|pending| now >= pending.deadline) {
             self.pending = None;
         }
@@ -957,7 +1119,7 @@ impl ShortcutState {
 
         let starting_node = self.pending.map_or(0, |pending| pending.node);
         let Some(child) = key_child(
-            nodes,
+            trie,
             starting_node,
             event.modifiers,
             event.keycode,
@@ -999,7 +1161,8 @@ impl ShortcutState {
     fn run_release_binding(&mut self, event: &ShortcutEvent, inhibited: bool, now: Instant) {
         let mode = self.resolving_mode(event.locked);
         let Some(node) = self.modes.get_mut(mode).and_then(|trie| {
-            let child = key_child(&trie.nodes, 0, event.modifiers, event.keycode, event.keysym)?;
+            let child =
+                exact_key_child(&trie.nodes, 0, event.modifiers, event.keycode, event.keysym)?;
             trie.nodes.get_mut(child)
         }) else {
             return;
@@ -3074,7 +3237,7 @@ mod repeat_tests {
             Path::new("/test/sweets.lua"),
             br#"
                 sweets.bind("XF86AudioRaiseVolume", "spawn", { "up" },
-                            { repeating = true, cooldown = 100 })
+                            { repeating = true, cooldown = 100, allow_extra_modifiers = true })
                 sweets.bind("XF86AudioMute", "spawn", { "mute" }, { cooldown = 300 })
                 sweets.bind_mouse("MOD+BTN_MIDDLE", "close", { cooldown = 300 })
                 sweets.bind("MOD+r", "mode", "resize")
@@ -3093,10 +3256,21 @@ mod repeat_tests {
         keysym: u32,
         now: Instant,
     ) -> FilterResult<Option<Action>> {
+        key_with_modifiers(shortcuts, keycode, state, keysym, NONE, now)
+    }
+
+    fn key_with_modifiers(
+        shortcuts: &mut ShortcutState,
+        keycode: Keycode,
+        state: KeyState,
+        keysym: u32,
+        modifiers: Option<BindingModifiers>,
+        now: Instant,
+    ) -> FilterResult<Option<Action>> {
         let event = ShortcutEvent {
             keycode,
             state,
-            modifiers: NONE,
+            modifiers,
             keysym: Some(keysym),
             virtual_terminal: None,
             locked: false,
@@ -3129,7 +3303,14 @@ mod repeat_tests {
         let start = Instant::now();
         let volume = key::KEY_XF86AudioRaiseVolume;
         assert!(matches!(
-            key(&mut shortcuts, VOLUME, KeyState::Pressed, volume, start),
+            key_with_modifiers(
+                &mut shortcuts,
+                VOLUME,
+                KeyState::Pressed,
+                volume,
+                SUPER,
+                start
+            ),
             FilterResult::Intercept(Some(Action::Spawn(_)))
         ));
         let revision = scheduled(&mut shortcuts);
@@ -3143,7 +3324,14 @@ mod repeat_tests {
             Some(true)
         );
         assert!(matches!(
-            key(&mut shortcuts, VOLUME, KeyState::Released, volume, start),
+            key_with_modifiers(
+                &mut shortcuts,
+                VOLUME,
+                KeyState::Released,
+                volume,
+                SUPER,
+                start
+            ),
             FilterResult::Intercept(None)
         ));
         assert!(matches!(

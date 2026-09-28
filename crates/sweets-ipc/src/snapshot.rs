@@ -658,6 +658,7 @@ pub struct BindingSnapshot {
     pub description: Option<String>,
     pub allow_when_locked: bool,
     pub allow_inhibiting: bool,
+    pub allow_extra_modifiers: bool,
     pub all_modes: bool,
     pub repeating: bool,
     pub on: BindingEdge,
