@@ -42,6 +42,20 @@ pub(crate) struct NativeFrameState {
 }
 
 impl NativeBackend {
+    pub(crate) fn replace_render_config(
+        &mut self,
+        config: sweets_config::NativeRenderConfig,
+    ) -> bool {
+        if self.render_config == config {
+            return false;
+        }
+        self.render_config = config;
+        for device in self.devices.values_mut() {
+            device.replace_render_config(config);
+        }
+        true
+    }
+
     pub(crate) fn permit_queue_retries(&mut self) {
         for device in self.devices.values_mut() {
             device.permit_queue_retries();

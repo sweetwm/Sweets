@@ -43,6 +43,7 @@ pub(super) struct NativeDrmDevice {
     gpu: NativeGpu,
     outputs: Vec<NativeOutput>,
     clear_color: [f32; 4],
+    render_config: sweets_config::NativeRenderConfig,
     registration: Option<RegistrationToken>,
 }
 
@@ -113,6 +114,7 @@ impl NativeDrmDevice {
         path: PathBuf,
         session: &mut libseat::LibSeatSession,
         clear_color: [f32; 4],
+        render_config: sweets_config::NativeRenderConfig,
     ) -> Result<(Self, NativeDrmSource), NativeBackendError> {
         let fd = session
             .open(&path, OFlags::RDWR | OFlags::CLOEXEC)
@@ -147,6 +149,7 @@ impl NativeDrmDevice {
             gpu,
             outputs: Vec::new(),
             clear_color,
+            render_config,
             registration: None,
         };
         info!(
@@ -183,6 +186,13 @@ impl NativeDrmDevice {
 
     pub(super) fn outputs_mut(&mut self) -> impl Iterator<Item = &mut NativeOutput> {
         self.outputs.iter_mut()
+    }
+
+    pub(super) fn replace_render_config(&mut self, config: sweets_config::NativeRenderConfig) {
+        self.render_config = config;
+        for output in &mut self.outputs {
+            output.replace_render_config(config);
+        }
     }
 
     pub(super) fn render(

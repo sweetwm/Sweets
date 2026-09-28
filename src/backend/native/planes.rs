@@ -20,6 +20,7 @@ impl PlanePolicy {
         scene: &[SceneElement],
         fullscreen: bool,
         secure_scene: bool,
+        disable_cursor_plane: bool,
     ) -> Self {
         let mut output_elements = scene
             .iter()
@@ -48,6 +49,7 @@ impl PlanePolicy {
             constant_alpha_opaque,
             has_effect,
             secure_scene,
+            disable_cursor_plane,
             normal_transform: transform == Transform::Normal,
         })
     }
@@ -61,7 +63,7 @@ impl PlanePolicy {
                 && !inputs.has_effect
                 && !inputs.secure_scene
                 && inputs.normal_transform,
-            cursor: !inputs.secure_scene,
+            cursor: !inputs.secure_scene && !inputs.disable_cursor_plane,
             inputs,
         }
     }
@@ -94,6 +96,7 @@ pub(super) struct PlanePolicyInputs {
     pub(super) constant_alpha_opaque: bool,
     pub(super) has_effect: bool,
     pub(super) secure_scene: bool,
+    pub(super) disable_cursor_plane: bool,
     pub(super) normal_transform: bool,
 }
 
@@ -110,6 +113,7 @@ mod tests {
         constant_alpha_opaque: true,
         has_effect: false,
         secure_scene: false,
+        disable_cursor_plane: false,
         normal_transform: true,
     };
 
@@ -173,6 +177,33 @@ mod tests {
             })
             .cursor
         );
+    }
+
+    #[test]
+    fn configured_veto_disables_only_cursor_scanout_and_lock_still_wins() {
+        let policy = PlanePolicy::from_inputs(PlanePolicyInputs {
+            disable_cursor_plane: true,
+            ..ELIGIBLE
+        });
+        assert!(policy.primary);
+        assert!(!policy.cursor);
+        assert!(
+            !policy
+                .frame_flags()
+                .contains(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT)
+        );
+        assert!(
+            policy
+                .frame_flags()
+                .contains(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY)
+        );
+
+        let locked = PlanePolicy::from_inputs(PlanePolicyInputs {
+            secure_scene: true,
+            ..ELIGIBLE
+        });
+        assert!(!locked.cursor);
+        assert!(!locked.primary);
     }
 
     #[test]

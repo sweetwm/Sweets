@@ -64,6 +64,7 @@ pub(crate) struct NativeBackend {
     input_drain: input_source::InputDrainRequest,
     session: libseat::LibSeatSession,
     clear_color: [f32; 4],
+    render_config: sweets_config::NativeRenderConfig,
     started_at: Instant,
     monitor_rules: Vec<sweets_config::MonitorRule>,
     runtime_monitor_rules: Option<Vec<sweets_config::MonitorRule>>,
@@ -92,6 +93,7 @@ impl NativeBackend {
         clear_color: [f32; 4],
         monitor_rules: &[sweets_config::MonitorRule],
         input_config: &sweets_config::InputConfig,
+        render_config: sweets_config::NativeRenderConfig,
     ) -> Result<(Self, NativeSources), NativeBackendError> {
         let (session, session_notifier) =
             libseat::LibSeatSession::new().map_err(NativeBackendError::Session)?;
@@ -131,6 +133,7 @@ impl NativeBackend {
             input_drain,
             session,
             clear_color,
+            render_config,
             started_at: Instant::now(),
             monitor_rules: monitor_rules.to_vec(),
             runtime_monitor_rules: None,
@@ -450,7 +453,13 @@ impl NativeBackend {
             );
             return None;
         }
-        match NativeDrmDevice::open(device_id, path.clone(), &mut self.session, self.clear_color) {
+        match NativeDrmDevice::open(
+            device_id,
+            path.clone(),
+            &mut self.session,
+            self.clear_color,
+            self.render_config,
+        ) {
             Ok((device, source)) => {
                 self.devices.insert(device_id, device);
                 Some(source)

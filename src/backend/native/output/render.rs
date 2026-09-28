@@ -125,6 +125,7 @@ impl NativeOutput {
             surfaces,
             fullscreen,
             secure_scene,
+            self.render_config.disable_cursor_plane(),
         );
         self.log_plane_policy_transition(policy);
         let render_started = Instant::now();
@@ -336,9 +337,16 @@ impl NativeOutput {
                 constant_alpha_opaque = inputs.constant_alpha_opaque,
                 framebuffer_effect = inputs.has_effect,
                 secure_scene = inputs.secure_scene,
+                cursor_plane = if inputs.secure_scene {
+                    "secure-scene-veto"
+                } else if inputs.disable_cursor_plane {
+                    "disabled-by-config"
+                } else {
+                    "eligible"
+                },
                 normal_transform = inputs.normal_transform,
                 primary_enabled = policy.primary_enabled(),
-                "DRM primary-plane policy changed"
+                "DRM plane policy changed"
             );
         }
         self.last_plane_policy_inputs = Some(inputs);

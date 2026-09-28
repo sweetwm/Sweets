@@ -62,6 +62,7 @@ pub(super) struct ConnectorCandidate {
 pub(super) struct InitialOutputState {
     pub(super) output: Option<Output>,
     pub(super) powered: bool,
+    pub(super) render_config: sweets_config::NativeRenderConfig,
 }
 
 pub(crate) struct FrameCompletion {
@@ -153,6 +154,7 @@ pub(super) struct NativeOutput {
     queue_recovery: QueueRecovery,
     resume_requires_frame_discard: bool,
     powered: bool,
+    render_config: sweets_config::NativeRenderConfig,
     last_plane_policy_inputs: Option<PlanePolicyInputs>,
     last_primary_scanout: Option<bool>,
     last_hardware_cursor: Option<bool>,
@@ -256,6 +258,7 @@ impl NativeOutput {
             queue_recovery: QueueRecovery::default(),
             resume_requires_frame_discard: false,
             powered: initial.powered,
+            render_config: initial.render_config,
             last_plane_policy_inputs: None,
             last_primary_scanout: None,
             last_hardware_cursor: None,
@@ -398,6 +401,14 @@ impl NativeOutput {
     pub(super) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
         self.global_background = clear_color;
         self.refresh_clear_color();
+    }
+
+    /// force a fresh frame so KMS retires an assigned cursor plane on reload
+    pub(super) fn replace_render_config(&mut self, config: sweets_config::NativeRenderConfig) {
+        self.render_config = config;
+        self.redraw_pending = self.powered;
+        self.compositor.reset_buffer_ages();
+        self.reset_plane_tracking();
     }
 
     fn refresh_clear_color(&mut self) -> bool {

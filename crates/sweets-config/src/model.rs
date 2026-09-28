@@ -22,6 +22,7 @@ pub const DEFAULT_WORKSPACE_COUNT: u8 = WORKSPACE_COUNT_MAX;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
     general: GeneralConfig,
+    native: NativeRenderConfig,
     xwayland: XWaylandConfig,
     layout: LayoutConfig,
     layout_styles: LayoutStylesConfig,
@@ -81,6 +82,11 @@ impl Config {
     /// general visual and compositor-wide settings
     pub fn general(&self) -> &GeneralConfig {
         &self.general
+    }
+
+    /// native DRM plane preferences
+    pub fn native(&self) -> NativeRenderConfig {
+        self.native
     }
 
     /// rootless XWayland startup policy
@@ -399,6 +405,10 @@ impl Config {
         &mut self.cursor
     }
 
+    pub(crate) fn native_mut(&mut self) -> &mut NativeRenderConfig {
+        &mut self.native
+    }
+
     pub(crate) fn pointer_mut(&mut self) -> &mut PointerConfig {
         &mut self.pointer
     }
@@ -483,6 +493,7 @@ impl Config {
         let bindings = emergency_bindings(general.effective_mod_key(backend));
         Self {
             general,
+            native: NativeRenderConfig::default(),
             xwayland: XWaylandConfig::default(),
             layout: LayoutConfig::default(),
             layout_styles: LayoutStylesConfig::default(),
@@ -516,6 +527,22 @@ impl Config {
             permissions: crate::PermissionPolicy::default(),
             window_rule_deprecation: WindowRuleDeprecation::default(),
         }
+    }
+}
+
+/// Native DRM rendering preferences. Each field can only veto a plane.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct NativeRenderConfig {
+    disable_cursor_plane: bool,
+}
+
+impl NativeRenderConfig {
+    pub fn disable_cursor_plane(self) -> bool {
+        self.disable_cursor_plane
+    }
+
+    pub(crate) fn set_disable_cursor_plane(&mut self, disabled: bool) {
+        self.disable_cursor_plane = disabled;
     }
 }
 

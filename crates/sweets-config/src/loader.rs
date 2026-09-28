@@ -835,6 +835,7 @@ mod tests {
             &system_path,
             br##"
                 sweets.general({ background = "#111111", mod_key = "SUPER" })
+                sweets.native({ disable_cursor_plane = false })
                 sweets.gaps({ inner = 10, outer = 20 })
                 sweets.layout_style("tile", {
                     border = { width = 1 },
@@ -871,6 +872,7 @@ mod tests {
                     focus_cross_monitor = false,
                     move_cross_monitor = false,
                 })
+                sweets.native({ disable_cursor_plane = true })
                 sweets.gaps({ inner = 30 })
                 sweets.layout_style("tile", {
                     border = { width = 7 },
@@ -897,6 +899,8 @@ mod tests {
         let loaded = load_paths(user_path.clone(), Some(system_path))
             .unwrap_or_else(|error| panic!("layered config should load: {error}"));
         let config = loaded.config();
+
+        assert!(config.native().disable_cursor_plane());
 
         assert_eq!(loaded.path(), user_path);
         assert_eq!(
