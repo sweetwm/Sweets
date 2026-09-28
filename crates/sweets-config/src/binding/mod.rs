@@ -417,6 +417,7 @@ pub(crate) struct BindingOptions {
     pub(crate) allow_when_locked: bool,
     pub(crate) all_modes: bool,
     pub(crate) allow_inhibiting: bool,
+    pub(crate) allow_extra_modifiers: bool,
     pub(crate) cooldown: BindingCooldown,
     pub(crate) repeat: bool,
     pub(crate) on_release: bool,
@@ -429,6 +430,7 @@ impl Default for BindingOptions {
             allow_when_locked: false,
             all_modes: false,
             allow_inhibiting: true,
+            allow_extra_modifiers: false,
             cooldown: BindingCooldown::default(),
             repeat: false,
             on_release: false,
@@ -477,6 +479,10 @@ impl Binding {
 
     pub fn allows_inhibiting(&self) -> bool {
         self.options.allow_inhibiting
+    }
+
+    pub fn allows_extra_modifiers(&self) -> bool {
+        self.options.allow_extra_modifiers
     }
 
     pub fn applies_in_all_modes(&self) -> bool {
@@ -902,6 +908,29 @@ fn build_set(
             ),
         ));
     }
+    for (index, binding) in bindings.iter().enumerate() {
+        if !binding.allows_extra_modifiers() {
+            continue;
+        }
+        if bindings[index + 1..].iter().any(|other| {
+            other.allows_extra_modifiers()
+                && match (binding.sequence(), other.sequence()) {
+                    ([BindingTrigger::Key(left)], [BindingTrigger::Key(right)]) => {
+                        left.keysym() == right.keysym()
+                    }
+                    ([BindingTrigger::KeyCode(left)], [BindingTrigger::KeyCode(right)]) => {
+                        left.code() == right.code()
+                    }
+                    _ => false,
+                }
+        }) {
+            let name = owner.map_or("default", BindingModeName::as_str);
+            return Err((
+                owner_layer,
+                format!("binding mode `{name}` has overlapping allow_extra_modifiers bindings"),
+            ));
+        }
+    }
     Ok(bindings)
 }
 
@@ -951,6 +980,21 @@ fn validate(
         ));
     }
     let options = &bind.options;
+    if options.allow_extra_modifiers {
+        if !matches!(
+            sequence,
+            [BindingTrigger::Key(_) | BindingTrigger::KeyCode(_)]
+        ) {
+            return Err(format!(
+                "{declaration} may set allow_extra_modifiers only on a single keyboard trigger"
+            ));
+        }
+        if options.on_release {
+            return Err(format!(
+                "{declaration} may not combine allow_extra_modifiers with on = \"release\""
+            ));
+        }
+    }
     if bind
         .action
         .members()
@@ -1026,6 +1070,52 @@ fn validate(
 fn sequences_are_ambiguous(left: &[BindingTrigger], right: &[BindingTrigger]) -> bool {
     left.len() < right.len() && right.starts_with(left)
         || right.len() < left.len() && left.starts_with(right)
+}
+
+#[cfg(test)]
+mod extra_modifier_tests {
+    use std::path::Path;
+
+    fn load(source: &str) -> Result<crate::Config, String> {
+        crate::load_source(Path::new("/test/extra-modifiers.lua"), source.as_bytes())
+            .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn rejects_overlapping_permissive_bindings_after_mod_resolution() {
+        let error = load(
+            r#"
+                sweets.bind("XF86AudioMute", "close", { allow_extra_modifiers = true })
+                sweets.bind("Shift+XF86AudioMute", "reload", { allow_extra_modifiers = true })
+            "#,
+        )
+        .expect_err("any two permissive chords for one key overlap");
+        assert!(
+            error.contains("overlapping allow_extra_modifiers"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn permits_exact_override_of_permissive_binding() {
+        load(
+            r#"
+                sweets.bind("XF86AudioMute", "close", { allow_extra_modifiers = true })
+                sweets.bind("Shift+XF86AudioMute", "reload")
+            "#,
+        )
+        .expect("exact chord overrides a permissive chord");
+    }
+
+    #[test]
+    fn rejects_sequences_and_release_edges() {
+        for source in [
+            r#"sweets.bind("F8 F9", "close", { allow_extra_modifiers = true })"#,
+            r#"sweets.bind("F8", "close", { allow_extra_modifiers = true, on = "release" })"#,
+        ] {
+            assert!(load(source).is_err(), "accepted {source}");
+        }
+    }
 }
 
 #[cfg(test)]

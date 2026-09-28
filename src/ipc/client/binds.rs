@@ -82,6 +82,7 @@ mod tests {
                 description: None,
                 allow_when_locked: false,
                 allow_inhibiting: true,
+                allow_extra_modifiers: false,
                 all_modes: false,
                 repeating: false,
                 on: BindingEdge::Release,
