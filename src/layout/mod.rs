@@ -14,7 +14,8 @@ mod style;
 #[cfg(test)]
 pub(crate) use centered::arrange as centered;
 pub(crate) use centered::{
-    arrange_weighted as centered_weighted, resize_span as centered_resize_span,
+    CenteredPolicy, arrange_weighted as centered_weighted, resize_span as centered_resize_span,
+    uses_centered_bands,
 };
 #[cfg(test)]
 pub(crate) use columns::arrange as columns;
@@ -370,9 +371,10 @@ mod tests {
     use sweets_config::StripDirection;
 
     use super::{
-        LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, MasterCount, MasterPosition, MasterRatio,
-        SlideTie, centered, centered_weighted, columns, columns_weighted, deck, dwindle,
-        dwindle_weighted, grid, grid_weighted, master_stack, monocle,
+        CenteredPolicy, LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, MasterCount,
+        MasterPosition, MasterRatio, SlideTie, centered, centered_weighted, columns,
+        columns_weighted, deck, dwindle, dwindle_weighted, grid, grid_weighted, master_stack,
+        monocle,
     };
 
     #[test]
@@ -580,7 +582,7 @@ mod tests {
             5,
             MasterRatio::default(),
             MasterPosition::Left,
-            MasterCount::ONE,
+            CenteredPolicy::new(MasterCount::ONE, false),
             LayoutGaps::default(),
             &[1, 3, 1, 1, 3],
         );

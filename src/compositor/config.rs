@@ -253,6 +253,8 @@ impl State {
             candidate.layout().master_position() != previous.layout().master_position();
         let master_count_default_changed =
             candidate.layout().master_count() != previous.layout().master_count();
+        let center_when_single_stack_changed = candidate.layout().center_when_single_stack()
+            != previous.layout().center_when_single_stack();
         let default_layout_changed =
             candidate.layout().default_layout() != previous.layout().default_layout();
         let new_window_changed = candidate.layout().new_window() != previous.layout().new_window();
@@ -490,6 +492,7 @@ impl State {
             || master_default_changed
             || master_position_default_changed
             || master_count_default_changed
+            || center_when_single_stack_changed
             || layout_styles_changed
             || gaps_changed
             || struts_changed
@@ -504,6 +507,8 @@ impl State {
                     .then(|| candidate.layout().master_position()),
                 master_count: master_count_default_changed
                     .then(|| candidate.layout().master_count()),
+                center_when_single_stack: center_when_single_stack_changed
+                    .then(|| candidate.layout().center_when_single_stack()),
                 gaps: gaps_changed.then(|| candidate.gaps()),
                 struts: struts_changed.then(|| candidate.layout().struts()),
                 border: border_changed.then(|| candidate.border()),

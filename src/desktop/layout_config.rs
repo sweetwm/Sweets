@@ -4,6 +4,29 @@ use crate::layout::{
 };
 
 impl DesktopState {
+    pub(crate) fn replace_center_when_single_stack(&mut self, enabled: bool) -> bool {
+        if self.center_when_single_stack == enabled {
+            return false;
+        }
+        self.center_when_single_stack = enabled;
+        let affected = self
+            .workspaces
+            .iter()
+            .filter(|workspace| workspace.layout == LayoutKind::Centered)
+            .map(|workspace| workspace.id)
+            .chain(
+                self.specials
+                    .iter()
+                    .filter(|special| special.workspace.layout == LayoutKind::Centered)
+                    .map(|special| special.workspace.id),
+            )
+            .collect::<Vec<_>>();
+        for workspace in affected {
+            self.retile_workspace(workspace);
+        }
+        true
+    }
+
     pub(crate) fn update_layout_config(
         &mut self,
         layout: Option<LayoutKind>,

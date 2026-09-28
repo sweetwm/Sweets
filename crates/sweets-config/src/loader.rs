@@ -550,13 +550,24 @@ mod tests {
         let config = load_source(
             "centered.lua",
             br#"
-                sweets.layout({ default = "centered", master = 60 })
+                sweets.layout({ default = "centered", master = 60, center_when_single_stack = true })
                 sweets.bind("MOD+C", "layout", "centered")
             "#,
         )
         .unwrap_or_else(|error| panic!("centered config should load: {error}"));
         assert_eq!(config.layout().default_layout(), LayoutKind::Centered);
         assert_eq!(config.layout().master_percent(), 60);
+        assert!(config.layout().center_when_single_stack());
+        let invalid = load_source(
+            "centered-invalid.lua",
+            br#"sweets.layout({ center_when_single_stack = "yes" })"#,
+        )
+        .expect_err("the centered policy must be a boolean");
+        assert!(
+            invalid
+                .to_string()
+                .contains("layout.center_when_single_stack")
+        );
         assert!(config.bindings().iter().any(|binding| {
             binding.action() == &BindingAction::SetLayout(LayoutKind::Centered)
         }));

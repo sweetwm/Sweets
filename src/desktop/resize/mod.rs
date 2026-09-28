@@ -146,8 +146,19 @@ impl DesktopState {
         let split_axis = ResizeAxis::split(master_position);
         let masters = self.master_area_len(workspace_id, tiled.len());
         let has_split = masters < tiled.len();
-        let centered =
-            layout_kind == sweets_config::LayoutKind::Centered && tiled.len() >= masters + 2;
+        let centered = layout_kind == sweets_config::LayoutKind::Centered
+            && workspace_bounds.is_some_and(|bounds| {
+                layout::uses_centered_bands(
+                    bounds,
+                    tiled.len(),
+                    master_position,
+                    layout::CenteredPolicy::new(
+                        workspace.master_count,
+                        self.center_when_single_stack,
+                    ),
+                    gaps,
+                )
+            });
         let columns = layout_kind == sweets_config::LayoutKind::Columns;
         let grid = layout_kind == sweets_config::LayoutKind::Grid;
         let deck = layout_kind == sweets_config::LayoutKind::Deck;
@@ -970,6 +981,45 @@ mod tests {
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((150, 0), (700, 600)))
+        );
+    }
+
+    #[test]
+    fn centered_single_stack_pointer_resize_moves_both_master_edges() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 600)),
+        )]);
+        let views: [ViewId; 2] =
+            std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));
+        for view in views {
+            assert!(desktop.map_view(view));
+        }
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Centered));
+        assert!(desktop.replace_center_when_single_stack(true));
+        let master = views[1];
+        let stack = views[0];
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((250, 0), (500, 600)))
+        );
+        assert_eq!(
+            desktop.target(stack),
+            Some(LayoutRect::new((750, 0), (250, 600)))
+        );
+        let grab = desktop.begin_tiled_resize(master, ResizeEdge::new(false, true, false, false));
+        let Some(grab) = grab else {
+            panic!("centered master divider should start a resize");
+        };
+        assert!(desktop.update_tiled_resize(&grab, (100, 0)));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((150, 0), (700, 600)))
+        );
+        assert_eq!(
+            desktop.target(stack),
+            Some(LayoutRect::new((850, 0), (150, 600)))
         );
     }
 
