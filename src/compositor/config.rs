@@ -184,6 +184,7 @@ impl State {
             recent_windows_changed = report.recent_windows_changed,
             special_changed = report.special_changed,
             cursor_changed = report.cursor_changed,
+            native_render_changed = report.native_render_changed,
             pointer_changed = report.pointer_changed,
             workspace_mode_changed = report.workspace_mode_changed,
             workspace_shown_elsewhere_changed = report.workspace_shown_elsewhere_changed,
@@ -279,6 +280,7 @@ impl State {
         let recent_windows_changed = candidate.recent_windows() != previous.recent_windows();
         let special_changed = candidate.special() != previous.special();
         let cursor_changed = candidate.cursor() != previous.cursor();
+        let native_render_changed = candidate.native() != previous.native();
         let pointer_changed = candidate.pointer() != previous.pointer();
         let workspace_count_changed =
             candidate.general().workspace_count() != previous.general().workspace_count();
@@ -405,6 +407,13 @@ impl State {
         if cursor_changed {
             self.replace_cursor_config(candidate.cursor());
             self.processes.replace_cursor(candidate.cursor());
+        }
+        let native_render_effect_changed = native_render_changed
+            && self
+                .backend
+                .replace_native_render_config(candidate.native());
+        if native_render_effect_changed {
+            self.request_redraw();
         }
         if pointer_changed {
             self.replace_pointer_config(candidate.pointer());
@@ -627,6 +636,8 @@ impl State {
             recent_windows_changed,
             special_changed,
             cursor_changed,
+            native_render_changed,
+            native_render_effect_changed,
             pointer_changed,
             workspace_mode_changed,
             workspace_shown_elsewhere_changed,
@@ -700,6 +711,8 @@ struct ConfigApplyReport {
     recent_windows_changed: bool,
     special_changed: bool,
     cursor_changed: bool,
+    native_render_changed: bool,
+    native_render_effect_changed: bool,
     pointer_changed: bool,
     workspace_mode_changed: bool,
     workspace_shown_elsewhere_changed: bool,
@@ -770,6 +783,7 @@ impl ConfigApplyReport {
             || self.recent_windows_changed
             || self.special_changed
             || self.cursor_changed
+            || self.native_render_changed
             || self.pointer_changed
             || self.workspace_mode_changed
             || self.workspace_shown_elsewhere_changed
@@ -805,6 +819,7 @@ impl ConfigApplyReport {
             || self.workspace_mode_changed
             || self.workspace_count_changed
             || self.cursor_changed
+            || self.native_render_effect_changed
             || self.window_changed
             || self.visible_appearance_changed
             || self.visible_layer_appearance_changed

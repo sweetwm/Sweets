@@ -12,6 +12,34 @@ use sweets_config::{
 use xkbcommon::xkb::keysyms as key;
 
 #[test]
+fn native_cursor_plane_veto_is_boolean_and_defaults_off() -> Result<(), sweets_config::ConfigError>
+{
+    assert!(!load_source(source(), b"")?.native().disable_cursor_plane());
+    let disabled = load_source(
+        source(),
+        br#"sweets.native({ disable_cursor_plane = true })"#,
+    )?;
+    assert!(disabled.native().disable_cursor_plane());
+    let automatic = load_source(
+        source(),
+        br#"sweets.native({ disable_cursor_plane = false })"#,
+    )?;
+    assert!(!automatic.native().disable_cursor_plane());
+    for invalid in [
+        br#"sweets.native({ disable_cursor_plane = 1 })"#.as_slice(),
+        br#"sweets.native({ cursor_plane = false })"#.as_slice(),
+        br#"sweets.native({}); sweets.native({})"#.as_slice(),
+    ] {
+        assert!(
+            load_source(source(), invalid).is_err(),
+            "{}",
+            String::from_utf8_lossy(invalid)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn corner_radii_accept_a_scalar_or_a_partial_table() -> Result<(), sweets_config::ConfigError> {
     let scalar = load_source(source(), br#"sweets.window({ corner_radius = 12 })"#)?;
     assert_eq!(

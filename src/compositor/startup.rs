@@ -204,6 +204,7 @@ impl Runtime {
                     config.general().background().as_f32(),
                     config.monitor_rules(),
                     config.input(),
+                    config.native(),
                 )
                 .context("creating the native backend foundation")?;
                 let placements =

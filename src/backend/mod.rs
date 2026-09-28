@@ -237,6 +237,17 @@ impl Backend {
         }
     }
 
+    /// returns whether a live native renderer adopted a new plane veto
+    pub(crate) fn replace_native_render_config(
+        &mut self,
+        config: sweets_config::NativeRenderConfig,
+    ) -> bool {
+        match self {
+            Self::Native(backend) => backend.replace_render_config(config),
+            Self::Nested(_) | Self::Headless(_) => false,
+        }
+    }
+
     pub(crate) fn update_keyboard_leds(&mut self, leds: LedState) {
         if let Self::Native(backend) = self {
             backend.update_keyboard_leds(leds);

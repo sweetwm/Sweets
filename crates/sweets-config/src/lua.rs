@@ -15,6 +15,7 @@ const STRING_LIMIT_BYTES: usize = 256;
 pub(crate) struct Candidate {
     pub(crate) config: Config,
     general_seen: bool,
+    native_seen: bool,
     xwayland_seen: bool,
     layout_seen: bool,
     layout_style_seen: [bool; crate::LayoutKind::ALL.len()],
@@ -114,6 +115,7 @@ impl Candidate {
 
     fn begin_layer(&mut self) {
         self.general_seen = false;
+        self.native_seen = false;
         self.xwayland_seen = false;
         self.layout_seen = false;
         self.layout_style_seen = [false; crate::LayoutKind::ALL.len()];
@@ -382,6 +384,17 @@ fn install_api(
         })?,
     )?;
 
+    let native = Rc::clone(&candidate);
+    sweets.set(
+        "native",
+        lua.create_function(move |_, table: Table| {
+            let mut candidate = native.borrow_mut();
+            reject_duplicate(candidate.native_seen, "native")?;
+            candidate.native_seen = true;
+            parse_native(table, &mut candidate.config)
+        })?,
+    )?;
+
     let layout = Rc::clone(&candidate);
     sweets.set(
         "layout",
@@ -491,6 +504,17 @@ fn parse_xwayland(table: Table, config: &mut Config) -> mlua::Result<()> {
     })?;
     config.set_xwayland(crate::XWaylandConfig::new(enabled));
     Ok(())
+}
+
+fn parse_native(table: Table, config: &mut Config) -> mlua::Result<()> {
+    for_each_field(table, "native", |key, value| match key.as_str() {
+        "disable_cursor_plane" => {
+            let disabled = boolean_value(value, "native.disable_cursor_plane")?;
+            config.native_mut().set_disable_cursor_plane(disabled);
+            Ok(())
+        }
+        _ => Err(unknown_field("native", &key)),
+    })
 }
 
 fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {

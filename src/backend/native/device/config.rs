@@ -249,6 +249,7 @@ impl NativeDrmDevice {
                 InitialOutputState {
                     output: previous,
                     powered: power_states.get(&target.name).copied().unwrap_or(true),
+                    render_config: self.render_config,
                 },
                 self.clear_color,
             ) {
