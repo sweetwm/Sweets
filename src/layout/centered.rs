@@ -5,6 +5,22 @@ use super::{
     },
 };
 
+/// count and single-stack policy determine whether centered bands exist
+#[derive(Clone, Copy)]
+pub(crate) struct CenteredPolicy {
+    masters: MasterCount,
+    center_when_single_stack: bool,
+}
+
+impl CenteredPolicy {
+    pub(crate) fn new(masters: MasterCount, center_when_single_stack: bool) -> Self {
+        Self {
+            masters,
+            center_when_single_stack,
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn arrange(
     bounds: LayoutRect,
@@ -19,7 +35,7 @@ pub(crate) fn arrange(
         view_count,
         master_ratio,
         master_position,
-        masters,
+        CenteredPolicy::new(masters, false),
         gaps,
         &[],
     )
@@ -31,7 +47,7 @@ pub(crate) fn arrange_weighted(
     view_count: usize,
     master_ratio: MasterRatio,
     master_position: MasterPosition,
-    masters: MasterCount,
+    policy: CenteredPolicy,
     gaps: LayoutGaps,
     weights: &[u32],
 ) -> Vec<LayoutRect> {
@@ -40,15 +56,14 @@ pub(crate) fn arrange_weighted(
     if view_count == 0 || width == 0 || height == 0 {
         return Vec::new();
     }
-    let master_count = masters.effective(view_count);
-    // one side stack or none: the column cannot be centred between two
-    if view_count - master_count <= 1 {
+    let master_count = policy.masters.effective(view_count);
+    if !uses_centered_bands(bounds, view_count, master_position, policy, gaps) {
         return super::master_stack_weighted(
             bounds,
             view_count,
             master_ratio,
             master_position.centered_orientation(),
-            masters,
+            policy.masters,
             gaps,
             weights,
         );
@@ -157,6 +172,29 @@ pub(crate) fn arrange_weighted(
         }
     }
     tiles
+}
+
+/// one stack uses the high side; the unoccupied low band remains background
+/// narrow work areas fall back to the ordinary split before a side band vanishes
+pub(crate) fn uses_centered_bands(
+    bounds: LayoutRect,
+    view_count: usize,
+    master_position: MasterPosition,
+    policy: CenteredPolicy,
+    gaps: LayoutGaps,
+) -> bool {
+    let stack_count = view_count.saturating_sub(policy.masters.effective(view_count));
+    if stack_count == 0 || (stack_count == 1 && !policy.center_when_single_stack) {
+        return false;
+    }
+    let tiled_bounds = outer_gap_bounds(bounds, gaps, view_count);
+    let primary_span = if master_position.horizontal_split() {
+        tiled_bounds.size.0
+    } else {
+        tiled_bounds.size.1
+    };
+    primary_span.saturating_sub(bounded_inner_gap(primary_span, 3, gaps.inner).saturating_mul(2))
+        >= 3
 }
 
 fn column_sizes(span: i32, count: usize, gap: i32, weights: &[u32]) -> Vec<i32> {

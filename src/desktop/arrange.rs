@@ -1,6 +1,7 @@
 use super::{DesktopState, ViewId, WorkspaceRecord, WorkspaceRef, resize::DEFAULT_STACK_WEIGHT};
 use crate::layout::{
-    self, LayoutGaps, LayoutKind, LayoutRect, MasterCount, MasterPosition, MasterRatio,
+    self, CenteredPolicy, LayoutGaps, LayoutKind, LayoutRect, MasterCount, MasterPosition,
+    MasterRatio,
 };
 
 /// one workspaces tiled slot geometry, expressed only as layout inputs
@@ -10,6 +11,7 @@ pub(super) struct TiledArrangement<'a> {
     pub(super) layout: LayoutKind,
     pub(super) master_ratio: MasterRatio,
     pub(super) master_count: MasterCount,
+    pub(super) center_when_single_stack: bool,
     pub(super) master_position: MasterPosition,
     pub(super) gaps: LayoutGaps,
     /// per-tile stack weights in tiled order, master first.
@@ -43,7 +45,7 @@ impl TiledArrangement<'_> {
                 self.count,
                 self.master_ratio,
                 self.master_position,
-                self.master_count,
+                CenteredPolicy::new(self.master_count, self.center_when_single_stack),
                 self.gaps,
                 self.weights,
             ),
@@ -119,6 +121,7 @@ impl DesktopState {
             layout: workspace.layout,
             master_ratio: workspace.master_ratio,
             master_count: workspace.master_count,
+            center_when_single_stack: self.center_when_single_stack,
             master_position: workspace.master_position,
             gaps: self.gaps_for(workspace),
             weights: &weights.stack,

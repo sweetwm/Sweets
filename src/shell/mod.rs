@@ -236,6 +236,7 @@ impl ShellState {
         desktop.update_default_master_count(crate::layout::MasterCount::from(
             config.layout().master_count(),
         ));
+        desktop.replace_center_when_single_stack(config.layout().center_when_single_stack());
         desktop.replace_new_window(config.layout().new_window());
         desktop.replace_reorder_ratio(config.layout().reorder_ratio());
         desktop.replace_floating_step(config.layout().floating_step());

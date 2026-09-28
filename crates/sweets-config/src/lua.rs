@@ -716,6 +716,11 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.layout_mut().set_master_count(count);
             Ok(())
         }
+        "center_when_single_stack" => {
+            let enabled = boolean_value(value, "layout.center_when_single_stack")?;
+            config.layout_mut().set_center_when_single_stack(enabled);
+            Ok(())
+        }
         "master_position" => {
             let text = string_value(value, "layout.master_position")?;
             let position = crate::MasterPosition::parse(&text).ok_or_else(|| {

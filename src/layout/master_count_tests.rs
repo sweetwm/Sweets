@@ -1,6 +1,6 @@
 use super::{
-    LayoutGaps, LayoutRect, MasterCount, MasterPosition, MasterRatio, centered_weighted, deck,
-    master_stack, master_stack_weighted,
+    CenteredPolicy, LayoutGaps, LayoutRect, MasterCount, MasterPosition, MasterRatio,
+    centered_weighted, deck, master_stack, master_stack_weighted,
 };
 
 const POSITIONS: [MasterPosition; 4] = [
@@ -79,7 +79,7 @@ fn master_areas_partition_the_output_at_every_count_and_side() {
                     views as usize,
                     MasterRatio::default(),
                     position,
-                    count,
+                    CenteredPolicy::new(count, false),
                     LayoutGaps::default(),
                     &weights,
                 );
@@ -177,7 +177,7 @@ fn centered_keeps_its_masters_in_the_middle_column() {
         4,
         MasterRatio::default(),
         MasterPosition::Left,
-        MasterCount::new(2),
+        CenteredPolicy::new(MasterCount::new(2), false),
         LayoutGaps::default(),
         &[],
     );
@@ -190,4 +190,92 @@ fn centered_keeps_its_masters_in_the_middle_column() {
             LayoutRect::new((0, 0), (300, 800)),
         ]
     );
+}
+
+#[test]
+fn one_stack_keeps_the_master_and_first_stack_slots_when_centering_is_enabled() {
+    for position in POSITIONS {
+        for master_count in 1..=4 {
+            let masters = MasterCount::new(master_count);
+            let bounds = LayoutRect::new((10, 20), (1201, 803));
+            let gaps = LayoutGaps::uniform(8, 12, true);
+            let one_count = usize::from(master_count) + 1;
+            let centered_one = centered_weighted(
+                bounds,
+                one_count,
+                MasterRatio::default(),
+                position,
+                CenteredPolicy::new(masters, true),
+                gaps,
+                &[],
+            );
+            let centered_two = centered_weighted(
+                bounds,
+                one_count + 1,
+                MasterRatio::default(),
+                position,
+                CenteredPolicy::new(masters, true),
+                gaps,
+                &[],
+            );
+            assert_eq!(centered_one, centered_two[..one_count]);
+            assert!(centered_one.iter().all(|tile| within(*tile, bounds)));
+            assert!(
+                centered_one
+                    .iter()
+                    .all(|tile| tile.size.0 > 0 && tile.size.1 > 0)
+            );
+            assert!(centered_one.iter().enumerate().all(|(index, tile)| {
+                centered_one[index + 1..]
+                    .iter()
+                    .all(|other| !overlaps(*tile, *other))
+            }));
+            assert!(centered_one.iter().copied().map(area).sum::<i64>() < area(bounds));
+
+            let ordinary = centered_weighted(
+                bounds,
+                one_count,
+                MasterRatio::default(),
+                position,
+                CenteredPolicy::new(masters, false),
+                gaps,
+                &[],
+            );
+            assert_ne!(
+                centered_one[..usize::from(master_count)],
+                ordinary[..usize::from(master_count)]
+            );
+        }
+    }
+}
+
+#[test]
+fn centered_single_stack_falls_back_when_three_positive_bands_do_not_fit() {
+    for position in POSITIONS {
+        let bounds = LayoutRect::new((0, 0), (2, 2));
+        let enabled = centered_weighted(
+            bounds,
+            2,
+            MasterRatio::default(),
+            position,
+            CenteredPolicy::new(MasterCount::ONE, true),
+            LayoutGaps::default(),
+            &[],
+        );
+        let ordinary = centered_weighted(
+            bounds,
+            2,
+            MasterRatio::default(),
+            position,
+            CenteredPolicy::new(MasterCount::ONE, false),
+            LayoutGaps::default(),
+            &[],
+        );
+        assert_eq!(enabled, ordinary);
+        assert!(
+            enabled
+                .iter()
+                .all(|tile| tile.size.0 >= 0 && tile.size.1 >= 0)
+        );
+    }
 }

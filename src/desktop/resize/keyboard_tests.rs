@@ -95,6 +95,26 @@ fn centered_keyboard_resize_isolates_the_focused_side_stack() {
 }
 
 #[test]
+fn centered_single_stack_keyboard_resize_keeps_the_master_centered() {
+    let (mut desktop, views) = desktop_with_views(2);
+    assert!(desktop.set_layout(sweets_config::LayoutKind::Centered));
+    assert!(desktop.replace_center_when_single_stack(true));
+    let master = views[1];
+    let stack = views[0];
+    assert_eq!(desktop.focused(), Some(master));
+    assert!(!desktop.resize_focused(ResizeAxis::Vertical, ResizeDirection::Grow));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
+    assert_eq!(
+        desktop.target(master),
+        Some(LayoutRect::new((225, 0), (550, 600)))
+    );
+    assert_eq!(
+        desktop.target(stack),
+        Some(LayoutRect::new((775, 0), (225, 600)))
+    );
+}
+
+#[test]
 fn grid_keyboard_resize_keeps_column_and_row_state_independent() {
     let (mut desktop, views) = desktop_with_views(4);
     assert!(desktop.set_layout(sweets_config::LayoutKind::Grid));

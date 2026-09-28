@@ -26,6 +26,42 @@ fn target(desktop: &DesktopState, id: ViewId) -> Option<LayoutRect> {
 }
 
 #[test]
+fn centered_single_stack_reload_and_window_close_keep_the_master_slot() {
+    let (mut desktop, views) = desktop_with_views(3);
+    assert!(desktop.set_layout(LayoutKind::Centered));
+    let [low_stack, high_stack, master] = views.as_slice() else {
+        panic!("three mapped views");
+    };
+    let centered_master = target(&desktop, *master);
+    let centered_stack = target(&desktop, *high_stack);
+    assert!(desktop.replace_center_when_single_stack(true));
+    assert!(!desktop.replace_center_when_single_stack(true));
+    assert!(desktop.unmap_view(*low_stack));
+    assert_eq!(target(&desktop, *master), centered_master);
+    assert_eq!(target(&desktop, *high_stack), centered_stack);
+    assert!(desktop.replace_center_when_single_stack(false));
+    assert_ne!(target(&desktop, *master), centered_master);
+    assert!(desktop.replace_center_when_single_stack(true));
+    assert_eq!(target(&desktop, *master), centered_master);
+}
+
+#[test]
+fn centered_single_stack_prospective_slot_matches_the_mapped_target() {
+    let (mut desktop, _) = desktop_with_views(1);
+    assert!(desktop.set_layout(LayoutKind::Centered));
+    assert!(desktop.replace_center_when_single_stack(true));
+    desktop.replace_new_window(sweets_config::NewWindowPlacement::Stack);
+    for index in 1..=2 {
+        let entering = desktop.create_view(false).expect("available view id");
+        let workspace = desktop.view(entering).expect("new view").workspace;
+        let preview = desktop.prospective_slot(workspace, entering, index);
+        assert_eq!(preview, desktop.initial_tiled_target(entering));
+        assert!(desktop.map_view(entering));
+        assert_eq!(desktop.target(entering), preview);
+    }
+}
+
+#[test]
 fn every_accepted_press_changes_the_drawn_master_area() {
     let (mut desktop, views) = desktop_with_views(3);
     let [stack_low, stack_high, master] = views.as_slice() else {

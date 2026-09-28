@@ -951,6 +951,7 @@ pub struct LayoutConfig {
     default: LayoutKind,
     master_percent: u8,
     master_count: MasterCount,
+    center_when_single_stack: bool,
     master_position: MasterPosition,
     new_window: NewWindowPlacement,
     reorder_ratio: ReorderRatio,
@@ -988,6 +989,11 @@ impl LayoutConfig {
     /// initial number of windows in the master area on every workspace
     pub fn master_count(&self) -> MasterCount {
         self.master_count
+    }
+
+    /// keep the centered master in place when exactly one stack window remains
+    pub fn center_when_single_stack(&self) -> bool {
+        self.center_when_single_stack
     }
 
     /// initial side or axis of the master area on every workspace
@@ -1037,6 +1043,10 @@ impl LayoutConfig {
         self.master_count = master_count;
     }
 
+    pub(crate) fn set_center_when_single_stack(&mut self, enabled: bool) {
+        self.center_when_single_stack = enabled;
+    }
+
     pub(crate) fn set_master_position(&mut self, master_position: MasterPosition) {
         self.master_position = master_position;
     }
@@ -1072,6 +1082,7 @@ impl Default for LayoutConfig {
             default: LayoutKind::Tile,
             master_percent: 50,
             master_count: MasterCount::default(),
+            center_when_single_stack: false,
             master_position: MasterPosition::default(),
             new_window: NewWindowPlacement::default(),
             reorder_ratio: ReorderRatio::default(),
