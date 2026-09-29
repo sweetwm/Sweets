@@ -368,6 +368,7 @@ pub struct OpeningPolicySnapshot {
     pub monitor: Option<RuleMonitorSelectorSnapshot>,
     pub floating: Option<bool>,
     pub focus: Option<bool>,
+    pub decorations: Option<RuleDecorationPreference>,
     pub size: Option<RuleSizeSnapshot>,
     pub position: Option<RulePositionSnapshot>,
     pub maximized: Option<bool>,
@@ -377,6 +378,13 @@ pub struct OpeningPolicySnapshot {
     pub corner_radius: Option<CornerRadiusSnapshot>,
     pub keep_aspect_ratio: Option<bool>,
     pub close_protection_ms: Option<u16>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleDecorationPreference {
+    Server,
+    Client,
 }
 
 /// the selector an opening rule requested, before it was resolved to an output
@@ -753,6 +761,21 @@ mod tests {
         assert!(encoded.contains("\"close_protection_ms\":700"));
         let decoded: OpeningPolicySnapshot = serde_json::from_str(&encoded).expect("decode policy");
         assert_eq!(decoded, policy);
+    }
+
+    #[test]
+    fn opening_decoration_preference_survives_the_wire() {
+        let policy = OpeningPolicySnapshot {
+            decorations: Some(super::RuleDecorationPreference::Client),
+            ..OpeningPolicySnapshot::default()
+        };
+        let encoded = serde_json::to_string(&policy).expect("encode policy");
+        assert!(encoded.contains("\"decorations\":\"client\""));
+        let decoded: OpeningPolicySnapshot = serde_json::from_str(&encoded).expect("decode policy");
+        assert_eq!(decoded, policy);
+        assert!(
+            serde_json::from_str::<OpeningPolicySnapshot>(r#"{"decorations":"unknown"}"#).is_err()
+        );
     }
 
     #[test]

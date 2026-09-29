@@ -721,6 +721,14 @@ fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPoli
         }),
         floating: policy.floating(),
         focus: policy.focus(),
+        decorations: policy.decorations().map(|preference| match preference {
+            sweets_config::DecorationPreference::Server => {
+                sweets_ipc::RuleDecorationPreference::Server
+            }
+            sweets_config::DecorationPreference::Client => {
+                sweets_ipc::RuleDecorationPreference::Client
+            }
+        }),
         size: policy.size().map(|size| RuleSizeSnapshot {
             width: rule_length_snapshot(size.width()),
             height: rule_length_snapshot(size.height()),

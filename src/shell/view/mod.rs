@@ -219,6 +219,12 @@ impl View {
 
     pub(super) fn set_opening_decision(&mut self, opening: OpeningDecision) {
         if self.opening.is_none() {
+            self.backend.apply_opening_decoration(
+                opening
+                    .policy()
+                    .decorations()
+                    .unwrap_or(sweets_config::DecorationPreference::Server),
+            );
             self.opening = Some(opening);
         }
     }
@@ -403,8 +409,18 @@ impl View {
         self.backend.resend_configure()
     }
 
-    pub(super) fn set_server_side_decoration(&self, configure: bool) {
-        self.backend.set_server_side_decoration(configure);
+    pub(super) fn set_decoration_preference(
+        &self,
+        configure: bool,
+    ) -> sweets_config::DecorationPreference {
+        let preference = self
+            .opening
+            .as_ref()
+            .and_then(|decision| decision.policy().decorations())
+            .unwrap_or(sweets_config::DecorationPreference::Server);
+        self.backend
+            .set_decoration_preference(preference, configure);
+        preference
     }
 
     pub(super) fn border_elements(

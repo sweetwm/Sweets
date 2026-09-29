@@ -4,24 +4,28 @@ use smithay::{
 };
 
 use super::State;
+use tracing::debug;
 
 impl XdgDecorationHandler for State {
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {
         self.shell
-            .set_toplevel_server_side_decoration(toplevel.wl_surface(), false);
+            .set_toplevel_decoration(toplevel.wl_surface(), false);
     }
 
-    fn request_mode(
-        &mut self,
-        toplevel: ToplevelSurface,
-        _mode: zxdg_toplevel_decoration_v1::Mode,
-    ) {
-        self.shell
-            .set_toplevel_server_side_decoration(toplevel.wl_surface(), true);
+    fn request_mode(&mut self, toplevel: ToplevelSurface, mode: zxdg_toplevel_decoration_v1::Mode) {
+        let selected = self
+            .shell
+            .set_toplevel_decoration(toplevel.wl_surface(), true);
+        if let Some(selected) = selected {
+            let requested_client = mode == zxdg_toplevel_decoration_v1::Mode::ClientSide;
+            if requested_client != (selected == sweets_config::DecorationPreference::Client) {
+                debug!(requested = ?mode, selected = selected.as_str(), "declined XDG decoration mode request by window policy");
+            }
+        }
     }
 
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
         self.shell
-            .set_toplevel_server_side_decoration(toplevel.wl_surface(), true);
+            .set_toplevel_decoration(toplevel.wl_surface(), true);
     }
 }

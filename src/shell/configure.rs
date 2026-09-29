@@ -4,20 +4,16 @@ use tracing::trace;
 use super::ShellState;
 
 impl ShellState {
-    pub(crate) fn set_toplevel_server_side_decoration(
+    pub(crate) fn set_toplevel_decoration(
         &mut self,
-        surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+        surface: &WlSurface,
         configure: bool,
-    ) -> bool {
-        let Some(view) = self
+    ) -> Option<sweets_config::DecorationPreference> {
+        let view = self
             .views
             .iter()
-            .find(|view| view.root_surface() == surface)
-        else {
-            return false;
-        };
-        view.set_server_side_decoration(configure);
-        true
+            .find(|view| view.root_surface() == surface)?;
+        Some(view.set_decoration_preference(configure))
     }
 
     pub(super) fn sync_toplevel_configures(&mut self) -> bool {
