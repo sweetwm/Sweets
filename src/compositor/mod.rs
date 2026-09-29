@@ -1,6 +1,7 @@
 mod bindings;
 mod capture;
 mod config;
+mod gaming;
 mod ipc;
 mod lid;
 mod native;
@@ -188,6 +189,7 @@ pub(crate) struct RuntimeData {
     session: SessionManager,
     xwayland: xwayland::XWaylandRuntime,
     active_config: ActiveConfig,
+    gaming_mode: bool,
     config_watcher: ConfigWatcher,
     config_reloader: ReloadWorker,
     pending_config_result: Option<crate::config::ReloadResult>,
@@ -621,6 +623,9 @@ impl State {
                 }
                 input::Action::ToggleOpacity => {
                     self.toggle_focused_opacity();
+                }
+                input::Action::ToggleGamingMode => {
+                    self.set_gaming_mode(!self.gaming_mode);
                 }
                 input::Action::ToggleStacking(stacking) => {
                     let class = match stacking {

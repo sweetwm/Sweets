@@ -421,6 +421,7 @@ impl Runtime {
             session,
             xwayland,
             active_config: ActiveConfig::from_startup(startup),
+            gaming_mode: false,
             config_watcher,
             config_reloader,
             pending_config_result: None,

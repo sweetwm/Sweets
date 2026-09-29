@@ -36,6 +36,7 @@ impl BindingAction {
             Self::ToggleStacking(StackingToggle::Above) => "toggle_above",
             Self::ToggleStacking(StackingToggle::Below) => "toggle_below",
             Self::ToggleOpacity => "toggle_opacity",
+            Self::ToggleGamingMode => "toggle_gaming_mode",
             Self::MonitorPower(_) => "monitor_power",
             Self::TogglePin => "toggle_pin",
             Self::ToggleSpecialWorkspace { .. } => "special_toggle",

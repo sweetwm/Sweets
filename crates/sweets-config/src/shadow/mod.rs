@@ -19,6 +19,12 @@ pub struct ShadowConfig {
 }
 
 impl ShadowConfig {
+    /// copies this policy with a runtime master switch
+    pub const fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
     /// whether shadows may be drawn at all
     pub const fn enabled(self) -> bool {
         self.enabled

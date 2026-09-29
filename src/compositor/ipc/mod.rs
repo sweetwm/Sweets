@@ -252,6 +252,7 @@ impl State {
             RequestKind::Frame(output) => self.ipc_frame(output).map(ResponseData::Frame),
             RequestKind::Config => Ok(ResponseData::Config(self.active_config.ipc_snapshot())),
             RequestKind::Status => Ok(ResponseData::Status(StatusSnapshot {
+                gaming_mode: self.gaming_mode,
                 locked: LockSnapshot {
                     active: self.is_session_locked(),
                 },

@@ -587,7 +587,11 @@ impl ShellState {
                         .map(|(popup, offset)| {
                             let (opacity, protocol_blur) = match &popup {
                                 PopupKind::Xdg(_) => (
-                                    appearance.popup_opacity(),
+                                    if self.gaming_mode {
+                                        1.0
+                                    } else {
+                                        appearance.popup_opacity()
+                                    },
                                     self.protocol_blur_for_popup(appearance),
                                 ),
                                 _ => (1.0, self.protocol_blur_for_appearance(appearance)),
@@ -1094,7 +1098,11 @@ impl ShellState {
                     let is_xdg = matches!(&popup, PopupKind::Xdg(_));
                     let (opacity, protocol_blur) = if is_xdg {
                         (
-                            appearance.popup_opacity(),
+                            if self.gaming_mode {
+                                1.0
+                            } else {
+                                appearance.popup_opacity()
+                            },
                             self.protocol_blur_for_popup(appearance),
                         )
                     } else {

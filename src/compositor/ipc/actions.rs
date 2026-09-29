@@ -209,6 +209,29 @@ impl State {
                 self.request_config_reload();
                 Some((true, "configuration reload queued"))
             }
+            Action::SetGamingMode(enabled) => {
+                let changed = self.set_gaming_mode(enabled);
+                Some((
+                    changed,
+                    if enabled {
+                        "gaming mode on"
+                    } else {
+                        "gaming mode off"
+                    },
+                ))
+            }
+            Action::ToggleGamingMode => {
+                let enabled = !self.gaming_mode;
+                self.set_gaming_mode(enabled);
+                Some((
+                    true,
+                    if enabled {
+                        "gaming mode on"
+                    } else {
+                        "gaming mode off"
+                    },
+                ))
+            }
             Action::ResetBindingMode => {
                 let changed = self
                     .reset_binding_mode(crate::protocol::binding_mode::BindingModeReset::Control);

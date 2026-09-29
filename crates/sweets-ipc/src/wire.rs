@@ -287,6 +287,28 @@ mod tests {
     }
 
     #[test]
+    fn gaming_mode_actions_round_trip_as_typed_requests() {
+        for action in [
+            Action::SetGamingMode(true),
+            Action::SetGamingMode(false),
+            Action::ToggleGamingMode,
+        ] {
+            let request = Request {
+                version: PROTOCOL_VERSION,
+                id: 47,
+                request: RequestKind::Action(action),
+            };
+            let encoded = encode_request(&request).expect("gaming mode action should serialize");
+            assert_eq!(
+                FrameDecoder::new()
+                    .push(&encoded)
+                    .expect("gaming mode action should decode"),
+                Some(request)
+            );
+        }
+    }
+
+    #[test]
     fn targeted_output_id_is_typed_and_rejects_extra_fields() {
         let keep_number = Request {
             version: PROTOCOL_VERSION,

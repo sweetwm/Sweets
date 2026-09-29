@@ -181,6 +181,9 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             direction: parse_resize_direction(direction)?,
         })),
         ["reload"] => action(Action::Reload),
+        ["gaming-mode", "on"] => action(Action::SetGamingMode(true)),
+        ["gaming-mode", "off"] => action(Action::SetGamingMode(false)),
+        ["gaming-mode", "toggle"] => action(Action::ToggleGamingMode),
         ["reset-binding-mode"] => action(Action::ResetBindingMode),
         ["output-power", output, power] => action(Action::OutputPower(OutputPower {
             output: OutputId(bounded(output, "output name")?),
@@ -477,6 +480,7 @@ pub(super) fn help() -> &'static str {
         "  set-window-fullscreen WINDOW_ID on|off\n",
         "  toggle-fullscreen | toggle-windowed-fullscreen | toggle-maximize\n",
         "  minimize | restore-minimized | reload | quit\n",
+        "  gaming-mode on|off|toggle\n",
         "  reset-binding-mode\n",
         "  layout LAYOUT | cycle-layout [next|previous]\n",
         "  reset-layout [current|all]\n",
@@ -501,6 +505,22 @@ mod tests {
         WindowFullscreen, WindowId, WindowMaximized, WindowMinimized, WindowOutput,
         WindowWorkspace, WorkspaceId, WorkspaceSelector,
     };
+
+    #[test]
+    fn gaming_mode_accepts_explicit_states_and_toggle() {
+        for (word, expected) in [
+            ("on", Action::SetGamingMode(true)),
+            ("off", Action::SetGamingMode(false)),
+            ("toggle", Action::ToggleGamingMode),
+        ] {
+            let command = parse([OsString::from("gaming-mode"), OsString::from(word)].into_iter())
+                .expect("gaming mode action should parse");
+            assert_eq!(command.request.request, RequestKind::Action(expected));
+        }
+        assert!(
+            parse([OsString::from("gaming-mode"), OsString::from("maybe")].into_iter()).is_err()
+        );
+    }
 
     #[test]
     fn query_uses_integrated_msg_syntax() {
