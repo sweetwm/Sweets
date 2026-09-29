@@ -78,6 +78,11 @@ impl ConfigLoadAttempt {
         &self.source_graph
     }
 
+    /// borrows the result while retaining the source graph for diagnostics.
+    pub fn result(&self) -> Result<&ConfigLoad, &ConfigError> {
+        self.outcome.as_ref()
+    }
+
     /// consumes the attempt and returns the ordinary load result.
     pub fn into_result(self) -> Result<ConfigLoad, ConfigError> {
         self.outcome
