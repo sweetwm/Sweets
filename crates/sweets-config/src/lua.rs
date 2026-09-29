@@ -513,6 +513,11 @@ fn parse_native(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.native_mut().set_disable_cursor_plane(disabled);
             Ok(())
         }
+        "disable_direct_scanout" => {
+            let disabled = boolean_value(value, "native.disable_direct_scanout")?;
+            config.native_mut().set_disable_direct_scanout(disabled);
+            Ok(())
+        }
         _ => Err(unknown_field("native", &key)),
     })
 }
