@@ -360,7 +360,7 @@ impl ShellState {
         view_id: ViewId,
         presented_outer: LayoutRect,
     ) -> Option<sweets_config::ShadowConfig> {
-        if self.desktop.is_covering(view_id)
+        if self.desktop.is_fullscreen(view_id)
             || self
                 .desktop
                 .smart_gaps_suppress_corner_radius(view_id, presented_outer)
