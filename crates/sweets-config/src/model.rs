@@ -534,6 +534,7 @@ impl Config {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct NativeRenderConfig {
     disable_cursor_plane: bool,
+    disable_direct_scanout: bool,
 }
 
 impl NativeRenderConfig {
@@ -543,6 +544,14 @@ impl NativeRenderConfig {
 
     pub(crate) fn set_disable_cursor_plane(&mut self, disabled: bool) {
         self.disable_cursor_plane = disabled;
+    }
+
+    pub fn disable_direct_scanout(self) -> bool {
+        self.disable_direct_scanout
+    }
+
+    pub(crate) fn set_disable_direct_scanout(&mut self, disabled: bool) {
+        self.disable_direct_scanout = disabled;
     }
 }
 

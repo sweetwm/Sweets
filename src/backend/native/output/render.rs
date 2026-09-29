@@ -125,7 +125,7 @@ impl NativeOutput {
             surfaces,
             fullscreen,
             secure_scene,
-            self.render_config.disable_cursor_plane(),
+            self.render_config,
         );
         self.log_plane_policy_transition(policy);
         let render_started = Instant::now();
@@ -343,6 +343,15 @@ impl NativeOutput {
                     "disabled-by-config"
                 } else {
                     "eligible"
+                },
+                primary_plane = if inputs.secure_scene {
+                    "secure-scene-veto"
+                } else if inputs.disable_direct_scanout {
+                    "disabled-by-config"
+                } else if policy.primary_enabled() {
+                    "eligible"
+                } else {
+                    "scene-ineligible"
                 },
                 normal_transform = inputs.normal_transform,
                 primary_enabled = policy.primary_enabled(),

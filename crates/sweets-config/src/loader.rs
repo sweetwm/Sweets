@@ -835,7 +835,7 @@ mod tests {
             &system_path,
             br##"
                 sweets.general({ background = "#111111", mod_key = "SUPER" })
-                sweets.native({ disable_cursor_plane = false })
+                sweets.native({ disable_cursor_plane = false, disable_direct_scanout = true })
                 sweets.gaps({ inner = 10, outer = 20 })
                 sweets.layout_style("tile", {
                     border = { width = 1 },
@@ -872,7 +872,7 @@ mod tests {
                     focus_cross_monitor = false,
                     move_cross_monitor = false,
                 })
-                sweets.native({ disable_cursor_plane = true })
+                sweets.native({ disable_cursor_plane = true, disable_direct_scanout = false })
                 sweets.gaps({ inner = 30 })
                 sweets.layout_style("tile", {
                     border = { width = 7 },
@@ -901,6 +901,7 @@ mod tests {
         let config = loaded.config();
 
         assert!(config.native().disable_cursor_plane());
+        assert!(!config.native().disable_direct_scanout());
 
         assert_eq!(loaded.path(), user_path);
         assert_eq!(

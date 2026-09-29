@@ -40,6 +40,34 @@ fn native_cursor_plane_veto_is_boolean_and_defaults_off() -> Result<(), sweets_c
 }
 
 #[test]
+fn native_direct_scanout_veto_is_boolean_and_defaults_off() -> Result<(), sweets_config::ConfigError>
+{
+    assert!(
+        !load_source(source(), b"")?
+            .native()
+            .disable_direct_scanout()
+    );
+    let disabled = load_source(
+        source(),
+        br#"sweets.native({ disable_direct_scanout = true })"#,
+    )?;
+    assert!(disabled.native().disable_direct_scanout());
+    let automatic = load_source(
+        source(),
+        br#"sweets.native({ disable_direct_scanout = false })"#,
+    )?;
+    assert!(!automatic.native().disable_direct_scanout());
+    assert!(
+        load_source(
+            source(),
+            br#"sweets.native({ disable_direct_scanout = 1 })"#
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn corner_radii_accept_a_scalar_or_a_partial_table() -> Result<(), sweets_config::ConfigError> {
     let scalar = load_source(source(), br#"sweets.window({ corner_radius = 12 })"#)?;
     assert_eq!(

@@ -2,6 +2,7 @@ use smithay::{
     backend::drm::compositor::FrameFlags,
     utils::{Logical, Rectangle, Transform},
 };
+use sweets_config::NativeRenderConfig;
 
 use crate::{rendering::surface_tree_constant_alpha_is_opaque, shell::SceneElement};
 
@@ -20,7 +21,7 @@ impl PlanePolicy {
         scene: &[SceneElement],
         fullscreen: bool,
         secure_scene: bool,
-        disable_cursor_plane: bool,
+        render_config: NativeRenderConfig,
     ) -> Self {
         let mut output_elements = scene
             .iter()
@@ -49,7 +50,8 @@ impl PlanePolicy {
             constant_alpha_opaque,
             has_effect,
             secure_scene,
-            disable_cursor_plane,
+            disable_cursor_plane: render_config.disable_cursor_plane(),
+            disable_direct_scanout: render_config.disable_direct_scanout(),
             normal_transform: transform == Transform::Normal,
         })
     }
@@ -62,6 +64,7 @@ impl PlanePolicy {
                 && inputs.constant_alpha_opaque
                 && !inputs.has_effect
                 && !inputs.secure_scene
+                && !inputs.disable_direct_scanout
                 && inputs.normal_transform,
             cursor: !inputs.secure_scene && !inputs.disable_cursor_plane,
             inputs,
@@ -97,6 +100,7 @@ pub(super) struct PlanePolicyInputs {
     pub(super) has_effect: bool,
     pub(super) secure_scene: bool,
     pub(super) disable_cursor_plane: bool,
+    pub(super) disable_direct_scanout: bool,
     pub(super) normal_transform: bool,
 }
 
@@ -114,6 +118,7 @@ mod tests {
         has_effect: false,
         secure_scene: false,
         disable_cursor_plane: false,
+        disable_direct_scanout: false,
         normal_transform: true,
     };
 
@@ -204,6 +209,33 @@ mod tests {
         });
         assert!(!locked.cursor);
         assert!(!locked.primary);
+    }
+
+    #[test]
+    fn configured_veto_disables_only_primary_scanout_and_preserves_other_guards() {
+        let policy = PlanePolicy::from_inputs(PlanePolicyInputs {
+            disable_direct_scanout: true,
+            ..ELIGIBLE
+        });
+        assert!(!policy.primary);
+        assert!(policy.cursor);
+        assert!(!policy.frame_flags().intersects(
+            FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT
+                | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY
+                | FrameFlags::ALLOW_OVERLAY_PLANE_SCANOUT
+        ));
+        assert!(
+            policy
+                .frame_flags()
+                .contains(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT)
+        );
+
+        let locked = PlanePolicy::from_inputs(PlanePolicyInputs {
+            secure_scene: true,
+            ..ELIGIBLE
+        });
+        assert!(!locked.primary);
+        assert!(!locked.cursor);
     }
 
     #[test]
