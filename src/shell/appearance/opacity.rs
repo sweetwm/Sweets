@@ -197,6 +197,20 @@ impl View {
 }
 
 impl ShellState {
+    pub(crate) fn set_gaming_mode(&mut self, enabled: bool) {
+        if self.gaming_mode == enabled {
+            return;
+        }
+        self.gaming_mode = enabled;
+        let ids = self.views.iter().map(View::id).collect::<Vec<_>>();
+        for view in &mut self.views {
+            view.opacity_fade.forget();
+        }
+        for id in ids {
+            self.refresh_presented_opacity(id);
+        }
+    }
+
     pub(crate) fn toggle_focused_opacity(&mut self) -> bool {
         let Some(id) = self.desktop.focused() else {
             tracing::debug!("toggle opacity: nothing is focused");
@@ -280,7 +294,11 @@ impl ShellState {
         view: &View,
         visually_focused: Option<ViewId>,
     ) -> ViewOpacity {
-        view.resolved_opacity_value(self.opacity_state_for(view.id(), visually_focused))
+        if self.gaming_mode {
+            ViewOpacity::OPAQUE
+        } else {
+            view.resolved_opacity_value(self.opacity_state_for(view.id(), visually_focused))
+        }
     }
 
     /// the dim this view's configuration resolves for its current focus and
@@ -298,6 +316,9 @@ impl ShellState {
     }
 
     pub(in crate::shell) fn modal_dim_target(&self, id: ViewId, ordinary: ViewDim) -> ViewDim {
+        if self.gaming_mode {
+            return ViewDim::NONE;
+        }
         let modal = self.window.modal_parent().dim();
         if !modal.is_none() && self.has_mapped_modal_child(id) && modal.alpha() > ordinary.alpha() {
             modal
@@ -308,6 +329,9 @@ impl ShellState {
 
     /// the opacity this view is drawn with right now
     pub(in crate::shell) fn drawn_opacity(&self, view: &View) -> DrawnOpacity {
+        if self.gaming_mode {
+            return DrawnOpacity::settled(ViewOpacity::OPAQUE);
+        }
         view.opacity_fade.opacity(DrawnOpacity::settled(
             view.resolved_opacity_value(OpacityState::FOCUSED),
         ))
@@ -318,6 +342,7 @@ impl ShellState {
         let visually_focused = self.visually_focused_view();
         let dragged = self.desktop.dragged_view();
         let master_enabled = self.animations.enabled();
+        let gaming_mode = self.gaming_mode;
         let spec = self.animations.window_opacity();
         // the desktop is borrowed for the fullscreen fact before the views are
         // borrowed mutably, so the loop below asks nothing of it
@@ -351,7 +376,11 @@ impl ShellState {
             if modal_parents.contains(&view.id()) && modal_dim.alpha() > dim.alpha() {
                 dim = modal_dim;
             }
-            let target = drawn_target(view, state, dim);
+            let target = if gaming_mode {
+                DrawnOpacity::settled(ViewOpacity::OPAQUE)
+            } else {
+                drawn_target(view, state, dim)
+            };
             live |= view
                 .opacity_fade
                 .prepare(target, sampled_at, master_enabled, spec);

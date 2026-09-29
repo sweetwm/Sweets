@@ -93,12 +93,11 @@ impl ShellState {
             self.desktop
                 .set_rule_border_width(id, appearance.border_width());
             let visually_focused = self.visually_focused_view();
-            let state = self.opacity_state_for(id, visually_focused);
             let dim_state = self.dim_state_for(id, visually_focused);
             self.replace_presented_appearance_decision(
                 id,
                 appearance,
-                appearance.opacity_value(state),
+                self.view_opacity_target(&self.views[index], visually_focused),
                 self.modal_dim_target(id, appearance.dim_value(dim_state)),
             );
         }

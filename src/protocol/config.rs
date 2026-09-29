@@ -3,6 +3,10 @@ use smithay::input::keyboard::{Error as KeyboardError, XkbConfig};
 use super::{State, pointer_extensions::PointerSuspension};
 
 impl State {
+    pub(crate) fn set_gaming_mode_visuals(&mut self, enabled: bool) {
+        self.shell.set_gaming_mode(enabled);
+    }
+
     pub(crate) fn replace_keyboard_track_layout(
         &mut self,
         tracking: sweets_config::KeyboardTrackLayout,

@@ -667,6 +667,7 @@ mod tests {
                 sweets.bind("MOD+A", "toggle_above")
                 sweets.bind("MOD+B", "toggle_below")
                 sweets.bind("MOD+O", "toggle_opacity")
+                sweets.bind("MOD+G", "toggle_gaming_mode", { allow_inhibiting = false })
                 sweets.bind("MOD+F", "toggle_all_floating")
                 sweets.bind("MOD+P", "monitor_power", "toggle")
             "#,
@@ -682,6 +683,7 @@ mod tests {
                 BindingAction::ToggleStacking(StackingToggle::Above),
                 BindingAction::ToggleStacking(StackingToggle::Below),
                 BindingAction::ToggleOpacity,
+                BindingAction::ToggleGamingMode,
                 BindingAction::ToggleAllFloating,
                 BindingAction::MonitorPower(MonitorPower::Toggle),
             ]

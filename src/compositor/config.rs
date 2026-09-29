@@ -576,9 +576,10 @@ impl State {
         } else {
             Default::default()
         };
-        let visible_blur_changed = blur_changed && self.replace_blur_config(candidate.blur());
+        let gaming_effects = super::gaming::GamingEffects::from_config(candidate, self.gaming_mode);
+        let visible_blur_changed = blur_changed && self.replace_blur_config(gaming_effects.blur);
         let visible_shadow_changed =
-            shadow_changed && self.replace_shadow_config(candidate.shadow());
+            shadow_changed && self.replace_shadow_config(gaming_effects.shadow);
         if appearance_update.effective_changed
             || appearance_update.capture_changed
             || layer_appearance_update.effective_changed
@@ -595,7 +596,7 @@ impl State {
             self.request_redraw();
         }
         let visible_animation_changed =
-            animations_changed && self.replace_animations_config(candidate.animations());
+            animations_changed && self.replace_animations_config(gaming_effects.animations);
         if visible_animation_changed {
             self.request_redraw();
         }

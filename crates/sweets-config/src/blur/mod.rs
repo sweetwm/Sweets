@@ -10,6 +10,12 @@ pub struct BlurConfig {
 }
 
 impl BlurConfig {
+    /// copies this policy with a runtime master switch
+    pub const fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
     /// backdrop effects rendered
     pub const fn enabled(self) -> bool {
         self.enabled
