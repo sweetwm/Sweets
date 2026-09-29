@@ -970,9 +970,15 @@ impl ShellState {
 
     /// moves focused floating window one configured step
     pub(crate) fn move_focused_floating(&mut self, direction: Direction) -> bool {
-        if !self.desktop.move_focused_floating(direction) {
+        if self.tiled_resize.is_some() || self.floating_resize.is_some() {
             return false;
         }
+        self.capture_resize_presentation();
+        if !self.desktop.move_focused_floating(direction) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
         self.reconfigure_popups_for_output();
         true
     }
