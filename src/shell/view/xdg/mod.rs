@@ -12,6 +12,7 @@ use smithay::{
         shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData},
     },
 };
+use sweets_config::DecorationPreference;
 use tracing::trace;
 
 use super::backend::{ViewConfiguration, ViewMetadata};
@@ -198,13 +199,25 @@ impl XdgView {
         })
     }
 
-    pub(super) fn set_server_side_decoration(&self, configure: bool) {
+    pub(super) fn set_decoration_preference(
+        &self,
+        preference: DecorationPreference,
+        configure: bool,
+    ) {
         self.surface.with_pending_state(|state| {
-            state.decoration_mode = Some(zxdg_toplevel_decoration_v1::Mode::ServerSide);
+            state.decoration_mode = Some(decoration_mode(preference));
         });
         if configure && self.surface.is_initial_configure_sent() {
             self.surface.send_pending_configure();
         }
+    }
+
+    pub(super) fn apply_opening_decoration(&self, preference: DecorationPreference) {
+        self.surface.with_pending_state(|state| {
+            if state.decoration_mode.is_some() {
+                state.decoration_mode = Some(decoration_mode(preference));
+            }
+        });
     }
 
     pub(super) fn committed_window_geometry(&self) -> Rectangle<i32, Logical> {
@@ -260,6 +273,13 @@ impl XdgView {
             );
         });
         self.configured = Some(configuration);
+    }
+}
+
+fn decoration_mode(preference: DecorationPreference) -> zxdg_toplevel_decoration_v1::Mode {
+    match preference {
+        DecorationPreference::Server => zxdg_toplevel_decoration_v1::Mode::ServerSide,
+        DecorationPreference::Client => zxdg_toplevel_decoration_v1::Mode::ClientSide,
     }
 }
 

@@ -21,13 +21,13 @@ pub use snapshot::{
     InputEnabled, InputSettings, InputSnapshot, LayerAppearanceSnapshot, LayerBlurMode,
     LayerBlurPolicy, LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot,
     LockSnapshot, MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot,
-    PointerSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic, RuleIdentitySnapshot,
-    RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot, RuleMonitorSelectorSnapshot,
-    RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking,
-    RuleStringPredicate, ScrollFactor, ScrollMethod, SpecialWorkspaceSnapshot, StringMatchSnapshot,
-    SwitchKind, SwitchSnapshot, SwitchState, TapButtonMap, Transform, WindowIconBufferSnapshot,
-    WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind,
-    WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
+    PointerSnapshot, RuleAnchor, RuleBackend, RuleDecorationPreference, RuleDiagnostic,
+    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
+    RuleMonitorSelectorSnapshot, RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot,
+    RuleStacking, RuleStringPredicate, ScrollFactor, ScrollMethod, SpecialWorkspaceSnapshot,
+    StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState, TapButtonMap, Transform,
+    WindowIconBufferSnapshot, WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot,
+    WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -36,7 +36,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 47;
+pub const PROTOCOL_VERSION: u16 = 48;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;

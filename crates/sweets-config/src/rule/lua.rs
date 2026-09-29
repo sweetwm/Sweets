@@ -3,9 +3,9 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    AppearancePolicy, BlurMode, IdleInhibitMode, OnActivate, OpeningPolicy, PopupAppearancePolicy,
-    RuleLength, RuleMatcher, RulePosition, RulePredicates, RuleSize, SpecialName, ViewBackend,
-    WindowAnchor, WindowRule, WindowStacking,
+    AppearancePolicy, BlurMode, DecorationPreference, IdleInhibitMode, OnActivate, OpeningPolicy,
+    PopupAppearancePolicy, RuleLength, RuleMatcher, RulePosition, RulePredicates, RuleSize,
+    SpecialName, ViewBackend, WindowAnchor, WindowRule, WindowStacking,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
     string_match::string_match_value,
     window::lua::parse_corner_radius,
@@ -106,6 +106,7 @@ fn parse_rule(
     let mut floating = None;
     let mut pinned = None;
     let mut focus = None;
+    let mut decorations = None;
     let mut size = None;
     let mut min_size = None;
     let mut max_size = None;
@@ -179,6 +180,14 @@ fn parse_rule(
             "focus" if api.accepts_opening() => {
                 opening_property = true;
                 focus = Some(boolean_value(value, "window rule focus")?);
+                Ok(())
+            }
+            "decorations" if api.accepts_opening() => {
+                opening_property = true;
+                let value = string_value(value, "window rule decorations")?;
+                decorations = Some(DecorationPreference::parse(&value).ok_or_else(|| {
+                    schema_error("window rule decorations must be client or server")
+                })?);
                 Ok(())
             }
             "size" if api.accepts_opening() => {
@@ -419,6 +428,7 @@ fn parse_rule(
         floating,
         pinned,
         focus,
+        decorations,
         size,
         min_size,
         max_size,

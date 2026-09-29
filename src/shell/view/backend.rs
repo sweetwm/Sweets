@@ -198,10 +198,20 @@ impl ViewBackend {
         }
     }
 
-    pub(super) fn set_server_side_decoration(&self, configure: bool) {
+    pub(super) fn set_decoration_preference(
+        &self,
+        preference: sweets_config::DecorationPreference,
+        configure: bool,
+    ) {
         match self {
-            Self::Xdg(view) => view.set_server_side_decoration(configure),
+            Self::Xdg(view) => view.set_decoration_preference(preference, configure),
             Self::X11(_) => {}
+        }
+    }
+
+    pub(super) fn apply_opening_decoration(&self, preference: sweets_config::DecorationPreference) {
+        if let Self::Xdg(view) = self {
+            view.apply_opening_decoration(preference);
         }
     }
 

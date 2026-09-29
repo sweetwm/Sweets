@@ -123,9 +123,9 @@ pub use permission::{
 pub use pointer::{FollowFocusBehavior, PointerConfig};
 pub use recent_windows::RecentWindowsConfig;
 pub use rule::{
-    CLOSE_PROTECTION_MAX_MS, OnActivate, OpeningPolicy, RuleLength, RuleMatcher, RulePosition,
-    RulePredicates, RuleResolutionError, RuleSize, ViewBackend, ViewIdentity,
-    WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_EXCLUDE_LIMIT, WINDOW_RULE_GEOMETRY_MAX,
+    CLOSE_PROTECTION_MAX_MS, DecorationPreference, OnActivate, OpeningPolicy, RuleLength,
+    RuleMatcher, RulePosition, RulePredicates, RuleResolutionError, RuleSize, ViewBackend,
+    ViewIdentity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_EXCLUDE_LIMIT, WINDOW_RULE_GEOMETRY_MAX,
     WINDOW_RULE_LIMIT, WindowAnchor, WindowRule, WindowStacking, resolve_opening_policy,
 };
 pub use scrolling::{

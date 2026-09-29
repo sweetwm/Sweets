@@ -7,7 +7,34 @@ pub const WINDOW_RULE_GEOMETRY_MAX: f64 = 16_384.0;
 /// longest opening close-protection interval accepted from Lua, in milliseconds.
 pub const CLOSE_PROTECTION_MAX_MS: i32 = 5_000;
 
-/// one finite geometry value; only anchored offsets may be zero.
+/// decoration mode Sweets requests for an XDG toplevel at its opening fence
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DecorationPreference {
+    /// retain Sweets' border-only server decoration policy
+    Server,
+    /// request that the application draw its own chrome
+    Client,
+}
+
+impl DecorationPreference {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "server" => Some(Self::Server),
+            "client" => Some(Self::Client),
+            _ => None,
+        }
+    }
+
+    /// stable configuration and diagnostic name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Server => "server",
+            Self::Client => "client",
+        }
+    }
+}
+
+/// one finite geometry value, only anchored offsets may be zero
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RuleLength {
     /// fraction of the target output work area in `0 < value <= 1`.
@@ -160,6 +187,7 @@ pub struct OpeningPolicy {
     pub(crate) floating: Option<bool>,
     pub(crate) pinned: Option<bool>,
     pub(crate) focus: Option<bool>,
+    pub(crate) decorations: Option<DecorationPreference>,
     pub(crate) size: Option<RuleSize>,
     pub(crate) min_size: Option<RuleSize>,
     pub(crate) max_size: Option<RuleSize>,
@@ -211,6 +239,11 @@ impl OpeningPolicy {
     /// requested initial-focus participation
     pub fn focus(&self) -> Option<bool> {
         self.focus
+    }
+
+    /// preferred XDG decoration mode, when a rule sets one
+    pub fn decorations(&self) -> Option<DecorationPreference> {
+        self.decorations
     }
 
     /// requested floating content size
@@ -340,6 +373,9 @@ impl OpeningPolicy {
         }
         if later.focus.is_some() {
             self.focus = later.focus;
+        }
+        if later.decorations.is_some() {
+            self.decorations = later.decorations;
         }
         if later.size.is_some() {
             self.size = later.size;

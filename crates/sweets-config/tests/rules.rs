@@ -1,13 +1,59 @@
 use std::path::Path;
 
 use sweets_config::{
-    BlurMode, ConfigErrorKind, OnActivate, RulePosition, RuleResolutionError, StringMatch,
-    StringPredicate, ViewBackend, ViewIdentity, WINDOW_RULE_EXCLUDE_LIMIT, WINDOW_RULE_LIMIT,
-    WindowAnchor, WindowStacking, load_source,
+    BlurMode, ConfigErrorKind, DecorationPreference, OnActivate, RulePosition, RuleResolutionError,
+    StringMatch, StringPredicate, ViewBackend, ViewIdentity, WINDOW_RULE_EXCLUDE_LIMIT,
+    WINDOW_RULE_LIMIT, WindowAnchor, WindowStacking, load_source,
 };
 
 fn source() -> &'static Path {
     Path::new("/test/window-rules.lua")
+}
+
+#[test]
+fn client_decorations_are_an_opening_rule_with_explicit_server_override() {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ backend = "xdg", app_id = { prefix = "org.gnome." }, decorations = "client" })
+            sweets.window_rule({ app_id = "org.gnome.Terminal", decorations = "server" })
+        "#,
+    )
+    .expect("decoration preferences are valid");
+    let identity = |app_id: &str| ViewIdentity::xdg(Some(app_id.to_owned()), None, false, false);
+    assert_eq!(
+        config
+            .resolve_opening_policy(&identity("org.gnome.Nautilus"))
+            .expect("rule resolves")
+            .decorations(),
+        Some(DecorationPreference::Client)
+    );
+    assert_eq!(
+        config
+            .resolve_opening_policy(&identity("org.gnome.Terminal"))
+            .expect("override resolves")
+            .decorations(),
+        Some(DecorationPreference::Server)
+    );
+    assert_eq!(
+        config
+            .resolve_opening_policy(&identity("foot"))
+            .expect("default resolves")
+            .decorations(),
+        None
+    );
+    for invalid in ["\"none\"", "true", "7"] {
+        let source_text =
+            format!("sweets.window_rule({{ app_id = \"app\", decorations = {invalid} }})");
+        assert!(load_source(source(), source_text.as_bytes()).is_err());
+    }
+    assert!(
+        load_source(
+            source(),
+            br#"sweets.appearance_rule({ app_id = "app", decorations = "client" })"#
+        )
+        .is_err()
+    );
 }
 
 #[test]
