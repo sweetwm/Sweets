@@ -93,36 +93,80 @@ fn check_config(path: Option<std::path::PathBuf>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let result = match path {
-        Some(path) => sweets_config::load_explicit_for(&path, backend)
-            .map(|config| (path, false, config.window_rule_deprecation())),
-        None => sweets_config::load_user_for(backend).map(|loaded| {
-            let missing = loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults;
-            (
-                loaded.path().to_path_buf(),
-                missing,
-                loaded.config().window_rule_deprecation(),
-            )
-        }),
+    let attempt = match path {
+        Some(path) => sweets_config::load_explicit_attempt_for(&path, backend),
+        None => sweets_config::load_user_attempt_for(backend),
     };
-    match result {
-        Ok((path, true, deprecation)) => {
-            print_config_deprecation(deprecation);
+    let attempt = match attempt {
+        Ok(attempt) => attempt,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match attempt.result() {
+        Ok(loaded) => {
+            print_config_deprecation(loaded.config().window_rule_deprecation());
+            if loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults {
+                println!(
+                    "configuration valid: {} (missing; defaults apply)",
+                    loaded.path().display()
+                );
+            } else {
+                println!("configuration valid: {}", loaded.path().display());
+            }
             println!(
-                "configuration valid: {} (missing; defaults apply)",
-                path.display()
+                "{}",
+                ConfigSources {
+                    graph: attempt.source_graph(),
+                    attempted: false,
+                }
             );
             ExitCode::SUCCESS
         }
-        Ok((path, false, deprecation)) => {
-            print_config_deprecation(deprecation);
-            println!("configuration valid: {}", path.display());
-            ExitCode::SUCCESS
-        }
         Err(error) => {
+            eprintln!(
+                "{}",
+                ConfigSources {
+                    graph: attempt.source_graph(),
+                    attempted: true,
+                }
+            );
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+struct ConfigSources<'a> {
+    graph: &'a sweets_config::ConfigSourceGraph,
+    attempted: bool,
+}
+
+impl std::fmt::Display for ConfigSources<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let sources = self.graph.sources();
+        if sources.is_empty() {
+            return if self.attempted {
+                write!(formatter, "configuration sources attempted: none")
+            } else {
+                write!(formatter, "configuration sources: built-in defaults")
+            };
+        }
+        if self.attempted {
+            write!(formatter, "configuration sources attempted (in order):")?;
+        } else {
+            write!(formatter, "configuration sources (evaluation order):")?;
+        }
+        for (index, source) in sources.iter().enumerate() {
+            write!(
+                formatter,
+                "\n  {}. {}",
+                index + 1,
+                source.observed().display()
+            )?;
+        }
+        Ok(())
     }
 }
 
