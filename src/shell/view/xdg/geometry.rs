@@ -26,7 +26,7 @@ pub(super) fn window_geometry(surface: &WlSurface) -> Rectangle<i32, Logical> {
 }
 
 pub(super) fn pending_window_size(surface: &WlSurface) -> Option<(i32, i32)> {
-    with_states(surface, |states| {
+    let (surface_size, geometry) = with_states(surface, |states| {
         let surface_size = {
             let mut attributes = states.cached_state.get::<SurfaceAttributes>();
             let attributes = attributes.pending();
@@ -46,11 +46,50 @@ pub(super) fn pending_window_size(surface: &WlSurface) -> Option<(i32, i32)> {
             let mut state = states.cached_state.get::<SurfaceCachedState>();
             state.pending().geometry
         };
-        let size = geometry
-            .map(|geometry| geometry.size)
-            .unwrap_or(surface_size);
-        Some((size.w.min(surface_size.w), size.h.min(surface_size.h)))
-    })
+        Some((surface_size, geometry))
+    })?;
+    let root = Rectangle::from_size(surface_size);
+    let tree = pending_surface_tree_bbox(surface, root);
+    covered_window_size(geometry, tree)
+}
+
+fn covered_window_size(
+    geometry: Option<Rectangle<i32, Logical>>,
+    tree: Rectangle<i32, Logical>,
+) -> Option<(i32, i32)> {
+    let covered = geometry.unwrap_or(tree).intersection(tree)?;
+    Some((covered.size.w, covered.size.h))
+}
+
+/// The root's new buffer and the already committed descendants form the next
+/// drawable extent. A client-side title bar may sit above the root buffer.
+fn pending_surface_tree_bbox(
+    surface: &WlSurface,
+    pending_root: Rectangle<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    let mut bounding_box = pending_root;
+    with_surface_tree_downward(
+        surface,
+        (0, 0).into(),
+        |node, states, location: &Point<i32, Logical>| {
+            if node == surface {
+                return TraversalAction::DoChildren(*location);
+            }
+            let Some(view) = states
+                .data_map
+                .get::<RendererSurfaceStateUserData>()
+                .and_then(|data| data.lock().ok()?.view())
+            else {
+                return TraversalAction::SkipChildren;
+            };
+            let location = *location + view.offset;
+            bounding_box = bounding_box.merge(Rectangle::new(location, view.dst));
+            TraversalAction::DoChildren(location)
+        },
+        |_, _, _| {},
+        |_, _, _| true,
+    );
+    bounding_box
 }
 
 fn surface_tree_bbox(surface: &WlSurface) -> Rectangle<i32, Logical> {
@@ -75,4 +114,32 @@ fn surface_tree_bbox(surface: &WlSurface) -> Rectangle<i32, Logical> {
         |_, _, _| true,
     );
     bounding_box
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::utils::{Logical, Rectangle};
+
+    use super::covered_window_size;
+
+    #[test]
+    fn decorated_tree_covers_negative_origin_window_geometry() {
+        let geometry = Rectangle::<i32, Logical>::new((0, -26).into(), (829, 932).into());
+        let root = Rectangle::<i32, Logical>::new((0, 0).into(), (829, 906).into());
+        let titlebar = Rectangle::<i32, Logical>::new((-5, -31).into(), (840, 31).into());
+
+        assert_eq!(covered_window_size(Some(geometry), root), Some((829, 906)));
+        assert_eq!(
+            covered_window_size(Some(geometry), root.merge(titlebar)),
+            Some((829, 932))
+        );
+    }
+
+    #[test]
+    fn inset_geometry_cannot_claim_pixels_beyond_the_tree() {
+        let geometry = Rectangle::<i32, Logical>::new((20, 20).into(), (800, 600).into());
+        let tree = Rectangle::<i32, Logical>::new((0, 0).into(), (810, 610).into());
+
+        assert_eq!(covered_window_size(Some(geometry), tree), Some((790, 590)));
+    }
 }
