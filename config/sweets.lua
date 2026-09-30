@@ -103,10 +103,6 @@ sweets.keyboard({
     numlock = true,
 })
 
--- === Outputs and workspaces ===
-
-sweets.monitor("*", { scale = "auto", adaptive_sync = "on_demand" })
-
 -- Scrolling layout
 --
 sweets.scrolling({
