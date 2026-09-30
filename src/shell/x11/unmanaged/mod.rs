@@ -48,7 +48,9 @@ impl UnmanagedX11 {
         Self {
             id: X11WindowId::new(surface.window_id()),
             root: surface.wl_surface(),
-            geometry: coordinates.to_sweets(surface.geometry()),
+            // geometry() is surface-local, last_configure() carries the XWM
+            // root position, including configures that arrived before map.
+            geometry: coordinates.to_sweets(surface.last_configure()),
             surface,
             mapped: false,
             mapped_once: false,
@@ -68,7 +70,7 @@ impl ShellState {
             // override-redirect geometry is X11-client authoritative and Smithay
             // intentionally rejects compositor configures for it. Reinterpret the
             // retained XWM rectangle whenever the normalized root origin changes.
-            window.geometry = coordinates.to_sweets(window.surface.geometry());
+            window.geometry = coordinates.to_sweets(window.surface.last_configure());
         }
     }
 
@@ -119,7 +121,7 @@ impl ShellState {
 
     pub(crate) fn map_unmanaged_x11(&mut self, surface: X11Surface) -> Option<WlSurface> {
         self.record_unmanaged_x11(surface.clone());
-        let geometry = self.x11_coordinates.to_sweets(surface.geometry());
+        let geometry = self.x11_coordinates.to_sweets(surface.last_configure());
         let parent_output = surface
             .is_transient_for()
             .and_then(|parent| self.x11_window_output_name(parent));

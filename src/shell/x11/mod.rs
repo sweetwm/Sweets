@@ -312,7 +312,7 @@ impl ShellState {
             self.sync_toplevel_configure(id);
             return;
         }
-        let current = self.x11_coordinates.to_sweets(surface.geometry());
+        let current = self.x11_coordinates.to_sweets(surface.last_configure());
         let (requested_x, requested_y) = self.x11_coordinates.to_sweets_location(
             x.unwrap_or(
                 current
