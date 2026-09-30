@@ -6,7 +6,7 @@ use sweets_config::{
     CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior, InputEnabled,
     InputSelector, LayoutKind, LayoutResetScope, MasterCountChange, MasterPosition, ModKey,
     MonitorSelector, MonitorTransform, NewWindowPlacement, RecentWindowsScope, ResizeAxis,
-    ResizeCorner, ResizeDirection, ScrollButton, ScrollDirection, ScrollMethod, SpecialName,
+    ResizeDirection, ResizeMode, ScrollButton, ScrollDirection, ScrollMethod, SpecialName,
     SwitchTrigger, TapButtonMap, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
@@ -2705,7 +2705,7 @@ fn mouse_bindings_start_from_the_built_in_grabs() -> Result<(), sweets_config::C
         action_for(button(0x111)),
         Some(&BindingAction::ResizeWindow {
             keep_aspect: false,
-            corner: ResizeCorner::Automatic,
+            mode: ResizeMode::default(),
         })
     );
 
@@ -2734,7 +2734,7 @@ fn mouse_bindings_start_from_the_built_in_grabs() -> Result<(), sweets_config::C
         ))),
         Some(&BindingAction::ResizeWindow {
             keep_aspect: false,
-            corner: ResizeCorner::Automatic,
+            mode: ResizeMode::default(),
         })
     );
     Ok(())
@@ -2765,14 +2765,14 @@ fn aspect_resize_rule_and_binding_keep_their_distinct_scopes()
         binding.action()
             == &BindingAction::ResizeWindow {
                 keep_aspect: true,
-                corner: ResizeCorner::Automatic,
+                mode: ResizeMode::default(),
             }
     }));
     assert!(loaded.bindings().iter().any(|binding| {
         binding.action()
             == &BindingAction::ResizeWindow {
                 keep_aspect: false,
-                corner: ResizeCorner::Automatic,
+                mode: ResizeMode::default(),
             }
     }));
     assert!(

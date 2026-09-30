@@ -11,6 +11,7 @@ mod keyboard;
 #[cfg(test)]
 mod keyboard_tests;
 mod orientation;
+mod selection;
 
 pub(in crate::desktop) use keyboard::keyboard_weight_pair;
 

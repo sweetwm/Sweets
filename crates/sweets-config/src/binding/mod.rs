@@ -101,6 +101,32 @@ impl ResizeCorner {
     }
 }
 
+/// edge selection for a compositor initiated floating resize
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ResizeMode {
+    Corner(ResizeCorner),
+    Horizontal,
+    Vertical,
+    Directional,
+}
+
+impl Default for ResizeMode {
+    fn default() -> Self {
+        Self::Corner(ResizeCorner::Automatic)
+    }
+}
+
+impl ResizeMode {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Corner(corner) => corner.name(),
+            Self::Horizontal => "horizontal",
+            Self::Vertical => "vertical",
+            Self::Directional => "directional",
+        }
+    }
+}
+
 /// side of scrolling column that a column action works toward
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ColumnSide {
@@ -330,7 +356,7 @@ pub enum BindingAction {
     MoveWindow,
     ResizeWindow {
         keep_aspect: bool,
-        corner: ResizeCorner,
+        mode: ResizeMode,
     },
 }
 
@@ -1291,10 +1317,10 @@ mod action_list_tests {
 }
 
 #[cfg(test)]
-mod resize_corner_tests {
+mod resize_tests {
     use std::path::Path;
 
-    use super::{BindingAction, ResizeCorner};
+    use super::{BindingAction, ResizeCorner, ResizeMode};
 
     #[test]
     fn resize_corner_and_aspect_reach_the_typed_binding_and_description() {
@@ -1311,24 +1337,25 @@ mod resize_corner_tests {
             .bindings()
             .iter()
             .filter_map(|binding| match binding.action() {
-                BindingAction::ResizeWindow {
-                    keep_aspect,
-                    corner,
-                } => Some((
+                BindingAction::ResizeWindow { keep_aspect, mode } => Some((
                     *keep_aspect,
-                    *corner,
+                    *mode,
                     binding.action().argument_text(config.binding_modes()),
                 )),
                 _ => None,
             })
             .collect::<Vec<_>>();
-        assert!(actions.contains(&(false, ResizeCorner::TopLeft, Some("top_left".to_owned()))));
+        assert!(actions.contains(&(
+            false,
+            ResizeMode::Corner(ResizeCorner::TopLeft),
+            Some("top_left".to_owned())
+        )));
         assert!(actions.contains(&(
             true,
-            ResizeCorner::BottomRight,
+            ResizeMode::Corner(ResizeCorner::BottomRight),
             Some("bottom_right, keep_aspect".to_owned())
         )));
-        assert!(actions.contains(&(false, ResizeCorner::Automatic, None)));
+        assert!(actions.contains(&(false, ResizeMode::default(), None)));
     }
 
     #[test]
@@ -1338,6 +1365,12 @@ mod resize_corner_tests {
             r#"{ corner = "north_west" }"#,
             r#"{ corner = "top_left", keep_aspect = "yes" }"#,
             r#"{ corner = "top_left", warp = true }"#,
+            r#"{ mode = "diagonal" }"#,
+            r#"{ mode = true }"#,
+            r#"{ mode = "horizontal", corner = "top_left" }"#,
+            r#"{ mode = "directional", corner = "automatic" }"#,
+            r#"{ mode = "vertical", keep_aspect = "yes" }"#,
+            r#"{ mode = "horizontal", warp = true }"#,
         ] {
             let source =
                 format!("sweets.bind_mouse(\"MOD+BTN_MIDDLE\", \"resize_window\", {argument})");
@@ -1346,6 +1379,44 @@ mod resize_corner_tests {
                     .is_err(),
                 "accepted {argument}"
             );
+        }
+    }
+
+    #[test]
+    fn resize_modes_accept_shorthand_and_tables_without_losing_binding_options() {
+        for (name, mode) in [
+            ("horizontal", ResizeMode::Horizontal),
+            ("vertical", ResizeMode::Vertical),
+            ("directional", ResizeMode::Directional),
+        ] {
+            let source = format!(
+                r#"
+            sweets.bind_mouse("MOD+BTN_SIDE", "resize_window", "{name}")
+            sweets.bind_mouse("MOD+BTN_EXTRA", "resize_window",
+                {{ mode = "{name}", keep_aspect = true }},
+                {{ description = "Constrained resize" }})
+        "#
+            );
+            let config = crate::load_source(Path::new("/test/resize-modes.lua"), source.as_bytes())
+                .expect("valid resize modes");
+            for keep_aspect in [false, true] {
+                let action = BindingAction::ResizeWindow { mode, keep_aspect };
+                let binding = config
+                    .bindings()
+                    .iter()
+                    .find(|binding| binding.action() == &action)
+                    .expect("mode survives parsing");
+                assert_eq!(
+                    binding.description().map(|text| text.as_str()),
+                    keep_aspect.then_some("Constrained resize")
+                );
+                let text = if keep_aspect {
+                    format!("{name}, keep_aspect")
+                } else {
+                    name.to_owned()
+                };
+                assert_eq!(action.argument_text(config.binding_modes()), Some(text));
+            }
         }
     }
 }

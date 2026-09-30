@@ -56,3 +56,9 @@
 --     mode = "allow",
 -- })
 -- sweets.permission({ program = "/usr/bin/grim", protocol = "screencopy", mode = "allow" })
+
+-- Floating mouse resize modes: horizontal, vertical, or directional.
+-- Directional mode picks a side or corner from the pointer's starting position.
+-- sweets.bind_mouse("MOD+BTN_RIGHT", "resize_window", { mode = "directional" })
+-- sweets.bind_mouse("MOD+Shift+BTN_RIGHT", "resize_window", { mode = "horizontal" })
+-- sweets.bind_mouse("MOD+Ctrl+BTN_RIGHT", "resize_window", { mode = "vertical" })
