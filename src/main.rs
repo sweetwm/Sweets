@@ -39,7 +39,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         cli::Command::CheckConfig(path) => return check_config(path),
-        cli::Command::InitConfig(path, template) => return init_config(path, template),
+        cli::Command::InitConfig(path) => return init_config(path),
         cli::Command::Msg(arguments) => return ipc::client::run(arguments),
         cli::Command::Run => {}
     }
@@ -71,9 +71,9 @@ fn main() -> ExitCode {
     }
 }
 
-fn init_config(path: Option<std::path::PathBuf>, template: config::init::Template) -> ExitCode {
+fn init_config(path: Option<std::path::PathBuf>) -> ExitCode {
     let explicit = path.is_some();
-    match config::init::write(path, template) {
+    match config::init::write(path) {
         Ok(path) => {
             println!("created {}", path.display());
             check_config(explicit.then_some(path))
