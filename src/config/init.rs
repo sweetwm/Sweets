@@ -9,47 +9,6 @@ use std::{
 };
 
 const OVERRIDES: &str = include_str!("../../config/overrides.lua");
-const DEFAULTS: &str = include_str!("../../config/sweets.lua");
-
-const FULL_HEADER: &str = "\
--- Sweets user configuration (full copy of the defaults)
---
--- Sweets still loads the installed defaults first, then this file. Anything
--- declared here overrides them, so later default changes will not reach those
--- settings. Delete the parts you do not change to keep getting new defaults.
---
--- Saving this file reloads it. Check it with `sweets --check-config`.
--- You can split it into more files with sweets.include(\"rules.lua\").
---
--- Undeclared variables are errors. Use true/false, quote strings, and declare
--- variables before use.
-";
-
-/// which starter file to write
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Template {
-    /// commented examples only, so every default stays live
-    Overrides,
-    /// every installed default, under a user-file header
-    Full,
-}
-
-impl Template {
-    fn contents(self) -> String {
-        match self {
-            Self::Overrides => OVERRIDES.to_owned(),
-            Self::Full => full_copy(),
-        }
-    }
-}
-
-/// installed header says not to edit that copy, so it is swapped out
-fn full_copy() -> String {
-    let body = DEFAULTS
-        .split_once("\n\n")
-        .map_or(DEFAULTS, |(_, body)| body);
-    format!("{FULL_HEADER}\n{body}")
-}
 
 #[derive(Debug)]
 pub(crate) enum InitError {
@@ -80,14 +39,14 @@ impl fmt::Display for InitError {
     }
 }
 
-/// writes the template to `path`, or to the standard user path, and returns
-/// where it went. An existing file or symlink is never replaced.
-pub(crate) fn write(path: Option<PathBuf>, template: Template) -> Result<PathBuf, InitError> {
+/// writes the starter file to `path`, or to the standard user path, and
+/// returns where it went. An existing file or symlink is never replaced.
+pub(crate) fn write(path: Option<PathBuf>) -> Result<PathBuf, InitError> {
     let path = match path {
         Some(path) => std::path::absolute(&path).map_err(io_error("resolve", &path))?,
         None => sweets_config::resolve_user_path().map_err(InitError::Path)?,
     };
-    write_new(&path, template.contents().as_bytes())?;
+    write_new(&path, OVERRIDES.as_bytes())?;
     Ok(path)
 }
 
@@ -147,7 +106,7 @@ fn io_error(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> Init
 mod tests {
     use std::{fs, path::PathBuf};
 
-    use super::{InitError, OVERRIDES, Template, full_copy, write};
+    use super::{InitError, OVERRIDES, write};
 
     struct TestDirectory(PathBuf);
 
@@ -175,9 +134,6 @@ mod tests {
     #[test]
     fn templates_and_their_examples_are_valid_configurations() {
         load("overrides.lua", OVERRIDES);
-        let full = full_copy();
-        load("full.lua", &full);
-        assert!(!full.contains("Do not edit the installed copy"));
 
         let examples = OVERRIDES
             .split_once("-- Examples.")
@@ -205,12 +161,12 @@ mod tests {
         let directory = test_directory("existing");
         let path = directory.0.join("nested").join("sweets.lua");
 
-        let written = write(Some(path.clone()), Template::Overrides)
-            .unwrap_or_else(|error| panic!("first write failed: {error}"));
+        let written =
+            write(Some(path.clone())).unwrap_or_else(|error| panic!("first write failed: {error}"));
         assert_eq!(written, path);
         fs::write(&path, "-- mine\n").unwrap_or_else(|error| panic!("edit failed: {error}"));
 
-        let again = write(Some(path.clone()), Template::Full);
+        let again = write(Some(path.clone()));
         assert!(matches!(again, Err(InitError::Exists(_))));
         let contents =
             fs::read_to_string(&path).unwrap_or_else(|error| panic!("read failed: {error}"));
@@ -219,10 +175,7 @@ mod tests {
         let link = directory.0.join("link.lua");
         std::os::unix::fs::symlink(directory.0.join("missing.lua"), &link)
             .unwrap_or_else(|error| panic!("symlink failed: {error}"));
-        assert!(matches!(
-            write(Some(link), Template::Overrides),
-            Err(InitError::Exists(_))
-        ));
+        assert!(matches!(write(Some(link)), Err(InitError::Exists(_))));
 
         let entries = fs::read_dir(directory.0.join("nested")).map_or(0, |entries| entries.count());
         assert_eq!(entries, 1, "a staging file was left behind");

@@ -1,11 +1,9 @@
 use std::{ffi::OsString, fmt, path::PathBuf};
 
-use crate::config::init::Template;
-
 pub(crate) enum Command {
     Run,
     CheckConfig(Option<PathBuf>),
-    InitConfig(Option<PathBuf>, Template),
+    InitConfig(Option<PathBuf>),
     Msg(Vec<OsString>),
     Help,
     Version,
@@ -32,22 +30,17 @@ fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, Error> {
     }
 }
 
-/// `--full` and the path may come in either order, each at most once.
+/// an optional path; an error names the argument that was not accepted
 fn parse_init_config(arguments: &[OsString]) -> Result<Command, Error> {
-    let mut template = Template::Overrides;
-    let mut path = None;
-    for argument in arguments {
-        if argument == "--full" && template == Template::Overrides {
-            template = Template::Full;
-        } else if path.is_none() && !argument.to_string_lossy().starts_with('-') {
-            path = Some(PathBuf::from(argument));
-        } else {
-            return Err(Error {
-                argument: argument.clone(),
-            });
+    match arguments {
+        [] => Ok(Command::InitConfig(None)),
+        [path] if !path.to_string_lossy().starts_with('-') => {
+            Ok(Command::InitConfig(Some(PathBuf::from(path))))
         }
+        [_, extra, ..] | [extra] => Err(Error {
+            argument: extra.clone(),
+        }),
     }
-    Ok(Command::InitConfig(path, template))
 }
 
 pub(crate) fn help() -> &'static str {
@@ -57,13 +50,13 @@ pub(crate) fn help() -> &'static str {
         "       sweets msg [--json] COMMAND [ARGUMENTS]\n",
         "\n",
         "Commands:\n",
-        "  msg                            Communicate with the running Sweets instance\n",
+        "  msg                    Communicate with the running Sweets instance\n",
         "\n",
         "Options:\n",
-        "  --check-config [PATH]          Validate a named or standard sweets.lua and exit\n",
-        "  --init-config [--full] [PATH]  Create a starter sweets.lua; --full copies every default\n",
-        "  -h, --help                     Print help\n",
-        "  -V, --version                  Print version",
+        "  --check-config [PATH]  Validate a named or standard sweets.lua and exit\n",
+        "  --init-config [PATH]   Create a starter sweets.lua with commented examples\n",
+        "  -h, --help             Print help\n",
+        "  -V, --version          Print version",
     )
 }
 
@@ -85,7 +78,7 @@ impl fmt::Display for Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, Template, parse_arguments};
+    use super::{Command, parse_arguments};
     use std::{ffi::OsString, path::Path};
 
     fn parse(arguments: &[&str]) -> Option<Command> {
@@ -93,21 +86,16 @@ mod tests {
     }
 
     #[test]
-    fn init_config_never_takes_full_as_a_path() {
-        for arguments in [
-            ["--init-config", "--full", "out.lua"],
-            ["--init-config", "out.lua", "--full"],
-        ] {
-            let Some(Command::InitConfig(Some(path), Template::Full)) = parse(&arguments) else {
-                panic!("{arguments:?} should parse as a full copy to out.lua");
-            };
-            assert_eq!(path, Path::new("out.lua"));
-        }
+    fn init_config_never_takes_an_option_as_a_path() {
         assert!(matches!(
             parse(&["--init-config"]),
-            Some(Command::InitConfig(None, Template::Overrides))
+            Some(Command::InitConfig(None))
         ));
-        assert!(parse(&["--init-config", "--full", "--full"]).is_none());
+        let Some(Command::InitConfig(Some(path))) = parse(&["--init-config", "out.lua"]) else {
+            panic!("--init-config out.lua should parse");
+        };
+        assert_eq!(path, Path::new("out.lua"));
+        assert!(parse(&["--init-config", "--full"]).is_none());
         assert!(parse(&["--init-config", "a.lua", "b.lua"]).is_none());
     }
 
