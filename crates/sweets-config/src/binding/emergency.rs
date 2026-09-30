@@ -125,7 +125,7 @@ pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<Binding> {
         BTN_RIGHT,
         BindingAction::ResizeWindow {
             keep_aspect: false,
-            corner: super::ResizeCorner::Automatic,
+            mode: super::ResizeMode::default(),
         },
     );
     bindings

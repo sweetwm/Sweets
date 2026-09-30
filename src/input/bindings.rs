@@ -287,7 +287,7 @@ pub(crate) enum GrabRequest {
     Move,
     Resize {
         keep_aspect: bool,
-        corner: sweets_config::ResizeCorner,
+        mode: sweets_config::ResizeMode,
     },
 }
 
@@ -1280,14 +1280,10 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
     if let BindingAction::MoveWindow = action {
         return Some(BoundAction::Grab(GrabRequest::Move));
     }
-    if let BindingAction::ResizeWindow {
-        keep_aspect,
-        corner,
-    } = action
-    {
+    if let BindingAction::ResizeWindow { keep_aspect, mode } = action {
         return Some(BoundAction::Grab(GrabRequest::Resize {
             keep_aspect: *keep_aspect,
-            corner: *corner,
+            mode: *mode,
         }));
     }
     let action = match action {
@@ -2587,7 +2583,7 @@ mod tests {
             shortcuts.match_button(0x111, SUPER, false, Instant::now()),
             Some(ButtonMatch::Grab(GrabRequest::Resize {
                 keep_aspect: false,
-                corner: sweets_config::ResizeCorner::Automatic,
+                mode: sweets_config::ResizeMode::default(),
             }))
         );
         assert_eq!(

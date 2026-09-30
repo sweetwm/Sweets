@@ -6,7 +6,7 @@ use super::{
     ALT, Binding, BindingAction, BindingModeSet, BindingModifiers, BindingTrigger, CTRL,
     ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, Direction, GapsTarget,
     ISO_LEVEL3_SHIFT, ISO_LEVEL5_SHIFT, KeyboardLayoutTarget, LayoutResetScope, MasterCountChange,
-    MonitorPower, ResizeAxis, ResizeCorner, ResizeDirection, SHIFT, SUPER, ScrollDirection,
+    MonitorPower, ResizeAxis, ResizeDirection, ResizeMode, SHIFT, SUPER, ScrollDirection,
     StackingToggle, pointer::button_name,
 };
 
@@ -208,15 +208,15 @@ impl BindingAction {
                     .collect::<Vec<_>>()
                     .join(" → "),
             ),
-            Self::ResizeWindow {
-                keep_aspect,
-                corner,
-            } => match (*keep_aspect, *corner) {
-                (false, ResizeCorner::Automatic) => None,
-                (true, ResizeCorner::Automatic) => Some("keep_aspect".to_owned()),
-                (false, corner) => Some(corner.name().to_owned()),
-                (true, corner) => Some(format!("{}, keep_aspect", corner.name())),
-            },
+            Self::ResizeWindow { keep_aspect, mode } => {
+                if *mode == ResizeMode::default() {
+                    keep_aspect.then(|| "keep_aspect".to_owned())
+                } else if *keep_aspect {
+                    Some(format!("{}, keep_aspect", mode.name()))
+                } else {
+                    Some(mode.name().to_owned())
+                }
+            }
             Self::Quit { confirm: false } => Some("now".to_owned()),
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
             Self::SwitchWorkspace { number, .. } | Self::MoveToWorkspace(number) => {

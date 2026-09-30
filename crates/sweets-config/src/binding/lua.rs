@@ -6,7 +6,7 @@ use crate::{
     BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, GapsTarget,
     InputSelector, KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange,
     MonitorPower, RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis,
-    ResizeCorner, ResizeDirection, SpecialName, StackingToggle,
+    ResizeCorner, ResizeDirection, ResizeMode, SpecialName, StackingToggle,
     binding::{
         BINDING_ACTION_LIMIT, BindOptions, BindingCooldown, BindingDescription, BindingOptions,
         DeclaredAction,
@@ -185,6 +185,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
                     && !table.contains_key("scope")?
                     && !table.contains_key("filter")?)
                     || (resize_action
+                        && !table.contains_key("mode")?
                         && !table.contains_key("corner")?
                         && !table.contains_key("keep_aspect")?) =>
             {
@@ -531,10 +532,10 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         )));
     }
     if name.eq_ignore_ascii_case("resize_window") {
-        let (keep_aspect, corner) = resize_window_argument(argument)?;
+        let (keep_aspect, mode) = resize_window_argument(argument)?;
         return Ok(DeclaredAction::Action(BindingAction::ResizeWindow {
             keep_aspect,
-            corner,
+            mode,
         }));
     }
     reject_argument(name, argument)?;
@@ -735,19 +736,21 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
     Ok(DeclaredAction::Action(action))
 }
 
-fn resize_window_argument(value: Value) -> mlua::Result<(bool, ResizeCorner)> {
+fn resize_window_argument(value: Value) -> mlua::Result<(bool, ResizeMode)> {
     match value {
-        Value::Nil => Ok((false, ResizeCorner::Automatic)),
+        Value::Nil => Ok((false, ResizeMode::default())),
         Value::Table(table) => {
             let mut keep_aspect = false;
-            let mut corner = ResizeCorner::Automatic;
+            let mut mode = ResizeMode::default();
+            let mut corner = None;
             for_each_field(table, "resize_window binding argument", |key, value| {
                 match key.as_str() {
                     "keep_aspect" => {
                         keep_aspect = boolean_value(value, "resize_window keep_aspect")?;
                     }
-                    "corner" => {
-                        corner = resize_corner(value)?;
+                    "corner" => corner = Some(resize_corner(value)?),
+                    "mode" => {
+                        mode = resize_mode(&string_value(value, "resize_window mode")?)?;
                     }
                     _ => {
                         return Err(schema_error(format!(
@@ -757,16 +760,41 @@ fn resize_window_argument(value: Value) -> mlua::Result<(bool, ResizeCorner)> {
                 }
                 Ok(())
             })?;
-            Ok((keep_aspect, corner))
+            if let Some(corner) = corner {
+                if mode != ResizeMode::default() {
+                    return Err(schema_error(
+                        "resize_window corner requires mode = \"automatic\"",
+                    ));
+                }
+                mode = ResizeMode::Corner(corner);
+            }
+            Ok((keep_aspect, mode))
         }
         value => {
             let name = string_value(value, "resize_window binding argument")?;
             if name == "keep_aspect" {
-                Ok((true, ResizeCorner::Automatic))
+                Ok((true, ResizeMode::default()))
+            } else if matches!(name.as_str(), "horizontal" | "vertical" | "directional") {
+                Ok((false, resize_mode(&name)?))
             } else {
-                Ok((false, parse_resize_corner(&name)?))
+                let corner = parse_resize_corner(&name).map_err(|_| {
+                    schema_error("resize_window argument must be keep_aspect, automatic, horizontal, vertical, directional, top_left, top_right, bottom_left, or bottom_right")
+                })?;
+                Ok((false, ResizeMode::Corner(corner)))
             }
         }
+    }
+}
+
+fn resize_mode(name: &str) -> mlua::Result<ResizeMode> {
+    match name {
+        "automatic" => Ok(ResizeMode::default()),
+        "horizontal" => Ok(ResizeMode::Horizontal),
+        "vertical" => Ok(ResizeMode::Vertical),
+        "directional" => Ok(ResizeMode::Directional),
+        _ => Err(schema_error(
+            "resize_window mode must be automatic, horizontal, vertical, or directional",
+        )),
     }
 }
 
