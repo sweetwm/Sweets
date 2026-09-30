@@ -257,10 +257,10 @@ fn resolve_output(
     };
     let scale = match rule.and_then(sweets_config::MonitorRule::scale) {
         Some(sweets_config::MonitorScaleRequest::Fixed(scale)) => scale,
-        Some(sweets_config::MonitorScaleRequest::Auto) => {
+        // omitted means `auto`, so a rule naming only a position keeps it
+        Some(sweets_config::MonitorScaleRequest::Auto) | None => {
             scale::guess_monitor_scale(output.physical_size_mm, mode.size)
         }
-        None => sweets_config::MonitorScale::default(),
     };
     let transform = rule.and_then(|rule| rule.transform()).unwrap_or_default();
     let adaptive_sync_mode = rule
@@ -700,6 +700,34 @@ mod tests {
         assert_eq!(defaults[0].mode.refresh_millihertz, 59_940);
         assert!(defaults[0].enabled);
         assert_eq!(defaults[0].logical_size(), (1920, 1080));
+    }
+
+    #[test]
+    fn a_rule_without_scale_keeps_the_automatic_scale() {
+        // a 13.3-inch 1080p panel derives 1.25
+        let connected = vec![ConnectedOutput {
+            internal: false,
+            physical_size_mm: (294, 165),
+            identity: OutputIdentity::default(),
+            name: "DP-1".to_owned(),
+            modes: modes(),
+            adaptive_sync_supported: true,
+            rgb_range_supported: false,
+        }];
+        let scale_for = |source: &[u8]| {
+            resolve_desired_outputs(&connected, &rules(source), PanelPolicy::Unchanged)
+                .unwrap_or_default()
+                .desired[0]
+                .scale
+                .as_f64()
+        };
+
+        assert_eq!(scale_for(b""), 1.25);
+        assert_eq!(
+            scale_for(br#"sweets.monitor("DP-1", { position = { 0, 0 } })"#),
+            1.25
+        );
+        assert_eq!(scale_for(br#"sweets.monitor("DP-1", { scale = 1 })"#), 1.0);
     }
 
     #[test]

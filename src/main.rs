@@ -199,9 +199,9 @@ fn startup_config(backend: sweets_config::ConfigBackend) -> config::StartupConfi
     let retry_paths = attempt.source_graph().retry_paths();
     match attempt.into_result() {
         Ok(loaded) if loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults => {
-            tracing::debug!(
-                path = %loaded.path().display(),
-                "configuration is missing; using defaults"
+            tracing::info!(
+                searched = ?watch_paths,
+                "no configuration file found; using built-in defaults"
             );
             config::StartupConfig::loaded(loaded)
         }
