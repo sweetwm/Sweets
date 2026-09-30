@@ -13,6 +13,12 @@ enum Alignment {
     OffAxis,
 }
 
+#[derive(Clone, Copy)]
+enum NeighborPreference {
+    RecentFocus,
+    TileOrder,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Direction {
     Left,
@@ -157,7 +163,12 @@ impl DesktopState {
             }
             StripStep::OffStrip => {}
         }
-        let neighbor = self.directional_neighbor(current, direction, geometry);
+        let neighbor = self.directional_neighbor(
+            current,
+            direction,
+            geometry,
+            NeighborPreference::RecentFocus,
+        );
         if let Some((next, Alignment::Inline)) = neighbor {
             return self.focus_and_reveal(next);
         }
@@ -190,7 +201,8 @@ impl DesktopState {
         if geometry_for(geometry, current).is_none() {
             return false;
         }
-        let neighbor = self.directional_neighbor(current, direction, geometry);
+        let neighbor =
+            self.directional_neighbor(current, direction, geometry, NeighborPreference::TileOrder);
         if !matches!(neighbor, Some((_, Alignment::Inline)))
             && move_cross_monitor
             && self.move_tiled_focused_across_output(direction)
@@ -343,6 +355,7 @@ impl DesktopState {
         current: ViewId,
         direction: Direction,
         geometry: &[(ViewId, LayoutRect)],
+        preference: NeighborPreference,
     ) -> Option<(ViewId, Alignment)> {
         let current_rect = geometry_for(geometry, current)?;
         let current_center = center(current_rect);
@@ -365,7 +378,12 @@ impl DesktopState {
                     let workspace = self
                         .workspace_for_view(candidate)
                         .and_then(|id| self.workspace(id));
-                    let recency = std::cmp::Reverse(self.focus_mark(candidate));
+                    // focus may return to a recent stack member, movement
+                    // must not change its destination after focus repair
+                    let recency = std::cmp::Reverse(match preference {
+                        NeighborPreference::RecentFocus => self.focus_mark(candidate),
+                        NeighborPreference::TileOrder => None,
+                    });
                     let order = workspace
                         .into_iter()
                         .flat_map(|workspace| workspace.tiled_order.iter())
@@ -844,6 +862,43 @@ mod tests {
         let geometry = target_geometry(&desktop, views);
         assert!(desktop.focus_direction(Direction::Right, &geometry, true));
         assert_eq!(desktop.selected_output_name(), Some("right"));
+    }
+
+    #[test]
+    fn moving_a_returned_master_into_the_stack_uses_tile_order_not_focus_history() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            crate::desktop::OutputDescriptor::test("DP-1", LayoutRect::new((0, 0), (1000, 600))),
+            crate::desktop::OutputDescriptor::test("DP-2", LayoutRect::new((1000, 0), (1000, 600))),
+        ]);
+        assert!(desktop.focus_output_named("DP-2"));
+        let views = std::array::from_fn(|_| mapped(&mut desktop));
+        let [bottom, middle, top, master] = views;
+        assert!(desktop.focus(bottom));
+        let geometry = target_geometry(&desktop, views);
+        assert!(desktop.move_focused(Direction::Up, &geometry, true));
+        let geometry = target_geometry(&desktop, views);
+        assert!(desktop.move_focused(Direction::Left, &geometry, true));
+        let promoted = desktop.target(bottom);
+        assert_eq!(promoted, Some(LayoutRect::new((1000, 0), (500, 600))));
+
+        // round-trip through the other output restores master, but repairs
+        // focus to the old master in the middle of the source stack
+        let geometry = target_geometry(&desktop, views);
+        assert!(desktop.move_focused(Direction::Left, &geometry, true));
+        assert_eq!(desktop.output_name_for_view(bottom), Some("DP-1"));
+        let geometry = target_geometry(&desktop, views);
+        assert!(desktop.move_focused(Direction::Right, &geometry, true));
+        assert_eq!(desktop.target(bottom), promoted);
+
+        // focus keeps its recent-window preference. Movement must instead
+        // trade with the first stack slot when spatial scores tie
+        let geometry = target_geometry(&desktop, views);
+        assert!(desktop.focus_direction(Direction::Right, &geometry, true));
+        assert_eq!(desktop.focused(), Some(master));
+        assert!(desktop.focus(bottom));
+        assert!(desktop.move_focused(Direction::Right, &geometry, true));
+        assert_eq!(desktop.tiled_order(), vec![top, bottom, master, middle]);
     }
 
     #[test]
