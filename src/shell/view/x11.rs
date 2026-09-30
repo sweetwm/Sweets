@@ -56,7 +56,7 @@ impl X11View {
         // be published. Seed that protocol geometry so the first root commit is not
         // followed by a redundant configure and an impossible second-commit fence for
         // quiet clients such as xeyes.
-        let configured = coordinates.to_sweets(surface.geometry());
+        let configured = coordinates.to_sweets(surface.last_configure());
         let configured_target = (configured.size.w > 0 && configured.size.h > 0).then(|| {
             Some(LayoutRect::new(
                 (configured.loc.x, configured.loc.y),
