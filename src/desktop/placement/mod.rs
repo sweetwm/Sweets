@@ -107,13 +107,9 @@ impl DesktopState {
             return false;
         }
         let workspace = view.workspace;
-        self.workspace(workspace).is_some_and(|workspace| {
-            workspace
-                .tiled_order
-                .iter()
-                .copied()
-                .any(|candidate| candidate != id && self.participates_in_tiled_layout(candidate))
-        })
+        self.tiled_projection(workspace)
+            .views()
+            .any(|candidate| candidate != id)
     }
 
     #[cfg(test)]
@@ -154,14 +150,10 @@ impl DesktopState {
         };
         let workspace_record = self.workspace(workspace)?;
         let layout = workspace_record.layout;
-        let slots = workspace_record
-            .tiled_order
-            .iter()
-            .filter_map(|candidate| {
-                self.participates_in_layout(*candidate)
-                    .then(|| self.target(*candidate).map(|target| (*candidate, target)))
-                    .flatten()
-            })
+        let slots = self
+            .tiled_projection(workspace)
+            .views()
+            .filter_map(|candidate| self.target(candidate).map(|target| (candidate, target)))
             .collect();
         self.focus(id);
         let grab = TiledMove {

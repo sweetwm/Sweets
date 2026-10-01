@@ -1,7 +1,7 @@
 //! a workspaces columns
 
-use super::{ColumnId, ColumnWidthState, order};
-use crate::desktop::{DesktopState, ViewId, WorkspaceRef};
+use super::{ColumnId, ColumnWidthState};
+use crate::desktop::{DesktopState, ViewId, WorkspaceRef, order};
 use crate::layout::{
     LayoutRect, Strip, StripAxes, StripColumn, StripMember, StripWidth, WidthBounds,
 };
@@ -102,7 +102,7 @@ impl DesktopState {
         order::runs(&entries)
             .into_iter()
             .map(|run| {
-                let column = run.column.unwrap_or_else(|| self.next_column());
+                let column = run.id.unwrap_or_else(|| self.next_column());
                 let members = run
                     .members
                     .iter()
@@ -131,12 +131,20 @@ impl DesktopState {
             .collect()
     }
 
-    pub(super) fn order_entries(&self, order: &[ViewId]) -> Vec<order::Entry> {
+    pub(super) fn order_entries(&self, order: &[ViewId]) -> Vec<order::Entry<ColumnId>> {
+        let projection = self.project_tiled_order(order, None, None);
+        let mut slots = projection.slots.iter().peekable();
         order
             .iter()
-            .map(|id| order::Entry {
-                column: self.view(*id).and_then(|view| view.column),
-                participates: self.participates_in_tiled_layout(*id),
+            .map(|id| {
+                let participates = slots.peek().is_some_and(|slot| slot.view == *id);
+                if participates {
+                    slots.next();
+                }
+                order::Entry {
+                    id: self.view(*id).and_then(|view| view.column),
+                    participates,
+                }
             })
             .collect()
     }

@@ -1,7 +1,6 @@
 //! where a window joins a strip
 
-use super::order;
-use crate::desktop::{DesktopState, WorkspaceRef};
+use crate::desktop::{DesktopState, WorkspaceRef, order};
 use crate::layout::LayoutKind;
 
 impl DesktopState {
@@ -21,10 +20,8 @@ impl DesktopState {
             })
             .or_else(|| {
                 self.most_recent(
-                    workspace
-                        .tiled_order
-                        .iter()
-                        .copied()
+                    self.tiled_projection(workspace_id)
+                        .views()
                         .filter(|id| self.is_normal_tiled_participant(*id)),
                 )
             });

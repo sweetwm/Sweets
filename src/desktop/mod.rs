@@ -20,6 +20,7 @@ mod master_area;
 mod master_area_tests;
 mod navigation;
 mod opening;
+mod order;
 mod output;
 mod pin;
 mod placement;
@@ -28,6 +29,7 @@ mod recency;
 mod reset;
 mod resize;
 mod scrolling;
+mod slots;
 mod snap;
 mod spawn_origin;
 mod special;
@@ -787,12 +789,8 @@ impl DesktopState {
     fn initial_tiled_target(&self, id: ViewId) -> Option<LayoutRect> {
         let view = self.view(id)?;
         let bounds = self.bounds_for_workspace(view.workspace)?;
-        let mapped_count = self
-            .workspace(view.workspace)?
-            .tiled_order
-            .iter()
-            .filter(|id| self.participates_in_tiled_layout(**id))
-            .count();
+        let projection = self.tiled_projection(view.workspace);
+        let mapped_count = projection.len();
         let workspace = self.workspace(view.workspace)?;
         if workspace.layout == LayoutKind::Scrolling {
             return self.scrolling_initial_target(
@@ -819,10 +817,7 @@ impl DesktopState {
         }
         .slots();
         let insertion = self.new_tiled_insertion_index(view.workspace)?;
-        let slot = workspace.tiled_order[..insertion]
-            .iter()
-            .filter(|id| self.participates_in_tiled_layout(**id))
-            .count();
+        let slot = projection.index_before(insertion);
         targets.into_iter().nth(slot)
     }
 
@@ -936,13 +931,9 @@ impl DesktopState {
             return None;
         }
         let workspace = self.workspace(view.workspace)?;
-        let mut slots = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|id| self.participates_in_tiled_layout(*id));
-        let index = slots.by_ref().position(|candidate| candidate == id)?;
-        let count = index.saturating_add(1).saturating_add(slots.count());
+        let slots = self.tiled_projection(view.workspace);
+        let index = slots.views().position(|candidate| candidate == id)?;
+        let count = slots.len();
         Some(SlideTie::for_slot(
             workspace.layout,
             workspace.master_position,
@@ -1350,13 +1341,11 @@ impl DesktopState {
         if workspace.layout != LayoutKind::Monocle {
             return None;
         }
-        let candidates = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|id| self.is_normal_tiled_participant(*id))
-            .collect::<Vec<_>>();
-        self.most_recent(candidates.into_iter())
+        self.most_recent(
+            self.tiled_projection(workspace_id)
+                .views()
+                .filter(|id| self.is_normal_tiled_participant(*id)),
+        )
     }
 
     /// a deck's drawn masters and the one stack member it shows

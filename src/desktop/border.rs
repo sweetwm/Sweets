@@ -154,15 +154,8 @@ impl DesktopState {
     fn mapped_tiled_count(&self, workspace: super::WorkspaceRef, include: Option<ViewId>) -> usize {
         self.workspace(workspace)
             .map(|workspace| {
-                workspace
-                    .tiled_order
-                    .iter()
-                    .filter(|candidate| {
-                        self.participates_in_tiled_layout(**candidate)
-                            || (include == Some(**candidate)
-                                && self.participates_in_layout(**candidate))
-                    })
-                    .count()
+                self.project_tiled_order(&workspace.tiled_order, include, None)
+                    .len()
             })
             .unwrap_or(0)
     }

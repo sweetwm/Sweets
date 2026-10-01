@@ -159,13 +159,8 @@ impl DesktopState {
             sweets_config::NewWindowPlacement::AfterFocused => record
                 .focused
                 .filter(|id| self.is_normal_tiled_participant(*id))
-                .and_then(|id| {
-                    record
-                        .tiled_order
-                        .iter()
-                        .position(|candidate| *candidate == id)
-                })
-                .map_or(record.tiled_order.len(), |index| index + 1),
+                .and_then(|id| self.tiled_projection(workspace).span_for(id))
+                .map_or(record.tiled_order.len(), |(_, end)| end + 1),
         };
         Some(index)
     }
@@ -306,12 +301,7 @@ impl DesktopState {
         let Some(workspace) = self.workspace(workspace_id) else {
             return;
         };
-        let tiled = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|id| self.participates_in_tiled_layout(*id))
-            .collect::<Vec<_>>();
+        let projection = self.tiled_projection(workspace_id);
         let floating = workspace
             .floating_stack
             .iter()
@@ -324,10 +314,10 @@ impl DesktopState {
         let maximized_target = self.maximized_target(workspace_id);
         let targets = match bounds {
             Some(bounds) if scrolling => self.scrolling_slots(workspace_id, bounds),
-            Some(bounds) => self.tiled_slots(workspace_id, bounds, &tiled),
+            Some(bounds) => self.tiled_slots(workspace_id, bounds, &projection),
             None => Vec::new(),
         };
-        let assignments = tiled.into_iter().zip(targets).collect::<Vec<_>>();
+        let assignments = projection.assignments(targets);
 
         for view in self
             .views

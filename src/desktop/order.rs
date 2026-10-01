@@ -1,58 +1,56 @@
-//! columns as contiguous runs of the one tiled order
-
-use super::ColumnId;
+//! contiguous runs and span mutations in the authoritative tiled order
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct Entry {
-    pub(super) column: Option<ColumnId>,
-    pub(super) participates: bool,
+pub(in crate::desktop) struct Entry<Id> {
+    pub(in crate::desktop) id: Option<Id>,
+    pub(in crate::desktop) participates: bool,
 }
 
-/// one column's place in the raw tiled order
+/// one run's place in the raw tiled order
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct Run {
-    pub(super) column: Option<ColumnId>,
-    pub(super) members: Vec<usize>,
-    pub(super) start: usize,
-    /// last raw index the column owns
-    pub(super) end: usize,
+pub(in crate::desktop) struct Run<Id> {
+    pub(in crate::desktop) id: Option<Id>,
+    pub(in crate::desktop) members: Vec<usize>,
+    pub(in crate::desktop) start: usize,
+    /// last raw index the run owns
+    pub(in crate::desktop) end: usize,
 }
 
-/// groups laid-out entries into columns, in order
-pub(super) fn runs(entries: &[Entry]) -> Vec<Run> {
-    let mut runs: Vec<Run> = Vec::new();
-    let mut closed: Vec<ColumnId> = Vec::new();
+/// groups participating entries into runs, retaining adjacent dormant entries
+pub(in crate::desktop) fn runs<Id: Copy + Eq>(entries: &[Entry<Id>]) -> Vec<Run<Id>> {
+    let mut runs: Vec<Run<Id>> = Vec::new();
+    let mut closed: Vec<Id> = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
         if !entry.participates {
             continue;
         }
         if let Some(open) = runs.last_mut()
-            && open.column.is_some()
-            && open.column == entry.column
+            && open.id.is_some()
+            && open.id == entry.id
         {
             open.members.push(index);
             open.end = index;
             continue;
         }
-        if let Some(column) = runs.last().and_then(|run| run.column) {
-            closed.push(column);
+        if let Some(id) = runs.last().and_then(|run| run.id) {
+            closed.push(id);
         }
-        let column = entry.column.filter(|column| !closed.contains(column));
+        let id = entry.id.filter(|id| !closed.contains(id));
         runs.push(Run {
-            column,
+            id,
             members: vec![index],
             start: index,
             end: index,
         });
     }
     for run in &mut runs {
-        let Some(column) = run.column else {
+        let Some(id) = run.id else {
             continue;
         };
         let dormant_of = |index: usize| {
             entries
                 .get(index)
-                .is_some_and(|entry| !entry.participates && entry.column == Some(column))
+                .is_some_and(|entry| !entry.participates && entry.id == Some(id))
         };
         while run.start > 0 && dormant_of(run.start - 1) {
             run.start -= 1;
@@ -66,7 +64,11 @@ pub(super) fn runs(entries: &[Entry]) -> Vec<Run> {
 
 /// swaps two inclusive spans of "order", keeping whatever lies between them in
 /// place
-pub(super) fn swap_spans<T>(order: &mut [T], first: (usize, usize), second: (usize, usize)) {
+pub(in crate::desktop) fn swap_spans<T>(
+    order: &mut [T],
+    first: (usize, usize),
+    second: (usize, usize),
+) {
     let (first, second) = if first.0 <= second.0 {
         (first, second)
     } else {
@@ -88,9 +90,9 @@ pub(super) fn swap_spans<T>(order: &mut [T], first: (usize, usize), second: (usi
 mod tests {
     use super::*;
 
-    fn entry(column: u64, participates: bool) -> Entry {
+    fn entry(id: u64, participates: bool) -> Entry<u64> {
         Entry {
-            column: Some(ColumnId(column)),
+            id: Some(id),
             participates,
         }
     }
@@ -113,7 +115,7 @@ mod tests {
         assert_eq!(found[1].members, vec![2, 4]);
         assert_eq!((found[1].start, found[1].end), (2, 4));
         // column 1 already closed, so its later member needs a fresh column
-        assert_eq!(found[2].column, None);
+        assert_eq!(found[2].id, None);
         assert_eq!((found[2].start, found[2].end), (5, 5));
     }
 

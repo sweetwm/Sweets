@@ -16,7 +16,7 @@ impl DesktopState {
         let Some(workspace_id) = self.selected_workspace_id() else {
             return false;
         };
-        let tiled = self.tiled_order();
+        let tiled = self.laid_out_tiles(workspace_id);
         let Some(position) = tiled.iter().position(|view| *view == focused) else {
             return false;
         };

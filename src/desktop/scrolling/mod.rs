@@ -276,7 +276,6 @@ mod camera;
 mod columns;
 mod drop;
 mod entry;
-mod order;
 mod resize;
 mod sizing;
 

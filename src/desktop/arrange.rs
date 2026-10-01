@@ -95,17 +95,14 @@ pub(super) struct TiledWeights {
 }
 
 impl DesktopState {
-    pub(super) fn tiled_weights(&self, tiled: &[ViewId]) -> TiledWeights {
-        TiledWeights {
-            stack: tiled
-                .iter()
-                .filter_map(|id| self.view(*id).map(|view| view.stack_weight))
-                .collect(),
-            grid: tiled
-                .iter()
-                .filter_map(|id| self.view(*id).map(|view| view.grid_weight))
-                .collect(),
-        }
+    fn tiled_weights(&self, tiled: impl Iterator<Item = ViewId>) -> TiledWeights {
+        let (stack, grid) = tiled
+            .filter_map(|id| {
+                self.view(id)
+                    .map(|view| (view.stack_weight, view.grid_weight))
+            })
+            .unzip();
+        TiledWeights { stack, grid }
     }
 
     pub(super) fn arrangement<'a>(
@@ -136,9 +133,9 @@ impl DesktopState {
         &self,
         workspace: WorkspaceRef,
         bounds: LayoutRect,
-        tiled: &[ViewId],
+        tiled: &super::slots::TiledProjection,
     ) -> Vec<LayoutRect> {
-        let weights = self.tiled_weights(tiled);
+        let weights = self.tiled_weights(tiled.views());
         self.workspace(workspace)
             .map(|record| {
                 self.arrangement(record, bounds, tiled.len(), &weights)
@@ -157,10 +154,10 @@ impl DesktopState {
         lowest: usize,
     ) -> Option<usize> {
         let prospect = self.prospect(workspace, entering)?;
-        if prospect.others.is_empty() {
+        if prospect.projection.len() == 0 {
             return None;
         }
-        (lowest.min(prospect.others.len())..=prospect.others.len())
+        (lowest.min(prospect.projection.len())..=prospect.projection.len())
             .filter_map(|index| {
                 Some((
                     distance_squared(self.prospective_slot_in(&prospect, index)?, point),
@@ -168,11 +165,10 @@ impl DesktopState {
                 ))
             })
             .min_by(|(first, _), (second, _)| first.total_cmp(second))
-            .map(|(_, index)| index)
+            .map(|(_, index)| prospect.projection.insertion_index(index))
     }
 
-    /// the slot "entering" would take at "index" among the views already
-    /// laid out on a workspace
+    /// the slot "entering" would take at a raw window-order insertion index
     pub(super) fn prospective_slot(
         &self,
         workspace: WorkspaceRef,
@@ -180,7 +176,7 @@ impl DesktopState {
         index: usize,
     ) -> Option<LayoutRect> {
         let prospect = self.prospect(workspace, entering)?;
-        self.prospective_slot_in(&prospect, index.min(prospect.others.len()))
+        self.prospective_slot_in(&prospect, prospect.projection.index_before(index))
     }
 
     fn prospect(&self, workspace: WorkspaceRef, entering: ViewId) -> Option<Prospect<'_>> {
@@ -190,18 +186,13 @@ impl DesktopState {
             return None;
         }
         let bounds = record.last_bounds?;
-        let others = record
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|id| *id != entering && self.participates_in_tiled_layout(*id))
-            .collect::<Vec<_>>();
+        let projection = self.project_tiled_order(&record.tiled_order, None, Some(entering));
         Some(Prospect {
             record,
             bounds,
-            entering_weights: self.tiled_weights(std::slice::from_ref(&entering)),
-            others_weights: self.tiled_weights(&others),
-            others,
+            entering_weights: self.tiled_weights(std::iter::once(entering)),
+            others_weights: self.tiled_weights(projection.views()),
+            projection,
         })
     }
 
@@ -210,7 +201,7 @@ impl DesktopState {
         self.arrangement(
             prospect.record,
             prospect.bounds,
-            prospect.others.len() + 1,
+            prospect.projection.len() + 1,
             &weights,
         )
         .slots()
@@ -223,7 +214,7 @@ impl DesktopState {
 struct Prospect<'a> {
     record: &'a WorkspaceRecord,
     bounds: LayoutRect,
-    others: Vec<ViewId>,
+    projection: super::slots::TiledProjection,
     others_weights: TiledWeights,
     entering_weights: TiledWeights,
 }

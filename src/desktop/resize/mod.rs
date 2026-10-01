@@ -133,12 +133,7 @@ impl DesktopState {
             });
         }
         let workspace_bounds = workspace.last_bounds;
-        let tiled = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|candidate| self.participates_in_layout(*candidate))
-            .collect::<Vec<_>>();
+        let tiled = self.laid_out_tiles(workspace_id);
         let position = tiled.iter().position(|candidate| *candidate == id)?;
         if tiled.len() < 2 {
             return None;

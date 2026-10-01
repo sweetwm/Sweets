@@ -2,8 +2,8 @@
 
 use tracing::debug;
 
-use super::{ColumnRun, order};
-use crate::desktop::{DesktopState, Direction, ViewId, WorkspaceRef};
+use super::ColumnRun;
+use crate::desktop::{DesktopState, Direction, ViewId, WorkspaceRef, order};
 use crate::layout::{LayoutKind, LayoutRect, StripAxes};
 
 /// which way a column action works along the strip. "Left" is toward the
@@ -270,14 +270,15 @@ impl DesktopState {
         ) else {
             return false;
         };
+        let projection = self.tiled_projection(position.workspace);
+        let (Some(first), Some(second)) = (projection.span_for(own), projection.span_for(other))
+        else {
+            return false;
+        };
         let Some(workspace) = self.workspace_mut(position.workspace) else {
             return false;
         };
-        let find = |id: ViewId| workspace.tiled_order.iter().position(|view| *view == id);
-        let (Some(first), Some(second)) = (find(own), find(other)) else {
-            return false;
-        };
-        workspace.tiled_order.swap(first, second);
+        order::swap_spans(&mut workspace.tiled_order, first, second);
         true
     }
 

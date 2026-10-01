@@ -167,16 +167,22 @@ impl DesktopState {
             return None;
         }
         let live_order = &self.workspace(grab.workspace)?.tiled_order;
-        let (target, crossed) = drop_candidate(grab, live_order, visual)?;
+        let projection = self.project_tiled_order(live_order, Some(grab.view_id), None);
+        let live_slots = projection.views().collect::<Vec<_>>();
+        let (target, crossed) = drop_candidate(grab, &live_slots, visual)?;
         let to = live_order.iter().position(|id| *id == target)?;
         if from == to {
             return None;
         }
         if grab.layout == LayoutKind::Deck {
             // every stack member shares one slot, so only the divider reorders
-            let masters = self.master_area_len(grab.workspace, live_order.len());
-            match (from < masters, to < masters, crossed) {
-                (true, false, true) => return Some(masters),
+            let masters = self.master_area_len(grab.workspace, projection.len());
+            let from_slot = projection.index_before(from);
+            let to_slot = projection.index_before(to);
+            match (from_slot < masters, to_slot < masters, crossed) {
+                (true, false, true) => {
+                    return projection.slots.get(masters).map(|slot| slot.end);
+                }
                 (false, true, true) => return Some(to),
                 (true, true, _) => {}
                 _ => return None,
@@ -219,9 +225,9 @@ impl DesktopState {
                 let mut order = record.tiled_order.clone();
                 order.remove(*from);
                 order.insert((*insertion).min(order.len()), grab.view_id);
-                order.retain(|id| *id == grab.view_id || self.participates_in_tiled_layout(*id));
-                let index = order.iter().position(|id| *id == grab.view_id)?;
-                let slots = self.tiled_slots(grab.workspace, record.last_bounds?, &order);
+                let projection = self.project_tiled_order(&order, Some(grab.view_id), None);
+                let index = projection.views().position(|id| id == grab.view_id)?;
+                let slots = self.tiled_slots(grab.workspace, record.last_bounds?, &projection);
                 (
                     self.output_id_for_workspace(grab.workspace),
                     *slots.get(index)?,
