@@ -90,6 +90,30 @@ impl ShellState {
         })
     }
 
+    pub(in crate::shell) fn tab_press_region(&self, member: ViewId) -> Option<LayoutRect> {
+        self.visual_presentation_order().into_iter().find_map(|id| {
+            let bar = self.presented_tab_bar(id)?;
+            if !bar.members.contains(&member) {
+                return None;
+            }
+            let frame = self.window_visual_frame(id)?;
+            let placement = self.tab_placement(id, &frame);
+            let mut rect = tab_rectangle(&bar, placement.outer, 0);
+            rect.size.0 = placement.outer.size.0;
+            if let Some((anchor, scale, offset, _)) = placement.transform {
+                rect =
+                    super::transition::motion::transform_layout_rect(rect, anchor, scale, offset)?;
+            }
+            if let Some(clip) = placement.clip {
+                let clipped =
+                    Rectangle::<i32, Logical>::new(rect.location.into(), rect.size.into())
+                        .intersection(clip)?;
+                rect = LayoutRect::new(clipped.loc.into(), clipped.size.into());
+            }
+            Some(rect)
+        })
+    }
+
     pub(super) fn tab_placement(
         &self,
         id: ViewId,

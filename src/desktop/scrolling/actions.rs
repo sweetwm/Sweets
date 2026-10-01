@@ -130,7 +130,9 @@ impl DesktopState {
         };
         let moved = match StripHeading::of(self.strip_axes(position.workspace), direction) {
             StripHeading::Along(side) => {
-                if position.runs[position.column].members.len() > 1 {
+                if self.view(current).is_none_or(|view| view.group.is_none())
+                    && position.runs[position.column].members.len() > 1
+                {
                     self.expel(&position, current, side)
                 } else {
                     self.swap_columns(&position, side)

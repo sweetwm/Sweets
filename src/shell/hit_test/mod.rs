@@ -1415,6 +1415,19 @@ impl ShellState {
         self.managed_surface_under(point, |_| true)
     }
 
+    pub(in crate::shell) fn drop_tab_under(
+        &self,
+        point: (f64, f64),
+        dragged: ViewId,
+    ) -> Option<ViewId> {
+        let point = Point::from(point);
+        if self.unmanaged_x11_under(point).is_some() {
+            return None;
+        }
+        self.managed_surface_under(point, |id| id != dragged)
+            .and_then(|target| target.tab)
+    }
+
     pub(crate) fn special_surface_under(
         &self,
         point: Point<f64, Logical>,
@@ -1453,7 +1466,12 @@ impl ShellState {
                 return Some(PointerTarget {
                     surface: None,
                     location: point,
-                    focus_surface: frame.root().clone(),
+                    focus_surface: self
+                        .views
+                        .iter()
+                        .find(|view| view.id() == tab)?
+                        .root_surface()
+                        .clone(),
                     resize_edge: None,
                     tab: Some(tab),
                 });

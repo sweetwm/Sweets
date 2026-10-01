@@ -330,11 +330,19 @@ impl DesktopState {
         };
         let assignments = projection.assignments(targets, &self.tabs);
 
+        let lifted = self.tiled_move_visual;
         for view in self
             .views
             .iter_mut()
             .filter(|view| view.workspace == workspace_id)
         {
+            // The grab keeps its sampled slot reservation and dormant targets.
+            if lifted.is_some_and(|visual| {
+                visual.view_id == view.id
+                    || visual.group.is_some_and(|group| view.group == Some(group))
+            }) {
+                continue;
+            }
             let previous_target = view.target;
             view.target = target_for_view(view, &assignments, &floating, bounds);
             view.tab_reservation = assignments

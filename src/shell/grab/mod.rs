@@ -8,12 +8,18 @@ use crate::{
 use super::ShellState;
 
 mod centering;
+mod tabs;
 
 pub(crate) enum WindowGrabStart {
     Floating {
         view_id: ViewId,
         origin: LayoutRect,
         aspect: Option<AspectRatio>,
+    },
+    TabPending {
+        view_id: ViewId,
+        pointer: (f64, f64),
+        bar: LayoutRect,
     },
     Tiled(TiledMove),
     TiledResize(TiledResize),
@@ -26,12 +32,16 @@ pub(crate) enum WindowGrabSource {
         keep_aspect: bool,
     },
     Client,
+    TabPress {
+        pointer: (f64, f64),
+    },
+    TabDetach,
 }
 
 impl WindowGrabStart {
     pub(crate) fn view_id(&self) -> ViewId {
         match self {
-            Self::Floating { view_id, .. } => *view_id,
+            Self::Floating { view_id, .. } | Self::TabPending { view_id, .. } => *view_id,
             Self::Tiled(grab) => grab.view_id(),
             Self::TiledResize(grab) => grab.view_id(),
         }
@@ -47,7 +57,7 @@ impl WindowGrabStart {
     fn floating_origin(&self) -> Option<LayoutRect> {
         match self {
             Self::Floating { origin, .. } => Some(*origin),
-            Self::Tiled(_) | Self::TiledResize(_) => None,
+            Self::Tiled(_) | Self::TiledResize(_) | Self::TabPending { .. } => None,
         }
     }
 }
@@ -78,6 +88,13 @@ impl ShellState {
             .iter()
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
+        if let WindowGrabSource::TabPress { pointer } = source {
+            return Some(WindowGrabStart::TabPending {
+                view_id: id,
+                pointer,
+                bar: self.tab_press_region(id)?,
+            });
+        }
         let tiled = !self.desktop.is_floating(id);
         if tiled && kind == GrabKind::Move {
             // preserve the last frame the user actually saw before replacing a
@@ -93,14 +110,18 @@ impl ShellState {
             let grab = match kind {
                 GrabKind::Move => {
                     let visual_origin = self.presented_target(id)?.0;
+                    if matches!(source, WindowGrabSource::TabDetach) {
+                        self.desktop.leave_group_member(id);
+                    }
                     let cover_vacated_slot = self.desktop.tiled_move_needs_vacated_cover(id);
                     let anchor = match source {
                         WindowGrabSource::Compositor { pointer, .. } if self.drag_center_cursor => {
                             TiledMoveAnchor::CenterAt(pointer)
                         }
-                        WindowGrabSource::Compositor { .. } | WindowGrabSource::Client => {
-                            TiledMoveAnchor::Preserve
-                        }
+                        WindowGrabSource::Compositor { .. }
+                        | WindowGrabSource::Client
+                        | WindowGrabSource::TabPress { .. }
+                        | WindowGrabSource::TabDetach => TiledMoveAnchor::Preserve,
                     };
                     let Some(grab) =
                         self.desktop
@@ -166,11 +187,14 @@ impl ShellState {
 
     pub(crate) fn update_window_grab(
         &mut self,
-        grab: &WindowGrabStart,
+        grab: &mut WindowGrabStart,
         kind: GrabKind,
         delta: (i32, i32),
         point: (f64, f64),
     ) -> bool {
+        if !self.start_detached_tab_move(grab, point) {
+            return false;
+        }
         let changed = match grab {
             WindowGrabStart::Tiled(grab) if kind == GrabKind::Move => {
                 let previous_outer = self.desktop.target(grab.view_id());
@@ -191,20 +215,21 @@ impl ShellState {
                 changed
             }
             WindowGrabStart::Floating {
-                view_id, aspect, ..
+                view_id,
+                aspect,
+                origin,
             } => {
-                let Some(origin) = grab.floating_origin() else {
-                    return false;
-                };
                 let changed = self
                     .desktop
-                    .update_floating_grab(*view_id, origin, kind, *aspect, delta, point);
+                    .update_floating_grab(*view_id, *origin, kind, *aspect, delta, point);
                 if changed && matches!(kind, GrabKind::Resize(_)) {
                     self.stage_resize_transaction();
                 }
                 changed
             }
-            WindowGrabStart::Tiled(_) | WindowGrabStart::TiledResize(_) => false,
+            WindowGrabStart::Tiled(_)
+            | WindowGrabStart::TiledResize(_)
+            | WindowGrabStart::TabPending { .. } => false,
         };
         if !changed {
             return false;
@@ -229,6 +254,12 @@ impl ShellState {
         point: (f64, f64),
     ) -> super::WindowGrabFinish {
         let view_id = grab.view_id();
+        if matches!(grab, WindowGrabStart::TabPending { .. }) {
+            return super::WindowGrabFinish {
+                focus: self.deliver_keyboard_focus(),
+                topology_changed: false,
+            };
+        }
         let mut topology_changed = false;
         if let WindowGrabStart::Tiled(grab) = grab {
             self.clear_insert_hint();
@@ -236,7 +267,8 @@ impl ShellState {
             // a release lets go of what is on screen, which is the anchored
             // rectangle plus whatever centering residual is left.
             let drawn = self.end_drag_centering(view_id);
-            let finish = self.desktop.finish_tiled_move(grab, point);
+            let tab = self.drop_tab_under(point, view_id);
+            let finish = self.desktop.finish_tiled_move(grab, point, tab);
             let workspace_changed = finish.as_ref().map(|finish| finish.workspace_changed);
             topology_changed = workspace_changed.unwrap_or(false);
             let released_outer = finish
@@ -257,7 +289,13 @@ impl ShellState {
             self.reconfigure_popups_for_output();
         } else if kind == GrabKind::Move {
             self.capture_resize_presentation();
-            topology_changed = self.desktop.finish_floating_move(view_id, point);
+            let tab = self.drop_tab_under(point, view_id);
+            let joined = tab.and_then(|member| self.desktop.join_floating_on_tab(view_id, member));
+            topology_changed =
+                joined.unwrap_or_else(|| self.desktop.finish_floating_move(view_id, point));
+            if joined.is_some() {
+                self.pending_layout_reposition = super::relayout::LayoutRepositionPolicy::Fallback;
+            }
             let committed_size = self
                 .views
                 .iter()
@@ -265,7 +303,7 @@ impl ShellState {
                 .and_then(|view| view.committed_size());
             let committed_size_changed = committed_size
                 .is_some_and(|size| self.desktop.sync_floating_committed_size(view_id, size));
-            if topology_changed {
+            if topology_changed || joined.is_some() {
                 self.stage_resize_transaction();
             } else {
                 self.finish_resize_transactions();

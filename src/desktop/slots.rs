@@ -115,7 +115,15 @@ impl DesktopState {
                 .filter(|id| {
                     Some(*id) != exclude
                         && (self.participates_in_tiled_layout(*id)
-                            || (include == Some(*id) && self.participates_in_layout(*id)))
+                            || (include.is_some_and(|included| {
+                                included == *id
+                                    || self.view(included).and_then(|view| view.group).is_some_and(
+                                        |group| {
+                                            self.view(*id)
+                                                .is_some_and(|view| view.group == Some(group))
+                                        },
+                                    )
+                            }) && self.participates_in_layout(*id)))
                 })
                 .collect::<Vec<_>>();
             if let Some(view) = self.shown_in(&members) {

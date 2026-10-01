@@ -166,7 +166,7 @@ fn a_drop_on_another_strip_joins_the_column_under_it_or_starts_one_at_its_edge()
             .begin_tiled_move(entering, TiledMoveAnchor::Preserve)
             .unwrap_or_else(|| panic!("a tiled window starts a move"));
         assert!(desktop.update_tiled_move(&grab, (1500, 0)));
-        let finish = desktop.finish_tiled_move(&grab, (x, 450.0));
+        let finish = desktop.finish_tiled_move(&grab, (x, 450.0), None);
         assert!(finish.is_some_and(|finish| finish.workspace_changed));
 
         let dropped = rect(&desktop, entering);

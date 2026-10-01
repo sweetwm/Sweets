@@ -347,7 +347,7 @@ impl DesktopState {
             view_id,
             workspace.into(),
             Some(output_id),
-            entry,
+            self.carry_group_entry(view_id, entry),
             FloatingMigration::Translate,
         );
         if moved {

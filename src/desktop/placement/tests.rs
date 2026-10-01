@@ -56,7 +56,7 @@ fn tiled_drag_reflows_vacated_slot_and_places_without_floating() {
         Some(LayoutRect::new((500, -80), (500, 600)))
     );
 
-    let finish = desktop.finish_tiled_move(&grab, (750.0, 300.0));
+    let finish = desktop.finish_tiled_move(&grab, (750.0, 300.0), None);
     let Some(finish) = finish else {
         panic!("same-workspace tiled move should finish");
     };
@@ -148,7 +148,7 @@ fn reorder_ratio_measures_leading_edge_penetration() {
         let center = 250_i32.saturating_add(penetration - 1);
         assert!(
             desktop
-                .finish_tiled_move(&grab, (f64::from(center), 300.0))
+                .finish_tiled_move(&grab, (f64::from(center), 300.0), None)
                 .is_some()
         );
         assert_eq!(
@@ -165,7 +165,7 @@ fn reorder_ratio_measures_leading_edge_penetration() {
         let center = 250_i32.saturating_add(penetration);
         assert!(
             desktop
-                .finish_tiled_move(&grab, (f64::from(center), 300.0))
+                .finish_tiled_move(&grab, (f64::from(center), 300.0), None)
                 .is_some()
         );
         assert_eq!(
@@ -201,7 +201,11 @@ fn reorder_ratio_is_sampled_at_grab_start() {
     };
     assert!(desktop.replace_reorder_ratio(eager));
     assert!(desktop.update_tiled_move(&grab, (50, 0)));
-    assert!(desktop.finish_tiled_move(&grab, (300.0, 300.0)).is_some());
+    assert!(
+        desktop
+            .finish_tiled_move(&grab, (300.0, 300.0), None)
+            .is_some()
+    );
     assert_eq!(
         desktop.target(left),
         Some(LayoutRect::new((0, 0), (500, 600)))
@@ -211,7 +215,11 @@ fn reorder_ratio_is_sampled_at_grab_start() {
         panic!("master should start a second tiled move");
     };
     assert!(desktop.update_tiled_move(&grab, (50, 0)));
-    assert!(desktop.finish_tiled_move(&grab, (300.0, 300.0)).is_some());
+    assert!(
+        desktop
+            .finish_tiled_move(&grab, (300.0, 300.0), None)
+            .is_some()
+    );
     assert_eq!(
         desktop.target(left),
         Some(LayoutRect::new((500, 0), (500, 600)))
@@ -225,7 +233,11 @@ fn reorder_ratio_is_sampled_at_grab_start() {
         panic!("stack should start a reverse tiled move");
     };
     assert!(desktop.update_tiled_move(&grab, (-50, 0)));
-    assert!(desktop.finish_tiled_move(&grab, (700.0, 300.0)).is_some());
+    assert!(
+        desktop
+            .finish_tiled_move(&grab, (700.0, 300.0), None)
+            .is_some()
+    );
     assert_eq!(
         desktop.target(left),
         Some(LayoutRect::new((0, 0), (500, 600)))
@@ -292,6 +304,7 @@ fn generic_drop_zones_reorder_every_spatial_layout() {
                 .finish_tiled_move(
                     &grab,
                     (f64::from(target_center.0), f64::from(target_center.1)),
+                    None,
                 )
                 .is_some()
         );
@@ -340,6 +353,7 @@ fn overlapping_layouts_use_explicit_drop_policy() {
             .finish_tiled_move(
                 &grab,
                 (f64::from(target_center.0), f64::from(target_center.1)),
+                None,
             )
             .is_some()
     );
@@ -361,7 +375,11 @@ fn overlapping_layouts_use_explicit_drop_policy() {
         panic!("focused monocle tile should start a tiled move");
     };
     assert!(desktop.update_tiled_move(&grab, (200, 100)));
-    assert!(desktop.finish_tiled_move(&grab, (700.0, 400.0)).is_some());
+    assert!(
+        desktop
+            .finish_tiled_move(&grab, (700.0, 400.0), None)
+            .is_some()
+    );
     assert_eq!(
         desktop
             .workspace(grab.workspace)
@@ -433,7 +451,7 @@ fn tiled_drag_rehomes_into_the_workspace_under_the_drop() {
         return;
     };
     assert!(desktop.update_tiled_move(&grab, (900, 0)));
-    let finish = desktop.finish_tiled_move(&grab, (1_000.0, 300.0));
+    let finish = desktop.finish_tiled_move(&grab, (1_000.0, 300.0), None);
 
     assert!(finish.is_some_and(|finish| finish.workspace_changed));
     assert_eq!(desktop.output_name_for_view(dragged), Some("right"));
@@ -479,7 +497,7 @@ fn cross_output_drop_lands_where_the_prospective_layout_puts_it() {
         assert!(desktop.update_tiled_move(&grab, (900, 0)));
         assert!(
             desktop
-                .finish_tiled_move(&grab, (drop_x, 350.0))
+                .finish_tiled_move(&grab, (drop_x, 350.0), None)
                 .is_some_and(|finish| finish.workspace_changed)
         );
         assert_eq!(desktop.output_name_for_view(dragged), Some("right"));
@@ -700,8 +718,8 @@ fn insert_hint_names_the_slot_the_drop_lands_in() {
             .expect("tiled grab");
         assert!(desktop.update_tiled_move(&grab, delta));
         assert!(desktop.mark_move_overlay_moved(dragged));
-        let hint = desktop.tiled_drop_hint(&grab, point);
-        assert!(desktop.finish_tiled_move(&grab, point).is_some());
+        let hint = desktop.tiled_drop_hint(&grab, point, None);
+        assert!(desktop.finish_tiled_move(&grab, point, None).is_some());
         let landed = desktop
             .output_name_for_view(dragged)
             .map(str::to_owned)

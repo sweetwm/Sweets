@@ -180,15 +180,24 @@ impl State {
             self.request_redraw();
         }
         let target = self.update_pointer_focus(time);
-        if let Some(tab) = target.as_ref().and_then(|target| target.tab) {
+        if !self.pointer.is_grabbed()
+            && let Some(tab) = target.as_ref().and_then(|target| target.tab)
+        {
             if state == ButtonState::Pressed {
-                self.input.suppress_button(button);
                 if button == super::grab::BTN_LEFT {
                     self.layers.clear_on_demand_focus();
                     let change = self.shell.focus_tab(tab);
                     self.apply_keyboard_focus(change);
-                } else if button == 0x112 {
-                    self.shell.close_toplevel_by_id(tab);
+                    if !target.as_ref().is_some_and(|target| {
+                        self.start_tab_grab(target, SERIAL_COUNTER.next_serial())
+                    }) {
+                        self.input.suppress_button(button);
+                    }
+                } else {
+                    self.input.suppress_button(button);
+                    if button == 0x112 {
+                        self.shell.close_toplevel_by_id(tab);
+                    }
                 }
                 self.request_redraw();
             }

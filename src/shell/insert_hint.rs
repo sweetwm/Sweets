@@ -93,8 +93,9 @@ impl ShellState {
         if self.insert_hint.paint.is_none() {
             return;
         }
+        let tab = self.drop_tab_under(point, grab.view_id());
         let next = (self.desktop.dragged_view() == Some(grab.view_id()))
-            .then(|| self.desktop.tiled_drop_hint(grab, point))
+            .then(|| self.desktop.tiled_drop_hint(grab, point, tab))
             .flatten()
             .map(|(output_name, rect)| ShownHint {
                 view_id: grab.view_id(),

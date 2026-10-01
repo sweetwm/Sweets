@@ -33,7 +33,7 @@ impl PointerGrab<State> for WindowGrab {
         let delta = event.location - self.start_data.location;
         let delta = (delta.x.round() as i32, delta.y.round() as i32);
         if data.shell.update_window_grab(
-            &self.target,
+            &mut self.target,
             self.kind,
             delta,
             (event.location.x, event.location.y),

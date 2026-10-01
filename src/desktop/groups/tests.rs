@@ -143,25 +143,6 @@ fn minimize_and_close_show_a_survivor_and_remap_drops_membership() {
 }
 
 #[test]
-fn lifting_the_shown_tab_detaches_it_and_reveals_the_survivor() {
-    let (mut desktop, views, workspace) = desktop(2);
-    group(&mut desktop, &views);
-    desktop.focus(views[0]);
-    desktop
-        .begin_tiled_move(views[0], super::super::TiledMoveAnchor::Preserve)
-        .expect("lifted tile");
-    assert_eq!(desktop.view(views[0]).expect("view").group, None);
-    assert_eq!(
-        desktop
-            .tiled_projection(workspace)
-            .views()
-            .collect::<Vec<_>>(),
-        vec![views[1]]
-    );
-    assert!(desktop.is_visible(views[1]));
-}
-
-#[test]
 fn a_group_is_one_strip_column_and_consume_cannot_mix_its_members() {
     let (mut desktop, views, workspace) = desktop(3);
     desktop.set_layout(LayoutKind::Scrolling);
@@ -284,4 +265,155 @@ fn the_presented_bar_retains_dormant_members_for_capture_privacy() {
     let bar = desktop.tab_bar(views[1]).expect("shown group");
     assert_eq!(bar.all_members, views);
     assert!(!bar.members.contains(&views[0]));
+}
+
+#[test]
+fn user_workspace_moves_carry_raw_group_order_and_dormant_members() {
+    for layout in LayoutKind::ALL {
+        let (mut desktop, views, source) = desktop(4);
+        let original = group(&mut desktop, &views[..3]);
+        desktop.set_layout(layout);
+        assert!(desktop.set_minimized(views[0], true));
+        desktop.focus(views[2]);
+        let target = crate::desktop::WorkspaceId::from_number(2).expect("number");
+        assert!(desktop.move_focused_to_workspace(target, false));
+        assert_eq!(
+            desktop.workspace(source).expect("source").tiled_order,
+            [views[3]]
+        );
+        assert_eq!(
+            desktop
+                .workspace(target.into())
+                .expect("target")
+                .tiled_order,
+            views[..3]
+        );
+        for id in &views[..3] {
+            assert_eq!(desktop.view(*id).expect("member").group, Some(original));
+            assert_eq!(desktop.workspace_for_view(*id), Some(target.into()));
+        }
+        assert!(desktop.switch_workspace(target));
+        assert_eq!(desktop.focused(), Some(views[2]));
+        assert!(!desktop.is_visible(views[1]));
+        assert!(desktop.set_minimized(views[0], false));
+        assert_eq!(
+            desktop.tiled_projection(target.into()).len(),
+            1,
+            "{layout:?}"
+        );
+    }
+}
+
+#[test]
+fn output_user_moves_carry_group_but_named_window_moves_detach_only_one() {
+    let (mut desktop, views, _) = desktop(3);
+    let original = group(&mut desktop, &views);
+    desktop.sync_outputs(vec![
+        OutputDescriptor::test("test", LayoutRect::new((0, 0), (1000, 700))),
+        OutputDescriptor::test("right", LayoutRect::new((1000, 0), (900, 600))),
+        OutputDescriptor::test("third", LayoutRect::new((1900, 0), (700, 500))),
+    ]);
+    desktop.focus(views[1]);
+    assert!(desktop.move_focused_to_output(
+        Direction::Right,
+        crate::desktop::OutputMoveWorkspace::Visible
+    ));
+    assert!(
+        views
+            .iter()
+            .all(|id| desktop.output_name_for_view(*id) == Some("right"))
+    );
+    assert_eq!(desktop.focused(), Some(views[1]));
+    assert_eq!(
+        desktop.move_view_to_output_name(views[1], "third"),
+        Some(true)
+    );
+    assert_eq!(desktop.view(views[1]).expect("moved").group, None);
+    for id in [views[0], views[2]] {
+        assert_eq!(desktop.output_name_for_view(id), Some("right"));
+        assert_eq!(desktop.view(id).expect("survivor").group, Some(original));
+    }
+}
+
+#[test]
+fn lifted_group_is_one_visible_overlay_and_cancel_restores_one_slot() {
+    for layout in crate::layout::LayoutKind::ALL {
+        let (mut desktop, views, workspace) = desktop(4);
+        desktop.set_layout(layout);
+        let original = group(&mut desktop, &views[..3]);
+        assert!(desktop.set_minimized(views[0], true));
+        desktop.focus(views[2]);
+        let grab = desktop
+            .begin_tiled_move(views[2], crate::desktop::TiledMoveAnchor::Preserve)
+            .expect("lift");
+        assert_eq!(
+            desktop
+                .tiled_projection(workspace)
+                .views()
+                .collect::<Vec<_>>(),
+            [views[3]]
+        );
+        assert!(desktop.is_visible(views[2]));
+        assert!(desktop.stacking_top_to_bottom().any(|id| id == views[2]));
+        assert_eq!(desktop.group_shown(views[1]), Some(views[2]));
+        assert!(!desktop.stacking_top_to_bottom().any(|id| id == views[1]));
+        let bar = desktop.tab_bar(views[2]).expect("drag chrome");
+        assert_eq!(bar.members, views[1..3]);
+        assert_eq!(bar.all_members, views[..3]);
+        desktop.cancel_tiled_move(&grab);
+        assert_eq!(desktop.tiled_projection(workspace).len(), 2);
+        assert_eq!(
+            desktop.view(views[1]).expect("member").group,
+            Some(original)
+        );
+        assert_eq!(
+            desktop.workspace(workspace).expect("record").tiled_order,
+            views
+        );
+    }
+}
+
+#[test]
+fn group_drop_carries_middle_focused_member_and_joins_target_bar() {
+    let (mut desktop, views, workspace) = desktop(5);
+    group(&mut desktop, &views[..3]);
+    let target_group = group(&mut desktop, &views[3..]);
+    desktop.focus(views[1]);
+    let grab = desktop
+        .begin_tiled_move(views[1], crate::desktop::TiledMoveAnchor::Preserve)
+        .expect("lift");
+    desktop.mark_move_overlay_moved(views[1]);
+    assert!(
+        desktop
+            .finish_tiled_move(&grab, (500.0, 10.0), Some(views[3]))
+            .is_some()
+    );
+    assert_eq!(desktop.tiled_projection(workspace).len(), 1);
+    assert!(
+        views
+            .iter()
+            .all(|id| desktop.view(*id).expect("member").group == Some(target_group))
+    );
+    assert_eq!(
+        desktop.workspace(workspace).expect("record").tiled_order,
+        [views[3], views[0], views[1], views[2], views[4]]
+    );
+    assert_eq!(desktop.focused(), Some(views[1]));
+}
+
+#[test]
+fn tab_tearoff_detaches_the_pressed_member_after_focus_changes() {
+    let (mut desktop, views, workspace) = desktop(3);
+    let original = group(&mut desktop, &views);
+    desktop.focus(views[2]);
+    assert!(desktop.leave_group_member(views[1]));
+    assert_eq!(desktop.focused(), Some(views[2]));
+    assert_eq!(desktop.view(views[1]).expect("pressed").group, None);
+    for id in [views[0], views[2]] {
+        assert_eq!(desktop.view(id).expect("survivor").group, Some(original));
+    }
+    assert_eq!(
+        desktop.workspace(workspace).expect("order").tiled_order,
+        [views[0], views[2], views[1]]
+    );
 }

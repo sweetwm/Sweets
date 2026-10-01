@@ -76,6 +76,12 @@ impl DesktopState {
     pub(crate) fn group_shown(&self, id: ViewId) -> Option<ViewId> {
         let view = self.view(id)?;
         view.group?;
+        if let Some(visual) = self
+            .tiled_move_visual
+            .filter(|visual| self.lifted_member(id, *visual))
+        {
+            return Some(visual.view_id);
+        }
         self.tiled_projection(view.workspace)
             .slots
             .iter()
@@ -88,7 +94,13 @@ impl DesktopState {
         if self.is_covering(id) || view.tab_reservation.0 == 0 {
             return None;
         }
-        let projection = self.tiled_projection(view.workspace);
+        let include = self
+            .tiled_move_visual
+            .filter(|visual| visual.view_id == id)
+            .map(|_| id);
+        let projection = self
+            .workspace(view.workspace)
+            .map(|record| self.project_tiled_order(&record.tiled_order, include, None))?;
         let slot = projection.slots.iter().find(|slot| slot.view == id)?;
         let group = slot.group?;
         if self.tabs.hide_when_single() && slot.members.len() == 1 {
@@ -233,6 +245,13 @@ impl DesktopState {
         let Some(id) = self.group_action_view("group_leave") else {
             return false;
         };
+        self.leave_group_member(id)
+    }
+
+    pub(crate) fn leave_group_member(&mut self, id: ViewId) -> bool {
+        if !self.is_normal_tiled_participant(id) || self.is_covering(id) {
+            return false;
+        }
         if self.view(id).is_none_or(|view| view.group.is_none()) {
             tracing::debug!(reason = "no group", "group action refused");
             return false;

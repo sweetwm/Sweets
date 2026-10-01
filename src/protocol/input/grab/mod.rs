@@ -58,6 +58,17 @@ impl State {
         self.start_compositor_grab(target, kind, keep_aspect, button, serial)
     }
 
+    pub(in crate::protocol) fn start_tab_grab(
+        &mut self,
+        target: &PointerTarget,
+        serial: Serial,
+    ) -> bool {
+        if self.is_session_locked() || self.pointer.is_grabbed() {
+            return false;
+        }
+        self.start_compositor_grab(target, GrabKind::Move, false, BTN_LEFT, serial)
+    }
+
     /// starts the resize a bare press on a window's border or on the gap
     /// beside it asked for
     pub(in crate::protocol) fn try_border_resize_grab(
@@ -89,9 +100,15 @@ impl State {
         let change = self.shell.focus_toplevel(&target.focus_surface);
         self.apply_keyboard_focus(change);
         let pointer = self.input.pointer_location;
-        let source = WindowGrabSource::Compositor {
-            pointer: (pointer.x, pointer.y),
-            keep_aspect,
+        let source = if target.tab.is_some() {
+            WindowGrabSource::TabPress {
+                pointer: (pointer.x, pointer.y),
+            }
+        } else {
+            WindowGrabSource::Compositor {
+                pointer: (pointer.x, pointer.y),
+                keep_aspect,
+            }
         };
         let Some(start) = self
             .shell

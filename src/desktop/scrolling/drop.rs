@@ -26,6 +26,14 @@ pub(in crate::desktop) struct StripTarget {
 }
 
 impl StripTarget {
+    /// A tabbed group occupies one column and cannot share an ordinary column.
+    pub(in crate::desktop) fn into_group_column(mut self) -> Self {
+        if let StripDrop::Join { column, .. } = self.drop {
+            self.drop = StripDrop::Column(column + 1);
+        }
+        self
+    }
+
     /// the column a join enters, or the gap a new column opens in
     pub(in crate::desktop) fn shape(&self) -> LayoutRect {
         let lane = (

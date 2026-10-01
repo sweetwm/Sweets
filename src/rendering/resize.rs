@@ -96,13 +96,16 @@ impl ResizeRenderCache {
     ) -> TransitionRenderOutcome {
         let key = entry_key(resize, output);
         self.live.insert(key.clone());
+        // A crossing can leave this output while its per-output cache still
+        // retains an earlier texture. Capture shares the scene's admission;
+        // that retained texture cannot resurrect a departed participant.
+        if !self.reaches(resize, output) {
+            return TransitionRenderOutcome::Absent;
+        }
         if output.target != super::RenderTarget::Display {
             return TransitionRenderOutcome::from_accepted(
                 self.render_accepted(renderer, &key, output),
             );
-        }
-        if !self.reaches(resize, output) {
-            return TransitionRenderOutcome::Absent;
         }
         let prepared = self.prepare(renderer, snapshots, views, resize, output, &key);
         self.attempted.insert(key);

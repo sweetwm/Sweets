@@ -906,20 +906,21 @@ impl DesktopState {
                 && (view.mode != ViewMode::Tiled
                     || view.presentation != ViewPresentation::Normal
                     || self.group_shown(id).is_none_or(|shown| shown == id)
-                        && match self
-                            .workspace(view.workspace)
-                            .map(|workspace| workspace.layout)
-                        {
-                            Some(LayoutKind::Monocle) => {
-                                self.monocle_tiled_top(view.workspace) == Some(id)
-                            }
-                            Some(LayoutKind::Deck) => {
-                                let (masters, stack) = self.deck_tiled_slots(view.workspace);
-                                masters.contains(&id) || stack == Some(id)
-                            }
-                            Some(LayoutKind::Scrolling) => self.scrolling_slot_is_shown(id),
-                            _ => true,
-                        })
+                        && (self.move_overlay() == Some(id)
+                            || match self
+                                .workspace(view.workspace)
+                                .map(|workspace| workspace.layout)
+                            {
+                                Some(LayoutKind::Monocle) => {
+                                    self.monocle_tiled_top(view.workspace) == Some(id)
+                                }
+                                Some(LayoutKind::Deck) => {
+                                    let (masters, stack) = self.deck_tiled_slots(view.workspace);
+                                    masters.contains(&id) || stack == Some(id)
+                                }
+                                Some(LayoutKind::Scrolling) => self.scrolling_slot_is_shown(id),
+                                _ => true,
+                            }))
         })
     }
 
@@ -1193,6 +1194,14 @@ impl DesktopState {
                         ordered.push(id);
                     }
                 }
+            }
+            if let Some(id) = self
+                .move_overlay()
+                .filter(|id| self.workspace_for_view(*id) == Some(workspace_id))
+                && self.is_focusable(id)
+                && !ordered[start..].contains(&id)
+            {
+                ordered.insert(start, id);
             }
             ordered[start..].sort_by_key(|id| match self.stacking_class(*id) {
                 StackingClass::Above => 0,
