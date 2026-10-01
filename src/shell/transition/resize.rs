@@ -125,6 +125,7 @@ pub(in crate::shell) struct ResizeEnd {
 #[derive(Clone, Copy, Debug)]
 pub(in crate::shell) struct ResizeVisual {
     fade: f32,
+    tab_alpha: f32,
     radius: sweets_config::CornerRadius,
 }
 
@@ -213,12 +214,21 @@ impl From<PresentedAppearance> for ResizeVisual {
     fn from(appearance: PresentedAppearance) -> Self {
         Self {
             fade: 1.0,
+            tab_alpha: 1.0,
             radius: appearance.corner_radius(),
         }
     }
 }
 
 impl ResizeVisual {
+    pub(in crate::shell) fn with_fade(mut self, fade: f32) -> Self {
+        self.fade = fade;
+        self
+    }
+    pub(in crate::shell) fn with_tab_bar(mut self, present: bool) -> Self {
+        self.tab_alpha = f32::from(present);
+        self
+    }
     pub(in crate::shell) fn during_opening(self, fade: f32, scale: f64) -> Self {
         let scale_radius = |radius: u16| {
             (f64::from(radius) * scale.clamp(0.0, 1.0))
@@ -227,6 +237,7 @@ impl ResizeVisual {
         };
         Self {
             fade: (self.fade * fade).clamp(0.0, 1.0),
+            tab_alpha: self.tab_alpha,
             radius: sweets_config::CornerRadius::from_corners(
                 self.radius.corners().map(scale_radius),
             ),
@@ -294,6 +305,8 @@ pub(in crate::shell) struct WindowResize {
     source_visual: ResizeVisual,
     target_visual: ResizeVisual,
     content_path: ResizeContentPath,
+    outgoing_tabs: Option<Box<crate::desktop::TabBar>>,
+    tab_visibility: Option<super::visibility::VisibilityDirection>,
     residual: Option<ResizeResidual>,
     accepted: ResizeGeometry,
     accepted_progress: f64,
@@ -310,6 +323,8 @@ pub(crate) struct ResizeSceneSample {
     pub(crate) geometry: ResizeGeometry,
     pub(crate) drawn: ResizeGeometry,
     pub(crate) opacity: f32,
+    pub(crate) tab_alpha: f32,
+    pub(crate) visibility: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) frozen_content: FrozenResizeContent,
 }
@@ -337,6 +352,52 @@ impl ResizeSceneSample {
 }
 
 impl WindowResize {
+    /// The renderer retained this exact accepted crop before releasing a queued round.
+    pub(in crate::shell) fn retains_source_content(&self, content: LayoutRect) -> bool {
+        self.materialized && self.accepted.content == content
+    }
+
+    pub(in crate::shell) fn with_outgoing_tabs(
+        mut self,
+        tabs: Option<crate::desktop::TabBar>,
+    ) -> Self {
+        self.outgoing_tabs = tabs.map(Box::new);
+        self
+    }
+
+    pub(in crate::shell) fn outgoing_tabs(&self) -> Option<&crate::desktop::TabBar> {
+        self.outgoing_tabs.as_deref()
+    }
+
+    pub(in crate::shell) fn replace_outgoing_tab_paints(
+        &mut self,
+        config: &sweets_config::TabsConfig,
+    ) {
+        if let Some(tabs) = &mut self.outgoing_tabs {
+            tabs.config = config.clone();
+        }
+    }
+
+    pub(in crate::shell) fn with_tab_visibility(
+        mut self,
+        visibility: Option<super::visibility::VisibilityDirection>,
+    ) -> Self {
+        if visibility == Some(super::visibility::VisibilityDirection::In)
+            && self.source_visual.fade == 0.0
+            && self.source.content.size == self.target.content.size
+        {
+            self.content_path = ResizeContentPath::Covering(FrozenResizeContent::Destination);
+        }
+        self.tab_visibility = visibility;
+        self
+    }
+
+    pub(in crate::shell) fn tab_visibility(
+        &self,
+    ) -> Option<super::visibility::VisibilityDirection> {
+        self.tab_visibility
+    }
+
     pub(in crate::shell) const fn generation(&self) -> TransitionGeneration {
         self.core.generation()
     }
@@ -436,6 +497,8 @@ impl WindowResize {
             source_visual,
             target_visual,
             content_path: resize_content_path(source, target),
+            outgoing_tabs: None,
+            tab_visibility: None,
             residual: residual.filter(|residual| !residual.is_identity()),
             accepted: source,
             accepted_progress: 0.0,
@@ -579,6 +642,12 @@ impl WindowResize {
             geometry,
             drawn: self.drawn_at(geometry, progress),
             opacity: interpolate_f32(self.source_visual.fade, self.target_visual.fade, progress),
+            visibility: interpolate_f32(self.source_visual.fade, self.target_visual.fade, progress),
+            tab_alpha: interpolate_f32(
+                self.source_visual.tab_alpha,
+                self.target_visual.tab_alpha,
+                progress,
+            ),
             radius: interpolate_radius(
                 self.source_visual.radius,
                 self.target_visual.radius,
@@ -836,6 +905,11 @@ impl ShellState {
             .as_ref()?
             .as_resize()?;
         Some(ResizeVisual {
+            tab_alpha: interpolate_f32(
+                resize.source_visual.tab_alpha,
+                resize.target_visual.tab_alpha,
+                resize.accepted_progress,
+            ),
             fade: interpolate_f32(
                 resize.source_visual.fade,
                 resize.target_visual.fade,
@@ -1102,6 +1176,7 @@ mod tests {
     fn interrupted_opening_visual_preserves_accepted_alpha_and_uniform_radius_scale() {
         let visual = ResizeVisual {
             fade: 0.8,
+            tab_alpha: 1.0,
             radius: sweets_config::CornerRadius::from_corners([20, 16, 12, 8]),
         }
         .during_opening(0.5, 0.5);

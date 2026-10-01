@@ -143,7 +143,7 @@ fn minimize_and_close_show_a_survivor_and_remap_drops_membership() {
 }
 
 #[test]
-fn a_group_is_one_strip_column_and_consume_cannot_mix_its_members() {
+fn a_group_is_one_strip_column_and_expel_detaches_only_the_focused_tab() {
     let (mut desktop, views, workspace) = desktop(3);
     desktop.set_layout(LayoutKind::Scrolling);
     group(&mut desktop, &views[..2]);
@@ -151,9 +151,13 @@ fn a_group_is_one_strip_column_and_consume_cannot_mix_its_members() {
     let runs = desktop.column_runs(workspace);
     assert_eq!(runs.len(), 2);
     assert!(runs.iter().all(|run| run.members.len() == 1));
-    assert!(!desktop.consume_or_expel(super::super::ColumnSide::Right));
-    desktop.focus(views[2]);
-    assert!(!desktop.consume_or_expel(super::super::ColumnSide::Left));
+    assert!(desktop.consume_or_expel(super::super::ColumnSide::Right));
+    assert!(desktop.group_members(views[1]).is_empty());
+    assert_eq!(desktop.group_members(views[0]), [views[0]]);
+    assert_eq!(desktop.column_runs(workspace).len(), 3);
+    assert!(desktop.consume_or_expel(super::super::ColumnSide::Left));
+    assert_eq!(desktop.group_members(views[1]), views[..2]);
+    assert_eq!(desktop.column_runs(workspace).len(), 2);
 }
 
 #[test]

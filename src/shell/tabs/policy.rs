@@ -33,7 +33,21 @@ impl ShellState {
     }
 
     pub(crate) fn group_toggle(&mut self) -> bool {
-        self.change_group(DesktopState::group_toggle)
+        let owner = self.desktop.focused().filter(|id| {
+            self.desktop.layout_for_view(*id) == Some(crate::layout::LayoutKind::Scrolling)
+        });
+        self.capture_resize_presentation();
+        if !self.desktop.group_toggle() {
+            self.finish_resize_transactions();
+            return false;
+        }
+        if let Some(view_id) = owner {
+            self.pending_layout_reposition =
+                super::super::relayout::LayoutRepositionPolicy::TabbedColumn { view_id };
+        }
+        self.stage_resize_transaction();
+        self.sync_toplevel_configures();
+        true
     }
     pub(crate) fn group_leave(&mut self) -> bool {
         self.change_group(DesktopState::group_leave)

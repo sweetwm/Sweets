@@ -1,3 +1,4 @@
+mod column;
 mod policy;
 pub(crate) mod text;
 use super::{KeyboardFocusChange, ShellState};
@@ -126,6 +127,7 @@ impl ShellState {
         };
         if let Some(sample) = self.resize_scene_sample(id) {
             placement.outer = sample.drawn.outer;
+            placement.transform = Some((sample.drawn.outer, 1.0, (0, 0), sample.tab_alpha));
         } else if let Some(sample) = self.special_workspace_scene_sample(id) {
             placement.outer = sample.outer;
             placement.transform =

@@ -585,6 +585,10 @@ impl ShellState {
         scene.extend(
             self.visual_presentation_order()
                 .into_iter()
+                .filter(|id| {
+                    self.tab_member_visibility(*id)
+                        != Some(super::transition::visibility::VisibilityDirection::Out)
+                })
                 .filter_map(|id| {
                     let frame = self.window_visual_frame(id)?;
                     let appearance = frame.appearance();
@@ -737,6 +741,10 @@ impl ShellState {
                                 sample.radius,
                             )
                         })
+                        .map(|mut effect| {
+                            effect.alpha *= sample.visibility;
+                            effect
+                        })
                         .collect();
                     let fill = self.border_fill(id, visually_focused);
                     let borders = self.views[index]
@@ -751,6 +759,7 @@ impl ShellState {
                         .map(|mut border| {
                             border.snapshot_owner = snapshot_owner;
                             border.special = special;
+                            border.fill = border.fill.scaled(sample.visibility);
                             border
                         })
                         .collect();
@@ -764,7 +773,9 @@ impl ShellState {
                                 mode: appearance.blur_mode(),
                                 strength: appearance.blur_strength(),
                                 finish: appearance.blur_finish(),
-                                alpha: appearance.backdrop_attenuation(),
+                                alpha: sweets_config::ViewOpacity::clamped(
+                                    appearance.backdrop_attenuation().value() * sample.visibility,
+                                ),
                             },
                             &output_name,
                             special,
@@ -791,20 +802,26 @@ impl ShellState {
                         )
                         .map(|mut dim| {
                             dim.snapshot_owner = snapshot_owner;
+                            dim.fill = dim.fill.scaled(sample.visibility);
                             dim
                         });
                     // the shadow follows the rectangle the renderer is drawing
                     // rather than the slot, so a window travelling to a new
                     // size carries it instead of leaving one behind
-                    let shadow = self.scene_shadow_for_view(
-                        index,
-                        sample.drawn.outer,
-                        sample.drawn.content,
-                        sample.radius,
-                        appearance,
-                        &output_name,
-                        visually_focused,
-                    );
+                    let shadow = self
+                        .scene_shadow_for_view(
+                            index,
+                            sample.drawn.outer,
+                            sample.drawn.content,
+                            sample.radius,
+                            appearance,
+                            &output_name,
+                            visually_focused,
+                        )
+                        .map(|mut shadow| {
+                            shadow.fill = shadow.fill.scaled(sample.visibility);
+                            shadow
+                        });
                     let fallback_shadow = fallback_shadow_element(
                         sample.target.outer,
                         sample.target.content,
@@ -1449,7 +1466,10 @@ impl ShellState {
         // until every window has declined it outright
         let mut margin: Option<PointerTarget> = None;
         for id in order {
-            if !include(id) {
+            if !include(id)
+                || self.tab_member_visibility(id)
+                    == Some(super::transition::visibility::VisibilityDirection::Out)
+            {
                 continue;
             }
             let Some(frame) = self.window_visual_frame(id) else {

@@ -29,6 +29,9 @@ pub(super) enum LayoutRepositionPolicy {
     #[default]
     Disabled,
     Fallback,
+    TabbedColumn {
+        view_id: ViewId,
+    },
     ForceMouseDrop {
         view_id: ViewId,
         source_location: (i32, i32),
@@ -50,6 +53,7 @@ impl LayoutRepositionPolicy {
             } if *owner == view_id => Some(*source_location),
             Self::Disabled
             | Self::Fallback
+            | Self::TabbedColumn { .. }
             | Self::ForceMouseDrop { .. }
             | Self::KeyboardOutputMove { .. } => None,
         }
@@ -64,6 +68,7 @@ impl LayoutRepositionPolicy {
             } if *owner == view_id => Some(source_output),
             Self::Disabled
             | Self::Fallback
+            | Self::TabbedColumn { .. }
             | Self::ForceMouseDrop { .. }
             | Self::KeyboardOutputMove { .. } => None,
         }
@@ -83,7 +88,10 @@ impl LayoutRepositionPolicy {
     pub(in crate::shell) fn dropped_view(&self) -> Option<ViewId> {
         match self {
             Self::ForceMouseDrop { view_id, .. } => Some(*view_id),
-            Self::Disabled | Self::Fallback | Self::KeyboardOutputMove { .. } => None,
+            Self::Disabled
+            | Self::Fallback
+            | Self::TabbedColumn { .. }
+            | Self::KeyboardOutputMove { .. } => None,
         }
     }
 
@@ -130,6 +138,8 @@ pub(super) struct ReadyRelayoutCandidate {
     /// set when this candidate took over a window that was still opening
     pub(super) residual: Option<super::transition::resize::ResizeResidual>,
     pub(super) recomposes: bool,
+    pub(super) outgoing_tabs: Option<crate::desktop::TabBar>,
+    pub(super) tab_visibility: Option<super::transition::visibility::VisibilityDirection>,
 }
 
 impl ReadyRelayoutCandidate {
@@ -137,7 +147,9 @@ impl ReadyRelayoutCandidate {
     /// is what makes it a relayout member and what supersedes any opening the
     /// view still owns
     pub(super) fn changes_geometry(&self) -> bool {
-        self.source_outer != self.target_outer || self.source_content != self.target_content
+        self.source_outer != self.target_outer
+            || self.source_content != self.target_content
+            || self.tab_visibility.is_some()
     }
 }
 
@@ -339,6 +351,7 @@ impl ShellState {
                     candidate.target_outer,
                     candidate.target_content,
                 )
+                .or_else(|| candidate.tab_visibility.map(|_| RelayoutPrimitive::Resize))
                 .map(|primitive| RelayoutMember {
                     primitive,
                     candidate,
@@ -384,6 +397,7 @@ impl ShellState {
                         self.continuing_crossing(candidate.id).is_some(),
                     ),
                     self.desktop.is_visible(candidate.id)
+                        || self.tab_source_is_drawable(candidate)
                         || self.occluded_member_is_drawable(
                             candidate.id,
                             candidate.target_content.size,
@@ -398,6 +412,14 @@ impl ShellState {
                             .output_name_for_view(candidate.id)
                             .map(str::to_owned),
                         self.continuing_crossing(candidate.id).map(str::to_owned),
+                        candidate.source_content,
+                        candidate.target_content.size,
+                        self.views
+                            .iter()
+                            .find(|view| view.id() == candidate.id)
+                            .and_then(super::View::committed_size),
+                        self.resize_accepted_target(candidate.id),
+                        self.tab_source_is_drawable(candidate),
                     )
                 })
             })
@@ -425,7 +447,9 @@ impl ShellState {
         // only a resize carries an interrupted opening's transform and fade,
         // so a round taking one over resizes even when no size changes
         let needs_resize = changed.iter().any(|member| {
-            member.primitive == RelayoutPrimitive::Resize || member.candidate.residual.is_some()
+            member.primitive == RelayoutPrimitive::Resize
+                || member.candidate.residual.is_some()
+                || member.candidate.tab_visibility.is_some()
         });
         let needs_move = changed
             .iter()
@@ -519,7 +543,9 @@ impl ShellState {
                         },
                         candidate.residual,
                     )
-                    .with_outputs(outputs),
+                    .with_outputs(outputs)
+                    .with_outgoing_tabs(candidate.outgoing_tabs)
+                    .with_tab_visibility(candidate.tab_visibility),
                 ));
             } else if primitive == RelayoutPrimitive::Move {
                 view.motion = Some(GeometryMotion::Move(
@@ -670,7 +696,7 @@ impl ShellState {
             .iter()
             .map(|retained| retained.view_id)
             .collect::<Vec<_>>();
-        Some(compose_relayout_order(
+        let mut order = compose_relayout_order(
             &batch.source_order,
             &batch.target_order,
             &batch.members,
@@ -678,7 +704,9 @@ impl ShellState {
             &seam,
             &retained,
             false,
-        ))
+        );
+        self.order_column_tab_fades(&mut order, &batch.source_order, &batch.members);
+        Some(order)
     }
 
     pub(super) fn retained_background_geometry(

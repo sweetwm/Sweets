@@ -80,8 +80,20 @@ impl DesktopState {
                 .and_then(|index| position.runs.get(index))
                 .and_then(|run| self.most_recent(run.members.iter().copied())),
             StripHeading::Across { after } => {
-                let members = &position.runs[position.column].members;
-                member_neighbor(position.member, after)
+                let tabs = self
+                    .group_members(current)
+                    .into_iter()
+                    .filter(|id| self.is_normal_tiled_participant(*id))
+                    .collect::<Vec<_>>();
+                let members = if tabs.is_empty() {
+                    &position.runs[position.column].members
+                } else {
+                    &tabs
+                };
+                members
+                    .iter()
+                    .position(|id| *id == current)
+                    .and_then(|index| member_neighbor(index, after))
                     .and_then(|index| members.get(index))
                     .copied()
             }
@@ -148,20 +160,12 @@ impl DesktopState {
     }
 
     pub(crate) fn consume_or_expel(&mut self, side: ColumnSide) -> bool {
-        if self
-            .focused()
-            .is_some_and(|id| self.group_shown(id).is_some())
-        {
-            debug!(
-                reason = "tabbed column consume/expel is not yet available",
-                "column action refused"
-            );
-            return false;
-        }
         let Some((current, position)) = self.focused_strip_position("consume_or_expel") else {
             return false;
         };
-        let changed = if position.runs[position.column].members.len() > 1 {
+        let changed = if position.runs[position.column].members.len() > 1
+            || self.group_members(current).len() > 1
+        {
             self.expel(&position, current, side)
         } else {
             self.consume(&position, current, side)
@@ -297,6 +301,7 @@ impl DesktopState {
     /// takes "current" out of its column into a new column beside it
     fn expel(&mut self, position: &StripPosition, current: ViewId, side: ColumnSide) -> bool {
         let run = &position.runs[position.column];
+        self.detach_group(current);
         let column = self.next_column();
         if let Some(view) = self.views.iter_mut().find(|view| view.id == current) {
             view.column = Some(column);
@@ -316,19 +321,27 @@ impl DesktopState {
         else {
             return false;
         };
-        if target
+        let target_group = target
             .members
-            .iter()
-            .any(|id| self.group_shown(*id).is_some())
-        {
-            debug!(
-                reason = "tabbed column consume/expel is not yet available",
-                "column action refused"
-            );
-            return false;
-        }
+            .first()
+            .and_then(|id| self.view(*id))
+            .and_then(|view| view.group);
+        let weights = target
+            .members
+            .first()
+            .and_then(|id| self.view(*id))
+            .map(|view| (view.stack_weight, view.grid_weight, view.column_weight));
+        self.detach_group(current);
+        self.join_column(current, target.column);
         if let Some(view) = self.views.iter_mut().find(|view| view.id == current) {
-            view.column = Some(target.column);
+            view.group = target_group;
+            if target_group.is_some()
+                && let Some((stack, grid, column)) = weights
+            {
+                view.stack_weight = stack;
+                view.grid_weight = grid;
+                view.column_weight = column;
+            }
         }
         // a column to the right loses one index when current leaves before it
         let destination = match side {

@@ -23,7 +23,7 @@ pub(crate) struct TabBar {
 }
 
 impl DesktopState {
-    fn next_group(&mut self) -> Option<GroupId> {
+    pub(in crate::desktop) fn next_group(&mut self) -> Option<GroupId> {
         let next = self.next_group_id.checked_add(1)?;
         let id = GroupId(self.next_group_id);
         self.next_group_id = next;
@@ -220,6 +220,12 @@ impl DesktopState {
         let Some(workspace) = self.workspace_for_view(id) else {
             return false;
         };
+        if self
+            .workspace(workspace)
+            .is_some_and(|record| record.layout == crate::layout::LayoutKind::Scrolling)
+        {
+            return self.toggle_strip_group(id);
+        }
         let group = self.view(id).and_then(|view| view.group);
         if let Some(group) = group {
             for view in &mut self.views {

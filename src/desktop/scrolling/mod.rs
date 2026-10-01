@@ -278,6 +278,7 @@ mod drop;
 mod entry;
 mod resize;
 mod sizing;
+mod tabs;
 
 pub(super) use actions::StripStep;
 pub(crate) use actions::{ColumnEdge, ColumnSide};
