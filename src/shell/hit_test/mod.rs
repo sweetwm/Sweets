@@ -486,6 +486,7 @@ pub(crate) struct PointerTarget {
     /// set only on compositor-owned window space `general.resize_on_border`
     /// lets a bare press resize; see [`border_resize`]
     pub(crate) resize_edge: Option<ResizeEdge>,
+    pub(crate) tab: Option<ViewId>,
 }
 
 impl ShellState {
@@ -662,6 +663,7 @@ impl ShellState {
         detached.sort_by_key(|presentation| presentation.source_rank());
         for presentation in detached {
             if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
+                elements.extend(self.outgoing_tab_elements(presentation));
                 elements.push(replacement);
                 continue;
             }
@@ -693,6 +695,8 @@ impl ShellState {
             let special = frame.special();
             let blocked = purpose.blocks(appearance.block_out_from());
             let run_start = elements.len();
+            let bar = self.presented_tab_bar(id);
+            let tab_placement = self.tab_placement(id, &frame);
             let dim_around = self.view_dim_around(id, appearance, &output_name, special);
             // the dimmer is not part of the object, so it follows a
             // transition's progress rather than the alpha the object is drawn at
@@ -1222,6 +1226,21 @@ impl ShellState {
                 block_out.clip = slide_clip;
                 elements.push(SceneElement::Border(block_out));
             }
+            if let Some(bar) = bar {
+                let tabs = self.tab_elements(
+                    &bar,
+                    tab_placement.outer,
+                    &output_name,
+                    exclusive_output,
+                    special,
+                    tab_placement.clip,
+                    tab_placement.transform,
+                );
+                elements.splice(
+                    run_start..run_start,
+                    tabs.into_iter().map(SceneElement::Border),
+                );
+            }
             if insert_hint.as_ref().is_some_and(|(_, owner)| *owner == id) {
                 elements.extend(
                     insert_hint
@@ -1233,6 +1252,7 @@ impl ShellState {
         elements.extend(insert_hint.map(|(hint, _)| SceneElement::Border(hint)));
         for presentation in self.outgoing_of(super::OutgoingKind::is_vacated_slot) {
             if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
+                elements.extend(self.outgoing_tab_elements(presentation));
                 elements.push(replacement);
                 continue;
             }
@@ -1418,6 +1438,15 @@ impl ShellState {
             {
                 continue;
             }
+            if let Some(tab) = self.tab_under(id, &frame, point) {
+                return Some(PointerTarget {
+                    surface: None,
+                    location: point,
+                    focus_surface: frame.root().clone(),
+                    resize_edge: None,
+                    tab: Some(tab),
+                });
+            }
             let resize_edge = border_resize
                 .then(|| self.border_resize_edge(id, &frame, point))
                 .flatten();
@@ -1449,6 +1478,7 @@ impl ShellState {
                         location: location.to_f64(),
                         focus_surface: root.clone(),
                         resize_edge: None,
+                        tab: None,
                     },
                 )
             }) {
@@ -1461,6 +1491,7 @@ impl ShellState {
                     location: point,
                     focus_surface: root,
                     resize_edge,
+                    tab: None,
                 });
             }
             if margin.is_none()
@@ -1471,6 +1502,7 @@ impl ShellState {
                     location: point,
                     focus_surface: root,
                     resize_edge: Some(edge),
+                    tab: None,
                 });
             }
         }

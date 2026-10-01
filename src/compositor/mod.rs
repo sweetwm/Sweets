@@ -465,6 +465,21 @@ impl State {
                 input::Action::ToggleFullWidth => {
                     self.size_column(crate::desktop::ColumnSizing::ToggleFullWidth);
                 }
+                input::Action::GroupToggle => {
+                    self.group_toggle();
+                }
+                input::Action::GroupJoin(direction) => {
+                    self.group_join(direction);
+                }
+                input::Action::GroupLeave => {
+                    self.group_leave();
+                }
+                input::Action::Tab(selection) => {
+                    self.select_tab(selection);
+                }
+                input::Action::TabMove(direction) => {
+                    self.move_tab(direction);
+                }
                 input::Action::ExpandColumn => {
                     self.size_column(crate::desktop::ColumnSizing::Expand);
                 }

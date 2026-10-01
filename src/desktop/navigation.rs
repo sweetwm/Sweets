@@ -337,6 +337,16 @@ impl DesktopState {
     }
 
     /// the nearest candidate in "direction" and whether it is in-line
+    pub(super) fn group_neighbor(&self, current: ViewId, direction: Direction) -> Option<ViewId> {
+        let geometry = self
+            .tiled_projection(self.workspace_for_view(current)?)
+            .views()
+            .filter_map(|id| Some((id, self.target(id)?)))
+            .collect::<Vec<_>>();
+        self.directional_neighbor(current, direction, &geometry, NeighborPreference::TileOrder)
+            .map(|(id, _)| id)
+    }
+
     fn directional_neighbor(
         &self,
         current: ViewId,
@@ -349,7 +359,7 @@ impl DesktopState {
         let slots = self.tiled_projection(self.workspace_for_view(current)?);
         slots
             .views()
-            .filter(|candidate| *candidate != current)
+            .filter(|candidate| *candidate != current && self.is_visible(*candidate))
             .filter_map(|candidate| {
                 let rect = geometry_for(geometry, candidate)?;
                 let candidate_center = center(rect);

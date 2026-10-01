@@ -113,6 +113,9 @@ impl DesktopState {
             }
             StripDrop::Join { column, member } => {
                 let run = runs.get(column)?;
+                if run.members.iter().any(|id| self.group_shown(*id).is_some()) {
+                    return Some(StripEntry::Column(run.end + 1));
+                }
                 let index = match run.members.get(member) {
                     Some(id) => position(*id)?,
                     None => position(*run.members.last()?)?.saturating_add(1),

@@ -37,6 +37,7 @@ impl OutgoingPresentation {
             source_rank,
             special,
             effects: captured.effects,
+            tabs: captured.tabs,
             shadow: captured.shadow,
             dim_around: captured.dim_around,
             fade,
@@ -346,6 +347,7 @@ impl ShellState {
                 failure_is_fatal: fatal,
             },
         ))];
+        elements.splice(0..0, self.outgoing_tab_elements(presentation));
         // directly below the image, fading with the transition's progress
         // rather than with the alpha the image is drawn at
         if let Some(request) = &presentation.dim_around {
@@ -376,6 +378,7 @@ mod tests {
             source_rank: 0,
             special: false,
             effects: Vec::new(),
+            tabs: Vec::new(),
             shadow: None,
             dim_around: None,
             block_out_from: sweets_config::BlockOutFrom::None,

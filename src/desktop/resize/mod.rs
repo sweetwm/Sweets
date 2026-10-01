@@ -373,13 +373,17 @@ impl DesktopState {
         if let Some((self_weight, neighbor_weight)) = next_stack
             && let Some(stack) = &grab.stack
         {
+            let own_group = self.view(grab.view_id).and_then(|view| view.group);
+            let neighbor_group = self.view(stack.neighbor).and_then(|view| view.group);
             for view in &mut self.views {
-                if view.id == grab.view_id {
+                if view.id == grab.view_id || own_group.is_some() && view.group == own_group {
                     match stack.weight {
                         ViewWeight::Stack => view.stack_weight = self_weight,
                         ViewWeight::Grid => view.grid_weight = self_weight,
                     }
-                } else if view.id == stack.neighbor {
+                } else if view.id == stack.neighbor
+                    || neighbor_group.is_some() && view.group == neighbor_group
+                {
                     match stack.weight {
                         ViewWeight::Stack => view.stack_weight = neighbor_weight,
                         ViewWeight::Grid => view.grid_weight = neighbor_weight,

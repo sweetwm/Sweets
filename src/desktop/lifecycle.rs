@@ -49,6 +49,7 @@ impl DesktopState {
             presentation: ViewPresentation::Normal,
             minimized: false,
             target: None,
+            tab_reservation: (0, 0),
             floating_geometry,
             stack_weight: super::resize::DEFAULT_STACK_WEIGHT,
             grid_weight: super::resize::DEFAULT_STACK_WEIGHT,
@@ -64,6 +65,7 @@ impl DesktopState {
             auto_focus_on_map: true,
             pinned: None,
             slot_memories: Vec::new(),
+            group: None,
             column: None,
             column_width: super::scrolling::ColumnWidthState::default(),
             column_weight: super::resize::DEFAULT_STACK_WEIGHT,
@@ -188,6 +190,7 @@ impl DesktopState {
         view.target = None;
         // a remapped window is a new column, never a return to the old one
         view.column = None;
+        view.group = None;
         let workspace = view.workspace;
 
         self.minimized_order.retain(|candidate| *candidate != id);
@@ -218,7 +221,14 @@ impl DesktopState {
         }
 
         view.closing = true;
+        let grouped = view.group.take().is_some();
         let workspace = view.workspace;
+        // A closing member is no longer part of the run. Removing its order
+        // entry now keeps the two surviving sides contiguous during reflow.
+        // The outgoing presentation already owns its former stacking rank.
+        if grouped && let Some(record) = self.workspace_mut(workspace) {
+            record.tiled_order.retain(|candidate| *candidate != id);
+        }
         self.retile_workspace(workspace);
         // focus stays until unmap, but a strip scrolls now so the close round
         // animates the camera and the unmap has nothing left to move
@@ -298,6 +308,7 @@ impl DesktopState {
     }
 
     pub(super) fn retile_workspace(&mut self, workspace_id: WorkspaceRef) {
+        self.normalize_groups(workspace_id);
         let Some(workspace) = self.workspace(workspace_id) else {
             return;
         };
@@ -317,7 +328,7 @@ impl DesktopState {
             Some(bounds) => self.tiled_slots(workspace_id, bounds, &projection),
             None => Vec::new(),
         };
-        let assignments = projection.assignments(targets);
+        let assignments = projection.assignments(targets, self.tabs);
 
         for view in self
             .views
@@ -326,6 +337,10 @@ impl DesktopState {
         {
             let previous_target = view.target;
             view.target = target_for_view(view, &assignments, &floating, bounds);
+            view.tab_reservation = assignments
+                .iter()
+                .find(|assignment| assignment.view == view.id)
+                .map_or((0, 0), |assignment| assignment.tab_reservation);
             if view.minimized {
                 continue;
             }
@@ -353,7 +368,7 @@ impl DesktopState {
 
 fn target_for_view(
     view: &ViewRecord,
-    tiled: &[(ViewId, LayoutRect)],
+    tiled: &[super::slots::TiledAssignment],
     floating: &[ViewId],
     bounds: Option<LayoutRect>,
 ) -> Option<LayoutRect> {
@@ -365,7 +380,7 @@ fn target_for_view(
     }
     if let Some(target) = tiled
         .iter()
-        .find_map(|(id, target)| (*id == view.id).then_some(*target))
+        .find_map(|assignment| (assignment.view == view.id).then_some(assignment.target))
     {
         return Some(target);
     }

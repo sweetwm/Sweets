@@ -40,7 +40,15 @@ impl DesktopState {
         let Some(workspace) = self.workspace(view.workspace) else {
             return false;
         };
-        self.gaps_for(workspace).smart_enabled() && workspace.last_bounds == Some(presented_outer)
+        let reserve = i32::from(view.tab_reservation.0) + i32::from(view.tab_reservation.1);
+        let slot = LayoutRect::new(
+            (
+                presented_outer.location.0,
+                presented_outer.location.1 - reserve,
+            ),
+            (presented_outer.size.0, presented_outer.size.1 + reserve),
+        );
+        self.gaps_for(workspace).smart_enabled() && workspace.last_bounds == Some(slot)
     }
 
     pub(crate) fn initial_content_target(&self, id: ViewId) -> Option<LayoutRect> {

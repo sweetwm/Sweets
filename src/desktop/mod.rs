@@ -12,6 +12,8 @@ mod dialog;
 mod floating;
 mod fullscreen;
 mod gaps;
+mod groups;
+pub(crate) use groups::{GroupId, TabBar, TabSelection};
 mod layout_config;
 mod lifecycle;
 mod master;
@@ -408,6 +410,8 @@ struct ViewRecord {
     presentation: ViewPresentation,
     minimized: bool,
     target: Option<LayoutRect>,
+    /// Derived with target by the slot allocator, bounded by the actual slot.
+    tab_reservation: (u16, u16),
     floating_geometry: Option<LayoutRect>,
     stack_weight: u32,
     grid_weight: u32,
@@ -423,6 +427,7 @@ struct ViewRecord {
     auto_focus_on_map: bool,
     pinned: Option<OutputId>,
     slot_memories: Vec<SlotMemory>,
+    group: Option<GroupId>,
     column: Option<scrolling::ColumnId>,
     column_width: scrolling::ColumnWidthState,
     column_weight: u32,
@@ -437,6 +442,7 @@ struct UrgencyMark(u64);
 struct SlotMemory {
     workspace: WorkspaceRef,
     after: Option<ViewId>,
+    group: Option<GroupId>,
 }
 
 #[derive(Clone)]
@@ -568,6 +574,8 @@ pub(crate) struct DesktopState {
     snap: sweets_config::SnapConfig,
     scrolling: sweets_config::ScrollingConfig,
     next_column_id: u64,
+    next_group_id: u64,
+    tabs: sweets_config::TabsConfig,
     floating_snap: Option<snap::FloatingSnap>,
     next_view_id: u64,
     next_output_id: u64,
@@ -635,6 +643,8 @@ impl DesktopState {
             snap: sweets_config::SnapConfig::default(),
             scrolling: sweets_config::ScrollingConfig::default(),
             next_column_id: 1,
+            next_group_id: 1,
+            tabs: sweets_config::TabsConfig::default(),
             floating_snap: None,
             layout_cycle: LayoutKind::ALL.to_vec(),
             outputs: Vec::new(),
@@ -759,6 +769,7 @@ impl DesktopState {
         self.selected_output = Some(output);
         self.remember_focus(workspace, id);
         self.raise_floating(workspace, id);
+        self.retile_workspace(workspace);
         previous != Some(id) || previous_output != Some(output)
     }
 
@@ -894,20 +905,21 @@ impl DesktopState {
                     .is_none_or(|cover| cover == id)
                 && (view.mode != ViewMode::Tiled
                     || view.presentation != ViewPresentation::Normal
-                    || match self
-                        .workspace(view.workspace)
-                        .map(|workspace| workspace.layout)
-                    {
-                        Some(LayoutKind::Monocle) => {
-                            self.monocle_tiled_top(view.workspace) == Some(id)
-                        }
-                        Some(LayoutKind::Deck) => {
-                            let (masters, stack) = self.deck_tiled_slots(view.workspace);
-                            masters.contains(&id) || stack == Some(id)
-                        }
-                        Some(LayoutKind::Scrolling) => self.scrolling_slot_is_shown(id),
-                        _ => true,
-                    })
+                    || self.group_shown(id).is_none_or(|shown| shown == id)
+                        && match self
+                            .workspace(view.workspace)
+                            .map(|workspace| workspace.layout)
+                        {
+                            Some(LayoutKind::Monocle) => {
+                                self.monocle_tiled_top(view.workspace) == Some(id)
+                            }
+                            Some(LayoutKind::Deck) => {
+                                let (masters, stack) = self.deck_tiled_slots(view.workspace);
+                                masters.contains(&id) || stack == Some(id)
+                            }
+                            Some(LayoutKind::Scrolling) => self.scrolling_slot_is_shown(id),
+                            _ => true,
+                        })
         })
     }
 
@@ -1188,7 +1200,9 @@ impl DesktopState {
                 StackingClass::Below => 2,
             });
         }
-        ordered.into_iter()
+        ordered
+            .into_iter()
+            .filter(|id| self.group_shown(*id).is_none_or(|shown| shown == *id))
     }
 
     pub(crate) fn stacking_class(&self, id: ViewId) -> StackingClass {

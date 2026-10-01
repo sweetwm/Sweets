@@ -194,10 +194,14 @@ impl DesktopState {
         else {
             return false;
         };
+        let own_group = self.view(focused).and_then(|view| view.group);
+        let neighbor_group = self.view(resize.neighbor).and_then(|view| view.group);
         for view in &mut self.views {
-            let weight = if view.id == focused {
+            let weight = if view.id == focused || own_group.is_some() && view.group == own_group {
                 Some(focused_weight)
-            } else if view.id == resize.neighbor {
+            } else if view.id == resize.neighbor
+                || neighbor_group.is_some() && view.group == neighbor_group
+            {
                 Some(neighbor_weight)
             } else {
                 None

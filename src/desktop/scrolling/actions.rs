@@ -146,6 +146,16 @@ impl DesktopState {
     }
 
     pub(crate) fn consume_or_expel(&mut self, side: ColumnSide) -> bool {
+        if self
+            .focused()
+            .is_some_and(|id| self.group_shown(id).is_some())
+        {
+            debug!(
+                reason = "tabbed column consume/expel is not yet available",
+                "column action refused"
+            );
+            return false;
+        }
         let Some((current, position)) = self.focused_strip_position("consume_or_expel") else {
             return false;
         };
@@ -304,6 +314,17 @@ impl DesktopState {
         else {
             return false;
         };
+        if target
+            .members
+            .iter()
+            .any(|id| self.group_shown(*id).is_some())
+        {
+            debug!(
+                reason = "tabbed column consume/expel is not yet available",
+                "column action refused"
+            );
+            return false;
+        }
         if let Some(view) = self.views.iter_mut().find(|view| view.id == current) {
             view.column = Some(target.column);
         }

@@ -253,6 +253,11 @@ impl DirectCommand {
 /// fully typed action stored in a binding
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BindingAction {
+    GroupToggle,
+    GroupJoin(Direction),
+    GroupLeave,
+    Tab(crate::TabSelection),
+    TabMove(CycleDirection),
     /// bounded ordered actions sharing one trigger and its options
     Actions(Arc<[BindingAction]>),
     /// consumes a press-triggered keyboard binding without a desktop action

@@ -48,9 +48,14 @@ pub(super) struct PresentedView {
     appearance: PresentedAppearance,
     /// the rectangle the renderer last drew this view at, when that is not the sample above.
     drawn: Option<crate::shell::transition::resize::ResizeGeometry>,
+    tabs: Option<crate::desktop::TabBar>,
 }
 
 impl PresentedView {
+    pub(in crate::shell) fn tabs(&self) -> Option<&crate::desktop::TabBar> {
+        self.tabs.as_ref()
+    }
+
     pub(super) const fn target(&self) -> (LayoutRect, LayoutRect) {
         (self.outer, self.content)
     }
@@ -194,15 +199,23 @@ impl PresentedScene {
         self.views.get(&view_id)
     }
 
+    pub(super) fn replace_tab_paints(&mut self, config: sweets_config::TabsConfig) {
+        for view in self.views.values_mut() {
+            if let Some(tabs) = &mut view.tabs {
+                tabs.config = config;
+            }
+        }
+    }
     pub(super) fn set_view(
         &mut self,
         view_id: ViewId,
-        outer: LayoutRect,
-        content: LayoutRect,
+        geometry: (LayoutRect, LayoutRect),
         output_name: String,
         output_exclusive: bool,
         appearance: PresentedAppearance,
+        tabs: Option<crate::desktop::TabBar>,
     ) {
+        let (outer, content) = geometry;
         self.views.insert(
             view_id,
             PresentedView {
@@ -212,6 +225,7 @@ impl PresentedScene {
                 output_exclusive,
                 appearance,
                 drawn: None,
+                tabs,
             },
         );
     }
@@ -310,8 +324,7 @@ mod tests {
         for view in views {
             scene.set_view(
                 *view,
-                rect(),
-                rect(),
+                (rect(), rect()),
                 "DP-1".to_owned(),
                 false,
                 PresentedAppearance::new(
@@ -323,6 +336,7 @@ mod tests {
                     sweets_config::ViewDim::NONE,
                     None,
                 ),
+                None,
             );
         }
         scene

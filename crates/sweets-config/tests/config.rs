@@ -3686,3 +3686,44 @@ fn the_power_key_is_seen_wherever_it_is_bound() -> Result<(), sweets_config::Con
     );
     Ok(())
 }
+
+#[test]
+fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(source(), br##"
+        sweets.tabs({ height = 30, gap = 6, corner_radius = 8, hide_when_single = true,
+            colors = { focused = {"#FF000080", "#00FF0080", angle = 90}, active = "#aaaaaa", inactive = "#222222", urgent = "#ffff00" } })
+        sweets.bind("MOD+G", "group_toggle")
+        sweets.bind("MOD+Alt+G", "group_leave")
+        sweets.bind("MOD+Alt+Left", "group_join_left")
+        sweets.bind("MOD+Tab", "tab", "next")
+        sweets.bind("MOD+Shift+Tab", "tab", 2)
+        sweets.bind("MOD+Alt+Tab", "tab_move", "prev")
+    "##)?;
+    assert_eq!(loaded.tabs().height(), 30);
+    assert_eq!(loaded.tabs().gap(), 6);
+    assert_eq!(loaded.tabs().focused().stops().len(), 2);
+    let actions = loaded
+        .bindings()
+        .iter()
+        .map(|binding| binding.action().name())
+        .collect::<Vec<_>>();
+    assert!(actions.contains(&"group_join_left"));
+    assert!(actions.contains(&"tab_move"));
+    for invalid in [
+        "sweets.tabs({height = 0})",
+        "sweets.tabs({gap = 65})",
+        "sweets.tabs({corner_radius = -1})",
+        "sweets.tabs({hide_when_single = 1})",
+        "sweets.tabs({unknown = true})",
+        "sweets.tabs({colors = {foo = '#ffffff'}})",
+        "sweets.tabs({}); sweets.tabs({})",
+        "sweets.bind('MOD+Tab', 'tab', 0)",
+        "sweets.bind('MOD+Tab', 'tab_move', 2)",
+    ] {
+        assert!(
+            load_source(source(), invalid.as_bytes()).is_err(),
+            "{invalid}"
+        );
+    }
+    Ok(())
+}

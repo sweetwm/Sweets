@@ -35,9 +35,33 @@ pub(super) struct CapturedVisuals {
     pub(super) effects: Vec<super::SceneBlur>,
     pub(super) shadow: Option<super::SceneBorder>,
     pub(super) dim_around: Option<super::DimAroundRequest>,
+    pub(super) tabs: Vec<super::SceneBorder>,
 }
 
 impl ShellState {
+    pub(super) fn replace_presented_tab_paints(&mut self, config: sweets_config::TabsConfig) {
+        self.presentation.presented.replace_tab_paints(config);
+        if let Some(active) = self
+            .presentation
+            .active
+            .as_mut()
+            .and_then(Transition::as_protocol_mut)
+        {
+            for (_, target) in &mut active.targets {
+                if let Some(tabs) = &mut target.tabs {
+                    tabs.config = config;
+                }
+            }
+        }
+    }
+    pub(super) fn presented_tab_bar(&self, id: ViewId) -> Option<crate::desktop::TabBar> {
+        self.presentation
+            .presented
+            .view(id)
+            .map(|view| view.tabs().cloned())
+            .unwrap_or_else(|| self.desktop.tab_bar(id))
+    }
+
     #[cfg(test)]
     pub(super) fn install_empty_held_presentation_for_test(&mut self) {
         self.presentation
@@ -151,11 +175,11 @@ impl ShellState {
         let output_exclusive = self.view_presentation_is_output_confined(view_id);
         self.presentation.presented.set_view(
             view_id,
-            outer,
-            content,
+            (outer, content),
             output_name,
             output_exclusive,
             appearance,
+            self.presented_tab_bar(view_id),
         );
     }
 
@@ -239,11 +263,11 @@ impl ShellState {
             let drawn = self.resize_accepted_drawn(id);
             self.presentation.presented.set_view(
                 id,
-                outer,
-                content,
+                (outer, content),
                 output_name,
                 output_exclusive,
                 appearance,
+                self.presented_tab_bar(id),
             );
             self.presentation.presented.set_view_drawn(id, drawn);
         }
@@ -320,11 +344,11 @@ impl ShellState {
             );
             self.presentation.presented.set_view(
                 id,
-                outer,
-                content,
+                (outer, content),
                 output_name,
                 confined,
                 appearance,
+                self.presented_tab_bar(id),
             );
         }
     }
@@ -648,7 +672,9 @@ impl ShellState {
             output_name,
             self.presented_is_special(view_id),
         );
+        let tabs = self.capture_tab_elements(view_id, output_name, opening);
         Some(CapturedVisuals {
+            tabs,
             effects,
             shadow,
             dim_around,
@@ -942,11 +968,11 @@ impl ShellState {
         let output_exclusive = self.view_presentation_is_output_confined(view_id);
         self.presentation.presented.set_view(
             view_id,
-            outer,
-            content,
+            (outer, content),
             output_name,
             output_exclusive,
             appearance,
+            self.presented_tab_bar(view_id),
         );
     }
 
@@ -1013,11 +1039,11 @@ impl ShellState {
     ) {
         self.presentation.presented.set_view(
             view_id,
-            outer,
-            content,
+            (outer, content),
             output_name,
             output_exclusive,
             appearance,
+            self.presented_tab_bar(view_id),
         );
     }
 
@@ -1160,6 +1186,7 @@ impl ShellState {
                     ))
                 })?;
                 let target = PresentedTarget {
+                    tabs: self.desktop.tab_bar(id),
                     outer,
                     content,
                     output_name: output.to_owned(),
@@ -1482,11 +1509,11 @@ impl ShellState {
                 if let Some(appearance) = appearance {
                     self.presentation.presented.set_view(
                         view_id,
-                        target.outer,
-                        target.content,
+                        (target.outer, target.content),
                         target.output_name,
                         target.confined,
                         appearance,
+                        target.tabs,
                     );
                 }
             }

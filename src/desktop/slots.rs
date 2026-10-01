@@ -3,11 +3,21 @@
 use super::{DesktopState, ViewId, WorkspaceRef};
 
 /// A layout representative and the inclusive span it occupies in window order.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct TiledSlot {
     pub(super) view: ViewId,
     pub(super) start: usize,
     pub(super) end: usize,
+    pub(super) group: Option<super::GroupId>,
+    pub(super) members: Vec<ViewId>,
+}
+
+/// One slot allocation, fanned out to each participating member.
+#[derive(Clone, Copy)]
+pub(super) struct TiledAssignment {
+    pub(super) view: ViewId,
+    pub(super) target: crate::layout::LayoutRect,
+    pub(super) tab_reservation: (u16, u16),
 }
 
 /// Layout indices and window-order indices are different when entries are dormant.
@@ -30,8 +40,29 @@ impl TiledProjection {
     pub(super) fn assignments(
         &self,
         targets: Vec<crate::layout::LayoutRect>,
-    ) -> Vec<(ViewId, crate::layout::LayoutRect)> {
-        self.views().zip(targets).collect()
+        tabs: sweets_config::TabsConfig,
+    ) -> Vec<TiledAssignment> {
+        self.slots
+            .iter()
+            .zip(targets)
+            .flat_map(|(slot, mut rect)| {
+                let mut reservation = (0, 0);
+                if slot.group.is_some() && !(tabs.hide_when_single() && slot.members.len() == 1) {
+                    let available = rect.size.1.saturating_sub(1).max(0);
+                    let height = i32::from(tabs.height()).min(available);
+                    let gap = i32::from(tabs.gap()).min(available - height);
+                    reservation = (height as u16, gap as u16);
+                    let reserve = height + gap;
+                    rect.location.1 += reserve;
+                    rect.size.1 -= reserve;
+                }
+                slot.members.iter().map(move |view| TiledAssignment {
+                    view: *view,
+                    target: rect,
+                    tab_reservation: reservation,
+                })
+            })
+            .collect()
     }
 
     /// Converts a layout insertion boundary back into authoritative window order.
@@ -48,7 +79,7 @@ impl TiledProjection {
     pub(super) fn span_for(&self, view: ViewId) -> Option<(usize, usize)> {
         self.slots
             .iter()
-            .find(|slot| slot.view == view)
+            .find(|slot| slot.members.contains(&view))
             .map(|slot| (slot.start, slot.end))
     }
 }
@@ -66,21 +97,38 @@ impl DesktopState {
         include: Option<ViewId>,
         exclude: Option<ViewId>,
     ) -> TiledProjection {
-        let slots = order
-            .iter()
-            .copied()
-            .enumerate()
-            .filter(|(_, id)| Some(*id) != exclude)
-            .filter(|(_, id)| {
-                self.participates_in_tiled_layout(*id)
-                    || (include == Some(*id) && self.participates_in_layout(*id))
-            })
-            .map(|(index, view)| TiledSlot {
-                view,
-                start: index,
-                end: index,
-            })
-            .collect();
+        let mut slots = Vec::new();
+        let mut start = 0;
+        while start < order.len() {
+            let group = self.view(order[start]).and_then(|view| view.group);
+            let mut end = start;
+            if group.is_some() {
+                while end + 1 < order.len()
+                    && self.view(order[end + 1]).and_then(|view| view.group) == group
+                {
+                    end += 1;
+                }
+            }
+            let members = order[start..=end]
+                .iter()
+                .copied()
+                .filter(|id| {
+                    Some(*id) != exclude
+                        && (self.participates_in_tiled_layout(*id)
+                            || (include == Some(*id) && self.participates_in_layout(*id)))
+                })
+                .collect::<Vec<_>>();
+            if let Some(view) = self.shown_in(&members) {
+                slots.push(TiledSlot {
+                    view,
+                    start,
+                    end,
+                    group,
+                    members,
+                });
+            }
+            start = end + 1;
+        }
         TiledProjection {
             slots,
             order_len: order.len(),

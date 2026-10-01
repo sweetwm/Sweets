@@ -160,7 +160,7 @@ impl DesktopState {
         }
     }
 
-    pub(super) fn next_column(&mut self) -> ColumnId {
+    pub(in crate::desktop) fn next_column(&mut self) -> ColumnId {
         let id = ColumnId(self.next_column_id);
         self.next_column_id = self.next_column_id.saturating_add(1);
         id

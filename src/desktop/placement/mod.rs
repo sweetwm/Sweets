@@ -148,6 +148,7 @@ impl DesktopState {
             TiledMoveAnchor::Preserve => visual_origin,
             TiledMoveAnchor::CenterAt(point) => centered_target(visual_origin, point),
         };
+        self.detach_group(id);
         let workspace_record = self.workspace(workspace)?;
         let layout = workspace_record.layout;
         let slots = self

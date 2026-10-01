@@ -409,6 +409,36 @@ fn with_action_options(
 }
 
 pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<DeclaredAction> {
+    if name.eq_ignore_ascii_case("tab") || name.eq_ignore_ascii_case("tab_move") {
+        let selection = match argument {
+            Value::Integer(index) if (1..=u16::MAX as i64).contains(&index) => {
+                crate::TabSelection::Index(index as u16)
+            }
+            Value::String(value) => match value.to_str()?.as_ref() {
+                "next" => crate::TabSelection::Cycle(CycleDirection::Next),
+                "prev" => crate::TabSelection::Cycle(CycleDirection::Previous),
+                _ => {
+                    return Err(schema_error(
+                        "tab argument must be next, prev, or a one-based integer",
+                    ));
+                }
+            },
+            _ => {
+                return Err(schema_error(
+                    "tab argument must be next, prev, or a one-based integer",
+                ));
+            }
+        };
+        let action = if name.eq_ignore_ascii_case("tab_move") {
+            let crate::TabSelection::Cycle(direction) = selection else {
+                return Err(schema_error("tab_move argument must be next or prev"));
+            };
+            BindingAction::TabMove(direction)
+        } else {
+            BindingAction::Tab(selection)
+        };
+        return Ok(DeclaredAction::Action(action));
+    }
     if name.eq_ignore_ascii_case("quit") {
         let confirm = match argument {
             Value::Nil => true,
@@ -672,6 +702,12 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::CycleColumnWidth(CycleDirection::Previous)
     } else if name.eq_ignore_ascii_case("toggle_full_width") {
         BindingAction::ToggleFullWidth
+    } else if name.eq_ignore_ascii_case("group_toggle") {
+        BindingAction::GroupToggle
+    } else if name.eq_ignore_ascii_case("group_leave") {
+        BindingAction::GroupLeave
+    } else if let Some(direction) = named_direction(name, "group_join_") {
+        BindingAction::GroupJoin(direction)
     } else if name.eq_ignore_ascii_case("expand_column") {
         BindingAction::ExpandColumn
     } else if let Some(direction) = named_direction(name, "focus_or_workspace_") {

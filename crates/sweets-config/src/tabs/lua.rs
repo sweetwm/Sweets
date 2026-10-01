@@ -1,0 +1,59 @@
+use crate::lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error};
+use mlua::{Lua, Table, Value};
+use std::{cell::RefCell, rc::Rc};
+
+pub(crate) fn install(
+    lua: &Lua,
+    sweets: &Table,
+    candidate: Rc<RefCell<Candidate>>,
+) -> mlua::Result<()> {
+    sweets.set(
+        "tabs",
+        lua.create_function(move |_, table: Table| {
+            let mut candidate = candidate.borrow_mut();
+            if candidate.tabs_seen {
+                return Err(schema_error("sweets.tabs may be declared only once"));
+            }
+            candidate.tabs_seen = true;
+            for_each_field(table, "tabs", |key, value| {
+                let config = candidate.config.tabs_mut();
+                match key.as_str() {
+                    "height" => config.height = integer_value(value, "tabs.height", 1, 128)? as u16,
+                    "gap" => config.gap = integer_value(value, "tabs.gap", 0, 64)? as u16,
+                    "corner_radius" => {
+                        config.corner_radius =
+                            integer_value(value, "tabs.corner_radius", 0, 64)? as u16
+                    }
+                    "hide_when_single" => {
+                        config.hide_when_single = boolean_value(value, "tabs.hide_when_single")?
+                    }
+                    "colors" => {
+                        let Value::Table(colors) = value else {
+                            return Err(schema_error("tabs.colors must be a table"));
+                        };
+                        for_each_field(colors, "tabs.colors", |state, value| {
+                            let paint = crate::border::lua::parse_paint(
+                                value,
+                                &format!("tabs.colors.{state}"),
+                            )?;
+                            match state.as_str() {
+                                "focused" => config.focused = paint,
+                                "active" => config.active = paint,
+                                "inactive" => config.inactive = paint,
+                                "urgent" => config.urgent = paint,
+                                _ => {
+                                    return Err(schema_error(format!(
+                                        "unknown tabs.colors field `{state}`"
+                                    )));
+                                }
+                            }
+                            Ok(())
+                        })?;
+                    }
+                    _ => return Err(schema_error(format!("unknown tabs field `{key}`"))),
+                }
+                Ok(())
+            })
+        })?,
+    )
+}

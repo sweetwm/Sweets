@@ -21,6 +21,7 @@ pub(super) enum TiledEntry {
     At(usize),
     /// the slot the view left there, which keeps its scrolling column
     Restored(usize),
+    GroupRestored(usize, super::GroupId),
     /// an index inside this scrolling column which the view joins
     Joined(usize, ColumnId),
 }
@@ -622,17 +623,22 @@ impl DesktopState {
             })
             .or_else(|| self.bounds_for_workspace(target));
         let tiled_index = match tiled_entry {
-            TiledEntry::At(index) | TiledEntry::Restored(index) | TiledEntry::Joined(index, _) => {
-                Some(index)
-            }
+            TiledEntry::At(index)
+            | TiledEntry::Restored(index)
+            | TiledEntry::GroupRestored(index, _)
+            | TiledEntry::Joined(index, _) => Some(index),
             TiledEntry::Default => self.scrolling_insertion_index(target),
         };
         self.remove_from_workspace(source, view_id);
         self.views[index].workspace = target;
+        self.views[index].group = match tiled_entry {
+            TiledEntry::GroupRestored(_, group) => Some(group),
+            _ => None,
+        };
         // an arriving window is a column of its own, even beside a window
         // that came from its old column
         match tiled_entry {
-            TiledEntry::Restored(_) => {}
+            TiledEntry::Restored(_) | TiledEntry::GroupRestored(_, _) => {}
             TiledEntry::Joined(_, column) => self.join_column(view_id, column),
             TiledEntry::Default | TiledEntry::At(_) => self.views[index].column = None,
         }

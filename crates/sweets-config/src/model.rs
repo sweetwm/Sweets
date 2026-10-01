@@ -38,6 +38,7 @@ pub struct Config {
     recent_windows: RecentWindowsConfig,
     special: SpecialConfig,
     scrolling: ScrollingConfig,
+    tabs: crate::TabsConfig,
     cursor: CursorConfig,
     pointer: PointerConfig,
     keyboard: KeyboardConfig,
@@ -157,6 +158,11 @@ impl Config {
     /// private special workspace overlay visuals.
     pub fn special(&self) -> SpecialConfig {
         self.special
+    }
+
+    /// compositor-owned tab indicator policy
+    pub fn tabs(&self) -> crate::TabsConfig {
+        self.tabs
     }
 
     /// scrolling-layout policy
@@ -397,6 +403,10 @@ impl Config {
         &mut self.special
     }
 
+    pub(crate) fn tabs_mut(&mut self) -> &mut crate::TabsConfig {
+        &mut self.tabs
+    }
+
     pub(crate) fn scrolling_mut(&mut self) -> &mut ScrollingConfig {
         &mut self.scrolling
     }
@@ -509,6 +519,7 @@ impl Config {
             recent_windows: RecentWindowsConfig::default(),
             special: SpecialConfig::default(),
             scrolling: ScrollingConfig::default(),
+            tabs: crate::TabsConfig::default(),
             cursor: CursorConfig::default(),
             pointer: PointerConfig::default(),
             keyboard: KeyboardConfig::default(),
