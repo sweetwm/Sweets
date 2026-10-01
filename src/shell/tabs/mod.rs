@@ -1,63 +1,7 @@
-//! Group policy enters through the ordinary presentation transaction.
+mod policy;
+pub(crate) mod text;
 use super::{KeyboardFocusChange, ShellState};
-use crate::desktop::{CycleDirection, DesktopState, Direction, TabSelection};
-
-impl ShellState {
-    pub(super) fn focus_change_is_visual(
-        &self,
-        change: impl FnOnce(&mut DesktopState) -> bool,
-    ) -> bool {
-        let mut proposed = self.desktop.clone();
-        if !change(&mut proposed) {
-            return false;
-        }
-        let before = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
-        let after = proposed.stacking_top_to_bottom().collect::<Vec<_>>();
-        before.len() != after.len()
-            || after.iter().any(|id| !before.contains(id))
-            || after
-                .iter()
-                .any(|id| proposed.target(*id) != self.desktop.target(*id))
-    }
-
-    fn change_group(&mut self, change: impl FnOnce(&mut DesktopState) -> bool) -> bool {
-        self.capture_resize_presentation();
-        if !change(&mut self.desktop) {
-            self.finish_resize_transactions();
-            return false;
-        }
-        self.stage_resize_transaction();
-        self.sync_toplevel_configures();
-        true
-    }
-
-    pub(crate) fn group_toggle(&mut self) -> bool {
-        self.change_group(DesktopState::group_toggle)
-    }
-    pub(crate) fn group_leave(&mut self) -> bool {
-        self.change_group(DesktopState::group_leave)
-    }
-    pub(crate) fn group_join(&mut self, direction: Direction) -> bool {
-        self.change_group(|desktop| desktop.group_join(direction))
-    }
-    pub(crate) fn move_tab(&mut self, direction: CycleDirection) -> bool {
-        self.change_group(|desktop| desktop.tab_move(direction))
-    }
-
-    pub(crate) fn select_tab(&mut self, selection: TabSelection) -> Option<KeyboardFocusChange> {
-        let Some(id) = self.desktop.tab_target(selection) else {
-            tracing::debug!(reason = "no matching tab", "tab action refused");
-            return None;
-        };
-        let surface = self
-            .views
-            .iter()
-            .find(|view| view.id() == id)?
-            .root_surface()
-            .clone();
-        self.focus_toplevel(&surface)
-    }
-}
+use crate::desktop::CycleDirection;
 
 use super::{BorderFill, SceneBorder, SceneFillKind};
 use crate::{
@@ -111,7 +55,7 @@ impl Default for TabVisual {
 
 impl ShellState {
     pub(crate) fn replace_tabs_paints(&mut self, config: sweets_config::TabsConfig) {
-        self.desktop.replace_tabs(config);
+        self.desktop.replace_tabs(config.clone());
         self.replace_presented_tab_paints(config);
         self.forget_tab_fades();
     }
@@ -200,7 +144,7 @@ impl ShellState {
         view: ViewId,
         output: &str,
         opening: &super::transition::open::OpenCloseHandoff,
-    ) -> Vec<SceneBorder> {
+    ) -> Vec<super::SceneElement> {
         self.presented_tab_bar(view)
             .filter(|bar| bar.members.len() == 1)
             .map(|bar| {
@@ -227,18 +171,26 @@ impl ShellState {
             .tabs
             .iter()
             .cloned()
-            .map(|mut tab| {
-                tab.fill = tab.fill.scaled(sample.alpha);
-                super::hit_test::project_window_shadow(
-                    &mut tab,
-                    sample.outer,
-                    sample.scale,
-                    sample.offset,
-                );
-                if let Some(commit) = commit {
-                    tab.commit = commit;
+            .filter_map(|mut element| {
+                match &mut element {
+                    super::SceneElement::Border(tab) => {
+                        tab.fill = tab.fill.scaled(sample.alpha);
+                        super::hit_test::project_window_shadow(
+                            tab,
+                            sample.outer,
+                            sample.scale,
+                            sample.offset,
+                        );
+                        if let Some(commit) = commit {
+                            tab.commit = commit;
+                        }
+                    }
+                    super::SceneElement::TabText(text) => {
+                        text.project(sample.outer, sample.scale, sample.offset, sample.alpha)
+                    }
+                    _ => return None,
                 }
-                super::SceneElement::Border(tab)
+                Some(element)
             })
             .collect()
     }
@@ -308,7 +260,7 @@ impl ShellState {
         special: bool,
         clip: Option<Rectangle<i32, Logical>>,
         transform: Option<(LayoutRect, f64, (i32, i32), f32)>,
-    ) -> Vec<SceneBorder> {
+    ) -> Vec<super::SceneElement> {
         let focus = self.visually_focused_view();
         let count = bar.members.len();
         if count == 0 {
@@ -355,9 +307,12 @@ impl ShellState {
                 visual.last = Some(parameters);
             }
             border.commit = visual.commit;
-            borders.push(border);
+            borders.push(super::SceneElement::Border(border));
         }
-        borders
+        let mut labels =
+            self.tab_text_elements(bar, outer, output, confined, special, clip, transform);
+        labels.extend(borders);
+        labels
     }
 }
 
@@ -367,16 +322,23 @@ fn tab_paint(
     focused: Option<ViewId>,
     urgent: bool,
 ) -> sweets_config::BorderPaint {
-    if member == bar.shown {
-        if focused == Some(bar.shown) {
-            bar.config.focused()
-        } else {
-            bar.config.active()
-        }
+    match tab_state(bar, member, focused, urgent) {
+        0 => bar.config.focused(),
+        1 => bar.config.active(),
+        3 => bar.config.urgent(),
+        _ => bar.config.inactive(),
+    }
+}
+
+fn tab_state(bar: &TabBar, member: ViewId, focused: Option<ViewId>, urgent: bool) -> usize {
+    if member == bar.shown && focused == Some(bar.shown) {
+        0
     } else if urgent {
-        bar.config.urgent()
+        3
+    } else if member == bar.shown {
+        1
     } else {
-        bar.config.inactive()
+        2
     }
 }
 

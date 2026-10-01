@@ -25,7 +25,7 @@ mod configure;
 mod dialog;
 mod dim_around;
 mod fullscreen;
-mod tabs;
+pub(crate) mod tabs;
 pub(crate) use fullscreen::WindowedFullscreen;
 mod grab;
 mod hit_test;
@@ -142,6 +142,7 @@ pub(crate) struct ShellState {
     x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
     tab_visuals: tabs::TabVisuals,
+    tab_text: tabs::text::TabTextCache,
     /// per-frame projection of live modern window capture sessions
     captured_views: Vec<crate::desktop::ViewId>,
     window: sweets_config::WindowConfig,
@@ -183,7 +184,7 @@ pub(super) struct OutgoingPresentation {
     source_rank: usize,
     special: bool,
     effects: Vec<SceneBlur>,
-    tabs: Vec<SceneBorder>,
+    tabs: Vec<SceneElement>,
     shadow: Option<SceneBorder>,
     dim_around: Option<DimAroundRequest>,
     fade: transition::visibility::WindowVisibilityFade,
@@ -274,6 +275,7 @@ impl ShellState {
             x11_coordinates: Default::default(),
             border,
             tab_visuals: Default::default(),
+            tab_text: Default::default(),
             captured_views: Vec::new(),
             window: config.window(),
             blur: config.blur(),

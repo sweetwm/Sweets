@@ -40,7 +40,7 @@ impl TiledProjection {
     pub(super) fn assignments(
         &self,
         targets: Vec<crate::layout::LayoutRect>,
-        tabs: sweets_config::TabsConfig,
+        tabs: &sweets_config::TabsConfig,
     ) -> Vec<TiledAssignment> {
         self.slots
             .iter()

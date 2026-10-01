@@ -194,7 +194,7 @@ fn bar_reservation_preserves_content_and_stays_inside_a_tiny_slot() {
     let projection = desktop.tiled_projection(workspace);
     for (height, expected) in [(1, (0, 0)), (10, (9, 0)), (26, (24, 1)), (700, (24, 4))] {
         let slot = LayoutRect::new((12, 15), (500, height));
-        let assignments = projection.assignments(vec![slot], desktop.tabs);
+        let assignments = projection.assignments(vec![slot], &desktop.tabs);
         assert_eq!(assignments.len(), 2);
         for assignment in assignments {
             assert_eq!(assignment.tab_reservation, expected);
@@ -273,4 +273,15 @@ fn exhausted_group_ids_never_wrap_or_change_membership() {
     desktop.next_group_id = u64::MAX;
     assert!(!desktop.group_toggle());
     assert!(desktop.view(views[0]).expect("view").group.is_none());
+}
+
+#[test]
+fn the_presented_bar_retains_dormant_members_for_capture_privacy() {
+    let (mut desktop, views, _) = desktop(3);
+    group(&mut desktop, &views);
+    desktop.set_minimized(views[0], true);
+    desktop.focus(views[1]);
+    let bar = desktop.tab_bar(views[1]).expect("shown group");
+    assert_eq!(bar.all_members, views);
+    assert!(!bar.members.contains(&views[0]));
 }

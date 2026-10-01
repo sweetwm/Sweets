@@ -1,4 +1,7 @@
-use crate::lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error};
+use crate::lua::{
+    Candidate, boolean_value, for_each_field, integer_value, parse_color, schema_error,
+    string_value,
+};
 use mlua::{Lua, Table, Value};
 use std::{cell::RefCell, rc::Rc};
 
@@ -18,6 +21,47 @@ pub(crate) fn install(
             for_each_field(table, "tabs", |key, value| {
                 let config = candidate.config.tabs_mut();
                 match key.as_str() {
+                    "font" => {
+                        let font = string_value(value, "tabs.font")?;
+                        if font.trim().is_empty() {
+                            return Err(schema_error("tabs.font must not be empty"));
+                        }
+                        config.font = font.into();
+                    }
+                    "icons" => config.icons = boolean_value(value, "tabs.icons")?,
+                    "align" => {
+                        config.align = match string_value(value, "tabs.align")?.as_str() {
+                            "left" => super::TabAlign::Left,
+                            "center" => super::TabAlign::Center,
+                            _ => return Err(schema_error("tabs.align must be left or center")),
+                        };
+                    }
+                    "text" => {
+                        let Value::Table(colors) = value else {
+                            return Err(schema_error("tabs.text must be a table"));
+                        };
+                        for_each_field(colors, "tabs.text", |state, value| {
+                            let index = match state.as_str() {
+                                "focused" => 0,
+                                "active" => 1,
+                                "inactive" => 2,
+                                "urgent" => 3,
+                                _ => {
+                                    return Err(schema_error(format!(
+                                        "unknown tabs.text field `{state}`"
+                                    )));
+                                }
+                            };
+                            config.text[index] =
+                                parse_color(&string_value(value, &format!("tabs.text.{state}"))?)
+                                    .ok_or_else(|| {
+                                    schema_error(format!(
+                                        "tabs.text.{state} must be #RRGGBB or #RRGGBBAA"
+                                    ))
+                                })?;
+                            Ok(())
+                        })?;
+                    }
                     "height" => config.height = integer_value(value, "tabs.height", 1, 128)? as u16,
                     "gap" => config.gap = integer_value(value, "tabs.gap", 0, 64)? as u16,
                     "corner_radius" => {

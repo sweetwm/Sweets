@@ -15,7 +15,7 @@ use crate::notify::{
     worker::{OutputSpec, RenderedOverlay},
 };
 
-mod icon;
+pub(super) mod icon;
 
 const PANEL_PADDING: i32 = 12;
 const ROW_PADDING_X: i32 = 10;

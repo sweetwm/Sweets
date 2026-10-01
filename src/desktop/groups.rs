@@ -15,6 +15,7 @@ pub(crate) enum TabSelection {
 pub(crate) struct TabBar {
     pub(crate) group: GroupId,
     pub(crate) members: Vec<ViewId>,
+    pub(crate) all_members: Vec<ViewId>,
     pub(crate) shown: ViewId,
     pub(crate) config: sweets_config::TabsConfig,
     pub(crate) height: u16,
@@ -42,6 +43,36 @@ impl DesktopState {
             })
     }
 
+    pub(crate) fn group_members(&self, id: ViewId) -> Vec<ViewId> {
+        let Some(view) = self.view(id) else {
+            return Vec::new();
+        };
+        let Some(group) = view.group else {
+            return Vec::new();
+        };
+        let Some(workspace) = self.workspace(view.workspace) else {
+            return Vec::new();
+        };
+        let Some(index) = workspace
+            .tiled_order
+            .iter()
+            .position(|member| *member == id)
+        else {
+            return Vec::new();
+        };
+        let matches = |id: &ViewId| self.view(*id).is_some_and(|view| view.group == Some(group));
+        let start = workspace.tiled_order[..index]
+            .iter()
+            .rposition(|id| !matches(id))
+            .map_or(0, |index| index + 1);
+        let end = index
+            + workspace.tiled_order[index..]
+                .iter()
+                .take_while(|id| matches(id))
+                .count();
+        workspace.tiled_order[start..end].to_vec()
+    }
+
     pub(crate) fn group_shown(&self, id: ViewId) -> Option<ViewId> {
         let view = self.view(id)?;
         view.group?;
@@ -66,8 +97,9 @@ impl DesktopState {
         Some(TabBar {
             group,
             members: slot.members.clone(),
+            all_members: self.group_members(id),
             shown: id,
-            config: self.tabs,
+            config: self.tabs.clone(),
             height: view.tab_reservation.0,
             gap: view.tab_reservation.1,
         })

@@ -53,7 +53,7 @@ mod rounding;
 mod shadow;
 mod snapshot;
 mod surface_tree;
-mod upload;
+pub(crate) mod upload;
 
 use animation_snapshot::AnimationSnapshotCache;
 pub(crate) use animation_snapshot::AnimationSnapshotStats;
@@ -102,6 +102,7 @@ render_elements! {
     RescaledCursor=ScaledXwaylandCursor,
     SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
+    ClippedMemory=CropRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
     Solid=SolidColorRenderElement,
     ClippedFill=CropRenderElement<FillRenderElement>,
     ClippedRoundedSurface=CropRenderElement<RoundedSurfaceRenderElement>,
@@ -751,6 +752,25 @@ impl OutputSceneRenderer {
                     )
                     .into(),
                 ),
+                SceneElement::TabText(text) => {
+                    let Some(clip) = text.clip.intersection(output.geometry) else {
+                        continue;
+                    };
+                    let location: Point<i32, Physical> = (text.location - output.geometry.loc)
+                        .to_physical_precise_round(output.scale);
+                    if let Some(element) =
+                        text.upload
+                            .tab_element(renderer, location.to_f64(), text, output.name)
+                    {
+                        let crop =
+                            physical_rect_from_rounded_edges(clip, output.geometry, output.scale);
+                        if let Some(element) =
+                            CropRenderElement::from_element(element, output.scale, crop)
+                        {
+                            elements.push(element.into());
+                        }
+                    }
+                }
                 SceneElement::Memory(memory) => {
                     let location: Point<i32, Physical> = (memory.location - output.geometry.loc)
                         .to_physical_precise_round(output.scale);

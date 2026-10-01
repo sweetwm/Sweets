@@ -35,12 +35,14 @@ pub(super) struct CapturedVisuals {
     pub(super) effects: Vec<super::SceneBlur>,
     pub(super) shadow: Option<super::SceneBorder>,
     pub(super) dim_around: Option<super::DimAroundRequest>,
-    pub(super) tabs: Vec<super::SceneBorder>,
+    pub(super) tabs: Vec<super::SceneElement>,
 }
 
 impl ShellState {
     pub(super) fn replace_presented_tab_paints(&mut self, config: sweets_config::TabsConfig) {
-        self.presentation.presented.replace_tab_paints(config);
+        self.presentation
+            .presented
+            .replace_tab_paints(config.clone());
         if let Some(active) = self
             .presentation
             .active
@@ -49,7 +51,7 @@ impl ShellState {
         {
             for (_, target) in &mut active.targets {
                 if let Some(tabs) = &mut target.tabs {
-                    tabs.config = config;
+                    tabs.config = config.clone();
                 }
             }
         }

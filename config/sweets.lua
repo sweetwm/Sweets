@@ -220,6 +220,10 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 --     gap = 4,
 --     corner_radius = 4,
 --     hide_when_single = false,
+--     font = "Sans 10",
+--     align = "left",
+--     icons = true,
+--     text = { focused = "#ffffff", active = "#ffffff", inactive = "#ffffff", urgent = "#ffffff" },
 --     colors = {
 --         focused = "#89b4fa",
 --         active = "#585b70",

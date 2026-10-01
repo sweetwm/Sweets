@@ -202,7 +202,7 @@ impl PresentedScene {
     pub(super) fn replace_tab_paints(&mut self, config: sweets_config::TabsConfig) {
         for view in self.views.values_mut() {
             if let Some(tabs) = &mut view.tabs {
-                tabs.config = config;
+                tabs.config = config.clone();
             }
         }
     }

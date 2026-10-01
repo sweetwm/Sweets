@@ -367,6 +367,7 @@ pub(crate) enum SceneElement {
     Border(SceneBorder),
     Solid(SceneSolid),
     Memory(SceneMemory),
+    TabText(super::tabs::text::SceneTabText),
     CloseFade(Box<SceneCloseFade>),
     OpenFade(Box<SceneOpenFade>),
     Resize(Box<SceneResize>),
@@ -383,6 +384,7 @@ impl SceneElement {
             Self::Border(border) => &border.output_name,
             Self::Solid(solid) => &solid.output_name,
             Self::Memory(memory) => &memory.output_name,
+            Self::TabText(text) => &text.output_name,
             Self::CloseFade(close) => &close.output_name,
             Self::OpenFade(open) => &open.destination.output_name,
             Self::Resize(resize) => &resize.destination.output_name,
@@ -418,6 +420,9 @@ impl SceneElement {
             }
             Self::Solid(solid) => solid.output_name == output_name,
             Self::Memory(memory) => memory.output_name == output_name,
+            Self::TabText(text) => {
+                text.output_name == output_name && text.clip.overlaps(output_geometry)
+            }
             Self::CloseFade(close) => output_owned_animation_visible(
                 &close.output_name,
                 output_name,
@@ -452,6 +457,7 @@ impl SceneElement {
             Self::Border(border) => border.special,
             Self::Solid(_) => false,
             Self::Memory(_) => false,
+            Self::TabText(text) => text.special,
             Self::CloseFade(close) => close.special,
             Self::OpenFade(open) => open.special,
             Self::Resize(resize) => resize.special,
@@ -1227,7 +1233,7 @@ impl ShellState {
                 elements.push(SceneElement::Border(block_out));
             }
             if let Some(bar) = bar {
-                let tabs = self.tab_elements(
+                let mut tabs = self.tab_elements(
                     &bar,
                     tab_placement.outer,
                     &output_name,
@@ -1236,10 +1242,10 @@ impl ShellState {
                     tab_placement.clip,
                     tab_placement.transform,
                 );
-                elements.splice(
-                    run_start..run_start,
-                    tabs.into_iter().map(SceneElement::Border),
-                );
+                if self.tab_labels_blocked(&bar, purpose) {
+                    tabs.retain(|element| !matches!(element, SceneElement::TabText(_)));
+                }
+                elements.splice(run_start..run_start, tabs);
             }
             if insert_hint.as_ref().is_some_and(|(_, owner)| *owner == id) {
                 elements.extend(
@@ -1250,6 +1256,7 @@ impl ShellState {
             }
         }
         elements.extend(insert_hint.map(|(hint, _)| SceneElement::Border(hint)));
+
         for presentation in self.outgoing_of(super::OutgoingKind::is_vacated_slot) {
             if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
                 elements.extend(self.outgoing_tab_elements(presentation));
@@ -1266,6 +1273,10 @@ impl ShellState {
         if probing {
             self.observe_drawn_coverage(&drawn);
         }
+        elements.retain(|element| match element {
+            SceneElement::TabText(text) => text.allowed(purpose),
+            _ => true,
+        });
         elements
     }
 

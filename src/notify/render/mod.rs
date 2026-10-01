@@ -20,6 +20,8 @@ mod bindings;
 mod layout;
 mod mode;
 mod switcher;
+mod tabs;
+pub(crate) use tabs::render_tabs;
 
 pub(crate) use bindings::render_bindings;
 pub(crate) use mode::{logical_extent, render_indicator, render_quit_notice};

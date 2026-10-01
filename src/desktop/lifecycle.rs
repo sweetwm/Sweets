@@ -328,7 +328,7 @@ impl DesktopState {
             Some(bounds) => self.tiled_slots(workspace_id, bounds, &projection),
             None => Vec::new(),
         };
-        let assignments = projection.assignments(targets, self.tabs);
+        let assignments = projection.assignments(targets, &self.tabs);
 
         for view in self
             .views

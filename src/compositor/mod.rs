@@ -1413,6 +1413,11 @@ impl State {
     }
 
     fn request_notify_overlay_renders(&mut self) {
+        if let Some(request) = self.take_tab_text_request()
+            && !self.notify_loader.request(NotifyRequest::Tabs(request))
+        {
+            self.retry_tab_text_render();
+        }
         if let Some(request) = self.take_config_error_bar_request()
             && !self
                 .notify_loader

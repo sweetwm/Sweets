@@ -686,3 +686,27 @@ impl State {
         }
     }
 }
+
+impl super::State {
+    pub(crate) fn take_tab_text_request(&mut self) -> Option<crate::notify::tabs::TabsRequest> {
+        let outputs = self
+            .outputs
+            .iter()
+            .map(|output| {
+                crate::notify::output_spec(
+                    output.output.name(),
+                    output.output.current_location(),
+                    output.size,
+                    output.output.current_scale().fractional_scale(),
+                )
+            })
+            .collect::<Vec<_>>();
+        self.shell.take_tab_text_request(&outputs)
+    }
+    pub(crate) fn retry_tab_text_render(&mut self) {
+        self.shell.retry_tab_text_render();
+    }
+    pub(crate) fn apply_tab_text_result(&mut self, result: crate::notify::tabs::TabsResult) {
+        self.redraw_requested |= self.shell.apply_tab_text_result(result);
+    }
+}

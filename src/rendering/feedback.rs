@@ -46,6 +46,7 @@ pub(crate) fn take_presentation_feedback(
         | SceneElement::Blur(_)
         | SceneElement::Border(_)
         | SceneElement::Solid(_)
+        | SceneElement::TabText(_)
         | SceneElement::Memory(_)
         | SceneElement::CloseFade(_)
         | SceneElement::OpenFade(_)

@@ -1,10 +1,15 @@
 pub(crate) mod lua;
 
-use crate::{BorderConfig, BorderPaint};
+use crate::{BorderConfig, BorderPaint, Rgba};
+use std::sync::Arc;
 
-/// Geometry and paints of the compositor-owned tab indicator.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Geometry, paints and labels of the compositor-owned tab bar.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TabsConfig {
+    pub(crate) font: Arc<str>,
+    pub(crate) text: [Rgba; 4],
+    pub(crate) align: TabAlign,
+    pub(crate) icons: bool,
     pub(crate) height: u16,
     pub(crate) gap: u16,
     pub(crate) corner_radius: u16,
@@ -15,37 +20,59 @@ pub struct TabsConfig {
     pub(crate) urgent: BorderPaint,
 }
 
+/// Horizontal placement of tab labels.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TabAlign {
+    #[default]
+    Left,
+    Center,
+}
+
 impl TabsConfig {
+    pub fn font(&self) -> &str {
+        &self.font
+    }
+    /// text colors in focused, active, inactive and urgent order
+    pub fn text(&self) -> [Rgba; 4] {
+        self.text
+    }
+    pub fn align(&self) -> TabAlign {
+        self.align
+    }
+    pub fn icons(&self) -> bool {
+        self.icons
+    }
+
     /// Indicator height in logical pixels.
-    pub fn height(self) -> u16 {
+    pub fn height(&self) -> u16 {
         self.height
     }
     /// Space between indicator and window in logical pixels.
-    pub fn gap(self) -> u16 {
+    pub fn gap(&self) -> u16 {
         self.gap
     }
     /// Indicator corner radius in logical pixels.
-    pub fn corner_radius(self) -> u16 {
+    pub fn corner_radius(&self) -> u16 {
         self.corner_radius
     }
     /// Hide the indicator and its reservation for one participating tab.
-    pub fn hide_when_single(self) -> bool {
+    pub fn hide_when_single(&self) -> bool {
         self.hide_when_single
     }
     /// Paint of the shown tab in the focused group.
-    pub fn focused(self) -> BorderPaint {
+    pub fn focused(&self) -> BorderPaint {
         self.focused
     }
     /// Paint of the shown tab in an unfocused group.
-    pub fn active(self) -> BorderPaint {
+    pub fn active(&self) -> BorderPaint {
         self.active
     }
     /// Paint of a hidden tab.
-    pub fn inactive(self) -> BorderPaint {
+    pub fn inactive(&self) -> BorderPaint {
         self.inactive
     }
     /// Paint of a tab requesting attention.
-    pub fn urgent(self) -> BorderPaint {
+    pub fn urgent(&self) -> BorderPaint {
         self.urgent
     }
 }
@@ -54,6 +81,10 @@ impl Default for TabsConfig {
     fn default() -> Self {
         let border = BorderConfig::default();
         Self {
+            font: Arc::from("Sans 10"),
+            text: [Rgba::new(255, 255, 255, 255); 4],
+            align: TabAlign::Left,
+            icons: true,
             height: 24,
             gap: 4,
             corner_radius: 4,

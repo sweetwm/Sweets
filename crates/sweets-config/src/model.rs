@@ -162,7 +162,7 @@ impl Config {
 
     /// compositor-owned tab indicator policy
     pub fn tabs(&self) -> crate::TabsConfig {
-        self.tabs
+        self.tabs.clone()
     }
 
     /// scrolling-layout policy

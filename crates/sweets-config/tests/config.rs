@@ -3727,3 +3727,27 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
     }
     Ok(())
 }
+
+#[test]
+fn tab_label_style_rejects_unknown_fields_and_unbounded_fonts() {
+    for source_text in [
+        "sweets.tabs({font=''})".to_owned(),
+        format!("sweets.tabs({{font='{}'}})", "x".repeat(257)),
+        "sweets.tabs({align='right'})".to_owned(),
+        "sweets.tabs({icons=1})".to_owned(),
+        "sweets.tabs({text={misspelled='#ffffff'}})".to_owned(),
+        "sweets.tabs({text={urgent='bad'}})".to_owned(),
+    ] {
+        assert!(
+            load_source(source(), source_text.as_bytes()).is_err(),
+            "{source_text}"
+        );
+    }
+    let config = load_source(
+        source(),
+        br##"sweets.tabs({font='Sans 12',align='center',icons=false,text={focused='#12345678'}})"##,
+    )
+    .expect("valid label style");
+    assert_eq!(config.tabs().align(), sweets_config::TabAlign::Center);
+    assert_eq!(config.tabs().text()[0].channels(), [0x12, 0x34, 0x56, 0x78]);
+}
