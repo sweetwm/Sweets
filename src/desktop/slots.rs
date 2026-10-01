@@ -28,6 +28,13 @@ pub(super) struct TiledProjection {
 }
 
 impl TiledProjection {
+    pub(super) fn from_slot(slot: TiledSlot) -> Self {
+        Self {
+            order_len: slot.end + 1,
+            slots: vec![slot],
+        }
+    }
+
     pub(super) fn views(&self) -> impl ExactSizeIterator<Item = ViewId> + '_ {
         self.slots.iter().map(|slot| slot.view)
     }

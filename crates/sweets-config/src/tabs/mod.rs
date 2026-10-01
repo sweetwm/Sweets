@@ -6,6 +6,7 @@ use std::sync::Arc;
 /// Geometry, paints and labels of the compositor-owned tab bar.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TabsConfig {
+    pub(crate) new_window: TabNewWindow,
     pub(crate) font: Arc<str>,
     pub(crate) text: [Rgba; 4],
     pub(crate) align: TabAlign,
@@ -28,7 +29,20 @@ pub enum TabAlign {
     Center,
 }
 
+/// Opening fallback for an ordinary tiled window.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TabNewWindow {
+    #[default]
+    Tile,
+    Group,
+}
+
 impl TabsConfig {
+    /// Whether a new tiled window may join the destination's focused group.
+    pub fn new_window(&self) -> TabNewWindow {
+        self.new_window
+    }
+
     pub fn font(&self) -> &str {
         &self.font
     }
@@ -81,6 +95,7 @@ impl Default for TabsConfig {
     fn default() -> Self {
         let border = BorderConfig::default();
         Self {
+            new_window: TabNewWindow::Tile,
             font: Arc::from("Sans 10"),
             text: [Rgba::new(255, 255, 255, 255); 4],
             align: TabAlign::Left,

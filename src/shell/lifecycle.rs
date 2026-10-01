@@ -75,6 +75,7 @@ impl ShellState {
         };
 
         let id = self.views[index].id();
+        let resolve_group = self.views[index].opening_decision().is_none();
         let was_mapped = self.desktop.is_mapped(id);
         if !was_mapped {
             self.desktop
@@ -111,6 +112,16 @@ impl ShellState {
             );
         }
         if !was_mapped {
+            if resolve_group && let Some(decision) = self.views[index].opening_decision() {
+                let target = self.resolve_tab_opening(id, decision);
+                if let Some(decision) = self.views[index].opening_decision_mut() {
+                    decision.group_target = target;
+                }
+            }
+            let target = self.views[index]
+                .opening_decision()
+                .and_then(|decision| decision.group_target);
+            self.desktop.stage_opening_group(id, target);
             let explicit_floating = self.views[index]
                 .opening_decision()
                 .and_then(|decision| decision.policy().floating());
@@ -119,6 +130,11 @@ impl ShellState {
                 .apply_size_hint_opening_policy(id, explicit_floating)
             {
                 self.views[index].set_size_hint_floating_reason(reason);
+                if resolve_group && let Some(decision) = self.views[index].opening_decision_mut() {
+                    decision.group_target = None;
+                    self.desktop.stage_opening_group(id, None);
+                    debug!(?id, ?reason, "opening group refused by size hints");
+                }
                 debug!(
                     ?id,
                     ?reason,

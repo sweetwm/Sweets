@@ -58,7 +58,7 @@ impl DesktopState {
             && view.mode == ViewMode::Tiled
             && self
                 .mapped_tiled_count(view.workspace, None)
-                .saturating_add(1)
+                .saturating_add(usize::from(self.opening_group_target(id).is_none()))
                 == 1;
         Some(target.inset(if sole_pending_tile || view.borderless {
             0
@@ -68,12 +68,14 @@ impl DesktopState {
     }
 
     pub(crate) fn prospective_tiled_content_size(&self, id: ViewId) -> Option<(i32, i32)> {
-        let target = self.initial_tiled_target(id)?;
+        let target = self
+            .opening_group_target(id)
+            .or_else(|| self.initial_tiled_target(id))?;
         let view = self.view(id)?;
         let sole_pending_tile = self.border.smart
             && self
                 .mapped_tiled_count(view.workspace, None)
-                .saturating_add(1)
+                .saturating_add(usize::from(self.opening_group_target(id).is_none()))
                 == 1;
         Some(
             target

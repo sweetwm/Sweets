@@ -26,6 +26,8 @@ pub(crate) struct OpeningRuleSnapshot {
     pub(crate) monitor_missing: bool,
     pub(crate) geometry_deferred: bool,
     pub(crate) workspace_floating_default: Option<u8>,
+    pub(crate) group_enabled: bool,
+    pub(crate) group_after: Option<crate::desktop::ViewId>,
 }
 
 /// how long after compositor start a view still counts as a startup window
@@ -80,6 +82,8 @@ pub(super) struct OpeningDecision {
     monitor_missing: bool,
     geometry_deferred: bool,
     pub(super) workspace_floating_default: Option<u8>,
+    pub(super) group_enabled: bool,
+    pub(super) group_target: Option<crate::desktop::OpeningGroup>,
     pub(super) workspace_floating_defaults: [bool; sweets_config::WORKSPACE_COUNT_MAX as usize],
 }
 
@@ -132,6 +136,8 @@ impl OpeningDecision {
                     monitor_missing: false,
                     geometry_deferred: false,
                     workspace_floating_default: None,
+                    group_enabled: false,
+                    group_target: None,
                     workspace_floating_defaults: [false;
                         sweets_config::WORKSPACE_COUNT_MAX as usize],
                 },
@@ -148,6 +154,8 @@ impl OpeningDecision {
                     monitor_missing: false,
                     geometry_deferred: false,
                     workspace_floating_default: None,
+                    group_enabled: false,
+                    group_target: None,
                     workspace_floating_defaults: [false;
                         sweets_config::WORKSPACE_COUNT_MAX as usize],
                 },
@@ -220,6 +228,8 @@ impl ShellState {
             monitor_missing: decision.monitor_missing(),
             geometry_deferred: decision.geometry_deferred(),
             workspace_floating_default: decision.workspace_floating_default,
+            group_enabled: decision.group_enabled,
+            group_after: decision.group_target.map(|target| target.after),
         })
     }
 
@@ -328,6 +338,30 @@ impl ShellState {
             .and_then(|decision| decision.policy().on_activate())
     }
 
+    pub(super) fn resolve_tab_opening(
+        &self,
+        id: crate::desktop::ViewId,
+        decision: &OpeningDecision,
+    ) -> Option<crate::desktop::OpeningGroup> {
+        let reason = if !decision.group_enabled {
+            Some("policy disabled")
+        } else if decision.identity().is_dialog() || decision.identity().is_transient() {
+            Some("dialog or transient")
+        } else if decision.places_window() {
+            Some("explicit placement")
+        } else if self.desktop.is_floating(id) {
+            Some("floating opening")
+        } else {
+            None
+        };
+        let target = reason
+            .is_none()
+            .then(|| self.desktop.resolve_opening_group(id))
+            .flatten();
+        tracing::debug!(?id, enabled = decision.group_enabled, after = ?target.map(|target| target.after), reason = reason.unwrap_or(if target.is_some() { "joined" } else { "no eligible focused group" }), "resolved opening group placement");
+        target
+    }
+
     pub(super) fn apply_opening_decision(
         &mut self,
         view: crate::desktop::ViewId,
@@ -351,6 +385,10 @@ impl ShellState {
             decision.allows_workspace_reassignment(),
             pointer,
         );
+        decision.group_enabled = decision
+            .policy()
+            .group()
+            .unwrap_or(self.desktop.opening_group_enabled());
         decision.workspace_floating_defaults = self.desktop.workspace_opening_floating_defaults();
         decision.workspace_floating_default = self.desktop.reconcile_workspace_opening_floating(
             view,

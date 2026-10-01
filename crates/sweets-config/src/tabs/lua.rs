@@ -21,6 +21,13 @@ pub(crate) fn install(
             for_each_field(table, "tabs", |key, value| {
                 let config = candidate.config.tabs_mut();
                 match key.as_str() {
+                    "new_window" => {
+                        config.new_window = match string_value(value, "tabs.new_window")?.as_str() {
+                            "tile" => super::TabNewWindow::Tile,
+                            "group" => super::TabNewWindow::Group,
+                            _ => return Err(schema_error("tabs.new_window must be tile or group")),
+                        };
+                    }
                     "font" => {
                         let font = string_value(value, "tabs.font")?;
                         if font.trim().is_empty() {

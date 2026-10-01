@@ -1,5 +1,7 @@
-//! Membership lives on windows; runs and shown tabs are derived from window order.
+//! membership lives on windows, runs and shown tabs are derived from window order
+mod opening;
 use super::{CycleDirection, DesktopState, Direction, ViewId, WorkspaceRef};
+pub(crate) use opening::OpeningGroup;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct GroupId(u64);
@@ -10,7 +12,7 @@ pub(crate) enum TabSelection {
     Index(u16),
 }
 
-/// Chrome sampled alongside a presented window, rather than from future policy.
+/// chrome sampled alongside a presented window, rather than from future policy
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct TabBar {
     pub(crate) group: GroupId,
@@ -416,5 +418,4 @@ impl DesktopState {
 }
 
 #[cfg(test)]
-#[path = "groups/tests.rs"]
 mod tests;

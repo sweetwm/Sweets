@@ -259,6 +259,8 @@ impl State {
             },
             policy: opening_policy_snapshot(&snapshot.policy),
             workspace_floating_default: snapshot.workspace_floating_default.map(WorkspaceId),
+            group_enabled: snapshot.group_enabled,
+            group_after: snapshot.group_after.map(|id| WindowId(id.number())),
             matched: matched_rule_snapshots(&snapshot.rules, &identity),
             excluded: excluded_rule_snapshots(&snapshot.rules, &identity),
             diagnostics,
@@ -720,6 +722,7 @@ fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPoli
             sweets_config::MonitorSelector::Fallback => None,
         }),
         floating: policy.floating(),
+        group: policy.group(),
         focus: policy.focus(),
         decorations: policy.decorations().map(|preference| match preference {
             sweets_config::DecorationPreference::Server => {

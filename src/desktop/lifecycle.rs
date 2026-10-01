@@ -66,6 +66,7 @@ impl DesktopState {
             pinned: None,
             slot_memories: Vec::new(),
             group: None,
+            opening_group: None,
             column: None,
             column_width: super::scrolling::ColumnWidthState::default(),
             column_weight: super::resize::DEFAULT_STACK_WEIGHT,
@@ -97,6 +98,7 @@ impl DesktopState {
     }
 
     pub(crate) fn map_view_with_focus(&mut self, id: ViewId, focus_new: bool) -> bool {
+        let group_index = self.admit_opening_group(id);
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
         };
@@ -117,8 +119,8 @@ impl DesktopState {
             self.normalize_other_covers(workspace, id);
         }
 
-        let scrolling_index = self.scrolling_insertion_index(workspace);
-        let insertion_index = self.new_tiled_insertion_index(workspace);
+        let scrolling_index = group_index.or_else(|| self.scrolling_insertion_index(workspace));
+        let insertion_index = group_index.or_else(|| self.new_tiled_insertion_index(workspace));
         if let Some(record) = self.workspace_mut(workspace) {
             match mode {
                 ViewMode::Tiled if let Some(index) = scrolling_index => {
@@ -188,9 +190,10 @@ impl DesktopState {
         view.presentation = ViewPresentation::Normal;
         view.minimized = false;
         view.target = None;
-        // a remapped window is a new column, never a return to the old one
+        // Membership leaves at unmap; the shell may stage its retained opening placement again.
         view.column = None;
         view.group = None;
+        view.opening_group = None;
         let workspace = view.workspace;
 
         self.minimized_order.retain(|candidate| *candidate != id);

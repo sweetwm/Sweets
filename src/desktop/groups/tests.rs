@@ -421,3 +421,79 @@ fn tab_tearoff_detaches_the_pressed_member_after_focus_changes() {
         [views[0], views[2], views[1]]
     );
 }
+
+#[test]
+fn pending_group_reuses_weighted_slot_and_reserves_singleton_bar_before_map() {
+    for layout in [
+        LayoutKind::Tile,
+        LayoutKind::Columns,
+        LayoutKind::Grid,
+        LayoutKind::Scrolling,
+    ] {
+        for (hide_single, count) in [(false, 1), (true, 1), (false, 2), (true, 2)] {
+            let (mut desktop, views, workspace) = desktop(count);
+            desktop.set_layout(layout);
+            let config = sweets_config::load_source(std::path::Path::new("/test/tabs.lua"),
+                format!("sweets.tabs({{hide_when_single={hide_single}}}); sweets.border({{width=8,smart=true}})").as_bytes()).expect("config");
+            desktop.replace_tabs(config.tabs());
+            desktop.border = crate::layout::LayoutBorder::from_config(config.border());
+            desktop.focus(views[0]);
+            desktop.group_toggle();
+            if count == 2 {
+                desktop.resize_focused(
+                    super::super::ResizeAxis::Horizontal,
+                    super::super::ResizeDirection::Grow,
+                );
+            }
+            let shown = desktop.target(views[0]).expect("slot");
+            let pending = desktop.create_view(false).expect("pending");
+            let placement = desktop
+                .resolve_opening_group(pending)
+                .expect("focused group");
+            desktop.stage_opening_group(pending, Some(placement));
+            assert_eq!(
+                desktop.workspace(workspace).expect("workspace").tiled_order,
+                views
+            );
+            let preview = desktop.initial_target(pending).expect("prospective slot");
+            assert_eq!(preview.size.0, shown.size.0);
+            assert_eq!(
+                preview.location.1,
+                shown.location.1 + if hide_single { 28 } else { 0 }
+            );
+            let content_preview = desktop.initial_content_target(pending);
+            assert!(desktop.map_view(pending));
+            assert_eq!(desktop.content_target(pending), content_preview);
+            assert_eq!(desktop.target(pending), Some(preview));
+            assert_eq!(desktop.group_members(pending), [views[0], pending]);
+            assert_eq!(
+                desktop.view(pending).expect("view").column,
+                desktop.view(views[0]).expect("anchor").column
+            );
+        }
+    }
+}
+
+#[test]
+fn retained_group_placement_survives_remap_but_never_recreates_a_dissolved_group() {
+    let (mut desktop, views, _) = desktop(1);
+    desktop.group_toggle();
+    let pending = desktop.create_view(false).expect("pending");
+    let retained = desktop
+        .resolve_opening_group(pending)
+        .expect("focused group");
+    desktop.stage_opening_group(pending, Some(retained));
+    desktop.map_view(pending);
+    desktop.unmap_view(pending);
+    desktop.stage_opening_group(pending, Some(retained));
+    desktop.map_view(pending);
+    assert_eq!(desktop.group_members(pending), [views[0], pending]);
+    desktop.unmap_view(pending);
+    desktop.focus(views[0]);
+    desktop.group_toggle();
+    desktop.group_toggle(); // same anchor, new group identity
+    desktop.stage_opening_group(pending, Some(retained));
+    desktop.map_view(pending);
+    assert!(desktop.group_members(pending).is_empty());
+    assert_eq!(desktop.group_members(views[0]), [views[0]]);
+}

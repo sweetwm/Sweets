@@ -216,6 +216,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 
 -- === Window groups and tabs ===
 -- sweets.tabs({
+--     new_window = "tile", -- "group" joins the focused tiled group
 --     height = 24,
 --     gap = 4,
 --     corner_radius = 4,
@@ -231,6 +232,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 --         urgent = "#f9e2af",
 --     },
 -- })
+-- sweets.window_rule({ app_id = "mpv", group = false })
 -- On scrolling layout this toggles the complete column.
 -- sweets.bind("MOD+G", "group_toggle")
 -- sweets.bind("MOD+Comma", "consume_or_expel_left")

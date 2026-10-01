@@ -13,7 +13,7 @@ mod floating;
 mod fullscreen;
 mod gaps;
 mod groups;
-pub(crate) use groups::{GroupId, TabBar, TabSelection};
+pub(crate) use groups::{GroupId, OpeningGroup, TabBar, TabSelection};
 mod layout_config;
 mod lifecycle;
 mod master;
@@ -428,6 +428,7 @@ struct ViewRecord {
     pinned: Option<OutputId>,
     slot_memories: Vec<SlotMemory>,
     group: Option<GroupId>,
+    opening_group: Option<groups::OpeningGroup>,
     column: Option<scrolling::ColumnId>,
     column_width: scrolling::ColumnWidthState,
     column_weight: u32,
@@ -794,7 +795,8 @@ impl DesktopState {
                 .floating_geometry
                 .or_else(|| Some(floating::initial_geometry(bounds)));
         }
-        self.initial_tiled_target(id)
+        self.opening_group_target(id)
+            .or_else(|| self.initial_tiled_target(id))
     }
 
     fn initial_tiled_target(&self, id: ViewId) -> Option<LayoutRect> {
