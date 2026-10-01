@@ -1,6 +1,6 @@
 [package]
 name = "sweets"
-version = "0.8.0-alpha.8"
+version = "0.9.0-alpha.9"
 edition = "2024"
 rust-version = "1.87"
 authors = ["Nauris Steins"]
