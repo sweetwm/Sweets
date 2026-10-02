@@ -618,6 +618,17 @@ impl OutputSceneRenderer {
         let mut snapshot_refresh = SnapshotRefresh::new(refresh_snapshots);
         let mut queue = scene.iter().cloned().collect::<VecDeque<_>>();
         while let Some(element) = queue.pop_front() {
+            // drag and its admitted resize can leave the output that owns
+            // their last complete image. Retention survives output clipping
+            match &element {
+                SceneElement::Surface(surface) => {
+                    if let crate::shell::SceneViewImage::Retain(image) = surface.image {
+                        snapshot_refresh.retain(image);
+                    }
+                }
+                SceneElement::Resize(resize) => snapshot_refresh.retain(resize.view_id.into()),
+                _ => {}
+            }
             if !element.visible_on_output(output.name, output.geometry) {
                 continue;
             }
@@ -696,7 +707,6 @@ impl OutputSceneRenderer {
                     TransitionSupport::of_open(open).queue(succeeded, &mut queue);
                 }
                 SceneElement::Resize(resize) => {
-                    snapshot_refresh.retain(resize.view_id.into());
                     let outcome = prepared_resizes
                         .iter_mut()
                         .find(|(view_id, generation, _)| {

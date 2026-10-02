@@ -319,6 +319,8 @@ impl ResizeRenderCache {
                 generation = resize.generation.get(),
                 output = output.name,
                 requested_crop = ?resize.source_content,
+                output_bounds = ?output.geometry,
+                cached_image = ?views.held_space(resize.view_id.into()),
                 accepted_crops = ?self.entries.iter()
                     .filter(|entry| entry.key.view_id == resize.view_id)
                     .filter_map(|entry| entry.accepted.as_ref().map(|accepted| (
