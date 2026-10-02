@@ -538,7 +538,7 @@ impl WindowResize {
     }
 
     pub(in crate::shell) fn prepare_shared(&mut self, sample: MotionSample) -> bool {
-        if self.pending.is_some() || !self.is_coordinated_relayout() {
+        if !self.is_coordinated_relayout() {
             return false;
         }
         let progress = sample.progress();
@@ -736,7 +736,7 @@ impl ShellState {
                 .as_ref()
                 .filter(|motion| !motion.is_coordinated_relayout())
                 .and_then(GeometryMotion::as_resize)
-                .is_some_and(|resize| resize.draws_on(output_name) && resize.pending.is_some())
+                .is_some_and(|resize| resize.paced_by(output_name) && resize.pending.is_some())
         });
         let completed = self
             .views
@@ -747,7 +747,7 @@ impl ShellState {
                     .as_mut()
                     .filter(|motion| !motion.is_coordinated_relayout())?
                     .as_resize_mut()?;
-                (resize.draws_on(output_name) && resize.accept()).then_some(view.id())
+                (resize.paced_by(output_name) && resize.accept()).then_some(view.id())
             })
             .collect::<Vec<_>>();
         for id in completed {
@@ -765,7 +765,7 @@ impl ShellState {
             .views
             .iter_mut()
             .filter_map(|view| view.motion.as_mut().and_then(GeometryMotion::as_resize_mut))
-            .filter(|resize| resize.output_name() == output_name)
+            .filter(|resize| resize.paced_by(output_name))
         {
             changed |= resize.mark_materialized();
         }

@@ -815,7 +815,12 @@ impl State {
             self.retain_animation_profile_outputs(&names);
         }
         let sampled_at = crate::frame::monotonic_now();
-        self.prepare_window_relayout_frame(sampled_at);
+        self.refresh_geometry_motion_pacing();
+        let ready_outputs = outputs
+            .iter()
+            .map(smithay::output::Output::name)
+            .collect::<Vec<_>>();
+        self.prepare_window_relayout_frame(sampled_at, &ready_outputs);
         self.prepare_border_frame(sampled_at);
         self.prepare_opacity_frame(sampled_at);
         for output in &outputs {
@@ -827,8 +832,17 @@ impl State {
         if !outputs.is_empty() && self.accept_opacity_frame() {
             self.request_redraw();
         }
-        if !outputs.is_empty() && self.accept_window_relayout_frame() {
-            self.request_redraw();
+        for output in &outputs {
+            if self.accept_window_relayout_frame(&output.name()) {
+                self.request_redraw();
+            }
+        }
+        // Materialization may release a queued capture. Every geometry owner
+        // must first accept the pixels all outputs just rendered.
+        for output in &outputs {
+            if self.materialize_window_resize_frame(&output.name()) {
+                self.request_redraw();
+            }
         }
         Ok(())
     }
@@ -840,7 +854,6 @@ impl State {
         let name = output.name();
         let now = crate::frame::monotonic_now();
         let target = self.output_frame_target(output, now);
-        self.refresh_geometry_motion_pacing();
         self.prepare_output_timing(output, target);
         self.prepare_window_move_frame(&name, target);
         self.prepare_window_resize_frame(&name, target);
@@ -875,8 +888,6 @@ impl State {
                 self.settle_special_workspace_transition();
             }
             self.resume_queued_resize_transaction();
-            self.request_redraw();
-        } else if self.materialize_window_resize_frame(&name) {
             self.request_redraw();
         }
         if status.closing_failed {
@@ -946,7 +957,7 @@ impl State {
         let now = crate::frame::monotonic_now();
         let target = self.output_frame_target(&output, now);
         self.refresh_geometry_motion_pacing();
-        self.prepare_window_relayout_frame(now);
+        self.prepare_window_relayout_frame(now, &[output.name()]);
         self.prepare_border_frame(now);
         self.prepare_opacity_frame(now);
         self.prepare_output_timing(&output, target);
@@ -979,8 +990,6 @@ impl State {
             }
             self.resume_queued_resize_transaction();
             self.request_redraw();
-        } else if self.materialize_window_resize_frame(&output.name()) {
-            self.request_redraw();
         }
         if status.closing_failed {
             self.settle_window_close_fades();
@@ -995,7 +1004,7 @@ impl State {
         if self.accept_opacity_frame() {
             self.request_redraw();
         }
-        if self.accept_window_relayout_frame() {
+        if self.accept_window_relayout_frame(&output.name()) {
             self.request_redraw();
         }
         if status.secure_presented {
@@ -1051,6 +1060,9 @@ impl State {
             }
             self.output_frame_no_damage(&output, now);
         }
+        if !status.resize_failed && self.materialize_window_resize_frame(&output.name()) {
+            self.request_redraw();
+        }
         self.record_animation_profile(
             &output.name(),
             status.submitted,
@@ -1084,7 +1096,10 @@ impl State {
             );
         }
         self.refresh_geometry_motion_pacing();
-        self.prepare_window_relayout_frame(now);
+        let ready_outputs = output_targets.iter().filter(|(output, _)| {
+            matches!(&self.backend, Backend::Native(backend) if backend.output_render_ready(output))
+        }).map(|(output, _)| output.name()).collect::<Vec<_>>();
+        self.prepare_window_relayout_frame(now, &ready_outputs);
         self.prepare_border_frame(now);
         self.prepare_opacity_frame(now);
         for (output, target) in &output_targets {
@@ -1141,14 +1156,13 @@ impl State {
         if rendered_output && self.accept_opacity_frame() {
             self.request_redraw();
         }
-        if rendered_output && self.accept_window_relayout_frame() {
-            self.request_redraw();
-        }
-        if !status.resize_failed {
-            for (output, _) in &output_targets {
-                if self.materialize_window_resize_frame(&output.name()) {
-                    self.request_redraw();
-                }
+        for output in status
+            .queued_outputs
+            .iter()
+            .chain(&status.no_damage_outputs)
+        {
+            if self.accept_window_relayout_frame(&output.name()) {
+                self.request_redraw();
             }
         }
         for frame in &status.frame_states {
@@ -1229,6 +1243,19 @@ impl State {
                 std::mem::take(&mut animation_fallbacks),
                 resources,
             );
+        }
+        // Release a queued retarget only after every submitted participant's
+        // geometry has caught up with its renderer's retained image.
+        if !status.resize_failed {
+            for output in status
+                .queued_outputs
+                .iter()
+                .chain(&status.no_damage_outputs)
+            {
+                if self.materialize_window_resize_frame(&output.name()) {
+                    self.request_redraw();
+                }
+            }
         }
         Ok(status)
     }

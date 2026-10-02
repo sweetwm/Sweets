@@ -174,6 +174,7 @@ impl SceneSurface {
 pub(crate) struct ResizeOutputOwnership {
     /// the output this transition started on, fixed for its whole run.
     source: String,
+    pacing_destination: bool,
     outputs: super::transition::motion::MotionOutputs,
 }
 
@@ -181,6 +182,7 @@ impl ResizeOutputOwnership {
     /// a resize that may be drawn only on the output it started on
     pub(crate) fn confined(source: String) -> Self {
         Self {
+            pacing_destination: false,
             source,
             outputs: super::transition::motion::MotionOutputs::Confined,
         }
@@ -189,8 +191,18 @@ impl ResizeOutputOwnership {
     pub(super) fn of_motion(motion: &super::transition::motion::GeometryMotion) -> Self {
         Self {
             source: motion.output_name().to_owned(),
+            pacing_destination: motion.pacing_output() != motion.output_name(),
             outputs: motion.outputs().clone(),
         }
+    }
+
+    pub(crate) fn paced_by(&self, output_name: &str) -> bool {
+        let pacing = if self.pacing_destination {
+            self.outputs.crossing_to().unwrap_or(&self.source)
+        } else {
+            &self.source
+        };
+        pacing == output_name
     }
 
     /// true while this resize may only be drawn on the output it started on
@@ -1960,6 +1972,7 @@ mod tests {
         let drawn = Rectangle::new((10, 10).into(), (40, 40).into());
         let crossing = ResizeOutputOwnership {
             source: "left".to_owned(),
+            pacing_destination: false,
             outputs: super::super::transition::motion::MotionOutputs::Crossing("right".to_owned()),
         };
         assert!(crossing.visible_on(drawn, "left", left));

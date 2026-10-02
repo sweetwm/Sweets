@@ -557,6 +557,7 @@ impl OutputSceneRenderer {
     ) -> Vec<SceneRenderElement> {
         let owns_frame = output.target == RenderTarget::Display;
         if owns_frame {
+            views.maintain_resize_sources(scene);
             self.alpha_masks.borrow_mut().begin_frame();
             self.opening.borrow_mut().begin_frame(output.name);
             self.closing.borrow_mut().begin_frame(output.name);

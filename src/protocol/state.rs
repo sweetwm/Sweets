@@ -493,8 +493,10 @@ impl State {
     pub(crate) fn prepare_window_relayout_frame(
         &mut self,
         sampled_at: std::time::Duration,
+        ready_outputs: &[String],
     ) -> bool {
-        self.shell.prepare_window_relayout_frame(sampled_at)
+        self.shell
+            .prepare_window_relayout_frame(sampled_at, ready_outputs)
     }
 
     /// advances every live border crossfade.
@@ -563,8 +565,8 @@ impl State {
         self.shell.accept_window_resize_frame(output_name)
     }
 
-    pub(crate) fn accept_window_relayout_frame(&mut self) -> bool {
-        self.shell.accept_window_relayout_frame()
+    pub(crate) fn accept_window_relayout_frame(&mut self, output_name: &str) -> bool {
+        self.shell.accept_window_relayout_frame(output_name)
     }
 
     /// advances every live layer transition on one output, both halves.

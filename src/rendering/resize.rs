@@ -34,6 +34,7 @@ use super::{
 };
 
 struct PendingResizeTexture {
+    owns_content: bool,
     texture: GlesTexture,
     content: Rectangle<i32, Logical>,
     crop: Rectangle<i32, Logical>,
@@ -52,7 +53,6 @@ struct AcceptedResizeTexture {
 
 struct ResizeEntry {
     key: ResizeEntryKey,
-    owns_content: bool,
     source_unavailable: bool,
     source: Option<GlesTexture>,
     accepted: Option<AcceptedResizeTexture>,
@@ -179,9 +179,25 @@ impl ResizeRenderCache {
                     None
                 }
             };
+            if let Some(source) = &source {
+                views.retain_resize_source(
+                    renderer,
+                    resize.generation,
+                    super::snapshot::SnapshotContentReplacement {
+                        view_id: resize.view_id,
+                        texture: source.clone(),
+                        content: Rectangle::new(
+                            resize.source_content.location.into(),
+                            resize.source_content.size.into(),
+                        ),
+                        space: output.into(),
+                        opacity: 1.0,
+                        radius: sweets_config::CornerRadius::default(),
+                    },
+                );
+            }
             self.entries.push(ResizeEntry {
                 source_unavailable,
-                owns_content: key.output_name == resize.destination.output_name,
                 key: key.clone(),
                 source,
                 accepted: None,
@@ -224,6 +240,7 @@ impl ResizeRenderCache {
         let (texture, _sync) =
             render_frozen_content(renderer, frozen, physical_crop.size, extension)?;
         self.entries[index].pending = Some(PendingResizeTexture {
+            owns_content: resize.outputs.paced_by(output.name),
             texture: texture.clone(),
             content,
             crop,
@@ -270,7 +287,15 @@ impl ResizeRenderCache {
         if let Some(accepted) = accepted {
             return Ok(accepted);
         }
-        let image = views.content_image(resize.view_id.into(), &output.into());
+        let original = views.content_image(
+            crate::shell::ImageId::ResizeSource(resize.view_id, resize.generation),
+            &output.into(),
+        );
+        let image = if original.elements.is_empty() {
+            views.content_image(resize.view_id.into(), &output.into())
+        } else {
+            original
+        };
         if image.elements.is_empty()
             && let Some(borrowed) = self.sibling_source_frame(resize, output.name)
         {
@@ -284,10 +309,26 @@ impl ResizeRenderCache {
             0,
             output,
         );
-        snapshots
+        let prepared = snapshots
             .prepare_cached(renderer, descriptor, image)
             .map(|snapshot| snapshot.ordered_texture().clone())
-            .map_err(ResizeRenderError::SourceSnapshot)
+            .map_err(ResizeRenderError::SourceSnapshot);
+        if prepared.is_err() {
+            debug!(
+                view = ?resize.view_id,
+                generation = resize.generation.get(),
+                output = output.name,
+                requested_crop = ?resize.source_content,
+                accepted_crops = ?self.entries.iter()
+                    .filter(|entry| entry.key.view_id == resize.view_id)
+                    .filter_map(|entry| entry.accepted.as_ref().map(|accepted| (
+                        entry.key.output_name.as_str(), entry.key.generation.get(), accepted.crop,
+                    )))
+                    .collect::<Vec<_>>(),
+                "resize source handoff has no matching accepted crop"
+            );
+        }
+        prepared
     }
 
     /// true while this output draws any part of the resize
@@ -364,7 +405,7 @@ impl ResizeRenderCache {
                     radius: sweets_config::CornerRadius::default(),
                 }
             });
-            if entry.owns_content {
+            if pending.owns_content {
                 views.replace_accepted_content(renderer, replacement, resize_source);
             }
             entry.accepted = Some(AcceptedResizeTexture {

@@ -141,7 +141,7 @@ impl WindowMovement {
     }
 
     pub(in crate::shell) fn prepare_shared(&mut self, sample: MotionSample) -> bool {
-        if self.pending.is_some() || !self.is_coordinated_relayout() {
+        if !self.is_coordinated_relayout() {
             return false;
         }
         let geometry = if sample.is_source() {
@@ -346,7 +346,7 @@ impl ShellState {
                 .filter(|motion| !motion.is_coordinated_relayout())
                 .and_then(GeometryMotion::as_move)
                 .is_some_and(|movement| {
-                    movement.draws_on(output_name) && movement.pending.is_some()
+                    movement.paced_by(output_name) && movement.pending.is_some()
                 })
         });
         let completed = self
@@ -358,7 +358,7 @@ impl ShellState {
                     .as_mut()
                     .filter(|motion| !motion.is_coordinated_relayout())?
                     .as_move_mut()?;
-                (movement.draws_on(output_name) && movement.accept()).then_some(view.id())
+                (movement.paced_by(output_name) && movement.accept()).then_some(view.id())
             })
             .collect::<Vec<_>>();
         for id in completed {

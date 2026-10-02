@@ -62,6 +62,15 @@ impl NativeBackend {
         }
     }
 
+    pub(crate) fn output_render_ready(&self, output: &Output) -> bool {
+        self.rendering_active()
+            && self.devices.values().any(|device| {
+                device
+                    .outputs()
+                    .any(|native| native.output() == output && native.render_ready())
+            })
+    }
+
     pub(crate) fn render(
         &mut self,
         surfaces: &[SceneElement],
