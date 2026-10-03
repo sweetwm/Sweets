@@ -431,6 +431,11 @@ impl ShellState {
             return self.deliver_keyboard_focus();
         }
         let id = view.id();
+        // outgoing workspace content remains drawn during a slide, but cannot
+        // receive focus. Reject it before a capture settles that slide
+        if !self.desktop.is_mapped_on_visible_workspace(id) {
+            return self.deliver_keyboard_focus();
+        }
         if reveal == Some(RevealIntent::Policy) {
             let redirected = self.explicit_modal_focus_target(id);
             if redirected != id {
