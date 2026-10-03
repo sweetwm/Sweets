@@ -172,6 +172,7 @@ impl ShellState {
         true
     }
 
+    #[track_caller]
     pub(super) fn capture_resize_presentation(&mut self) {
         self.settle_superseded_transitions(super::transition::ownership::CaptureSource::Topology);
         self.capture_resize_presentation_inner();

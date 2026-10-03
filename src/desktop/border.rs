@@ -2,6 +2,10 @@ use super::{DesktopState, ViewId, ViewMode, ViewPresentation};
 use crate::layout::LayoutRect;
 
 impl DesktopState {
+    pub(crate) fn is_borderless(&self, id: ViewId) -> bool {
+        self.view(id).is_some_and(|view| view.borderless)
+    }
+
     pub(crate) fn content_target(&self, id: ViewId) -> Option<LayoutRect> {
         let target = self.target(id)?;
         Some(target.inset(self.border_width(id)))

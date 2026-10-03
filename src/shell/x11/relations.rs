@@ -1,6 +1,9 @@
 use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    xwayland::{X11Surface, xwm::WmWindowType},
+    xwayland::{
+        X11Surface,
+        xwm::{WmWindowProperty, WmWindowType},
+    },
 };
 use tracing::info;
 
@@ -123,7 +126,7 @@ impl ShellState {
         }
     }
 
-    pub(crate) fn refresh_x11_relationships(&mut self, window: u32) {
+    pub(crate) fn refresh_x11_properties(&mut self, window: u32, property: WmWindowProperty) {
         let Some((id, surface)) = self
             .views
             .iter()
@@ -138,22 +141,65 @@ impl ShellState {
         else {
             return;
         };
+        let properties = super::properties::X11Properties::capture(&surface);
+        // Metadata notifications must not replace a held presentation. In
+        // particular, pointer entry can update a client's title or WM_HINTS
+        // while another output is sliding or a tiled drop is animating.
+        match property {
+            WmWindowProperty::Title
+            | WmWindowProperty::Class
+            | WmWindowProperty::StartupId
+            | WmWindowProperty::Pid
+            | WmWindowProperty::Opacity
+            | WmWindowProperty::FrameExtents => return,
+            WmWindowProperty::Hints | WmWindowProperty::Protocols => {
+                self.desktop
+                    .set_auto_focus_on_map(id, properties.focus_intent.accepts_automatic_focus());
+                if self.desktop.set_urgent_state(id, properties.urgent) {
+                    self.sync_toplevel_configure(id);
+                }
+                return;
+            }
+            WmWindowProperty::NormalHints => {
+                // Resize increments/base size are not layout constraints, and
+                // xterm republishes them after every configure. Retaining the
+                // supported constraints needs no presentation until they turn
+                // a tiled client into a fixed-size floating window.
+                self.desktop.set_size_hints(id, properties.size_hints);
+                if !properties.floating || self.desktop.is_floating(id) {
+                    return;
+                }
+            }
+            WmWindowProperty::MotifHints => {
+                if self.desktop.is_borderless(id) == properties.borderless {
+                    return;
+                }
+            }
+            WmWindowProperty::TransientFor | WmWindowProperty::WindowType => {}
+        }
         let mapped = self.desktop.is_mapped(id);
         if mapped {
             self.capture_resize_presentation();
         }
-        let properties = super::properties::X11Properties::capture(&surface);
-        let was_floating = self.desktop.is_floating(id);
-        self.desktop.set_borderless(id, properties.borderless);
-        self.desktop.set_size_hints(id, properties.size_hints);
-        self.desktop
-            .set_auto_focus_on_map(id, properties.focus_intent.accepts_automatic_focus());
-        if properties.floating && !was_floating {
-            self.desktop
-                .set_initial_floating_size(id, properties.initial_size);
+        match property {
+            WmWindowProperty::MotifHints => {
+                self.desktop.set_borderless(id, properties.borderless);
+            }
+            WmWindowProperty::NormalHints => {
+                self.desktop
+                    .set_initial_floating_size(id, properties.initial_size);
+            }
+            WmWindowProperty::TransientFor | WmWindowProperty::WindowType => {
+                if properties.floating && !self.desktop.is_floating(id) {
+                    self.desktop
+                        .set_initial_floating_size(id, properties.initial_size);
+                }
+                self.desktop
+                    .set_auto_focus_on_map(id, properties.focus_intent.accepts_automatic_focus());
+                self.apply_x11_dialog_policy(id, &surface);
+            }
+            _ => unreachable!("metadata-only properties returned before presentation capture"),
         }
-        self.desktop.set_urgent_state(id, properties.urgent);
-        self.apply_x11_dialog_policy(id, &surface);
         if mapped {
             self.stage_resize_transaction();
         }
