@@ -1138,7 +1138,7 @@ impl DesktopState {
     }
 
     pub(crate) fn stacking_top_to_bottom(&self) -> impl Iterator<Item = ViewId> + '_ {
-        let mut ordered = Vec::new();
+        let mut stacked = Vec::new();
         let visible_workspaces = self
             .visible_special
             .map(|visible| WorkspaceRef::Special(visible.id))
@@ -1153,10 +1153,12 @@ impl DesktopState {
                 continue;
             };
             if let Some(cover) = self.cover_for_workspace(workspace.id) {
-                ordered.push(cover);
+                if self.group_shown(cover).is_none_or(|shown| shown == cover) {
+                    stacked.push(cover);
+                }
                 continue;
             }
-            let start = ordered.len();
+            let mut ordered = Vec::new();
             ordered.extend(
                 workspace
                     .floating_stack
@@ -1176,7 +1178,7 @@ impl DesktopState {
                         .filter(|id| visible.contains(id)),
                 );
                 for id in visible {
-                    if !ordered[start..].contains(&id) {
+                    if !ordered.contains(&id) {
                         ordered.push(id);
                     }
                 }
@@ -1192,7 +1194,7 @@ impl DesktopState {
                     .copied()
                     .filter(|id| self.is_focusable(*id) && !self.is_floating(*id))
                 {
-                    if !ordered[start..].contains(&id) {
+                    if !ordered.contains(&id) {
                         ordered.push(id);
                     }
                 }
@@ -1201,19 +1203,40 @@ impl DesktopState {
                 .move_overlay()
                 .filter(|id| self.workspace_for_view(*id) == Some(workspace_id))
                 && self.is_focusable(id)
-                && !ordered[start..].contains(&id)
+                && !ordered.contains(&id)
             {
-                ordered.insert(start, id);
+                ordered.insert(0, id);
             }
-            ordered[start..].sort_by_key(|id| match self.stacking_class(*id) {
+            ordered.sort_by_key(|id| match self.stacking_class(*id) {
                 StackingClass::Above => 0,
                 StackingClass::Normal => 1,
                 StackingClass::Below => 2,
             });
+            // ordinary workspaces need no group projection during stacking
+            let projection = self
+                .views
+                .iter()
+                .any(|view| view.workspace == workspace_id && view.group.is_some())
+                .then(|| self.tiled_projection(workspace_id));
+            stacked.extend(ordered.into_iter().filter(|id| {
+                if let Some(visual) = self
+                    .tiled_move_visual
+                    .filter(|visual| self.lifted_member(*id, *visual))
+                {
+                    return *id == visual.view_id;
+                }
+                projection
+                    .as_ref()
+                    .and_then(|projection| {
+                        projection
+                            .slots
+                            .iter()
+                            .find(|slot| slot.group.is_some() && slot.members.contains(id))
+                    })
+                    .is_none_or(|slot| slot.view == *id)
+            }));
         }
-        ordered
-            .into_iter()
-            .filter(|id| self.group_shown(*id).is_none_or(|shown| shown == *id))
+        stacked.into_iter()
     }
 
     pub(crate) fn stacking_class(&self, id: ViewId) -> StackingClass {

@@ -42,6 +42,40 @@ fn group(desktop: &mut DesktopState, members: &[ViewId]) -> GroupId {
 }
 
 #[test]
+fn group_queries_keep_runs_separate_and_ignore_dormant_representatives() {
+    let (mut desktop, views, workspace) = desktop(6);
+    group(&mut desktop, &views[..3]);
+    group(&mut desktop, &views[4..]);
+    desktop.focus(views[1]);
+    desktop.focus(views[5]);
+    for member in &views[..3] {
+        assert_eq!(desktop.group_shown(*member), Some(views[1]));
+    }
+    assert_eq!(desktop.group_shown(views[3]), None);
+    assert_eq!(desktop.group_shown(views[4]), Some(views[5]));
+    assert!(desktop.set_minimized(views[1], true));
+    assert_eq!(desktop.group_shown(views[1]), None);
+    for member in [views[0], views[2]] {
+        assert_eq!(
+            desktop.group_shown(member),
+            desktop
+                .tiled_projection(workspace)
+                .slots
+                .iter()
+                .find(|slot| slot.members.contains(&member))
+                .map(|slot| slot.view)
+        );
+    }
+    // no retained focus or recency: the last eligible raw member wins the tie
+    desktop.workspace_mut(workspace).expect("workspace").focused = None;
+    for view in &mut desktop.views {
+        view.focus_mark = None;
+    }
+    assert_eq!(desktop.group_shown(views[0]), Some(views[2]));
+    assert_eq!(desktop.group_shown(views[4]), Some(views[5]));
+}
+
+#[test]
 fn dormant_foreign_entry_splits_a_reappearing_group_identity() {
     let (mut desktop, views, workspace) = desktop(3);
     let original = group(&mut desktop, &views);

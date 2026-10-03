@@ -32,36 +32,39 @@ impl DesktopState {
         Some(id)
     }
 
-    pub(super) fn shown_in(&self, members: &[ViewId]) -> Option<ViewId> {
-        let workspace = self.workspace_for_view(*members.first()?)?;
-        self.workspace(workspace)
-            .and_then(|record| record.focused)
-            .filter(|id| members.contains(id))
-            .or_else(|| {
-                members
-                    .iter()
-                    .copied()
-                    .max_by_key(|id| self.view(*id).and_then(|view| view.focus_mark))
-            })
+    pub(super) fn shown_in(&self, mut members: impl Iterator<Item = ViewId>) -> Option<ViewId> {
+        let first = members.next()?;
+        let workspace = self.workspace_for_view(first)?;
+        let focused = self.workspace(workspace).and_then(|record| record.focused);
+        let mut shown = None;
+        let mut newest = None;
+        for id in std::iter::once(first).chain(members) {
+            if focused == Some(id) {
+                return Some(id);
+            }
+            let mark = self.view(id).and_then(|view| view.focus_mark);
+            // equal recency chooses the last participant, as max_by_key does
+            if shown.is_none() || mark >= newest {
+                shown = Some(id);
+                newest = mark;
+            }
+        }
+        shown
     }
 
     pub(crate) fn group_members(&self, id: ViewId) -> Vec<ViewId> {
-        let Some(view) = self.view(id) else {
-            return Vec::new();
-        };
-        let Some(group) = view.group else {
-            return Vec::new();
-        };
-        let Some(workspace) = self.workspace(view.workspace) else {
-            return Vec::new();
-        };
-        let Some(index) = workspace
+        self.group_order(id).unwrap_or_default().to_vec()
+    }
+
+    /// authoritative raw run, including dormant members
+    fn group_order(&self, id: ViewId) -> Option<&[ViewId]> {
+        let view = self.view(id)?;
+        let group = view.group?;
+        let workspace = self.workspace(view.workspace)?;
+        let index = workspace
             .tiled_order
             .iter()
-            .position(|member| *member == id)
-        else {
-            return Vec::new();
-        };
+            .position(|member| *member == id)?;
         let matches = |id: &ViewId| self.view(*id).is_some_and(|view| view.group == Some(group));
         let start = workspace.tiled_order[..index]
             .iter()
@@ -72,7 +75,7 @@ impl DesktopState {
                 .iter()
                 .take_while(|id| matches(id))
                 .count();
-        workspace.tiled_order[start..end].to_vec()
+        Some(&workspace.tiled_order[start..end])
     }
 
     pub(crate) fn group_shown(&self, id: ViewId) -> Option<ViewId> {
@@ -84,11 +87,15 @@ impl DesktopState {
         {
             return Some(visual.view_id);
         }
-        self.tiled_projection(view.workspace)
-            .slots
-            .iter()
-            .find(|slot| slot.members.contains(&id))
-            .map(|slot| slot.view)
+        if !self.participates_in_tiled_layout(id) {
+            return None;
+        }
+        self.shown_in(
+            self.group_order(id)?
+                .iter()
+                .copied()
+                .filter(|member| self.participates_in_tiled_layout(*member)),
+        )
     }
 
     pub(crate) fn tab_bar(&self, id: ViewId) -> Option<TabBar> {

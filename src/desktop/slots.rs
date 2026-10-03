@@ -133,7 +133,7 @@ impl DesktopState {
                             }) && self.participates_in_layout(*id)))
                 })
                 .collect::<Vec<_>>();
-            if let Some(view) = self.shown_in(&members) {
+            if let Some(view) = self.shown_in(members.iter().copied()) {
                 slots.push(TiledSlot {
                     view,
                     start,
