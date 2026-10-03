@@ -260,9 +260,12 @@ impl ShellState {
         let image = if refreshes_image {
             SceneViewImage::Refresh(crate::shell::ImageId::View(id))
         } else if motion_snapshots_enabled
-            && (self.desktop.move_overlay() == Some(id)
+            && (view.motion.is_some()
+                || self.desktop.move_overlay() == Some(id)
                 || self.dropped_view_awaiting_relayout() == Some(id))
         {
+            // retargeted move may still straddle outputs while its logical
+            // destination changes. Keep its last complete pixels for a resize
             SceneViewImage::Retain(crate::shell::ImageId::View(id))
         } else {
             SceneViewImage::Unrelated
