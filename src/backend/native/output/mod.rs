@@ -529,6 +529,10 @@ impl NativeOutput {
         );
     }
 
+    pub(in crate::backend::native) fn queue_retry_waiting(&self) -> bool {
+        self.queue_recovery.is_waiting()
+    }
+
     pub(super) fn permit_queue_retry(&mut self) {
         self.queue_recovery.permit_retry();
     }

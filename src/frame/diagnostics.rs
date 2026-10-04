@@ -101,6 +101,7 @@ pub(crate) struct FrameDiagnostics {
     output_generations: Vec<OutputGeneration>,
     pending_output_frames: Vec<PendingOutputFrame>,
     other_commits: u64,
+    other_redraw_commits: u64,
     other_buffer_commits: u64,
     other_callback_requests: u64,
     other_callbacks_sent: u64,
@@ -137,6 +138,7 @@ impl FrameDiagnostics {
             output_generations: Vec::new(),
             pending_output_frames: Vec::new(),
             other_commits: 0,
+            other_redraw_commits: 0,
             other_buffer_commits: 0,
             other_callback_requests: 0,
             other_callbacks_sent: 0,
@@ -250,6 +252,7 @@ impl FrameDiagnostics {
             source.redraw_commits = source.redraw_commits.saturating_add(u64::from(redraw));
         } else {
             self.other_commits = self.other_commits.saturating_add(1);
+            self.other_redraw_commits = self.other_redraw_commits.saturating_add(u64::from(redraw));
             self.other_buffer_commits = self
                 .other_buffer_commits
                 .saturating_add(u64::from(buffer_commit));
@@ -485,6 +488,8 @@ impl FrameDiagnostics {
         requests.sort_unstable_by_key(|source| std::cmp::Reverse(source.callback_requests));
         let mut callbacks = self.sources.iter().collect::<Vec<_>>();
         callbacks.sort_unstable_by_key(|source| std::cmp::Reverse(source.callbacks_sent));
+        let mut redraws = self.sources.iter().collect::<Vec<_>>();
+        redraws.sort_unstable_by_key(|source| std::cmp::Reverse(source.redraw_commits));
         let mut rendered = self.sources.iter().collect::<Vec<_>>();
         rendered.sort_unstable_by_key(|source| std::cmp::Reverse(source.rendered_buffers));
         let mut presented = self.sources.iter().collect::<Vec<_>>();
@@ -498,6 +503,7 @@ impl FrameDiagnostics {
             retired_pending_frames = self.retired_pending_frames,
             unattributed_presentations = self.unattributed_presentations,
             other_commits = self.other_commits,
+            other_redraw_commits = self.other_redraw_commits,
             other_buffer_commits = self.other_buffer_commits,
             other_callback_requests = self.other_callback_requests,
             other_callbacks_sent = self.other_callbacks_sent,
@@ -509,6 +515,7 @@ impl FrameDiagnostics {
             top_buffer_commits = %format_sources(&buffers, |source| source.buffer_commits),
             top_callback_requests = %format_sources(&requests, |source| source.callback_requests),
             top_callbacks_sent = %format_sources(&callbacks, |source| source.callbacks_sent),
+            top_redraw_commits = %format_sources(&redraws, |source| source.redraw_commits),
             top_rendered = %format_pipeline_sources(&rendered, PipelineStage::Rendered),
             top_presented = %format_pipeline_sources(&presented, PipelineStage::Presented),
             "per-surface commit-to-presentation attribution"
@@ -516,6 +523,7 @@ impl FrameDiagnostics {
         self.interval_started = Instant::now();
         self.sources.clear();
         self.other_commits = 0;
+        self.other_redraw_commits = 0;
         self.other_buffer_commits = 0;
         self.other_callback_requests = 0;
         self.other_callbacks_sent = 0;

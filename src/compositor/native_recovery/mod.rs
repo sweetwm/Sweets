@@ -190,7 +190,7 @@ impl State {
         outputs: &[String],
         loop_handle: &LoopHandle<'static, State>,
     ) -> bool {
-        let status = match self.render_native_outputs_with_queue_recovery(loop_handle) {
+        let status = match self.render_native_outputs_with_queue_recovery(None, loop_handle) {
             Ok(status) => status,
             Err(error) => {
                 error!(%error, "native redraw during session recovery retry failed");

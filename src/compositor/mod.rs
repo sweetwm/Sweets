@@ -787,7 +787,7 @@ impl State {
         }
         match self.backend {
             Backend::Native(_) => {
-                let _ = self.render_native_outputs_with_queue_recovery(loop_handle)?;
+                let _ = self.render_native_outputs_with_queue_recovery(None, loop_handle)?;
             }
             // the headless backend has no display to schedule against, so its
             // frames are produced synchronously here. That is also what makes
@@ -1076,25 +1076,30 @@ impl State {
         Ok(())
     }
 
-    fn render_native_outputs(&mut self) -> Result<NativeRenderStatus, RuntimeError> {
+    fn render_native_outputs(
+        &mut self,
+        only_output: Option<&smithay::output::Output>,
+    ) -> Result<NativeRenderStatus, RuntimeError> {
         let now = crate::frame::monotonic_now();
-        let output_targets = self
-            .backend
-            .outputs()
-            .into_iter()
-            .map(|(output, _)| {
-                let target = self.output_frame_target(&output, now);
-                (output, target)
-            })
-            .collect::<Vec<_>>();
+        let outputs = self.backend.outputs();
         if self.animation_profile_enabled() {
             self.retain_animation_profile_outputs(
-                &output_targets
+                &outputs
                     .iter()
                     .map(|(output, _)| output.name())
                     .collect::<Vec<_>>(),
             );
         }
+        // selection precedes sampling as well as rendering. An unrelated output
+        // must retain its accepted geometry until its own submission opportunity
+        let output_targets = outputs
+            .into_iter()
+            .filter(|(output, _)| only_output.is_none_or(|selected| selected == output))
+            .map(|(output, _)| {
+                let target = self.output_frame_target(&output, now);
+                (output, target)
+            })
+            .collect::<Vec<_>>();
         self.refresh_geometry_motion_pacing();
         let ready_outputs = output_targets.iter().filter(|(output, _)| {
             matches!(&self.backend, Backend::Native(backend) if backend.output_render_ready(output))
@@ -1119,7 +1124,13 @@ impl State {
             .backend
             .native_mut()
             .ok_or_else(|| RuntimeError::message("nested backend cannot render a native frame"))?;
-        let status = match backend.render(&surfaces, &cursor, secure_scene, &fullscreen_outputs) {
+        let status = match backend.render(
+            only_output,
+            &surfaces,
+            &cursor,
+            secure_scene,
+            &fullscreen_outputs,
+        ) {
             Ok(status) => status,
             Err(error) => {
                 self.settle_visual_presentation();

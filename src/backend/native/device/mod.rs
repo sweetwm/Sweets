@@ -197,6 +197,7 @@ impl NativeDrmDevice {
 
     pub(super) fn render(
         &mut self,
+        only_output: Option<&smithay::output::Output>,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         secure_scene: bool,
@@ -204,7 +205,11 @@ impl NativeDrmDevice {
     ) -> Result<Vec<(smithay::output::Output, OutputRenderResult)>, (String, ScanoutError)> {
         let (renderer, views) = self.gpu.render_context();
         let mut outcomes = Vec::with_capacity(self.outputs.len());
-        for output in &mut self.outputs {
+        for output in self
+            .outputs
+            .iter_mut()
+            .filter(|output| only_output.is_none_or(|selected| selected == output.output()))
+        {
             let outcome = output
                 .render_with_queue_recovery(
                     renderer,

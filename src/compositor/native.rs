@@ -291,7 +291,7 @@ impl State {
             .filter_map(|(name, powered)| powered.then_some(name))
             .collect();
         let recovery_generation = self.begin_native_recovery(recovery_outputs, loop_handle);
-        let status = match self.render_native_outputs_with_queue_recovery(loop_handle) {
+        let status = match self.render_native_outputs_with_queue_recovery(None, loop_handle) {
             Ok(status) => status,
             Err(error) => {
                 error!(%error, "native redraw after session resume failed");
@@ -508,7 +508,9 @@ impl State {
                 // keep the request rather than the frame: it is answered by the
                 // ordinary funnel as soon as the round hands off.
                 self.request_redraw();
-            } else if let Err(error) = self.render_native_outputs_with_queue_recovery(loop_handle) {
+            } else if let Err(error) =
+                self.render_native_outputs_with_queue_recovery(Some(&output), loop_handle)
+            {
                 error!(%error, "native redraw after page flip failed");
                 self.fatal_error = Some(error);
             }
@@ -517,9 +519,10 @@ impl State {
 
     pub(super) fn render_native_outputs_with_queue_recovery(
         &mut self,
+        only_output: Option<&smithay::output::Output>,
         loop_handle: &LoopHandle<'static, State>,
     ) -> Result<crate::backend::NativeRenderStatus, RuntimeError> {
-        let status = self.render_native_outputs()?;
+        let status = self.render_native_outputs(only_output)?;
         self.update_native_queue_retry(&status, loop_handle)?;
         Ok(status)
     }
@@ -529,22 +532,26 @@ impl State {
         status: &crate::backend::NativeRenderStatus,
         loop_handle: &LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
-        if status.session_deactivated || status.queue_retry_outputs.is_empty() {
+        // scoped render's receipt cannot cancel another output's retry. The
+        // output recovery state remains the authority across partial batches
+        let retry_outputs = self
+            .backend
+            .native_mut()
+            .map_or_else(Vec::new, |backend| backend.queue_retry_outputs());
+        if status.session_deactivated || retry_outputs.is_empty() {
             self.cancel_native_queue_retry(loop_handle);
             return Ok(());
         }
         if self.native_queue_retry_timer.is_some() {
             return Ok(());
         }
-        let delay = status
-            .queue_retry_outputs
+        let delay = retry_outputs
             .iter()
             .filter_map(|output| output.current_mode())
             .map(|mode| crate::frame::refresh_interval(mode.refresh))
             .max()
             .unwrap_or_else(|| std::time::Duration::from_micros(16_667));
-        let outputs = status
-            .queue_retry_outputs
+        let outputs = retry_outputs
             .iter()
             .map(|output| output.name())
             .collect::<Vec<_>>();
@@ -559,7 +566,7 @@ impl State {
                     backend.permit_queue_retries();
                 }
                 if let Err(error) =
-                    state.render_native_outputs_with_queue_recovery(&timer_loop_handle)
+                    state.render_native_outputs_with_queue_recovery(None, &timer_loop_handle)
                 {
                     error!(%error, "native redraw during page-flip queue recovery failed");
                     state.fatal_error = Some(error);
