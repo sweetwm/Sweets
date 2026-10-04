@@ -76,6 +76,50 @@ fn group_queries_keep_runs_separate_and_ignore_dormant_representatives() {
 }
 
 #[test]
+fn logical_membership_preserves_raw_positions_and_has_no_shown_dormant_member() {
+    let (mut desktop, views, _) = desktop(4);
+    let identity = group(&mut desktop, &views[..3]);
+    desktop.focus(views[1]);
+    for (index, id) in views[..3].iter().enumerate() {
+        assert_eq!(
+            desktop.group_membership(*id),
+            Some(GroupMembership {
+                id: identity,
+                index,
+                shown: index == 1,
+            })
+        );
+    }
+    assert_eq!(desktop.group_membership(views[3]), None);
+    assert!(desktop.set_minimized(views[0], true));
+    assert_eq!(desktop.group_membership(views[1]).expect("member").index, 1);
+    assert!(desktop.group_membership(views[1]).expect("member").shown);
+    assert!(desktop.set_minimized(views[1], true));
+    assert!(desktop.group_membership(views[2]).expect("member").shown);
+    assert!(desktop.set_minimized(views[2], true));
+    let all = desktop.group_memberships();
+    for (index, id) in views[..3].iter().enumerate() {
+        let expected = GroupMembership {
+            id: identity,
+            index,
+            shown: false,
+        };
+        assert_eq!(all.get(id), Some(&expected));
+        assert_eq!(desktop.group_membership(*id), Some(expected));
+    }
+    assert!(desktop.set_minimized(views[0], false));
+    assert!(desktop.group_membership(views[0]).expect("member").shown);
+    desktop.focus(views[0]);
+    assert!(desktop.group_toggle());
+    assert!(desktop.group_memberships().is_empty());
+    assert!(
+        views
+            .iter()
+            .all(|id| desktop.group_membership(*id).is_none())
+    );
+}
+
+#[test]
 fn dormant_foreign_entry_splits_a_reappearing_group_identity() {
     let (mut desktop, views, workspace) = desktop(3);
     let original = group(&mut desktop, &views);
@@ -394,6 +438,16 @@ fn lifted_group_is_one_visible_overlay_and_cancel_restores_one_slot() {
         assert!(desktop.is_visible(views[2]));
         assert!(desktop.stacking_top_to_bottom().any(|id| id == views[2]));
         assert_eq!(desktop.group_shown(views[1]), Some(views[2]));
+        let all = desktop.group_memberships();
+        for (index, id) in views[..3].iter().enumerate() {
+            let expected = GroupMembership {
+                id: original,
+                index,
+                shown: *id == views[2],
+            };
+            assert_eq!(all.get(id), Some(&expected));
+            assert_eq!(desktop.group_membership(*id), Some(expected));
+        }
         assert!(!desktop.stacking_top_to_bottom().any(|id| id == views[1]));
         let bar = desktop.tab_bar(views[2]).expect("drag chrome");
         assert_eq!(bar.members, views[1..3]);

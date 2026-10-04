@@ -671,6 +671,19 @@ impl ShellState {
             .collect()
     }
 
+    pub(crate) fn group_membership(
+        &self,
+        id: crate::desktop::ViewId,
+    ) -> Option<crate::desktop::GroupMembership> {
+        self.desktop.group_membership(id)
+    }
+
+    pub(crate) fn group_memberships(
+        &self,
+    ) -> std::collections::HashMap<crate::desktop::ViewId, crate::desktop::GroupMembership> {
+        self.desktop.group_memberships()
+    }
+
     /// this view can still take keyboard focus
     pub(crate) fn can_focus(&self, id: crate::desktop::ViewId) -> bool {
         self.desktop.can_focus(id)

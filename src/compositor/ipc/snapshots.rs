@@ -106,9 +106,10 @@ impl State {
             .into_iter()
             .map(|query| {
                 let result = match &query {
-                    BatchQueryItem::Window(window) => {
-                        self.ipc_window(*window).map(BatchItemData::Window)
-                    }
+                    BatchQueryItem::Window(window) => self
+                        .ipc_window(*window)
+                        .map(Box::new)
+                        .map(BatchItemData::Window),
                     BatchQueryItem::Output(output) => {
                         self.ipc_output(output.clone()).map(BatchItemData::Output)
                     }
@@ -139,7 +140,14 @@ impl State {
     pub(super) fn ipc_windows(&self) -> Result<Vec<WindowSnapshot>, IpcError> {
         let snapshots = self.ipc_view_snapshots();
         bounded_count(snapshots.len(), sweets_ipc::MAX_WINDOWS, "windows")?;
-        Ok(snapshots.into_iter().map(window_snapshot).collect())
+        let groups = self.ipc_group_memberships();
+        Ok(snapshots
+            .into_iter()
+            .map(|snapshot| {
+                let group = groups.get(&snapshot.id).copied();
+                window_snapshot(snapshot, group)
+            })
+            .collect())
     }
 
     pub(super) fn ipc_layers(&self) -> Result<Vec<LayerSnapshot>, IpcError> {
@@ -155,7 +163,10 @@ impl State {
 
     pub(super) fn ipc_window(&self, window: WindowId) -> Result<WindowSnapshot, IpcError> {
         self.ipc_view_snapshot(window.0)
-            .map(window_snapshot)
+            .map(|snapshot| {
+                let group = self.ipc_group_membership(snapshot.id);
+                window_snapshot(snapshot, group)
+            })
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))
     }
 
@@ -444,7 +455,20 @@ fn workspace_snapshot(
     })
 }
 
-fn window_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> WindowSnapshot {
+pub(super) fn window_group_snapshot(
+    group: crate::desktop::GroupMembership,
+) -> sweets_ipc::WindowGroupSnapshot {
+    sweets_ipc::WindowGroupSnapshot {
+        id: group.id.number(),
+        index: group.index,
+        shown: group.shown,
+    }
+}
+
+fn window_snapshot(
+    snapshot: crate::shell::ToplevelSnapshot,
+    group: Option<crate::desktop::GroupMembership>,
+) -> WindowSnapshot {
     WindowSnapshot {
         id: WindowId(snapshot.id.number()),
         kind: match snapshot.kind {
@@ -462,6 +486,7 @@ fn window_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> WindowSnapshot {
         output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
         active: snapshot.active,
         floating: snapshot.floating,
+        group: group.map(window_group_snapshot),
         pinned: snapshot.pinned,
         maximized: snapshot.maximized,
         minimized: snapshot.minimized,

@@ -5,6 +5,10 @@ sweetsr.sh
 .vscode/
 *.swp
 *.swo
+__pycache__/
+config/waybar
+scripts/sweets-waybar-tabs
+tests/waybar_tabs.py
 
 # Local environment
 .env

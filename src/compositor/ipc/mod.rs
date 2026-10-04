@@ -234,7 +234,10 @@ impl State {
                 .map(ResponseData::SpecialWorkspace),
             RequestKind::Windows => self.ipc_windows().map(ResponseData::Windows),
             RequestKind::Layers => self.ipc_layers().map(ResponseData::Layers),
-            RequestKind::Window(window) => self.ipc_window(window).map(ResponseData::Window),
+            RequestKind::Window(window) => self
+                .ipc_window(window)
+                .map(Box::new)
+                .map(ResponseData::Window),
             RequestKind::WindowRule(window) => self
                 .ipc_window_rule(window)
                 .map(Box::new)

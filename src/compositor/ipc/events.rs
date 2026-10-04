@@ -94,7 +94,11 @@ impl State {
             .iter()
             .find(|view| view.active)
             .map(|view| sweets_ipc::WindowId(view.id.number()));
-        let windows = view_snapshots.iter().map(observed_window).collect();
+        let groups = self.ipc_group_memberships();
+        let windows = view_snapshots
+            .iter()
+            .map(|view| observed_window(view, groups.get(&view.id).copied()))
+            .collect();
         let metadata = view_snapshots
             .iter()
             .map(observed_window_metadata)
@@ -113,7 +117,10 @@ impl State {
     }
 }
 
-fn observed_window(view: &ToplevelSnapshot) -> ObservedWindow {
+fn observed_window(
+    view: &ToplevelSnapshot,
+    group: Option<crate::desktop::GroupMembership>,
+) -> ObservedWindow {
     ObservedWindow {
         id: sweets_ipc::WindowId(view.id.number()),
         workspace: super::ipc_workspace_location(view.workspace, view.special_name.as_ref()),
@@ -122,6 +129,7 @@ fn observed_window(view: &ToplevelSnapshot) -> ObservedWindow {
             .as_deref()
             .map(|name| sweets_ipc::OutputId(super::bounded(name))),
         floating: view.floating,
+        group: group.map(super::snapshots::window_group_snapshot),
         pinned: view.pinned,
         maximized: view.maximized,
         minimized: view.minimized,
