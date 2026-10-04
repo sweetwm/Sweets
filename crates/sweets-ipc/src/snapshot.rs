@@ -148,6 +148,8 @@ pub struct WindowSnapshot {
     pub output: Option<OutputId>,
     pub active: bool,
     pub floating: bool,
+    /// logical raw-run membership, including minimized members, not a render sample
+    pub group: Option<WindowGroupSnapshot>,
     pub pinned: bool,
     pub maximized: bool,
     pub minimized: bool,
@@ -158,6 +160,15 @@ pub struct WindowSnapshot {
     pub unresponsive: bool,
     pub idle_inhibit: bool,
     pub icon: Option<WindowIconSnapshot>,
+}
+
+/// one window's place in its logical tab group
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowGroupSnapshot {
+    pub id: u64,
+    pub index: usize,
+    pub shown: bool,
 }
 
 /// one window's committed `xdg-toplevel-icon-v1` state

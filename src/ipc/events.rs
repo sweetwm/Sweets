@@ -27,6 +27,7 @@ pub(crate) struct ObservedWindow {
     pub(crate) workspace: WorkspaceLocation,
     pub(crate) output: Option<OutputId>,
     pub(crate) floating: bool,
+    pub(crate) group: Option<sweets_ipc::WindowGroupSnapshot>,
     pub(crate) pinned: bool,
     pub(crate) maximized: bool,
     pub(crate) minimized: bool,
@@ -254,6 +255,43 @@ mod tests {
     }
 
     #[test]
+    fn group_identity_order_and_shown_changes_emit_window_events() {
+        let mut tracker = EventTracker::default();
+        let mut state = observed();
+        tracker.seed(state.clone());
+        for group in [
+            Some(sweets_ipc::WindowGroupSnapshot {
+                id: 1,
+                index: 0,
+                shown: true,
+            }),
+            Some(sweets_ipc::WindowGroupSnapshot {
+                id: 1,
+                index: 0,
+                shown: false,
+            }),
+            Some(sweets_ipc::WindowGroupSnapshot {
+                id: 1,
+                index: 1,
+                shown: false,
+            }),
+            Some(sweets_ipc::WindowGroupSnapshot {
+                id: 2,
+                index: 1,
+                shown: false,
+            }),
+            None,
+        ] {
+            state.windows[0].group = group;
+            let events = tracker.observe(state.clone());
+            assert!(
+                matches!(events.as_slice(), [event] if matches!(event.event, EventKind::Window(_)))
+            );
+            assert!(tracker.observe(state.clone()).is_empty());
+        }
+    }
+
+    #[test]
     fn layout_state_change_emits_one_workspace_event() {
         let mut tracker = EventTracker::default();
         let baseline = observed();
@@ -403,6 +441,7 @@ mod tests {
                 workspace: WorkspaceLocation::Numbered(WorkspaceId(1)),
                 output: None,
                 floating: false,
+                group: None,
                 pinned: false,
                 maximized: false,
                 minimized: false,

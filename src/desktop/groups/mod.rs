@@ -1,6 +1,8 @@
 //! membership lives on windows, runs and shown tabs are derived from window order
+mod membership;
 mod opening;
 use super::{CycleDirection, DesktopState, Direction, ViewId, WorkspaceRef};
+pub(crate) use membership::GroupMembership;
 pub(crate) use opening::OpeningGroup;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

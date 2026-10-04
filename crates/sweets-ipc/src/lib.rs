@@ -26,8 +26,8 @@ pub use snapshot::{
     RuleMonitorSelectorSnapshot, RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot,
     RuleStacking, RuleStringPredicate, ScrollFactor, ScrollMethod, SpecialWorkspaceSnapshot,
     StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState, TapButtonMap, Transform,
-    WindowIconBufferSnapshot, WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot,
-    WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
+    WindowGroupSnapshot, WindowIconBufferSnapshot, WindowIconPixelFormat, WindowIconPixelsSnapshot,
+    WindowIconSnapshot, WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -36,7 +36,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 49;
+pub const PROTOCOL_VERSION: u16 = 50;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -387,7 +387,7 @@ pub enum ResponseData {
     SpecialWorkspace(Vec<SpecialWorkspaceSnapshot>),
     Windows(Vec<WindowSnapshot>),
     Layers(Vec<LayerSnapshot>),
-    Window(WindowSnapshot),
+    Window(Box<WindowSnapshot>),
     WindowRule(Box<WindowRuleSnapshot>),
     WindowIcon(WindowIconPixelsSnapshot),
     Inputs(Vec<InputSnapshot>),
@@ -437,7 +437,7 @@ pub enum BatchItemOutcome {
     rename_all = "snake_case"
 )]
 pub enum BatchItemData {
-    Window(WindowSnapshot),
+    Window(Box<WindowSnapshot>),
     Output(OutputSnapshot),
     Workspace(WorkspaceSnapshot),
     Input(Box<InputSnapshot>),

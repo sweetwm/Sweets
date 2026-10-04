@@ -142,6 +142,19 @@ impl State {
         self.shell.toplevel_snapshots()
     }
 
+    pub(crate) fn ipc_group_membership(
+        &self,
+        id: crate::desktop::ViewId,
+    ) -> Option<crate::desktop::GroupMembership> {
+        self.shell.group_membership(id)
+    }
+
+    pub(crate) fn ipc_group_memberships(
+        &self,
+    ) -> std::collections::HashMap<crate::desktop::ViewId, crate::desktop::GroupMembership> {
+        self.shell.group_memberships()
+    }
+
     pub(crate) fn ipc_layer_snapshots(&self) -> Vec<crate::shell::LayerShellSnapshot> {
         self.layers.snapshots()
     }
