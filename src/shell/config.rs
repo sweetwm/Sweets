@@ -11,6 +11,7 @@ pub(crate) struct LayoutConfigUpdate<'a> {
     pub(crate) struts: Option<sweets_config::Edges>,
     pub(crate) border: Option<&'a sweets_config::BorderConfig>,
     pub(crate) layout_styles: Option<sweets_config::LayoutStylesConfig>,
+    pub(crate) tabs: Option<sweets_config::TabsConfig>,
     pub(crate) scrolling: Option<sweets_config::ScrollingConfig>,
     pub(crate) output_overrides: Option<crate::desktop::OutputOverrides>,
     pub(crate) workspace_overrides: Option<crate::desktop::WorkspaceOverrides>,
@@ -141,6 +142,7 @@ impl ShellState {
             border,
             layout_styles,
             scrolling,
+            tabs,
             output_overrides,
             workspace_overrides,
         } = update;
@@ -176,6 +178,9 @@ impl ShellState {
             border.map(crate::layout::LayoutBorder::from_config),
             layout_styles.map(crate::layout::LayoutStyleOverrides::from_config),
         );
+        if let Some(tabs) = tabs {
+            desktop_changed |= self.desktop.replace_tabs(tabs);
+        }
         if let Some(scrolling) = scrolling {
             desktop_changed |= self.desktop.replace_scrolling(scrolling);
         }

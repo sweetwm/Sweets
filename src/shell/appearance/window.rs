@@ -228,6 +228,7 @@ impl ShellState {
             self.desktop.output_bounds(output_name),
         );
         let appearance = self.presented_appearance(view);
+        let presented_content = content;
         let (outer, content) = self.covered_by_commit(id, outer, content);
         let geometry = WindowVisualGeometry::new(outer, content, view.surface_location(content));
         let geometry = if workspace.is_some() {
@@ -257,12 +258,19 @@ impl ShellState {
             } else {
                 self.desktop.output_contains(output_name, geometry.outer())
             };
-        let image = if refreshes_image {
+        let image = if content != presented_content {
+            // an unfenced client can shrink while its old slot is still held
+            // keep the complete source image while drawing the covered area
+            SceneViewImage::Retain(crate::shell::ImageId::View(id))
+        } else if refreshes_image {
             SceneViewImage::Refresh(crate::shell::ImageId::View(id))
         } else if motion_snapshots_enabled
-            && (self.desktop.move_overlay() == Some(id)
+            && (view.motion.is_some()
+                || self.desktop.move_overlay() == Some(id)
                 || self.dropped_view_awaiting_relayout() == Some(id))
         {
+            // retargeted move may still straddle outputs while its logical
+            // destination changes. Keep its last complete pixels for a resize
             SceneViewImage::Retain(crate::shell::ImageId::View(id))
         } else {
             SceneViewImage::Unrelated

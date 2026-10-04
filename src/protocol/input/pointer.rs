@@ -180,6 +180,29 @@ impl State {
             self.request_redraw();
         }
         let target = self.update_pointer_focus(time);
+        if !self.pointer.is_grabbed()
+            && let Some(tab) = target.as_ref().and_then(|target| target.tab)
+        {
+            if state == ButtonState::Pressed {
+                if button == super::grab::BTN_LEFT {
+                    self.layers.clear_on_demand_focus();
+                    let change = self.shell.focus_tab(tab);
+                    self.apply_keyboard_focus(change);
+                    if !target.as_ref().is_some_and(|target| {
+                        self.start_tab_grab(target, SERIAL_COUNTER.next_serial())
+                    }) {
+                        self.input.suppress_button(button);
+                    }
+                } else {
+                    self.input.suppress_button(button);
+                    if button == 0x112 {
+                        self.shell.close_toplevel_by_id(tab);
+                    }
+                }
+                self.request_redraw();
+            }
+            return None;
+        }
         let serial = SERIAL_COUNTER.next_serial();
         if let Some(surface) = target.as_ref().and_then(|target| target.surface.as_ref()) {
             self.input.record_serial(serial, surface.id());
@@ -316,7 +339,18 @@ impl State {
         self.input.record_pointer_time(frame.time);
         self.reveal_cursor_after_pointer_activity(origin);
         self.note_bindings_overlay_input();
-        self.update_pointer_focus_inner(frame.time, false);
+        let target = self.update_pointer_focus_inner(frame.time, false).target;
+        if let Some(tab) = target.and_then(|target| target.tab) {
+            if let Some(direction) = self.input.tab_scroll_direction(&frame) {
+                if let Some(next) = self.shell.wheel_tab(tab, direction) {
+                    self.layers.clear_on_demand_focus();
+                    let change = self.shell.focus_tab(next);
+                    self.apply_keyboard_focus(change);
+                    self.request_redraw();
+                }
+            }
+            return None;
+        }
         // bindings read the unscaled frame, so a detent stays one detent
         // whatever factor the device has
         if let Some(dispatched) = self.match_pointer_scroll(&frame) {
@@ -643,7 +677,12 @@ impl State {
             .iter()
             .any(|geometry| geometry.to_f64().contains(location));
         let target = on_output.then(|| self.surface_under(location)).flatten();
+        let tab = target.as_ref().is_some_and(|target| target.tab.is_some());
+        let tab_changed = self.input.set_tab_cursor(tab);
         self.sync_border_resize_cursor_for(target.as_ref().and_then(|target| target.resize_edge));
+        if tab && tab_changed {
+            self.set_cursor_image(CursorImageStatus::default_named());
+        }
         let target_root = target.as_ref().map(|target| target.focus_surface.id());
         let target_root_changed = self.input.pointer_target_root != target_root;
         if self
@@ -747,9 +786,9 @@ impl State {
             self.input.pending_pointer_focus = None;
             return;
         }
-        let Some(target) =
-            target.filter(|target| !self.layers.is_layer_root(&target.focus_surface))
-        else {
+        let Some(target) = target.filter(|target| {
+            target.tab.is_none() && !self.layers.is_layer_root(&target.focus_surface)
+        }) else {
             self.input.pending_pointer_focus = None;
             return;
         };

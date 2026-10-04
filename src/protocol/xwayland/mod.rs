@@ -9,7 +9,7 @@ use smithay::{
     },
     xwayland::{
         X11Surface, X11Wm,
-        xwm::{Reorder, ResizeEdge, X11Window, XwmId},
+        xwm::{Reorder, ResizeEdge, WmWindowProperty, X11Window, XwmId},
     },
 };
 use tracing::debug;
@@ -282,9 +282,10 @@ impl State {
         self.shell.set_x11_icon(window, icon);
     }
 
-    pub(crate) fn x11_property_changed(&mut self, window: u32) {
+    pub(crate) fn x11_property_changed(&mut self, window: u32, property: WmWindowProperty) {
+        tracing::trace!(window, ?property, "updated X11 property");
         self.shell.refresh_pending_x11_properties(window);
-        self.shell.refresh_x11_relationships(window);
+        self.shell.refresh_x11_properties(window, property);
         self.sync_workspace_protocol();
         self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();

@@ -86,7 +86,7 @@ impl BorderFade {
         *self = Self::default();
     }
 
-    fn fill(&self, resolved: BorderFill) -> BorderFill {
+    pub(in crate::shell) fn fill(&self, resolved: BorderFill) -> BorderFill {
         self.sample.unwrap_or(resolved)
     }
 }
@@ -175,22 +175,25 @@ impl ShellState {
                 );
             }
         }
-        live
+        live | self.prepare_tab_frame(sampled_at)
     }
 
     pub(crate) fn accept_border_frame(&self) -> bool {
         self.views
             .iter()
             .any(|view| view.border_fade.is_live() || view.shadow_fade.is_live())
+            || self.tab_fades_live()
     }
 
     pub(crate) fn settle_border_fades(&mut self) -> bool {
-        self.views.iter_mut().fold(false, |settled, view| {
-            settled | view.border_fade.settle() | view.shadow_fade.settle()
-        })
+        self.settle_tab_fades()
+            | self.views.iter_mut().fold(false, |settled, view| {
+                settled | view.border_fade.settle() | view.shadow_fade.settle()
+            })
     }
 
     pub(in crate::shell) fn forget_border_fades(&mut self) {
+        self.forget_tab_fades();
         for view in &mut self.views {
             view.border_fade.forget();
             view.shadow_fade.forget();

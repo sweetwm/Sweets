@@ -153,16 +153,11 @@ impl DesktopState {
                 .map(|run| (run.start, run.end))
                 .collect();
         }
-        let Some(workspace) = self.workspace(workspace_id) else {
-            return Vec::new();
-        };
-        workspace
-            .tiled_order
-            .clone()
+        self.tiled_projection(workspace_id)
+            .slots
             .into_iter()
-            .enumerate()
-            .filter(|(_, id)| self.is_normal_tiled_participant(*id))
-            .map(|(index, _)| (index, index))
+            .filter(|slot| self.is_normal_tiled_participant(slot.view))
+            .map(|slot| (slot.start, slot.end))
             .collect()
     }
 }

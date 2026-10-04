@@ -181,6 +181,7 @@ impl ShellState {
     }
 
     /// settles every group transition the incoming capture does not own
+    #[track_caller]
     pub(in crate::shell) fn settle_superseded_transitions(
         &mut self,
         source: CaptureSource,
@@ -190,6 +191,7 @@ impl ShellState {
             if !self.presentation.workspaces.is_empty() {
                 tracing::debug!(
                     ?source,
+                    caller = %std::panic::Location::caller(),
                     "workspace switch settled early: a capture superseded it"
                 );
             }

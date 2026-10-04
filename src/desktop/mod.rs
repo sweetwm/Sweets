@@ -12,6 +12,8 @@ mod dialog;
 mod floating;
 mod fullscreen;
 mod gaps;
+mod groups;
+pub(crate) use groups::{GroupId, OpeningGroup, TabBar, TabSelection};
 mod layout_config;
 mod lifecycle;
 mod master;
@@ -20,6 +22,7 @@ mod master_area;
 mod master_area_tests;
 mod navigation;
 mod opening;
+mod order;
 mod output;
 mod pin;
 mod placement;
@@ -28,6 +31,7 @@ mod recency;
 mod reset;
 mod resize;
 mod scrolling;
+mod slots;
 mod snap;
 mod spawn_origin;
 mod special;
@@ -406,6 +410,8 @@ struct ViewRecord {
     presentation: ViewPresentation,
     minimized: bool,
     target: Option<LayoutRect>,
+    /// Derived with target by the slot allocator, bounded by the actual slot.
+    tab_reservation: (u16, u16),
     floating_geometry: Option<LayoutRect>,
     stack_weight: u32,
     grid_weight: u32,
@@ -421,6 +427,8 @@ struct ViewRecord {
     auto_focus_on_map: bool,
     pinned: Option<OutputId>,
     slot_memories: Vec<SlotMemory>,
+    group: Option<GroupId>,
+    opening_group: Option<groups::OpeningGroup>,
     column: Option<scrolling::ColumnId>,
     column_width: scrolling::ColumnWidthState,
     column_weight: u32,
@@ -435,6 +443,7 @@ struct UrgencyMark(u64);
 struct SlotMemory {
     workspace: WorkspaceRef,
     after: Option<ViewId>,
+    group: Option<GroupId>,
 }
 
 #[derive(Clone)]
@@ -566,6 +575,8 @@ pub(crate) struct DesktopState {
     snap: sweets_config::SnapConfig,
     scrolling: sweets_config::ScrollingConfig,
     next_column_id: u64,
+    next_group_id: u64,
+    tabs: sweets_config::TabsConfig,
     floating_snap: Option<snap::FloatingSnap>,
     next_view_id: u64,
     next_output_id: u64,
@@ -633,6 +644,8 @@ impl DesktopState {
             snap: sweets_config::SnapConfig::default(),
             scrolling: sweets_config::ScrollingConfig::default(),
             next_column_id: 1,
+            next_group_id: 1,
+            tabs: sweets_config::TabsConfig::default(),
             floating_snap: None,
             layout_cycle: LayoutKind::ALL.to_vec(),
             outputs: Vec::new(),
@@ -757,6 +770,7 @@ impl DesktopState {
         self.selected_output = Some(output);
         self.remember_focus(workspace, id);
         self.raise_floating(workspace, id);
+        self.retile_workspace(workspace);
         previous != Some(id) || previous_output != Some(output)
     }
 
@@ -781,18 +795,15 @@ impl DesktopState {
                 .floating_geometry
                 .or_else(|| Some(floating::initial_geometry(bounds)));
         }
-        self.initial_tiled_target(id)
+        self.opening_group_target(id)
+            .or_else(|| self.initial_tiled_target(id))
     }
 
     fn initial_tiled_target(&self, id: ViewId) -> Option<LayoutRect> {
         let view = self.view(id)?;
         let bounds = self.bounds_for_workspace(view.workspace)?;
-        let mapped_count = self
-            .workspace(view.workspace)?
-            .tiled_order
-            .iter()
-            .filter(|id| self.participates_in_tiled_layout(**id))
-            .count();
+        let projection = self.tiled_projection(view.workspace);
+        let mapped_count = projection.len();
         let workspace = self.workspace(view.workspace)?;
         if workspace.layout == LayoutKind::Scrolling {
             return self.scrolling_initial_target(
@@ -819,10 +830,7 @@ impl DesktopState {
         }
         .slots();
         let insertion = self.new_tiled_insertion_index(view.workspace)?;
-        let slot = workspace.tiled_order[..insertion]
-            .iter()
-            .filter(|id| self.participates_in_tiled_layout(**id))
-            .count();
+        let slot = projection.index_before(insertion);
         targets.into_iter().nth(slot)
     }
 
@@ -899,20 +907,22 @@ impl DesktopState {
                     .is_none_or(|cover| cover == id)
                 && (view.mode != ViewMode::Tiled
                     || view.presentation != ViewPresentation::Normal
-                    || match self
-                        .workspace(view.workspace)
-                        .map(|workspace| workspace.layout)
-                    {
-                        Some(LayoutKind::Monocle) => {
-                            self.monocle_tiled_top(view.workspace) == Some(id)
-                        }
-                        Some(LayoutKind::Deck) => {
-                            let (masters, stack) = self.deck_tiled_slots(view.workspace);
-                            masters.contains(&id) || stack == Some(id)
-                        }
-                        Some(LayoutKind::Scrolling) => self.scrolling_slot_is_shown(id),
-                        _ => true,
-                    })
+                    || self.group_shown(id).is_none_or(|shown| shown == id)
+                        && (self.move_overlay() == Some(id)
+                            || match self
+                                .workspace(view.workspace)
+                                .map(|workspace| workspace.layout)
+                            {
+                                Some(LayoutKind::Monocle) => {
+                                    self.monocle_tiled_top(view.workspace) == Some(id)
+                                }
+                                Some(LayoutKind::Deck) => {
+                                    let (masters, stack) = self.deck_tiled_slots(view.workspace);
+                                    masters.contains(&id) || stack == Some(id)
+                                }
+                                Some(LayoutKind::Scrolling) => self.scrolling_slot_is_shown(id),
+                                _ => true,
+                            }))
         })
     }
 
@@ -936,13 +946,9 @@ impl DesktopState {
             return None;
         }
         let workspace = self.workspace(view.workspace)?;
-        let mut slots = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|id| self.participates_in_tiled_layout(*id));
-        let index = slots.by_ref().position(|candidate| candidate == id)?;
-        let count = index.saturating_add(1).saturating_add(slots.count());
+        let slots = self.tiled_projection(view.workspace);
+        let index = slots.views().position(|candidate| candidate == id)?;
+        let count = slots.len();
         Some(SlideTie::for_slot(
             workspace.layout,
             workspace.master_position,
@@ -1132,7 +1138,7 @@ impl DesktopState {
     }
 
     pub(crate) fn stacking_top_to_bottom(&self) -> impl Iterator<Item = ViewId> + '_ {
-        let mut ordered = Vec::new();
+        let mut stacked = Vec::new();
         let visible_workspaces = self
             .visible_special
             .map(|visible| WorkspaceRef::Special(visible.id))
@@ -1147,10 +1153,12 @@ impl DesktopState {
                 continue;
             };
             if let Some(cover) = self.cover_for_workspace(workspace.id) {
-                ordered.push(cover);
+                if self.group_shown(cover).is_none_or(|shown| shown == cover) {
+                    stacked.push(cover);
+                }
                 continue;
             }
-            let start = ordered.len();
+            let mut ordered = Vec::new();
             ordered.extend(
                 workspace
                     .floating_stack
@@ -1170,7 +1178,7 @@ impl DesktopState {
                         .filter(|id| visible.contains(id)),
                 );
                 for id in visible {
-                    if !ordered[start..].contains(&id) {
+                    if !ordered.contains(&id) {
                         ordered.push(id);
                     }
                 }
@@ -1186,18 +1194,49 @@ impl DesktopState {
                     .copied()
                     .filter(|id| self.is_focusable(*id) && !self.is_floating(*id))
                 {
-                    if !ordered[start..].contains(&id) {
+                    if !ordered.contains(&id) {
                         ordered.push(id);
                     }
                 }
             }
-            ordered[start..].sort_by_key(|id| match self.stacking_class(*id) {
+            if let Some(id) = self
+                .move_overlay()
+                .filter(|id| self.workspace_for_view(*id) == Some(workspace_id))
+                && self.is_focusable(id)
+                && !ordered.contains(&id)
+            {
+                ordered.insert(0, id);
+            }
+            ordered.sort_by_key(|id| match self.stacking_class(*id) {
                 StackingClass::Above => 0,
                 StackingClass::Normal => 1,
                 StackingClass::Below => 2,
             });
+            // ordinary workspaces need no group projection during stacking
+            let projection = self
+                .views
+                .iter()
+                .any(|view| view.workspace == workspace_id && view.group.is_some())
+                .then(|| self.tiled_projection(workspace_id));
+            stacked.extend(ordered.into_iter().filter(|id| {
+                if let Some(visual) = self
+                    .tiled_move_visual
+                    .filter(|visual| self.lifted_member(*id, *visual))
+                {
+                    return *id == visual.view_id;
+                }
+                projection
+                    .as_ref()
+                    .and_then(|projection| {
+                        projection
+                            .slots
+                            .iter()
+                            .find(|slot| slot.group.is_some() && slot.members.contains(id))
+                    })
+                    .is_none_or(|slot| slot.view == *id)
+            }));
         }
-        ordered.into_iter()
+        stacked.into_iter()
     }
 
     pub(crate) fn stacking_class(&self, id: ViewId) -> StackingClass {
@@ -1350,13 +1389,11 @@ impl DesktopState {
         if workspace.layout != LayoutKind::Monocle {
             return None;
         }
-        let candidates = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|id| self.is_normal_tiled_participant(*id))
-            .collect::<Vec<_>>();
-        self.most_recent(candidates.into_iter())
+        self.most_recent(
+            self.tiled_projection(workspace_id)
+                .views()
+                .filter(|id| self.is_normal_tiled_participant(*id)),
+        )
     }
 
     /// a deck's drawn masters and the one stack member it shows

@@ -21,6 +21,9 @@ pub(super) enum TiledEntry {
     At(usize),
     /// the slot the view left there, which keeps its scrolling column
     Restored(usize),
+    GroupRestored(usize, super::GroupId),
+    /// one raw group run, inserted atomically before either workspace retiles
+    Group(Option<usize>, super::GroupId),
     /// an index inside this scrolling column which the view joins
     Joined(usize, ColumnId),
 }
@@ -524,6 +527,21 @@ impl DesktopState {
         None
     }
 
+    pub(super) fn carry_group_entry(&self, id: ViewId, entry: TiledEntry) -> TiledEntry {
+        let Some(group) = self.view(id).and_then(|view| view.group) else {
+            return entry;
+        };
+        let index = match entry {
+            TiledEntry::Default => None,
+            TiledEntry::Group(index, _) => index,
+            TiledEntry::At(index)
+            | TiledEntry::Restored(index)
+            | TiledEntry::GroupRestored(index, _)
+            | TiledEntry::Joined(index, _) => Some(index),
+        };
+        TiledEntry::Group(index, group)
+    }
+
     pub(super) fn move_focused_between_workspaces(
         &mut self,
         target: WorkspaceRef,
@@ -546,7 +564,7 @@ impl DesktopState {
             view_id,
             target,
             follow_output,
-            entry,
+            self.carry_group_entry(view_id, entry),
             FloatingMigration::Translate,
         );
         if moved {
@@ -590,10 +608,13 @@ impl DesktopState {
         if source == target {
             return false;
         }
-        let Some(index) = self.views.iter().position(|view| view.id == view_id) else {
-            return false;
+        let members = match tiled_entry {
+            TiledEntry::Group(_, _) => self.group_members(view_id),
+            _ => vec![view_id],
         };
-        let mode = self.views[index].mode;
+        if members.is_empty() || self.workspace(target).is_none() {
+            return false;
+        }
         let target_retains_home = target
             .numbered()
             .is_some_and(|workspace| self.workspace_retains_home(workspace));
@@ -611,7 +632,6 @@ impl DesktopState {
             })
             .or_else(|| (!target_retains_home).then_some(source_output).flatten());
         self.exit_cover(target);
-        self.views[index].presentation = super::ViewPresentation::Normal;
         let source_bounds = self.bounds_for_workspace(source);
         let target_bounds = target_output
             .and_then(|target| {
@@ -622,63 +642,82 @@ impl DesktopState {
             })
             .or_else(|| self.bounds_for_workspace(target));
         let tiled_index = match tiled_entry {
-            TiledEntry::At(index) | TiledEntry::Restored(index) | TiledEntry::Joined(index, _) => {
-                Some(index)
-            }
+            TiledEntry::At(index)
+            | TiledEntry::Restored(index)
+            | TiledEntry::GroupRestored(index, _)
+            | TiledEntry::Joined(index, _) => Some(index),
+            TiledEntry::Group(index, _) => index.or_else(|| self.scrolling_insertion_index(target)),
             TiledEntry::Default => self.scrolling_insertion_index(target),
         };
-        self.remove_from_workspace(source, view_id);
-        self.views[index].workspace = target;
-        // an arriving window is a column of its own, even beside a window
-        // that came from its old column
-        match tiled_entry {
-            TiledEntry::Restored(_) => {}
-            TiledEntry::Joined(_, column) => self.join_column(view_id, column),
-            TiledEntry::Default | TiledEntry::At(_) => self.views[index].column = None,
-        }
-        if let (Some(geometry), Some(source_bounds), Some(target_bounds)) = (
-            self.views[index].floating_geometry,
-            source_bounds,
-            target_bounds,
-        ) {
-            let geometry = match floating_migration {
-                FloatingMigration::Translate => LayoutRect::new(
-                    (
-                        target_bounds.location.0.saturating_add(
-                            geometry.location.0.saturating_sub(source_bounds.location.0),
-                        ),
-                        target_bounds.location.1.saturating_add(
-                            geometry.location.1.saturating_sub(source_bounds.location.1),
-                        ),
-                    ),
-                    geometry.size,
-                ),
-                FloatingMigration::Preserve => geometry,
+        for (offset, member) in members.iter().copied().enumerate() {
+            let Some(index) = self.views.iter().position(|view| view.id == member) else {
+                continue;
             };
-            self.views[index].floating_geometry =
-                Some(floating::clamp_recoverable(geometry, target_bounds));
-        }
+            let mode = self.views[index].mode;
+            self.views[index].presentation = super::ViewPresentation::Normal;
+            self.remove_from_workspace(source, member);
+            self.views[index].workspace = target;
+            self.views[index].group = match tiled_entry {
+                TiledEntry::GroupRestored(_, group) | TiledEntry::Group(_, group) => Some(group),
+                _ => None,
+            };
+            // an arriving window is a column of its own, even beside a window
+            // that came from its old column
+            match tiled_entry {
+                TiledEntry::Restored(_) | TiledEntry::GroupRestored(_, _) => {}
+                TiledEntry::Joined(_, column) => self.join_column(member, column),
+                TiledEntry::Default | TiledEntry::At(_) | TiledEntry::Group(_, _) => {
+                    self.views[index].column = None
+                }
+            }
+            if let (Some(geometry), Some(source_bounds), Some(target_bounds)) = (
+                self.views[index].floating_geometry,
+                source_bounds,
+                target_bounds,
+            ) {
+                let geometry = match floating_migration {
+                    FloatingMigration::Translate => LayoutRect::new(
+                        (
+                            target_bounds.location.0.saturating_add(
+                                geometry.location.0.saturating_sub(source_bounds.location.0),
+                            ),
+                            target_bounds.location.1.saturating_add(
+                                geometry.location.1.saturating_sub(source_bounds.location.1),
+                            ),
+                        ),
+                        geometry.size,
+                    ),
+                    FloatingMigration::Preserve => geometry,
+                };
+                self.views[index].floating_geometry =
+                    Some(floating::clamp_recoverable(geometry, target_bounds));
+            }
 
-        if let Some(workspace) = self.workspace_mut(target) {
-            match mode {
-                ViewMode::Tiled => workspace.tiled_order.insert(
-                    tiled_index.unwrap_or(0).min(workspace.tiled_order.len()),
-                    view_id,
-                ),
-                ViewMode::Floating => workspace.floating_stack.push(view_id),
+            if let Some(workspace) = self.workspace_mut(target) {
+                match mode {
+                    ViewMode::Tiled => workspace.tiled_order.insert(
+                        tiled_index
+                            .unwrap_or(0)
+                            .saturating_add(offset)
+                            .min(workspace.tiled_order.len()),
+                        member,
+                    ),
+                    ViewMode::Floating => workspace.floating_stack.push(member),
+                }
+                workspace.focused = Some(view_id);
+                if !target.is_special() && (!target_retains_home || workspace.home_output.is_none())
+                {
+                    workspace.home_output = target_output;
+                }
+                if target.is_special() || !target_retains_home {
+                    workspace.last_bounds = target_bounds;
+                }
             }
-            workspace.focused = Some(view_id);
-            if !target.is_special() && (!target_retains_home || workspace.home_output.is_none()) {
-                workspace.home_output = target_output;
-            }
-            if target.is_special() || !target_retains_home {
-                workspace.last_bounds = target_bounds;
-            }
+            self.rehome_pin(member, target, target_output);
         }
         if let Some(output) = follow_output {
             self.selected_output = Some(output);
         }
-        self.rehome_pin(view_id, target, target_output);
         self.repair_workspace_focus(source);
         self.retile_workspace(source);
         self.retile_workspace(target);

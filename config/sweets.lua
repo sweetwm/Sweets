@@ -213,3 +213,35 @@ sweets.bind("XF86AudioPause", "spawn", { "playerctl", "play-pause", }, { all_mod
 sweets.bind("XF86AudioNext", "spawn", { "playerctl", "next", }, { all_modes = true, allow_when_locked = true })
 sweets.bind("XF86AudioPrev", "spawn", { "playerctl", "previous", }, { all_modes = true, allow_when_locked = true })
 sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = true, allow_when_locked = true })
+
+-- === Window groups and tabs ===
+-- sweets.tabs({
+--     new_window = "tile", -- "group" joins the focused tiled group
+--     height = 24,
+--     gap = 4,
+--     corner_radius = 4,
+--     hide_when_single = false,
+--     font = "Sans 10",
+--     align = "left",
+--     icons = true,
+--     text = { focused = "#ffffff", active = "#ffffff", inactive = "#ffffff", urgent = "#ffffff" },
+--     colors = {
+--         focused = "#89b4fa",
+--         active = "#585b70",
+--         inactive = "#282828",
+--         urgent = "#f9e2af",
+--     },
+-- })
+-- sweets.window_rule({ app_id = "mpv", group = false })
+-- On scrolling layout this toggles the complete column.
+-- sweets.bind("MOD+G", "group_toggle")
+-- sweets.bind("MOD+Comma", "consume_or_expel_left")
+-- sweets.bind("MOD+Period", "consume_or_expel_right")
+-- sweets.bind("MOD+Tab", "tab", "next")
+-- sweets.bind("MOD+Shift+Tab", "tab", "prev")
+-- sweets.bind("MOD+Alt+Left", "group_join_left")
+-- sweets.bind("MOD+Alt+Right", "group_join_right")
+-- sweets.bind("MOD+Alt+Up", "group_join_up")
+-- sweets.bind("MOD+Alt+Down", "group_join_down")
+-- sweets.bind("MOD+Alt+G", "group_leave")
+-- sweets.bind("MOD+Alt+Tab", "tab_move", "next")

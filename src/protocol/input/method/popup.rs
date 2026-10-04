@@ -111,6 +111,7 @@ impl State {
             location: location.to_f64(),
             focus_surface: placement.parent,
             resize_edge: None,
+            tab: None,
         })
     }
 

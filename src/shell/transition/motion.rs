@@ -454,6 +454,13 @@ impl GeometryMotion {
         }
     }
 
+    pub(in crate::shell) fn pacing_output(&self) -> &str {
+        match self {
+            Self::Move(movement) => movement.pacing_output(),
+            Self::Resize(resize) => resize.pacing_output(),
+        }
+    }
+
     /// the output this motion is drawing on
     pub(in crate::shell) fn output_name(&self) -> &str {
         match self {

@@ -6,7 +6,7 @@ use tracing::debug;
 use super::{
     ShellState,
     transition::{
-        motion::{GeometryMotion, MotionClock, MotionOutputs, MotionSample},
+        motion::{GeometryMotion, MotionAccept, MotionClock, MotionOutputs, MotionSample},
         movement::{MoveGeometry, WindowMovement},
         resize::{ResizeEnd, ResizeGeometry, ResizeVisual, WindowResize},
     },
@@ -29,6 +29,9 @@ pub(super) enum LayoutRepositionPolicy {
     #[default]
     Disabled,
     Fallback,
+    TabbedColumn {
+        view_id: ViewId,
+    },
     ForceMouseDrop {
         view_id: ViewId,
         source_location: (i32, i32),
@@ -50,6 +53,7 @@ impl LayoutRepositionPolicy {
             } if *owner == view_id => Some(*source_location),
             Self::Disabled
             | Self::Fallback
+            | Self::TabbedColumn { .. }
             | Self::ForceMouseDrop { .. }
             | Self::KeyboardOutputMove { .. } => None,
         }
@@ -64,6 +68,7 @@ impl LayoutRepositionPolicy {
             } if *owner == view_id => Some(source_output),
             Self::Disabled
             | Self::Fallback
+            | Self::TabbedColumn { .. }
             | Self::ForceMouseDrop { .. }
             | Self::KeyboardOutputMove { .. } => None,
         }
@@ -83,7 +88,10 @@ impl LayoutRepositionPolicy {
     pub(in crate::shell) fn dropped_view(&self) -> Option<ViewId> {
         match self {
             Self::ForceMouseDrop { view_id, .. } => Some(*view_id),
-            Self::Disabled | Self::Fallback | Self::KeyboardOutputMove { .. } => None,
+            Self::Disabled
+            | Self::Fallback
+            | Self::TabbedColumn { .. }
+            | Self::KeyboardOutputMove { .. } => None,
         }
     }
 
@@ -130,6 +138,8 @@ pub(super) struct ReadyRelayoutCandidate {
     /// set when this candidate took over a window that was still opening
     pub(super) residual: Option<super::transition::resize::ResizeResidual>,
     pub(super) recomposes: bool,
+    pub(super) outgoing_tabs: Option<crate::desktop::TabBar>,
+    pub(super) tab_visibility: Option<super::transition::visibility::VisibilityDirection>,
 }
 
 impl ReadyRelayoutCandidate {
@@ -137,7 +147,9 @@ impl ReadyRelayoutCandidate {
     /// is what makes it a relayout member and what supersedes any opening the
     /// view still owns
     pub(super) fn changes_geometry(&self) -> bool {
-        self.source_outer != self.target_outer || self.source_content != self.target_content
+        self.source_outer != self.target_outer
+            || self.source_content != self.target_content
+            || self.tab_visibility.is_some()
     }
 }
 
@@ -147,7 +159,26 @@ pub(super) struct RelayoutBatch {
     members: Vec<ViewId>,
     retained_background: Vec<RetainedBackground>,
     clock: Option<MotionClock>,
-    pending: Option<MotionSample>,
+    pending: Option<PendingRelayoutFrame>,
+}
+
+/// One shared sample, accepted once by its clock and independently by each
+/// participant's pacing output. Deferred participants can replace an unrendered
+/// sample without holding back outputs that are ready for another frame.
+struct PendingRelayoutFrame {
+    sample: MotionSample,
+    accepted: Option<MotionAccept>,
+}
+
+impl RelayoutBatch {
+    fn prepare_frame(&mut self, sampled_at: Duration) -> Option<MotionSample> {
+        let sample = self.clock.as_mut()?.begin_sample(sampled_at)?;
+        self.pending = Some(PendingRelayoutFrame {
+            sample,
+            accepted: None,
+        });
+        Some(sample)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -163,29 +194,55 @@ pub(super) enum ReadyRelayoutTopology {
 }
 
 impl ShellState {
-    pub(crate) fn prepare_window_relayout_frame(&mut self, sampled_at: Duration) -> bool {
-        let Some(sample) = self.visual_batch_mut().and_then(|batch| {
-            if batch.pending.is_some() {
-                return None;
-            }
-            let sample = batch.clock.as_mut()?.begin_sample(sampled_at)?;
-            batch.pending = Some(sample);
-            Some(sample)
-        }) else {
+    pub(crate) fn prepare_window_relayout_frame(
+        &mut self,
+        sampled_at: Duration,
+        ready_outputs: &[String],
+    ) -> bool {
+        let eligible = |motion: &GeometryMotion| {
+            motion.is_coordinated_relayout()
+                && ready_outputs
+                    .iter()
+                    .any(|name| name == motion.pacing_output())
+        };
+        let expected = self
+            .views
+            .iter()
+            .filter_map(|view| view.motion.as_ref())
+            .filter(|motion| eligible(motion))
+            .count();
+        if expected == 0 {
+            return false;
+        }
+        let Some(sample) = self
+            .visual_batch_mut()
+            .and_then(|batch| batch.prepare_frame(sampled_at))
+        else {
             return false;
         };
-        let expected = self.visual_batch().map_or(0, |batch| batch.members.len());
+        // Readiness selects a subset to sample, but the complete participant
+        // roster must still agree with the batch that owns their clock.
+        let expected_members = self.visual_batch().map_or(0, |batch| batch.members.len());
+        let live_members = self
+            .views
+            .iter()
+            .filter_map(|view| view.motion.as_ref())
+            .filter(|motion| motion.is_coordinated_relayout())
+            .count();
         let prepared: usize = self
             .views
             .iter_mut()
             .filter_map(|view| view.motion.as_mut())
-            .filter(|motion| motion.is_coordinated_relayout())
+            .filter(|motion| eligible(motion))
             .map(|motion| usize::from(motion.prepare_shared(sample)))
             .sum();
-        if prepared != expected || prepared == 0 {
+        if prepared != expected || prepared == 0 || live_members != expected_members {
             debug!(
                 prepared,
-                expected, "relayout settled because its clock and participant set diverged"
+                expected,
+                expected_members,
+                live_members,
+                "relayout settled because its clock and participant set diverged"
             );
             self.settle_window_relayout();
             return false;
@@ -193,43 +250,41 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn accept_window_relayout_frame(&mut self) -> bool {
-        let expected = self.visual_batch().map_or(0, |batch| batch.members.len());
-        if expected == 0 {
-            return false;
-        }
-        let mut live = 0;
-        let mut all_pending = true;
-        for motion in self
+    /// Accept only participants whose pacing output submitted this sample.
+    /// Native outputs can defer independently while a page flip is pending.
+    pub(crate) fn accept_window_relayout_frame(&mut self, output_name: &str) -> bool {
+        let has_pending = self
             .views
             .iter()
             .filter_map(|view| view.motion.as_ref())
-            .filter(|motion| motion.is_coordinated_relayout())
-        {
-            live += 1;
-            all_pending &= motion.has_pending_sample();
-        }
-        if live != expected || !all_pending {
+            .any(|motion| {
+                motion.is_coordinated_relayout()
+                    && motion.has_pending_sample()
+                    && motion.pacing_output() == output_name
+            });
+        if !has_pending {
             return false;
         }
-
         let accepted = {
             let Some(batch) = self.visual_batch_mut() else {
                 return false;
             };
-            let (Some(clock), Some(sample)) = (&mut batch.clock, batch.pending.take()) else {
+            let (Some(clock), Some(pending)) = (&mut batch.clock, &mut batch.pending) else {
                 return false;
             };
-            clock.accept(sample)
+            *pending
+                .accepted
+                .get_or_insert_with(|| clock.accept(pending.sample))
         };
         let completed = self
             .views
             .iter_mut()
             .filter_map(|view| {
-                let motion = view
-                    .motion
-                    .as_mut()
-                    .filter(|motion| motion.is_coordinated_relayout())?;
+                let motion = view.motion.as_mut().filter(|motion| {
+                    motion.is_coordinated_relayout()
+                        && motion.has_pending_sample()
+                        && motion.pacing_output() == output_name
+                })?;
                 motion.accept_shared(accepted).then_some(view.id())
             })
             .collect::<Vec<_>>();
@@ -339,6 +394,7 @@ impl ShellState {
                     candidate.target_outer,
                     candidate.target_content,
                 )
+                .or_else(|| candidate.tab_visibility.map(|_| RelayoutPrimitive::Resize))
                 .map(|primitive| RelayoutMember {
                     primitive,
                     candidate,
@@ -384,6 +440,7 @@ impl ShellState {
                         self.continuing_crossing(candidate.id).is_some(),
                     ),
                     self.desktop.is_visible(candidate.id)
+                        || self.tab_source_is_drawable(candidate)
                         || self.occluded_member_is_drawable(
                             candidate.id,
                             candidate.target_content.size,
@@ -398,6 +455,14 @@ impl ShellState {
                             .output_name_for_view(candidate.id)
                             .map(str::to_owned),
                         self.continuing_crossing(candidate.id).map(str::to_owned),
+                        candidate.source_content,
+                        candidate.target_content.size,
+                        self.views
+                            .iter()
+                            .find(|view| view.id() == candidate.id)
+                            .and_then(super::View::committed_size),
+                        self.resize_accepted_target(candidate.id),
+                        self.tab_source_is_drawable(candidate),
                     )
                 })
             })
@@ -425,7 +490,9 @@ impl ShellState {
         // only a resize carries an interrupted opening's transform and fade,
         // so a round taking one over resizes even when no size changes
         let needs_resize = changed.iter().any(|member| {
-            member.primitive == RelayoutPrimitive::Resize || member.candidate.residual.is_some()
+            member.primitive == RelayoutPrimitive::Resize
+                || member.candidate.residual.is_some()
+                || member.candidate.tab_visibility.is_some()
         });
         let needs_move = changed
             .iter()
@@ -519,7 +586,9 @@ impl ShellState {
                         },
                         candidate.residual,
                     )
-                    .with_outputs(outputs),
+                    .with_outputs(outputs)
+                    .with_outgoing_tabs(candidate.outgoing_tabs)
+                    .with_tab_visibility(candidate.tab_visibility),
                 ));
             } else if primitive == RelayoutPrimitive::Move {
                 view.motion = Some(GeometryMotion::Move(
@@ -670,7 +739,7 @@ impl ShellState {
             .iter()
             .map(|retained| retained.view_id)
             .collect::<Vec<_>>();
-        Some(compose_relayout_order(
+        let mut order = compose_relayout_order(
             &batch.source_order,
             &batch.target_order,
             &batch.members,
@@ -678,7 +747,9 @@ impl ShellState {
             &seam,
             &retained,
             false,
-        ))
+        );
+        self.order_column_tab_fades(&mut order, &batch.source_order, &batch.members);
+        Some(order)
     }
 
     pub(super) fn retained_background_geometry(
@@ -715,10 +786,20 @@ impl ShellState {
             .filter(|view| view.open.is_some())
             .map(super::View::id)
             .collect::<Vec<_>>();
+        let pending = self
+            .views
+            .iter()
+            .filter_map(|view| view.motion.as_ref())
+            .any(|motion| motion.is_coordinated_relayout() && motion.has_pending_sample());
         let Some(batch) = self.visual_batch_mut() else {
             return;
         };
         batch.members.retain(|id| animating.contains(id));
+        // Destruction can remove the last deferred participant too. Never
+        // leave already accepted survivors waiting for its obsolete sample.
+        if !pending {
+            batch.pending = None;
+        }
         // a round that only retains is paced by the opening that displaced
         // what it holds, so it retires with that opening rather than with a
         // motion it never had
@@ -1217,3 +1298,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "relayout/pacing_tests.rs"]
+mod pacing_tests;

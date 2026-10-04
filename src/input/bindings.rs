@@ -27,6 +27,11 @@ use crate::desktop::{
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Action {
+    GroupToggle,
+    GroupJoin(Direction),
+    GroupLeave,
+    Tab(crate::desktop::TabSelection),
+    TabMove(CycleDirection),
     Noop,
     ChangeVt(VirtualTerminal),
     Spawn(sweets_config::DirectCommand),
@@ -134,6 +139,11 @@ impl Action {
             Self::FocusMaster => "focus-master",
             Self::CenterWindow => "center-window",
             Self::ConsumeOrExpel(_) => "consume-or-expel",
+            Self::GroupToggle => "group-toggle",
+            Self::GroupJoin(_) => "group-join",
+            Self::GroupLeave => "group-leave",
+            Self::Tab(_) => "tab",
+            Self::TabMove(_) => "tab-move",
             Self::MoveColumn(_) => "move-column",
             Self::FocusColumn(_) => "focus-column",
             Self::CycleColumnWidth(_) => "cycle-column-width",
@@ -907,6 +917,10 @@ impl ShortcutState {
     }
 
     /// whether this release completes a press Sweets already consumed
+    pub(super) fn suppress_button(&mut self, button: u32) {
+        self.suppressed_buttons.insert(button);
+    }
+
     pub(super) fn release_suppressed_button(&mut self, button: u32) -> bool {
         self.suppressed_buttons.remove(&button)
     }
@@ -1350,6 +1364,18 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
             Action::CycleColumnWidth(runtime_cycle(*direction))
         }
         BindingAction::ToggleFullWidth => Action::ToggleFullWidth,
+        BindingAction::GroupToggle => Action::GroupToggle,
+        BindingAction::GroupJoin(direction) => Action::GroupJoin(runtime_direction(*direction)),
+        BindingAction::GroupLeave => Action::GroupLeave,
+        BindingAction::Tab(selection) => Action::Tab(match selection {
+            sweets_config::TabSelection::Index(index) => {
+                crate::desktop::TabSelection::Index(*index)
+            }
+            sweets_config::TabSelection::Cycle(direction) => {
+                crate::desktop::TabSelection::Cycle(runtime_cycle(*direction))
+            }
+        }),
+        BindingAction::TabMove(direction) => Action::TabMove(runtime_cycle(*direction)),
         BindingAction::ExpandColumn => Action::ExpandColumn,
         BindingAction::FocusCycle(direction) => Action::FocusCycle(runtime_cycle(*direction)),
         BindingAction::CycleLayout(direction) => Action::CycleLayout(runtime_cycle(*direction)),

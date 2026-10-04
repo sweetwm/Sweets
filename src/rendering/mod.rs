@@ -53,7 +53,7 @@ mod rounding;
 mod shadow;
 mod snapshot;
 mod surface_tree;
-mod upload;
+pub(crate) mod upload;
 
 use animation_snapshot::AnimationSnapshotCache;
 pub(crate) use animation_snapshot::AnimationSnapshotStats;
@@ -102,6 +102,7 @@ render_elements! {
     RescaledCursor=ScaledXwaylandCursor,
     SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
+    ClippedMemory=CropRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
     Solid=SolidColorRenderElement,
     ClippedFill=CropRenderElement<FillRenderElement>,
     ClippedRoundedSurface=CropRenderElement<RoundedSurfaceRenderElement>,
@@ -556,6 +557,7 @@ impl OutputSceneRenderer {
     ) -> Vec<SceneRenderElement> {
         let owns_frame = output.target == RenderTarget::Display;
         if owns_frame {
+            views.maintain_resize_sources(scene);
             self.alpha_masks.borrow_mut().begin_frame();
             self.opening.borrow_mut().begin_frame(output.name);
             self.closing.borrow_mut().begin_frame(output.name);
@@ -616,6 +618,17 @@ impl OutputSceneRenderer {
         let mut snapshot_refresh = SnapshotRefresh::new(refresh_snapshots);
         let mut queue = scene.iter().cloned().collect::<VecDeque<_>>();
         while let Some(element) = queue.pop_front() {
+            // drag and its admitted resize can leave the output that owns
+            // their last complete image. Retention survives output clipping
+            match &element {
+                SceneElement::Surface(surface) => {
+                    if let crate::shell::SceneViewImage::Retain(image) = surface.image {
+                        snapshot_refresh.retain(image);
+                    }
+                }
+                SceneElement::Resize(resize) => snapshot_refresh.retain(resize.view_id.into()),
+                _ => {}
+            }
             if !element.visible_on_output(output.name, output.geometry) {
                 continue;
             }
@@ -694,7 +707,6 @@ impl OutputSceneRenderer {
                     TransitionSupport::of_open(open).queue(succeeded, &mut queue);
                 }
                 SceneElement::Resize(resize) => {
-                    snapshot_refresh.retain(resize.view_id.into());
                     let outcome = prepared_resizes
                         .iter_mut()
                         .find(|(view_id, generation, _)| {
@@ -751,6 +763,25 @@ impl OutputSceneRenderer {
                     )
                     .into(),
                 ),
+                SceneElement::TabText(text) => {
+                    let Some(clip) = text.clip.intersection(output.geometry) else {
+                        continue;
+                    };
+                    let location: Point<i32, Physical> = (text.location - output.geometry.loc)
+                        .to_physical_precise_round(output.scale);
+                    if let Some(element) =
+                        text.upload
+                            .tab_element(renderer, location.to_f64(), text, output.name)
+                    {
+                        let crop =
+                            physical_rect_from_rounded_edges(clip, output.geometry, output.scale);
+                        if let Some(element) =
+                            CropRenderElement::from_element(element, output.scale, crop)
+                        {
+                            elements.push(element.into());
+                        }
+                    }
+                }
                 SceneElement::Memory(memory) => {
                     let location: Point<i32, Physical> = (memory.location - output.geometry.loc)
                         .to_physical_precise_round(output.scale);

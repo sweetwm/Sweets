@@ -49,6 +49,7 @@ impl DesktopState {
             presentation: ViewPresentation::Normal,
             minimized: false,
             target: None,
+            tab_reservation: (0, 0),
             floating_geometry,
             stack_weight: super::resize::DEFAULT_STACK_WEIGHT,
             grid_weight: super::resize::DEFAULT_STACK_WEIGHT,
@@ -64,6 +65,8 @@ impl DesktopState {
             auto_focus_on_map: true,
             pinned: None,
             slot_memories: Vec::new(),
+            group: None,
+            opening_group: None,
             column: None,
             column_width: super::scrolling::ColumnWidthState::default(),
             column_weight: super::resize::DEFAULT_STACK_WEIGHT,
@@ -95,6 +98,7 @@ impl DesktopState {
     }
 
     pub(crate) fn map_view_with_focus(&mut self, id: ViewId, focus_new: bool) -> bool {
+        let group_index = self.admit_opening_group(id);
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
         };
@@ -115,8 +119,8 @@ impl DesktopState {
             self.normalize_other_covers(workspace, id);
         }
 
-        let scrolling_index = self.scrolling_insertion_index(workspace);
-        let insertion_index = self.new_tiled_insertion_index(workspace);
+        let scrolling_index = group_index.or_else(|| self.scrolling_insertion_index(workspace));
+        let insertion_index = group_index.or_else(|| self.new_tiled_insertion_index(workspace));
         if let Some(record) = self.workspace_mut(workspace) {
             match mode {
                 ViewMode::Tiled if let Some(index) = scrolling_index => {
@@ -159,13 +163,8 @@ impl DesktopState {
             sweets_config::NewWindowPlacement::AfterFocused => record
                 .focused
                 .filter(|id| self.is_normal_tiled_participant(*id))
-                .and_then(|id| {
-                    record
-                        .tiled_order
-                        .iter()
-                        .position(|candidate| *candidate == id)
-                })
-                .map_or(record.tiled_order.len(), |index| index + 1),
+                .and_then(|id| self.tiled_projection(workspace).span_for(id))
+                .map_or(record.tiled_order.len(), |(_, end)| end + 1),
         };
         Some(index)
     }
@@ -191,8 +190,10 @@ impl DesktopState {
         view.presentation = ViewPresentation::Normal;
         view.minimized = false;
         view.target = None;
-        // a remapped window is a new column, never a return to the old one
+        // Membership leaves at unmap; the shell may stage its retained opening placement again.
         view.column = None;
+        view.group = None;
+        view.opening_group = None;
         let workspace = view.workspace;
 
         self.minimized_order.retain(|candidate| *candidate != id);
@@ -223,7 +224,14 @@ impl DesktopState {
         }
 
         view.closing = true;
+        let grouped = view.group.take().is_some();
         let workspace = view.workspace;
+        // A closing member is no longer part of the run. Removing its order
+        // entry now keeps the two surviving sides contiguous during reflow.
+        // The outgoing presentation already owns its former stacking rank.
+        if grouped && let Some(record) = self.workspace_mut(workspace) {
+            record.tiled_order.retain(|candidate| *candidate != id);
+        }
         self.retile_workspace(workspace);
         // focus stays until unmap, but a strip scrolls now so the close round
         // animates the camera and the unmap has nothing left to move
@@ -303,15 +311,11 @@ impl DesktopState {
     }
 
     pub(super) fn retile_workspace(&mut self, workspace_id: WorkspaceRef) {
+        self.normalize_groups(workspace_id);
         let Some(workspace) = self.workspace(workspace_id) else {
             return;
         };
-        let tiled = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|id| self.participates_in_tiled_layout(*id))
-            .collect::<Vec<_>>();
+        let projection = self.tiled_projection(workspace_id);
         let floating = workspace
             .floating_stack
             .iter()
@@ -324,18 +328,30 @@ impl DesktopState {
         let maximized_target = self.maximized_target(workspace_id);
         let targets = match bounds {
             Some(bounds) if scrolling => self.scrolling_slots(workspace_id, bounds),
-            Some(bounds) => self.tiled_slots(workspace_id, bounds, &tiled),
+            Some(bounds) => self.tiled_slots(workspace_id, bounds, &projection),
             None => Vec::new(),
         };
-        let assignments = tiled.into_iter().zip(targets).collect::<Vec<_>>();
+        let assignments = projection.assignments(targets, &self.tabs);
 
+        let lifted = self.tiled_move_visual;
         for view in self
             .views
             .iter_mut()
             .filter(|view| view.workspace == workspace_id)
         {
+            // The grab keeps its sampled slot reservation and dormant targets.
+            if lifted.is_some_and(|visual| {
+                visual.view_id == view.id
+                    || visual.group.is_some_and(|group| view.group == Some(group))
+            }) {
+                continue;
+            }
             let previous_target = view.target;
             view.target = target_for_view(view, &assignments, &floating, bounds);
+            view.tab_reservation = assignments
+                .iter()
+                .find(|assignment| assignment.view == view.id)
+                .map_or((0, 0), |assignment| assignment.tab_reservation);
             if view.minimized {
                 continue;
             }
@@ -363,7 +379,7 @@ impl DesktopState {
 
 fn target_for_view(
     view: &ViewRecord,
-    tiled: &[(ViewId, LayoutRect)],
+    tiled: &[super::slots::TiledAssignment],
     floating: &[ViewId],
     bounds: Option<LayoutRect>,
 ) -> Option<LayoutRect> {
@@ -375,7 +391,7 @@ fn target_for_view(
     }
     if let Some(target) = tiled
         .iter()
-        .find_map(|(id, target)| (*id == view.id).then_some(*target))
+        .find_map(|assignment| (assignment.view == view.id).then_some(assignment.target))
     {
         return Some(target);
     }

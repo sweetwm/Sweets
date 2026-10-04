@@ -281,6 +281,10 @@ pub struct WindowRuleSnapshot {
     pub policy: OpeningPolicySnapshot,
     /// numbered workspace whose opening default floated this window, if any
     pub workspace_floating_default: Option<WorkspaceId>,
+    /// Automatic grouping preference retained at the opening fence
+    pub group_enabled: bool,
+    /// original shown member selected at the fence, even after later membership changes
+    pub group_after: Option<WindowId>,
     pub matched: Vec<MatchedRuleSnapshot>,
     pub excluded: Vec<ExcludedRuleSnapshot>,
     pub diagnostics: Vec<RuleDiagnostic>,
@@ -367,6 +371,7 @@ pub struct OpeningPolicySnapshot {
     pub workspace: Option<WorkspaceId>,
     pub monitor: Option<RuleMonitorSelectorSnapshot>,
     pub floating: Option<bool>,
+    pub group: Option<bool>,
     pub focus: Option<bool>,
     pub decorations: Option<RuleDecorationPreference>,
     pub size: Option<RuleSizeSnapshot>,

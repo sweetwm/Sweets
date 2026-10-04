@@ -185,6 +185,7 @@ pub struct OpeningPolicy {
     pub(crate) monitor: Option<crate::MonitorSelector>,
     pub(crate) special: Option<SpecialName>,
     pub(crate) floating: Option<bool>,
+    pub(crate) group: Option<bool>,
     pub(crate) pinned: Option<bool>,
     pub(crate) focus: Option<bool>,
     pub(crate) decorations: Option<DecorationPreference>,
@@ -223,6 +224,11 @@ impl OpeningPolicy {
     /// requested named special workspace
     pub fn special(&self) -> Option<&SpecialName> {
         self.special.as_ref()
+    }
+
+    /// Override automatic joining of the destination's focused tiled group.
+    pub fn group(&self) -> Option<bool> {
+        self.group
     }
 
     /// requested floating state
@@ -364,6 +370,9 @@ impl OpeningPolicy {
             self.workspace = None;
             self.monitor = None;
             self.special.clone_from(&later.special);
+        }
+        if later.group.is_some() {
+            self.group = later.group;
         }
         if later.floating.is_some() {
             self.floating = later.floating;

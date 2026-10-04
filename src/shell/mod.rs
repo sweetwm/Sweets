@@ -25,6 +25,7 @@ mod configure;
 mod dialog;
 mod dim_around;
 mod fullscreen;
+pub(crate) mod tabs;
 pub(crate) use fullscreen::WindowedFullscreen;
 mod grab;
 mod hit_test;
@@ -140,6 +141,8 @@ pub(crate) struct ShellState {
     unmanaged_focus: Vec<x11::X11WindowId>,
     x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
+    tab_visuals: tabs::TabVisuals,
+    tab_text: tabs::text::TabTextCache,
     /// per-frame projection of live modern window capture sessions
     captured_views: Vec<crate::desktop::ViewId>,
     window: sweets_config::WindowConfig,
@@ -181,6 +184,7 @@ pub(super) struct OutgoingPresentation {
     source_rank: usize,
     special: bool,
     effects: Vec<SceneBlur>,
+    tabs: Vec<SceneElement>,
     shadow: Option<SceneBorder>,
     dim_around: Option<DimAroundRequest>,
     fade: transition::visibility::WindowVisibilityFade,
@@ -244,6 +248,7 @@ impl ShellState {
         desktop.replace_gaps_step(config.layout().gaps_step());
         desktop.replace_snap(config.general().snap());
         desktop.replace_scrolling(config.scrolling());
+        desktop.replace_tabs(config.tabs());
         desktop.replace_focus_debounce(config.recent_windows().debounce());
         desktop.replace_layout_cycle(config.layout().cycle());
         desktop.replace_layout_styles(crate::layout::LayoutStyleOverrides::from_config(
@@ -269,6 +274,8 @@ impl ShellState {
             unmanaged_focus: Vec::new(),
             x11_coordinates: Default::default(),
             border,
+            tab_visuals: Default::default(),
+            tab_text: Default::default(),
             captured_views: Vec::new(),
             window: config.window(),
             blur: config.blur(),
@@ -424,6 +431,11 @@ impl ShellState {
             return self.deliver_keyboard_focus();
         }
         let id = view.id();
+        // outgoing workspace content remains drawn during a slide, but cannot
+        // receive focus. Reject it before a capture settles that slide
+        if !self.desktop.is_mapped_on_visible_workspace(id) {
+            return self.deliver_keyboard_focus();
+        }
         if reveal == Some(RevealIntent::Policy) {
             let redirected = self.explicit_modal_focus_target(id);
             if redirected != id {
@@ -510,7 +522,7 @@ impl ShellState {
         };
         let was_minimized = self.desktop.is_minimized(id);
         let was_hidden = self.desktop.is_mapped(id) && !self.desktop.is_visible(id);
-        let shared_slot = focus_changes_presentation(self.desktop.layout_for_view(id));
+        let shared_slot = self.focus_can_change_presentation(id, Some(RevealIntent::Policy));
         if was_minimized || was_hidden || shared_slot {
             self.capture_resize_presentation();
         }
@@ -793,9 +805,7 @@ impl ShellState {
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> Option<KeyboardFocusChange> {
         let excluded = self.modal_focus_exclusions();
         let shared_slot = self
-            .desktop
-            .focused()
-            .is_some_and(|id| focus_changes_presentation(self.desktop.layout_for_view(id)));
+            .focus_change_is_visual(|desktop| desktop.cycle_focus_excluding(direction, &excluded));
         if shared_slot {
             self.capture_resize_presentation();
         }
@@ -814,10 +824,8 @@ impl ShellState {
 
     pub(crate) fn focus_last(&mut self) -> Option<KeyboardFocusChange> {
         let excluded = self.modal_focus_exclusions();
-        let shared_slot = self
-            .desktop
-            .focused()
-            .is_some_and(|id| focus_changes_presentation(self.desktop.layout_for_view(id)));
+        let shared_slot =
+            self.focus_change_is_visual(|desktop| desktop.focus_last_excluding(&excluded));
         if shared_slot {
             self.capture_resize_presentation();
         }
@@ -868,10 +876,7 @@ impl ShellState {
     }
 
     pub(crate) fn focus_master(&mut self) -> Option<KeyboardFocusChange> {
-        let shared_slot = self
-            .desktop
-            .focused()
-            .is_some_and(|id| focus_changes_presentation(self.desktop.layout_for_view(id)));
+        let shared_slot = self.focus_change_is_visual(|desktop| desktop.focus_master());
         if shared_slot {
             self.capture_resize_presentation();
         }
@@ -1004,10 +1009,9 @@ impl ShellState {
 
     pub(crate) fn focus_direction(&mut self, direction: Direction) -> DirectionalFocusOutcome {
         let geometry = self.committed_tiled_geometry();
-        let shared_slot = self
-            .desktop
-            .focused()
-            .is_some_and(|id| focus_changes_presentation(self.desktop.layout_for_view(id)));
+        let shared_slot = self.focus_change_is_visual(|desktop| {
+            desktop.focus_direction(direction, &geometry, self.focus_cross_monitor)
+        });
         if shared_slot {
             self.capture_resize_presentation();
         }
@@ -1819,13 +1823,11 @@ impl ShellState {
 
     /// focusing id can change what its layout presents
     fn focus_can_change_presentation(&self, id: ViewId, reveal: Option<RevealIntent>) -> bool {
-        if !focus_changes_presentation(self.desktop.layout_for_view(id)) {
-            return false;
-        }
         // window its layout already shows stays shown, only a scroll
         // could still move anything
         !self.desktop.is_visible(id)
-            || reveal.is_some_and(|intent| self.desktop.reveal_can_scroll(intent))
+            || self.desktop.is_on_a_strip(id)
+                && reveal.is_some_and(|intent| self.desktop.reveal_can_scroll(intent))
     }
 
     fn deliver_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
@@ -1858,17 +1860,6 @@ impl ShellState {
             })
             .collect()
     }
-}
-
-fn focus_changes_presentation(layout: Option<sweets_config::LayoutKind>) -> bool {
-    matches!(
-        layout,
-        Some(
-            sweets_config::LayoutKind::Monocle
-                | sweets_config::LayoutKind::Deck
-                | sweets_config::LayoutKind::Scrolling
-        )
-    )
 }
 
 pub(crate) enum SurfaceTransition {

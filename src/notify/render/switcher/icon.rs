@@ -2,7 +2,7 @@ use pangocairo::cairo::{Context, Filter, Format, ImageSurface};
 
 use crate::notify::SwitcherIcon;
 
-pub(super) fn paint(
+pub(in crate::notify::render) fn paint(
     context: &Context,
     icon: &SwitcherIcon,
     x: i32,
@@ -37,10 +37,8 @@ fn surface(icon: &SwitcherIcon) -> Result<ImageSurface, String> {
             let Some(pixel) = icon.pixels.get(source..source + 4) else {
                 return Err("icon pixels are shorter than the declared edge".to_owned());
             };
-            data[target] = pixel[2];
-            data[target + 1] = pixel[1];
-            data[target + 2] = pixel[0];
-            data[target + 3] = pixel[3];
+            let word = u32::from_be_bytes([pixel[3], pixel[0], pixel[1], pixel[2]]);
+            data[target..target + 4].copy_from_slice(&word.to_ne_bytes());
         }
     }
     ImageSurface::create_for_data(data, Format::ARgb32, icon.edge, icon.edge, stride).map_err(error)

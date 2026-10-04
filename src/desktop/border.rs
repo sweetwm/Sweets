@@ -2,6 +2,10 @@ use super::{DesktopState, ViewId, ViewMode, ViewPresentation};
 use crate::layout::LayoutRect;
 
 impl DesktopState {
+    pub(crate) fn is_borderless(&self, id: ViewId) -> bool {
+        self.view(id).is_some_and(|view| view.borderless)
+    }
+
     pub(crate) fn content_target(&self, id: ViewId) -> Option<LayoutRect> {
         let target = self.target(id)?;
         Some(target.inset(self.border_width(id)))
@@ -40,7 +44,15 @@ impl DesktopState {
         let Some(workspace) = self.workspace(view.workspace) else {
             return false;
         };
-        self.gaps_for(workspace).smart_enabled() && workspace.last_bounds == Some(presented_outer)
+        let reserve = i32::from(view.tab_reservation.0) + i32::from(view.tab_reservation.1);
+        let slot = LayoutRect::new(
+            (
+                presented_outer.location.0,
+                presented_outer.location.1 - reserve,
+            ),
+            (presented_outer.size.0, presented_outer.size.1 + reserve),
+        );
+        self.gaps_for(workspace).smart_enabled() && workspace.last_bounds == Some(slot)
     }
 
     pub(crate) fn initial_content_target(&self, id: ViewId) -> Option<LayoutRect> {
@@ -50,7 +62,7 @@ impl DesktopState {
             && view.mode == ViewMode::Tiled
             && self
                 .mapped_tiled_count(view.workspace, None)
-                .saturating_add(1)
+                .saturating_add(usize::from(self.opening_group_target(id).is_none()))
                 == 1;
         Some(target.inset(if sole_pending_tile || view.borderless {
             0
@@ -60,12 +72,14 @@ impl DesktopState {
     }
 
     pub(crate) fn prospective_tiled_content_size(&self, id: ViewId) -> Option<(i32, i32)> {
-        let target = self.initial_tiled_target(id)?;
+        let target = self
+            .opening_group_target(id)
+            .or_else(|| self.initial_tiled_target(id))?;
         let view = self.view(id)?;
         let sole_pending_tile = self.border.smart
             && self
                 .mapped_tiled_count(view.workspace, None)
-                .saturating_add(1)
+                .saturating_add(usize::from(self.opening_group_target(id).is_none()))
                 == 1;
         Some(
             target
@@ -154,15 +168,8 @@ impl DesktopState {
     fn mapped_tiled_count(&self, workspace: super::WorkspaceRef, include: Option<ViewId>) -> usize {
         self.workspace(workspace)
             .map(|workspace| {
-                workspace
-                    .tiled_order
-                    .iter()
-                    .filter(|candidate| {
-                        self.participates_in_tiled_layout(**candidate)
-                            || (include == Some(**candidate)
-                                && self.participates_in_layout(**candidate))
-                    })
-                    .count()
+                self.project_tiled_order(&workspace.tiled_order, include, None)
+                    .len()
             })
             .unwrap_or(0)
     }

@@ -69,8 +69,8 @@ impl XwmHandler for State {
         self.x11_configure_notify(window, geometry, above);
     }
 
-    fn property_notify(&mut self, _xwm: XwmId, window: X11Surface, _property: WmWindowProperty) {
-        self.x11_property_changed(window.window_id());
+    fn property_notify(&mut self, _xwm: XwmId, window: X11Surface, property: WmWindowProperty) {
+        self.x11_property_changed(window.window_id(), property);
     }
 
     fn maximize_request(&mut self, _xwm: XwmId, window: X11Surface) {

@@ -4,7 +4,8 @@ mod mode;
 mod render;
 mod state;
 mod switcher;
-mod worker;
+pub(crate) mod tabs;
+pub(crate) mod worker;
 
 pub(crate) use bindings::{BindingsContent, BindingsOverlay};
 pub(crate) use diagnostic::ConfigErrorBarContent;
@@ -23,7 +24,7 @@ pub(crate) use worker::{NotifyLoader, NotifyRequest, NotifyResult, NotifyWorker}
 const DISPLAY_ERROR_BYTES: usize = 64 * 1024;
 const TRUNCATION_SUFFIX: &str = "\n[configuration error truncated]";
 
-fn bounded_text(text: &str, maximum_bytes: usize, suffix: &str) -> String {
+pub(crate) fn bounded_text(text: &str, maximum_bytes: usize, suffix: &str) -> String {
     if text.len() <= maximum_bytes {
         return text.to_owned();
     }

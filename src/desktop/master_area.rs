@@ -17,16 +17,7 @@ pub(super) fn reads_master_count(layout: LayoutKind) -> bool {
 impl DesktopState {
     /// the tiled views a workspace lays out, in slot order
     pub(super) fn laid_out_tiles(&self, workspace: WorkspaceRef) -> Vec<ViewId> {
-        self.workspace(workspace)
-            .map(|record| {
-                record
-                    .tiled_order
-                    .iter()
-                    .copied()
-                    .filter(|id| self.participates_in_tiled_layout(*id))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.tiled_projection(workspace).views().collect()
     }
 
     /// how many of tiles laid-out views sit in the master area; a layout

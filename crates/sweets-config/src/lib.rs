@@ -27,6 +27,8 @@ mod pointer;
 mod recent_windows;
 mod rule;
 mod scrolling;
+mod tabs;
+pub use tabs::{TabAlign, TabNewWindow, TabSelection, TabsConfig};
 mod session;
 mod shadow;
 mod snap;

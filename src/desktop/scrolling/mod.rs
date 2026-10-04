@@ -276,9 +276,9 @@ mod camera;
 mod columns;
 mod drop;
 mod entry;
-mod order;
 mod resize;
 mod sizing;
+mod tabs;
 
 pub(super) use actions::StripStep;
 pub(crate) use actions::{ColumnEdge, ColumnSide};

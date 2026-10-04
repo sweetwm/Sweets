@@ -32,6 +32,7 @@ pub(crate) struct Candidate {
     pub(crate) recent_windows_seen: bool,
     pub(crate) special_seen: bool,
     pub(crate) scrolling_seen: bool,
+    pub(crate) tabs_seen: bool,
     pub(crate) cursor_seen: bool,
     pub(crate) pointer_seen: bool,
     pub(crate) permissions_seen: bool,
@@ -134,6 +135,7 @@ impl Candidate {
         self.recent_windows_seen = false;
         self.special_seen = false;
         self.scrolling_seen = false;
+        self.tabs_seen = false;
         self.cursor_seen = false;
         self.pointer_seen = false;
         self.permissions_seen = false;
@@ -440,6 +442,7 @@ fn install_api(
     crate::binding::overlay::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::recent_windows::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::special::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::tabs::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::scrolling::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::cursor::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::pointer::lua::install(lua, &sweets, Rc::clone(&candidate))?;

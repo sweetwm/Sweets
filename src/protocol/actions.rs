@@ -177,6 +177,49 @@ impl State {
         }
     }
 
+    pub(crate) fn group_toggle(&mut self) -> bool {
+        self.change_group(crate::shell::ShellState::group_toggle)
+    }
+    pub(crate) fn group_leave(&mut self) -> bool {
+        self.change_group(crate::shell::ShellState::group_leave)
+    }
+    pub(crate) fn group_join(&mut self, direction: Direction) -> bool {
+        self.change_group(|shell| shell.group_join(direction))
+    }
+    pub(crate) fn move_tab(&mut self, direction: CycleDirection) -> bool {
+        self.change_group(|shell| shell.move_tab(direction))
+    }
+    fn change_group(&mut self, change: impl FnOnce(&mut crate::shell::ShellState) -> bool) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let changed = change(&mut self.shell);
+        if changed {
+            self.repair_pointer();
+            self.sync_workspace_protocol();
+            self.sync_surface_output_membership();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+    pub(crate) fn select_tab(&mut self, selection: crate::desktop::TabSelection) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.select_tab(selection);
+        let focus_changed = change.is_some();
+        self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        if focus_changed {
+            self.follow_focused_toplevel();
+        }
+        self.redraw_requested = true;
+    }
+
     /// joins the focused window to neighbouring column or moves it out of its own
     pub(crate) fn consume_or_expel(&mut self, side: ColumnSide) -> bool {
         if self.is_session_locked() {

@@ -229,7 +229,8 @@ impl ViewImageCache {
             }
         }
         snapshots.retain(|owner, snapshot| {
-            refresh.retained.contains(owner)
+            matches!(owner, ImageId::ResizeSource(..))
+                || refresh.retained.contains(owner)
                 || snapshot
                     .space
                     .as_ref()
@@ -306,7 +307,8 @@ impl ViewImageCache {
         replacement: SnapshotContentReplacement,
         resize_source: Option<SnapshotContentReplacement>,
     ) {
-        self.replace_accepted_texture(renderer, replacement, true, resize_source);
+        let image = ImageId::View(replacement.view_id);
+        self.replace_accepted_texture(renderer, image, replacement, true, resize_source);
     }
 
     pub(super) fn replace_accepted_whole_object(
@@ -315,18 +317,58 @@ impl ViewImageCache {
         replacement: SnapshotContentReplacement,
         resize_source: Option<SnapshotContentReplacement>,
     ) {
-        self.replace_accepted_texture(renderer, replacement, false, resize_source);
+        let image = ImageId::View(replacement.view_id);
+        self.replace_accepted_texture(renderer, image, replacement, false, resize_source);
+    }
+
+    pub(super) fn retain_resize_source(
+        &self,
+        renderer: &GlesRenderer,
+        generation: crate::animation::TransitionGeneration,
+        replacement: SnapshotContentReplacement,
+    ) {
+        let image = ImageId::ResizeSource(replacement.view_id, generation);
+        let exists = self.snapshots.borrow().contains_key(&image);
+        if !exists {
+            self.replace_accepted_texture(renderer, image, replacement, false, None);
+        }
+    }
+
+    /// Original sources belong to the transition, even after their first output
+    /// stops drawing it. The complete display scene supplies their lifetime.
+    pub(super) fn maintain_resize_sources(&self, scene: &[crate::shell::SceneElement]) {
+        let live = scene
+            .iter()
+            .filter_map(|element| match element {
+                crate::shell::SceneElement::Resize(resize) => {
+                    Some(ImageId::ResizeSource(resize.view_id, resize.generation))
+                }
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        let mut snapshots = self.snapshots.borrow_mut();
+        let before = snapshots.len();
+        snapshots
+            .retain(|image, _| !matches!(image, ImageId::ResizeSource(..)) || live.contains(image));
+        if self.profile {
+            let mut stats = self.stats.borrow_mut();
+            stats.released = stats
+                .released
+                .saturating_add((before - snapshots.len()) as u64);
+            stats.live_entries = snapshots.len();
+        }
     }
 
     fn replace_accepted_texture(
         &self,
         renderer: &GlesRenderer,
+        image: ImageId,
         replacement: SnapshotContentReplacement,
         preserve_borders: bool,
         resize_source: Option<SnapshotContentReplacement>,
     ) {
         let SnapshotContentReplacement {
-            view_id,
+            view_id: _,
             texture,
             content,
             space,
@@ -363,7 +405,6 @@ impl ViewImageCache {
             None,
         );
         let mut snapshots = self.snapshots.borrow_mut();
-        let image = ImageId::View(view_id);
         let existed = self.profile && snapshots.contains_key(&image);
         let borders = if preserve_borders {
             snapshots

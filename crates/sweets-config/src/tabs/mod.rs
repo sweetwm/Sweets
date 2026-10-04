@@ -1,0 +1,122 @@
+pub(crate) mod lua;
+
+use crate::{BorderConfig, BorderPaint, Rgba};
+use std::sync::Arc;
+
+/// Geometry, paints and labels of the compositor-owned tab bar.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TabsConfig {
+    pub(crate) new_window: TabNewWindow,
+    pub(crate) font: Arc<str>,
+    pub(crate) text: [Rgba; 4],
+    pub(crate) align: TabAlign,
+    pub(crate) icons: bool,
+    pub(crate) height: u16,
+    pub(crate) gap: u16,
+    pub(crate) corner_radius: u16,
+    pub(crate) hide_when_single: bool,
+    pub(crate) focused: BorderPaint,
+    pub(crate) active: BorderPaint,
+    pub(crate) inactive: BorderPaint,
+    pub(crate) urgent: BorderPaint,
+}
+
+/// Horizontal placement of tab labels.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TabAlign {
+    #[default]
+    Left,
+    Center,
+}
+
+/// Opening fallback for an ordinary tiled window.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TabNewWindow {
+    #[default]
+    Tile,
+    Group,
+}
+
+impl TabsConfig {
+    /// Whether a new tiled window may join the destination's focused group.
+    pub fn new_window(&self) -> TabNewWindow {
+        self.new_window
+    }
+
+    pub fn font(&self) -> &str {
+        &self.font
+    }
+    /// text colors in focused, active, inactive and urgent order
+    pub fn text(&self) -> [Rgba; 4] {
+        self.text
+    }
+    pub fn align(&self) -> TabAlign {
+        self.align
+    }
+    pub fn icons(&self) -> bool {
+        self.icons
+    }
+
+    /// Indicator height in logical pixels.
+    pub fn height(&self) -> u16 {
+        self.height
+    }
+    /// Space between indicator and window in logical pixels.
+    pub fn gap(&self) -> u16 {
+        self.gap
+    }
+    /// Indicator corner radius in logical pixels.
+    pub fn corner_radius(&self) -> u16 {
+        self.corner_radius
+    }
+    /// Hide the indicator and its reservation for one participating tab.
+    pub fn hide_when_single(&self) -> bool {
+        self.hide_when_single
+    }
+    /// Paint of the shown tab in the focused group.
+    pub fn focused(&self) -> BorderPaint {
+        self.focused
+    }
+    /// Paint of the shown tab in an unfocused group.
+    pub fn active(&self) -> BorderPaint {
+        self.active
+    }
+    /// Paint of a hidden tab.
+    pub fn inactive(&self) -> BorderPaint {
+        self.inactive
+    }
+    /// Paint of a tab requesting attention.
+    pub fn urgent(&self) -> BorderPaint {
+        self.urgent
+    }
+}
+
+impl Default for TabsConfig {
+    fn default() -> Self {
+        let border = BorderConfig::default();
+        Self {
+            new_window: TabNewWindow::Tile,
+            font: Arc::from("Sans 10"),
+            text: [Rgba::new(255, 255, 255, 255); 4],
+            align: TabAlign::Left,
+            icons: true,
+            height: 24,
+            gap: 4,
+            corner_radius: 4,
+            hide_when_single: false,
+            focused: border.focused(),
+            active: border.unfocused(),
+            inactive: BorderPaint::solid(crate::Rgba::new(40, 40, 40, 255)),
+            urgent: border.urgent(),
+        }
+    }
+}
+
+/// Selects a participating tab by cycle direction or one-based index.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TabSelection {
+    /// Wrap around the participating tabs.
+    Cycle(crate::CycleDirection),
+    /// One-based position in the participating run.
+    Index(u16),
+}

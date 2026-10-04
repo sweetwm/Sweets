@@ -174,6 +174,8 @@ impl ShellState {
                     .resolve(decision.identity())
                     .border_width(),
             );
+            decision.group_target = self.resolve_tab_opening(id, &decision);
+            self.desktop.stage_opening_group(id, decision.group_target);
             self.pending_x11[index].opening = Some(decision);
         }
         let target = self.desktop.initial_content_target(id);

@@ -62,8 +62,27 @@ impl NativeBackend {
         }
     }
 
+    pub(crate) fn queue_retry_outputs(&self) -> Vec<Output> {
+        self.devices
+            .values()
+            .flat_map(|device| device.outputs())
+            .filter(|output| output.queue_retry_waiting())
+            .map(|output| output.output().clone())
+            .collect()
+    }
+
+    pub(crate) fn output_render_ready(&self, output: &Output) -> bool {
+        self.rendering_active()
+            && self.devices.values().any(|device| {
+                device
+                    .outputs()
+                    .any(|native| native.output() == output && native.render_ready())
+            })
+    }
+
     pub(crate) fn render(
         &mut self,
+        only_output: Option<&Output>,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         secure_scene: bool,
@@ -74,8 +93,17 @@ impl NativeBackend {
         }
         let mut status = NativeRenderStatus::default();
         let mut access_loss = None;
-        for device in self.devices.values_mut() {
-            let outcomes = match device.render(surfaces, cursor, secure_scene, fullscreen_outputs) {
+        for device in self.devices.values_mut().filter(|device| {
+            only_output
+                .is_none_or(|selected| device.outputs().any(|output| output.output() == selected))
+        }) {
+            let outcomes = match device.render(
+                only_output,
+                surfaces,
+                cursor,
+                secure_scene,
+                fullscreen_outputs,
+            ) {
                 Ok(outcomes) => outcomes,
                 Err((output, source)) if source.is_session_access_loss() => {
                     access_loss = Some((output, source));

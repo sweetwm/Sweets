@@ -133,12 +133,7 @@ impl DesktopState {
             });
         }
         let workspace_bounds = workspace.last_bounds;
-        let tiled = workspace
-            .tiled_order
-            .iter()
-            .copied()
-            .filter(|candidate| self.participates_in_layout(*candidate))
-            .collect::<Vec<_>>();
+        let tiled = self.laid_out_tiles(workspace_id);
         let position = tiled.iter().position(|candidate| *candidate == id)?;
         if tiled.len() < 2 {
             return None;
@@ -378,13 +373,17 @@ impl DesktopState {
         if let Some((self_weight, neighbor_weight)) = next_stack
             && let Some(stack) = &grab.stack
         {
+            let own_group = self.view(grab.view_id).and_then(|view| view.group);
+            let neighbor_group = self.view(stack.neighbor).and_then(|view| view.group);
             for view in &mut self.views {
-                if view.id == grab.view_id {
+                if view.id == grab.view_id || own_group.is_some() && view.group == own_group {
                     match stack.weight {
                         ViewWeight::Stack => view.stack_weight = self_weight,
                         ViewWeight::Grid => view.grid_weight = self_weight,
                     }
-                } else if view.id == stack.neighbor {
+                } else if view.id == stack.neighbor
+                    || neighbor_group.is_some() && view.group == neighbor_group
+                {
                     match stack.weight {
                         ViewWeight::Stack => view.stack_weight = neighbor_weight,
                         ViewWeight::Grid => view.grid_weight = neighbor_weight,

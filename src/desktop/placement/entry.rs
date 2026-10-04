@@ -17,6 +17,7 @@ impl DesktopState {
         if !self.participates_in_layout(view) || self.is_floating(view) {
             return TiledEntry::Default;
         }
+        let group = self.remembered_group(view, destination);
         let restored = self.take_remembered_slot(view, destination);
         self.remember_slot(view);
         if let Some(restored) = restored {
@@ -25,7 +26,9 @@ impl DesktopState {
                 index = restored,
                 "entering a workspace at the remembered slot"
             );
-            return TiledEntry::Restored(restored);
+            return group.map_or(TiledEntry::Restored(restored), |group| {
+                TiledEntry::GroupRestored(restored, group)
+            });
         }
         let Some(record) = self.workspace(destination) else {
             return TiledEntry::Default;
@@ -71,6 +74,24 @@ impl DesktopState {
         index.map_or(TiledEntry::Default, TiledEntry::At)
     }
 
+    pub(in crate::desktop) fn remembered_group(
+        &self,
+        id: ViewId,
+        workspace: WorkspaceRef,
+    ) -> Option<crate::desktop::GroupId> {
+        let group = self
+            .view(id)?
+            .slot_memories
+            .iter()
+            .find(|memory| memory.workspace == workspace)?
+            .group?;
+        self.workspace(workspace)?
+            .tiled_order
+            .iter()
+            .any(|id| self.view(*id).is_some_and(|view| view.group == Some(group)))
+            .then_some(group)
+    }
+
     /// the remembered index for a view returning to `destination`, consuming
     /// that workspace's memory. An anchor that has since left the workspace
     /// answers `None`, which leaves the entry rule to place the view
@@ -86,17 +107,28 @@ impl DesktopState {
             .copied()
             .enumerate()
             .find(|(_, memory)| memory.workspace == destination)?;
-        let index = match memory.after {
-            None => Some(0),
-            Some(anchor) => self
-                .workspace(destination)
-                .and_then(|workspace| {
-                    workspace
-                        .tiled_order
-                        .iter()
-                        .position(|candidate| *candidate == anchor)
+        let group = self.remembered_group(view, destination);
+        let index = if let Some(group) = group {
+            self.workspace(destination)
+                .and_then(|record| {
+                    record.tiled_order.iter().rposition(|id| {
+                        self.view(*id).is_some_and(|view| view.group == Some(group))
+                    })
                 })
-                .map(|position| position.saturating_add(1)),
+                .map(|position| position + 1)
+        } else {
+            match memory.after {
+                None => Some(0),
+                Some(anchor) => self
+                    .workspace(destination)
+                    .and_then(|workspace| {
+                        workspace
+                            .tiled_order
+                            .iter()
+                            .position(|candidate| *candidate == anchor)
+                    })
+                    .map(|position| position.saturating_add(1)),
+            }
         };
         if index.is_some()
             && let Some(view) = self.views.iter_mut().find(|record| record.id == view)
@@ -135,7 +167,11 @@ impl DesktopState {
                         .iter()
                         .any(|candidate| candidate.workspace.id == memory.workspace)
             });
-            let memory = SlotMemory { workspace, after };
+            let memory = SlotMemory {
+                workspace,
+                after,
+                group: record.group,
+            };
             if let Some(existing) = record
                 .slot_memories
                 .iter_mut()

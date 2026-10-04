@@ -347,7 +347,7 @@ impl DesktopState {
             view_id,
             workspace.into(),
             Some(output_id),
-            entry,
+            self.carry_group_entry(view_id, entry),
             FloatingMigration::Translate,
         );
         if moved {
@@ -459,11 +459,10 @@ impl DesktopState {
         if let Some(cover) = self.cover_for_workspace(workspace_id.into()) {
             return Some(cover);
         }
-        let candidates = workspace
-            .tiled_order
-            .iter()
-            .chain(workspace.floating_stack.iter())
-            .copied()
+        let slots = self.tiled_projection(workspace_id.into());
+        let candidates = slots
+            .views()
+            .chain(workspace.floating_stack.iter().copied())
             .filter(|id| {
                 self.view(*id)
                     .is_some_and(|view| view.lifecycle == ViewLifecycle::Mapped && !view.minimized)

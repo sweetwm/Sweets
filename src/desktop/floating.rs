@@ -148,12 +148,14 @@ impl DesktopState {
         }
         if !floating {
             let workspace_id = view.workspace;
+            let group = self.remembered_group(id, workspace_id);
             let index = self.take_remembered_slot(id, workspace_id).unwrap_or(0);
             let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
                 return false;
             };
             view.floating_geometry = view.target;
             view.mode = ViewMode::Tiled;
+            view.group = group;
             // a pin carries one floating rectangle; a tiled view has a slot in
             // each workspace's layout instead, so tiling drops the pin
             if view.pinned.take().is_some() {
@@ -535,6 +537,7 @@ impl DesktopState {
         self.remember_slot(id);
         let view = &mut self.views[index];
         view.mode = ViewMode::Floating;
+        view.group = None;
         view.floating_geometry = geometry;
         let mapped = view.lifecycle == ViewLifecycle::Mapped;
         if mapped {

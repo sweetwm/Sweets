@@ -493,14 +493,21 @@ impl State {
     pub(crate) fn prepare_window_relayout_frame(
         &mut self,
         sampled_at: std::time::Duration,
+        ready_outputs: &[String],
     ) -> bool {
-        self.shell.prepare_window_relayout_frame(sampled_at)
+        self.shell
+            .prepare_window_relayout_frame(sampled_at, ready_outputs)
     }
 
     /// advances every live border crossfade.
     ///
     /// per turn rather than per output: a window's border is the same colour on
     /// every output it is drawn on
+    pub(crate) fn replace_tabs_paints(&mut self, tabs: sweets_config::TabsConfig) {
+        self.shell.replace_tabs_paints(tabs);
+        self.redraw_requested = true;
+    }
+
     pub(crate) fn prepare_border_frame(&mut self, sampled_at: std::time::Duration) -> bool {
         let captured = self.captured_view_ids();
         self.shell.prepare_border_frame(sampled_at, &captured)
@@ -558,8 +565,8 @@ impl State {
         self.shell.accept_window_resize_frame(output_name)
     }
 
-    pub(crate) fn accept_window_relayout_frame(&mut self) -> bool {
-        self.shell.accept_window_relayout_frame()
+    pub(crate) fn accept_window_relayout_frame(&mut self, output_name: &str) -> bool {
+        self.shell.accept_window_relayout_frame(output_name)
     }
 
     /// advances every live layer transition on one output, both halves.
@@ -679,5 +686,29 @@ impl State {
         {
             active.grab.ungrab(PopupUngrabStrategy::All);
         }
+    }
+}
+
+impl super::State {
+    pub(crate) fn take_tab_text_request(&mut self) -> Option<crate::notify::tabs::TabsRequest> {
+        let outputs = self
+            .outputs
+            .iter()
+            .map(|output| {
+                crate::notify::output_spec(
+                    output.output.name(),
+                    output.output.current_location(),
+                    output.size,
+                    output.output.current_scale().fractional_scale(),
+                )
+            })
+            .collect::<Vec<_>>();
+        self.shell.take_tab_text_request(&outputs)
+    }
+    pub(crate) fn retry_tab_text_render(&mut self) {
+        self.shell.retry_tab_text_render();
+    }
+    pub(crate) fn apply_tab_text_result(&mut self, result: crate::notify::tabs::TabsResult) {
+        self.redraw_requested |= self.shell.apply_tab_text_result(result);
     }
 }

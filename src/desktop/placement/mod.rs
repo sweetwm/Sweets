@@ -4,6 +4,7 @@ use crate::layout::LayoutRect;
 mod candidate;
 mod drop;
 mod entry;
+mod group;
 
 /// the window one pointer move grab is carrying, and whether that grab has
 /// travelled yet
@@ -19,11 +20,13 @@ pub(super) struct MoveOverlay {
 pub(super) struct TiledMoveVisual {
     pub(super) view_id: ViewId,
     pub(super) target: LayoutRect,
+    pub(super) group: Option<super::GroupId>,
 }
 
 pub(crate) struct TiledMove {
     view_id: ViewId,
     workspace: WorkspaceRef,
+    members: Vec<ViewId>,
     visual_origin: LayoutRect,
     slots: Vec<(ViewId, LayoutRect)>,
     layout: crate::layout::LayoutKind,
@@ -107,13 +110,9 @@ impl DesktopState {
             return false;
         }
         let workspace = view.workspace;
-        self.workspace(workspace).is_some_and(|workspace| {
-            workspace
-                .tiled_order
-                .iter()
-                .copied()
-                .any(|candidate| candidate != id && self.participates_in_tiled_layout(candidate))
-        })
+        self.tiled_projection(workspace)
+            .views()
+            .any(|candidate| candidate != id)
     }
 
     #[cfg(test)]
@@ -152,21 +151,23 @@ impl DesktopState {
             TiledMoveAnchor::Preserve => visual_origin,
             TiledMoveAnchor::CenterAt(point) => centered_target(visual_origin, point),
         };
+        let members = if self.view(id).and_then(|view| view.group).is_some() {
+            self.group_members(id)
+        } else {
+            vec![id]
+        };
         let workspace_record = self.workspace(workspace)?;
         let layout = workspace_record.layout;
-        let slots = workspace_record
-            .tiled_order
-            .iter()
-            .filter_map(|candidate| {
-                self.participates_in_layout(*candidate)
-                    .then(|| self.target(*candidate).map(|target| (*candidate, target)))
-                    .flatten()
-            })
+        let slots = self
+            .tiled_projection(workspace)
+            .views()
+            .filter_map(|candidate| self.target(candidate).map(|target| (candidate, target)))
             .collect();
         self.focus(id);
         let grab = TiledMove {
             view_id: id,
             workspace,
+            members,
             visual_origin,
             slots,
             layout,
@@ -175,6 +176,7 @@ impl DesktopState {
         self.tiled_move_visual = Some(TiledMoveVisual {
             view_id: id,
             target: visual_origin,
+            group: self.view(id).and_then(|view| view.group),
         });
         if !self.begin_move_overlay(id) {
             self.tiled_move_visual = None;
@@ -238,7 +240,14 @@ impl DesktopState {
         self.participates_in_layout(id)
             && self
                 .tiled_move_visual
-                .is_none_or(|visual| visual.view_id != id)
+                .is_none_or(|visual| !self.lifted_member(id, visual))
+    }
+
+    pub(super) fn lifted_member(&self, id: ViewId, visual: TiledMoveVisual) -> bool {
+        id == visual.view_id
+            || visual
+                .group
+                .is_some_and(|group| self.view(id).is_some_and(|view| view.group == Some(group)))
     }
 
     fn tiled_move_is_active(&self, id: ViewId) -> bool {

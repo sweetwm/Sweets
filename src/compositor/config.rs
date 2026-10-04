@@ -172,6 +172,7 @@ impl State {
             layout_styles_changed = report.layout_styles_changed,
             gaps_changed = report.gaps_changed,
             struts_changed = report.struts_changed,
+            tabs_changed = report.tabs_changed,
             border_changed = report.border_changed,
             window_changed = report.window_changed,
             blur_changed = report.blur_changed,
@@ -268,6 +269,13 @@ impl State {
         let layout_styles_changed = candidate.layout_styles() != previous.layout_styles();
         let gaps_changed = candidate.gaps() != previous.gaps();
         let struts_changed = candidate.layout().struts() != previous.layout().struts();
+        let tabs_changed = candidate.tabs() != previous.tabs();
+        let tabs_geometry_changed = candidate.tabs().height() != previous.tabs().height()
+            || candidate.tabs().gap() != previous.tabs().gap()
+            || candidate.tabs().hide_when_single() != previous.tabs().hide_when_single();
+        if tabs_changed && !tabs_geometry_changed {
+            self.replace_tabs_paints(candidate.tabs());
+        }
         let scrolling_changed = candidate.scrolling() != previous.scrolling();
         let border_changed = candidate.border() != previous.border();
         let window_changed = candidate.window() != previous.window();
@@ -505,6 +513,7 @@ impl State {
             || layout_styles_changed
             || gaps_changed
             || struts_changed
+            || tabs_geometry_changed
             || scrolling_changed
             || border_changed
             || monitor_rules_changed
@@ -522,6 +531,7 @@ impl State {
                 struts: struts_changed.then(|| candidate.layout().struts()),
                 border: border_changed.then(|| candidate.border()),
                 layout_styles: layout_styles_changed.then(|| candidate.layout_styles()),
+                tabs: tabs_geometry_changed.then(|| candidate.tabs()),
                 scrolling: scrolling_changed.then(|| candidate.scrolling()),
                 output_overrides: monitor_rules_changed.then(|| {
                     crate::desktop::OutputOverrides::from_resolved_rules(
@@ -625,6 +635,7 @@ impl State {
             layout_styles_changed,
             gaps_changed,
             struts_changed,
+            tabs_changed,
             border_changed,
             window_changed,
             blur_changed,
@@ -700,6 +711,7 @@ struct ConfigApplyReport {
     layout_styles_changed: bool,
     gaps_changed: bool,
     struts_changed: bool,
+    tabs_changed: bool,
     border_changed: bool,
     window_changed: bool,
     blur_changed: bool,
@@ -773,6 +785,7 @@ impl ConfigApplyReport {
             || self.layout_styles_changed
             || self.gaps_changed
             || self.struts_changed
+            || self.tabs_changed
             || self.border_changed
             || self.window_changed
             || self.blur_changed

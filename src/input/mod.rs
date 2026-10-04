@@ -67,6 +67,8 @@ pub(crate) struct InputState {
     pub(crate) pointer_target_root: Option<ObjectId>,
     pub(crate) pending_pointer_focus: Option<(ObjectId, Point<f64, Logical>)>,
     pub(crate) cursor_image: CursorImageStatus,
+    tab_cursor: bool,
+    tab_scroll: scroll::ScrollTicks,
     border_resize_cursor: Option<crate::desktop::ResizeEdge>,
     cursor_visibility: CursorVisibility,
     hide_on_key_press: bool,
@@ -97,6 +99,8 @@ impl InputState {
             pointer_target_root: None,
             pending_pointer_focus: None,
             cursor_image: CursorImageStatus::default_named(),
+            tab_cursor: false,
+            tab_scroll: Default::default(),
             border_resize_cursor: None,
             cursor_visibility: CursorVisibility::Visible,
             hide_on_key_press: config.cursor().hide_on_key_press(),
@@ -380,6 +384,32 @@ impl InputState {
             .match_button(button, binding_modifiers(modifiers), locked, Instant::now())
     }
 
+    pub(crate) fn set_tab_cursor(&mut self, hovered: bool) -> bool {
+        let changed = self.tab_cursor != hovered;
+        self.tab_cursor = hovered;
+        if !hovered {
+            self.tab_scroll.reset();
+        }
+        changed
+    }
+    pub(crate) fn tab_scroll_direction(
+        &mut self,
+        frame: &smithay::input::pointer::AxisFrame,
+    ) -> Option<crate::desktop::CycleDirection> {
+        self.tab_scroll
+            .accumulate(frame)
+            .map(|direction| match direction {
+                sweets_config::ScrollDirection::Down | sweets_config::ScrollDirection::Right => {
+                    crate::desktop::CycleDirection::Next
+                }
+                sweets_config::ScrollDirection::Up | sweets_config::ScrollDirection::Left => {
+                    crate::desktop::CycleDirection::Previous
+                }
+            })
+    }
+    pub(crate) fn suppress_button(&mut self, button: u32) {
+        self.shortcuts.suppress_button(button);
+    }
     pub(crate) fn release_suppressed_button(&mut self, button: u32) -> bool {
         self.shortcuts.release_suppressed_button(button)
     }

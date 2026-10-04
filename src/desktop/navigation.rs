@@ -89,24 +89,16 @@ impl DesktopState {
         let Some(target) = self.master_swap_target(workspace_id, current) else {
             return false;
         };
+        let projection = self.tiled_projection(workspace_id);
+        let (Some(current_span), Some(target_span)) =
+            (projection.span_for(current), projection.span_for(target))
+        else {
+            return false;
+        };
         let Some(workspace) = self.workspace_mut(workspace_id) else {
             return false;
         };
-        let Some(current_index) = workspace
-            .tiled_order
-            .iter()
-            .position(|view| *view == current)
-        else {
-            return false;
-        };
-        let Some(target_index) = workspace
-            .tiled_order
-            .iter()
-            .position(|view| *view == target)
-        else {
-            return false;
-        };
-        workspace.tiled_order.swap(current_index, target_index);
+        super::order::swap_spans(&mut workspace.tiled_order, current_span, target_span);
         self.retile_workspace(workspace_id);
         true
     }
@@ -142,7 +134,9 @@ impl DesktopState {
     ) -> bool {
         let Some(current) = self.focused() else {
             return self
-                .tiled_order()
+                .selected_workspace_id()
+                .map(|workspace| self.laid_out_tiles(workspace))
+                .unwrap_or_default()
                 .first()
                 .copied()
                 .is_some_and(|id| self.focus_and_reveal(id))
@@ -216,24 +210,16 @@ impl DesktopState {
         let Some(workspace_id) = self.workspace_for_view(current) else {
             return false;
         };
+        let projection = self.tiled_projection(workspace_id);
+        let (Some(current_span), Some(target_span)) =
+            (projection.span_for(current), projection.span_for(neighbor))
+        else {
+            return false;
+        };
         let Some(workspace) = self.workspace_mut(workspace_id) else {
             return false;
         };
-        let Some(current_index) = workspace
-            .tiled_order
-            .iter()
-            .position(|view| *view == current)
-        else {
-            return false;
-        };
-        let Some(neighbor_index) = workspace
-            .tiled_order
-            .iter()
-            .position(|view| *view == neighbor)
-        else {
-            return false;
-        };
-        workspace.tiled_order.swap(current_index, neighbor_index);
+        super::order::swap_spans(&mut workspace.tiled_order, current_span, target_span);
         self.retile_workspace(workspace_id);
         true
     }
@@ -319,6 +305,7 @@ impl DesktopState {
         self.set_layout(layout)
     }
 
+    #[cfg(test)]
     pub(super) fn tiled_order(&self) -> Vec<ViewId> {
         self.selected_workspace_id()
             .and_then(|id| self.workspace(id))
@@ -350,6 +337,16 @@ impl DesktopState {
     }
 
     /// the nearest candidate in "direction" and whether it is in-line
+    pub(super) fn group_neighbor(&self, current: ViewId, direction: Direction) -> Option<ViewId> {
+        let geometry = self
+            .tiled_projection(self.workspace_for_view(current)?)
+            .views()
+            .filter_map(|id| Some((id, self.target(id)?)))
+            .collect::<Vec<_>>();
+        self.directional_neighbor(current, direction, &geometry, NeighborPreference::TileOrder)
+            .map(|(id, _)| id)
+    }
+
     fn directional_neighbor(
         &self,
         current: ViewId,
@@ -359,9 +356,10 @@ impl DesktopState {
     ) -> Option<(ViewId, Alignment)> {
         let current_rect = geometry_for(geometry, current)?;
         let current_center = center(current_rect);
-        self.tiled_order()
-            .into_iter()
-            .filter(|candidate| *candidate != current)
+        let slots = self.tiled_projection(self.workspace_for_view(current)?);
+        slots
+            .views()
+            .filter(|candidate| *candidate != current && self.is_visible(*candidate))
             .filter_map(|candidate| {
                 let rect = geometry_for(geometry, candidate)?;
                 let candidate_center = center(rect);
@@ -375,19 +373,15 @@ impl DesktopState {
                             direction.cross_distance(current_center, candidate_center),
                         )
                     };
-                    let workspace = self
-                        .workspace_for_view(candidate)
-                        .and_then(|id| self.workspace(id));
                     // focus may return to a recent stack member, movement
                     // must not change its destination after focus repair
                     let recency = std::cmp::Reverse(match preference {
                         NeighborPreference::RecentFocus => self.focus_mark(candidate),
                         NeighborPreference::TileOrder => None,
                     });
-                    let order = workspace
-                        .into_iter()
-                        .flat_map(|workspace| workspace.tiled_order.iter())
-                        .position(|view| *view == candidate)
+                    let order = slots
+                        .views()
+                        .position(|view| view == candidate)
                         .unwrap_or(usize::MAX);
                     let alignment = if inline {
                         Alignment::Inline

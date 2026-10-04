@@ -247,7 +247,13 @@ impl DesktopState {
         let host = (self.visible_special.map(|visible| visible.id) == Some(id))
             .then(|| self.special_output())
             .flatten();
-        if !self.move_view_between_workspaces(view, target, host) {
+        if !self.move_view_between_workspaces_at(
+            view,
+            target,
+            host,
+            self.carry_group_entry(view, super::workspace::TiledEntry::Default),
+            super::workspace::FloatingMigration::Translate,
+        ) {
             return false;
         }
         if host.is_some() {

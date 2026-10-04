@@ -29,6 +29,11 @@ use crate::{
 };
 
 impl NativeOutput {
+    /// Eligibility before scene sampling; submission can still fail later.
+    pub(in crate::backend::native) fn render_ready(&self) -> bool {
+        self.powered && !self.page_flip.is_pending() && !self.queue_recovery.is_waiting()
+    }
+
     pub(in crate::backend::native) fn render_with_queue_recovery(
         &mut self,
         renderer: &mut GlesRenderer,

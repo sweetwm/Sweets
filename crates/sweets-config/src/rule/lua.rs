@@ -104,6 +104,7 @@ fn parse_rule(
     let mut monitor = None;
     let mut special = None;
     let mut floating = None;
+    let mut group = None;
     let mut pinned = None;
     let mut focus = None;
     let mut decorations = None;
@@ -165,6 +166,11 @@ fn parse_rule(
                 special = Some(SpecialName::parse(&name).ok_or_else(|| {
                     schema_error("window rule special must be a 1..=32 byte ASCII identifier")
                 })?);
+                Ok(())
+            }
+            "group" if api.accepts_opening() => {
+                opening_property = true;
+                group = Some(boolean_value(value, "window rule group")?);
                 Ok(())
             }
             "floating" if api.accepts_opening() => {
@@ -426,6 +432,7 @@ fn parse_rule(
         monitor,
         special,
         floating,
+        group,
         pinned,
         focus,
         decorations,

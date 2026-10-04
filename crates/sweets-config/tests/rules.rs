@@ -1115,3 +1115,32 @@ fn anchored_offsets_and_pointer_are_validated() -> Result<(), sweets_config::Con
     }
     Ok(())
 }
+
+#[test]
+fn later_group_rule_overrides_refusal_without_changing_placement() {
+    let config = sweets_config::load_source(
+        std::path::Path::new("/test/group.lua"),
+        br#"
+        sweets.window_rule({ backend = "xdg", group = false })
+        sweets.window_rule({ app_id = "join", group = true })
+        sweets.window_rule({ app_id = "placed", workspace = 2 })
+    "#,
+    )
+    .expect("group rules");
+    for (app, group, workspace) in [
+        ("ordinary", false, None),
+        ("join", true, None),
+        ("placed", false, Some(2)),
+    ] {
+        let policy = config
+            .resolve_opening_policy(&sweets_config::ViewIdentity::xdg(
+                Some(app.into()),
+                None,
+                false,
+                false,
+            ))
+            .expect("resolved");
+        assert_eq!(policy.group(), Some(group));
+        assert_eq!(policy.workspace(), workspace);
+    }
+}

@@ -35,9 +35,54 @@ pub(super) struct CapturedVisuals {
     pub(super) effects: Vec<super::SceneBlur>,
     pub(super) shadow: Option<super::SceneBorder>,
     pub(super) dim_around: Option<super::DimAroundRequest>,
+    pub(super) tabs: Vec<super::SceneElement>,
 }
 
 impl ShellState {
+    pub(super) fn replace_presented_tab_paints(&mut self, config: sweets_config::TabsConfig) {
+        self.presentation
+            .presented
+            .replace_tab_paints(config.clone());
+        for view in &mut self.views {
+            if let Some(super::transition::motion::GeometryMotion::Resize(resize)) =
+                &mut view.motion
+            {
+                resize.replace_outgoing_tab_paints(&config);
+            }
+        }
+        if let Some(active) = self
+            .presentation
+            .active
+            .as_mut()
+            .and_then(Transition::as_protocol_mut)
+        {
+            for (_, target) in &mut active.targets {
+                if let Some(tabs) = &mut target.tabs {
+                    tabs.config = config.clone();
+                }
+            }
+        }
+    }
+    pub(super) fn presented_tab_bar(&self, id: ViewId) -> Option<crate::desktop::TabBar> {
+        self.presentation
+            .presented
+            .view(id)
+            .map(|view| view.tabs().cloned())
+            .unwrap_or_else(|| self.desktop.tab_bar(id))
+            .or_else(|| {
+                let super::transition::motion::GeometryMotion::Resize(resize) = self
+                    .views
+                    .iter()
+                    .find(|view| view.id() == id)?
+                    .motion
+                    .as_ref()?
+                else {
+                    return None;
+                };
+                resize.outgoing_tabs().cloned()
+            })
+    }
+
     #[cfg(test)]
     pub(super) fn install_empty_held_presentation_for_test(&mut self) {
         self.presentation
@@ -127,6 +172,7 @@ impl ShellState {
         true
     }
 
+    #[track_caller]
     pub(super) fn capture_resize_presentation(&mut self) {
         self.settle_superseded_transitions(super::transition::ownership::CaptureSource::Topology);
         self.capture_resize_presentation_inner();
@@ -151,11 +197,11 @@ impl ShellState {
         let output_exclusive = self.view_presentation_is_output_confined(view_id);
         self.presentation.presented.set_view(
             view_id,
-            outer,
-            content,
+            (outer, content),
             output_name,
             output_exclusive,
             appearance,
+            self.presented_tab_bar(view_id),
         );
     }
 
@@ -239,11 +285,11 @@ impl ShellState {
             let drawn = self.resize_accepted_drawn(id);
             self.presentation.presented.set_view(
                 id,
-                outer,
-                content,
+                (outer, content),
                 output_name,
                 output_exclusive,
                 appearance,
+                self.presented_tab_bar(id),
             );
             self.presentation.presented.set_view_drawn(id, drawn);
         }
@@ -320,11 +366,11 @@ impl ShellState {
             );
             self.presentation.presented.set_view(
                 id,
-                outer,
-                content,
+                (outer, content),
                 output_name,
                 confined,
                 appearance,
+                self.presented_tab_bar(id),
             );
         }
     }
@@ -648,7 +694,9 @@ impl ShellState {
             output_name,
             self.presented_is_special(view_id),
         );
+        let tabs = self.capture_tab_elements(view_id, output_name, opening);
         Some(CapturedVisuals {
+            tabs,
             effects,
             shadow,
             dim_around,
@@ -942,11 +990,11 @@ impl ShellState {
         let output_exclusive = self.view_presentation_is_output_confined(view_id);
         self.presentation.presented.set_view(
             view_id,
-            outer,
-            content,
+            (outer, content),
             output_name,
             output_exclusive,
             appearance,
+            self.presented_tab_bar(view_id),
         );
     }
 
@@ -1013,11 +1061,11 @@ impl ShellState {
     ) {
         self.presentation.presented.set_view(
             view_id,
-            outer,
-            content,
+            (outer, content),
             output_name,
             output_exclusive,
             appearance,
+            self.presented_tab_bar(view_id),
         );
     }
 
@@ -1160,6 +1208,7 @@ impl ShellState {
                     ))
                 })?;
                 let target = PresentedTarget {
+                    tabs: self.desktop.tab_bar(id),
                     outer,
                     content,
                     output_name: output.to_owned(),
@@ -1398,15 +1447,16 @@ impl ShellState {
                     || self.resize_accepted_residual(*view_id),
                     |opening| Some(opening.residual),
                 );
-                let source_visual = self
-                    .resize_accepted_visual(*view_id)
-                    .unwrap_or_else(|| self.presented_appearance(view).into());
+                let source_visual = self.resize_accepted_visual(*view_id).unwrap_or_else(|| {
+                    super::transition::resize::ResizeVisual::from(self.presented_appearance(view))
+                        .with_tab_bar(self.presented_tab_bar(*view_id).is_some())
+                });
                 let source_visual = opening.map_or(source_visual, |opening| {
                     source_visual.during_opening(opening.fade, opening.scale)
                 });
                 let target_appearance =
                     self.current_presented_appearance(*view_id, target.outer)?;
-                Some(ReadyRelayoutCandidate {
+                let mut candidate = ReadyRelayoutCandidate {
                     id: *view_id,
                     source_outer,
                     source_content,
@@ -1414,10 +1464,26 @@ impl ShellState {
                     source_visual,
                     target_outer: target.outer,
                     target_content: target.content,
-                    target_visual: target_appearance.into(),
+                    target_visual: super::transition::resize::ResizeVisual::from(target_appearance)
+                        .with_tab_bar(target.tabs.is_some()),
                     residual,
                     recomposes: recomposing.contains(view_id),
-                })
+                    outgoing_tabs: matches!(
+                        active.layout_reposition,
+                        super::relayout::LayoutRepositionPolicy::TabbedColumn { .. }
+                    )
+                    .then(|| self.presented_tab_bar(*view_id))
+                    .flatten()
+                    .filter(|_| target.tabs.is_none()),
+                    tab_visibility: None,
+                };
+                self.apply_column_tab_transition(
+                    &mut candidate,
+                    &active.layout_reposition,
+                    &source_order,
+                    &target_order,
+                );
+                Some(candidate)
             })
             .collect::<Vec<_>>();
         let superseded_openings = candidates
@@ -1482,11 +1548,11 @@ impl ShellState {
                 if let Some(appearance) = appearance {
                     self.presentation.presented.set_view(
                         view_id,
-                        target.outer,
-                        target.content,
+                        (target.outer, target.content),
                         target.output_name,
                         target.confined,
                         appearance,
+                        target.tabs,
                     );
                 }
             }
@@ -1513,7 +1579,10 @@ impl ShellState {
         if should_begin_relayout(workspace_animation, interactive_resize) {
             let (changed, uncovered): (Vec<_>, Vec<_>) = candidates
                 .iter()
-                .filter(|candidate| participates_in_relayout(&source_order, candidate.id))
+                .filter(|candidate| {
+                    participates_in_relayout(&source_order, candidate.id)
+                        || candidate.tab_visibility.is_some()
+                })
                 .filter(|candidate| candidate.changes_geometry())
                 .cloned()
                 .partition(|candidate| {

@@ -174,6 +174,7 @@ impl SceneSurface {
 pub(crate) struct ResizeOutputOwnership {
     /// the output this transition started on, fixed for its whole run.
     source: String,
+    pacing_destination: bool,
     outputs: super::transition::motion::MotionOutputs,
 }
 
@@ -181,6 +182,7 @@ impl ResizeOutputOwnership {
     /// a resize that may be drawn only on the output it started on
     pub(crate) fn confined(source: String) -> Self {
         Self {
+            pacing_destination: false,
             source,
             outputs: super::transition::motion::MotionOutputs::Confined,
         }
@@ -189,8 +191,18 @@ impl ResizeOutputOwnership {
     pub(super) fn of_motion(motion: &super::transition::motion::GeometryMotion) -> Self {
         Self {
             source: motion.output_name().to_owned(),
+            pacing_destination: motion.pacing_output() != motion.output_name(),
             outputs: motion.outputs().clone(),
         }
+    }
+
+    pub(crate) fn paced_by(&self, output_name: &str) -> bool {
+        let pacing = if self.pacing_destination {
+            self.outputs.crossing_to().unwrap_or(&self.source)
+        } else {
+            &self.source
+        };
+        pacing == output_name
     }
 
     /// true while this resize may only be drawn on the output it started on
@@ -367,6 +379,7 @@ pub(crate) enum SceneElement {
     Border(SceneBorder),
     Solid(SceneSolid),
     Memory(SceneMemory),
+    TabText(super::tabs::text::SceneTabText),
     CloseFade(Box<SceneCloseFade>),
     OpenFade(Box<SceneOpenFade>),
     Resize(Box<SceneResize>),
@@ -383,6 +396,7 @@ impl SceneElement {
             Self::Border(border) => &border.output_name,
             Self::Solid(solid) => &solid.output_name,
             Self::Memory(memory) => &memory.output_name,
+            Self::TabText(text) => &text.output_name,
             Self::CloseFade(close) => &close.output_name,
             Self::OpenFade(open) => &open.destination.output_name,
             Self::Resize(resize) => &resize.destination.output_name,
@@ -418,6 +432,9 @@ impl SceneElement {
             }
             Self::Solid(solid) => solid.output_name == output_name,
             Self::Memory(memory) => memory.output_name == output_name,
+            Self::TabText(text) => {
+                text.output_name == output_name && text.clip.overlaps(output_geometry)
+            }
             Self::CloseFade(close) => output_owned_animation_visible(
                 &close.output_name,
                 output_name,
@@ -452,6 +469,7 @@ impl SceneElement {
             Self::Border(border) => border.special,
             Self::Solid(_) => false,
             Self::Memory(_) => false,
+            Self::TabText(text) => text.special,
             Self::CloseFade(close) => close.special,
             Self::OpenFade(open) => open.special,
             Self::Resize(resize) => resize.special,
@@ -486,6 +504,7 @@ pub(crate) struct PointerTarget {
     /// set only on compositor-owned window space `general.resize_on_border`
     /// lets a bare press resize; see [`border_resize`]
     pub(crate) resize_edge: Option<ResizeEdge>,
+    pub(crate) tab: Option<ViewId>,
 }
 
 impl ShellState {
@@ -578,6 +597,10 @@ impl ShellState {
         scene.extend(
             self.visual_presentation_order()
                 .into_iter()
+                .filter(|id| {
+                    self.tab_member_visibility(*id)
+                        != Some(super::transition::visibility::VisibilityDirection::Out)
+                })
                 .filter_map(|id| {
                     let frame = self.window_visual_frame(id)?;
                     let appearance = frame.appearance();
@@ -662,6 +685,7 @@ impl ShellState {
         detached.sort_by_key(|presentation| presentation.source_rank());
         for presentation in detached {
             if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
+                elements.extend(self.outgoing_tab_elements(presentation));
                 elements.push(replacement);
                 continue;
             }
@@ -693,6 +717,8 @@ impl ShellState {
             let special = frame.special();
             let blocked = purpose.blocks(appearance.block_out_from());
             let run_start = elements.len();
+            let bar = self.presented_tab_bar(id);
+            let tab_placement = self.tab_placement(id, &frame);
             let dim_around = self.view_dim_around(id, appearance, &output_name, special);
             // the dimmer is not part of the object, so it follows a
             // transition's progress rather than the alpha the object is drawn at
@@ -727,6 +753,10 @@ impl ShellState {
                                 sample.radius,
                             )
                         })
+                        .map(|mut effect| {
+                            effect.alpha *= sample.visibility;
+                            effect
+                        })
                         .collect();
                     let fill = self.border_fill(id, visually_focused);
                     let borders = self.views[index]
@@ -741,6 +771,7 @@ impl ShellState {
                         .map(|mut border| {
                             border.snapshot_owner = snapshot_owner;
                             border.special = special;
+                            border.fill = border.fill.scaled(sample.visibility);
                             border
                         })
                         .collect();
@@ -754,7 +785,9 @@ impl ShellState {
                                 mode: appearance.blur_mode(),
                                 strength: appearance.blur_strength(),
                                 finish: appearance.blur_finish(),
-                                alpha: appearance.backdrop_attenuation(),
+                                alpha: sweets_config::ViewOpacity::clamped(
+                                    appearance.backdrop_attenuation().value() * sample.visibility,
+                                ),
                             },
                             &output_name,
                             special,
@@ -781,20 +814,26 @@ impl ShellState {
                         )
                         .map(|mut dim| {
                             dim.snapshot_owner = snapshot_owner;
+                            dim.fill = dim.fill.scaled(sample.visibility);
                             dim
                         });
                     // the shadow follows the rectangle the renderer is drawing
                     // rather than the slot, so a window travelling to a new
                     // size carries it instead of leaving one behind
-                    let shadow = self.scene_shadow_for_view(
-                        index,
-                        sample.drawn.outer,
-                        sample.drawn.content,
-                        sample.radius,
-                        appearance,
-                        &output_name,
-                        visually_focused,
-                    );
+                    let shadow = self
+                        .scene_shadow_for_view(
+                            index,
+                            sample.drawn.outer,
+                            sample.drawn.content,
+                            sample.radius,
+                            appearance,
+                            &output_name,
+                            visually_focused,
+                        )
+                        .map(|mut shadow| {
+                            shadow.fill = shadow.fill.scaled(sample.visibility);
+                            shadow
+                        });
                     let fallback_shadow = fallback_shadow_element(
                         sample.target.outer,
                         sample.target.content,
@@ -1222,6 +1261,21 @@ impl ShellState {
                 block_out.clip = slide_clip;
                 elements.push(SceneElement::Border(block_out));
             }
+            if let Some(bar) = bar {
+                let mut tabs = self.tab_elements(
+                    &bar,
+                    tab_placement.outer,
+                    &output_name,
+                    exclusive_output,
+                    special,
+                    tab_placement.clip,
+                    tab_placement.transform,
+                );
+                if self.tab_labels_blocked(&bar, purpose) {
+                    tabs.retain(|element| !matches!(element, SceneElement::TabText(_)));
+                }
+                elements.splice(run_start..run_start, tabs);
+            }
             if insert_hint.as_ref().is_some_and(|(_, owner)| *owner == id) {
                 elements.extend(
                     insert_hint
@@ -1231,8 +1285,10 @@ impl ShellState {
             }
         }
         elements.extend(insert_hint.map(|(hint, _)| SceneElement::Border(hint)));
+
         for presentation in self.outgoing_of(super::OutgoingKind::is_vacated_slot) {
             if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
+                elements.extend(self.outgoing_tab_elements(presentation));
                 elements.push(replacement);
                 continue;
             }
@@ -1246,6 +1302,10 @@ impl ShellState {
         if probing {
             self.observe_drawn_coverage(&drawn);
         }
+        elements.retain(|element| match element {
+            SceneElement::TabText(text) => text.allowed(purpose),
+            _ => true,
+        });
         elements
     }
 
@@ -1384,6 +1444,19 @@ impl ShellState {
         self.managed_surface_under(point, |_| true)
     }
 
+    pub(in crate::shell) fn drop_tab_under(
+        &self,
+        point: (f64, f64),
+        dragged: ViewId,
+    ) -> Option<ViewId> {
+        let point = Point::from(point);
+        if self.unmanaged_x11_under(point).is_some() {
+            return None;
+        }
+        self.managed_surface_under(point, |id| id != dragged)
+            .and_then(|target| target.tab)
+    }
+
     pub(crate) fn special_surface_under(
         &self,
         point: Point<f64, Logical>,
@@ -1405,7 +1478,10 @@ impl ShellState {
         // until every window has declined it outright
         let mut margin: Option<PointerTarget> = None;
         for id in order {
-            if !include(id) {
+            if !include(id)
+                || self.tab_member_visibility(id)
+                    == Some(super::transition::visibility::VisibilityDirection::Out)
+            {
                 continue;
             }
             let Some(frame) = self.window_visual_frame(id) else {
@@ -1417,6 +1493,20 @@ impl ShellState {
                 .is_some_and(|clip| !clip.to_f64().contains(point))
             {
                 continue;
+            }
+            if let Some(tab) = self.tab_under(id, &frame, point) {
+                return Some(PointerTarget {
+                    surface: None,
+                    location: point,
+                    focus_surface: self
+                        .views
+                        .iter()
+                        .find(|view| view.id() == tab)?
+                        .root_surface()
+                        .clone(),
+                    resize_edge: None,
+                    tab: Some(tab),
+                });
             }
             let resize_edge = border_resize
                 .then(|| self.border_resize_edge(id, &frame, point))
@@ -1449,6 +1539,7 @@ impl ShellState {
                         location: location.to_f64(),
                         focus_surface: root.clone(),
                         resize_edge: None,
+                        tab: None,
                     },
                 )
             }) {
@@ -1461,6 +1552,7 @@ impl ShellState {
                     location: point,
                     focus_surface: root,
                     resize_edge,
+                    tab: None,
                 });
             }
             if margin.is_none()
@@ -1471,6 +1563,7 @@ impl ShellState {
                     location: point,
                     focus_surface: root,
                     resize_edge: Some(edge),
+                    tab: None,
                 });
             }
         }
@@ -1879,6 +1972,7 @@ mod tests {
         let drawn = Rectangle::new((10, 10).into(), (40, 40).into());
         let crossing = ResizeOutputOwnership {
             source: "left".to_owned(),
+            pacing_destination: false,
             outputs: super::super::transition::motion::MotionOutputs::Crossing("right".to_owned()),
         };
         assert!(crossing.visible_on(drawn, "left", left));

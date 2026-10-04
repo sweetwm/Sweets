@@ -16,6 +16,19 @@ impl BindingAction {
         use ResizeAxis::{Horizontal, Vertical};
         use ResizeDirection::{Grow, Shrink};
         match self {
+            Self::GroupToggle => "group_toggle",
+            Self::GroupLeave => "group_leave",
+            Self::GroupJoin(direction) => by_direction(
+                *direction,
+                [
+                    "group_join_left",
+                    "group_join_right",
+                    "group_join_up",
+                    "group_join_down",
+                ],
+            ),
+            Self::Tab(_) => "tab",
+            Self::TabMove(_) => "tab_move",
             Self::Actions(_) => "actions",
             Self::Noop => "noop",
             Self::Spawn(_) => "spawn",
@@ -222,6 +235,14 @@ impl BindingAction {
             Self::SwitchWorkspace { number, .. } | Self::MoveToWorkspace(number) => {
                 Some(number.to_string())
             }
+            Self::Tab(crate::TabSelection::Index(index)) => Some(index.to_string()),
+            Self::Tab(crate::TabSelection::Cycle(direction)) | Self::TabMove(direction) => Some(
+                match direction {
+                    CycleDirection::Next => "next",
+                    CycleDirection::Previous => "prev",
+                }
+                .to_owned(),
+            ),
             Self::SetLayout(layout) => Some(layout.name().to_owned()),
             Self::FocusOutputTarget(selector) => {
                 Some(without_control(&crate::output::describe(selector)))
