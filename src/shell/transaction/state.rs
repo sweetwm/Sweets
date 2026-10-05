@@ -256,6 +256,12 @@ impl Presentation {
             .is_some_and(|transition| matches!(transition, super::state::Transition::Protocol(_)))
     }
 
+    pub(crate) fn holds_configures(&self) -> bool {
+        // queued round has not installed its fences yet. Let it emit the
+        // target configure after the previous renderer sample materializes
+        self.is_active() || self.queued
+    }
+
     pub(crate) fn defer_configure(&mut self) {
         self.deferred_configure = true;
     }

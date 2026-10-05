@@ -17,7 +17,7 @@ impl ShellState {
     }
 
     pub(super) fn sync_toplevel_configures(&mut self) -> bool {
-        if self.presentation.is_active() {
+        if self.presentation.holds_configures() {
             self.presentation.defer_configure();
             return false;
         }
@@ -61,7 +61,7 @@ impl ShellState {
     }
 
     pub(super) fn sync_toplevel_configure(&mut self, id: crate::desktop::ViewId) -> bool {
-        if self.presentation.is_active() {
+        if self.presentation.holds_configures() {
             self.presentation.defer_configure();
             return false;
         }
