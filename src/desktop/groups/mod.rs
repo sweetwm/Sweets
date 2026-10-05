@@ -168,14 +168,9 @@ impl DesktopState {
                 .copied()
                 .find(|id| self.participates_in_tiled_layout(*id))
                 .or(Some(order[index]));
-            let weights = first.and_then(|id| self.view(id)).map(|view| {
-                (
-                    view.stack_weight,
-                    view.grid_weight,
-                    view.column_weight,
-                    view.column_width,
-                )
-            });
+            let shape = first
+                .and_then(|id| self.view(id))
+                .map(|view| (view.slot_weights(), view.column_width));
             // A group owns one strip column, even when the layout changes later.
             let existing = first
                 .and_then(|id| self.view(id))
@@ -197,10 +192,8 @@ impl DesktopState {
                 if let Some(view) = self.views.iter_mut().find(|view| view.id == *id) {
                     view.group = group;
                     view.column = Some(column);
-                    if let Some((stack, grid, column_weight, width)) = weights {
-                        view.stack_weight = stack;
-                        view.grid_weight = grid;
-                        view.column_weight = column_weight;
+                    if let Some((weights, width)) = shape {
+                        view.set_slot_weights(weights);
                         view.column_width = width;
                     }
                 }
@@ -324,25 +317,18 @@ impl DesktopState {
             return false;
         };
         self.detach_group(id);
-        let Some(weights) = self.view(target).map(|view| {
-            (
-                view.stack_weight,
-                view.grid_weight,
-                view.column_weight,
-                view.column,
-                view.column_width,
-            )
-        }) else {
+        let Some((weights, column, width)) = self
+            .view(target)
+            .map(|view| (view.slot_weights(), view.column, view.column_width))
+        else {
             return false;
         };
         for member in [id, target] {
             if let Some(view) = self.views.iter_mut().find(|view| view.id == member) {
                 view.group = Some(group);
-                view.stack_weight = weights.0;
-                view.grid_weight = weights.1;
-                view.column_weight = weights.2;
-                view.column = weights.3;
-                view.column_width = weights.4;
+                view.set_slot_weights(weights);
+                view.column = column;
+                view.column_width = width;
             }
         }
         if let Some(record) = self.workspace_mut(workspace) {

@@ -330,17 +330,15 @@ impl DesktopState {
             .members
             .first()
             .and_then(|id| self.view(*id))
-            .map(|view| (view.stack_weight, view.grid_weight, view.column_weight));
+            .map(|view| view.slot_weights());
         self.detach_group(current);
         self.join_column(current, target.column);
         if let Some(view) = self.views.iter_mut().find(|view| view.id == current) {
             view.group = target_group;
             if target_group.is_some()
-                && let Some((stack, grid, column)) = weights
+                && let Some(weights) = weights
             {
-                view.stack_weight = stack;
-                view.grid_weight = grid;
-                view.column_weight = column;
+                view.set_slot_weights(weights);
             }
         }
         // a column to the right loses one index when current leaves before it
