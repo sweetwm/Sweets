@@ -82,24 +82,14 @@ impl DesktopState {
     pub(in crate::desktop) fn admit_opening_group(&mut self, id: ViewId) -> Option<usize> {
         let placement = self.view(id)?.opening_group?;
         let index = self.opening_group_index(id, placement);
-        let weights = index
+        let shape = index
             .and_then(|_| self.view(placement.after))
-            .map(|anchor| {
-                (
-                    anchor.stack_weight,
-                    anchor.grid_weight,
-                    anchor.column_weight,
-                    anchor.column,
-                    anchor.column_width,
-                )
-            });
+            .map(|anchor| (anchor.slot_weights(), anchor.column, anchor.column_width));
         if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
             view.opening_group = None;
-            if let Some((stack, grid, weight, column, width)) = weights {
+            if let Some((weights, column, width)) = shape {
                 view.group = Some(placement.group);
-                view.stack_weight = stack;
-                view.grid_weight = grid;
-                view.column_weight = weight;
+                view.set_slot_weights(weights);
                 view.column = column;
                 view.column_width = width;
             }

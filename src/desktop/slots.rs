@@ -1,6 +1,30 @@
 //! layout slots projected from the authoritative window order
 
-use super::{DesktopState, ViewId, WorkspaceRef};
+use super::{DesktopState, ViewId, ViewRecord, WorkspaceRef};
+
+/// Per-view weights shared by a group; column identity and width have separate policies.
+#[derive(Clone, Copy)]
+pub(super) struct SlotWeights {
+    stack: u32,
+    grid: u32,
+    column: u32,
+}
+
+impl ViewRecord {
+    pub(super) fn slot_weights(&self) -> SlotWeights {
+        SlotWeights {
+            stack: self.stack_weight,
+            grid: self.grid_weight,
+            column: self.column_weight,
+        }
+    }
+
+    pub(super) fn set_slot_weights(&mut self, weights: SlotWeights) {
+        self.stack_weight = weights.stack;
+        self.grid_weight = weights.grid;
+        self.column_weight = weights.column;
+    }
+}
 
 /// A layout representative and the inclusive span it occupies in window order.
 #[derive(Clone)]

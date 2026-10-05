@@ -60,12 +60,8 @@ impl DesktopState {
         let Some(group) = view.group else {
             return false;
         };
-        let weights = (
-            view.stack_weight,
-            view.grid_weight,
-            view.column_weight,
-            view.column_width,
-        );
+        let weights = view.slot_weights();
+        let width = view.column_width;
         let Some(index) = self
             .workspace(workspace)
             .and_then(|record| record.tiled_order.iter().position(|id| *id == member))
@@ -110,10 +106,8 @@ impl DesktopState {
             if let Some(view) = self.views.iter_mut().find(|view| view.id == *id) {
                 view.group = Some(group);
                 view.column = None;
-                view.stack_weight = weights.0;
-                view.grid_weight = weights.1;
-                view.column_weight = weights.2;
-                view.column_width = weights.3;
+                view.set_slot_weights(weights);
+                view.column_width = width;
             }
         }
         self.retile_workspace(source);
