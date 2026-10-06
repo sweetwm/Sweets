@@ -456,14 +456,14 @@ mod tests {
     fn repeated_short_lived_children_are_reaped() {
         let config = sweets_config::load_source(
             Path::new("process-test.lua"),
-            br#"sweets.bind("SUPER+F12", "spawn", { "/bin/true" })"#,
+            br#"sweets.bind("SUPER+F12", "spawn", { "true" })"#,
         )
         .unwrap_or_else(|error| panic!("test config must load: {error}"));
         let command = config
             .bindings()
             .iter()
             .find_map(|binding| match binding.action() {
-                BindingAction::Spawn(command) if command.program() == "/bin/true" => Some(command),
+                BindingAction::Spawn(command) if command.program() == "true" => Some(command),
                 _ => None,
             })
             .unwrap_or_else(|| panic!("test command must exist"));
@@ -509,7 +509,7 @@ mod tests {
         launcher.retain_managed_environment(&[String::from("SWEETS_TEST_PRIOR")]);
         launcher.replace_environment(defaults.environment());
 
-        let mut command = Command::new("/bin/true");
+        let mut command = Command::new("true");
         launcher.configure(&mut command, false);
         let managed = command
             .get_envs()
@@ -531,7 +531,7 @@ mod tests {
         }));
 
         launcher.replace_cursor(defaults.cursor());
-        let mut restored = Command::new("/bin/true");
+        let mut restored = Command::new("true");
         launcher.configure(&mut restored, false);
         assert!(restored.get_envs().all(|(name, _)| name != "XCURSOR_THEME"));
         assert!(restored.get_envs().any(|(name, value)| {
@@ -624,7 +624,7 @@ mod tests {
             configured.environment(),
             configured.cursor(),
         );
-        let mut command = Command::new("/bin/true");
+        let mut command = Command::new("true");
         absent.configure(&mut command, false);
         assert!(
             command
@@ -639,7 +639,7 @@ mod tests {
             configured.cursor(),
             Some(OsString::from(":42")),
         );
-        let mut command = Command::new("/bin/true");
+        let mut command = Command::new("true");
         present.configure(&mut command, false);
         assert!(command.get_envs().any(|(name, value)| {
             name == "DISPLAY" && value == Some(std::ffi::OsStr::new(":42"))
@@ -650,7 +650,7 @@ mod tests {
     fn portable_startup_shutdown_escalates_and_reaps_the_direct_child() {
         let config = sweets_config::load_source(
             Path::new("shutdown-test.lua"),
-            br#"sweets.exec_once({ "/bin/sh", "-c", "trap '' TERM; sleep 30" })"#,
+            br#"sweets.exec_once({ "sh", "-c", "trap '' TERM; sleep 30" })"#,
         )
         .unwrap_or_else(|error| panic!("test config must load: {error}"));
         let mut launcher = ProcessLauncher::new(
