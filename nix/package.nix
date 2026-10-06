@@ -44,7 +44,8 @@ in
       };
     };
 
-    cargoBuildFlags = ["--workspace"];
+    cargoBuildFlags = ["--workspace" "--all-features"];
+    cargoTestFlags = ["--workspace" "--all-targets" "--all-features"];
 
     nativeBuildInputs = [
       pkg-config
@@ -76,9 +77,7 @@ in
       ]);
     };
 
-    # Several tests spawn /bin/true or /usr/bin/true, which don't exist in the
-    # Nix build sandbox. CI runs the full test suite instead.
-    doCheck = false;
+    doCheck = true;
 
     postInstall = ''
       # Loaded as the base layer before ~/.config/sweets/sweets.lua

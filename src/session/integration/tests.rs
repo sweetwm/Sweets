@@ -24,7 +24,7 @@ fn timed_out_optional_helper_advances_to_startup() {
         sweets_config::Config::default().cursor(),
     );
     assert!(processes.launch_helper(
-        Path::new("/usr/bin/sleep"),
+        Path::new("sleep"),
         &[OsString::from("30")],
         ProcessTag::SessionReset,
     ));
@@ -44,7 +44,7 @@ fn timed_out_portal_refresh_does_not_block_startup() {
         sweets_config::Config::default().cursor(),
     );
     assert!(processes.launch_helper(
-        Path::new("/usr/bin/sleep"),
+        Path::new("sleep"),
         &[OsString::from("30")],
         ProcessTag::PortalRefresh,
     ));
@@ -64,7 +64,7 @@ fn stale_environment_cleanup_precedes_activation_and_target_start() {
         sweets_config::Config::default().cursor(),
     );
     let mut manager = manager_in_phase(StartupPhase::Pending);
-    manager.systemctl = Some(Path::new("/usr/bin/true").to_path_buf());
+    manager.systemctl = Some(Path::new("true").to_path_buf());
     manager.helper_deadline = None;
     manager.managed_environment = ManagedEnvironment::from_sets(
         [String::from("GTK_IM_MODULE")].into_iter().collect(),
@@ -108,7 +108,7 @@ fn xwayland_display_refresh_waits_for_startup_then_runs_bounded() {
         sweets_config::Config::default().cursor(),
     );
     let mut manager = manager_in_phase(StartupPhase::Pending);
-    manager.dbus_update = Some(Path::new("/usr/bin/true").to_path_buf());
+    manager.dbus_update = Some(Path::new("true").to_path_buf());
     manager.helper_deadline = None;
 
     manager.refresh_activation_environment(&mut processes);

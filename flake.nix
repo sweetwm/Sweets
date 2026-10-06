@@ -26,9 +26,34 @@
     devShells = forAllSystems (pkgs: {
       default = pkgs.mkShell {
         inputsFrom = [self.packages.${pkgs.stdenv.hostPlatform.system}.sweets];
-        packages = [pkgs.cargo-deny];
-        # Lets `cargo run` binaries dlopen() libEGL/libwayland-client
+        packages = with pkgs; [
+          rustup
+          cargo-deny
+          shellcheck
+          desktop-file-utils
+          (python3.withPackages (python: [python.pygobject3]))
+          gobject-introspection
+          gtk3 # private GTK/modal and portal fixtures
+          wayland-scanner
+          wayland-protocols
+          foot
+          grim
+          xwayland
+          xterm
+          libx11
+          libxrandr
+          libxext
+          libxfixes
+          xprop
+          xwininfo
+          xeyes
+          glib
+        ];
+        # Cargo artifacts also need these when run outside `nix develop`.
+        # libGL is used by the private EGL fixtures; EGL/Wayland by Smithay.
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [pkgs.libglvnd pkgs.wayland];
+        RUSTFLAGS = "-C link-arg=-Wl,-rpath,${pkgs.lib.makeLibraryPath [pkgs.libglvnd pkgs.wayland]}";
+        CARGO_BUILD_JOBS = "2";
       };
     });
 
