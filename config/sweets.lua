@@ -143,14 +143,14 @@ sweets.bind("MOD+Shift+Down", "move_down")
 
 -- Select adjacent outputs. Add Shift to move the focused window.
 for _, binding in ipairs({
-    { "H", "left" },
-    { "L", "right" },
-    { "K", "up" },
-    { "J", "down" },
-    { "Left", "left" },
+    { "H",     "left" },
+    { "L",     "right" },
+    { "K",     "up" },
+    { "J",     "down" },
+    { "Left",  "left" },
     { "Right", "right" },
-    { "Up", "up" },
-    { "Down", "down" },
+    { "Up",    "up" },
+    { "Down",  "down" },
 }) do
     local key, direction = binding[1], binding[2]
     sweets.bind("MOD+Ctrl+" .. key, "focus_output_" .. direction)
@@ -195,14 +195,20 @@ sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 
 -- Commands and media
 
-sweets.bind("XF86AudioRaiseVolume", "spawn", { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+", }, { all_modes = true, allow_when_locked = true, repeating = true })
-sweets.bind("XF86AudioLowerVolume", "spawn", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-", }, { all_modes = true, allow_when_locked = true, repeating = true })
-sweets.bind("XF86AudioMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle", }, { all_modes = true, allow_when_locked = true })
-sweets.bind("XF86AudioMicMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle", }, { all_modes = true, allow_when_locked = true })
+sweets.bind("XF86AudioRaiseVolume", "spawn", { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+", },
+    { all_modes = true, allow_when_locked = true, repeating = true })
+sweets.bind("XF86AudioLowerVolume", "spawn", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-", },
+    { all_modes = true, allow_when_locked = true, repeating = true })
+sweets.bind("XF86AudioMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle", },
+    { all_modes = true, allow_when_locked = true })
+sweets.bind("XF86AudioMicMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle", },
+    { all_modes = true, allow_when_locked = true })
 
 -- Backlight brightness: step 5%.
-sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+", }, { all_modes = true, allow_when_locked = true, repeating = true })
-sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-", }, { all_modes = true, allow_when_locked = true, repeating = true })
+sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+", },
+    { all_modes = true, allow_when_locked = true, repeating = true })
+sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-", },
+    { all_modes = true, allow_when_locked = true, repeating = true })
 
 -- Turn the touchpad off and on again. A reload restores the configured value.
 sweets.bind("XF86TouchpadToggle", "toggle_input", "touchpad")

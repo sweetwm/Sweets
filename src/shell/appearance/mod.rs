@@ -509,7 +509,7 @@ impl ShellState {
             .iter()
             .enumerate()
             .filter_map(|(index, view)| {
-                let identity = view.opening_decision()?.identity();
+                let identity = view.appearance_identity()?;
                 Some((index, next.resolve(identity)))
             })
             .collect::<Vec<_>>();

@@ -86,8 +86,10 @@ impl ShellState {
         {
             let (mut decision, error) = self.opening_rules.resolve(identity);
             self.apply_opening_decision(id, &mut decision, error, pointer);
-            let appearance = self.appearance_rules.resolve(decision.identity());
             self.views[index].set_opening_decision(decision);
+        }
+        if let Some(identity) = self.views[index].refresh_initial_appearance_identity() {
+            let appearance = self.appearance_rules.resolve(identity);
             self.views[index].set_appearance_decision(appearance);
             // the ring width is geometry, so it has to reach the desktop
             // before the initial content target below is derived
@@ -157,6 +159,15 @@ impl ShellState {
                         decision.identity().is_dialog() || decision.identity().is_transient()
                     });
                 let kind = self.views[index].record_map();
+                if kind == ToplevelMapKind::Initial {
+                    debug!(
+                        ?id,
+                        app_id = self.views[index].appearance_identity().and_then(|identity| identity.app_id()),
+                        opacity = self.views[index].appearance_decision().opacity(),
+                        blur = ?self.views[index].appearance_decision().blur(),
+                        "resolved initial view appearance"
+                    );
+                }
                 self.capture_resize_presentation();
                 let focus_new =
                     self.desktop.auto_focus_on_map(id) && !self.desktop.hidden_special_contains(id);
