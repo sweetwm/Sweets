@@ -14,7 +14,10 @@ impl Fixture {
     fn new() -> Result<Self, Box<dyn Error>> {
         let binary_dir = Path::new(env!("CARGO_BIN_EXE_sweets"))
             .parent()
-            .ok_or("test binary has no parent directory")?;
+            .ok_or("test binary has no parent directory")?
+            // Included sources report canonical paths, including when target
+            // is a symlink to a cache outside the source checkout.
+            .canonicalize()?;
         let path = binary_dir.join(format!(
             "sweets-check-config-{}-{}",
             process::id(),

@@ -48,32 +48,23 @@ pub(super) struct View {
     committed_geometry: Option<Rectangle<i32, Logical>>,
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     mapped_once: bool,
-    /// stamped at first map, reload and remap never renew protection
     close_protected_until: Option<Instant>,
     pub(super) pending_open_fade: bool,
     pub(super) pending_restore_fade: bool,
     pub(super) pending_restore_barrier: Option<smithay::wayland::compositor::Barrier>,
     opening: Option<OpeningDecision>,
+    appearance_identity: Option<sweets_config::ViewIdentity>,
     appearance: AppearanceDecision,
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
-    /// the view's border colour and the crossfade carrying it, if one is
-    /// running. See [`BorderFade`] for why it is derived rather than pushed.
     pub(super) border_fade: BorderFade,
     pub(super) shadow_fade: BorderFade,
-    /// the view's whole-content opacity and the crossfade carrying it, the
-    /// other half of the same focus change. See [`OpacityFade`]
     pub(super) opacity_fade: OpacityFade,
-    /// runtime request to draw this view fully opaque in every focus and drag state
     pub(super) opacity_override: bool,
-    /// the view's geometry motion, if one is running. See
-    /// [`super::transition::motion::GeometryMotion`] for why this is one field.
     pub(super) motion: Option<super::transition::motion::GeometryMotion>,
     pub(super) open: Option<super::transition::open::OpeningPresentation>,
     content_revision: u64,
-    /// the owning client missed its ping deadline and has not answered since
     pub(super) unresponsive: bool,
-    /// a spawn origin redeemed before the opening decision could read it
     pub(super) spawn_origin: Option<crate::desktop::WorkspaceRef>,
 }
 
@@ -92,6 +83,7 @@ impl View {
             pending_restore_fade: false,
             pending_restore_barrier: None,
             opening: None,
+            appearance_identity: None,
             appearance: AppearanceDecision::default(),
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
@@ -126,6 +118,7 @@ impl View {
             pending_open_fade: false,
             pending_restore_fade: false,
             pending_restore_barrier: None,
+            appearance_identity: Some(opening.identity().clone()),
             opening: Some(opening),
             appearance,
             size_hint_floating_reason: None,
@@ -231,6 +224,32 @@ impl View {
 
     pub(super) fn set_appearance_decision(&mut self, appearance: AppearanceDecision) {
         self.appearance = appearance;
+    }
+
+    pub(super) fn appearance_identity(&self) -> Option<&sweets_config::ViewIdentity> {
+        self.appearance_identity.as_ref()
+    }
+
+    /// accept metadata sent after the empty configure handshake, until the
+    /// first buffer maps. Reloads and remaps continue using that same identity
+    pub(super) fn refresh_initial_appearance_identity(
+        &mut self,
+    ) -> Option<&sweets_config::ViewIdentity> {
+        if self.has_mapped() || self.is_x11() {
+            return None;
+        }
+        let opening = self.opening.as_ref()?.identity();
+        let metadata = self.metadata();
+        self.appearance_identity = Some(
+            sweets_config::ViewIdentity::xdg(
+                metadata.app_id,
+                metadata.title,
+                opening.is_dialog(),
+                opening.is_transient(),
+            )
+            .with_at_startup(opening.is_at_startup()),
+        );
+        self.appearance_identity.as_ref()
     }
 
     pub(super) fn appearance_decision(&self) -> AppearanceDecision {
