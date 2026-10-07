@@ -83,7 +83,7 @@ impl State {
         self.ipc.resume_events(query)
     }
 
-    pub(super) fn ipc_observed_state(&self) -> Result<ObservedState, sweets_ipc::IpcError> {
+    pub(super) fn ipc_observed_state(&mut self) -> Result<ObservedState, sweets_ipc::IpcError> {
         let view_snapshots = self.ipc_view_snapshots();
         bounded_count(
             view_snapshots.len(),
@@ -110,6 +110,7 @@ impl State {
             workspaces: self.ipc_workspaces()?,
             outputs: self.ipc_outputs()?,
             inputs: self.ipc_inputs()?,
+            keyboard: self.ipc_keyboard()?,
             config: self.active_config.ipc_snapshot(),
             locked: self.is_session_locked(),
             shutdown_requested: self.shutdown_requested,

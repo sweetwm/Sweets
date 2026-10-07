@@ -17,19 +17,21 @@ pub enum EventFilter {
     Workspace,
     Output,
     Input,
+    Keyboard,
     Config,
     Lock,
     Shutdown,
 }
 
 impl EventFilter {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Focus,
         Self::Window,
         Self::WindowMetadata,
         Self::Workspace,
         Self::Output,
         Self::Input,
+        Self::Keyboard,
         Self::Config,
         Self::Lock,
         Self::Shutdown,
@@ -43,6 +45,7 @@ impl EventFilter {
             Self::Workspace => "workspace",
             Self::Output => "output",
             Self::Input => "input",
+            Self::Keyboard => "keyboard",
             Self::Config => "config",
             Self::Lock => "lock",
             Self::Shutdown => "shutdown",
@@ -111,6 +114,8 @@ pub enum EventKind {
     Workspace(WorkspaceEvent),
     Output(OutputEvent),
     Input(InputEvent),
+    /// the seat's keyboard snapshot changed, refetch keyboard query
+    Keyboard,
     Config(ConfigEvent),
     Lock(LockEvent),
     Shutdown,
@@ -125,6 +130,7 @@ impl EventKind {
             Self::Workspace(_) => EventFilter::Workspace,
             Self::Output(_) => EventFilter::Output,
             Self::Input(_) => EventFilter::Input,
+            Self::Keyboard => EventFilter::Keyboard,
             Self::Config(_) => EventFilter::Config,
             Self::Lock(_) => EventFilter::Lock,
             Self::Shutdown => EventFilter::Shutdown,

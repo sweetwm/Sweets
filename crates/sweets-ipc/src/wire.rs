@@ -198,6 +198,43 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_frames_reject_unknown_state_fields_and_retain_tracking_and_group() {
+        let response = Response::success(
+            1,
+            crate::ResponseData::Keyboard(crate::KeyboardSnapshot {
+                layouts: vec!["English (US)".to_owned(), "Latvian".to_owned()],
+                active_layout: 1,
+                track_layout: crate::KeyboardTrackLayout::Window,
+            }),
+        );
+        let encoded = encode_response(&response).expect("keyboard response should encode");
+        assert_eq!(
+            decode_response(&encoded).expect("keyboard response should decode"),
+            response
+        );
+        let extra = String::from_utf8(encoded)
+            .expect("wire JSON is UTF-8")
+            .replace(
+                "\"active_layout\":1",
+                "\"active_layout\":1,\"unexpected\":true",
+            );
+        assert!(matches!(
+            decode_response(extra.as_bytes()),
+            Err(FrameError::InvalidJson(_))
+        ));
+        let event = Event {
+            version: PROTOCOL_VERSION,
+            sequence: 2,
+            event: crate::EventKind::Keyboard,
+        };
+        let encoded = super::encode_event(&event).expect("keyboard event should encode");
+        assert_eq!(
+            super::decode_event(&encoded).expect("keyboard event should decode"),
+            event
+        );
+    }
+
+    #[test]
     fn decoder_bounds_partial_frames_and_rejects_unknown_fields() {
         let request = Request {
             version: PROTOCOL_VERSION,

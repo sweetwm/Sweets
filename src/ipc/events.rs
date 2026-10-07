@@ -16,6 +16,7 @@ pub(crate) struct ObservedState {
     pub(crate) workspaces: Vec<WorkspaceSnapshot>,
     pub(crate) outputs: Vec<OutputSnapshot>,
     pub(crate) inputs: Vec<InputSnapshot>,
+    pub(crate) keyboard: sweets_ipc::KeyboardSnapshot,
     pub(crate) config: ConfigSnapshot,
     pub(crate) locked: bool,
     pub(crate) shutdown_requested: bool,
@@ -149,6 +150,9 @@ impl EventTracker {
                     .collect(),
             }));
         }
+        if previous.keyboard != current.keyboard {
+            kinds.push(EventKind::Keyboard);
+        }
         if previous.config != current.config {
             kinds.push(config_event(&current.config));
         }
@@ -239,6 +243,35 @@ mod tests {
         assert!(matches!(events[2].event, EventKind::Workspace(_)));
         assert_eq!(events[0].sequence, 1);
         assert_eq!(events[2].sequence, 3);
+    }
+
+    #[test]
+    fn keyboard_observation_invalidates_names_group_and_tracking_without_repeat_events() {
+        let mut tracker = EventTracker::default();
+        let mut state = observed();
+        tracker.seed(state.clone());
+        for keyboard in [
+            sweets_ipc::KeyboardSnapshot {
+                layouts: vec!["English (US)".to_owned(), "Latvian".to_owned()],
+                active_layout: 0,
+                track_layout: sweets_ipc::KeyboardTrackLayout::Global,
+            },
+            sweets_ipc::KeyboardSnapshot {
+                layouts: vec!["English (US)".to_owned(), "Latvian".to_owned()],
+                active_layout: 1,
+                track_layout: sweets_ipc::KeyboardTrackLayout::Global,
+            },
+            sweets_ipc::KeyboardSnapshot {
+                layouts: vec!["English (US)".to_owned(), "Latvian".to_owned()],
+                active_layout: 1,
+                track_layout: sweets_ipc::KeyboardTrackLayout::Window,
+            },
+        ] {
+            state.keyboard = keyboard;
+            let events = tracker.observe(state.clone());
+            assert!(matches!(events.as_slice(), [event] if event.event == EventKind::Keyboard));
+            assert!(tracker.observe(state.clone()).is_empty());
+        }
     }
 
     #[test]
@@ -483,6 +516,11 @@ mod tests {
             ],
             outputs: Vec::new(),
             inputs: Vec::new(),
+            keyboard: sweets_ipc::KeyboardSnapshot {
+                layouts: vec!["English (US)".to_owned()],
+                active_layout: 0,
+                track_layout: sweets_ipc::KeyboardTrackLayout::Global,
+            },
             config: ConfigSnapshot {
                 path: String::new(),
                 origin: ConfigOrigin::MissingDefaults,
