@@ -380,6 +380,49 @@ mod tests {
     }
 
     #[test]
+    fn window_appearance_round_trip_preserves_policy_and_rejects_nested_unknown_fields() {
+        let snapshot: crate::WindowAppearanceSnapshot = serde_json::from_value(serde_json::json!({
+            "window": 42, "generation": 7, "identity": null,
+            "visually_focused": true, "dragged": false, "gaming_mode": false,
+            "opacity": {"focused": 0.8, "unfocused": 0.4, "dragged": null,
+                "target": 0.8, "forced_opaque": false, "dim": 0.0},
+            "blur": {"rule": null, "mode": "optimized", "global_enabled": true,
+                "forced": false, "protocol_allowed": true},
+            "border": {"width": 3, "rule_width": null,
+                "colors": [[255,0,0,255],[0,0,255,255]], "angle": 90,
+                "corner_radius": null},
+            "shadow": {"rule": false, "global_enabled": true, "effective": null}
+        }))
+        .expect("appearance fixture should decode");
+        let response = Response::success(1, ResponseData::WindowAppearance(Box::new(snapshot)));
+        let encoded = encode_response(&response).expect("appearance should serialize");
+        assert_eq!(
+            decode_response(&encoded).expect("appearance should decode"),
+            response
+        );
+        let mut unexpected: serde_json::Value =
+            serde_json::from_slice(&encoded).expect("encoded appearance should be JSON");
+        unexpected["outcome"]["value"]["data"]["border"]["unexpected"] = true.into();
+        assert!(
+            decode_response(
+                &serde_json::to_vec(&unexpected).expect("malformed appearance should serialize")
+            )
+            .is_err()
+        );
+        let request = Request {
+            version: PROTOCOL_VERSION,
+            id: 1,
+            request: RequestKind::WindowAppearance(WindowId(42)),
+        };
+        assert_eq!(
+            FrameDecoder::new()
+                .push(&encode_request(&request).expect("appearance request should serialize"))
+                .expect("request should decode"),
+            Some(request)
+        );
+    }
+
+    #[test]
     fn gaming_mode_actions_round_trip_as_typed_requests() {
         for action in [
             Action::SetGamingMode(true),

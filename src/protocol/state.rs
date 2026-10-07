@@ -163,6 +163,13 @@ impl State {
         self.shell.toplevel_snapshot(number)
     }
 
+    pub(crate) fn ipc_appearance_snapshot(
+        &self,
+        number: u64,
+    ) -> Option<crate::shell::appearance::ViewAppearanceSnapshot<'_>> {
+        self.shell.view_appearance_snapshot(number)
+    }
+
     pub(crate) fn ipc_mapped_view_id(&self, number: u64) -> Option<crate::desktop::ViewId> {
         self.shell.mapped_view_id(number)
     }

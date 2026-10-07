@@ -334,7 +334,70 @@ pub(crate) struct AppearanceUpdate {
     pub(crate) capture_changed: bool,
 }
 
+/// one mapped view's current policy targets, with no animation or renderer sample
+pub(crate) struct ViewAppearanceSnapshot<'a> {
+    pub(crate) id: ViewId,
+    pub(crate) generation: u64,
+    pub(crate) identity: Option<&'a ViewIdentity>,
+    pub(crate) visually_focused: bool,
+    pub(crate) dragged: bool,
+    pub(crate) gaming_mode: bool,
+    pub(crate) focused_opacity: f32,
+    pub(crate) unfocused_opacity: f32,
+    pub(crate) dragged_opacity: Option<f32>,
+    pub(crate) opacity_target: f32,
+    pub(crate) forced_opaque: bool,
+    pub(crate) dim: f32,
+    pub(crate) blur: sweets_config::BlurConfig,
+    pub(crate) blur_rule: Option<bool>,
+    pub(crate) blur_mode: sweets_config::BlurMode,
+    pub(crate) border_width: u16,
+    pub(crate) border_rule_width: Option<u16>,
+    pub(crate) border_paint: sweets_config::BorderPaint,
+    pub(crate) corner_radius: Option<sweets_config::CornerRadius>,
+    pub(crate) shadow_rule: Option<bool>,
+    pub(crate) shadow_enabled: bool,
+    pub(crate) shadow_effective: Option<bool>,
+}
+
 impl ShellState {
+    /// resolves the same mapped ID as ordinary window inspection. The identity
+    /// remains borrowed until IPC projects its bounded strings
+    pub(crate) fn view_appearance_snapshot(
+        &self,
+        number: u64,
+    ) -> Option<ViewAppearanceSnapshot<'_>> {
+        let id = self.desktop.mapped_view_id(number)?;
+        let view = self.views.iter().find(|view| view.id() == id)?;
+        let decision = view.appearance_decision();
+        let focus = self.visually_focused_view();
+        let target = self.desktop.target(id);
+        Some(ViewAppearanceSnapshot {
+            id,
+            generation: decision.generation(),
+            identity: view.appearance_identity(),
+            visually_focused: focus == Some(id),
+            dragged: self.desktop.dragged_view() == Some(id),
+            gaming_mode: self.gaming_mode,
+            focused_opacity: decision.opacity_value(OpacityState::FOCUSED).value(),
+            unfocused_opacity: decision.opacity_value(OpacityState::UNFOCUSED).value(),
+            dragged_opacity: decision.dragged_opacity().map(ViewOpacity::value),
+            opacity_target: self.view_opacity_target(view, focus).value(),
+            forced_opaque: view.opacity_override,
+            dim: self.view_dim_target(view, focus).alpha(),
+            blur: self.blur,
+            blur_rule: decision.blur(),
+            blur_mode: decision.blur_mode().unwrap_or(self.blur.mode()),
+            border_width: self.desktop.border_width(id).clamp(0, i32::from(u16::MAX)) as u16,
+            border_rule_width: decision.border_width(),
+            border_paint: self.border_target_paint(id, Some(view), focus),
+            corner_radius: target.map(|outer| self.effective_corner_radius(id, outer)),
+            shadow_rule: decision.shadow(),
+            shadow_enabled: self.shadow.enabled(),
+            shadow_effective: target.map(|outer| self.view_shadow(id, outer).is_some()),
+        })
+    }
+
     /// the appearance a transaction records as this view's target
     pub(super) fn current_presented_appearance(
         &self,

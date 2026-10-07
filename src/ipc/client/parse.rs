@@ -68,6 +68,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["layers"] => RequestKind::Layers,
         ["window", window] => RequestKind::Window(parse_window(window)?),
         ["window-rule", window] => RequestKind::WindowRule(parse_window(window)?),
+        ["window-appearance", window] => RequestKind::WindowAppearance(parse_window(window)?),
         ["window-icon", window] => RequestKind::WindowIcon(WindowIconQuery {
             window: parse_window(window)?,
             size: None,
@@ -449,6 +450,7 @@ pub(super) fn help() -> &'static str {
         "  workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n",
         "  pointer | keyboard\n",
         "  windows | window WINDOW_ID | window-rule WINDOW_ID | layers\n",
+        "  window-appearance WINDOW_ID\n",
         "  window-icon WINDOW_ID [SIZE [SCALE]]\n",
         "  batch [--window ID] [--output ID] [--input ID] [--frame OUTPUT_ID]\n",
         "        [--workspace NUMBER]\n",

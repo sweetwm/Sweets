@@ -302,6 +302,74 @@ pub enum LayerBlurMode {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct WindowAppearanceSnapshot {
+    pub window: WindowId,
+    pub generation: u64,
+    /// sealed appearance identity, which can differ from the opening identity
+    pub identity: Option<RuleIdentitySnapshot>,
+    pub visually_focused: bool,
+    pub dragged: bool,
+    pub gaming_mode: bool,
+    pub opacity: WindowOpacitySnapshot,
+    pub blur: WindowBlurSnapshot,
+    pub border: WindowBorderSnapshot,
+    pub shadow: WindowShadowSnapshot,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowOpacitySnapshot {
+    pub focused: f32,
+    pub unfocused: f32,
+    pub dragged: Option<f32>,
+    /// current policy target before animation fades and client alpha
+    pub target: f32,
+    pub forced_opaque: bool,
+    pub dim: f32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowBlurSnapshot {
+    /// null inherits client requests, true forces blur, false vetoes it
+    pub rule: Option<bool>,
+    pub mode: WindowBlurMode,
+    pub global_enabled: bool,
+    pub forced: bool,
+    /// policy permits client-requested blur, does not assert a client requested it
+    pub protocol_allowed: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowBlurMode {
+    Optimized,
+    Scene,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowBorderSnapshot {
+    pub width: u16,
+    pub rule_width: Option<u16>,
+    /// straight RGBA bytes, at most eight gradient stops
+    pub colors: Vec<[u8; 4]>,
+    pub angle: u16,
+    /// null when the mapped window has no current layout target
+    pub corner_radius: Option<CornerRadiusSnapshot>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowShadowSnapshot {
+    pub rule: Option<bool>,
+    pub global_enabled: bool,
+    /// null without a layout target; otherwise policy eligibility, not drawn pixels
+    pub effective: Option<bool>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct WindowRuleSnapshot {
     pub window: WindowId,
     pub generation: u64,
