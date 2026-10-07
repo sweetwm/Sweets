@@ -17,6 +17,14 @@ use sweets_ipc::{
 use super::{State, bounded, bounded_count, validate_input_id, validate_output_id};
 
 impl State {
+    pub(super) fn ipc_runtime_status(&self) -> crate::ipc::ObservedStatus {
+        crate::ipc::ObservedStatus {
+            gaming_mode: self.gaming_mode,
+            binding_mode: self.binding_mode().map(bounded),
+            shortcuts_inhibited: self.shortcuts_inhibited_for_keyboard_focus(),
+        }
+    }
+
     pub(super) fn ipc_outputs(&self) -> Result<Vec<OutputSnapshot>, IpcError> {
         let outputs = self.output_management_snapshot();
         bounded_count(outputs.len(), sweets_ipc::MAX_OUTPUTS, "outputs")?;

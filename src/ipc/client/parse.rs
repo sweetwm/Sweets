@@ -492,7 +492,7 @@ pub(super) fn help() -> &'static str {
         "DIRECTION is left, right, up, or down.\n",
         "LAYOUT is tile, monocle, centered, grid, columns, deck, dwindle, or scrolling.\n",
         "FILTER is focus, window, window_metadata, workspace, output, input,\n",
-        "config, lock, or shutdown.\n",
+        "keyboard, status, config, lock, or shutdown.\n",
     )
 }
 

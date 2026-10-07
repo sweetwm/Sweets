@@ -324,6 +324,62 @@ mod tests {
     }
 
     #[test]
+    fn status_round_trip_requires_effective_shortcut_inhibition_and_routes_its_event() {
+        for inhibited in [false, true] {
+            let response = Response::success(
+                52,
+                ResponseData::Status(crate::StatusSnapshot {
+                    gaming_mode: false,
+                    binding_mode: None,
+                    shortcuts_inhibited: inhibited,
+                    locked: crate::LockSnapshot { active: false },
+                    backend: crate::BackendSnapshot {
+                        kind: "headless".to_owned(),
+                        rendering_active: true,
+                        runtime_output_override: true,
+                    },
+                    explicit_sync: crate::ExplicitSyncSnapshot {
+                        supported: false,
+                        effective: false,
+                        pending_acquire_waits: 0,
+                        acquire_wait_limit: 64,
+                        waits_registered: 0,
+                        waits_completed: 0,
+                        degraded_failures: 0,
+                    },
+                }),
+            );
+            let encoded = encode_response(&response).expect("status must serialize");
+            assert_eq!(
+                decode_response(&encoded).expect("status must decode"),
+                response
+            );
+            let mut missing: serde_json::Value =
+                serde_json::from_slice(&encoded).expect("encoded response must be JSON");
+            missing["outcome"]["value"]["data"]
+                .as_object_mut()
+                .expect("status data must be an object")
+                .remove("shortcuts_inhibited");
+            assert!(
+                decode_response(&serde_json::to_vec(&missing).expect("JSON must serialize"))
+                    .is_err()
+            );
+        }
+        let event = Event {
+            version: PROTOCOL_VERSION,
+            sequence: 1,
+            event: EventKind::Status,
+        };
+        assert_eq!(event.event.filter(), EventFilter::Status);
+        let encoded = serde_json::to_value(&event).expect("status event must serialize");
+        assert_eq!(encoded["event"], serde_json::json!({"type": "status"}));
+        assert_eq!(
+            serde_json::from_value::<Event>(encoded).expect("status event must decode"),
+            event
+        );
+    }
+
+    #[test]
     fn gaming_mode_actions_round_trip_as_typed_requests() {
         for action in [
             Action::SetGamingMode(true),

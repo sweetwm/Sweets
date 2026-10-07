@@ -255,30 +255,34 @@ impl State {
             )),
             RequestKind::Frame(output) => self.ipc_frame(output).map(ResponseData::Frame),
             RequestKind::Config => Ok(ResponseData::Config(self.active_config.ipc_snapshot())),
-            RequestKind::Status => Ok(ResponseData::Status(StatusSnapshot {
-                gaming_mode: self.gaming_mode,
-                locked: LockSnapshot {
-                    active: self.is_session_locked(),
-                },
-                backend: BackendSnapshot {
-                    kind: self.backend.name().to_owned(),
-                    rendering_active: self.backend.rendering_active(),
-                    runtime_output_override: self.backend.has_runtime_monitor_override(),
-                },
-                binding_mode: self.binding_mode().map(str::to_owned),
-                explicit_sync: {
-                    let snapshot = self.explicit_sync_snapshot();
-                    ExplicitSyncSnapshot {
-                        supported: snapshot.supported,
-                        effective: snapshot.effective,
-                        pending_acquire_waits: snapshot.pending_acquire_waits as u16,
-                        acquire_wait_limit: snapshot.acquire_wait_limit as u16,
-                        waits_registered: snapshot.waits_registered,
-                        waits_completed: snapshot.waits_completed,
-                        degraded_failures: snapshot.degraded_failures,
-                    }
-                },
-            })),
+            RequestKind::Status => {
+                let runtime = self.ipc_runtime_status();
+                Ok(ResponseData::Status(StatusSnapshot {
+                    gaming_mode: runtime.gaming_mode,
+                    shortcuts_inhibited: runtime.shortcuts_inhibited,
+                    locked: LockSnapshot {
+                        active: self.is_session_locked(),
+                    },
+                    backend: BackendSnapshot {
+                        kind: self.backend.name().to_owned(),
+                        rendering_active: self.backend.rendering_active(),
+                        runtime_output_override: self.backend.has_runtime_monitor_override(),
+                    },
+                    binding_mode: runtime.binding_mode,
+                    explicit_sync: {
+                        let snapshot = self.explicit_sync_snapshot();
+                        ExplicitSyncSnapshot {
+                            supported: snapshot.supported,
+                            effective: snapshot.effective,
+                            pending_acquire_waits: snapshot.pending_acquire_waits as u16,
+                            acquire_wait_limit: snapshot.acquire_wait_limit as u16,
+                            waits_registered: snapshot.waits_registered,
+                            waits_completed: snapshot.waits_completed,
+                            degraded_failures: snapshot.degraded_failures,
+                        }
+                    },
+                }))
+            }
             RequestKind::Xwayland => Ok(ResponseData::Xwayland(self.xwayland.snapshot(
                 self.active_config.current().xwayland().enabled(),
                 self.x11_window_counts(),
