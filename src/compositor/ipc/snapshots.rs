@@ -93,6 +93,36 @@ impl State {
         })
     }
 
+    pub(super) fn ipc_keyboard(&mut self) -> Result<sweets_ipc::KeyboardSnapshot, IpcError> {
+        let track_layout = match self.active_config.current().keyboard().track_layout() {
+            sweets_config::KeyboardTrackLayout::Global => sweets_ipc::KeyboardTrackLayout::Global,
+            sweets_config::KeyboardTrackLayout::Window => sweets_ipc::KeyboardTrackLayout::Window,
+        };
+        let keyboard = self.keyboard();
+        // Read only: neither XKB context mutation nor a protocol callback occurs
+        // while the keymap guard is held. Direct virtual-keyboard delivery does
+        // not replace the seat's XKB state
+        keyboard.with_xkb_state(self, |context| {
+            let xkb = match context.xkb().lock() {
+                Ok(xkb) => xkb,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            bounded_count(
+                xkb.layouts().count(),
+                sweets_ipc::MAX_KEYBOARD_LAYOUTS,
+                "keyboard layouts",
+            )?;
+            Ok(sweets_ipc::KeyboardSnapshot {
+                layouts: xkb
+                    .layouts()
+                    .map(|layout| bounded(xkb.layout_name(layout)))
+                    .collect(),
+                active_layout: xkb.active_layout().0,
+                track_layout,
+            })
+        })
+    }
+
     pub(super) fn ipc_batch(
         &mut self,
         batch: BatchQuery,
@@ -320,6 +350,7 @@ pub(super) fn capabilities() -> Capabilities {
             "workspaces",
             "workspace",
             "pointer",
+            "keyboard",
             "batch",
             "replay_events",
             "special_workspace",

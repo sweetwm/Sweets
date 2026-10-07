@@ -55,6 +55,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             output: Some(OutputId(bounded(output, "output ID")?)),
         }),
         ["pointer"] => RequestKind::Pointer,
+        ["keyboard"] => RequestKind::Keyboard,
         ["batch", items @ ..] => RequestKind::Batch(parse_batch(items)?),
         ["replay-events", after, filters @ ..] => {
             RequestKind::ReplayEvents(parse_event_cursor(after, filters, "event replay")?)
@@ -446,7 +447,7 @@ pub(super) fn help() -> &'static str {
         "Queries:\n",
         "  version | outputs | output OUTPUT_ID\n",
         "  workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n",
-        "  pointer\n",
+        "  pointer | keyboard\n",
         "  windows | window WINDOW_ID | window-rule WINDOW_ID | layers\n",
         "  window-icon WINDOW_ID [SIZE [SCALE]]\n",
         "  batch [--window ID] [--output ID] [--input ID] [--frame OUTPUT_ID]\n",

@@ -18,16 +18,17 @@ pub use snapshot::{
     AccelProfile, AdaptiveSyncMode, BackendSnapshot, BindingEdge, BindingSnapshot, BindsSnapshot,
     Capabilities, ClickMethod, ConfigOrigin, ConfigSnapshot, CornerRadiusSnapshot,
     ExcludedRuleSnapshot, ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities,
-    InputEnabled, InputSettings, InputSnapshot, LayerAppearanceSnapshot, LayerBlurMode,
-    LayerBlurPolicy, LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot,
-    LockSnapshot, MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot,
-    PointerSnapshot, RuleAnchor, RuleBackend, RuleDecorationPreference, RuleDiagnostic,
-    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
-    RuleMonitorSelectorSnapshot, RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot,
-    RuleStacking, RuleStringPredicate, ScrollFactor, ScrollMethod, SpecialWorkspaceSnapshot,
-    StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState, TapButtonMap, Transform,
-    WindowGroupSnapshot, WindowIconBufferSnapshot, WindowIconPixelFormat, WindowIconPixelsSnapshot,
-    WindowIconSnapshot, WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
+    InputEnabled, InputSettings, InputSnapshot, KeyboardSnapshot, KeyboardTrackLayout,
+    LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot,
+    LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot, MatchedRuleSnapshot,
+    ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, PointerSnapshot, RuleAnchor, RuleBackend,
+    RuleDecorationPreference, RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot,
+    RuleLengthUnit, RuleMatcherSnapshot, RuleMonitorSelectorSnapshot, RulePositionSnapshot,
+    RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking, RuleStringPredicate, ScrollFactor,
+    ScrollMethod, SpecialWorkspaceSnapshot, StringMatchSnapshot, SwitchKind, SwitchSnapshot,
+    SwitchState, TapButtonMap, Transform, WindowGroupSnapshot, WindowIconBufferSnapshot,
+    WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind,
+    WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -36,7 +37,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 50;
+pub const PROTOCOL_VERSION: u16 = 51;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -57,6 +58,7 @@ pub const MAX_WINDOWS: usize = 256;
 pub const MAX_LAYERS: usize = 64;
 pub const MAX_WORKSPACES: usize = MAX_OUTPUTS * 10 + MAX_WINDOWS;
 pub const MAX_INPUTS: usize = 64;
+pub const MAX_KEYBOARD_LAYOUTS: usize = 32;
 pub const MAX_WINDOW_ICON_BUFFERS: usize = 16;
 /// largest icon buffer edge whose pixels one response frame can carry
 pub const MAX_WINDOW_ICON_PIXEL_EDGE: i32 = 128;
@@ -86,6 +88,7 @@ pub enum RequestKind {
     Workspaces,
     Workspace(WorkspaceSelector),
     Pointer,
+    Keyboard,
     Batch(BatchQuery),
     ReplayEvents(EventReplayQuery),
     ResumeEvents(EventReplayQuery),
@@ -381,6 +384,7 @@ pub enum ResponseData {
     Workspaces(Vec<WorkspaceSnapshot>),
     Workspace(WorkspaceSnapshot),
     Pointer(PointerSnapshot),
+    Keyboard(KeyboardSnapshot),
     Batch(BatchResult),
     ReplayedEvents(EventReplay),
     Resumed(EventResumeAck),

@@ -125,6 +125,23 @@ pub struct PointerSnapshot {
     pub output: Option<OutputId>,
 }
 
+/// the seat's current compiled XKB groups, independent of physical device identity
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyboardSnapshot {
+    pub layouts: Vec<String>,
+    /// zero-based index into `layouts`
+    pub active_layout: u32,
+    pub track_layout: KeyboardTrackLayout,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyboardTrackLayout {
+    Global,
+    Window,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpecialWorkspaceSnapshot {
