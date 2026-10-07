@@ -17,6 +17,58 @@ use sweets_ipc::{
 use super::{State, bounded, bounded_count, validate_input_id, validate_output_id};
 
 impl State {
+    pub(super) fn ipc_window_appearance(
+        &self,
+        window: WindowId,
+    ) -> Result<sweets_ipc::WindowAppearanceSnapshot, IpcError> {
+        let state = self
+            .ipc_appearance_snapshot(window.0)
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))?;
+        Ok(sweets_ipc::WindowAppearanceSnapshot {
+            window: WindowId(state.id.number()),
+            generation: state.generation,
+            identity: state.identity.map(rule_identity_snapshot),
+            visually_focused: state.visually_focused,
+            dragged: state.dragged,
+            gaming_mode: state.gaming_mode,
+            opacity: sweets_ipc::WindowOpacitySnapshot {
+                focused: state.focused_opacity,
+                unfocused: state.unfocused_opacity,
+                dragged: state.dragged_opacity,
+                target: state.opacity_target,
+                forced_opaque: state.forced_opaque,
+                dim: state.dim,
+            },
+            blur: sweets_ipc::WindowBlurSnapshot {
+                rule: state.blur_rule,
+                mode: match state.blur_mode {
+                    sweets_config::BlurMode::Optimized => sweets_ipc::WindowBlurMode::Optimized,
+                    sweets_config::BlurMode::Scene => sweets_ipc::WindowBlurMode::Scene,
+                },
+                global_enabled: state.blur.enabled(),
+                forced: state.blur.enabled() && state.blur_rule == Some(true),
+                protocol_allowed: state.blur.enabled() && state.blur_rule != Some(false),
+            },
+            border: sweets_ipc::WindowBorderSnapshot {
+                width: state.border_width,
+                rule_width: state.border_rule_width,
+                colors: state
+                    .border_paint
+                    .stops()
+                    .iter()
+                    .map(|color| color.channels())
+                    .collect(),
+                angle: state.border_paint.angle(),
+                corner_radius: state.corner_radius.map(corner_radius_snapshot),
+            },
+            shadow: sweets_ipc::WindowShadowSnapshot {
+                rule: state.shadow_rule,
+                global_enabled: state.shadow_enabled,
+                effective: state.shadow_effective,
+            },
+        })
+    }
+
     pub(super) fn ipc_runtime_status(&self) -> crate::ipc::ObservedStatus {
         crate::ipc::ObservedStatus {
             gaming_mode: self.gaming_mode,
@@ -293,19 +345,7 @@ impl State {
         Ok(WindowRuleSnapshot {
             window: WindowId(snapshot.id.number()),
             generation: snapshot.generation,
-            identity: RuleIdentitySnapshot {
-                backend: match identity.backend() {
-                    sweets_config::ViewBackend::Xdg => RuleBackend::Xdg,
-                    sweets_config::ViewBackend::XWayland => RuleBackend::Xwayland,
-                },
-                app_id: identity.app_id().map(bounded),
-                title: identity.title().map(bounded),
-                class: identity.class().map(bounded),
-                instance: identity.instance().map(bounded),
-                dialog: identity.is_dialog(),
-                transient: identity.is_transient(),
-                at_startup: identity.is_at_startup(),
-            },
+            identity: rule_identity_snapshot(&identity),
             policy: opening_policy_snapshot(&snapshot.policy),
             workspace_floating_default: snapshot.workspace_floating_default.map(WorkspaceId),
             group_enabled: snapshot.group_enabled,
@@ -347,6 +387,32 @@ impl State {
     }
 }
 
+fn rule_identity_snapshot(identity: &sweets_config::ViewIdentity) -> RuleIdentitySnapshot {
+    RuleIdentitySnapshot {
+        backend: match identity.backend() {
+            sweets_config::ViewBackend::Xdg => RuleBackend::Xdg,
+            sweets_config::ViewBackend::XWayland => RuleBackend::Xwayland,
+        },
+        app_id: identity.app_id().map(bounded),
+        title: identity.title().map(bounded),
+        class: identity.class().map(bounded),
+        instance: identity.instance().map(bounded),
+        dialog: identity.is_dialog(),
+        transient: identity.is_transient(),
+        at_startup: identity.is_at_startup(),
+    }
+}
+
+fn corner_radius_snapshot(radius: sweets_config::CornerRadius) -> CornerRadiusSnapshot {
+    let [top_left, top_right, bottom_right, bottom_left] = radius.corners();
+    CornerRadiusSnapshot {
+        top_left,
+        top_right,
+        bottom_right,
+        bottom_left,
+    }
+}
+
 pub(super) fn capabilities() -> Capabilities {
     Capabilities {
         compositor_version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -366,6 +432,7 @@ pub(super) fn capabilities() -> Capabilities {
             "layers",
             "window",
             "window_rule",
+            "window_appearance",
             "window_icon",
             "inputs",
             "input",
@@ -809,15 +876,7 @@ fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPoli
             sweets_config::WindowStacking::Above => RuleStacking::Above,
             sweets_config::WindowStacking::Below => RuleStacking::Below,
         }),
-        corner_radius: policy.corner_radius().map(|radius| {
-            let [top_left, top_right, bottom_right, bottom_left] = radius.corners();
-            CornerRadiusSnapshot {
-                top_left,
-                top_right,
-                bottom_right,
-                bottom_left,
-            }
-        }),
+        corner_radius: policy.corner_radius().map(corner_radius_snapshot),
         keep_aspect_ratio: policy.keep_aspect_ratio(),
         close_protection_ms: policy.close_protection_ms(),
     }

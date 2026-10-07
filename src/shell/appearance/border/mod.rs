@@ -108,7 +108,19 @@ impl ShellState {
         visually_focused: Option<ViewId>,
     ) -> BorderFill {
         let view = self.views.iter().find(|view| view.id() == id);
-        let resolved = BorderFill::from_config(resolved_border_paint(
+        let resolved =
+            BorderFill::from_config(self.border_target_paint(id, view, visually_focused));
+        view.map_or(resolved, |view| view.border_fade.fill(resolved))
+    }
+
+    /// border paint selected by policy, before its animation crossfade
+    pub(in crate::shell) fn border_target_paint(
+        &self,
+        id: ViewId,
+        view: Option<&crate::shell::View>,
+        visually_focused: Option<ViewId>,
+    ) -> sweets_config::BorderPaint {
+        resolved_border_paint(
             self.border,
             view.map(|view| view.appearance_decision().border())
                 .unwrap_or_default(),
@@ -119,8 +131,7 @@ impl ShellState {
                 visually_focused == Some(id),
                 view.is_some_and(|view| view.unresponsive),
             ),
-        ));
-        view.map_or(resolved, |view| view.border_fade.fill(resolved))
+        )
     }
 
     /// the paint to draw this view's shadow with right now

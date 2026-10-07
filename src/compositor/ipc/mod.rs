@@ -246,6 +246,10 @@ impl State {
             RequestKind::WindowIcon(query) => {
                 self.ipc_window_icon(query).map(ResponseData::WindowIcon)
             }
+            RequestKind::WindowAppearance(window) => self
+                .ipc_window_appearance(window)
+                .map(Box::new)
+                .map(ResponseData::WindowAppearance),
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),
             RequestKind::Input(input) => self
                 .ipc_input(input)
