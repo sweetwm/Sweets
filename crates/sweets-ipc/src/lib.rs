@@ -37,7 +37,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 51;
+pub const PROTOCOL_VERSION: u16 = 52;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -455,6 +455,8 @@ pub struct StatusSnapshot {
     pub backend: BackendSnapshot,
     pub explicit_sync: ExplicitSyncSnapshot,
     pub gaming_mode: bool,
+    /// whether the focused surface currently inhibits ordinary keyboard shortcuts
+    pub shortcuts_inhibited: bool,
     /// active binding mode, absent while the default set is active
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding_mode: Option<String>,

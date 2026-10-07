@@ -111,6 +111,7 @@ impl State {
             outputs: self.ipc_outputs()?,
             inputs: self.ipc_inputs()?,
             keyboard: self.ipc_keyboard()?,
+            status: self.ipc_runtime_status(),
             config: self.active_config.ipc_snapshot(),
             locked: self.is_session_locked(),
             shutdown_requested: self.shutdown_requested,

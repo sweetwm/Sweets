@@ -17,9 +17,18 @@ pub(crate) struct ObservedState {
     pub(crate) outputs: Vec<OutputSnapshot>,
     pub(crate) inputs: Vec<InputSnapshot>,
     pub(crate) keyboard: sweets_ipc::KeyboardSnapshot,
+    pub(crate) status: ObservedStatus,
     pub(crate) config: ConfigSnapshot,
     pub(crate) locked: bool,
     pub(crate) shutdown_requested: bool,
+}
+
+/// the fetchable runtime fields that invalidate status, excluding diagnostics
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ObservedStatus {
+    pub(crate) gaming_mode: bool,
+    pub(crate) binding_mode: Option<String>,
+    pub(crate) shortcuts_inhibited: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -153,6 +162,9 @@ impl EventTracker {
         if previous.keyboard != current.keyboard {
             kinds.push(EventKind::Keyboard);
         }
+        if previous.status != current.status {
+            kinds.push(EventKind::Status);
+        }
         if previous.config != current.config {
             kinds.push(config_event(&current.config));
         }
@@ -243,6 +255,35 @@ mod tests {
         assert!(matches!(events[2].event, EventKind::Workspace(_)));
         assert_eq!(events[0].sequence, 1);
         assert_eq!(events[2].sequence, 3);
+    }
+
+    #[test]
+    fn status_observation_invalidates_runtime_modes_and_inhibition_without_repeat_events() {
+        let mut tracker = EventTracker::default();
+        let mut state = observed();
+        tracker.seed(state.clone());
+        for status in [
+            super::ObservedStatus {
+                gaming_mode: true,
+                binding_mode: None,
+                shortcuts_inhibited: false,
+            },
+            super::ObservedStatus {
+                gaming_mode: true,
+                binding_mode: Some("resize".to_owned()),
+                shortcuts_inhibited: false,
+            },
+            super::ObservedStatus {
+                gaming_mode: true,
+                binding_mode: Some("resize".to_owned()),
+                shortcuts_inhibited: true,
+            },
+        ] {
+            state.status = status;
+            let events = tracker.observe(state.clone());
+            assert!(matches!(events.as_slice(), [event] if event.event == EventKind::Status));
+            assert!(tracker.observe(state.clone()).is_empty());
+        }
     }
 
     #[test]
@@ -520,6 +561,11 @@ mod tests {
                 layouts: vec!["English (US)".to_owned()],
                 active_layout: 0,
                 track_layout: sweets_ipc::KeyboardTrackLayout::Global,
+            },
+            status: super::ObservedStatus {
+                gaming_mode: false,
+                binding_mode: None,
+                shortcuts_inhibited: false,
             },
             config: ConfigSnapshot {
                 path: String::new(),
