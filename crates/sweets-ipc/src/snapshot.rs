@@ -705,11 +705,46 @@ pub struct ConfigSnapshot {
     pub path: String,
     pub origin: ConfigOrigin,
     pub generation: u64,
+    /// last accepted generation; null while startup is using error defaults
+    pub accepted_generation: Option<u64>,
     pub reload_pending: bool,
     pub last_error: Option<String>,
     pub rule_count: u16,
     pub window_rules_changed: bool,
     pub visible_desktop_changed: bool,
+    pub sources: Vec<ConfigSourceSnapshot>,
+    pub sources_truncated: bool,
+    pub failed_sources: Vec<ConfigSourceSnapshot>,
+    pub failed_sources_truncated: bool,
+    pub watch: ConfigWatchSnapshot,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigSourceSnapshot {
+    pub path: String,
+    /// canonical target recorded by the loader, not resolved during inspection
+    pub canonical: Option<String>,
+    pub retry_on_creation: bool,
+    pub paths_truncated: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigWatchSnapshot {
+    pub coverage: ConfigWatchCoverage,
+    /// active stamp safety/recovery interval; null when disabled or updating
+    pub poll_interval_seconds: Option<u16>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfigWatchCoverage {
+    Disabled,
+    Updating,
+    Unavailable,
+    Partial,
+    Complete,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -85,6 +85,7 @@ pub(crate) struct ReloadResult {
     pub(super) outcome: Result<ReloadCandidate, sweets_config::ConfigError>,
     pub(super) watch_paths: Vec<std::path::PathBuf>,
     pub(super) retry_paths: Vec<std::path::PathBuf>,
+    pub(super) source_graph: sweets_config::ConfigSourceGraph,
 }
 
 impl ReloadResult {
@@ -95,6 +96,7 @@ impl ReloadResult {
             outcome: Ok(candidate),
             watch_paths: Vec::new(),
             retry_paths: Vec::new(),
+            source_graph: sweets_config::ConfigSourceGraph::default(),
         }
     }
 
@@ -110,6 +112,7 @@ impl ReloadResult {
             outcome: Err(error),
             watch_paths,
             retry_paths,
+            source_graph: sweets_config::ConfigSourceGraph::default(),
         }
     }
 }
@@ -123,12 +126,13 @@ fn worker_loop(
     while requests.recv().is_ok() {
         let mut generation = latest_requested.load(Ordering::Acquire);
         loop {
-            let (outcome, watch_paths, retry_paths) = load_candidate(backend);
+            let (outcome, watch_paths, retry_paths, source_graph) = load_candidate(backend);
             let result = ReloadResult {
                 generation,
                 outcome,
                 watch_paths,
                 retry_paths,
+                source_graph,
             };
             match results.try_send(result) {
                 Ok(()) => {}
@@ -158,24 +162,35 @@ fn load_candidate(
     Result<ReloadCandidate, sweets_config::ConfigError>,
     Vec<std::path::PathBuf>,
     Vec<std::path::PathBuf>,
+    sweets_config::ConfigSourceGraph,
 ) {
     let attempt = match sweets_config::load_user_attempt_for(backend) {
         Ok(attempt) => attempt,
-        Err(error) => return (Err(error), Vec::new(), Vec::new()),
+        Err(error) => {
+            return (
+                Err(error),
+                Vec::new(),
+                Vec::new(),
+                sweets_config::ConfigSourceGraph::default(),
+            );
+        }
     };
     let watch_paths = attempt.watch_paths().to_vec();
     let retry_paths = attempt.source_graph().retry_paths();
+    let source_graph = attempt.source_graph().clone();
     let outcome = attempt.into_result().map(|loaded| {
         let path = loaded.path().to_path_buf();
         let origin = loaded.origin();
         let candidate_watch_paths = loaded.watch_paths().to_vec();
+        let candidate_sources = loaded.source_graph().clone();
         let config = loaded.into_config();
         ReloadCandidate {
             path,
             origin,
             config,
             watch_paths: candidate_watch_paths,
+            source_graph: candidate_sources,
         }
     });
-    (outcome, watch_paths, retry_paths)
+    (outcome, watch_paths, retry_paths, source_graph)
 }

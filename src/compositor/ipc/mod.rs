@@ -258,7 +258,10 @@ impl State {
                 self.frame_clock_snapshots(crate::frame::monotonic_now()),
             )),
             RequestKind::Frame(output) => self.ipc_frame(output).map(ResponseData::Frame),
-            RequestKind::Config => Ok(ResponseData::Config(self.active_config.ipc_snapshot())),
+            RequestKind::Config => Ok(ResponseData::Config(
+                self.active_config
+                    .ipc_snapshot(self.config_watcher.ipc_snapshot()),
+            )),
             RequestKind::Status => {
                 let runtime = self.ipc_runtime_status();
                 Ok(ResponseData::Status(StatusSnapshot {

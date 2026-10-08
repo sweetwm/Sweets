@@ -16,21 +16,21 @@ pub use event::{
 };
 pub use snapshot::{
     AccelProfile, AdaptiveSyncMode, BackendSnapshot, BindingEdge, BindingSnapshot, BindsSnapshot,
-    Capabilities, ClickMethod, ConfigOrigin, ConfigSnapshot, CornerRadiusSnapshot,
-    ExcludedRuleSnapshot, ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities,
-    InputEnabled, InputSettings, InputSnapshot, KeyboardSnapshot, KeyboardTrackLayout,
-    LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot,
-    LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot, MatchedRuleSnapshot,
-    ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, PointerSnapshot, RuleAnchor, RuleBackend,
-    RuleDecorationPreference, RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot,
-    RuleLengthUnit, RuleMatcherSnapshot, RuleMonitorSelectorSnapshot, RulePositionSnapshot,
-    RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking, RuleStringPredicate, ScrollFactor,
-    ScrollMethod, SpecialWorkspaceSnapshot, StringMatchSnapshot, SwitchKind, SwitchSnapshot,
-    SwitchState, TapButtonMap, Transform, WindowAppearanceSnapshot, WindowBlurMode,
-    WindowBlurSnapshot, WindowBorderSnapshot, WindowGroupSnapshot, WindowIconBufferSnapshot,
-    WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind,
-    WindowOpacitySnapshot, WindowRuleSnapshot, WindowShadowSnapshot, WindowSnapshot,
-    WorkspaceSnapshot,
+    Capabilities, ClickMethod, ConfigOrigin, ConfigSnapshot, ConfigSourceSnapshot,
+    ConfigWatchCoverage, ConfigWatchSnapshot, CornerRadiusSnapshot, ExcludedRuleSnapshot,
+    ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities, InputEnabled, InputSettings,
+    InputSnapshot, KeyboardSnapshot, KeyboardTrackLayout, LayerAppearanceSnapshot, LayerBlurMode,
+    LayerBlurPolicy, LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot,
+    LockSnapshot, MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot,
+    PointerSnapshot, RuleAnchor, RuleBackend, RuleDecorationPreference, RuleDiagnostic,
+    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
+    RuleMonitorSelectorSnapshot, RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot,
+    RuleStacking, RuleStringPredicate, ScrollFactor, ScrollMethod, SpecialWorkspaceSnapshot,
+    StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState, TapButtonMap, Transform,
+    WindowAppearanceSnapshot, WindowBlurMode, WindowBlurSnapshot, WindowBorderSnapshot,
+    WindowGroupSnapshot, WindowIconBufferSnapshot, WindowIconPixelFormat, WindowIconPixelsSnapshot,
+    WindowIconSnapshot, WindowKind, WindowOpacitySnapshot, WindowRuleSnapshot,
+    WindowShadowSnapshot, WindowSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -39,7 +39,11 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 53;
+pub const PROTOCOL_VERSION: u16 = 54;
+/// bounds both successful and failed configuration-source collections
+pub const MAX_CONFIG_SOURCES: usize = 33;
+/// leaves room for both source graphs even with worst-case JSON escaping
+pub const MAX_CONFIG_SOURCE_PATH_BYTES: usize = 256;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
