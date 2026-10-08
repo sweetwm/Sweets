@@ -380,6 +380,47 @@ mod tests {
     }
 
     #[test]
+    fn config_source_graphs_fit_the_frame_with_worst_case_escaping() {
+        let source = crate::ConfigSourceSnapshot {
+            path: "\u{1}".repeat(crate::MAX_CONFIG_SOURCE_PATH_BYTES),
+            canonical: Some("\u{1}".repeat(crate::MAX_CONFIG_SOURCE_PATH_BYTES)),
+            retry_on_creation: true,
+            paths_truncated: false,
+        };
+        let snapshot = crate::ConfigSnapshot {
+            path: "\u{1}".repeat(crate::MAX_STRING_BYTES),
+            origin: crate::ConfigOrigin::File,
+            generation: 8,
+            accepted_generation: Some(7),
+            reload_pending: false,
+            last_error: Some("\u{1}".repeat(crate::MAX_STRING_BYTES)),
+            rule_count: 0,
+            window_rules_changed: false,
+            visible_desktop_changed: false,
+            sources: vec![source.clone(); crate::MAX_CONFIG_SOURCES],
+            sources_truncated: false,
+            failed_sources: vec![source; crate::MAX_CONFIG_SOURCES],
+            failed_sources_truncated: true,
+            watch: crate::ConfigWatchSnapshot {
+                coverage: crate::ConfigWatchCoverage::Partial,
+                poll_interval_seconds: Some(5),
+            },
+        };
+        let response = Response::success(1, ResponseData::Config(snapshot));
+        let encoded = encode_response(&response).expect("bounded graphs must fit the frame");
+        assert_eq!(
+            decode_response(&encoded).expect("graphs must decode"),
+            response
+        );
+        let mut missing: serde_json::Value = serde_json::from_slice(&encoded).expect("valid JSON");
+        missing["outcome"]["value"]["data"]["watch"]
+            .as_object_mut()
+            .expect("watch object")
+            .remove("coverage");
+        assert!(decode_response(&serde_json::to_vec(&missing).expect("valid JSON")).is_err());
+    }
+
+    #[test]
     fn window_appearance_round_trip_preserves_policy_and_rejects_nested_unknown_fields() {
         let snapshot: crate::WindowAppearanceSnapshot = serde_json::from_value(serde_json::json!({
             "window": 42, "generation": 7, "identity": null,

@@ -1,8 +1,8 @@
 use std::num::NonZeroU64;
 
 use sweets_ipc::{
-    ConfigEvent, ConfigSnapshot, Event, EventKind, FocusEvent, InputEvent, InputId, InputSnapshot,
-    LockEvent, OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, WindowEvent, WindowId,
+    ConfigEvent, Event, EventKind, FocusEvent, InputEvent, InputId, InputSnapshot, LockEvent,
+    OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, WindowEvent, WindowId,
     WindowMetadataEvent, WorkspaceEvent, WorkspaceLocation, WorkspaceSnapshot,
 };
 
@@ -18,7 +18,7 @@ pub(crate) struct ObservedState {
     pub(crate) inputs: Vec<InputSnapshot>,
     pub(crate) keyboard: sweets_ipc::KeyboardSnapshot,
     pub(crate) status: ObservedStatus,
-    pub(crate) config: ConfigSnapshot,
+    pub(crate) config: ConfigEvent,
     pub(crate) locked: bool,
     pub(crate) shutdown_requested: bool,
 }
@@ -217,18 +217,14 @@ fn changed_metadata(
         .collect()
 }
 
-fn config_event(config: &ConfigSnapshot) -> EventKind {
-    EventKind::Config(ConfigEvent {
-        generation: config.generation,
-        reload_pending: config.reload_pending,
-        failed: config.last_error.is_some(),
-    })
+fn config_event(config: &ConfigEvent) -> EventKind {
+    EventKind::Config(*config)
 }
 
 #[cfg(test)]
 mod tests {
     use sweets_ipc::{
-        ConfigOrigin, ConfigSnapshot, EventKind, LayoutKind, MasterPosition, WindowId, WorkspaceId,
+        ConfigEvent, EventKind, LayoutKind, MasterPosition, WindowId, WorkspaceId,
         WorkspaceLocation, WorkspaceSnapshot,
     };
 
@@ -567,15 +563,10 @@ mod tests {
                 binding_mode: None,
                 shortcuts_inhibited: false,
             },
-            config: ConfigSnapshot {
-                path: String::new(),
-                origin: ConfigOrigin::MissingDefaults,
+            config: ConfigEvent {
                 generation: 0,
                 reload_pending: false,
-                last_error: None,
-                rule_count: 0,
-                window_rules_changed: false,
-                visible_desktop_changed: false,
+                failed: false,
             },
             locked: false,
             shutdown_requested: false,

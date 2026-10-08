@@ -39,8 +39,30 @@ pub(crate) struct ConfigWatcher {
     wake: Option<OwnedFd>,
     stopped: Arc<AtomicBool>,
     targets: Arc<Mutex<WatchTargets>>,
-    revision: Arc<AtomicU64>,
+    status: Arc<WatchStatus>,
     thread: Option<JoinHandle<()>>,
+}
+
+struct WatchStatus {
+    revision: AtomicU64,
+    published: Mutex<(u64, Option<WatchCoverage>)>,
+}
+
+impl WatchStatus {
+    fn new() -> Self {
+        Self {
+            revision: AtomicU64::new(0),
+            published: Mutex::new((0, None)),
+        }
+    }
+
+    fn publish(&self, revision: u64, watcher: Option<&WatchSet>) {
+        *self
+            .published
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) =
+            (revision, watcher.map(WatchSet::coverage));
+    }
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -58,7 +80,7 @@ impl ConfigWatcher {
                 paths: Vec::new(),
                 retry_paths: Vec::new(),
             })),
-            revision: Arc::new(AtomicU64::new(0)),
+            status: Arc::new(WatchStatus::new()),
             thread: None,
         }
     }
@@ -75,21 +97,22 @@ impl ConfigWatcher {
             retry_paths: retry_paths.to_vec(),
         }));
         let stopped = Arc::new(AtomicBool::new(false));
-        let revision = Arc::new(AtomicU64::new(0));
+        let status = Arc::new(WatchStatus::new());
         let worker_targets = Arc::clone(&targets);
         let worker_stopped = Arc::clone(&stopped);
-        let worker_revision = Arc::clone(&revision);
+        let worker_status = Arc::clone(&status);
         let thread = thread::Builder::new()
             .name("sweets-config-watch".to_owned())
             .spawn(move || {
                 watch_loop(
                     worker_targets,
-                    worker_stopped,
-                    worker_revision,
+                    Arc::clone(&worker_stopped),
+                    worker_status,
                     stop_read,
                     events,
                     ready,
                 );
+                worker_stopped.store(true, Ordering::Release);
             })?;
         ready_rx.recv().map_err(|_| {
             io::Error::other("config watcher stopped before initialization completed")
@@ -99,11 +122,41 @@ impl ConfigWatcher {
                 wake: Some(stop_write),
                 stopped,
                 targets,
-                revision,
+                status,
                 thread: Some(thread),
             },
             event_rx,
         ))
+    }
+
+    pub(crate) fn ipc_snapshot(&self) -> sweets_ipc::ConfigWatchSnapshot {
+        use sweets_ipc::{ConfigWatchCoverage as Coverage, ConfigWatchSnapshot};
+        if self.wake.is_none() || self.stopped.load(Ordering::Acquire) {
+            return ConfigWatchSnapshot {
+                coverage: Coverage::Disabled,
+                poll_interval_seconds: None,
+            };
+        }
+        let requested = self.status.revision.load(Ordering::Acquire);
+        let (published, coverage) = *self
+            .status
+            .published
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if requested != published {
+            return ConfigWatchSnapshot {
+                coverage: Coverage::Updating,
+                poll_interval_seconds: None,
+            };
+        }
+        ConfigWatchSnapshot {
+            coverage: match coverage {
+                Some(WatchCoverage::Complete) => Coverage::Complete,
+                Some(WatchCoverage::Partial) => Coverage::Partial,
+                None => Coverage::Unavailable,
+            },
+            poll_interval_seconds: Some(fallback_poll_interval_for(coverage).as_secs() as u16),
+        }
     }
 
     pub(crate) fn replace_paths(&self, paths: Vec<PathBuf>, retry_paths: Vec<PathBuf>) {
@@ -120,7 +173,7 @@ impl ConfigWatcher {
         }
         *targets = next;
         drop(targets);
-        self.revision.fetch_add(1, Ordering::Release);
+        self.status.revision.fetch_add(1, Ordering::Release);
         if let Some(wake) = &self.wake {
             let _ = write(wake, &[1]);
         }
@@ -152,7 +205,7 @@ impl Drop for ConfigWatcher {
 fn watch_loop(
     shared_targets: Arc<Mutex<WatchTargets>>,
     stopped: Arc<AtomicBool>,
-    revision: Arc<AtomicU64>,
+    status: Arc<WatchStatus>,
     wake: OwnedFd,
     events: channel::SyncSender<ConfigWatchEvent>,
     ready: mpsc::SyncSender<()>,
@@ -161,11 +214,12 @@ fn watch_loop(
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .clone();
-    let mut active_revision = revision.load(Ordering::Acquire);
+    let mut active_revision = status.revision.load(Ordering::Acquire);
     let mut stamps = FileStamps::read(&targets.paths);
     let mut watcher = create_watch_set(&targets.paths, true);
     let mut debounce_deadline = None;
     let mut poll_deadline = Instant::now() + fallback_poll_interval(watcher.as_ref());
+    status.publish(active_revision, watcher.as_ref());
     let _ = ready.send(());
 
     info!(
@@ -184,7 +238,7 @@ fn watch_loop(
             if stopped.load(Ordering::Acquire) {
                 return;
             }
-            let next_revision = revision.load(Ordering::Acquire);
+            let next_revision = status.revision.load(Ordering::Acquire);
             if next_revision != active_revision {
                 active_revision = next_revision;
                 targets = shared_targets
@@ -193,6 +247,7 @@ fn watch_loop(
                     .clone();
                 stamps = FileStamps::read(&targets.paths);
                 watcher = create_watch_set(&targets.paths, true);
+                status.publish(active_revision, watcher.as_ref());
                 debounce_deadline = None;
                 poll_deadline = Instant::now() + fallback_poll_interval(watcher.as_ref());
                 info!(
@@ -217,6 +272,7 @@ fn watch_loop(
             if relevant {
                 debounce_deadline = Some(now + DEBOUNCE);
                 watcher = create_watch_set(&targets.paths, true);
+                status.publish(active_revision, watcher.as_ref());
                 poll_deadline = now + fallback_poll_interval(watcher.as_ref());
             }
         }
@@ -236,6 +292,7 @@ fn watch_loop(
             } else if watcher.is_none() {
                 watcher = create_watch_set(&targets.paths, false);
             }
+            status.publish(active_revision, watcher.as_ref());
             poll_deadline = now + fallback_poll_interval(watcher.as_ref());
         }
     }

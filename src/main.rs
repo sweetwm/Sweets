@@ -191,12 +191,14 @@ fn startup_config(backend: sweets_config::ConfigBackend) -> config::StartupConfi
                 error,
                 sweets_config::resolve_watch_paths().unwrap_or_default(),
                 Vec::new(),
+                sweets_config::ConfigSourceGraph::default(),
                 backend,
             );
         }
     };
     let watch_paths = attempt.watch_paths().to_vec();
     let retry_paths = attempt.source_graph().retry_paths();
+    let source_graph = attempt.source_graph().clone();
     match attempt.into_result() {
         Ok(loaded) if loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults => {
             tracing::info!(
@@ -215,7 +217,7 @@ fn startup_config(backend: sweets_config::ConfigBackend) -> config::StartupConfi
         }
         Err(error) => {
             tracing::error!(%error, "configuration rejected; using safe defaults");
-            config::StartupConfig::fallback(error, watch_paths, retry_paths, backend)
+            config::StartupConfig::fallback(error, watch_paths, retry_paths, source_graph, backend)
         }
     }
 }

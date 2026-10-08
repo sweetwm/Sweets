@@ -42,11 +42,16 @@ impl State {
                 error,
                 watch_paths,
                 retry_paths,
+                source_graph,
             } => {
                 let notification = ConfigErrorBarContent::from_config_error(&error);
                 let error_message = error.to_string();
-                self.active_config
-                    .record_failure(generation, error_message.clone(), watch_paths);
+                self.active_config.record_failure(
+                    generation,
+                    error_message.clone(),
+                    watch_paths,
+                    source_graph,
+                );
                 self.config_watcher
                     .replace_paths(self.active_config.watch_paths(), retry_paths);
                 let notify = self.active_config.current().notify().clone();
@@ -91,10 +96,15 @@ impl State {
             Ok(report) => report,
             Err(error) => {
                 let watch_paths = candidate.watch_paths().to_vec();
+                let source_graph = candidate.source_graph().clone();
                 let notification = ConfigErrorBarContent::apply_error(&path, &error);
                 let error_message = error.to_string();
-                self.active_config
-                    .record_failure(generation, error_message.clone(), watch_paths);
+                self.active_config.record_failure(
+                    generation,
+                    error_message.clone(),
+                    watch_paths,
+                    source_graph,
+                );
                 self.config_watcher
                     .replace_paths(self.active_config.watch_paths(), Vec::new());
                 let notify = self.active_config.current().notify().clone();

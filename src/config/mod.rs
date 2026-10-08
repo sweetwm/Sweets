@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use sweets_config::{Config, ConfigError, ConfigOrigin};
+use sweets_config::{Config, ConfigError, ConfigOrigin, ConfigSourceGraph};
 
 pub(crate) mod init;
 mod watch;
@@ -16,6 +16,7 @@ pub(crate) struct StartupConfig {
     error: Option<ConfigError>,
     watch_paths: Vec<PathBuf>,
     retry_paths: Vec<PathBuf>,
+    source_graph: ConfigSourceGraph,
 }
 
 impl StartupConfig {
@@ -24,6 +25,7 @@ impl StartupConfig {
         let origin = ActiveConfigOrigin::from(load.origin());
         let watch_paths = load.watch_paths().to_vec();
         let retry_paths = load.source_graph().retry_paths();
+        let source_graph = load.source_graph().clone();
         Self {
             config: load.into_config(),
             path,
@@ -31,6 +33,7 @@ impl StartupConfig {
             error: None,
             watch_paths,
             retry_paths,
+            source_graph,
         }
     }
 
@@ -38,6 +41,7 @@ impl StartupConfig {
         error: ConfigError,
         watch_paths: Vec<PathBuf>,
         retry_paths: Vec<PathBuf>,
+        source_graph: ConfigSourceGraph,
         backend: sweets_config::ConfigBackend,
     ) -> Self {
         let path = sweets_config::resolve_user_path().unwrap_or_default();
@@ -48,6 +52,7 @@ impl StartupConfig {
             error: Some(error),
             watch_paths,
             retry_paths,
+            source_graph,
         }
     }
 
@@ -72,6 +77,7 @@ pub(crate) struct ActiveConfig {
     current: Config,
     latest_requested: u64,
     completed_generation: u64,
+    accepted_generation: Option<u64>,
     path: PathBuf,
     origin: ActiveConfigOrigin,
     last_error: Option<String>,
@@ -79,6 +85,8 @@ pub(crate) struct ActiveConfig {
     visible_desktop_changed: bool,
     active_watch_paths: Vec<PathBuf>,
     failed_watch_paths: Vec<PathBuf>,
+    source_graph: ConfigSourceGraph,
+    failed_source_graph: ConfigSourceGraph,
 }
 
 impl ActiveConfig {
@@ -88,6 +96,7 @@ impl ActiveConfig {
             current,
             latest_requested: 0,
             completed_generation: 0,
+            accepted_generation: Some(0),
             path: sweets_config::resolve_user_path().unwrap_or_default(),
             origin: ActiveConfigOrigin::MissingDefaults,
             last_error: None,
@@ -95,6 +104,8 @@ impl ActiveConfig {
             visible_desktop_changed: false,
             active_watch_paths: sweets_config::resolve_watch_paths().unwrap_or_default(),
             failed_watch_paths: Vec::new(),
+            source_graph: ConfigSourceGraph::default(),
+            failed_source_graph: ConfigSourceGraph::default(),
         }
     }
 
@@ -103,6 +114,7 @@ impl ActiveConfig {
             current: startup.config.clone(),
             latest_requested: 0,
             completed_generation: 0,
+            accepted_generation: startup.error.is_none().then_some(0),
             path: startup.path.clone(),
             origin: startup.origin,
             last_error: startup.error.as_ref().map(ToString::to_string),
@@ -110,6 +122,16 @@ impl ActiveConfig {
             visible_desktop_changed: false,
             active_watch_paths: startup.watch_paths.clone(),
             failed_watch_paths: Vec::new(),
+            source_graph: if startup.error.is_none() {
+                startup.source_graph.clone()
+            } else {
+                ConfigSourceGraph::default()
+            },
+            failed_source_graph: if startup.error.is_some() {
+                startup.source_graph.clone()
+            } else {
+                ConfigSourceGraph::default()
+            },
         }
     }
 
@@ -142,6 +164,7 @@ impl ActiveConfig {
                 error,
                 watch_paths: result.watch_paths,
                 retry_paths: result.retry_paths,
+                source_graph: result.source_graph,
             },
         }
     }
@@ -151,10 +174,12 @@ impl ActiveConfig {
         generation: u64,
         error: String,
         watch_paths: Vec<PathBuf>,
+        source_graph: ConfigSourceGraph,
     ) {
         self.completed_generation = generation;
         self.last_error = Some(error);
         self.failed_watch_paths = watch_paths;
+        self.failed_source_graph = source_graph;
     }
 
     pub(crate) fn commit_reload(
@@ -165,6 +190,9 @@ impl ActiveConfig {
         visible_desktop_changed: bool,
     ) {
         self.current = candidate.config;
+        self.accepted_generation = Some(generation);
+        self.source_graph = candidate.source_graph;
+        self.failed_source_graph = ConfigSourceGraph::default();
         self.completed_generation = generation;
         self.path = candidate.path;
         self.origin = ActiveConfigOrigin::from(candidate.origin);
@@ -185,10 +213,28 @@ impl ActiveConfig {
         paths
     }
 
-    pub(crate) fn ipc_snapshot(&self) -> sweets_ipc::ConfigSnapshot {
+    pub(crate) fn ipc_reload_event(&self) -> sweets_ipc::ConfigEvent {
+        sweets_ipc::ConfigEvent {
+            generation: self.completed_generation,
+            reload_pending: self.latest_requested != self.completed_generation,
+            failed: self.last_error.is_some(),
+        }
+    }
+
+    pub(crate) fn ipc_snapshot(
+        &self,
+        watch: sweets_ipc::ConfigWatchSnapshot,
+    ) -> sweets_ipc::ConfigSnapshot {
         sweets_ipc::ConfigSnapshot {
             path: bounded(&self.path.to_string_lossy()),
             origin: self.origin.into(),
+            accepted_generation: self.accepted_generation,
+            sources: source_snapshots(&self.source_graph),
+            sources_truncated: self.source_graph.sources().len() > sweets_ipc::MAX_CONFIG_SOURCES,
+            failed_sources: source_snapshots(&self.failed_source_graph),
+            failed_sources_truncated: self.failed_source_graph.sources().len()
+                > sweets_ipc::MAX_CONFIG_SOURCES,
+            watch,
             generation: self.completed_generation,
             reload_pending: self.latest_requested != self.completed_generation,
             last_error: self.last_error.as_deref().map(bounded),
@@ -225,8 +271,32 @@ impl From<ActiveConfigOrigin> for sweets_ipc::ConfigOrigin {
     }
 }
 
+fn source_snapshots(graph: &ConfigSourceGraph) -> Vec<sweets_ipc::ConfigSourceSnapshot> {
+    graph
+        .sources()
+        .iter()
+        .take(sweets_ipc::MAX_CONFIG_SOURCES)
+        .map(|source| {
+            let path = source.observed().to_string_lossy();
+            let canonical = source.canonical().map(|path| path.to_string_lossy());
+            let limit = sweets_ipc::MAX_CONFIG_SOURCE_PATH_BYTES;
+            sweets_ipc::ConfigSourceSnapshot {
+                path: clipped(&path, limit),
+                canonical: canonical.as_deref().map(|path| clipped(path, limit)),
+                retry_on_creation: source.retry_on_creation(),
+                paths_truncated: path.len() > limit
+                    || canonical.as_ref().is_some_and(|path| path.len() > limit),
+            }
+        })
+        .collect()
+}
+
 fn bounded(value: &str) -> String {
-    let mut end = value.len().min(sweets_ipc::MAX_STRING_BYTES);
+    clipped(value, sweets_ipc::MAX_STRING_BYTES)
+}
+
+fn clipped(value: &str, limit: usize) -> String {
+    let mut end = value.len().min(limit);
     while !value.is_char_boundary(end) {
         end = end.saturating_sub(1);
     }
@@ -242,6 +312,7 @@ pub(crate) enum ReloadDecision {
         error: ConfigError,
         watch_paths: Vec<PathBuf>,
         retry_paths: Vec<PathBuf>,
+        source_graph: ConfigSourceGraph,
     },
     Candidate {
         generation: u64,
@@ -254,11 +325,16 @@ pub(crate) struct ReloadCandidate {
     origin: ConfigOrigin,
     config: Config,
     watch_paths: Vec<PathBuf>,
+    source_graph: ConfigSourceGraph,
 }
 
 impl ReloadCandidate {
     pub(crate) fn path(&self) -> &std::path::Path {
         &self.path
+    }
+
+    pub(crate) fn source_graph(&self) -> &ConfigSourceGraph {
+        &self.source_graph
     }
 
     pub(crate) fn origin(&self) -> ConfigOrigin {
@@ -278,7 +354,7 @@ impl ReloadCandidate {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use sweets_config::{ConfigErrorKind, ConfigOrigin};
+    use sweets_config::{ConfigErrorKind, ConfigOrigin, ConfigSourceGraph};
 
     use super::{ActiveConfig, ReloadCandidate, ReloadDecision, ReloadResult, StartupConfig};
 
@@ -293,6 +369,7 @@ mod tests {
             error,
             Vec::new(),
             Vec::new(),
+            ConfigSourceGraph::default(),
             sweets_config::ConfigBackend::Native,
         );
 
@@ -406,6 +483,7 @@ mod tests {
             error,
             watch_paths,
             retry_paths: _,
+            source_graph,
         } = active.consider(ReloadResult::failure(
             failed,
             error,
@@ -415,7 +493,7 @@ mod tests {
         else {
             panic!("current invalid candidate should fail");
         };
-        active.record_failure(generation, error.to_string(), watch_paths);
+        active.record_failure(generation, error.to_string(), watch_paths, source_graph);
 
         let watched = active.watch_paths();
         assert!(watched.contains(&PathBuf::from("candidate.lua")));
@@ -465,6 +543,7 @@ mod tests {
             error,
             watch_paths,
             retry_paths: _,
+            source_graph,
         } = active.consider(ReloadResult::failure(
             rejected,
             error,
@@ -474,7 +553,7 @@ mod tests {
         else {
             panic!("invalid animation candidate should be rejected");
         };
-        active.record_failure(generation, error.to_string(), watch_paths);
+        active.record_failure(generation, error.to_string(), watch_paths, source_graph);
         assert!(active.current().animations().enabled());
         assert_eq!(
             active
@@ -498,8 +577,9 @@ mod tests {
             panic!("equivalent valid candidate should still be offered");
         };
         active.commit_reload(generation, *candidate, false, false);
-        assert_eq!(active.ipc_snapshot().generation, equivalent);
-        assert!(active.ipc_snapshot().last_error.is_none());
+        let snapshot = active.ipc_snapshot(super::ConfigWatcher::disabled().ipc_snapshot());
+        assert_eq!(snapshot.generation, equivalent);
+        assert!(snapshot.last_error.is_none());
     }
 
     fn candidate(background: &str) -> ReloadCandidate {
@@ -511,6 +591,7 @@ mod tests {
             origin: ConfigOrigin::File,
             config,
             watch_paths: vec![PathBuf::from("candidate.lua")],
+            source_graph: ConfigSourceGraph::default(),
         }
     }
 
@@ -525,6 +606,7 @@ mod tests {
             origin: ConfigOrigin::File,
             config,
             watch_paths: vec![PathBuf::from("candidate.lua")],
+            source_graph: ConfigSourceGraph::default(),
         }
     }
 }
