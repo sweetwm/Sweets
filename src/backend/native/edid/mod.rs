@@ -1,13 +1,10 @@
-//! the EDID base block, parsed for the make, model and serial a monitor rule
-//! can name
-//!
-//! Only block 0 is read. Extension blocks and DisplayID carry timing and
-//! colorimetry rather than identity, so nothing here needs them.
+//! Monitor identity and colour characteristics from the connector's EDID
 
-use smithay::{
-    backend::drm::DrmDevice,
-    reexports::drm::control::{Device as ControlDevice, connector, property},
-};
+mod color;
+
+pub(super) use color::ColorCharacteristics;
+
+use smithay::reexports::drm::control::{Device as ControlDevice, connector, property};
 use tracing::debug;
 
 const BLOCK_LEN: usize = 128;
@@ -28,31 +25,42 @@ pub(super) struct EdidIdentity {
     pub(super) serial: Option<String>,
 }
 
-/// reads the connector's EDID blob and parses the identity out of it
-pub(super) fn read(device: &DrmDevice, handle: connector::Handle, name: &str) -> EdidIdentity {
+#[derive(Default)]
+pub(super) struct Edid {
+    pub(super) identity: EdidIdentity,
+    pub(super) color: ColorCharacteristics,
+}
+
+pub(super) fn read(device: &impl ControlDevice, handle: connector::Handle, name: &str) -> Edid {
     match blob(device, handle) {
         Ok(Some(blob)) => match parse(&blob) {
-            Some(identity) => identity,
+            Some(identity) => Edid {
+                identity,
+                color: color::parse(&blob),
+            },
             None => {
                 debug!(
                     connector = name,
                     "connector EDID is not a readable base block"
                 );
-                EdidIdentity::default()
+                Edid::default()
             }
         },
         Ok(None) => {
             debug!(connector = name, "connector exposes no EDID property");
-            EdidIdentity::default()
+            Edid::default()
         }
         Err(error) => {
             debug!(connector = name, %error, "failed to read the connector EDID");
-            EdidIdentity::default()
+            Edid::default()
         }
     }
 }
 
-fn blob(device: &DrmDevice, handle: connector::Handle) -> std::io::Result<Option<Vec<u8>>> {
+fn blob(
+    device: &impl ControlDevice,
+    handle: connector::Handle,
+) -> std::io::Result<Option<Vec<u8>>> {
     for (property, value) in device.get_properties(handle)? {
         let info = device.get_property(property)?;
         if info.name().to_bytes() != PROPERTY_NAME {
