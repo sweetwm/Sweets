@@ -1,6 +1,7 @@
 mod config;
 
 use std::{
+    collections::HashMap,
     iter::zip,
     os::fd::OwnedFd,
     path::{Path, PathBuf},
@@ -15,14 +16,18 @@ use smithay::{
         session::{Session, libseat},
     },
     reexports::{
-        drm::control::{Device as ControlDevice, crtc},
+        drm::control::{Device as ControlDevice, connector, crtc},
         rustix::fs::OFlags,
     },
     utils::DeviceFd,
 };
 use tracing::{info, warn};
 
-use super::{NativeBackendError, error::ScanoutError, output::NativeOutput};
+use super::{
+    NativeBackendError,
+    error::ScanoutError,
+    output::{ConnectorColorCapability, NativeOutput},
+};
 use super::{gpu::NativeGpu, output::OutputRenderResult};
 use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
@@ -42,6 +47,7 @@ pub(super) struct NativeDrmDevice {
     drm: DrmDevice,
     gpu: NativeGpu,
     outputs: Vec<NativeOutput>,
+    color_capabilities: HashMap<connector::Handle, ConnectorColorCapability>,
     clear_color: [f32; 4],
     render_config: sweets_config::NativeRenderConfig,
     registration: Option<RegistrationToken>,
@@ -148,6 +154,7 @@ impl NativeDrmDevice {
             drm,
             gpu,
             outputs: Vec::new(),
+            color_capabilities: HashMap::new(),
             clear_color,
             render_config,
             registration: None,

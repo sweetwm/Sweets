@@ -8,7 +8,7 @@ use smithay::{
 };
 use tracing::{debug, info, warn};
 
-use super::super::edid::ColorCharacteristics;
+pub(super) mod capability;
 
 struct ConnectorProperty {
     handle: property::Handle,
@@ -30,50 +30,6 @@ impl ConnectorColorProperties {
             .chain(self.colorspace.iter())
             .filter(|property| property.current != property.target)
     }
-}
-
-pub(in crate::backend::native) fn log_capability(
-    device: &DrmDevice,
-    connector: connector::Handle,
-    output: &str,
-    color: &ColorCharacteristics,
-) {
-    let properties = match probe(device, connector, output) {
-        Ok(properties) => properties,
-        Err(error) => {
-            debug!(output, %error, "failed to probe HDR connector properties");
-            ConnectorColorProperties::default()
-        }
-    };
-    let pq = color.hdr.as_ref().is_some_and(|hdr| hdr.pq);
-    let type1 = color.hdr.as_ref().is_some_and(|hdr| hdr.type1);
-    for (present, condition) in [
-        (device.is_atomic(), "atomic KMS"),
-        (pq, "EDID PQ transfer function"),
-        (type1, "EDID static metadata type 1"),
-        (
-            properties.metadata.is_some(),
-            "HDR_OUTPUT_METADATA blob property",
-        ),
-        (properties.bt2020_rgb, "Colorspace BT2020_RGB entry"),
-    ] {
-        if !present {
-            debug!(output, condition, "HDR signalling prerequisite missing");
-        }
-    }
-    info!(
-        output,
-        hdr_capable = device.is_atomic() && pq && type1 && properties.metadata.is_some() && properties.bt2020_rgb,
-        pq,
-        static_metadata_type1 = type1,
-        bt2020_colorimetry = color.bt2020_rgb,
-        bt2020_ycc = color.bt2020_ycc,
-        max_luminance = ?color.hdr.as_ref().and_then(|hdr| hdr.max_luminance),
-        max_frame_average = ?color.hdr.as_ref().and_then(|hdr| hdr.max_frame_average),
-        min_luminance = ?color.hdr.as_ref().and_then(|hdr| hdr.min_luminance),
-        "inspected connector HDR signalling support"
-    );
-    debug!(output, chromaticities = ?color.chromaticities, "EDID display chromaticities (red, green, blue, white)");
 }
 
 /// Call only before creating scanout or after reacquiring the seat, before rendering resumes.
