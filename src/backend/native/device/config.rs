@@ -10,7 +10,7 @@ use crate::backend::{
     native::{
         NativeBackendError,
         connector::{ConnectorProbe, discover_connectors},
-        output::{InitialOutputState, NativeOutput, supports_rgb_range},
+        output::{InitialOutputState, NativeOutput, log_capabilities, supports_rgb_range},
     },
     output_config::{
         AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError, OutputHeadSnapshot,
@@ -177,6 +177,12 @@ impl NativeDrmDevice {
     ) -> Result<bool, NativeBackendError> {
         let candidates =
             discover_connectors(&self.drm, self.id, &self.path, ConnectorProbe::Cached)?;
+        log_capabilities(
+            &self.drm,
+            self.drm.is_atomic(),
+            &candidates,
+            &mut self.color_capabilities,
+        );
         let assignments = allocate_crtcs(&candidates, desired, &self.outputs)?;
         if topology_matches(&candidates, desired, &assignments, &self.outputs) {
             return Ok(false);
