@@ -53,6 +53,7 @@ pub(crate) struct HdrComposition {
     program: HdrProgram,
     initialized: bool,
     sdr_white: Option<u16>,
+    reads: Vec<super::read::SceneRead>,
 }
 
 pub(crate) struct HdrFrame {
@@ -83,6 +84,7 @@ impl HdrComposition {
             program,
             initialized: false,
             sdr_white: None,
+            reads: Vec::new(),
         })
     }
 
@@ -159,6 +161,26 @@ impl HdrComposition {
             states,
             sync,
         })
+    }
+
+    pub(crate) fn render_scene(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        space: HdrOutputSpace,
+        elements: Vec<crate::rendering::SceneRenderElement>,
+        clear: [f32; 4],
+        sdr_white: u16,
+    ) -> Result<HdrFrame, Error> {
+        self.release_scene_reads();
+        let frame = self.render(renderer, space, &elements, clear, sdr_white)?;
+        self.reads
+            .push(super::read::SceneRead::new(frame.sync.clone(), elements));
+        self.release_scene_reads();
+        Ok(frame)
+    }
+
+    pub(crate) fn release_scene_reads(&mut self) {
+        self.reads.retain(|read| !read.is_ready());
     }
 
     fn invalidate(&mut self) {

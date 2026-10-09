@@ -1,3 +1,4 @@
+mod color;
 mod config;
 
 use std::{
@@ -312,6 +313,7 @@ impl NativeDrmDevice {
     }
 
     pub(super) fn retire_outputs(&mut self) {
+        self.prepare_color_release();
         self.install_outputs(Vec::new());
     }
 
@@ -339,6 +341,11 @@ impl NativeDrmDevice {
         else {
             return Ok(false);
         };
+        if output.hdr_active() && ramp.is_some() {
+            return Err(crate::backend::BackendGammaError::Unsupported(
+                output_name.to_owned(),
+            ));
+        }
         let info = self
             .drm
             .get_crtc(output.crtc())
@@ -372,6 +379,7 @@ impl NativeDrmDevice {
     }
 
     pub(super) fn pause(&mut self) {
+        self.prepare_color_release();
         for output in &mut self.outputs {
             output.pause();
         }
@@ -422,9 +430,8 @@ impl NativeDrmDevice {
                 path: self.path.clone(),
                 source,
             })?;
+        self.restore_output_colors()?;
         for output in &mut self.outputs {
-            // another session may have changed connector state while the seat was paused.
-            output.restore_sdr(&self.drm);
             if let Err(error) = output.restore_rgb_range(&self.drm) {
                 warn!(
                     output = output.name(),
@@ -464,7 +471,7 @@ impl NativeDrmDevice {
     }
 }
 
-fn identity_gamma(size: usize) -> Vec<u16> {
+pub(in crate::backend::native) fn identity_gamma(size: usize) -> Vec<u16> {
     let mut ramp = vec![0; size.saturating_mul(3)];
     if size <= 1 {
         ramp.fill(u16::MAX);

@@ -31,7 +31,10 @@ use crate::{
 impl NativeOutput {
     /// Eligibility before scene sampling; submission can still fail later.
     pub(in crate::backend::native) fn render_ready(&self) -> bool {
-        self.powered && !self.page_flip.is_pending() && !self.queue_recovery.is_waiting()
+        self.powered
+            && (self.hdr.is_none() || self.hdr_active())
+            && !self.page_flip.is_pending()
+            && !self.queue_recovery.is_waiting()
     }
 
     pub(in crate::backend::native) fn render_with_queue_recovery(
@@ -104,7 +107,7 @@ impl NativeOutput {
 
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
         let output_name = self.output.name();
-        let elements = self.scene_renderer.scene_elements(
+        let mut elements = self.scene_renderer.scene_elements(
             renderer,
             views,
             surfaces,
@@ -132,11 +135,46 @@ impl NativeOutput {
             secure_scene,
             self.render_config,
         );
+        let policy = policy.with_hdr(self.hdr.is_some());
         self.log_plane_policy_transition(policy);
         let render_started = Instant::now();
+        let hdr_frame = self
+            .hdr
+            .as_mut()
+            .map(|hdr| {
+                hdr.render_scene(
+                    renderer,
+                    crate::rendering::color::HdrOutputSpace {
+                        mode_size: smithay::output::Mode::from(self.mode).size,
+                        scale: self.scale.as_f64(),
+                        transform: self.output.current_transform(),
+                    },
+                    std::mem::take(&mut elements),
+                    self.clear_color,
+                    self.sdr_brightness.value(),
+                )
+            })
+            .transpose()
+            .map_err(|error| ScanoutError::Hdr(Box::new(error)))?;
+        let (hdr_element, scene_states) = match hdr_frame {
+            Some(frame) => (Some(frame.element), Some(frame.states)),
+            None => (None, None),
+        };
+        let encoded;
+        let render_elements = if let Some(element) = hdr_element {
+            encoded = [crate::rendering::SceneRenderElement::HdrOutput(element)];
+            &encoded[..]
+        } else {
+            &elements
+        };
         let mut frame = self
             .compositor
-            .render_frame(renderer, &elements, self.clear_color, policy.frame_flags())
+            .render_frame(
+                renderer,
+                render_elements,
+                self.clear_color,
+                policy.frame_flags(),
+            )
             .map_err(|source| ScanoutError::Render(Box::new(source)))?;
         let render_time = render_started.elapsed();
         self.redraw_pending = false;
@@ -153,17 +191,24 @@ impl NativeOutput {
                 .iter()
                 .any(|element| element.kind() == Kind::Cursor);
         let display_frame_capture = match &frame.primary_element {
-            PrimaryPlaneElement::Swapchain(primary) if !secure_scene && !software_cursor => primary
-                .buffer()
-                .export()
-                .ok()
-                .map(|buffer| DisplayFrameCapture {
-                    buffer,
-                    sync: primary.sync.clone(),
-                }),
+            PrimaryPlaneElement::Swapchain(primary)
+                if self.hdr.is_none() && !secure_scene && !software_cursor =>
+            {
+                primary
+                    .buffer()
+                    .export()
+                    .ok()
+                    .map(|buffer| DisplayFrameCapture {
+                        buffer,
+                        sync: primary.sync.clone(),
+                    })
+            }
             _ => None,
         };
         let (damage_rectangles, damage_pixels) = diagnostic_damage(&frame, &mut self.profiler);
+        if let Some(states) = scene_states {
+            frame.states = states;
+        }
         let feedback = (!frame.is_empty).then(|| {
             take_presentation_feedback(&self.output, surfaces, cursor, geometry, &frame.states)
         });
@@ -241,7 +286,8 @@ impl NativeOutput {
         damage_tracker: Option<&mut OutputDamageTracker>,
         reuse_display_frame: bool,
     ) -> Result<CaptureOutcome, CaptureRenderError> {
-        if reuse_display_frame
+        if self.hdr.is_none()
+            && reuse_display_frame
             && let Some(display_frame) = &mut self.display_frame_capture
             && let Some(outcome) = capture_display_frame(
                 renderer,
@@ -299,6 +345,9 @@ impl NativeOutput {
             .map_err(|source| ScanoutError::FrameSubmitted(Box::new(source)))?;
         let submitted = presentation_feedback.is_some();
         let secure = self.page_flip.complete(submitted);
+        if let Some(hdr) = &mut self.hdr {
+            hdr.release_scene_reads();
+        }
         Ok(FrameCompletion {
             submitted,
             secure,
@@ -342,14 +391,19 @@ impl NativeOutput {
                 constant_alpha_opaque = inputs.constant_alpha_opaque,
                 framebuffer_effect = inputs.has_effect,
                 secure_scene = inputs.secure_scene,
-                cursor_plane = if inputs.secure_scene {
+                hdr = inputs.hdr,
+                cursor_plane = if inputs.hdr {
+                    "hdr-veto"
+                } else if inputs.secure_scene {
                     "secure-scene-veto"
                 } else if inputs.disable_cursor_plane {
                     "disabled-by-config"
                 } else {
                     "eligible"
                 },
-                primary_plane = if inputs.secure_scene {
+                primary_plane = if inputs.hdr {
+                    "hdr-veto"
+                } else if inputs.secure_scene {
                     "secure-scene-veto"
                 } else if inputs.disable_direct_scanout {
                     "disabled-by-config"

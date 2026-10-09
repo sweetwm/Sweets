@@ -251,3 +251,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 -- sweets.bind("MOD+Alt+Down", "group_join_down")
 -- sweets.bind("MOD+Alt+G", "group_leave")
 -- sweets.bind("MOD+Alt+Tab", "tab_move", "next")
+
+-- === Experimental HDR output ===
+-- Requires an HDR10 monitor; native display validation remains pending.
+-- sweets.monitor("DP-1", { hdr = true, sdr_brightness = 203 })

@@ -90,6 +90,7 @@ const CURSOR_FILL_OFFSET: (i32, i32) = (2, 2);
 render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    HdrOutput=color::HdrEncodeElement,
     Blur=BlurRenderElement,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,

@@ -3,7 +3,7 @@ use std::{error::Error as StdError, fmt};
 #[derive(Debug)]
 pub(crate) struct Error {
     operation: &'static str,
-    source: Option<Box<dyn StdError>>,
+    source: Option<Box<dyn StdError + Send + Sync>>,
 }
 
 impl Error {
@@ -27,7 +27,7 @@ impl fmt::Display for Error {
 
 impl StdError for Error {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        self.source.as_deref()
+        self.source.as_deref().map(|source| source as &dyn StdError)
     }
 }
 
@@ -35,7 +35,7 @@ pub(super) trait Context<T> {
     fn hdr_context(self, operation: &'static str) -> Result<T, Error>;
 }
 
-impl<T, E: StdError + 'static> Context<T> for Result<T, E> {
+impl<T, E: StdError + Send + Sync + 'static> Context<T> for Result<T, E> {
     fn hdr_context(self, operation: &'static str) -> Result<T, Error> {
         self.map_err(|source| Error {
             operation,
