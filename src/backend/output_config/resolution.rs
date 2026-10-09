@@ -20,7 +20,6 @@ pub(crate) struct ConnectedOutput {
     pub(crate) modes: Vec<AdvertisedMode>,
     pub(crate) adaptive_sync_supported: bool,
     pub(crate) rgb_range_supported: bool,
-    pub(crate) hdr_supported: bool,
 }
 
 impl ConnectedOutput {
@@ -177,7 +176,6 @@ mod tests {
             modes: modes(),
             adaptive_sync_supported: false,
             rgb_range_supported: false,
-            hdr_supported: false,
         }
     }
 
@@ -324,7 +322,6 @@ mod tests {
             modes: modes(),
             adaptive_sync_supported: false,
             rgb_range_supported: false,
-            hdr_supported: false,
         }];
         assert!(
             resolved_scales(

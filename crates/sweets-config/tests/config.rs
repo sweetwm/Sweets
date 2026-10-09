@@ -3758,34 +3758,3 @@ fn tab_label_style_rejects_unknown_fields_and_unbounded_fonts() {
     assert_eq!(config.tabs().align(), sweets_config::TabAlign::Center);
     assert_eq!(config.tabs().text()[0].channels(), [0x12, 0x34, 0x56, 0x78]);
 }
-
-#[test]
-fn hdr_and_reference_white_are_typed_for_connector_and_fallback_rules()
--> Result<(), sweets_config::ConfigError> {
-    for selector in ["\"DP-1\"", "\"*\""] {
-        for (hdr, brightness) in [(true, 50), (false, 1000)] {
-            let text = format!(
-                "sweets.monitor({selector}, {{ hdr = {hdr}, sdr_brightness = {brightness} }})"
-            );
-            let config = load_source(source(), text.as_bytes())?;
-            assert_eq!(config.monitor_rules()[0].hdr(), Some(hdr));
-            assert_eq!(
-                config.monitor_rules()[0]
-                    .sdr_brightness()
-                    .map(sweets_config::SdrBrightness::value),
-                Some(brightness)
-            );
-        }
-    }
-    for fields in [
-        "hdr = \"on\"",
-        "sdr_brightness = 49",
-        "sdr_brightness = 1001",
-        "sdr_brightness = 203.5",
-        "sdr_brightness = true",
-    ] {
-        let text = format!("sweets.monitor(\"DP-1\", {{ {fields} }})");
-        assert!(load_source(source(), text.as_bytes()).is_err(), "{fields}");
-    }
-    Ok(())
-}

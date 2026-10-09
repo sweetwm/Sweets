@@ -27,16 +27,9 @@ use super::{
 };
 use crate::rendering::{CursorSnapshot, OutputSceneRenderer};
 
-mod admission;
-mod color;
-mod colorimetry;
-mod construction;
 mod render;
 mod rgb_range;
 
-pub(super) use colorimetry::capability::{ConnectorColorCapability, log_capabilities};
-pub(super) use colorimetry::hdr_capability;
-pub(super) use colorimetry::transition::PreviousColor;
 pub(super) use rgb_range::supports_rgb_range;
 
 type ScanoutCompositor = DrmCompositor<
@@ -59,7 +52,6 @@ pub(super) struct ConnectorCandidate {
     pub(super) handle: connector::Handle,
     pub(super) name: String,
     pub(super) identity: super::edid::EdidIdentity,
-    pub(super) color: super::edid::ColorCharacteristics,
     pub(super) internal: bool,
     pub(super) physical_size_mm: Option<(u32, u32)>,
     pub(super) subpixel: Subpixel,
@@ -68,7 +60,6 @@ pub(super) struct ConnectorCandidate {
 }
 
 pub(super) struct InitialOutputState {
-    pub(super) previous_color: Option<PreviousColor>,
     pub(super) output: Option<Output>,
     pub(super) powered: bool,
     pub(super) render_config: sweets_config::NativeRenderConfig,
@@ -150,10 +141,6 @@ pub(super) struct NativeOutput {
     transform: sweets_config::MonitorTransform,
     adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
     rgb_range: sweets_config::RgbRange,
-    hdr: Option<crate::rendering::color::HdrComposition>,
-    color_signal: color::ColorSignal,
-    hdr_capability: Option<crate::color::HdrCapability>,
-    sdr_brightness: sweets_config::SdrBrightness,
     logical_size: Size<i32, Logical>,
     output: Output,
     scene_renderer: OutputSceneRenderer,
@@ -177,6 +164,123 @@ pub(super) struct NativeOutput {
 }
 
 impl NativeOutput {
+    pub(super) fn new(
+        device: &mut DrmDevice,
+        gpu: &mut NativeGpu,
+        candidate: ConnectorCandidate,
+        scanout: (crtc::Handle, Mode),
+        desired: &crate::backend::output_config::DesiredOutputState,
+        initial: InitialOutputState,
+        clear_color: [f32; 4],
+    ) -> Result<Self, ScanoutError> {
+        let (crtc, mode) = scanout;
+        let scale = desired.scale;
+        let transform = desired.transform;
+        rgb_range::apply_rgb_range(device, candidate.handle, &candidate.name, desired.rgb_range)?;
+        let surface = device
+            .create_surface(crtc, mode, &[candidate.handle])
+            .map_err(ScanoutError::CreateSurface)?;
+        let gbm = gpu.gbm();
+        let renderer_formats = gpu.formats();
+        let render_node = gpu.render_node();
+        let allocator = GbmAllocator::new(
+            gbm.clone(),
+            GbmBufferFlags::SCANOUT | GbmBufferFlags::RENDERING,
+        );
+        let exporter = GbmFramebufferExporter::new(gbm.clone(), render_node.into());
+        let output = initial.output.unwrap_or_else(|| create_output(&candidate));
+        let output_mode = OutputMode::from(mode);
+        let output_scale = Scale::Fractional(scale.as_f64());
+        let output_transform = crate::backend::output_config::smithay_transform(transform);
+        if output.current_mode() != Some(output_mode)
+            || output.current_transform() != output_transform
+            || output.current_scale().fractional_scale() != scale.as_f64()
+        {
+            output.change_current_state(
+                Some(output_mode),
+                Some(output_transform),
+                Some(output_scale),
+                None,
+            );
+        }
+        output.set_preferred(output_mode);
+        let mut compositor = DrmCompositor::new(
+            OutputModeSource::Auto(output.downgrade()),
+            surface,
+            None,
+            allocator,
+            exporter,
+            SUPPORTED_COLOR_FORMATS,
+            renderer_formats,
+            device.cursor_size(),
+            Some(gbm),
+        )
+        .map_err(|source| ScanoutError::Compositor(Box::new(source)))?;
+        let adaptive_sync_support = configure_adaptive_sync(
+            &mut compositor,
+            candidate.handle,
+            desired.initial_adaptive_sync_enabled(),
+        )?;
+        let primary_plane_formats = compositor.surface().plane_info().formats.clone();
+        let dmabuf_feedback = gpu.surface_feedback(device.device_id(), &primary_plane_formats)?;
+        info!(
+            output = candidate.name,
+            swapchain_format = ?compositor.format(),
+            primary_formats = primary_plane_formats.iter().count(),
+            cursor_width = device.cursor_size().w,
+            cursor_height = device.cursor_size().h,
+            adaptive_sync_supported = adaptive_sync_support != VrrSupport::NotSupported,
+            adaptive_sync_enabled = compositor.vrr_enabled(),
+            "initialized DRM output planes"
+        );
+
+        let profiler = RenderProfiler::new(&output);
+        let mut output = Self {
+            name: candidate.name,
+            connector: candidate.handle,
+            mode,
+            mode_preferred: desired.mode.preferred,
+            crtc,
+            scale,
+            transform,
+            adaptive_sync_mode: desired.adaptive_sync_mode,
+            rgb_range: desired.rgb_range,
+            logical_size: desired.logical_size().into(),
+            output,
+            scene_renderer: OutputSceneRenderer::new(),
+            compositor,
+            dmabuf_feedback,
+            clear_color,
+            global_background: clear_color,
+            background_override: None,
+            page_flip: PendingPageFlip::default(),
+            redraw_pending: false,
+            queue_recovery: QueueRecovery::default(),
+            resume_requires_frame_discard: false,
+            powered: initial.powered,
+            render_config: initial.render_config,
+            last_plane_policy_inputs: None,
+            last_primary_scanout: None,
+            last_hardware_cursor: None,
+            display_frame_capture: None,
+            display_frame_capture_logged: false,
+            profiler,
+        };
+        if initial.powered {
+            let cursor = CursorSnapshot {
+                location: (0.0, 0.0).into(),
+                image: smithay::input::pointer::CursorImageStatus::Hidden,
+                theme: crate::cursor::CursorThemeSnapshot::empty(),
+                dnd_icon: None,
+            };
+            let (renderer, views) = gpu.render_context();
+            let _ = output.render(renderer, views, &[], &cursor, false, false)?;
+        } else {
+            output.compositor.clear().map_err(ScanoutError::Power)?;
+        }
+        Ok(output)
+    }
+
     pub(super) fn name(&self) -> &str {
         &self.name
     }
@@ -191,22 +295,10 @@ impl NativeOutput {
         candidate: &ConnectorCandidate,
         mode: Mode,
         rgb_range: sweets_config::RgbRange,
-        hdr: bool,
     ) -> bool {
         self.connector == candidate.handle
             && self.mode == mode
             && self.rgb_range == rgb_range
-            && self.hdr.is_some() == hdr
-            && self.hdr_active() == hdr
-            && (!hdr
-                || self.hdr_capability.as_ref().is_some_and(|capability| {
-                    candidate.color.hdr.as_ref().is_some_and(|edid| {
-                        capability.chromaticities == candidate.color.chromaticities
-                            && capability.max_luminance == edid.max_luminance
-                            && capability.max_frame_average == edid.max_frame_average
-                            && capability.min_luminance == edid.min_luminance
-                    })
-                }))
             && candidate.compatible_crtcs.contains(&self.crtc)
     }
 
@@ -217,10 +309,6 @@ impl NativeOutput {
     /// rewrites the configured range after another session may have changed it
     pub(super) fn restore_rgb_range(&self, device: &DrmDevice) -> Result<(), ScanoutError> {
         rgb_range::apply_rgb_range(device, self.connector, &self.name, self.rgb_range)
-    }
-
-    pub(super) fn restore_sdr(&self, device: &DrmDevice) {
-        colorimetry::restore_sdr(device, self.connector, &self.name);
     }
 
     pub(super) fn output(&self) -> &Output {
@@ -264,8 +352,6 @@ impl NativeOutput {
         &mut self,
         desired: &crate::backend::output_config::DesiredOutputState,
     ) -> Result<bool, ScanoutError> {
-        let brightness_changed = self.sdr_brightness != desired.sdr_brightness;
-        self.sdr_brightness = desired.sdr_brightness;
         let adaptive_sync_changed =
             self.apply_adaptive_sync(desired.initial_adaptive_sync_enabled())?;
         self.adaptive_sync_mode = desired.adaptive_sync_mode;
@@ -276,10 +362,7 @@ impl NativeOutput {
         if background_changed {
             self.redraw_pending = self.powered;
         }
-        let unchanged = adaptive_sync_changed || background_changed || brightness_changed;
-        if brightness_changed {
-            self.redraw_pending = self.powered;
-        }
+        let unchanged = adaptive_sync_changed || background_changed;
         if self.scale == desired.scale && self.transform == desired.transform {
             return Ok(unchanged);
         }

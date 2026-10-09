@@ -45,7 +45,6 @@ impl PlanePolicy {
         });
         Self::from_inputs(PlanePolicyInputs {
             fullscreen,
-            hdr: false,
             single_surface,
             compositor_opacity_opaque,
             constant_alpha_opaque,
@@ -65,16 +64,11 @@ impl PlanePolicy {
                 && inputs.constant_alpha_opaque
                 && !inputs.has_effect
                 && !inputs.secure_scene
-                && !inputs.hdr
                 && !inputs.disable_direct_scanout
                 && inputs.normal_transform,
-            cursor: !inputs.secure_scene && !inputs.hdr && !inputs.disable_cursor_plane,
+            cursor: !inputs.secure_scene && !inputs.disable_cursor_plane,
             inputs,
         }
-    }
-
-    pub(super) fn with_hdr(self, hdr: bool) -> Self {
-        Self::from_inputs(PlanePolicyInputs { hdr, ..self.inputs })
     }
 
     pub(super) fn inputs(self) -> PlanePolicyInputs {
@@ -100,7 +94,6 @@ impl PlanePolicy {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct PlanePolicyInputs {
     pub(super) fullscreen: bool,
-    pub(super) hdr: bool,
     pub(super) single_surface: bool,
     pub(super) compositor_opacity_opaque: bool,
     pub(super) constant_alpha_opaque: bool,
@@ -119,7 +112,6 @@ mod tests {
 
     const ELIGIBLE: PlanePolicyInputs = PlanePolicyInputs {
         fullscreen: true,
-        hdr: false,
         single_surface: true,
         compositor_opacity_opaque: true,
         constant_alpha_opaque: true,
@@ -279,15 +271,5 @@ mod tests {
         });
         assert!(!policy.primary);
         assert!(policy.cursor);
-    }
-    #[test]
-    fn hdr_vetoes_all_scanout_planes_even_for_an_eligible_fullscreen_scene() {
-        let sdr = PlanePolicy::from_inputs(ELIGIBLE);
-        assert!(sdr.primary_enabled());
-        assert!(!sdr.frame_flags().is_empty());
-        let hdr = sdr.with_hdr(true);
-        assert!(!hdr.primary_enabled());
-        assert!(hdr.frame_flags().is_empty());
-        assert_eq!(hdr.with_hdr(false), sdr);
     }
 }

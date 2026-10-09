@@ -183,9 +183,6 @@ impl Runtime {
                     HeadlessBackend::new(&specs, config.general().background().as_f32())
                         .context("creating the headless backend")?,
                 ));
-                backend
-                    .apply_monitor_rules(config.monitor_rules())
-                    .context("applying headless HDR brightness")?;
                 let placements = backend
                     .resolve_output_placements(config.monitor_rules())
                     .context("resolving configured output positions")?;

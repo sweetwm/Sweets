@@ -10,9 +10,7 @@ use crate::backend::{
     native::{
         NativeBackendError,
         connector::{ConnectorProbe, discover_connectors},
-        output::{
-            InitialOutputState, NativeOutput, hdr_capability, log_capabilities, supports_rgb_range,
-        },
+        output::{InitialOutputState, NativeOutput, supports_rgb_range},
     },
     output_config::{
         AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError, OutputHeadSnapshot,
@@ -45,12 +43,6 @@ impl NativeDrmDevice {
                             source,
                         }
                     })?;
-                let hdr_supported = hdr_capability(&self.drm, self.drm.is_atomic(), &candidate)
-                    .map_err(|source| NativeBackendError::InspectDrm {
-                        path: self.path.clone(),
-                        source,
-                    })?
-                    .is_some();
                 let physical_size = candidate.physical_size_mm.unwrap_or_default();
                 Ok(ConnectedOutput {
                     physical_size_mm: (
@@ -79,7 +71,6 @@ impl NativeDrmDevice {
                         .collect(),
                     adaptive_sync_supported,
                     rgb_range_supported,
-                    hdr_supported,
                 })
             })
             .collect()
@@ -117,7 +108,6 @@ impl NativeDrmDevice {
                     },
                 );
                 let gamma_size = active
-                    .filter(|output| !output.hdr_active())
                     .and_then(|output| self.drm.get_crtc(output.crtc()).ok())
                     .and_then(|info| (info.gamma_length() != 0).then_some(info.gamma_length()));
                 let physical_size = candidate.physical_size_mm.unwrap_or_default();
@@ -171,11 +161,6 @@ impl NativeDrmDevice {
                         .map_or(target.adaptive_sync_mode, NativeOutput::adaptive_sync_mode),
                     adaptive_sync: active.is_some_and(NativeOutput::adaptive_sync_enabled),
                     rgb_range: active.map_or(target.rgb_range, NativeOutput::rgb_range),
-                    hdr: active.is_some_and(NativeOutput::hdr_active),
-                    hdr_requested: target.hdr,
-                    hdr_supported: target.hdr_supported,
-                    sdr_brightness: active
-                        .map_or(target.sdr_brightness, NativeOutput::sdr_brightness),
                     gamma_size,
                 }))
             })
@@ -192,12 +177,6 @@ impl NativeDrmDevice {
     ) -> Result<bool, NativeBackendError> {
         let candidates =
             discover_connectors(&self.drm, self.id, &self.path, ConnectorProbe::Cached)?;
-        log_capabilities(
-            &self.drm,
-            self.drm.is_atomic(),
-            &candidates,
-            &mut self.color_capabilities,
-        );
         let assignments = allocate_crtcs(&candidates, desired, &self.outputs)?;
         if topology_matches(&candidates, desired, &assignments, &self.outputs) {
             return Ok(false);
@@ -211,8 +190,6 @@ impl NativeDrmDevice {
             .map(|output| output.name().to_owned())
             .collect::<Vec<_>>();
         let retired = retired_output_names(&current_names, &reusable_names);
-        let mut previous_colors =
-            self.capture_hdr_colors(&candidates, desired, &reusable_names, &assignments)?;
         for output_name in &retired {
             if gamma_outputs.remove(output_name)
                 && let Err(error) = self.set_gamma(output_name, None)
@@ -226,16 +203,6 @@ impl NativeDrmDevice {
             retired_gamma_controls.insert(output_name.clone());
         }
 
-        for output in &mut self.outputs {
-            if retired.iter().any(|name| name == output.name()) {
-                output.suspend_color(&self.drm).map_err(|source| {
-                    NativeBackendError::ConfigureOutput {
-                        output: output.name().to_owned(),
-                        source,
-                    }
-                })?;
-            }
-        }
         let mut reusable = take_reusable_outputs(&reusable_names, &mut self.outputs);
         let mut outputs = Vec::new();
         for candidate in candidates {
@@ -280,7 +247,6 @@ impl NativeDrmDevice {
                 (crtc, mode),
                 target,
                 InitialOutputState {
-                    previous_color: previous_colors.remove(&target.name),
                     output: previous,
                     powered: power_states.get(&target.name).copied().unwrap_or(true),
                     render_config: self.render_config,
@@ -361,15 +327,7 @@ fn reusable_output_names(
                     let crtc_matches = assignments
                         .iter()
                         .any(|(assigned, crtc)| assigned == name && *crtc == output.crtc());
-                    Some(
-                        crtc_matches
-                            && output.matches_scanout(
-                                candidate,
-                                mode,
-                                target.rgb_range,
-                                target.hdr,
-                            ),
-                    )
+                    Some(crtc_matches && output.matches_scanout(candidate, mode, target.rgb_range))
                 })
                 .unwrap_or(false);
             can_reuse.then(|| name.to_owned())
@@ -483,7 +441,7 @@ fn topology_matches(
                 return false;
             };
             assigned_crtc(assignments, output.name()) == Some(output.crtc())
-                && output.matches_scanout(candidate, mode, target.rgb_range, target.hdr)
+                && output.matches_scanout(candidate, mode, target.rgb_range)
         })
 }
 

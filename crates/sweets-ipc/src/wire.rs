@@ -960,8 +960,6 @@ mod tests {
             adaptive_sync_mode: AdaptiveSyncMode::OnDemand,
             adaptive_sync: true,
             gamma_supported: true,
-            hdr_supported: false,
-            hdr: false,
         };
         let output_items = (0..(crate::MAX_BATCH_COST / crate::BATCH_OUTPUT_COST))
             .map(|_| BatchItemResult {

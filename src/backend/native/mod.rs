@@ -260,19 +260,7 @@ impl NativeBackend {
         // pause event. Restore while this explicit switch still owns DRM, and
         // an external deactivation is instead repaired immediately after resume
         self.restore_all_gamma();
-        for device in self.devices.values_mut() {
-            device.prepare_color_release();
-        }
-        let result = self.session.change_vt(vt);
-        if result.is_err() {
-            for device in self.devices.values_mut() {
-                device.cancel_color_release();
-            }
-            if let Err(error) = self.reconfigure_connected_outputs(true, ConnectorProbe::Force) {
-                warn!(%error,"failed to recover outputs after refused VT switch");
-            }
-        }
-        result
+        self.session.change_vt(vt)
     }
 
     pub(crate) fn handle_udev_event(&mut self, event: UdevEvent) -> Option<NativeDrmSource> {

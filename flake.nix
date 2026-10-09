@@ -42,9 +42,6 @@
             gtk3 # private GTK/modal and portal fixtures
             wayland-scanner
             wayland-protocols
-            edid-decode
-            libdrm.bin
-            vulkan-tools
             foot
             grim
             xwayland

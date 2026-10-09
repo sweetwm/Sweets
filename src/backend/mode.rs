@@ -30,19 +30,6 @@ impl BackendMode {
         {
             return Err(BackendModeError::SyntheticEdidRequiresHeadless);
         }
-        if mode == Self::Native
-            && env::var("SWEETS_HEADLESS_OUTPUTS").is_ok_and(|value| {
-                value.split(',').any(|entry| {
-                    entry
-                        .trim()
-                        .split(':')
-                        .skip(2)
-                        .any(|suffix| suffix == "hdr")
-                })
-            })
-        {
-            return Err(BackendModeError::SyntheticHdrRequiresHeadless);
-        }
         Ok(mode)
     }
 
@@ -72,14 +59,11 @@ fn parse_output_spec(entry: &str) -> Result<super::headless::HeadlessOutputSpec,
     let mut components = geometry.split(':');
     let geometry = components.next().ok_or_else(invalid)?;
     let mut internal = false;
-    let mut hdr = false;
     let mut identity = super::output_config::OutputIdentity::default();
     let mut has_edid = false;
     for component in components {
         if component == "internal" && !internal {
             internal = true;
-        } else if component == "hdr" && !hdr {
-            hdr = true;
         } else if let Some(edid) = component.strip_prefix("edid=") {
             if has_edid {
                 return Err(invalid());
@@ -125,7 +109,6 @@ fn parse_output_spec(entry: &str) -> Result<super::headless::HeadlessOutputSpec,
         size: (width, height).into(),
         scale,
         internal,
-        hdr,
         identity,
     })
 }
@@ -136,7 +119,6 @@ pub(crate) enum BackendModeError {
     Unreadable(env::VarError),
     InvalidOutputs(String),
     SyntheticEdidRequiresHeadless,
-    SyntheticHdrRequiresHeadless,
 }
 
 impl fmt::Display for BackendModeError {
@@ -150,13 +132,10 @@ impl fmt::Display for BackendModeError {
             Self::InvalidOutputs(entry) => write!(
                 formatter,
                 "invalid SWEETS_HEADLESS_OUTPUTS entry '{entry}'; \
-                 expected NAME:WIDTHxHEIGHT@SCALE[:internal][:hdr][:edid=MAKE;MODEL;SERIAL]"
+                 expected NAME:WIDTHxHEIGHT@SCALE[:internal][:edid=MAKE;MODEL;SERIAL]"
             ),
             Self::SyntheticEdidRequiresHeadless => {
                 write!(formatter, "synthetic EDID requires SWEETS_BACKEND=headless")
-            }
-            Self::SyntheticHdrRequiresHeadless => {
-                write!(formatter, "synthetic HDR requires SWEETS_BACKEND=headless")
             }
         }
     }
@@ -165,10 +144,9 @@ impl fmt::Display for BackendModeError {
 impl Error for BackendModeError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Unknown(_)
-            | Self::InvalidOutputs(_)
-            | Self::SyntheticEdidRequiresHeadless
-            | Self::SyntheticHdrRequiresHeadless => None,
+            Self::Unknown(_) | Self::InvalidOutputs(_) | Self::SyntheticEdidRequiresHeadless => {
+                None
+            }
             Self::Unreadable(error) => Some(error),
         }
     }
@@ -187,12 +165,5 @@ mod tests {
             .expect("two outputs parse independently");
         assert_eq!(outputs[1].identity.serial.as_deref(), Some("B"));
         assert!(parse_output_spec("DP-1:800x600@1:edid=DEL,Panel,B").is_err());
-        assert!(
-            parse_output_spec("HL-1:800x600@1.5:internal:hdr:edid=DEL;Panel;A")
-                .expect("combined suffixes")
-                .hdr
-        );
-        assert!(!parse_output_spec("HL-1:800x600@1").expect("SDR output").hdr);
-        assert!(parse_output_spec("HL-1:800x600@1:hdr:hdr").is_err());
     }
 }

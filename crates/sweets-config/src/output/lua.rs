@@ -76,8 +76,6 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     let mut enabled = None;
     let mut adaptive_sync = None;
     let mut rgb_range = None;
-    let mut hdr = None;
-    let mut sdr_brightness = None;
     let mut background = None;
     let mut focus_at_startup = false;
     let mut style = StyleOverride::default();
@@ -119,17 +117,6 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
                 adaptive_sync = Some(parse_adaptive_sync(value)?);
                 Ok(())
             }
-            "hdr" => {
-                hdr = Some(boolean_value(value, "monitor hdr")?);
-                Ok(())
-            }
-            "sdr_brightness" => {
-                let value = integer_value(value, "monitor sdr_brightness", 50, 1000)?;
-                sdr_brightness = Some(u16::try_from(value).ok()
-                    .and_then(crate::SdrBrightness::new)
-                    .ok_or_else(|| schema_error("monitor sdr_brightness must be an integer from 50 through 1000 cd/m²"))?);
-                Ok(())
-            }
             "rgb_range" => {
                 rgb_range = Some(parse_rgb_range(value)?);
                 Ok(())
@@ -165,7 +152,6 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     .map(|rule| {
         rule.with_adaptive_sync(adaptive_sync)
             .with_rgb_range(rgb_range)
-            .with_color(hdr, sdr_brightness)
             .with_presentation(background, focus_at_startup)
             .with_layout(style, struts)
     })

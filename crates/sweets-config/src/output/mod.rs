@@ -4,7 +4,7 @@ mod selector;
 
 pub use request::{
     AdaptiveSyncMode, MonitorMode, MonitorModeRequest, MonitorScale, MonitorScaleRequest,
-    MonitorTransform, RefreshRate, RgbRange, SdrBrightness,
+    MonitorTransform, RefreshRate, RgbRange,
 };
 pub use selector::{MonitorDescription, MonitorIdentity, MonitorSelector, applicable_monitor_rule};
 
@@ -29,8 +29,6 @@ pub struct MonitorRule {
     enabled: Option<bool>,
     adaptive_sync: Option<AdaptiveSyncMode>,
     rgb_range: Option<RgbRange>,
-    hdr: Option<bool>,
-    sdr_brightness: Option<SdrBrightness>,
     background: Option<crate::Rgba>,
     focus_at_startup: bool,
     style: crate::StyleOverride,
@@ -98,8 +96,6 @@ impl MonitorRule {
             enabled,
             adaptive_sync: None,
             rgb_range: None,
-            hdr: None,
-            sdr_brightness: None,
             background: None,
             focus_at_startup: false,
             style: crate::StyleOverride::default(),
@@ -147,20 +143,6 @@ impl MonitorRule {
         self.style = style;
         self.struts = struts;
         self
-    }
-
-    pub fn with_color(mut self, hdr: Option<bool>, brightness: Option<SdrBrightness>) -> Self {
-        self.hdr = hdr;
-        self.sdr_brightness = brightness;
-        self
-    }
-
-    pub fn hdr(&self) -> Option<bool> {
-        self.hdr
-    }
-
-    pub fn sdr_brightness(&self) -> Option<SdrBrightness> {
-        self.sdr_brightness
     }
 
     /// the appearance this output overrides over the global values
@@ -344,8 +326,6 @@ impl OutputBuilder {
             && rule.enabled.is_none()
             && rule.adaptive_sync.is_none()
             && rule.rgb_range.is_none()
-            && rule.hdr.is_none()
-            && rule.sdr_brightness.is_none()
             && rule.background.is_none()
             && !rule.focus_at_startup
             && rule.style.is_empty()

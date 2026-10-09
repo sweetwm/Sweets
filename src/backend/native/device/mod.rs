@@ -1,8 +1,6 @@
-mod color;
 mod config;
 
 use std::{
-    collections::HashMap,
     iter::zip,
     os::fd::OwnedFd,
     path::{Path, PathBuf},
@@ -17,18 +15,14 @@ use smithay::{
         session::{Session, libseat},
     },
     reexports::{
-        drm::control::{Device as ControlDevice, connector, crtc},
+        drm::control::{Device as ControlDevice, crtc},
         rustix::fs::OFlags,
     },
     utils::DeviceFd,
 };
 use tracing::{info, warn};
 
-use super::{
-    NativeBackendError,
-    error::ScanoutError,
-    output::{ConnectorColorCapability, NativeOutput},
-};
+use super::{NativeBackendError, error::ScanoutError, output::NativeOutput};
 use super::{gpu::NativeGpu, output::OutputRenderResult};
 use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
@@ -48,7 +42,6 @@ pub(super) struct NativeDrmDevice {
     drm: DrmDevice,
     gpu: NativeGpu,
     outputs: Vec<NativeOutput>,
-    color_capabilities: HashMap<connector::Handle, ConnectorColorCapability>,
     clear_color: [f32; 4],
     render_config: sweets_config::NativeRenderConfig,
     registration: Option<RegistrationToken>,
@@ -155,7 +148,6 @@ impl NativeDrmDevice {
             drm,
             gpu,
             outputs: Vec::new(),
-            color_capabilities: HashMap::new(),
             clear_color,
             render_config,
             registration: None,
@@ -313,7 +305,6 @@ impl NativeDrmDevice {
     }
 
     pub(super) fn retire_outputs(&mut self) {
-        self.prepare_color_release();
         self.install_outputs(Vec::new());
     }
 
@@ -341,11 +332,6 @@ impl NativeDrmDevice {
         else {
             return Ok(false);
         };
-        if output.hdr_active() && ramp.is_some() {
-            return Err(crate::backend::BackendGammaError::Unsupported(
-                output_name.to_owned(),
-            ));
-        }
         let info = self
             .drm
             .get_crtc(output.crtc())
@@ -379,7 +365,6 @@ impl NativeDrmDevice {
     }
 
     pub(super) fn pause(&mut self) {
-        self.prepare_color_release();
         for output in &mut self.outputs {
             output.pause();
         }
@@ -430,8 +415,9 @@ impl NativeDrmDevice {
                 path: self.path.clone(),
                 source,
             })?;
-        self.restore_output_colors()?;
         for output in &mut self.outputs {
+            // another session may have rewritten the connector while this one
+            // was paused, and no page flip is in flight until `resume`
             if let Err(error) = output.restore_rgb_range(&self.drm) {
                 warn!(
                     output = output.name(),
@@ -471,7 +457,7 @@ impl NativeDrmDevice {
     }
 }
 
-pub(in crate::backend::native) fn identity_gamma(size: usize) -> Vec<u16> {
+fn identity_gamma(size: usize) -> Vec<u16> {
     let mut ramp = vec![0; size.saturating_mul(3)];
     if size <= 1 {
         ramp.fill(u16::MAX);

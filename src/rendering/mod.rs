@@ -39,7 +39,6 @@ mod animation_snapshot;
 mod blur;
 mod capture;
 mod closing;
-pub(crate) mod color;
 mod constant_alpha;
 mod cursor_scale;
 mod damage;
@@ -90,7 +89,6 @@ const CURSOR_FILL_OFFSET: (i32, i32) = (2, 2);
 render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
-    HdrOutput=color::HdrEncodeElement,
     Blur=BlurRenderElement,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,

@@ -41,16 +41,12 @@ pub(crate) struct HeadlessOutputSpec {
     pub(crate) size: Size<i32, Physical>,
     pub(crate) scale: sweets_config::MonitorScale,
     pub(crate) internal: bool,
-    pub(crate) hdr: bool,
     pub(crate) identity: crate::backend::output_config::OutputIdentity,
 }
 
 struct HeadlessOutput {
     output: Output,
     target: GlesTexture,
-    hdr: Option<crate::rendering::color::HdrComposition>,
-    hdr_capability: Option<crate::color::HdrCapability>,
-    sdr_brightness: sweets_config::SdrBrightness,
     damage_tracker: OutputDamageTracker,
     scene_renderer: OutputSceneRenderer,
     scale: sweets_config::MonitorScale,
@@ -77,26 +73,6 @@ pub(crate) struct HeadlessBackend {
 }
 
 impl HeadlessBackend {
-    pub(crate) fn apply_monitor_rules(&mut self, rules: &[sweets_config::MonitorRule]) -> bool {
-        let connected = self.connected_for_resolution();
-        let mut changed = false;
-        for output in &mut self.outputs {
-            let Some(identity) = connected
-                .iter()
-                .find(|item| item.name == output.output.name())
-            else {
-                continue;
-            };
-            let brightness =
-                sweets_config::applicable_monitor_rule(rules, &identity.monitor_identity())
-                    .and_then(sweets_config::MonitorRule::sdr_brightness)
-                    .unwrap_or_default();
-            changed |= output.sdr_brightness != brightness;
-            output.sdr_brightness = brightness;
-        }
-        changed
-    }
-
     pub(crate) fn new(specs: &[HeadlessOutputSpec], clear_color: [f32; 4]) -> Result<Self, Error> {
         if specs.is_empty() {
             return Err(Error::new("at least one headless output is required"));
@@ -138,40 +114,14 @@ impl HeadlessBackend {
             let logical_size = logical_size(spec.size, spec.scale);
             let target = Offscreen::<GlesTexture>::create_buffer(
                 &mut renderer,
-                if spec.hdr {
-                    Fourcc::Abgr2101010
-                } else {
-                    Fourcc::Abgr8888
-                },
+                Fourcc::Abgr8888,
                 (spec.size.w, spec.size.h).into(),
             )
             .context("allocating the headless output target")?;
-            let hdr = spec
-                .hdr
-                .then(|| {
-                    crate::rendering::color::HdrComposition::new(
-                        &mut renderer,
-                        crate::rendering::color::HdrOutputSpace {
-                            mode_size: spec.size,
-                            scale: spec.scale.as_f64(),
-                            transform: Transform::Normal,
-                        },
-                    )
-                })
-                .transpose()
-                .context("initializing headless HDR composition")?;
-            if spec.hdr {
-                info!(output = %spec.name, format = "Abgr2101010", intermediate = "Abgr16161616f",
-                    width = spec.size.w, height = spec.size.h, sdr_white = crate::color::SDR_WHITE,
-                    "enabled synthetic headless HDR rendering");
-            }
             outputs.push(HeadlessOutput {
                 damage_tracker: OutputDamageTracker::from_output(&output),
                 output,
                 target,
-                hdr,
-                hdr_capability: spec.hdr.then(crate::color::HdrCapability::synthetic),
-                sdr_brightness: sweets_config::SdrBrightness::default(),
                 scene_renderer: OutputSceneRenderer::new(),
                 scale: spec.scale,
                 transform: sweets_config::MonitorTransform::default(),
@@ -223,7 +173,6 @@ impl HeadlessBackend {
                 modes: Vec::new(),
                 adaptive_sync_supported: false,
                 rgb_range_supported: false,
-                hdr_supported: false,
             })
             .collect()
     }
@@ -368,10 +317,6 @@ impl HeadlessBackend {
                     adaptive_sync_mode: sweets_config::AdaptiveSyncMode::default(),
                     adaptive_sync: false,
                     rgb_range: sweets_config::RgbRange::Auto,
-                    hdr: output.hdr.is_some(),
-                    hdr_requested: output.hdr.is_some(),
-                    sdr_brightness: output.sdr_brightness,
-                    hdr_supported: output.hdr_capability.is_some(),
                     gamma_size: None,
                 }
             })
@@ -481,7 +426,11 @@ impl HeadlessBackend {
         }
         let geometry = output_geometry(output.output.current_location(), output.logical_size);
         let name = output.output.name();
-        let mut elements = output.scene_renderer.scene_elements(
+        let mut framebuffer = self
+            .renderer
+            .bind(&mut output.target)
+            .context("binding the headless output target")?;
+        let elements = output.scene_renderer.scene_elements(
             &mut self.renderer,
             &self.view_images,
             surfaces,
@@ -495,59 +444,17 @@ impl HeadlessBackend {
                 target: RenderTarget::Display,
             },
         );
-        let hdr_frame = output
-            .hdr
-            .as_mut()
-            .map(|hdr| {
-                hdr.render_scene(
-                    &mut self.renderer,
-                    crate::rendering::color::HdrOutputSpace {
-                        mode_size: output.physical_size,
-                        scale: output.scale.as_f64(),
-                        transform: output.output.current_transform(),
-                    },
-                    std::mem::take(&mut elements),
-                    self.clear_color,
-                    output.sdr_brightness.value(),
-                )
-            })
-            .transpose()
-            .context("rendering headless HDR composition")?;
-        let mut framebuffer = self
-            .renderer
-            .bind(&mut output.target)
-            .context("binding the headless output target")?;
-        let result = if let Some(hdr) = &hdr_frame {
-            output.damage_tracker.render_output(
-                &mut self.renderer,
-                &mut framebuffer,
-                0,
-                std::slice::from_ref(&hdr.element),
-                self.clear_color,
-            )
-        } else {
-            output.damage_tracker.render_output(
+        let result = output
+            .damage_tracker
+            .render_output(
                 &mut self.renderer,
                 &mut framebuffer,
                 0,
                 &elements,
                 self.clear_color,
             )
-        }
-        .context("rendering the headless output")?;
+            .context("rendering the headless output")?;
         drop(framebuffer);
-        let states = if let Some(hdr) = hdr_frame {
-            // Headless submits synchronously; retain client buffers until their scene reads finish.
-            hdr.sync
-                .wait()
-                .context("finishing headless HDR scene reads")?;
-            if let Some(composition) = &mut output.hdr {
-                composition.release_scene_reads();
-            }
-            hdr.states
-        } else {
-            result.states
-        };
 
         let mut status = HeadlessRenderStatus {
             resize_failed: output.scene_renderer.take_resize_failure(),
@@ -566,8 +473,13 @@ impl HeadlessBackend {
             .scene_renderer
             .accept_opening_frame(&self.renderer, &self.view_images, &name);
         if let Some(damage) = result.damage {
-            let mut feedback =
-                take_presentation_feedback(&output.output, surfaces, cursor, geometry, &states);
+            let mut feedback = take_presentation_feedback(
+                &output.output,
+                surfaces,
+                cursor,
+                geometry,
+                &result.states,
+            );
             output.presentation_sequence = output.presentation_sequence.wrapping_add(1);
             output.presented_secure = secure_scene;
             let presented_at = Clock::<Monotonic>::new().now();
@@ -582,7 +494,7 @@ impl HeadlessBackend {
             status.submitted = true;
             status.presented_at = Some(presented_at.into());
             status.presentation_sequence = Some(output.presentation_sequence);
-            status.states = Some(states);
+            status.states = Some(result.states);
             trace!(output = %name, rectangles = damage.len(), "rendered headless output frame");
         }
         status.secure_presented = secure_scene && output.presented_secure;
@@ -685,79 +597,5 @@ impl<T, E: StdError + 'static> Context<T> for Result<T, E> {
             context: context.to_owned(),
             source: Some(Box::new(error)),
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use smithay::backend::renderer::{ExportMem, TextureMapping};
-    use smithay::utils::Rectangle;
-    #[test]
-    fn hdr_monitor_reference_white_reaches_encoded_pixels_after_reload() {
-        let _gpu = crate::rendering::RASTER_GPU
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(renderer) = crate::rendering::surfaceless_renderer() else {
-            eprintln!("EGL surfaceless unavailable; HDR config raster skipped");
-            return;
-        };
-        drop(renderer);
-        let spec = HeadlessOutputSpec {
-            name: "HDR".to_owned(),
-            size: (4, 4).into(),
-            scale: Default::default(),
-            internal: false,
-            hdr: true,
-            identity: Default::default(),
-        };
-        let mut backend = HeadlessBackend::new(&[spec], [1.0; 4]).expect("headless HDR");
-        let cursor = CursorSnapshot {
-            location: (0.0, 0.0).into(),
-            image: smithay::input::pointer::CursorImageStatus::Hidden,
-            theme: crate::cursor::CursorThemeSnapshot::empty(),
-            dnd_icon: None,
-        };
-        for (selector, white) in [("*", 50), ("HDR", 400), ("HDR", 1000)] {
-            let text =
-                format!("sweets.monitor(\"{selector}\", {{hdr=false, sdr_brightness={white}}})");
-            let config = sweets_config::load_source("hdr.lua", text.as_bytes()).expect("config");
-            assert!(backend.apply_monitor_rules(config.monitor_rules()));
-            assert!(!backend.apply_monitor_rules(config.monitor_rules()));
-            backend
-                .render("HDR", &[], &cursor, false)
-                .expect("HDR frame");
-            let framebuffer = backend
-                .renderer
-                .bind(&mut backend.outputs[0].target)
-                .expect("read target");
-            let mapping = backend
-                .renderer
-                .copy_framebuffer(
-                    &framebuffer,
-                    Rectangle::from_size((4, 4).into()),
-                    Fourcc::Abgr2101010,
-                )
-                .expect("10-bit readback");
-            let format = mapping.format();
-            let bytes = backend
-                .renderer
-                .map_texture(&mapping)
-                .expect("map")
-                .to_vec();
-            drop(framebuffer);
-            assert_eq!(format, Fourcc::Abgr2101010);
-            let expected = (crate::color::pq::encode(f64::from(white)) * 1023.0).round() as u32;
-            for pixel in bytes.chunks_exact(4) {
-                let pixel = u32::from_ne_bytes(pixel.try_into().expect("pixel"));
-                for shift in [0, 10, 20] {
-                    assert!(((pixel >> shift) & 1023).abs_diff(expected) <= 1);
-                }
-            }
-            assert!(backend.outputs[0].hdr.is_some());
-        }
-        eprintln!(
-            "HDR config raster executed: fallback/startup and connector/reload reference whites"
-        );
     }
 }
