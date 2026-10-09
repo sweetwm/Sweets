@@ -41,12 +41,14 @@ pub(crate) struct HeadlessOutputSpec {
     pub(crate) size: Size<i32, Physical>,
     pub(crate) scale: sweets_config::MonitorScale,
     pub(crate) internal: bool,
+    pub(crate) hdr: bool,
     pub(crate) identity: crate::backend::output_config::OutputIdentity,
 }
 
 struct HeadlessOutput {
     output: Output,
     target: GlesTexture,
+    hdr: Option<crate::rendering::color::HdrComposition>,
     damage_tracker: OutputDamageTracker,
     scene_renderer: OutputSceneRenderer,
     scale: sweets_config::MonitorScale,
@@ -114,14 +116,38 @@ impl HeadlessBackend {
             let logical_size = logical_size(spec.size, spec.scale);
             let target = Offscreen::<GlesTexture>::create_buffer(
                 &mut renderer,
-                Fourcc::Abgr8888,
+                if spec.hdr {
+                    Fourcc::Abgr2101010
+                } else {
+                    Fourcc::Abgr8888
+                },
                 (spec.size.w, spec.size.h).into(),
             )
             .context("allocating the headless output target")?;
+            let hdr = spec
+                .hdr
+                .then(|| {
+                    crate::rendering::color::HdrComposition::new(
+                        &mut renderer,
+                        crate::rendering::color::HdrOutputSpace {
+                            mode_size: spec.size,
+                            scale: spec.scale.as_f64(),
+                            transform: Transform::Normal,
+                        },
+                    )
+                })
+                .transpose()
+                .context("initializing headless HDR composition")?;
+            if spec.hdr {
+                info!(output = %spec.name, format = "Abgr2101010", intermediate = "Abgr16161616f",
+                    width = spec.size.w, height = spec.size.h, sdr_white = crate::color::SDR_WHITE,
+                    "enabled synthetic headless HDR rendering");
+            }
             outputs.push(HeadlessOutput {
                 damage_tracker: OutputDamageTracker::from_output(&output),
                 output,
                 target,
+                hdr,
                 scene_renderer: OutputSceneRenderer::new(),
                 scale: spec.scale,
                 transform: sweets_config::MonitorTransform::default(),
@@ -426,10 +452,6 @@ impl HeadlessBackend {
         }
         let geometry = output_geometry(output.output.current_location(), output.logical_size);
         let name = output.output.name();
-        let mut framebuffer = self
-            .renderer
-            .bind(&mut output.target)
-            .context("binding the headless output target")?;
         let elements = output.scene_renderer.scene_elements(
             &mut self.renderer,
             &self.view_images,
@@ -444,17 +466,54 @@ impl HeadlessBackend {
                 target: RenderTarget::Display,
             },
         );
-        let result = output
-            .damage_tracker
-            .render_output(
+        let hdr_frame = output
+            .hdr
+            .as_mut()
+            .map(|hdr| {
+                hdr.render(
+                    &mut self.renderer,
+                    crate::rendering::color::HdrOutputSpace {
+                        mode_size: output.physical_size,
+                        scale: output.scale.as_f64(),
+                        transform: output.output.current_transform(),
+                    },
+                    &elements,
+                    self.clear_color,
+                    crate::color::SDR_WHITE,
+                )
+            })
+            .transpose()
+            .context("rendering headless HDR composition")?;
+        let mut framebuffer = self
+            .renderer
+            .bind(&mut output.target)
+            .context("binding the headless output target")?;
+        let result = if let Some(hdr) = &hdr_frame {
+            output.damage_tracker.render_output(
+                &mut self.renderer,
+                &mut framebuffer,
+                0,
+                std::slice::from_ref(&hdr.element),
+                self.clear_color,
+            )
+        } else {
+            output.damage_tracker.render_output(
                 &mut self.renderer,
                 &mut framebuffer,
                 0,
                 &elements,
                 self.clear_color,
             )
-            .context("rendering the headless output")?;
+        }
+        .context("rendering the headless output")?;
         drop(framebuffer);
+        let states = if let Some(hdr) = hdr_frame {
+            // Both passes share a context and the final fence covers the scene reads too.
+            drop(hdr.sync);
+            hdr.states
+        } else {
+            result.states
+        };
 
         let mut status = HeadlessRenderStatus {
             resize_failed: output.scene_renderer.take_resize_failure(),
@@ -473,13 +532,8 @@ impl HeadlessBackend {
             .scene_renderer
             .accept_opening_frame(&self.renderer, &self.view_images, &name);
         if let Some(damage) = result.damage {
-            let mut feedback = take_presentation_feedback(
-                &output.output,
-                surfaces,
-                cursor,
-                geometry,
-                &result.states,
-            );
+            let mut feedback =
+                take_presentation_feedback(&output.output, surfaces, cursor, geometry, &states);
             output.presentation_sequence = output.presentation_sequence.wrapping_add(1);
             output.presented_secure = secure_scene;
             let presented_at = Clock::<Monotonic>::new().now();
@@ -494,7 +548,7 @@ impl HeadlessBackend {
             status.submitted = true;
             status.presented_at = Some(presented_at.into());
             status.presentation_sequence = Some(output.presentation_sequence);
-            status.states = Some(result.states);
+            status.states = Some(states);
             trace!(output = %name, rectangles = damage.len(), "rendered headless output frame");
         }
         status.secure_presented = secure_scene && output.presented_secure;
