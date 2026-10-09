@@ -416,8 +416,8 @@ impl NativeDrmDevice {
                 source,
             })?;
         for output in &mut self.outputs {
-            // another session may have rewritten the connector while this one
-            // was paused, and no page flip is in flight until `resume`
+            // another session may have changed connector state while the seat was paused.
+            output.restore_sdr(&self.drm);
             if let Err(error) = output.restore_rgb_range(&self.drm) {
                 warn!(
                     output = output.name(),

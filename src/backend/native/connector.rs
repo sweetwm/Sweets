@@ -55,10 +55,11 @@ pub(super) fn discover_connectors(
 
         let name = connector_name(&connector);
         log_connector(device_id, path, &name, &connector, default_mode);
-        let identity = super::edid::read(drm, *handle, &name);
+        let edid = super::edid::read(drm, *handle, &name);
+        super::output::log_capability(drm, *handle, &name, &edid.color);
         connectors.push(ConnectorCandidate {
             handle: *handle,
-            identity,
+            identity: edid.identity,
             internal: is_internal(connector.interface()),
             name,
             physical_size_mm: connector.size(),
