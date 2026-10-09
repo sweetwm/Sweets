@@ -4,6 +4,7 @@ mod animation;
 mod backend;
 mod capture;
 mod cli;
+mod color;
 mod compositor;
 mod config;
 mod cursor;
