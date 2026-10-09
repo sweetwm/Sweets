@@ -148,3 +148,25 @@ pub enum RgbRange {
     Full,
     Limited,
 }
+
+/// SDR reference white in cd/m² for an HDR output.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SdrBrightness(u16);
+
+impl SdrBrightness {
+    pub const DEFAULT: Self = Self(203);
+    /// Accepts reference white from 50 through 1000 cd/m².
+    pub fn new(value: u16) -> Option<Self> {
+        (50..=1000).contains(&value).then_some(Self(value))
+    }
+
+    pub const fn value(self) -> u16 {
+        self.0
+    }
+}
+
+impl Default for SdrBrightness {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}

@@ -49,6 +49,10 @@ pub struct OutputSnapshot {
     pub adaptive_sync_mode: AdaptiveSyncMode,
     pub adaptive_sync: bool,
     pub gamma_supported: bool,
+    /// Advertised HDR10 prerequisites, independently of renderer admission.
+    pub hdr_supported: bool,
+    /// Admitted HDR signalling; power state is reported separately.
+    pub hdr: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -965,6 +969,8 @@ mod tests {
             adaptive_sync_mode: AdaptiveSyncMode::OnDemand,
             adaptive_sync: true,
             gamma_supported: true,
+            hdr_supported: false,
+            hdr: false,
         };
         let encoded = serde_json::to_string(&output)
             .unwrap_or_else(|error| panic!("output snapshot must encode: {error}"));

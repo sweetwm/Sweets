@@ -27,6 +27,11 @@ pub(crate) enum ScanoutError {
     DiscardInterruptedFrame(DrmError),
     Reset(DrmError),
     Power(DrmError),
+    Hdr(BoxedError),
+    HdrRollback {
+        source: BoxedError,
+        rollback: io::Error,
+    },
 }
 
 impl fmt::Display for ScanoutError {
@@ -70,6 +75,13 @@ impl fmt::Display for ScanoutError {
             }
             Self::Reset(_) => "resetting the DRM compositor after session resume",
             Self::Power(_) => "changing output power state",
+            Self::Hdr(_) => "admitting HDR output",
+            Self::HdrRollback { source, rollback } => {
+                return write!(
+                    formatter,
+                    "HDR admission failed: {source}; rollback failed: {rollback}; backend is degraded"
+                );
+            }
         };
         write!(
             formatter,
@@ -108,6 +120,8 @@ impl ScanoutError {
             | Self::Sync(error)
             | Self::Queue(error)
             | Self::FrameSubmitted(error) => error.as_ref(),
+            Self::HdrRollback { source, .. } => source.as_ref(),
+            Self::Hdr(error) => error.as_ref(),
             Self::MissingRenderNode | Self::AdaptiveSyncUnsupported | Self::RgbRangeUnsupported => {
                 unreachable!("source-less variants are answered by `Error::source` first")
             }

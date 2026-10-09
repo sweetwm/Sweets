@@ -300,6 +300,12 @@ impl NativeBackend {
                         );
                         continue;
                     }
+                    if let Some(output) = hdr_failure_output(&error)
+                        && reset_hdr(&mut rules, output)
+                    {
+                        warn!(output,%error,"configured HDR is unavailable; retaining SDR");
+                        continue;
+                    }
                     if let Some(output) = rgb_range_failure_output(&error)
                         && reset_rgb_range(&mut rules, output)
                     {
@@ -512,6 +518,29 @@ fn rgb_range_failure_output(error: &NativeBackendError) -> Option<&str> {
     }
 }
 
+fn hdr_failure_output(error: &NativeBackendError) -> Option<&str> {
+    match error {
+        NativeBackendError::OutputConfig(OutputConfigError::UnsupportedHdr(output)) => Some(output),
+        NativeBackendError::ConfigureOutput {
+            output,
+            source:
+                super::error::ScanoutError::Hdr(_) | super::error::ScanoutError::HdrRollback { .. },
+        } => Some(output),
+        _ => None,
+    }
+}
+
+fn reset_hdr(rules: &mut [sweets_config::MonitorRule], output: &str) -> bool {
+    let Some(rule) = rules
+        .iter_mut()
+        .find(|rule| rule.connector() == Some(output) && rule.hdr() == Some(true))
+    else {
+        return false;
+    };
+    *rule = rule.clone().with_color(Some(false), rule.sdr_brightness());
+    true
+}
+
 fn reset_rgb_range(rules: &mut [sweets_config::MonitorRule], output: &str) -> bool {
     let Some(index) = rules.iter().position(|rule| {
         rule.connector() == Some(output)
@@ -540,6 +569,8 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
                 adaptive_sync_mode = ?output.adaptive_sync_mode,
                 adaptive_sync = output.initial_adaptive_sync_enabled(),
                 rgb_range = ?output.rgb_range,
+                hdr = output.hdr,
+                sdr_brightness = output.sdr_brightness.value(),
                 "applied monitor desired state"
             );
         } else {
@@ -555,7 +586,8 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
 #[cfg(test)]
 mod tests {
     use super::{
-        adaptive_sync_enabled, disable_adaptive_sync, merge_monitor_rules, reset_rgb_range,
+        adaptive_sync_enabled, disable_adaptive_sync, merge_monitor_rules, reset_hdr,
+        reset_rgb_range,
     };
 
     fn rule(name: &str, scale_units: u16) -> sweets_config::MonitorRule {
@@ -643,11 +675,23 @@ mod tests {
         )
         .expect("valid fallback")
         .with_adaptive_sync(Some(sweets_config::AdaptiveSyncMode::Always))
-        .with_rgb_range(Some(sweets_config::RgbRange::Full));
+        .with_rgb_range(Some(sweets_config::RgbRange::Full))
+        .with_color(Some(true), sweets_config::SdrBrightness::new(400));
         let mut rules = [fallback.resolved_to("DP-1"), fallback.resolved_to("DP-2")];
 
         assert!(disable_adaptive_sync(&mut rules, "DP-1"));
         assert!(reset_rgb_range(&mut rules, "DP-1"));
+        assert!(reset_hdr(&mut rules, "DP-1"));
+        assert!(!reset_hdr(&mut rules, "DP-1"));
+        assert!(!reset_hdr(&mut rules, "missing"));
+        assert_eq!(rules[0].hdr(), Some(false));
+        assert_eq!(
+            rules[0]
+                .sdr_brightness()
+                .map(sweets_config::SdrBrightness::value),
+            Some(400)
+        );
+        assert_eq!(rules[1].hdr(), Some(true));
         assert_eq!(
             rules[0].adaptive_sync(),
             Some(sweets_config::AdaptiveSyncMode::Disabled)

@@ -21,6 +21,10 @@ pub(in crate::protocol) fn rules_for_configuration(
                 .iter()
                 .find(|current| current.name == name)
                 .map(|current| current.rgb_range);
+            let color = snapshot
+                .iter()
+                .find(|current| current.name == name)
+                .map(|current| (current.hdr_requested, current.sdr_brightness));
             sweets_config::MonitorRule::new(
                 name,
                 head.enabled.then_some(head.position),
@@ -36,6 +40,7 @@ pub(in crate::protocol) fn rules_for_configuration(
             .map(|rule| {
                 rule.with_adaptive_sync(Some(head.adaptive_sync))
                     .with_rgb_range(rgb_range)
+                    .with_color(color.map(|color| color.0), color.map(|color| color.1))
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -88,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn untouched_head_preserves_its_on_demand_adaptive_sync_policy() {
+    fn reenabling_a_head_preserves_color_and_on_demand_policies() {
         let mode = AdvertisedMode {
             size: (2_560, 1_440),
             refresh_millihertz: 143_912,
@@ -102,8 +107,8 @@ mod tests {
             serial_number: "1".to_owned(),
             physical_size_mm: (600, 340),
             modes: vec![mode],
-            enabled: true,
-            powered: true,
+            enabled: false,
+            powered: false,
             current_mode: mode,
             position: (0, 0),
             scale: sweets_config::MonitorScale::default(),
@@ -112,6 +117,10 @@ mod tests {
             adaptive_sync_mode: sweets_config::AdaptiveSyncMode::OnDemand,
             adaptive_sync: false,
             rgb_range: sweets_config::RgbRange::Full,
+            hdr: false,
+            hdr_requested: true,
+            sdr_brightness: sweets_config::SdrBrightness::default(),
+            hdr_supported: true,
             gamma_size: None,
         }];
         let pending = HashMap::from([(
@@ -134,5 +143,10 @@ mod tests {
             Some(sweets_config::AdaptiveSyncMode::OnDemand)
         );
         assert_eq!(rules[0].rgb_range(), Some(sweets_config::RgbRange::Full));
+        assert_eq!(rules[0].hdr(), Some(true));
+        assert_eq!(
+            rules[0].sdr_brightness(),
+            Some(sweets_config::SdrBrightness::default())
+        );
     }
 }

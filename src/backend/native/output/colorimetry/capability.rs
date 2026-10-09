@@ -12,6 +12,7 @@ pub(in crate::backend::native) struct ConnectorColorCapability {
     atomic: bool,
     metadata: bool,
     bt2020_rgb: bool,
+    bpc_admitted: bool,
 }
 
 pub(in crate::backend::native) fn log_capabilities(
@@ -41,6 +42,7 @@ pub(in crate::backend::native) fn log_capabilities(
             atomic,
             metadata: properties.metadata.is_some(),
             bt2020_rgb: properties.bt2020_rgb,
+            bpc_admitted: properties.bpc_admitted(),
         };
         if known.get(&candidate.handle) == Some(&capability) {
             continue;
@@ -62,6 +64,7 @@ impl ConnectorColorCapability {
             (type1, "EDID static metadata type 1"),
             (self.metadata, "HDR_OUTPUT_METADATA blob property"),
             (self.bt2020_rgb, "Colorspace BT2020_RGB entry"),
+            (self.bpc_admitted, "10-bit max bpc limit"),
         ] {
             if !present {
                 debug!(output, condition, "HDR signalling prerequisite missing");
@@ -69,7 +72,7 @@ impl ConnectorColorCapability {
         }
         info!(
             output,
-            hdr_capable = self.atomic && pq && type1 && self.metadata && self.bt2020_rgb,
+            hdr_capable = self.atomic && pq && type1 && self.metadata && self.bt2020_rgb && self.bpc_admitted,
             pq,
             static_metadata_type1 = type1,
             bt2020_colorimetry = color.bt2020_rgb,

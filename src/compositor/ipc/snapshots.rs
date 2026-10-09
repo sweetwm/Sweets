@@ -955,6 +955,8 @@ fn output_snapshot(snapshot: &OutputHeadSnapshot) -> Result<OutputSnapshot, IpcE
         },
         adaptive_sync: snapshot.adaptive_sync,
         gamma_supported: snapshot.gamma_size.is_some(),
+        hdr_supported: snapshot.hdr_supported,
+        hdr: snapshot.hdr,
     })
 }
 

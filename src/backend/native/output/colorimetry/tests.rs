@@ -52,3 +52,20 @@ fn either_property_can_be_reset_without_the_other() {
     }
     assert_eq!(ConnectorColorProperties::default().changes().count(), 0);
 }
+
+#[test]
+fn max_bpc_requires_a_ten_bit_limit_and_can_keep_an_immutable_sufficient_value() {
+    for (current, max, writable, admitted) in [
+        (8, 8, true, false),
+        (8, 12, false, false),
+        (8, 12, true, true),
+        (10, 12, false, true),
+    ] {
+        let properties = ConnectorColorProperties {
+            bpc: Some((NonZeroU32::MIN.into(), current, max, writable)),
+            ..Default::default()
+        };
+        assert_eq!(properties.bpc_admitted(), admitted);
+    }
+    assert!(ConnectorColorProperties::default().bpc_admitted());
+}
