@@ -3,6 +3,7 @@ mod connector;
 mod device;
 mod edid;
 mod error;
+mod forced_hdr;
 mod frame_security;
 mod gpu;
 mod input;
@@ -65,6 +66,8 @@ pub(crate) struct NativeBackend {
     session: libseat::LibSeatSession,
     clear_color: [f32; 4],
     render_config: sweets_config::NativeRenderConfig,
+    /// outputs `SWEETS_DEBUG_FORCE_HDR_RENDER` names, fixed for the session
+    forced_hdr: Vec<String>,
     started_at: Instant,
     monitor_rules: Vec<sweets_config::MonitorRule>,
     runtime_monitor_rules: Option<Vec<sweets_config::MonitorRule>>,
@@ -134,6 +137,7 @@ impl NativeBackend {
             session,
             clear_color,
             render_config,
+            forced_hdr: forced_hdr::outputs(),
             started_at: Instant::now(),
             monitor_rules: monitor_rules.to_vec(),
             runtime_monitor_rules: None,
@@ -166,6 +170,13 @@ impl NativeBackend {
         if backend.session.is_active() && !backend.has_outputs() {
             return Err(NativeBackendError::NoUsableOutputs);
         }
+        let active = backend
+            .devices
+            .values()
+            .flat_map(NativeDrmDevice::outputs)
+            .map(output::NativeOutput::name)
+            .collect::<Vec<_>>();
+        forced_hdr::warn_unmatched(&backend.forced_hdr, &active);
         info!(
             seat = %seat_name,
             active = backend.session.is_active(),
@@ -459,6 +470,7 @@ impl NativeBackend {
             &mut self.session,
             self.clear_color,
             self.render_config,
+            self.forced_hdr.clone(),
         ) {
             Ok((device, source)) => {
                 self.devices.insert(device_id, device);

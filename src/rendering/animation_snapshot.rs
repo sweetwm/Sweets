@@ -795,7 +795,7 @@ pub(crate) enum SnapshotRenderError {
     UndrawnTexture,
     Renderer {
         operation: &'static str,
-        source: Box<dyn Error>,
+        source: Box<dyn Error + Send + Sync>,
     },
 }
 
@@ -832,7 +832,7 @@ pub(super) trait SnapshotResultContext<T> {
 
 impl<T, E> SnapshotResultContext<T> for Result<T, E>
 where
-    E: Error + 'static,
+    E: Error + Send + Sync + 'static,
 {
     fn snapshot_context(self, operation: &'static str) -> Result<T, SnapshotRenderError> {
         self.map_err(|source| SnapshotRenderError::Renderer {

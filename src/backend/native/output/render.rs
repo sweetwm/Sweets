@@ -22,8 +22,8 @@ use crate::{
     capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
     rendering::{
         CaptureRenderContext, CaptureRenderError, CursorSnapshot, RenderTarget, SceneOutput,
-        ViewImageCache, capture_display_frame, output_geometry, render_capture,
-        take_presentation_feedback,
+        SceneRenderElement, ViewImageCache, capture_display_frame, color::HdrFrame,
+        output_geometry, render_capture, take_presentation_feedback,
     },
     shell::SceneElement,
 };
@@ -131,14 +131,27 @@ impl NativeOutput {
             fullscreen,
             secure_scene,
             self.render_config,
-        );
+        )
+        .with_hdr(self.hdr.is_some());
         self.log_plane_policy_transition(policy);
         let render_started = Instant::now();
+        let (encoded, scene_states) = match self.render_hdr_scene(renderer, &elements)? {
+            Some(scene) => (
+                Some(SceneRenderElement::from(scene.element)),
+                Some(scene.states),
+            ),
+            None => (None, None),
+        };
+        let scanout = encoded.as_ref().map_or(&elements[..], std::slice::from_ref);
         let mut frame = self
             .compositor
-            .render_frame(renderer, &elements, self.clear_color, policy.frame_flags())
+            .render_frame(renderer, scanout, self.clear_color, policy.frame_flags())
             .map_err(|source| ScanoutError::Render(Box::new(source)))?;
         let render_time = render_started.elapsed();
+        if let Some(states) = scene_states {
+            // feedback follows the scene; damage, planes and submission stay on the encoded frame
+            frame.states = states;
+        }
         self.redraw_pending = false;
         let direct_primary = match &frame.primary_element {
             PrimaryPlaneElement::Element(element) => {
@@ -153,14 +166,19 @@ impl NativeOutput {
                 .iter()
                 .any(|element| element.kind() == Kind::Cursor);
         let display_frame_capture = match &frame.primary_element {
-            PrimaryPlaneElement::Swapchain(primary) if !secure_scene && !software_cursor => primary
-                .buffer()
-                .export()
-                .ok()
-                .map(|buffer| DisplayFrameCapture {
-                    buffer,
-                    sync: primary.sync.clone(),
-                }),
+            // an HDR swapchain holds PQ values, which an SDR capture copy cannot use
+            PrimaryPlaneElement::Swapchain(primary)
+                if self.hdr.is_none() && !secure_scene && !software_cursor =>
+            {
+                primary
+                    .buffer()
+                    .export()
+                    .ok()
+                    .map(|buffer| DisplayFrameCapture {
+                        buffer,
+                        sync: primary.sync.clone(),
+                    })
+            }
             _ => None,
         };
         let (damage_rectangles, damage_pixels) = diagnostic_damage(&frame, &mut self.profiler);
@@ -242,6 +260,7 @@ impl NativeOutput {
         reuse_display_frame: bool,
     ) -> Result<CaptureOutcome, CaptureRenderError> {
         if reuse_display_frame
+            && self.hdr.is_none()
             && let Some(display_frame) = &mut self.display_frame_capture
             && let Some(outcome) = capture_display_frame(
                 renderer,
@@ -331,6 +350,31 @@ impl NativeOutput {
         self.last_hardware_cursor = Some(hardware_cursor);
     }
 
+    /// renders the scene into the HDR intermediate, returning the element that encodes it
+    fn render_hdr_scene(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        elements: &[SceneRenderElement],
+    ) -> Result<Option<HdrFrame>, ScanoutError> {
+        let Some(hdr) = &mut self.hdr else {
+            return Ok(None);
+        };
+        let space = super::hdr::space(
+            self.mode,
+            self.scale.as_f64(),
+            self.output.current_transform(),
+        );
+        hdr.render(
+            renderer,
+            space,
+            elements,
+            self.clear_color,
+            crate::color::SDR_WHITE,
+        )
+        .map(Some)
+        .map_err(|source| ScanoutError::Hdr(Box::new(source)))
+    }
+
     fn log_plane_policy_transition(&mut self, policy: PlanePolicy) {
         let inputs = policy.inputs();
         if self.last_plane_policy_inputs != Some(inputs) {
@@ -342,14 +386,19 @@ impl NativeOutput {
                 constant_alpha_opaque = inputs.constant_alpha_opaque,
                 framebuffer_effect = inputs.has_effect,
                 secure_scene = inputs.secure_scene,
-                cursor_plane = if inputs.secure_scene {
+                hdr = inputs.hdr,
+                cursor_plane = if inputs.hdr {
+                    "hdr-veto"
+                } else if inputs.secure_scene {
                     "secure-scene-veto"
                 } else if inputs.disable_cursor_plane {
                     "disabled-by-config"
                 } else {
                     "eligible"
                 },
-                primary_plane = if inputs.secure_scene {
+                primary_plane = if inputs.hdr {
+                    "hdr-veto"
+                } else if inputs.secure_scene {
                     "secure-scene-veto"
                 } else if inputs.disable_direct_scanout {
                     "disabled-by-config"

@@ -25,9 +25,10 @@ use super::{
     planes::PlanePolicyInputs,
     profile::RenderProfiler,
 };
-use crate::rendering::{CursorSnapshot, OutputSceneRenderer};
+use crate::rendering::{CursorSnapshot, OutputSceneRenderer, color::HdrComposition};
 
 mod colorimetry;
+mod hdr;
 mod render;
 mod rgb_range;
 
@@ -65,6 +66,8 @@ pub(super) struct InitialOutputState {
     pub(super) output: Option<Output>,
     pub(super) powered: bool,
     pub(super) render_config: sweets_config::NativeRenderConfig,
+    /// `SWEETS_DEBUG_FORCE_HDR_RENDER` names this output
+    pub(super) force_hdr_render: bool,
 }
 
 pub(crate) struct FrameCompletion {
@@ -162,6 +165,8 @@ pub(super) struct NativeOutput {
     last_hardware_cursor: Option<bool>,
     display_frame_capture: Option<DisplayFrameCapture>,
     display_frame_capture_logged: bool,
+    /// present when the output renders through the HDR encoder
+    hdr: Option<HdrComposition>,
     profiler: RenderProfiler,
 }
 
@@ -178,6 +183,18 @@ impl NativeOutput {
         let (crtc, mode) = scanout;
         let scale = desired.scale;
         let transform = desired.transform;
+        let output_transform = crate::backend::output_config::smithay_transform(transform);
+        let hdr = if initial.force_hdr_render {
+            warn!(
+                output = candidate.name,
+                "rendering HDR without HDR signalling (SWEETS_DEBUG_FORCE_HDR_RENDER)"
+            );
+            let (renderer, _) = gpu.render_context();
+            let space = hdr::space(mode, scale.as_f64(), output_transform);
+            Some(hdr::composition(renderer, &candidate.name, space)?)
+        } else {
+            None
+        };
         colorimetry::prepare(device, &candidate);
         rgb_range::apply_rgb_range(device, candidate.handle, &candidate.name, desired.rgb_range)?;
         let surface = device
@@ -194,7 +211,6 @@ impl NativeOutput {
         let output = initial.output.unwrap_or_else(|| create_output(&candidate));
         let output_mode = OutputMode::from(mode);
         let output_scale = Scale::Fractional(scale.as_f64());
-        let output_transform = crate::backend::output_config::smithay_transform(transform);
         if output.current_mode() != Some(output_mode)
             || output.current_transform() != output_transform
             || output.current_scale().fractional_scale() != scale.as_f64()
@@ -213,12 +229,19 @@ impl NativeOutput {
             None,
             allocator,
             exporter,
-            SUPPORTED_COLOR_FORMATS,
+            if hdr.is_some() {
+                hdr::SWAPCHAIN_FORMATS
+            } else {
+                SUPPORTED_COLOR_FORMATS
+            },
             renderer_formats,
             device.cursor_size(),
             Some(gbm),
         )
         .map_err(|source| ScanoutError::Compositor(Box::new(source)))?;
+        if hdr.is_some() {
+            hdr::neutral_gamma(device, crtc)?;
+        }
         let adaptive_sync_support = configure_adaptive_sync(
             &mut compositor,
             candidate.handle,
@@ -267,6 +290,7 @@ impl NativeOutput {
             last_hardware_cursor: None,
             display_frame_capture: None,
             display_frame_capture_logged: false,
+            hdr,
             profiler,
         };
         if initial.powered {
@@ -317,6 +341,18 @@ impl NativeOutput {
     /// clears HDR signalling another session may have left on the connector
     pub(super) fn restore_sdr(&self, device: &DrmDevice) {
         colorimetry::restore_sdr(device, self.connector, &self.name);
+    }
+
+    pub(super) fn hdr_active(&self) -> bool {
+        self.hdr.is_some()
+    }
+
+    /// clears a ramp another session may have left before HDR rendering resumes
+    pub(super) fn restore_neutral_gamma(&self, device: &DrmDevice) -> Result<(), ScanoutError> {
+        if self.hdr.is_some() {
+            hdr::neutral_gamma(device, self.crtc)?;
+        }
+        Ok(())
     }
 
     pub(super) fn output(&self) -> &Output {

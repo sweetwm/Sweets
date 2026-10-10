@@ -20,6 +20,8 @@ pub(crate) enum ScanoutError {
     AdaptiveSyncUnsupported,
     RgbRange(BoxedError),
     RgbRangeUnsupported,
+    Hdr(BoxedError),
+    NeutralGamma(BoxedError),
     Render(BoxedError),
     Sync(BoxedError),
     Queue(BoxedError),
@@ -61,6 +63,8 @@ impl fmt::Display for ScanoutError {
                     "the DRM connector does not expose a configurable RGB range"
                 );
             }
+            Self::Hdr(_) => "rendering the HDR scene",
+            Self::NeutralGamma(_) => "writing a neutral gamma ramp for HDR",
             Self::Render(_) => "rendering the output frame",
             Self::Sync(_) => "waiting for GPU rendering",
             Self::Queue(_) => "queueing the output frame",
@@ -104,6 +108,8 @@ impl ScanoutError {
             | Self::Compositor(error)
             | Self::AdaptiveSync(error)
             | Self::RgbRange(error)
+            | Self::Hdr(error)
+            | Self::NeutralGamma(error)
             | Self::Render(error)
             | Self::Sync(error)
             | Self::Queue(error)

@@ -107,7 +107,9 @@ impl NativeDrmDevice {
                         (location.x, location.y)
                     },
                 );
+                // a gamma ramp over a PQ signal is wrong, so HDR outputs offer no gamma control
                 let gamma_size = active
+                    .filter(|output| !output.hdr_active())
                     .and_then(|output| self.drm.get_crtc(output.crtc()).ok())
                     .and_then(|info| (info.gamma_length() != 0).then_some(info.gamma_length()));
                 let physical_size = candidate.physical_size_mm.unwrap_or_default();
@@ -240,6 +242,7 @@ impl NativeDrmDevice {
             let previous = preserved_handles
                 .and_then(|handles| handles.get(&candidate.name))
                 .cloned();
+            let force_hdr_render = self.forced_hdr.contains(&candidate.name);
             match NativeOutput::new(
                 &mut self.drm,
                 &mut self.gpu,
@@ -250,6 +253,7 @@ impl NativeDrmDevice {
                     output: previous,
                     powered: power_states.get(&target.name).copied().unwrap_or(true),
                     render_config: self.render_config,
+                    force_hdr_render,
                 },
                 self.clear_color,
             ) {

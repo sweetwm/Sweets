@@ -4,7 +4,8 @@ mod element;
 mod output;
 mod program;
 
-pub(crate) use output::{HdrComposition, HdrOutputSpace};
+pub(crate) use element::HdrEncodeElement;
+pub(crate) use output::{HdrComposition, HdrFrame, HdrOutputSpace};
 
 #[cfg(test)]
 mod tests;
