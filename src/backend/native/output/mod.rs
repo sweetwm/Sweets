@@ -27,6 +27,7 @@ use super::{
 };
 use crate::rendering::{CursorSnapshot, OutputSceneRenderer};
 
+mod colorimetry;
 mod render;
 mod rgb_range;
 
@@ -52,6 +53,7 @@ pub(super) struct ConnectorCandidate {
     pub(super) handle: connector::Handle,
     pub(super) name: String,
     pub(super) identity: super::edid::EdidIdentity,
+    pub(super) color: super::edid::ColorCharacteristics,
     pub(super) internal: bool,
     pub(super) physical_size_mm: Option<(u32, u32)>,
     pub(super) subpixel: Subpixel,
@@ -176,6 +178,7 @@ impl NativeOutput {
         let (crtc, mode) = scanout;
         let scale = desired.scale;
         let transform = desired.transform;
+        colorimetry::prepare(device, &candidate);
         rgb_range::apply_rgb_range(device, candidate.handle, &candidate.name, desired.rgb_range)?;
         let surface = device
             .create_surface(crtc, mode, &[candidate.handle])
@@ -309,6 +312,11 @@ impl NativeOutput {
     /// rewrites the configured range after another session may have changed it
     pub(super) fn restore_rgb_range(&self, device: &DrmDevice) -> Result<(), ScanoutError> {
         rgb_range::apply_rgb_range(device, self.connector, &self.name, self.rgb_range)
+    }
+
+    /// clears HDR signalling another session may have left on the connector
+    pub(super) fn restore_sdr(&self, device: &DrmDevice) {
+        colorimetry::restore_sdr(device, self.connector, &self.name);
     }
 
     pub(super) fn output(&self) -> &Output {

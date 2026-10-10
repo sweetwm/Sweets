@@ -418,6 +418,7 @@ impl NativeDrmDevice {
         for output in &mut self.outputs {
             // another session may have rewritten the connector while this one
             // was paused, and no page flip is in flight until `resume`
+            output.restore_sdr(&self.drm);
             if let Err(error) = output.restore_rgb_range(&self.drm) {
                 warn!(
                     output = output.name(),
