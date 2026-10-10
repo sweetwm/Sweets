@@ -1,4 +1,5 @@
 use smithay::{
+    backend::input::InputTime,
     input::pointer::{GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent},
     utils::{Logical, Point, SERIAL_COUNTER},
 };
@@ -10,7 +11,7 @@ use crate::{
 };
 
 impl State {
-    pub(crate) fn pointer_gesture_swipe_begin(&mut self, fingers: u32, time: u32) {
+    pub(crate) fn pointer_gesture_swipe_begin(&mut self, fingers: u32, time: InputTime) {
         self.update_pointer_focus(time);
         self.cancel_compositor_swipe();
         self.cancel_pointer_gesture(time);
@@ -19,14 +20,14 @@ impl State {
             && !self.shortcuts_inhibited_for_keyboard_focus()
             && !self.shell.special_workspace_active();
         let modifiers = crate::input::binding_modifiers_for(&self.keyboard.modifier_state());
-        if eligible && self.input.begin_swipe(fingers, modifiers, time) {
+        if eligible && self.input.begin_swipe(fingers, modifiers, time.millis()) {
             self.pointer_extensions.compositor_swipe_output = self.pointer_output_name();
             return;
         }
         self.forward_pointer_gesture_swipe_begin(fingers, time);
     }
 
-    fn forward_pointer_gesture_swipe_begin(&mut self, fingers: u32, time: u32) {
+    fn forward_pointer_gesture_swipe_begin(&mut self, fingers: u32, time: InputTime) {
         self.begin_pointer_gesture(GestureKind::Swipe, time, |state, pointer| {
             pointer.gesture_swipe_begin(
                 state,
@@ -39,8 +40,12 @@ impl State {
         });
     }
 
-    pub(crate) fn pointer_gesture_swipe_update(&mut self, delta: Point<f64, Logical>, time: u32) {
-        match self.input.update_swipe(delta, time) {
+    pub(crate) fn pointer_gesture_swipe_update(
+        &mut self,
+        delta: Point<f64, Logical>,
+        time: InputTime,
+    ) {
+        match self.input.update_swipe(delta, time.millis()) {
             GestureUpdate::None => {}
             GestureUpdate::Forward {
                 fingers,
@@ -48,7 +53,10 @@ impl State {
                 delta,
             } => {
                 self.pointer_extensions.compositor_swipe_output = None;
-                self.forward_pointer_gesture_swipe_begin(fingers, begin_time);
+                self.forward_pointer_gesture_swipe_begin(
+                    fingers,
+                    InputTime::from_millis(begin_time),
+                );
                 if self.pointer_extensions.gesture == Some(GestureKind::Swipe) {
                     let pointer = self.pointer();
                     pointer.gesture_swipe_update(self, &GestureSwipeUpdateEvent { time, delta });
@@ -75,7 +83,7 @@ impl State {
         }
     }
 
-    pub(crate) fn pointer_gesture_swipe_end(&mut self, cancelled: bool, time: u32) {
+    pub(crate) fn pointer_gesture_swipe_end(&mut self, cancelled: bool, time: InputTime) {
         match self.input.end_swipe(cancelled) {
             GestureEnd::None => {}
             GestureEnd::Forward {
@@ -83,7 +91,10 @@ impl State {
                 begin_time,
             } => {
                 self.pointer_extensions.compositor_swipe_output = None;
-                self.forward_pointer_gesture_swipe_begin(fingers, begin_time);
+                self.forward_pointer_gesture_swipe_begin(
+                    fingers,
+                    InputTime::from_millis(begin_time),
+                );
             }
             end @ GestureEnd::Owned { .. } => {
                 self.finish_owned_swipe(end);

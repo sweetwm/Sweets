@@ -151,7 +151,8 @@ impl ShellState {
             | WmWindowProperty::StartupId
             | WmWindowProperty::Pid
             | WmWindowProperty::Opacity
-            | WmWindowProperty::FrameExtents => return,
+            | WmWindowProperty::FrameExtents
+            | WmWindowProperty::Other(_) => return,
             WmWindowProperty::Hints | WmWindowProperty::Protocols => {
                 self.desktop
                     .set_auto_focus_on_map(id, properties.focus_intent.accepts_automatic_focus());

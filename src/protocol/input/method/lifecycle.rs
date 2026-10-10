@@ -50,6 +50,10 @@ impl State {
         self.input_method.suspensions.suspended()
     }
 
+    pub(crate) fn input_method_keyboard_grab_active(&self) -> bool {
+        self.active_input_method_grab().is_some()
+    }
+
     pub(crate) fn suspend_native_input_method(&mut self) {
         self.suspend_input_method(InputMethodSuspension::NativeSession);
     }

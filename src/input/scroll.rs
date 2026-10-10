@@ -132,7 +132,7 @@ fn carry(remainder: &mut f64, value: i32, factor: f64) -> i32 {
 #[cfg(test)]
 mod tests {
     use smithay::{
-        backend::input::{Axis, AxisSource},
+        backend::input::{Axis, AxisSource, InputTime},
         input::pointer::AxisFrame,
     };
     use sweets_config::ScrollDirection;
@@ -140,7 +140,7 @@ mod tests {
     use super::{ScrollScaler, ScrollTicks};
 
     fn wheel(v120: i32) -> AxisFrame {
-        AxisFrame::new(0)
+        AxisFrame::new(InputTime::from_millis(0))
             .source(AxisSource::Wheel)
             .v120(Axis::Vertical, v120)
             .value(Axis::Vertical, f64::from(v120) * 15.0 / 120.0)
@@ -174,7 +174,7 @@ mod tests {
     #[test]
     fn a_touchpad_distance_is_not_discretized() {
         let mut ticks = ScrollTicks::default();
-        let frame = AxisFrame::new(0)
+        let frame = AxisFrame::new(InputTime::from_millis(0))
             .source(AxisSource::Finger)
             .value(Axis::Vertical, 240.0);
         assert_eq!(ticks.accumulate(&frame), None);

@@ -1,3 +1,5 @@
+use smithay::backend::input::InputTime;
+
 use smithay::input::keyboard::{Error as KeyboardError, XkbConfig};
 
 use super::{State, pointer_extensions::PointerSuspension};
@@ -192,14 +194,15 @@ impl State {
         if !self.shell.replace_workspace_count(count) {
             return false;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.sync_workspace_protocol();
         self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();
         self.repair_keyboard_focus();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         self.redraw_requested = true;
         true
     }
@@ -208,14 +211,15 @@ impl State {
         if !self.shell.replace_workspace_mode(mode) {
             return false;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.sync_workspace_protocol();
         self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();
         self.repair_keyboard_focus();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         self.redraw_requested = true;
         true
     }

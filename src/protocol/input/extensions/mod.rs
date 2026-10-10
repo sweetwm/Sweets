@@ -1,4 +1,5 @@
 use smithay::{
+    backend::input::InputTime,
     reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Point},
 };
@@ -26,7 +27,7 @@ struct ActiveConstraint {
 #[derive(Clone, Copy, Debug)]
 struct DeferredConstraintCleanup {
     hint: Option<Point<f64, Logical>>,
-    time: u32,
+    time: InputTime,
     repair: bool,
 }
 
@@ -66,7 +67,7 @@ pub(in crate::protocol) struct PointerExtensionState {
     gesture: Option<GestureKind>,
     suspensions: PointerSuspensions,
     reconciling: bool,
-    pointer_focus_dispatch_time: Option<u32>,
+    pointer_focus_dispatch_time: Option<InputTime>,
     deferred_constraint_cleanup: Option<DeferredConstraintCleanup>,
     compositor_swipe_output: Option<String>,
     compositor_swipe: Option<CompositorSwipe>,
@@ -85,12 +86,12 @@ enum CompositorSwipe {
 }
 
 impl PointerExtensionState {
-    fn begin_pointer_focus_dispatch(&mut self, time: u32) {
+    fn begin_pointer_focus_dispatch(&mut self, time: InputTime) {
         debug_assert!(self.pointer_focus_dispatch_time.is_none());
         self.pointer_focus_dispatch_time = Some(time);
     }
 
-    fn defer_constraint_hint(&mut self, hint: Point<f64, Logical>, fallback_time: u32) -> bool {
+    fn defer_constraint_hint(&mut self, hint: Point<f64, Logical>) -> bool {
         let Some(time) = self.pointer_focus_dispatch_time else {
             return false;
         };
@@ -98,7 +99,7 @@ impl PointerExtensionState {
             .deferred_constraint_cleanup
             .get_or_insert(DeferredConstraintCleanup {
                 hint: None,
-                time: if time == 0 { fallback_time } else { time },
+                time,
                 repair: false,
             });
         debug_assert!(cleanup.hint.is_none());
@@ -128,7 +129,7 @@ impl PointerExtensionState {
 }
 
 impl State {
-    pub(in crate::protocol::input) fn begin_pointer_focus_dispatch(&mut self, time: u32) {
+    pub(in crate::protocol::input) fn begin_pointer_focus_dispatch(&mut self, time: InputTime) {
         self.pointer_extensions.begin_pointer_focus_dispatch(time);
     }
 
@@ -145,6 +146,7 @@ impl State {
     }
 
     pub(crate) fn cancel_x11_client_pointer_interactions(&mut self, client: &Client) {
+        let time = InputTime::now();
         let constraint_owned = self
             .pointer_extensions
             .active_constraint
@@ -153,7 +155,7 @@ impl State {
             .as_ref()
             == Some(client);
         if constraint_owned {
-            self.deactivate_pointer_constraint(0, false);
+            self.deactivate_pointer_constraint(time, false);
         }
         let focus_owned = self
             .pointer()
@@ -163,7 +165,7 @@ impl State {
             .as_ref()
             == Some(client);
         if focus_owned {
-            self.cancel_pointer_gesture(0);
+            self.cancel_pointer_gesture(time);
         }
     }
 
@@ -174,7 +176,7 @@ impl State {
     pub(in crate::protocol) fn suspend_pointer_interactions(
         &mut self,
         reason: PointerSuspension,
-        time: u32,
+        time: InputTime,
     ) {
         self.input.pending_pointer_focus = None;
         self.cancel_compositor_swipe();
@@ -190,7 +192,7 @@ impl State {
     pub(in crate::protocol) fn resume_pointer_interactions(
         &mut self,
         reason: PointerSuspension,
-        time: u32,
+        time: InputTime,
     ) {
         if self.pointer_extensions.suspensions.resume(reason) {
             self.refresh_pointer_constraint(time);
@@ -208,26 +210,27 @@ impl State {
             .as_ref()
             .is_some_and(|active| active.surface == *surface);
         if constrained {
-            self.deactivate_pointer_constraint(0, false);
+            self.deactivate_pointer_constraint(InputTime::now(), false);
         }
     }
 
     pub(crate) fn suspend_native_pointer_interactions(&mut self) {
-        self.suspend_pointer_interactions(PointerSuspension::NativeSession, 0);
+        self.suspend_pointer_interactions(PointerSuspension::NativeSession, InputTime::now());
     }
 
     pub(crate) fn resume_native_pointer_interactions(&mut self) {
-        self.resume_pointer_interactions(PointerSuspension::NativeSession, 0);
+        self.resume_pointer_interactions(PointerSuspension::NativeSession, InputTime::now());
     }
 
     pub(crate) fn pointer_device_removed(&mut self) {
         self.cancel_compositor_swipe();
-        self.cancel_pointer_gesture(0);
+        self.cancel_pointer_gesture(InputTime::now());
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use smithay::backend::input::InputTime;
     use smithay::utils::{Logical, Point};
 
     use super::{PointerExtensionState, PointerSuspension, PointerSuspensions};
@@ -250,18 +253,18 @@ mod tests {
         let mut state = PointerExtensionState::default();
         let hint: Point<f64, Logical> = (30.0, 40.0).into();
 
-        assert!(!state.defer_constraint_hint(hint, 7));
+        assert!(!state.defer_constraint_hint(hint));
         assert!(!state.defer_constraint_repair());
 
-        state.begin_pointer_focus_dispatch(42);
-        assert!(state.defer_constraint_hint(hint, 7));
+        state.begin_pointer_focus_dispatch(InputTime::from_millis(42));
+        assert!(state.defer_constraint_hint(hint));
         assert!(state.defer_constraint_repair());
 
         let cleanup = state
             .finish_pointer_focus_dispatch()
             .expect("focus dispatch must retain deferred constraint cleanup");
         assert_eq!(cleanup.hint, Some(hint));
-        assert_eq!(cleanup.time, 42);
+        assert_eq!(cleanup.time, InputTime::from_millis(42));
         assert!(cleanup.repair);
         assert!(state.deferred_constraint_cleanup.is_none());
     }

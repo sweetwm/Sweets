@@ -1,3 +1,5 @@
+use smithay::backend::input::InputTime;
+
 use std::borrow::Cow;
 
 mod dnd;
@@ -110,7 +112,7 @@ impl KeyboardTarget<State> for KeyboardFocusTarget {
         key: KeysymHandle<'_>,
         key_state: KeyState,
         serial: Serial,
-        time: u32,
+        time: InputTime,
     ) {
         match self {
             Self::Wayland(surface) => {
@@ -258,7 +260,7 @@ impl PointerTarget<State> for KeyboardFocusTarget {
         delegate_pointer!(self, gesture_hold_end(seat, state, event));
     }
 
-    fn leave(&self, seat: &Seat<State>, state: &mut State, serial: Serial, time: u32) {
+    fn leave(&self, seat: &Seat<State>, state: &mut State, serial: Serial, time: InputTime) {
         delegate_pointer!(self, leave(seat, state, serial, time));
     }
 }

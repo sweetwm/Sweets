@@ -1,9 +1,10 @@
 use smithay::{
+    backend::input::InputTime,
     input::pointer::PointerHandle,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Point},
     wayland::pointer_constraints::{
-        PointerConstraint, PointerConstraintsHandler, with_pointer_constraint,
+        ConstraintRemove, PointerConstraint, PointerConstraintsHandler, with_pointer_constraint,
     },
 };
 
@@ -11,7 +12,7 @@ use super::ActiveConstraint;
 use crate::protocol::State;
 
 impl State {
-    pub(in crate::protocol) fn refresh_pointer_constraint(&mut self, time: u32) {
+    pub(in crate::protocol) fn refresh_pointer_constraint(&mut self, time: InputTime) {
         if self.pointer_extensions.reconciling {
             return;
         }
@@ -79,7 +80,7 @@ impl State {
     pub(in crate::protocol) fn pointer_constraint_blocks(
         &mut self,
         candidate: Point<f64, Logical>,
-        time: u32,
+        time: InputTime,
     ) -> bool {
         self.refresh_pointer_constraint(time);
         let Some(active) = self.pointer_extensions.active_constraint.clone() else {
@@ -108,7 +109,7 @@ impl State {
 
     pub(in crate::protocol) fn deactivate_pointer_constraint(
         &mut self,
-        time: u32,
+        time: InputTime,
         apply_hint: bool,
     ) {
         if self.pointer_extensions.reconciling {
@@ -120,17 +121,14 @@ impl State {
         self.pointer_extensions.reconciling = false;
     }
 
-    fn deactivate_pointer_constraint_inner(&mut self, time: u32, apply_hint: bool) {
+    fn deactivate_pointer_constraint_inner(&mut self, time: InputTime, apply_hint: bool) {
         let Some(active) = self.pointer_extensions.active_constraint.take() else {
             return;
         };
         let pointer = self.pointer();
         with_pointer_constraint(&active.surface, &pointer, |constraint| {
             if let Some(constraint) = constraint.filter(|constraint| constraint.is_active()) {
-                // smithay calls `remove_constraint` synchronously from this
-                // deactivation. The active entry is already taken, so that
-                // callback cannot apply the cursor hint a second time.
-                constraint.deactivate(self, &active.surface, &pointer);
+                constraint.deactivate();
             }
         });
         self.finish_pointer_constraint_deactivation(&active, time, apply_hint);
@@ -139,12 +137,12 @@ impl State {
     fn finish_pointer_constraint_deactivation(
         &mut self,
         active: &super::ActiveConstraint,
-        time: u32,
+        time: InputTime,
         apply_hint: bool,
     ) {
         if apply_hint && let Some(hint) = active.cursor_hint {
             let hint = active.origin + hint;
-            if self.pointer_extensions.defer_constraint_hint(hint, time) {
+            if self.pointer_extensions.defer_constraint_hint(hint) {
                 tracing::debug!(
                     x = hint.x,
                     y = hint.y,
@@ -160,14 +158,14 @@ impl State {
 impl PointerConstraintsHandler for State {
     fn new_constraint(&mut self, _surface: &WlSurface, _pointer: &PointerHandle<Self>) {
         self.repair_pointer();
-        self.refresh_pointer_constraint(0);
+        self.refresh_pointer_constraint(InputTime::now());
     }
 
     fn remove_constraint(
         &mut self,
         surface: &WlSurface,
         _pointer: &PointerHandle<Self>,
-        _constraint: Option<&PointerConstraint>,
+        _reason: ConstraintRemove,
     ) {
         let active_matches = self
             .pointer_extensions
@@ -180,10 +178,8 @@ impl PointerConstraintsHandler for State {
         let Some(active) = self.pointer_extensions.active_constraint.take() else {
             return;
         };
-        // smithay invokes this callback while its constraint storage may still
-        // be locked. Consume Sweets' retained state directly; re-entering
-        // `with_pointer_constraint` here would deadlock on focus loss.
-        self.finish_pointer_constraint_deactivation(&active, 0, true);
+        // focus loss can arrive inside pointer dispatch, defer its hint and repair
+        self.finish_pointer_constraint_deactivation(&active, InputTime::now(), true);
         if !self.pointer_extensions.defer_constraint_repair() {
             self.repair_pointer();
         }

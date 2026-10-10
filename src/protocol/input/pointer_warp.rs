@@ -1,11 +1,11 @@
 use smithay::{
-    backend::renderer::utils::with_renderer_surface_state,
+    backend::{input::InputTime, renderer::utils::with_renderer_surface_state},
     input::pointer::PointerHandle,
     reexports::wayland_server::{
         Resource,
         protocol::{wl_pointer::WlPointer, wl_surface::WlSurface},
     },
-    utils::{Clock, Logical, Monotonic, Point, Rectangle, Serial},
+    utils::{Logical, Point, Rectangle, Serial},
     wayland::pointer_warp::PointerWarpHandler,
 };
 use tracing::debug;
@@ -97,7 +97,7 @@ impl PointerWarpHandler for State {
             debug!(surface = ?surface.id(), "denied pointer warp outside active outputs");
             return;
         }
-        let time = Clock::<Monotonic>::new().now().as_millis();
+        let time = InputTime::now();
         if self.pointer_constraint_blocks(destination, time) {
             debug!(surface = ?surface.id(), "denied pointer warp by active pointer constraint");
             return;

@@ -16,7 +16,6 @@ confidence-threshold = 0.8
 allow = [
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
-    "BSD-2-Clause",
     "BSD-3-Clause",
     "GPL-3.0-or-later",
     "ISC",
@@ -38,11 +37,6 @@ deny = []
 # graph. Keep the newer direct/runtime versions visible and remove skips as
 # upstream dependency ranges converge
 skip = [
-    # `sha2 0.10` pins `cpufeatures 0.2` while `rand 0.10`'s `chacha20` pins
-    # `0.3`. Smithay depends on both non-optionally, so it produces this
-    # duplicate on its own and no change here can resolve it
-    { name = "cpufeatures", version = "=0.2.17" },
-    { name = "getrandom", version = "=0.3.4" },
     { name = "linux-raw-sys", version = "=0.4.15" },
     { name = "linux-raw-sys", version = "=0.9.4" },
     { name = "rustix", version = "=0.38.44" },
