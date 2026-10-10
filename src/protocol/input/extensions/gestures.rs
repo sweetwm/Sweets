@@ -1,4 +1,5 @@
 use smithay::{
+    backend::input::InputTime,
     input::pointer::{
         GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent, GesturePinchEndEvent,
         GesturePinchUpdateEvent, GestureSwipeEndEvent, PointerHandle,
@@ -10,7 +11,7 @@ use super::GestureKind;
 use crate::protocol::State;
 
 impl State {
-    pub(crate) fn pointer_gesture_pinch_begin(&mut self, fingers: u32, time: u32) {
+    pub(crate) fn pointer_gesture_pinch_begin(&mut self, fingers: u32, time: InputTime) {
         self.begin_pointer_gesture(GestureKind::Pinch, time, |state, pointer| {
             pointer.gesture_pinch_begin(
                 state,
@@ -28,7 +29,7 @@ impl State {
         delta: Point<f64, Logical>,
         scale: f64,
         rotation: f64,
-        time: u32,
+        time: InputTime,
     ) {
         if self.pointer_extensions.gesture == Some(GestureKind::Pinch) {
             let pointer = self.pointer();
@@ -44,7 +45,7 @@ impl State {
         }
     }
 
-    pub(crate) fn pointer_gesture_pinch_end(&mut self, cancelled: bool, time: u32) {
+    pub(crate) fn pointer_gesture_pinch_end(&mut self, cancelled: bool, time: InputTime) {
         if self.take_pointer_gesture(GestureKind::Pinch) {
             let pointer = self.pointer();
             pointer.gesture_pinch_end(
@@ -58,7 +59,7 @@ impl State {
         }
     }
 
-    pub(crate) fn pointer_gesture_hold_begin(&mut self, fingers: u32, time: u32) {
+    pub(crate) fn pointer_gesture_hold_begin(&mut self, fingers: u32, time: InputTime) {
         self.begin_pointer_gesture(GestureKind::Hold, time, |state, pointer| {
             pointer.gesture_hold_begin(
                 state,
@@ -71,7 +72,7 @@ impl State {
         });
     }
 
-    pub(crate) fn pointer_gesture_hold_end(&mut self, cancelled: bool, time: u32) {
+    pub(crate) fn pointer_gesture_hold_end(&mut self, cancelled: bool, time: InputTime) {
         if self.take_pointer_gesture(GestureKind::Hold) {
             let pointer = self.pointer();
             pointer.gesture_hold_end(
@@ -88,7 +89,7 @@ impl State {
     pub(super) fn begin_pointer_gesture(
         &mut self,
         kind: GestureKind,
-        time: u32,
+        time: InputTime,
         send: impl FnOnce(&mut Self, PointerHandle<Self>),
     ) {
         self.update_pointer_focus(time);
@@ -111,7 +112,7 @@ impl State {
         }
     }
 
-    pub(in crate::protocol) fn cancel_pointer_gesture(&mut self, time: u32) {
+    pub(in crate::protocol) fn cancel_pointer_gesture(&mut self, time: InputTime) {
         let Some(kind) = self.pointer_extensions.gesture.take() else {
             return;
         };

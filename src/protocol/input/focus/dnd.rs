@@ -1,3 +1,5 @@
+use smithay::backend::input::InputTime;
+
 use std::sync::Arc;
 
 use smithay::{
@@ -78,7 +80,7 @@ impl DndFocus<State> for KeyboardFocusTarget {
         offer: Option<&mut Self::OfferData<S>>,
         seat: &Seat<State>,
         location: Point<f64, Logical>,
-        time: u32,
+        time: InputTime,
     ) {
         match (self, offer) {
             (Self::Wayland(surface), Some(FocusOfferData::Wayland(offer))) => {

@@ -1,3 +1,5 @@
+use smithay::backend::input::InputTime;
+
 use crate::desktop::{
     ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, Direction, LayoutResetScope,
     OutputMoveWorkspace, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
@@ -542,7 +544,8 @@ impl State {
         if self.is_session_locked() {
             return;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         if self.shell.move_focused(direction) {
@@ -551,7 +554,7 @@ impl State {
             self.repair_pointer();
             self.redraw_requested = true;
         }
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
     }
 
     pub(crate) fn resize_focused(&mut self, axis: ResizeAxis, direction: ResizeDirection) -> bool {
@@ -947,7 +950,8 @@ impl State {
             debug!("workspace swap policy refused: workspace_mode is per_monitor");
             return;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let outcome = self.shell.switch_workspace(workspace, policy);
@@ -955,7 +959,7 @@ impl State {
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         if outcome.switched {
             self.follow_workspace();
         }
@@ -977,7 +981,8 @@ impl State {
         if self.is_session_locked() {
             return;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let outcome = action(&mut self.shell);
@@ -985,7 +990,7 @@ impl State {
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         if outcome.switched {
             self.follow_workspace();
         }
@@ -996,7 +1001,8 @@ impl State {
         if self.is_session_locked() || !self.shell.workspace_enabled(workspace) {
             return;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let outcome = self.shell.move_focused_to_workspace(workspace);
@@ -1004,7 +1010,7 @@ impl State {
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         if outcome.switched {
             self.follow_workspace();
         }
@@ -1015,7 +1021,8 @@ impl State {
         if self.is_session_locked() || !self.shell.workspace_enabled(workspace) {
             return false;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let (changed, focus) = self.shell.move_toplevel_to_workspace(id, workspace);
@@ -1023,7 +1030,7 @@ impl State {
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         self.redraw_requested |= changed;
         changed
     }
@@ -1032,7 +1039,8 @@ impl State {
         if self.is_session_locked() {
             return false;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let outcome = self.shell.toggle_special_workspace(name);
@@ -1040,7 +1048,7 @@ impl State {
         self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         self.redraw_requested |= outcome.switched;
         outcome.switched
     }
@@ -1060,7 +1068,8 @@ impl State {
         if self.is_session_locked() {
             return;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let outcome = self.shell.move_focused_to_special_workspace(name);
@@ -1068,7 +1077,7 @@ impl State {
         self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         self.redraw_requested |= outcome.switched;
     }
 
@@ -1108,7 +1117,8 @@ impl State {
         if self.is_session_locked() {
             return;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.move_focused_to_output(direction, workspace);
@@ -1116,7 +1126,7 @@ impl State {
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         self.redraw_requested = true;
     }
 
@@ -1129,7 +1139,8 @@ impl State {
         if self.is_session_locked() {
             return;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.cycle_focused_to_output(direction, workspace);
@@ -1137,7 +1148,7 @@ impl State {
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         self.redraw_requested = true;
     }
 
@@ -1145,7 +1156,8 @@ impl State {
         if self.is_session_locked() {
             return false;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let (changed, focus) = self.shell.move_toplevel_to_output(id, direction);
@@ -1153,7 +1165,7 @@ impl State {
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         self.redraw_requested |= changed;
         changed
     }
@@ -1167,7 +1179,8 @@ impl State {
             Some(false) => return Some(false),
             Some(true) => {}
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let (changed, focus) = self.shell.move_toplevel_to_output_id(id, output_name);
@@ -1175,7 +1188,7 @@ impl State {
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         self.redraw_requested |= changed.unwrap_or(false);
         changed
     }

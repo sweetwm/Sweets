@@ -1,4 +1,5 @@
 use smithay::{
+    backend::input::InputTime,
     input::pointer::{CursorImageStatus, Focus},
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     wayland::compositor::get_parent,
@@ -104,7 +105,7 @@ impl State {
             kind: requested,
             forward_buttons: true,
         };
-        self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
+        self.suspend_pointer_interactions(PointerSuspension::Grab, InputTime::now());
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.set_cursor_image(CursorImageStatus::Named(cursor_for_grab(requested)));
         self.redraw_requested = true;

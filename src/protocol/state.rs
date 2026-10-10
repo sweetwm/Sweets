@@ -1,3 +1,5 @@
+use smithay::backend::input::InputTime;
+
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -376,7 +378,7 @@ impl State {
     pub(crate) fn prune_disconnected_surfaces(&mut self) {
         self.prune_session_lock();
         self.prune_input_method_popup();
-        self.finish_dnd_pointer_repair(0);
+        self.finish_dnd_pointer_repair(self.input.pointer_time());
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
             self.cancel_window_grab_for_dead_surface();
             self.cancel_dnd_grab_for_dead_owner();
@@ -408,11 +410,12 @@ impl State {
 
         let grab = self.popup_grab.take();
         let resume_pointer_interactions = grab.is_some();
+        let time = InputTime::now();
         if let Some(active) = grab {
             let serial = active.grab.serial();
             let pointer = self.pointer.clone();
             if pointer.has_grab(serial) {
-                pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), 0);
+                pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
             }
             let keyboard = self.keyboard.clone();
             if keyboard.has_grab(serial) {
@@ -423,7 +426,7 @@ impl State {
         self.repair_keyboard_focus();
         self.repair_pointer();
         if resume_pointer_interactions {
-            self.resume_pointer_interactions(pointer_extensions::PointerSuspension::Grab, 0);
+            self.resume_pointer_interactions(pointer_extensions::PointerSuspension::Grab, time);
         }
         self.redraw_requested = true;
     }

@@ -30,6 +30,7 @@ impl SeatHandler for State {
     }
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&KeyboardFocusTarget>) {
+        self.virtual_keyboard.advance_focus_epoch();
         let client = (!self.is_session_locked())
             .then(|| {
                 focused

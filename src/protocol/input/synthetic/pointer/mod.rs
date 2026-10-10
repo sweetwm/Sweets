@@ -1,5 +1,5 @@
 use smithay::{
-    backend::input::ButtonState,
+    backend::input::{ButtonState, InputTime},
     input::pointer::AxisFrame,
     reexports::{
         wayland_protocols_wlr::virtual_pointer::v1::server::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1,
@@ -58,8 +58,7 @@ impl State {
         self.pointer_motion_relative(
             delta,
             delta,
-            time,
-            u64::from(time) * 1_000,
+            InputTime::from_millis(time),
             InputOrigin::VirtualPointer,
         );
     }
@@ -76,7 +75,11 @@ impl State {
         let Some(location) = self.virtual_pointer_absolute_location(output_name, normalized) else {
             return;
         };
-        self.pointer_motion_absolute(location, time, InputOrigin::VirtualPointer);
+        self.pointer_motion_absolute(
+            location,
+            InputTime::from_millis(time),
+            InputOrigin::VirtualPointer,
+        );
     }
 
     fn virtual_pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
@@ -86,9 +89,12 @@ impl State {
         // a virtual pointer has always been able to start the interactive
         // grabs, so a binding it matches is queued rather than discarded. The
         // protocol is already restricted to unrestricted clients
-        if let Some(dispatched) =
-            self.pointer_button(button, state, time, InputOrigin::VirtualPointer)
-        {
+        if let Some(dispatched) = self.pointer_button(
+            button,
+            state,
+            InputTime::from_millis(time),
+            InputOrigin::VirtualPointer,
+        ) {
             self.queue_action(dispatched);
         }
     }

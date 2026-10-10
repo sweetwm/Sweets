@@ -1,5 +1,5 @@
 use smithay::{
-    backend::input::ButtonState,
+    backend::input::{ButtonState, InputTime},
     input::pointer::{
         AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
         RelativeMotionEvent,
@@ -112,8 +112,7 @@ impl State {
         &mut self,
         delta: Point<f64, Logical>,
         delta_unaccel: Point<f64, Logical>,
-        time: u32,
-        utime: u64,
+        time: InputTime,
         origin: crate::input::InputOrigin,
     ) {
         self.input.record_pointer_time(time);
@@ -135,7 +134,7 @@ impl State {
             &RelativeMotionEvent {
                 delta,
                 delta_unaccel,
-                utime,
+                time,
             },
         );
         if !self.relocate_pointer(location, time, PointerRelocation::Input(origin)) {
@@ -146,7 +145,7 @@ impl State {
     pub(crate) fn pointer_motion_absolute(
         &mut self,
         location: Point<f64, Logical>,
-        time: u32,
+        time: InputTime,
         origin: crate::input::InputOrigin,
     ) {
         self.input.record_pointer_time(time);
@@ -158,7 +157,7 @@ impl State {
         &mut self,
         button: u32,
         state: ButtonState,
-        time: u32,
+        time: InputTime,
         origin: crate::input::InputOrigin,
     ) -> Option<DispatchedAction> {
         self.input.record_pointer_time(time);
@@ -534,7 +533,7 @@ impl State {
     pub(in crate::protocol) fn move_pointer(
         &mut self,
         location: Point<f64, Logical>,
-        time: u32,
+        time: InputTime,
     ) -> bool {
         self.relocate_pointer(location, time, PointerRelocation::Constraint)
     }
@@ -578,7 +577,7 @@ impl State {
     pub(in crate::protocol::input) fn relocate_pointer(
         &mut self,
         location: Point<f64, Logical>,
-        time: u32,
+        time: InputTime,
         relocation: PointerRelocation,
     ) -> bool {
         if !matches!(relocation, PointerRelocation::Input(_)) {
@@ -658,17 +657,20 @@ impl State {
         true
     }
 
-    pub(in crate::protocol) fn update_pointer_focus(&mut self, time: u32) -> Option<PointerTarget> {
+    pub(in crate::protocol) fn update_pointer_focus(
+        &mut self,
+        time: InputTime,
+    ) -> Option<PointerTarget> {
         self.update_pointer_focus_inner(time, true).target
     }
 
     fn repair_pointer_focus(&mut self) {
-        self.update_pointer_focus_inner(0, false);
+        self.update_pointer_focus_inner(self.input.pointer_time(), false);
     }
 
     fn update_pointer_focus_inner(
         &mut self,
-        time: u32,
+        time: InputTime,
         always_send_motion: bool,
     ) -> PointerFocusUpdate {
         let location = self.input.pointer_location;

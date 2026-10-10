@@ -1,4 +1,5 @@
 use smithay::{
+    backend::input::InputTime,
     backend::renderer::element::{
         RenderElementStates, default_primary_scanout_output_compare, utils::select_dmabuf_feedback,
     },
@@ -61,7 +62,7 @@ impl State {
 
     /// opens an output topology change
     fn begin_output_change(&mut self) {
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.suspend_pointer_interactions(PointerSuspension::Topology, InputTime::now());
         self.cancel_active_grabs();
         self.shell.begin_output_sync();
     }
@@ -140,7 +141,7 @@ impl State {
         self.repair_popup_grab();
         self.repair_keyboard_focus();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, InputTime::now());
         self.redraw_requested = true;
     }
 
@@ -161,14 +162,15 @@ impl State {
         if !self.shell.replace_workspace_rules(rules) {
             return false;
         }
-        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.sync_workspace_protocol();
         self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();
         self.repair_keyboard_focus();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
         self.redraw_requested = true;
         true
     }
@@ -204,7 +206,7 @@ impl State {
         self.repair_popup_grab();
         self.repair_keyboard_focus();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.resume_pointer_interactions(PointerSuspension::Topology, InputTime::now());
         self.redraw_requested = true;
     }
 

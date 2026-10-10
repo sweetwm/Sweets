@@ -247,7 +247,7 @@ impl XdgShellHandler for State {
             Ok(grab) => {
                 self.suspend_pointer_interactions(
                     super::pointer_extensions::PointerSuspension::Grab,
-                    0,
+                    smithay::backend::input::InputTime::now(),
                 );
                 let pointer = self.pointer.clone();
                 pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);

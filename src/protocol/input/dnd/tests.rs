@@ -7,6 +7,7 @@ use std::{
 };
 
 use smithay::{
+    backend::input::InputTime,
     input::{
         dnd::{DndAction, GrabType, Source, SourceMetadata},
         pointer::ButtonEvent,
@@ -80,7 +81,7 @@ fn active_drag_cancels_source_and_releases_pointer_grab() {
             button: 0x110,
             state: smithay::backend::input::ButtonState::Pressed,
             serial,
-            time: 1,
+            time: InputTime::from_millis(1),
         },
     );
     let seat = state.seat.clone();
@@ -132,7 +133,7 @@ fn unrelated_client_disconnect_does_not_cancel_active_drag() {
             button: 0x110,
             state: smithay::backend::input::ButtonState::Pressed,
             serial,
-            time: 1,
+            time: InputTime::from_millis(1),
         },
     );
 

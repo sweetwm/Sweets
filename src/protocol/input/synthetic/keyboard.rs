@@ -1,4 +1,7 @@
+use smithay::backend::input::InputTime;
+
 use std::{
+    collections::HashMap,
     fs::File,
     io::{Read, Seek},
     os::fd::OwnedFd,
@@ -9,9 +12,7 @@ use smithay::{
     backend::input::{KeyState as BackendKeyState, Keycode},
     input::{
         Seat,
-        keyboard::{
-            Error as KeyboardError, FilterResult, KeyboardSource, KeymapFile, ModifiersState,
-        },
+        keyboard::{Error as KeyboardError, KeyboardSource, KeymapFile, ModifiersState},
     },
     reexports::{
         wayland_protocols_misc::zwp_virtual_keyboard_v1::server::{
@@ -24,7 +25,7 @@ use smithay::{
             protocol::wl_keyboard::{KeyState as WlKeyState, KeymapFormat, WlKeyboard},
         },
     },
-    utils::SERIAL_COUNTER,
+    utils::{SERIAL_COUNTER, Serial},
 };
 use tracing::{debug, trace, warn};
 use xkbcommon::xkb;
@@ -42,6 +43,9 @@ pub(in crate::protocol) struct VirtualKeyboardState {
     next_keymap_id: u64,
     physical_keymap: Arc<KeymapFile>,
     activation: VirtualKeymapActivation,
+    focus_epoch: u64,
+    keys: HashMap<KeyboardSource, VirtualKeyboardKeys>,
+    delivery: HashMap<Keycode, KeyDelivery>,
 }
 
 struct VirtualKeyboardGlobalData {
@@ -53,6 +57,59 @@ struct VirtualKeyboardUserData {
     seat: Seat<State>,
     source: KeyboardSource,
     keymap: Mutex<Option<Arc<VirtualKeymap>>>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum VirtualKeyRoute {
+    Source,
+    InputMethod,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum KeyDelivery {
+    Client,
+    InputMethod,
+}
+
+#[derive(Debug, Default)]
+struct VirtualKeyboardKeys {
+    held: HashMap<Keycode, VirtualKeyRoute>,
+    focus_epoch: u64,
+}
+
+impl VirtualKeyboardKeys {
+    fn refresh_focus(&mut self, epoch: u64) {
+        if self.focus_epoch != epoch {
+            self.held
+                .retain(|_, route| *route == VirtualKeyRoute::Source);
+            self.focus_epoch = epoch;
+        }
+    }
+
+    fn transition(
+        &mut self,
+        key: Keycode,
+        state: BackendKeyState,
+        input_method: bool,
+        epoch: u64,
+    ) -> Option<VirtualKeyRoute> {
+        self.refresh_focus(epoch);
+        match state {
+            BackendKeyState::Pressed => {
+                if self.held.contains_key(&key) {
+                    return None;
+                }
+                let route = if input_method {
+                    VirtualKeyRoute::InputMethod
+                } else {
+                    VirtualKeyRoute::Source
+                };
+                self.held.insert(key, route);
+                Some(route)
+            }
+            BackendKeyState::Released => self.held.remove(&key),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -135,11 +192,19 @@ impl VirtualKeyboardState {
             next_keymap_id: 1,
             physical_keymap: compile_physical_keymap(config)?,
             activation: VirtualKeymapActivation::default(),
+            focus_epoch: 0,
+            keys: HashMap::new(),
+            delivery: HashMap::new(),
         })
     }
 
     fn reserve(&mut self) -> bool {
         self.devices.reserve()
+    }
+
+    pub(in crate::protocol) fn advance_focus_epoch(&mut self) {
+        self.focus_epoch = self.focus_epoch.wrapping_add(1);
+        self.delivery.clear();
     }
 
     fn release(&mut self) {
@@ -190,6 +255,50 @@ impl VirtualKeyboardState {
 }
 
 impl State {
+    /// first aggregate press determines whether the IME or client receives its release
+    pub(crate) fn route_physical_key_delivery(
+        &mut self,
+        key: Keycode,
+        key_state: BackendKeyState,
+        serial: Serial,
+        time: InputTime,
+    ) -> bool {
+        let grabbed = self.input_method_keyboard_grab_active();
+        match key_state {
+            BackendKeyState::Pressed => {
+                if grabbed {
+                    self.virtual_keyboard
+                        .delivery
+                        .insert(key, KeyDelivery::InputMethod);
+                }
+            }
+            BackendKeyState::Released => {
+                if self.virtual_keyboard.delivery.remove(&key) == Some(KeyDelivery::Client)
+                    && grabbed
+                {
+                    let modifiers = self.keyboard.modifier_state().serialized;
+                    for keyboard in focused_keyboards(&self.seat) {
+                        keyboard.key(
+                            serial.into(),
+                            time.millis(),
+                            key.raw() - 8,
+                            WlKeyState::Released,
+                        );
+                        keyboard.modifiers(
+                            serial.into(),
+                            modifiers.depressed,
+                            modifiers.latched,
+                            modifiers.locked,
+                            modifiers.layout_effective,
+                        );
+                    }
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// restore the seat keymap after direct virtual-keyboard delivery.
     pub(crate) fn restore_physical_keyboard_after_virtual(&mut self, reason: &'static str) -> bool {
         let Some((keymap, recipients, owner)) = self.virtual_keyboard.take_restoration() else {
@@ -282,7 +391,7 @@ impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for State {
 impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
     fn request(
         state: &mut Self,
-        _client: &Client,
+        client: &Client,
         resource: &ZwpVirtualKeyboardV1,
         request: zwp_virtual_keyboard_v1::Request,
         data: &VirtualKeyboardUserData,
@@ -351,18 +460,58 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
                 let Some(keyboard) = data.seat.get_keyboard() else {
                     return;
                 };
-                let transitioned = keyboard
-                    .input_from_source(
+                let keycode = Keycode::new(raw_keycode);
+                let input_method = state.client_is_input_method(client);
+                let epoch = state.virtual_keyboard.focus_epoch;
+                let Some(route) = state
+                    .virtual_keyboard
+                    .keys
+                    .entry(data.source)
+                    .or_default()
+                    .transition(keycode, backend_state, input_method, epoch)
+                else {
+                    return;
+                };
+                // IME forwarding must not hold a second copy of the physical key it just received
+                if route == VirtualKeyRoute::Source {
+                    let Some(((), modifiers_changed)) = keyboard.input_intercept(
                         data.source,
                         state,
-                        Keycode::new(raw_keycode),
+                        keycode,
                         backend_state,
-                        SERIAL_COUNTER.next_serial(),
-                        time,
-                        |_state, _modifiers, _keysym| FilterResult::Intercept(()),
-                    )
-                    .is_some();
-                if !transitioned {
+                        |_state, _modifiers, _keysym| (),
+                    ) else {
+                        return;
+                    };
+                    let delivery = match backend_state {
+                        BackendKeyState::Pressed => {
+                            state
+                                .virtual_keyboard
+                                .delivery
+                                .insert(keycode, KeyDelivery::Client);
+                            KeyDelivery::Client
+                        }
+                        BackendKeyState::Released => state
+                            .virtual_keyboard
+                            .delivery
+                            .remove(&keycode)
+                            .unwrap_or(KeyDelivery::Client),
+                    };
+                    if delivery == KeyDelivery::InputMethod
+                        && state.input_method_keyboard_grab_active()
+                    {
+                        keyboard.input_forward(
+                            state,
+                            keycode,
+                            backend_state,
+                            SERIAL_COUNTER.next_serial(),
+                            InputTime::from_millis(time),
+                            modifiers_changed,
+                        );
+                        return;
+                    }
+                }
+                if route == VirtualKeyRoute::InputMethod && state.input_method_is_suspended() {
                     return;
                 }
                 ensure_virtual_keymap_active(state, data, &keymap);
@@ -383,6 +532,9 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
             } => {
                 if state.is_session_locked() {
                     trace!("suppressed virtual-keyboard input while the session is locked");
+                    return;
+                }
+                if state.client_is_input_method(client) && state.input_method_is_suspended() {
                     return;
                 }
                 let Some(keymap) = data
@@ -429,8 +581,81 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
         _resource: &ZwpVirtualKeyboardV1,
         data: &VirtualKeyboardUserData,
     ) {
+        let mut keys = state
+            .virtual_keyboard
+            .keys
+            .remove(&data.source)
+            .unwrap_or_default();
+        keys.refresh_focus(state.virtual_keyboard.focus_epoch);
+        let relay_keys: Vec<_> = keys
+            .held
+            .iter()
+            .filter_map(|(key, route)| (*route == VirtualKeyRoute::InputMethod).then_some(*key))
+            .collect();
+        if !state.is_session_locked() && !state.input_method_is_suspended() {
+            with_focused_keyboards(data, |keyboard| {
+                for key in &relay_keys {
+                    keyboard.key(
+                        SERIAL_COUNTER.next_serial().into(),
+                        InputTime::now().millis(),
+                        key.raw() - 8,
+                        WlKeyState::Released,
+                    );
+                }
+            });
+        }
         state.restore_physical_keyboard_after_virtual("virtual-source-disconnected");
         if let Some(keyboard) = data.seat.get_keyboard() {
+            for (key, route) in keys.held {
+                if route != VirtualKeyRoute::Source {
+                    continue;
+                }
+                let Some(((), modifiers_changed)) = keyboard.input_intercept(
+                    data.source,
+                    state,
+                    key,
+                    BackendKeyState::Released,
+                    |_, _, _| (),
+                ) else {
+                    continue;
+                };
+                let delivery = state
+                    .virtual_keyboard
+                    .delivery
+                    .remove(&key)
+                    .unwrap_or(KeyDelivery::Client);
+                if state.is_session_locked() || state.input_method_is_suspended() {
+                    continue;
+                }
+                if delivery == KeyDelivery::Client && state.input_method_keyboard_grab_active() {
+                    let modifiers = keyboard.modifier_state().serialized;
+                    with_focused_keyboards(data, |keyboard| {
+                        let serial = SERIAL_COUNTER.next_serial();
+                        keyboard.key(
+                            serial.into(),
+                            InputTime::now().millis(),
+                            key.raw() - 8,
+                            WlKeyState::Released,
+                        );
+                        keyboard.modifiers(
+                            serial.into(),
+                            modifiers.depressed,
+                            modifiers.latched,
+                            modifiers.locked,
+                            modifiers.layout_effective,
+                        );
+                    });
+                } else {
+                    keyboard.input_forward(
+                        state,
+                        key,
+                        BackendKeyState::Released,
+                        SERIAL_COUNTER.next_serial(),
+                        InputTime::now(),
+                        modifiers_changed,
+                    );
+                }
+            }
             keyboard.release_source(state, data.source);
         }
         state.virtual_keyboard.release();
@@ -520,7 +745,7 @@ fn ensure_virtual_keymap_active(
         .modifiers
         .lock()
         .expect("virtual keymap modifier lock poisoned");
-    for keyboard in focused_keyboards(data) {
+    for keyboard in focused_keyboards(&data.seat) {
         let already_sent = keymap
             .sent_to
             .lock()
@@ -555,13 +780,13 @@ fn with_focused_keyboards(
     data: &VirtualKeyboardUserData,
     mut callback: impl FnMut(smithay::reexports::wayland_server::protocol::wl_keyboard::WlKeyboard),
 ) {
-    for keyboard in focused_keyboards(data) {
+    for keyboard in focused_keyboards(&data.seat) {
         callback(keyboard);
     }
 }
 
-fn focused_keyboards(data: &VirtualKeyboardUserData) -> Vec<WlKeyboard> {
-    let Some(handle) = data.seat.get_keyboard() else {
+fn focused_keyboards(seat: &Seat<State>) -> Vec<WlKeyboard> {
+    let Some(handle) = seat.get_keyboard() else {
         return Vec::new();
     };
     let Some(client) = handle

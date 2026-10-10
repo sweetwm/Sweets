@@ -7,8 +7,8 @@ use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
         GestureEndEvent, GesturePinchUpdateEvent, GestureSwipeUpdateEvent, InputBackend,
-        InputEvent, KeyState, KeyboardKeyEvent, Keycode, PointerAxisEvent, PointerButtonEvent,
-        PointerMotionEvent,
+        InputEvent, InputTime, KeyState, KeyboardKeyEvent, Keycode, PointerAxisEvent,
+        PointerButtonEvent, PointerMotionEvent,
     },
     input::{
         keyboard::FilterResult,
@@ -60,7 +60,7 @@ pub(crate) struct InputState {
     recent_pointer_enters: VecDeque<(Serial, ObjectId)>,
     pressed_pointer_buttons: Vec<u32>,
     click_reveal: Option<u32>,
-    pointer_time: u32,
+    pointer_time: InputTime,
     pub(crate) pointer_location: Point<f64, Logical>,
     pub(crate) pointer_observed: bool,
     pub(crate) pointer_focus: Option<(ObjectId, Point<f64, Logical>)>,
@@ -92,7 +92,7 @@ impl InputState {
             recent_pointer_enters: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pressed_pointer_buttons: Vec::new(),
             click_reveal: None,
-            pointer_time: 0,
+            pointer_time: InputTime::now(),
             pointer_location: (0.0, 0.0).into(),
             pointer_observed: false,
             pointer_focus: None,
@@ -190,11 +190,11 @@ impl InputState {
         self.pressed_pointer_buttons.contains(&button)
     }
 
-    pub(crate) fn record_pointer_time(&mut self, time: u32) {
+    pub(crate) fn record_pointer_time(&mut self, time: InputTime) {
         self.pointer_time = time;
     }
 
-    pub(crate) fn pointer_time(&self) -> u32 {
+    pub(crate) fn pointer_time(&self) -> InputTime {
         self.pointer_time
     }
 
@@ -564,7 +564,6 @@ fn handle_event_with_transform<I: InputBackend>(
             state.pointer_motion_relative(
                 event.delta(),
                 event.delta_unaccel(),
-                event.time_msec(),
                 event.time(),
                 InputOrigin::Physical,
             );
@@ -582,7 +581,7 @@ fn handle_event_with_transform<I: InputBackend>(
                 } else {
                     event.position_transformed(size) + origin.to_f64()
                 };
-                state.pointer_motion_absolute(location, event.time_msec(), InputOrigin::Physical);
+                state.pointer_motion_absolute(location, event.time(), InputOrigin::Physical);
             }
             None
         }
@@ -591,7 +590,7 @@ fn handle_event_with_transform<I: InputBackend>(
             state.pointer_button(
                 event.button_code(),
                 event.state(),
-                event.time_msec(),
+                event.time(),
                 InputOrigin::Physical,
             )
         }
@@ -602,19 +601,19 @@ fn handle_event_with_transform<I: InputBackend>(
             transform.is_none(),
         ),
         InputEvent::GestureSwipeBegin { event } => {
-            state.pointer_gesture_swipe_begin(event.fingers(), event.time_msec());
+            state.pointer_gesture_swipe_begin(event.fingers(), event.time());
             None
         }
         InputEvent::GestureSwipeUpdate { event } => {
-            state.pointer_gesture_swipe_update(event.delta(), event.time_msec());
+            state.pointer_gesture_swipe_update(event.delta(), event.time());
             None
         }
         InputEvent::GestureSwipeEnd { event } => {
-            state.pointer_gesture_swipe_end(event.cancelled(), event.time_msec());
+            state.pointer_gesture_swipe_end(event.cancelled(), event.time());
             None
         }
         InputEvent::GesturePinchBegin { event } => {
-            state.pointer_gesture_pinch_begin(event.fingers(), event.time_msec());
+            state.pointer_gesture_pinch_begin(event.fingers(), event.time());
             None
         }
         InputEvent::GesturePinchUpdate { event } => {
@@ -622,20 +621,20 @@ fn handle_event_with_transform<I: InputBackend>(
                 event.delta(),
                 event.scale(),
                 event.rotation(),
-                event.time_msec(),
+                event.time(),
             );
             None
         }
         InputEvent::GesturePinchEnd { event } => {
-            state.pointer_gesture_pinch_end(event.cancelled(), event.time_msec());
+            state.pointer_gesture_pinch_end(event.cancelled(), event.time());
             None
         }
         InputEvent::GestureHoldBegin { event } => {
-            state.pointer_gesture_hold_begin(event.fingers(), event.time_msec());
+            state.pointer_gesture_hold_begin(event.fingers(), event.time());
             None
         }
         InputEvent::GestureHoldEnd { event } => {
-            state.pointer_gesture_hold_end(event.cancelled(), event.time_msec());
+            state.pointer_gesture_hold_end(event.cancelled(), event.time());
             None
         }
         InputEvent::DeviceRemoved { .. } => {
@@ -656,7 +655,7 @@ fn transformed_absolute_point(
 }
 
 fn axis_frame<I: InputBackend>(event: &I::PointerAxisEvent) -> AxisFrame {
-    let mut frame = AxisFrame::new(event.time_msec()).source(event.source());
+    let mut frame = AxisFrame::new(event.time()).source(event.source());
     for axis in [Axis::Horizontal, Axis::Vertical] {
         frame = frame.relative_direction(axis, event.relative_direction(axis));
         let amount_v120 = event.amount_v120(axis);
@@ -688,7 +687,7 @@ fn handle_keyboard_event<I: InputBackend>(
         state.record_focus_input();
         state.note_bindings_overlay_input();
     }
-    let time = event.time_msec();
+    let time = event.time();
     let keyboard = state.keyboard();
     let serial = SERIAL_COUNTER.next_serial();
     let shortcuts_inhibited = state.shortcuts_inhibited_for_keyboard_focus();
@@ -705,13 +704,9 @@ fn handle_keyboard_event<I: InputBackend>(
         "keyboard key"
     );
 
-    // A custom grab owns its own ordering - the input method's already sends the
-    // key first - so only the default path is taken over. See Interception
-    let reorder = !keyboard.is_grabbed();
-    if !reorder && state.recent_windows_is_open() {
+    if keyboard.is_grabbed() && state.recent_windows_is_open() {
         state.cancel_recent_windows(crate::switcher::SwitcherCancel::KeyboardGrab);
     }
-    let before = keyboard.modifier_state();
     let outcome = keyboard.input(
         state,
         keycode,
@@ -726,10 +721,10 @@ fn handle_keyboard_event<I: InputBackend>(
                 keysym.modified_sym().raw(),
                 switcher_open,
             ) {
-                return FilterResult::Intercept(Interception::Consumed(Some(action)));
+                return FilterResult::Intercept(Some(action));
             }
             let locked = state.is_session_locked();
-            let filtered = state.input_state().filter_shortcut(
+            let decision = state.input_state().filter_shortcut(
                 keycode,
                 key_state,
                 modifiers,
@@ -737,41 +732,22 @@ fn handle_keyboard_event<I: InputBackend>(
                 locked,
                 shortcuts_inhibited,
             );
-            match filtered {
-                FilterResult::Forward if !reorder => FilterResult::Forward,
-                FilterResult::Forward => FilterResult::Intercept(Interception::Forward),
-                FilterResult::Intercept(dispatched) => {
-                    FilterResult::Intercept(Interception::Consumed(dispatched))
-                }
+            if matches!(decision, FilterResult::Forward)
+                && state.route_physical_key_delivery(keycode, key_state, serial, time)
+            {
+                FilterResult::Intercept(None)
+            } else {
+                decision
             }
         },
     );
-    let action = match outcome {
-        // Smithay forwarded it, or another source holds this keycode
-        None => None,
-        Some(Interception::Forward) => {
-            keyboard.input_forward(state, keycode, key_state, serial, time, false);
-            // Smithay's own flag is "xkb reported any change", comparing the
-            // state skips a resend that would carry the same modifiers
-            if keyboard.modifier_state() != before {
-                keyboard.advertise_modifier_state(state);
-            }
-            None
-        }
-        Some(Interception::Consumed(dispatched)) => dispatched,
-    };
-    let action = action.or_else(|| state.input_state().take_release_action());
+    let action = outcome
+        .flatten()
+        .or_else(|| state.input_state().take_release_action());
     if let Some(dispatched) = &action {
         info!(action = dispatched.log_name(), "shortcut matched");
     }
     action
-}
-
-/// Wwat the shortcut filter decided, Sweets rather than Smithay forwards
-/// the key
-enum Interception {
-    Forward,
-    Consumed(Option<DispatchedAction>),
 }
 
 #[cfg(test)]

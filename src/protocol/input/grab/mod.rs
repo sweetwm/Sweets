@@ -1,4 +1,5 @@
 use smithay::{
+    backend::input::InputTime,
     input::pointer::{CursorIcon, CursorImageStatus, Focus, GrabStartData},
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
@@ -131,7 +132,7 @@ impl State {
             kind,
             forward_buttons: false,
         };
-        self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
+        self.suspend_pointer_interactions(PointerSuspension::Grab, InputTime::now());
         let pointer = self.pointer.clone();
         pointer.set_grab(self, grab, serial, Focus::Clear);
         // the grab owns the cursor now, so the hover shape is no longer ours
@@ -197,7 +198,7 @@ impl State {
             kind: requested,
             forward_buttons: true,
         };
-        self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
+        self.suspend_pointer_interactions(PointerSuspension::Grab, InputTime::now());
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.forget_border_resize_cursor();
         self.set_cursor_image(CursorImageStatus::Named(cursor_for_grab(requested)));
@@ -235,13 +236,14 @@ impl State {
             .unwrap_or(false);
         if active {
             self.window_grab_cancelled = true;
-            pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), 0);
+            let time = InputTime::now();
+            pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
             self.window_grab_ended = false;
-            self.resume_pointer_interactions(PointerSuspension::Grab, 0);
+            self.resume_pointer_interactions(PointerSuspension::Grab, time);
         }
     }
 
-    pub(in crate::protocol) fn finish_window_grab_pointer_repair(&mut self, time: u32) {
+    pub(in crate::protocol) fn finish_window_grab_pointer_repair(&mut self, time: InputTime) {
         if std::mem::take(&mut self.window_grab_ended) {
             self.update_pointer_focus(time);
             self.resume_pointer_interactions(PointerSuspension::Grab, time);

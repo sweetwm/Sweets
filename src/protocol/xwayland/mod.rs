@@ -283,6 +283,9 @@ impl State {
     }
 
     pub(crate) fn x11_property_changed(&mut self, window: u32, property: WmWindowProperty) {
+        if matches!(property, WmWindowProperty::Other(_)) {
+            return;
+        }
         tracing::trace!(window, ?property, "updated X11 property");
         self.shell.refresh_pending_x11_properties(window);
         self.shell.refresh_x11_properties(window, property);

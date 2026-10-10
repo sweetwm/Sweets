@@ -1,3 +1,5 @@
+use smithay::backend::input::InputTime;
+
 use std::sync::Mutex;
 
 use smithay::{
@@ -34,11 +36,14 @@ impl VirtualPointerUserData {
         let Ok(mut pending) = self.axis_frame.lock() else {
             return;
         };
-        let mut frame = pending
-            .take()
-            .unwrap_or_else(|| AxisFrame::new(time.unwrap_or(0)));
+        let mut frame = pending.take().unwrap_or_else(|| {
+            AxisFrame::new(
+                time.map(InputTime::from_millis)
+                    .unwrap_or_else(InputTime::now),
+            )
+        });
         if let Some(time) = time {
-            frame.time = time;
+            frame.time = InputTime::from_millis(time);
         }
         *pending = Some(update(frame));
     }

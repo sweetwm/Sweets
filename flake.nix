@@ -42,8 +42,10 @@
             gtk3 # private GTK/modal and portal fixtures
             wayland-scanner
             wayland-protocols
+            wayland-utils # wayland-info for protocol acceptance
             foot
             grim
+            swaybg # background fixtures for blur acceptance
             xwayland
             xterm
             libx11
@@ -60,6 +62,7 @@
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
             pkgs.libglvnd
             pkgs.wayland
+            pkgs.libX11
           ];
           RUSTFLAGS = "-C link-arg=-Wl,-rpath,${
             pkgs.lib.makeLibraryPath [

@@ -1,3 +1,5 @@
+use smithay::backend::input::InputTime;
+
 use std::time::Duration;
 
 use smithay::{
@@ -204,7 +206,7 @@ impl State {
         self.reset_binding_mode(BindingModeReset::SessionLock);
         self.cancel_recent_windows(crate::switcher::SwitcherCancel::SessionLock);
         self.remember_current_keyboard_layout();
-        self.suspend_pointer_interactions(PointerSuspension::SessionLock, 0);
+        self.suspend_pointer_interactions(PointerSuspension::SessionLock, InputTime::now());
         self.cancel_active_grabs();
         self.suspend_session_lock_input_method();
         self.suspend_capture_for_lock();
@@ -260,7 +262,7 @@ impl SessionLockHandler for State {
         self.resume_capture_after_unlock();
         self.resume_session_lock_input_method();
         self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::SessionLock, 0);
+        self.resume_pointer_interactions(PointerSuspension::SessionLock, InputTime::now());
         self.redraw_requested = true;
     }
 

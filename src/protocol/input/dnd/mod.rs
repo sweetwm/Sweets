@@ -1,3 +1,5 @@
+use smithay::backend::input::InputTime;
+
 use std::any::Any;
 
 use smithay::{
@@ -130,7 +132,7 @@ impl State {
 
         let owner = DndOwner::from_source(&source);
         self.cancel_dnd_grab();
-        self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
+        self.suspend_pointer_interactions(PointerSuspension::Grab, InputTime::now());
         self.dnd = DndState {
             active: true,
             owner: Some(owner),
@@ -193,11 +195,11 @@ impl State {
             return;
         }
         let pointer = self.pointer.clone();
-        pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), 0);
+        pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), InputTime::now());
         if self.dnd.active {
             self.finish_dnd(None, self.input.pointer_location, "cancelled", None);
         }
-        self.finish_dnd_pointer_repair(0);
+        self.finish_dnd_pointer_repair(self.input.pointer_time());
     }
 
     pub(crate) fn cancel_dnd_grab_for_dead_owner(&mut self) {
@@ -212,7 +214,7 @@ impl State {
         }
     }
 
-    pub(in crate::protocol) fn finish_dnd_pointer_repair(&mut self, time: u32) {
+    pub(in crate::protocol) fn finish_dnd_pointer_repair(&mut self, time: InputTime) {
         if std::mem::take(&mut self.dnd.pointer_repair_pending) {
             self.update_pointer_focus(time);
             self.resume_pointer_interactions(PointerSuspension::Grab, time);
