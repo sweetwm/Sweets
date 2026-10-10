@@ -39,6 +39,7 @@ mod animation_snapshot;
 mod blur;
 mod capture;
 mod closing;
+pub(crate) mod color;
 mod constant_alpha;
 mod cursor_scale;
 mod damage;
