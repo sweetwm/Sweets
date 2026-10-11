@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use smithay::reexports::drm::control::{
     Device as ControlDevice, ModeTypeFlags, ResourceHandle, crtc,
 };
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::NativeDrmDevice;
 use crate::backend::{
@@ -293,6 +293,29 @@ impl NativeDrmDevice {
 
         self.install_outputs(outputs);
         Ok(true)
+    }
+
+    pub(in crate::backend::native) fn retire_outputs_to_rebuild(
+        &mut self,
+        desired: &[DesiredOutputState],
+        retired_gamma_controls: &mut HashSet<String>,
+    ) -> Result<(), NativeBackendError> {
+        let candidates =
+            discover_connectors(&self.drm, self.id, &self.path, ConnectorProbe::Force)?;
+        let assignments = allocate_crtcs(&candidates, desired, &self.outputs)?;
+        let reusable = reusable_output_names(&candidates, desired, &assignments, &self.outputs);
+        let (kept, retired): (Vec<_>, Vec<_>) = std::mem::take(&mut self.outputs)
+            .into_iter()
+            .partition(|output| reusable.contains(output.name()));
+        for output in &retired {
+            info!(
+                output = output.name(),
+                "rebuilding the output on activation instead of restoring it"
+            );
+            retired_gamma_controls.insert(output.name().to_owned());
+        }
+        self.install_outputs(kept);
+        Ok(())
     }
 
     pub(in crate::backend::native) fn validate_crtc_allocation(

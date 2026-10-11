@@ -243,6 +243,7 @@ impl NativeBackend {
                         .map_err(NativeBackendError::LibinputDispatch)?;
                 }
 
+                self.retire_outputs_to_rebuild();
                 for device in self.devices.values_mut() {
                     match device.activate() {
                         Ok(()) => {}

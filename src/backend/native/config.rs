@@ -130,6 +130,35 @@ impl NativeBackend {
         }
     }
 
+    /// rules saved while another session owned DRM can change an output, and
+    /// restoring it first would blank it twice
+    pub(super) fn retire_outputs_to_rebuild(&mut self) {
+        let resolved = self
+            .connected_outputs_with_probe(ConnectorProbe::Force)
+            .and_then(|connected| {
+                resolve_desired_outputs(
+                    &connected,
+                    &self.requested_monitor_rules(),
+                    self.panel_policy,
+                )
+                .map_err(NativeBackendError::from)
+            });
+        let desired = match resolved {
+            Ok(resolved) => resolved.desired,
+            Err(error) => {
+                debug!(%error, "keeping every output for activation: the requested rules do not resolve");
+                return;
+            }
+        };
+        for device in self.devices.values_mut() {
+            if let Err(error) =
+                device.retire_outputs_to_rebuild(&desired, &mut self.retired_gamma_controls)
+            {
+                debug!(device_id = device.id(), %error, "keeping every output for activation");
+            }
+        }
+    }
+
     pub(crate) fn validate_monitor_rules(
         &self,
         rules: &[sweets_config::MonitorRule],
