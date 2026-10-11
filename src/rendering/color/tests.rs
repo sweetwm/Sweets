@@ -1,4 +1,4 @@
-use super::{HdrComposition, HdrOutputSpace};
+use super::{HdrComposition, HdrCursorElement, HdrEncodeElement, HdrOutputSpace};
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -6,7 +6,10 @@ use smithay::{
             Bind, ExportMem, ImportMem, Offscreen, Renderer, TextureMapping,
             damage::OutputDamageTracker,
             element::{
-                Element, Id, Kind, solid::SolidColorRenderElement, texture::TextureRenderElement,
+                Element, Id, Kind,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+                solid::SolidColorRenderElement,
+                texture::TextureRenderElement,
             },
             gles::{GlesRenderer, GlesTexture},
             utils::CommitCounter,
@@ -20,6 +23,9 @@ render_elements! {
     Marker<=GlesRenderer>;
     Solid=SolidColorRenderElement,
     Texture=TextureRenderElement<GlesTexture>,
+    Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
+    Cursor=HdrCursorElement,
+    Encode=HdrEncodeElement,
 }
 
 fn solid(id: Id, geometry: Rectangle<i32, Physical>, color: [f32; 4]) -> SolidColorRenderElement {
@@ -131,6 +137,7 @@ fn hdr_encoder_preserves_extended_fp16_and_matches_pq() {
                 &[],
                 [rgb[0], rgb[1], rgb[2], 1.0],
                 203,
+                "test",
             )
             .expect("scene");
         draw(&mut renderer, &mut target, &mut damage, &frame);
@@ -150,6 +157,7 @@ fn hdr_encoder_preserves_extended_fp16_and_matches_pq() {
             &[foreground],
             [0.4, 0.4, 0.4, 1.0],
             203,
+            "test",
         )
         .expect("FP16 blend");
     draw(&mut renderer, &mut target, &mut damage, &frame);
@@ -197,7 +205,14 @@ fn hdr_damage_is_retained_and_brightness_invalidates_once() {
             [1.0; 4],
         );
         let frame = hdr
-            .render(&mut renderer, space, &[cursor], [0.0, 0.0, 0.0, 1.0], white)
+            .render(
+                &mut renderer,
+                space,
+                &[cursor],
+                [0.0, 0.0, 0.0, 1.0],
+                white,
+                "test",
+            )
             .expect("scene");
         assert!(frame.states.element_was_presented(id.clone()));
         if let Some(previous) = &previous_id {
@@ -308,7 +323,14 @@ fn hdr_geometry_applies_scale_and_output_transform_once() {
         )]);
         let colors = colors.into_iter().chain([[1.0; 4]]).collect::<Vec<_>>();
         let frame = hdr
-            .render(&mut renderer, space, &scene, [0.0, 0.0, 0.0, 1.0], 203)
+            .render(
+                &mut renderer,
+                space,
+                &scene,
+                [0.0, 0.0, 0.0, 1.0],
+                203,
+                "test",
+            )
             .expect("transformed scene");
         assert_eq!(
             frame.element.geometry(scale.into()),
@@ -337,7 +359,7 @@ fn hdr_geometry_applies_scale_and_output_transform_once() {
     );
     let mut other = crate::rendering::surfaceless_renderer().expect("replacement context");
     let frame = hdr
-        .render::<SolidColorRenderElement>(&mut other, space, &[], [1.0; 4], 203)
+        .render::<SolidColorRenderElement>(&mut other, space, &[], [1.0; 4], 203, "test")
         .expect("context replacement");
     let mut replacement: GlesTexture = other
         .create_buffer(Fourcc::Abgr2101010, (64, 32).into())
@@ -347,4 +369,127 @@ fn hdr_geometry_applies_scale_and_output_transform_once() {
     for pixel in pixels(&mut other, &mut replacement, (64, 32)) {
         close(pixel, reference([1.0; 3], 203));
     }
+}
+
+#[test]
+fn encoded_cursor_leaves_the_scene_and_is_drawn_once() {
+    let _gpu = crate::rendering::RASTER_GPU
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(mut renderer) = crate::rendering::surfaceless_renderer() else {
+        eprintln!("EGL surfaceless unavailable; HDR cursor lab skipped");
+        return;
+    };
+    let space = HdrOutputSpace {
+        mode_size: (64, 32).into(),
+        scale: 1.0,
+        transform: Transform::Normal,
+    };
+    let mut hdr = HdrComposition::new(&mut renderer, space).expect("HDR initialization");
+    let mut target: GlesTexture = renderer
+        .create_buffer(Fourcc::Abgr2101010, (64, 32).into())
+        .expect("target");
+    let mut tracker = OutputDamageTracker::new(space.mode_size, 1.0, space.transform);
+    // opaque white, then black at half alpha, which darkens twice if drawn twice
+    let mut bytes = [0_u8; 32];
+    bytes[..8].copy_from_slice(&[255, 255, 255, 255, 0, 0, 0, 128]);
+    let image = MemoryRenderBuffer::from_slice(
+        &bytes,
+        Fourcc::Argb8888,
+        (4, 2),
+        1,
+        Transform::Normal,
+        None,
+    );
+    let grey = reference([0.5; 3], 203);
+    let shaded = grey.map(|code| (f64::from(code) * 127.0 / 255.0).round() as u32);
+    let mut scene_commit = None;
+    for x in [8, 20] {
+        let cursor = MemoryRenderBufferRenderElement::from_buffer(
+            &mut renderer,
+            (f64::from(x), 4.0),
+            &image,
+            None,
+            None,
+            None,
+            Kind::Cursor,
+        )
+        .expect("cursor");
+        let frame = hdr
+            .render(
+                &mut renderer,
+                space,
+                &[Marker::from(cursor)],
+                [0.5, 0.5, 0.5, 1.0],
+                203,
+                "test",
+            )
+            .expect("scene");
+        assert_eq!(frame.cursors.len(), 1, "the cursor leaves the scene");
+        if let Some(commit) = scene_commit {
+            assert_eq!(
+                frame.element.current_commit(),
+                commit,
+                "cursor motion repaints the scene"
+            );
+        }
+        scene_commit = Some(frame.element.current_commit());
+        let scanout = frame
+            .cursors
+            .into_iter()
+            .map(Marker::from)
+            .chain([Marker::from(frame.element)])
+            .collect::<Vec<_>>();
+        let mut fb = renderer.bind(&mut target).expect("target bind");
+        let result = tracker
+            .render_output(&mut renderer, &mut fb, 0, &scanout, [0.0, 0.0, 0.0, 1.0])
+            .expect("final pass");
+        result.sync.wait().expect("final fence");
+        drop(fb);
+        let actual = pixels(&mut renderer, &mut target, (64, 32));
+        for (index, pixel) in actual.into_iter().enumerate() {
+            let point = ((index % 64) as i32, (index / 64) as i32);
+            let expected = match point {
+                (column, 4) if column == x => reference([1.0; 3], 203),
+                (column, 4) if column == x + 1 => shaded,
+                _ => grey,
+            };
+            close(pixel, expected);
+        }
+    }
+    // a scaled image cannot use the plane, so it stays in the scene
+    let scaled = MemoryRenderBuffer::from_slice(
+        &bytes,
+        Fourcc::Argb8888,
+        (4, 2),
+        2,
+        Transform::Normal,
+        None,
+    );
+    let cursor = MemoryRenderBufferRenderElement::from_buffer(
+        &mut renderer,
+        (8.0, 4.0),
+        &scaled,
+        None,
+        None,
+        None,
+        Kind::Cursor,
+    )
+    .expect("scaled cursor");
+    let id = cursor.id().clone();
+    let frame = hdr
+        .render(
+            &mut renderer,
+            space,
+            &[Marker::from(cursor)],
+            [0.5, 0.5, 0.5, 1.0],
+            203,
+            "test",
+        )
+        .expect("scaled scene");
+    assert!(frame.cursors.is_empty());
+    assert!(frame.states.element_was_presented(id));
+    eprintln!(
+        "HDR cursor lab executed: encoded apart, drawn once at SDR white, motion leaves the scene idle"
+    );
 }

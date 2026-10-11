@@ -14,8 +14,15 @@ use smithay::{
     utils::{Buffer, Physical, Rectangle, Size, Transform},
 };
 
-use super::{element::HdrEncodeElement, program::HdrProgram};
-use crate::rendering::animation_snapshot::{SnapshotRenderError, SnapshotResultContext};
+use super::{
+    cursor::{HdrCursorElement, HdrCursors},
+    element::HdrEncodeElement,
+    program::HdrProgram,
+};
+use crate::rendering::{
+    SceneRenderElement,
+    animation_snapshot::{SnapshotRenderError, SnapshotResultContext},
+};
 
 /// The physical output an HDR composition renders for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,12 +51,25 @@ pub(crate) struct HdrComposition {
     program: HdrProgram,
     initialized: bool,
     sdr_white: Option<u16>,
+    cursors: HdrCursors,
 }
 
 pub(crate) struct HdrFrame {
     pub(crate) element: HdrEncodeElement,
+    /// cursor elements taken out of the scene, drawn above "element"
+    pub(crate) cursors: Vec<HdrCursorElement>,
     /// scene element states, which drive presentation and surface feedback
     pub(crate) states: RenderElementStates,
+}
+
+impl HdrFrame {
+    /// the final pass, front to back, and the scene states that drive feedback
+    pub(crate) fn into_scanout(self) -> (Vec<SceneRenderElement>, RenderElementStates) {
+        let mut elements: Vec<SceneRenderElement> =
+            self.cursors.into_iter().map(Into::into).collect();
+        elements.push(self.element.into());
+        (elements, self.states)
+    }
 }
 
 impl HdrComposition {
@@ -76,10 +96,12 @@ impl HdrComposition {
             program,
             initialized: false,
             sdr_white: None,
+            cursors: HdrCursors::default(),
         })
     }
 
-    /// renders "elements" into the retained scene and returns the element that encodes it
+    /// renders "elements" into the retained scene and returns the element that encodes it,
+    /// with the leading cursor elements encoded apart when they can be (D9)
     pub(crate) fn render<E: RenderElement<GlesRenderer>>(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -87,6 +109,7 @@ impl HdrComposition {
         elements: &[E],
         mut clear: [f32; 4],
         sdr_white: u16,
+        output: &str,
     ) -> Result<HdrFrame, SnapshotRenderError> {
         if self.context != renderer.context_id() || self.space.scene_size() != space.scene_size() {
             *self = Self::new(renderer, space)?;
@@ -99,6 +122,12 @@ impl HdrComposition {
         let age = usize::from(self.initialized);
         let reencode = self.sdr_white != Some(sdr_white);
         let size = space.scene_size();
+        let cursors = self
+            .cursors
+            .take(renderer, elements, space.scale, sdr_white, output);
+        let Some(elements) = elements.get(cursors.len()..) else {
+            unreachable!("cursors are taken from the front of the scene, one per element");
+        };
         let mut scene = None;
         let rendered = self.buffer.render().draw(|texture| {
             let mut target = renderer
@@ -150,6 +179,7 @@ impl HdrComposition {
                 program: self.program.clone(),
                 sdr_white,
             },
+            cursors,
             states,
         })
     }

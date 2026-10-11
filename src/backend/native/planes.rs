@@ -68,13 +68,13 @@ impl PlanePolicy {
                 && !inputs.hdr
                 && !inputs.disable_direct_scanout
                 && inputs.normal_transform,
-            // client buffers and the cursor carry sRGB values, which an HDR output cannot scan out
-            cursor: !inputs.secure_scene && !inputs.hdr && !inputs.disable_cursor_plane,
+            // only the PQ-encoded cursor reaches the frame on an HDR output, never an sRGB one
+            cursor: !inputs.secure_scene && !inputs.disable_cursor_plane,
             inputs,
         }
     }
 
-    /// the same scene on an output whose scanout carries PQ, where no plane can hold client content
+    /// the same scene on an output whose scanout carries PQ, where no client buffer can be scanned out
     pub(super) fn with_hdr(self, hdr: bool) -> Self {
         Self::from_inputs(PlanePolicyInputs { hdr, ..self.inputs })
     }
@@ -284,12 +284,17 @@ mod tests {
     }
 
     #[test]
-    fn hdr_vetoes_every_scanout_plane_even_for_an_eligible_fullscreen_scene() {
+    fn hdr_vetoes_client_scanout_but_keeps_the_encoded_cursor_plane() {
         let sdr = PlanePolicy::from_inputs(ELIGIBLE);
         assert!(sdr.primary_enabled());
         let hdr = sdr.with_hdr(true);
         assert!(!hdr.primary_enabled());
-        assert!(hdr.frame_flags().is_empty());
+        assert_eq!(hdr.frame_flags(), FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT);
+        let secure = PlanePolicy::from_inputs(PlanePolicyInputs {
+            secure_scene: true,
+            ..ELIGIBLE
+        });
+        assert!(secure.with_hdr(true).frame_flags().is_empty());
         assert_eq!(hdr.with_hdr(false), sdr);
     }
 }

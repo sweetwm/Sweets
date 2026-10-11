@@ -28,7 +28,7 @@ use crate::{
     rendering::{
         CaptureRenderContext, CaptureRenderError, CursorSnapshot, OutputSceneRenderer,
         RenderTarget, SceneOutput, ViewImageCache,
-        color::{HdrComposition, HdrOutputSpace},
+        color::{HdrComposition, HdrFrame, HdrOutputSpace},
         finish_capture_readback, output_geometry, render_capture, take_presentation_feedback,
     },
     shell::SceneElement,
@@ -489,21 +489,23 @@ impl HeadlessBackend {
                     &elements,
                     self.clear_color,
                     crate::color::SDR_WHITE,
+                    &name,
                 )
             })
             .transpose()
             .context("rendering the headless HDR scene")?;
+        let hdr = hdr.map(HdrFrame::into_scanout);
         let mut framebuffer = self
             .renderer
             .bind(&mut output.target)
             .context("binding the headless output target")?;
         let tracker = &mut output.damage_tracker;
         let result = match &hdr {
-            Some(frame) => tracker.render_output(
+            Some((scanout, _)) => tracker.render_output(
                 &mut self.renderer,
                 &mut framebuffer,
                 0,
-                std::slice::from_ref(&frame.element),
+                scanout,
                 self.clear_color,
             ),
             None => tracker.render_output(
@@ -516,8 +518,14 @@ impl HeadlessBackend {
         }
         .context("rendering the headless output")?;
         drop(framebuffer);
-        // feedback follows the scene; the encoded pass only says what reached the target
-        let states = hdr.map_or(result.states, |frame| frame.states);
+        // feedback follows the scene and the encoded cursor drawn above it
+        let states = match hdr {
+            Some((_, mut states)) => {
+                states.states.extend(result.states.states);
+                states
+            }
+            None => result.states,
+        };
 
         let mut status = HeadlessRenderStatus {
             resize_failed: output.scene_renderer.take_resize_failure(),

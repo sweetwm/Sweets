@@ -1,6 +1,5 @@
 //! Pure colour math shared by the HDR renderer, no GL or Wayland types
 
-#[cfg(test)]
 pub(crate) mod pq;
 mod primaries;
 

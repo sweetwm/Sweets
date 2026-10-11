@@ -110,6 +110,7 @@ render_elements! {
     FullDamageClippedRoundedSurface=FullCommitDamage<CropRenderElement<RoundedSurfaceRenderElement>>,
     ClippedRoundedSnapshotTexture=CropRenderElement<RoundedTextureRenderElement>,
     HdrOutput=color::HdrEncodeElement,
+    HdrCursor=color::HdrCursorElement,
 }
 
 render_elements! {

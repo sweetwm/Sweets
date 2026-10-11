@@ -136,20 +136,23 @@ impl NativeOutput {
         self.log_plane_policy_transition(policy);
         let render_started = Instant::now();
         let (encoded, scene_states) = match self.render_hdr_scene(renderer, &elements)? {
-            Some(scene) => (
-                Some(SceneRenderElement::from(scene.element)),
-                Some(scene.states),
-            ),
+            Some(scene) => {
+                let (scanout, states) = scene.into_scanout();
+                (Some(scanout), Some(states))
+            }
             None => (None, None),
         };
-        let scanout = encoded.as_ref().map_or(&elements[..], std::slice::from_ref);
+        let scanout = encoded.as_deref().unwrap_or(&elements);
         let mut frame = self
             .compositor
             .render_frame(renderer, scanout, self.clear_color, policy.frame_flags())
             .map_err(|source| ScanoutError::Render(Box::new(source)))?;
         let render_time = render_started.elapsed();
-        if let Some(states) = scene_states {
-            // feedback follows the scene; damage, planes and submission stay on the encoded frame
+        if let Some(mut states) = scene_states {
+            // feedback follows the scene and the encoded cursor; KMS diagnostics stay on the final frame
+            states
+                .states
+                .extend(std::mem::take(&mut frame.states.states));
             frame.states = states;
         }
         self.redraw_pending = false;
@@ -370,6 +373,7 @@ impl NativeOutput {
             elements,
             self.clear_color,
             crate::color::SDR_WHITE,
+            &self.name,
         )
         .map(Some)
         .map_err(|source| ScanoutError::Hdr(Box::new(source)))
@@ -387,9 +391,7 @@ impl NativeOutput {
                 framebuffer_effect = inputs.has_effect,
                 secure_scene = inputs.secure_scene,
                 hdr = inputs.hdr,
-                cursor_plane = if inputs.hdr {
-                    "hdr-veto"
-                } else if inputs.secure_scene {
+                cursor_plane = if inputs.secure_scene {
                     "secure-scene-veto"
                 } else if inputs.disable_cursor_plane {
                     "disabled-by-config"
