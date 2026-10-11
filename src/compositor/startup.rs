@@ -190,6 +190,9 @@ impl Runtime {
                 compositor.replace_startup_focus_output(
                     backend.startup_focus_output(config.monitor_rules()),
                 );
+                backend
+                    .apply_monitor_rules(config.monitor_rules())
+                    .context("applying headless monitor configuration")?;
                 compositor.replace_output_overrides(
                     &backend.resolve_monitor_rules(config.monitor_rules()),
                 );

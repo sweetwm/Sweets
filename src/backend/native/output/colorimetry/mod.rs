@@ -46,6 +46,15 @@ pub(super) fn prepare(device: &DrmDevice, candidate: &ConnectorCandidate) {
     }
 }
 
+/// whether the connector advertises every HDR10 signalling prerequisite, without logging
+pub(in crate::backend::native) fn hdr_supported(
+    device: &DrmDevice,
+    candidate: &ConnectorCandidate,
+) -> std::io::Result<bool> {
+    let properties = probe(device, candidate.handle, &candidate.name)?;
+    Ok(missing_prerequisites(&candidate.color, device.is_atomic(), &properties).is_empty())
+}
+
 /// Call after reacquiring the seat, before rendering resumes.
 pub(super) fn restore_sdr(device: &DrmDevice, connector: connector::Handle, output: &str) {
     match probe(device, connector, output) {

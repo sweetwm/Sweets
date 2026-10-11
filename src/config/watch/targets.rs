@@ -72,12 +72,23 @@ impl WatchSet {
 
         let mut directories: Vec<WatchDirectory> = Vec::new();
         let requested_directory_count = requested_directories.len();
+        let mut watched_directory_count = 0;
         for request in requested_directories {
             match inotify.add_watch(&request.path, watch_mask()) {
-                Ok(descriptor) => directories.push(WatchDirectory {
-                    descriptor,
-                    names: request.names,
-                }),
+                // a symlinked path to an already watched directory gets the same descriptor
+                Ok(descriptor) => {
+                    watched_directory_count += 1;
+                    match directories
+                        .iter_mut()
+                        .find(|directory| directory.descriptor == descriptor)
+                    {
+                        Some(directory) => directory.names.extend(request.names),
+                        None => directories.push(WatchDirectory {
+                            descriptor,
+                            names: request.names,
+                        }),
+                    }
+                }
                 Err(error) => debug!(
                     path = %request.path.display(),
                     %error,
@@ -88,7 +99,7 @@ impl WatchSet {
         let coverage = watch_coverage(
             every_path_resolved,
             requested_directory_count,
-            directories.len(),
+            watched_directory_count,
         );
         Ok(Self {
             inotify,
@@ -303,6 +314,34 @@ mod tests {
         let watcher = WatchSet::new(std::slice::from_ref(&path))?;
 
         fs::create_dir(&config_directory)?;
+        assert!(watcher.drain_relevant());
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn watches_an_include_in_a_config_directory_reached_through_a_symlink()
+    -> Result<(), Box<dyn Error>> {
+        use std::os::unix::fs::symlink;
+
+        // home-manager links the config directory, so the root and its includes
+        // arrive as both the linked and the canonical path of one directory
+        let directory = test_directory()?;
+        let real = directory.join("real");
+        fs::create_dir(&real)?;
+        fs::write(real.join("sweets.lua"), "root")?;
+        fs::write(real.join("monitors.lua"), "include")?;
+        let link = directory.join("sweets");
+        symlink(&real, &link)?;
+        let paths = [
+            link.join("sweets.lua"),
+            real.join("sweets.lua"),
+            real.join("monitors.lua"),
+        ];
+        let watcher = WatchSet::new(&paths)?;
+        assert_eq!(watcher.coverage(), WatchCoverage::Complete);
+
+        fs::write(real.join("monitors.lua"), "changed")?;
         assert!(watcher.drain_relevant());
         fs::remove_dir_all(directory)?;
         Ok(())

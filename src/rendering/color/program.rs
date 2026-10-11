@@ -13,7 +13,7 @@ use smithay::{
 };
 
 use super::super::animation_snapshot::{SnapshotRenderError, SnapshotResultContext};
-use crate::color::{Primaries, SDR_WHITE};
+use crate::color::Primaries;
 
 /// PQ encoder, compiled and proven once per renderer context
 #[derive(Clone, Debug)]
@@ -113,18 +113,22 @@ impl HdrProgram {
         let mut frame = renderer
             .render(&mut target, size.into(), Transform::Normal)
             .snapshot_context("rendering the HDR preflight 10-bit buffer")?;
-        self.draw(&mut frame, SDR_WHITE, |frame| {
-            frame.render_texture_at(
-                &scene,
-                (0, 0).into(),
-                1,
-                1.0,
-                Transform::Normal,
-                &[full],
-                &[full],
-                1.0,
-            )
-        })
+        self.draw(
+            &mut frame,
+            sweets_config::SdrBrightness::default().nits(),
+            |frame| {
+                frame.render_texture_at(
+                    &scene,
+                    (0, 0).into(),
+                    1,
+                    1.0,
+                    Transform::Normal,
+                    &[full],
+                    &[full],
+                    1.0,
+                )
+            },
+        )
         .snapshot_context("encoding the HDR preflight FP16 buffer")?;
         drop(
             frame

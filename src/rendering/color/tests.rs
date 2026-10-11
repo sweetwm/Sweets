@@ -404,6 +404,7 @@ fn encoded_cursor_leaves_the_scene_and_is_drawn_once() {
     let grey = reference([0.5; 3], 203);
     let shaded = grey.map(|code| (f64::from(code) * 127.0 / 255.0).round() as u32);
     let mut scene_commit = None;
+    let mut cursor_id = None;
     for x in [8, 20] {
         let cursor = MemoryRenderBufferRenderElement::from_buffer(
             &mut renderer,
@@ -426,6 +427,12 @@ fn encoded_cursor_leaves_the_scene_and_is_drawn_once() {
             )
             .expect("scene");
         assert_eq!(frame.cursors.len(), 1, "the cursor leaves the scene");
+        let id = frame.cursors[0].id().clone();
+        assert!(
+            cursor_id
+                .replace(id.clone())
+                .is_none_or(|previous| previous == id)
+        );
         if let Some(commit) = scene_commit {
             assert_eq!(
                 frame.element.current_commit(),
@@ -457,6 +464,28 @@ fn encoded_cursor_leaves_the_scene_and_is_drawn_once() {
             close(pixel, expected);
         }
     }
+    // the plane is copied again only for a new identity, so a new reference white needs one
+    let cursor = MemoryRenderBufferRenderElement::from_buffer(
+        &mut renderer,
+        (20.0, 4.0),
+        &image,
+        None,
+        None,
+        None,
+        Kind::Cursor,
+    )
+    .expect("cursor");
+    let frame = hdr
+        .render(
+            &mut renderer,
+            space,
+            &[Marker::from(cursor)],
+            [0.5, 0.5, 0.5, 1.0],
+            100,
+            "test",
+        )
+        .expect("dimmer scene");
+    assert_ne!(Some(frame.cursors[0].id()), cursor_id.as_ref());
     // a scaled image cannot use the plane, so it stays in the scene
     let scaled = MemoryRenderBuffer::from_slice(
         &bytes,

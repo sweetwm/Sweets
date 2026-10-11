@@ -50,7 +50,9 @@ pub(crate) struct HeadlessOutputSpec {
 struct HeadlessOutput {
     output: Output,
     target: GlesTexture,
+    format: Fourcc,
     hdr: Option<HdrComposition>,
+    sdr_brightness: sweets_config::SdrBrightness,
     damage_tracker: OutputDamageTracker,
     scene_renderer: OutputSceneRenderer,
     scale: sweets_config::MonitorScale,
@@ -147,7 +149,7 @@ impl HeadlessBackend {
                     width = spec.size.w,
                     height = spec.size.h,
                     intermediate_bytes = i64::from(spec.size.w) * i64::from(spec.size.h) * 8,
-                    sdr_white = crate::color::SDR_WHITE,
+                    sdr_white = sweets_config::SdrBrightness::default().nits(),
                     "enabled synthetic headless HDR rendering"
                 );
             }
@@ -155,7 +157,9 @@ impl HeadlessBackend {
                 damage_tracker: OutputDamageTracker::from_output(&output),
                 output,
                 target,
+                format,
                 hdr,
+                sdr_brightness: sweets_config::SdrBrightness::default(),
                 scene_renderer: OutputSceneRenderer::new(),
                 scale: spec.scale,
                 transform: sweets_config::MonitorTransform::default(),
@@ -207,6 +211,7 @@ impl HeadlessBackend {
                 modes: Vec::new(),
                 adaptive_sync_supported: false,
                 rgb_range_supported: false,
+                hdr_supported: output.hdr.is_some(),
             })
             .collect()
     }
@@ -305,6 +310,21 @@ impl HeadlessBackend {
         changed
     }
 
+    /// headless takes only the reference white from monitor rules; "hdr" comes from the output suffix
+    pub(crate) fn apply_sdr_brightness(&mut self, rules: &[sweets_config::MonitorRule]) {
+        for output in &mut self.outputs {
+            let identity = sweets_config::MonitorIdentity {
+                connector: &output.output.name(),
+                make: output.identity.make.as_deref(),
+                model: output.identity.model.as_deref(),
+                serial: output.identity.serial.as_deref(),
+            };
+            output.sdr_brightness = sweets_config::applicable_monitor_rule(rules, &identity)
+                .and_then(sweets_config::MonitorRule::sdr_brightness)
+                .unwrap_or_default();
+        }
+    }
+
     pub(crate) fn has_runtime_monitor_override(&self) -> bool {
         self.outputs
             .iter()
@@ -352,6 +372,10 @@ impl HeadlessBackend {
                     adaptive_sync: false,
                     rgb_range: sweets_config::RgbRange::Auto,
                     gamma_size: None,
+                    hdr_supported: output.hdr.is_some(),
+                    hdr: output.hdr.is_some(),
+                    sdr_brightness: output.sdr_brightness,
+                    scanout_format: Some(output.format),
                 }
             })
             .collect()
@@ -488,7 +512,7 @@ impl HeadlessBackend {
                     space,
                     &elements,
                     self.clear_color,
-                    crate::color::SDR_WHITE,
+                    output.sdr_brightness.nits(),
                     &name,
                 )
             })

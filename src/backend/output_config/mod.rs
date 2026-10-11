@@ -39,6 +39,12 @@ pub(crate) struct OutputHeadSnapshot {
     pub(crate) adaptive_sync: bool,
     pub(crate) rgb_range: sweets_config::RgbRange,
     pub(crate) gamma_size: Option<u32>,
+    pub(crate) hdr_supported: bool,
+    /// whether the output renders HDR, signalled or not
+    pub(crate) hdr: bool,
+    pub(crate) sdr_brightness: sweets_config::SdrBrightness,
+    /// the scanout buffer format, where the backend knows it
+    pub(crate) scanout_format: Option<smithay::backend::allocator::Fourcc>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -53,6 +59,8 @@ pub(crate) struct DesiredOutputState {
     pub(crate) adaptive_sync_supported: bool,
     pub(crate) adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
     pub(crate) rgb_range: sweets_config::RgbRange,
+    pub(crate) hdr_supported: bool,
+    pub(crate) sdr_brightness: sweets_config::SdrBrightness,
     /// this output's own clear color; `general.background` applies when absent
     pub(crate) background: Option<sweets_config::Rgba>,
     logical_size: (i32, i32),
@@ -293,6 +301,10 @@ fn resolve_output(
         adaptive_sync_supported: output.adaptive_sync_supported,
         adaptive_sync_mode,
         rgb_range,
+        hdr_supported: output.hdr_supported,
+        sdr_brightness: rule
+            .and_then(sweets_config::MonitorRule::sdr_brightness)
+            .unwrap_or_default(),
         background: rule.and_then(sweets_config::MonitorRule::background),
         logical_size,
     })
@@ -414,6 +426,7 @@ mod tests {
             modes: modes(),
             adaptive_sync_supported: false,
             rgb_range_supported: false,
+            hdr_supported: false,
         }
     }
 
@@ -461,6 +474,7 @@ mod tests {
             modes: modes(),
             adaptive_sync_supported: false,
             rgb_range_supported: false,
+            hdr_supported: false,
         }];
         let selected = |source: &[u8]| {
             resolve_desired_outputs(&connected, &rules(source), PanelPolicy::Unchanged)
@@ -503,6 +517,7 @@ mod tests {
                 modes: modes(),
                 adaptive_sync_supported: true,
                 rgb_range_supported: false,
+                hdr_supported: false,
             },
             ConnectedOutput {
                 internal: false,
@@ -512,6 +527,7 @@ mod tests {
                 modes: modes(),
                 adaptive_sync_supported: false,
                 rgb_range_supported: false,
+                hdr_supported: false,
             },
         ];
         let configured = rules(
@@ -551,6 +567,7 @@ mod tests {
             modes: modes(),
             adaptive_sync_supported: false,
             rgb_range_supported: false,
+            hdr_supported: false,
         }];
         let unsupported = rules(br#"sweets.monitor("DP-1", { mode = { 3840, 2160 } })"#);
         assert!(matches!(
@@ -588,6 +605,7 @@ mod tests {
             modes: modes(),
             adaptive_sync_supported: false,
             rgb_range_supported: false,
+            hdr_supported: false,
         }];
         let requested = rules(br#"sweets.monitor("DP-1", { adaptive_sync = true })"#);
         assert_eq!(
@@ -643,6 +661,7 @@ mod tests {
             modes: modes(),
             adaptive_sync_supported: false,
             rgb_range_supported: false,
+            hdr_supported: false,
         }];
         let full = rules(br#"sweets.monitor("DP-1", { rgb_range = "full" })"#);
         assert_eq!(
@@ -678,6 +697,7 @@ mod tests {
             modes: modes(),
             adaptive_sync_supported: true,
             rgb_range_supported: false,
+            hdr_supported: false,
         }];
         let explicit = rules(
             br#"
@@ -713,6 +733,7 @@ mod tests {
             modes: modes(),
             adaptive_sync_supported: true,
             rgb_range_supported: false,
+            hdr_supported: false,
         }];
         let scale_for = |source: &[u8]| {
             resolve_desired_outputs(&connected, &rules(source), PanelPolicy::Unchanged)
@@ -774,6 +795,7 @@ mod tests {
                 modes: modes(),
                 adaptive_sync_supported: false,
                 rgb_range_supported: false,
+                hdr_supported: false,
             },
             ConnectedOutput {
                 internal: false,
@@ -783,6 +805,7 @@ mod tests {
                 modes: modes(),
                 adaptive_sync_supported: false,
                 rgb_range_supported: false,
+                hdr_supported: false,
             },
         ];
         let configured = rules(

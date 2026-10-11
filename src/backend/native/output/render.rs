@@ -372,7 +372,7 @@ impl NativeOutput {
             space,
             elements,
             self.clear_color,
-            crate::color::SDR_WHITE,
+            self.sdr_brightness.nits(),
             &self.name,
         )
         .map(Some)

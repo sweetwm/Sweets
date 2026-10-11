@@ -10,7 +10,7 @@ use crate::backend::{
     native::{
         NativeBackendError,
         connector::{ConnectorProbe, discover_connectors},
-        output::{InitialOutputState, NativeOutput, supports_rgb_range},
+        output::{InitialOutputState, NativeOutput, hdr_supported, supports_rgb_range},
     },
     output_config::{
         AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError, OutputHeadSnapshot,
@@ -43,6 +43,12 @@ impl NativeDrmDevice {
                             source,
                         }
                     })?;
+                let hdr_supported = hdr_supported(&self.drm, &candidate).map_err(|source| {
+                    NativeBackendError::InspectDrm {
+                        path: self.path.clone(),
+                        source,
+                    }
+                })?;
                 let physical_size = candidate.physical_size_mm.unwrap_or_default();
                 Ok(ConnectedOutput {
                     physical_size_mm: (
@@ -71,6 +77,7 @@ impl NativeDrmDevice {
                         .collect(),
                     adaptive_sync_supported,
                     rgb_range_supported,
+                    hdr_supported,
                 })
             })
             .collect()
@@ -164,6 +171,11 @@ impl NativeDrmDevice {
                     adaptive_sync: active.is_some_and(NativeOutput::adaptive_sync_enabled),
                     rgb_range: active.map_or(target.rgb_range, NativeOutput::rgb_range),
                     gamma_size,
+                    hdr_supported: target.hdr_supported,
+                    hdr: active.is_some_and(NativeOutput::hdr_active),
+                    sdr_brightness: active
+                        .map_or(target.sdr_brightness, NativeOutput::sdr_brightness),
+                    scanout_format: active.map(NativeOutput::scanout_format),
                 }))
             })
             .collect()

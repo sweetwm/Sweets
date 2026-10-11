@@ -23,8 +23,8 @@ const CACHED_IMAGES: usize = 32;
 /// cursor image encoded to PQ on the CPU and drawn above the encoded scene
 #[derive(Debug)]
 pub(crate) struct HdrCursorElement {
+    /// one per encoded image, so a new reference white makes the plane copy again
     id: Id,
-    commit: CommitCounter,
     src: Rectangle<f64, Buffer>,
     geometry: Rectangle<i32, Physical>,
     alpha: f32,
@@ -37,7 +37,7 @@ impl Element for HdrCursorElement {
         &self.id
     }
     fn current_commit(&self) -> CommitCounter {
-        self.commit
+        CommitCounter::default()
     }
     fn src(&self) -> Rectangle<f64, Buffer> {
         self.src
@@ -94,8 +94,9 @@ enum Refusal {
 }
 
 struct Encoded {
-    id: Id,
+    source: Id,
     commit: CommitCounter,
+    id: Id,
     sdr_white: u16,
     buffer: MemoryBuffer,
     texture: GlesTexture,
@@ -156,12 +157,16 @@ impl HdrCursors {
         }
         let commit = element.current_commit();
         let cached = self.encoded.iter().find(|encoded| {
-            encoded.id == *element.id()
+            encoded.source == *element.id()
                 && encoded.commit == commit
                 && encoded.sdr_white == sdr_white
         });
-        let (buffer, texture) = match cached {
-            Some(encoded) => (encoded.buffer.clone(), encoded.texture.clone()),
+        let (id, buffer, texture) = match cached {
+            Some(encoded) => (
+                encoded.id.clone(),
+                encoded.buffer.clone(),
+                encoded.texture.clone(),
+            ),
             None => {
                 let storage = element
                     .underlying_storage(renderer)
@@ -173,19 +178,20 @@ impl HdrCursors {
                 if self.encoded.len() == CACHED_IMAGES {
                     self.encoded.pop_front();
                 }
+                let id = Id::new();
                 self.encoded.push_back(Encoded {
-                    id: element.id().clone(),
+                    source: element.id().clone(),
                     commit,
+                    id: id.clone(),
                     sdr_white,
                     buffer: buffer.clone(),
                     texture: texture.clone(),
                 });
-                (buffer, texture)
+                (id, buffer, texture)
             }
         };
         Ok(HdrCursorElement {
-            id: element.id().clone(),
-            commit,
+            id,
             src,
             geometry,
             alpha: element.alpha(),

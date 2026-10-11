@@ -26,6 +26,7 @@ pub(super) fn composition(
     renderer: &mut GlesRenderer,
     output: &str,
     space: HdrOutputSpace,
+    sdr_brightness: sweets_config::SdrBrightness,
 ) -> Result<HdrComposition, ScanoutError> {
     let composition = HdrComposition::new(renderer, space)
         .map_err(|source| ScanoutError::Hdr(Box::new(source)))?;
@@ -36,7 +37,7 @@ pub(super) fn composition(
         width = size.w,
         height = size.h,
         intermediate_bytes = i64::from(size.w) * i64::from(size.h) * 8,
-        sdr_white = crate::color::SDR_WHITE,
+        sdr_white = sdr_brightness.nits(),
         "enabled HDR rendering"
     );
     Ok(composition)

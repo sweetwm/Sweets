@@ -32,6 +32,7 @@ mod hdr;
 mod render;
 mod rgb_range;
 
+pub(super) use colorimetry::hdr_supported;
 pub(super) use rgb_range::supports_rgb_range;
 
 type ScanoutCompositor = DrmCompositor<
@@ -167,6 +168,8 @@ pub(super) struct NativeOutput {
     display_frame_capture_logged: bool,
     /// present when the output renders through the HDR encoder
     hdr: Option<HdrComposition>,
+    /// SDR white on the HDR encoder; inert while the output renders SDR
+    sdr_brightness: sweets_config::SdrBrightness,
     profiler: RenderProfiler,
 }
 
@@ -191,7 +194,12 @@ impl NativeOutput {
             );
             let (renderer, _) = gpu.render_context();
             let space = hdr::space(mode, scale.as_f64(), output_transform);
-            Some(hdr::composition(renderer, &candidate.name, space)?)
+            Some(hdr::composition(
+                renderer,
+                &candidate.name,
+                space,
+                desired.sdr_brightness,
+            )?)
         } else {
             None
         };
@@ -291,6 +299,7 @@ impl NativeOutput {
             display_frame_capture: None,
             display_frame_capture_logged: false,
             hdr,
+            sdr_brightness: desired.sdr_brightness,
             profiler,
         };
         if initial.powered {
@@ -345,6 +354,14 @@ impl NativeOutput {
 
     pub(super) fn hdr_active(&self) -> bool {
         self.hdr.is_some()
+    }
+
+    pub(super) fn sdr_brightness(&self) -> sweets_config::SdrBrightness {
+        self.sdr_brightness
+    }
+
+    pub(super) fn scanout_format(&self) -> smithay::backend::allocator::Fourcc {
+        self.compositor.format()
     }
 
     /// clears a ramp another session may have left before HDR rendering resumes
@@ -406,7 +423,19 @@ impl NativeOutput {
         if background_changed {
             self.redraw_pending = self.powered;
         }
-        let unchanged = adaptive_sync_changed || background_changed;
+        let brightness_changed =
+            self.hdr.is_some() && self.sdr_brightness != desired.sdr_brightness;
+        self.sdr_brightness = desired.sdr_brightness;
+        if brightness_changed {
+            // the encoder re-encodes the whole frame by itself; it only needs one
+            self.redraw_pending = self.powered;
+            info!(
+                output = self.name,
+                sdr_white = self.sdr_brightness.nits(),
+                "changed HDR reference white"
+            );
+        }
+        let unchanged = adaptive_sync_changed || background_changed || brightness_changed;
         if self.scale == desired.scale && self.transform == desired.transform {
             return Ok(unchanged);
         }
