@@ -173,6 +173,7 @@ impl NativeDrmDevice {
                     gamma_size,
                     hdr_supported: target.hdr_supported,
                     hdr: active.is_some_and(NativeOutput::hdr_active),
+                    hdr_signalling: active.map_or(target.hdr, NativeOutput::hdr_signalling),
                     sdr_brightness: active
                         .map_or(target.sdr_brightness, NativeOutput::sdr_brightness),
                     scanout_format: active.map(NativeOutput::scanout_format),
@@ -266,8 +267,8 @@ impl NativeDrmDevice {
                     powered: power_states.get(&target.name).copied().unwrap_or(true),
                     render_config: self.render_config,
                     force_hdr_render,
+                    clear_color: self.clear_color,
                 },
-                self.clear_color,
             ) {
                 Ok(output) => outputs.push(output),
                 Err(error) => {
@@ -343,7 +344,15 @@ fn reusable_output_names(
                     let crtc_matches = assignments
                         .iter()
                         .any(|(assigned, crtc)| assigned == name && *crtc == output.crtc());
-                    Some(crtc_matches && output.matches_scanout(candidate, mode, target.rgb_range))
+                    Some(
+                        crtc_matches
+                            && output.matches_scanout(
+                                candidate,
+                                mode,
+                                target.rgb_range,
+                                target.hdr,
+                            ),
+                    )
                 })
                 .unwrap_or(false);
             can_reuse.then(|| name.to_owned())
@@ -457,7 +466,7 @@ fn topology_matches(
                 return false;
             };
             assigned_crtc(assignments, output.name()) == Some(output.crtc())
-                && output.matches_scanout(candidate, mode, target.rgb_range)
+                && output.matches_scanout(candidate, mode, target.rgb_range, target.hdr)
         })
 }
 

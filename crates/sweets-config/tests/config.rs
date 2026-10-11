@@ -374,7 +374,7 @@ fn rgb_range_values_are_typed_and_unknown_values_are_rejected()
 }
 
 #[test]
-fn sdr_brightness_is_a_bounded_integer_on_any_rule() -> Result<(), sweets_config::ConfigError> {
+fn hdr_fields_are_typed_on_any_rule() -> Result<(), sweets_config::ConfigError> {
     for (selector, nits) in [("DP-1", 50), ("*", 203), ("DP-1", 1000)] {
         let text = format!(r#"sweets.monitor("{selector}", {{ sdr_brightness = {nits} }})"#);
         let config = load_source(source(), text.as_bytes())?;
@@ -389,6 +389,16 @@ fn sdr_brightness_is_a_bounded_integer_on_any_rule() -> Result<(), sweets_config
         let text = format!(r#"sweets.monitor("DP-1", {{ sdr_brightness = {rejected} }})"#);
         let error = load_source(source(), text.as_bytes()).expect_err(rejected);
         assert!(error.to_string().contains("sdr_brightness"), "{error}");
+    }
+    for (selector, hdr) in [("DP-1", true), ("*", false)] {
+        let text = format!(r#"sweets.monitor("{selector}", {{ hdr = {hdr} }})"#);
+        let config = load_source(source(), text.as_bytes())?;
+        assert_eq!(config.monitor_rules()[0].hdr(), Some(hdr));
+    }
+    for rejected in ["\"on\"", "\"true\"", "1"] {
+        let text = format!(r#"sweets.monitor("DP-1", {{ hdr = {rejected} }})"#);
+        let error = load_source(source(), text.as_bytes()).expect_err(rejected);
+        assert!(error.to_string().contains("hdr"), "{error}");
     }
     Ok(())
 }

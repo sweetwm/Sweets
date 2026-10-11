@@ -29,6 +29,7 @@ pub struct MonitorRule {
     enabled: Option<bool>,
     adaptive_sync: Option<AdaptiveSyncMode>,
     rgb_range: Option<RgbRange>,
+    hdr: Option<bool>,
     sdr_brightness: Option<SdrBrightness>,
     background: Option<crate::Rgba>,
     focus_at_startup: bool,
@@ -97,6 +98,7 @@ impl MonitorRule {
             enabled,
             adaptive_sync: None,
             rgb_range: None,
+            hdr: None,
             sdr_brightness: None,
             background: None,
             focus_at_startup: false,
@@ -122,6 +124,12 @@ impl MonitorRule {
     /// returns this validated rule with an explicit RGB range request
     pub fn with_rgb_range(mut self, rgb_range: Option<RgbRange>) -> Self {
         self.rgb_range = rgb_range;
+        self
+    }
+
+    /// returns this validated rule with an explicit HDR request
+    pub fn with_hdr(mut self, hdr: Option<bool>) -> Self {
+        self.hdr = hdr;
         self
     }
 
@@ -221,6 +229,11 @@ impl MonitorRule {
     /// requested RGB quantization range, or the driver's automatic choice when omitted
     pub fn rgb_range(&self) -> Option<RgbRange> {
         self.rgb_range
+    }
+
+    /// requested HDR10 signalling, or SDR when omitted
+    pub fn hdr(&self) -> Option<bool> {
+        self.hdr
     }
 
     /// requested HDR reference white, or the default when omitted
@@ -339,6 +352,7 @@ impl OutputBuilder {
             && rule.enabled.is_none()
             && rule.adaptive_sync.is_none()
             && rule.rgb_range.is_none()
+            && rule.hdr.is_none()
             && rule.sdr_brightness.is_none()
             && rule.background.is_none()
             && !rule.focus_at_startup

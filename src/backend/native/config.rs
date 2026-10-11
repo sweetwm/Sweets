@@ -76,6 +76,7 @@ impl NativeBackend {
         let resolved =
             resolve_desired_outputs(&self.connected_outputs()?, rules, self.panel_policy)?;
         let desired = resolved.desired;
+        self.reject_forced_hdr(&desired)?;
         let placements = placements_for(&desired, &resolved.rules)?;
         for device in self.devices.values() {
             device.validate_crtc_allocation(&desired)?;
@@ -124,11 +125,23 @@ impl NativeBackend {
     ) -> Result<(), NativeBackendError> {
         let resolved =
             resolve_desired_outputs(&self.connected_outputs()?, rules, self.panel_policy)?;
+        self.reject_forced_hdr(&resolved.desired)?;
         placements_for(&resolved.desired, &resolved.rules)?;
         for device in self.devices.values() {
             device.validate_crtc_allocation(&resolved.desired)?;
         }
         Ok(())
+    }
+
+    /// the debug render already owns these outputs, so a rule cannot also signal HDR there
+    fn reject_forced_hdr(&self, desired: &[DesiredOutputState]) -> Result<(), OutputConfigError> {
+        match desired
+            .iter()
+            .find(|output| output.hdr && self.forced_hdr.contains(&output.name))
+        {
+            Some(output) => Err(OutputConfigError::HdrDebugRender(output.name.clone())),
+            None => Ok(()),
+        }
     }
 
     /// records what the lid asks of the internal panels, reporting a change
@@ -308,6 +321,12 @@ impl NativeBackend {
                             %error,
                             "configured RGB range is unavailable; retaining the automatic range"
                         );
+                        continue;
+                    }
+                    if let Some(output) = hdr_failure_output(&error)
+                        && reset_hdr(&mut rules, output)
+                    {
+                        warn!(output, %error, "configured HDR is unavailable; retaining SDR");
                         continue;
                     }
                     if matches!(
@@ -527,6 +546,28 @@ fn reset_rgb_range(rules: &mut [sweets_config::MonitorRule], output: &str) -> bo
     true
 }
 
+/// any construction failure counts: HDR adds the swapchain, gamma and connector state that could have caused it
+fn hdr_failure_output(error: &NativeBackendError) -> Option<&str> {
+    match error {
+        NativeBackendError::OutputConfig(
+            OutputConfigError::UnsupportedHdr(output) | OutputConfigError::HdrDebugRender(output),
+        )
+        | NativeBackendError::ConfigureOutput { output, .. } => Some(output),
+        _ => None,
+    }
+}
+
+fn reset_hdr(rules: &mut [sweets_config::MonitorRule], output: &str) -> bool {
+    let Some(index) = rules
+        .iter()
+        .position(|rule| rule.connector() == Some(output) && rule.hdr() == Some(true))
+    else {
+        return false;
+    };
+    rules[index] = rules[index].clone().with_hdr(Some(false));
+    true
+}
+
 fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
     for output in desired {
         if changed {
@@ -540,6 +581,7 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
                 adaptive_sync_mode = ?output.adaptive_sync_mode,
                 adaptive_sync = output.initial_adaptive_sync_enabled(),
                 rgb_range = ?output.rgb_range,
+                hdr = output.hdr,
                 "applied monitor desired state"
             );
         } else {
@@ -555,7 +597,8 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
 #[cfg(test)]
 mod tests {
     use super::{
-        adaptive_sync_enabled, disable_adaptive_sync, merge_monitor_rules, reset_rgb_range,
+        adaptive_sync_enabled, disable_adaptive_sync, merge_monitor_rules, reset_hdr,
+        reset_rgb_range,
     };
 
     fn rule(name: &str, scale_units: u16) -> sweets_config::MonitorRule {
@@ -643,11 +686,14 @@ mod tests {
         )
         .expect("valid fallback")
         .with_adaptive_sync(Some(sweets_config::AdaptiveSyncMode::Always))
-        .with_rgb_range(Some(sweets_config::RgbRange::Full));
+        .with_rgb_range(Some(sweets_config::RgbRange::Full))
+        .with_hdr(Some(true));
         let mut rules = [fallback.resolved_to("DP-1"), fallback.resolved_to("DP-2")];
 
         assert!(disable_adaptive_sync(&mut rules, "DP-1"));
         assert!(reset_rgb_range(&mut rules, "DP-1"));
+        assert!(reset_hdr(&mut rules, "DP-1"));
+        assert!(!reset_hdr(&mut rules, "DP-1"));
         assert_eq!(
             rules[0].adaptive_sync(),
             Some(sweets_config::AdaptiveSyncMode::Disabled)
@@ -657,7 +703,9 @@ mod tests {
             rules[1].adaptive_sync(),
             Some(sweets_config::AdaptiveSyncMode::Always)
         );
+        assert_eq!(rules[0].hdr(), Some(false));
         assert_eq!(rules[1].rgb_range(), Some(sweets_config::RgbRange::Full));
+        assert_eq!(rules[1].hdr(), Some(true));
         assert_eq!(
             fallback.selector(),
             &sweets_config::MonitorSelector::Fallback

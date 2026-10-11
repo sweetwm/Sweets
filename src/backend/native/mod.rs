@@ -271,6 +271,11 @@ impl NativeBackend {
         // pause event. Restore while this explicit switch still owns DRM, and
         // an external deactivation is instead repaired immediately after resume
         self.restore_all_gamma();
+        // the console must not inherit PQ signalling; a refused or same-VT
+        // switch signals HDR again before the next frame
+        for device in self.devices.values_mut() {
+            device.release_hdr_signalling();
+        }
         self.session.change_vt(vt)
     }
 
@@ -368,6 +373,18 @@ impl NativeBackend {
         info!("native shutdown phase: restoring gamma tables");
         self.restore_all_gamma();
         info!("native shutdown phase complete: restored gamma tables");
+
+        if self.rendering_active() {
+            for device in self.devices.values_mut() {
+                device.release_hdr_signalling();
+            }
+        } else if self
+            .devices
+            .values()
+            .any(NativeDrmDevice::has_hdr_signalling)
+        {
+            info!("DRM access is already revoked; HDR signalling stays for the next DRM master");
+        }
 
         info!("native shutdown phase: suspending libinput");
         self.libinput.suspend();

@@ -213,6 +213,9 @@ impl NativeDrmDevice {
             .iter_mut()
             .filter(|output| only_output.is_none_or(|selected| selected == output.output()))
         {
+            output
+                .reacquire_hdr_signalling(&self.drm)
+                .map_err(|error| (output.name().to_owned(), error))?;
             let outcome = output
                 .render_with_queue_recovery(
                     renderer,
@@ -372,6 +375,17 @@ impl NativeDrmDevice {
         Ok(true)
     }
 
+    /// returns HDR outputs to SDR, blanked, while this session still owns DRM
+    pub(super) fn release_hdr_signalling(&mut self) {
+        for output in &mut self.outputs {
+            output.release_hdr_signalling(&self.drm);
+        }
+    }
+
+    pub(super) fn has_hdr_signalling(&self) -> bool {
+        self.outputs.iter().any(NativeOutput::hdr_signalling)
+    }
+
     pub(super) fn pause(&mut self) {
         for output in &mut self.outputs {
             output.pause();
@@ -426,7 +440,12 @@ impl NativeDrmDevice {
         for output in &mut self.outputs {
             // another session may have rewritten the connector while this one
             // was paused, and no page flip is in flight until `resume`
-            output.restore_sdr(&self.drm);
+            output
+                .restore_color(&self.drm)
+                .map_err(|source| NativeBackendError::ResumeOutput {
+                    output: output.name().to_owned(),
+                    source,
+                })?;
             output.restore_neutral_gamma(&self.drm).map_err(|source| {
                 NativeBackendError::ResumeOutput {
                     output: output.name().to_owned(),

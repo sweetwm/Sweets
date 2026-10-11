@@ -374,6 +374,7 @@ impl HeadlessBackend {
                     gamma_size: None,
                     hdr_supported: output.hdr.is_some(),
                     hdr: output.hdr.is_some(),
+                    hdr_signalling: false,
                     sdr_brightness: output.sdr_brightness,
                     scanout_format: Some(output.format),
                 }

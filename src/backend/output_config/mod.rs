@@ -42,6 +42,8 @@ pub(crate) struct OutputHeadSnapshot {
     pub(crate) hdr_supported: bool,
     /// whether the output renders HDR, signalled or not
     pub(crate) hdr: bool,
+    /// whether the connector is told to expect HDR10; the debug render sets only `hdr`
+    pub(crate) hdr_signalling: bool,
     pub(crate) sdr_brightness: sweets_config::SdrBrightness,
     /// the scanout buffer format, where the backend knows it
     pub(crate) scanout_format: Option<smithay::backend::allocator::Fourcc>,
@@ -60,6 +62,7 @@ pub(crate) struct DesiredOutputState {
     pub(crate) adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
     pub(crate) rgb_range: sweets_config::RgbRange,
     pub(crate) hdr_supported: bool,
+    pub(crate) hdr: bool,
     pub(crate) sdr_brightness: sweets_config::SdrBrightness,
     /// this output's own clear color; `general.background` applies when absent
     pub(crate) background: Option<sweets_config::Rgba>,
@@ -100,6 +103,9 @@ pub(crate) enum OutputConfigError {
     LogicalSizeOverflow(String),
     UnsupportedAdaptiveSync(String),
     UnsupportedRgbRange(String),
+    UnsupportedHdr(String),
+    /// `SWEETS_DEBUG_FORCE_HDR_RENDER` already owns this output
+    HdrDebugRender(String),
     AllConnectedDisabled,
 }
 
@@ -147,6 +153,16 @@ impl fmt::Display for OutputConfigError {
                     "output `{output}` does not expose a configurable RGB range"
                 )
             }
+            Self::UnsupportedHdr(output) => {
+                write!(
+                    formatter,
+                    "output `{output}` does not support HDR10 signalling"
+                )
+            }
+            Self::HdrDebugRender(output) => write!(
+                formatter,
+                "output `{output}` is listed in SWEETS_DEBUG_FORCE_HDR_RENDER and cannot also enable hdr"
+            ),
             Self::AllConnectedDisabled => {
                 write!(
                     formatter,
@@ -289,6 +305,12 @@ fn resolve_output(
     if rgb_range != sweets_config::RgbRange::Auto && !output.rgb_range_supported {
         return Err(OutputConfigError::UnsupportedRgbRange(output.name.clone()));
     }
+    let hdr = rule
+        .and_then(sweets_config::MonitorRule::hdr)
+        .unwrap_or(false);
+    if hdr && !output.hdr_supported {
+        return Err(OutputConfigError::UnsupportedHdr(output.name.clone()));
+    }
     let logical_size = logical_output_size(mode.size, scale, transform)
         .ok_or_else(|| OutputConfigError::LogicalSizeOverflow(output.name.clone()))?;
     Ok(DesiredOutputState {
@@ -302,6 +324,7 @@ fn resolve_output(
         adaptive_sync_mode,
         rgb_range,
         hdr_supported: output.hdr_supported,
+        hdr,
         sdr_brightness: rule
             .and_then(sweets_config::MonitorRule::sdr_brightness)
             .unwrap_or_default(),
@@ -685,6 +708,38 @@ mod tests {
             .unwrap_or_default()
             .desired;
         assert_eq!(omitted[0].rgb_range, sweets_config::RgbRange::Auto);
+    }
+
+    #[test]
+    fn hdr_requires_advertised_signalling_and_defaults_to_sdr() {
+        let mut connected = vec![ConnectedOutput {
+            internal: false,
+            physical_size_mm: (0, 0),
+            identity: OutputIdentity::default(),
+            name: "DP-2".to_owned(),
+            modes: modes(),
+            adaptive_sync_supported: false,
+            rgb_range_supported: false,
+            hdr_supported: false,
+        }];
+        let hdr = rules(br#"sweets.monitor("DP-2", { hdr = true })"#);
+        assert_eq!(
+            resolve_desired_outputs(&connected, &hdr, PanelPolicy::Unchanged),
+            Err(OutputConfigError::UnsupportedHdr("DP-2".to_owned()))
+        );
+        let off = rules(br#"sweets.monitor("DP-2", { hdr = false })"#);
+        assert!(resolve_desired_outputs(&connected, &off, PanelPolicy::Unchanged).is_ok());
+
+        connected[0].hdr_supported = true;
+        let resolved = resolve_desired_outputs(&connected, &hdr, PanelPolicy::Unchanged)
+            .unwrap_or_default()
+            .desired;
+        assert!(resolved[0].hdr);
+        // a capable monitor still starts in SDR: HDR is never inferred from the EDID
+        let omitted = resolve_desired_outputs(&connected, &[], PanelPolicy::Unchanged)
+            .unwrap_or_default()
+            .desired;
+        assert!(!omitted[0].hdr);
     }
 
     #[test]

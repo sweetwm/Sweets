@@ -21,6 +21,7 @@ pub(crate) enum ScanoutError {
     RgbRange(BoxedError),
     RgbRangeUnsupported,
     Hdr(BoxedError),
+    HdrSignalling(BoxedError),
     NeutralGamma(BoxedError),
     Render(BoxedError),
     Sync(BoxedError),
@@ -64,6 +65,7 @@ impl fmt::Display for ScanoutError {
                 );
             }
             Self::Hdr(_) => "rendering the HDR scene",
+            Self::HdrSignalling(_) => "signalling HDR10 on the connector",
             Self::NeutralGamma(_) => "writing a neutral gamma ramp for HDR",
             Self::Render(_) => "rendering the output frame",
             Self::Sync(_) => "waiting for GPU rendering",
@@ -109,6 +111,7 @@ impl ScanoutError {
             | Self::AdaptiveSync(error)
             | Self::RgbRange(error)
             | Self::Hdr(error)
+            | Self::HdrSignalling(error)
             | Self::NeutralGamma(error)
             | Self::Render(error)
             | Self::Sync(error)

@@ -275,6 +275,7 @@ impl NestedBackend {
             gamma_size: None,
             hdr_supported: false,
             hdr: false,
+            hdr_signalling: false,
             sdr_brightness: sweets_config::SdrBrightness::default(),
             scanout_format: None,
         }
