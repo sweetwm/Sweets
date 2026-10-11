@@ -190,6 +190,9 @@ impl Runtime {
                 compositor.replace_startup_focus_output(
                     backend.startup_focus_output(config.monitor_rules()),
                 );
+                backend
+                    .apply_monitor_rules(config.monitor_rules())
+                    .context("applying headless monitor configuration")?;
                 compositor.replace_output_overrides(
                     &backend.resolve_monitor_rules(config.monitor_rules()),
                 );
@@ -239,6 +242,7 @@ impl Runtime {
         crate::protocol::test_workspace::install(&event_loop.handle(), mode == BackendMode::Native)
             .context("installing synthetic workspace input")?;
         let mut backend = StartupBackend::new(backend, native_sources, event_loop.handle());
+        compositor.advertise_shm_formats(backend.shm_formats());
         if let Some(feedback) = backend.dmabuf_feedback() {
             compositor.install_dmabuf_global(&feedback);
             info!("advertising DMA-BUF formats accepted by the active renderer");
@@ -254,6 +258,7 @@ impl Runtime {
             .context("building initial output-management snapshot")?;
         compositor.sync_output_adaptive_sync(&output_snapshot);
         compositor.sync_gamma_outputs(&output_snapshot);
+        compositor.sync_color_outputs(&output_snapshot);
         compositor.sync_output_management(output_snapshot);
 
         event_loop

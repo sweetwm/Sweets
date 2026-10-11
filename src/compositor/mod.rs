@@ -1337,6 +1337,7 @@ impl State {
         self.process_output_power_requests();
         self.process_output_management_requests();
         self.process_gamma_requests();
+        self.send_pending_color_information();
         self.refresh_cursor_theme();
         self.update_idle_timer(loop_handle)?;
         self.update_cursor_timer(loop_handle)?;
@@ -1618,6 +1619,7 @@ impl State {
             Ok(snapshot) => {
                 self.sync_output_adaptive_sync(&snapshot);
                 self.sync_gamma_outputs(&snapshot);
+                self.sync_color_outputs(&snapshot);
                 self.sync_output_management(snapshot);
             }
             Err(error) => {

@@ -213,7 +213,7 @@ impl State {
             }
             (Some(protocol), None) if self.explicit_sync.import_device_id.take().is_some() => {
                 let _ = protocol.close_device();
-                info!("suspended explicit-sync timeline imports with the native DRM session");
+                info!("closed explicit-sync DRM import device");
             }
             _ => {}
         }

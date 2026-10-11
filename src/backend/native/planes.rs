@@ -50,6 +50,7 @@ impl PlanePolicy {
             constant_alpha_opaque,
             has_effect,
             secure_scene,
+            hdr: false,
             disable_cursor_plane: render_config.disable_cursor_plane(),
             disable_direct_scanout: render_config.disable_direct_scanout(),
             normal_transform: transform == Transform::Normal,
@@ -64,11 +65,18 @@ impl PlanePolicy {
                 && inputs.constant_alpha_opaque
                 && !inputs.has_effect
                 && !inputs.secure_scene
+                && !inputs.hdr
                 && !inputs.disable_direct_scanout
                 && inputs.normal_transform,
+            // only the PQ-encoded cursor reaches the frame on an HDR output, never an sRGB one
             cursor: !inputs.secure_scene && !inputs.disable_cursor_plane,
             inputs,
         }
+    }
+
+    /// the same scene on an output whose scanout carries PQ, where no client buffer can be scanned out
+    pub(super) fn with_hdr(self, hdr: bool) -> Self {
+        Self::from_inputs(PlanePolicyInputs { hdr, ..self.inputs })
     }
 
     pub(super) fn inputs(self) -> PlanePolicyInputs {
@@ -99,6 +107,7 @@ pub(super) struct PlanePolicyInputs {
     pub(super) constant_alpha_opaque: bool,
     pub(super) has_effect: bool,
     pub(super) secure_scene: bool,
+    pub(super) hdr: bool,
     pub(super) disable_cursor_plane: bool,
     pub(super) disable_direct_scanout: bool,
     pub(super) normal_transform: bool,
@@ -117,6 +126,7 @@ mod tests {
         constant_alpha_opaque: true,
         has_effect: false,
         secure_scene: false,
+        hdr: false,
         disable_cursor_plane: false,
         disable_direct_scanout: false,
         normal_transform: true,
@@ -271,5 +281,20 @@ mod tests {
         });
         assert!(!policy.primary);
         assert!(policy.cursor);
+    }
+
+    #[test]
+    fn hdr_vetoes_client_scanout_but_keeps_the_encoded_cursor_plane() {
+        let sdr = PlanePolicy::from_inputs(ELIGIBLE);
+        assert!(sdr.primary_enabled());
+        let hdr = sdr.with_hdr(true);
+        assert!(!hdr.primary_enabled());
+        assert_eq!(hdr.frame_flags(), FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT);
+        let secure = PlanePolicy::from_inputs(PlanePolicyInputs {
+            secure_scene: true,
+            ..ELIGIBLE
+        });
+        assert!(secure.with_hdr(true).frame_flags().is_empty());
+        assert_eq!(hdr.with_hdr(false), sdr);
     }
 }

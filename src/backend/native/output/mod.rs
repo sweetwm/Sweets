@@ -25,11 +25,14 @@ use super::{
     planes::PlanePolicyInputs,
     profile::RenderProfiler,
 };
-use crate::rendering::{CursorSnapshot, OutputSceneRenderer};
+use crate::rendering::{CursorSnapshot, OutputSceneRenderer, color::HdrComposition};
 
+mod colorimetry;
+mod hdr;
 mod render;
 mod rgb_range;
 
+pub(super) use colorimetry::{hdr_supported, target_volume};
 pub(super) use rgb_range::supports_rgb_range;
 
 type ScanoutCompositor = DrmCompositor<
@@ -52,6 +55,7 @@ pub(super) struct ConnectorCandidate {
     pub(super) handle: connector::Handle,
     pub(super) name: String,
     pub(super) identity: super::edid::EdidIdentity,
+    pub(super) color: super::edid::ColorCharacteristics,
     pub(super) internal: bool,
     pub(super) physical_size_mm: Option<(u32, u32)>,
     pub(super) subpixel: Subpixel,
@@ -63,6 +67,9 @@ pub(super) struct InitialOutputState {
     pub(super) output: Option<Output>,
     pub(super) powered: bool,
     pub(super) render_config: sweets_config::NativeRenderConfig,
+    /// `SWEETS_DEBUG_FORCE_HDR_RENDER` names this output
+    pub(super) force_hdr_render: bool,
+    pub(super) clear_color: [f32; 4],
 }
 
 pub(crate) struct FrameCompletion {
@@ -160,6 +167,14 @@ pub(super) struct NativeOutput {
     last_hardware_cursor: Option<bool>,
     display_frame_capture: Option<DisplayFrameCapture>,
     display_frame_capture_logged: bool,
+    /// present when the output renders through the HDR encoder
+    hdr: Option<HdrComposition>,
+    /// the infoframe while the connector signals HDR10; `None` under the debug render
+    hdr_metadata: Option<colorimetry::Infoframe>,
+    /// the connector was returned to SDR for another DRM master
+    hdr_released: bool,
+    /// SDR white on the HDR encoder; inert while the output renders SDR
+    sdr_brightness: sweets_config::SdrBrightness,
     profiler: RenderProfiler,
 }
 
@@ -171,11 +186,65 @@ impl NativeOutput {
         scanout: (crtc::Handle, Mode),
         desired: &crate::backend::output_config::DesiredOutputState,
         initial: InitialOutputState,
-        clear_color: [f32; 4],
+    ) -> Result<Self, ScanoutError> {
+        let (_, mode) = scanout;
+        let output_transform = crate::backend::output_config::smithay_transform(desired.transform);
+        let signalled = desired
+            .hdr
+            .then(|| colorimetry::infoframe(&candidate.color));
+        let hdr = if initial.force_hdr_render || signalled.is_some() {
+            if initial.force_hdr_render {
+                warn!(
+                    output = candidate.name,
+                    "rendering HDR without HDR signalling (SWEETS_DEBUG_FORCE_HDR_RENDER)"
+                );
+            }
+            let (renderer, _) = gpu.render_context();
+            let space = hdr::space(mode, desired.scale.as_f64(), output_transform);
+            Some(hdr::composition(
+                renderer,
+                &candidate.name,
+                space,
+                desired.sdr_brightness,
+            )?)
+        } else {
+            None
+        };
+        let connector = candidate.handle;
+        let name = candidate.name.clone();
+        let rollback = colorimetry::prepare(device, &candidate, signalled.as_ref())
+            .map_err(|source| ScanoutError::HdrSignalling(Box::new(source)))?;
+        let result = Self::build(
+            device,
+            gpu,
+            candidate,
+            scanout,
+            desired,
+            initial,
+            (hdr, signalled),
+        );
+        if result.is_err()
+            && let Some(rollback) = rollback
+        {
+            colorimetry::roll_back(device, connector, &name, rollback);
+        }
+        result
+    }
+
+    /// everything after the connector colour write, which a failure here must undo
+    fn build(
+        device: &mut DrmDevice,
+        gpu: &mut NativeGpu,
+        candidate: ConnectorCandidate,
+        scanout: (crtc::Handle, Mode),
+        desired: &crate::backend::output_config::DesiredOutputState,
+        initial: InitialOutputState,
+        (hdr, hdr_metadata): (Option<HdrComposition>, Option<colorimetry::Infoframe>),
     ) -> Result<Self, ScanoutError> {
         let (crtc, mode) = scanout;
         let scale = desired.scale;
         let transform = desired.transform;
+        let output_transform = crate::backend::output_config::smithay_transform(transform);
         rgb_range::apply_rgb_range(device, candidate.handle, &candidate.name, desired.rgb_range)?;
         let surface = device
             .create_surface(crtc, mode, &[candidate.handle])
@@ -191,7 +260,6 @@ impl NativeOutput {
         let output = initial.output.unwrap_or_else(|| create_output(&candidate));
         let output_mode = OutputMode::from(mode);
         let output_scale = Scale::Fractional(scale.as_f64());
-        let output_transform = crate::backend::output_config::smithay_transform(transform);
         if output.current_mode() != Some(output_mode)
             || output.current_transform() != output_transform
             || output.current_scale().fractional_scale() != scale.as_f64()
@@ -210,12 +278,19 @@ impl NativeOutput {
             None,
             allocator,
             exporter,
-            SUPPORTED_COLOR_FORMATS,
+            if hdr.is_some() {
+                hdr::SWAPCHAIN_FORMATS
+            } else {
+                SUPPORTED_COLOR_FORMATS
+            },
             renderer_formats,
             device.cursor_size(),
             Some(gbm),
         )
         .map_err(|source| ScanoutError::Compositor(Box::new(source)))?;
+        if hdr.is_some() {
+            hdr::neutral_gamma(device, crtc)?;
+        }
         let adaptive_sync_support = configure_adaptive_sync(
             &mut compositor,
             candidate.handle,
@@ -250,8 +325,8 @@ impl NativeOutput {
             scene_renderer: OutputSceneRenderer::new(),
             compositor,
             dmabuf_feedback,
-            clear_color,
-            global_background: clear_color,
+            clear_color: initial.clear_color,
+            global_background: initial.clear_color,
             background_override: None,
             page_flip: PendingPageFlip::default(),
             redraw_pending: false,
@@ -264,6 +339,10 @@ impl NativeOutput {
             last_hardware_cursor: None,
             display_frame_capture: None,
             display_frame_capture_logged: false,
+            hdr,
+            hdr_metadata,
+            hdr_released: false,
+            sdr_brightness: desired.sdr_brightness,
             profiler,
         };
         if initial.powered {
@@ -295,10 +374,13 @@ impl NativeOutput {
         candidate: &ConnectorCandidate,
         mode: Mode,
         rgb_range: sweets_config::RgbRange,
+        hdr: bool,
     ) -> bool {
+        // comparing the infoframe also rebuilds for a different HDR monitor on the same connector
         self.connector == candidate.handle
             && self.mode == mode
             && self.rgb_range == rgb_range
+            && self.hdr_metadata == hdr.then(|| colorimetry::infoframe(&candidate.color))
             && candidate.compatible_crtcs.contains(&self.crtc)
     }
 
@@ -309,6 +391,71 @@ impl NativeOutput {
     /// rewrites the configured range after another session may have changed it
     pub(super) fn restore_rgb_range(&self, device: &DrmDevice) -> Result<(), ScanoutError> {
         rgb_range::apply_rgb_range(device, self.connector, &self.name, self.rgb_range)
+    }
+
+    /// rewrites this output's colour signalling after another session may have changed it
+    pub(super) fn restore_color(&mut self, device: &DrmDevice) -> Result<(), ScanoutError> {
+        colorimetry::restore(
+            device,
+            self.connector,
+            &self.name,
+            self.hdr_metadata.as_ref(),
+        )
+        .map_err(|source| ScanoutError::HdrSignalling(Box::new(source)))?;
+        self.hdr_released = false;
+        Ok(())
+    }
+
+    /// signals HDR again before a frame if a VT switch released it but never happened
+    pub(super) fn reacquire_hdr_signalling(
+        &mut self,
+        device: &DrmDevice,
+    ) -> Result<(), ScanoutError> {
+        if self.hdr_released {
+            self.restore_color(device)?;
+        }
+        Ok(())
+    }
+
+    /// blanks an HDR output and returns its connector to SDR before another DRM master takes over
+    pub(super) fn release_hdr_signalling(&mut self, device: &DrmDevice) {
+        if self.hdr_metadata.is_none() {
+            return;
+        }
+        // a PQ frame must not stay on screen once the connector says SDR
+        if let Err(error) = self.compositor.clear() {
+            warn!(output = self.name, %error, "failed to blank an HDR output before leaving HDR");
+        }
+        colorimetry::restore_sdr(device, self.connector, &self.name);
+        self.hdr_released = true;
+        self.page_flip.clear();
+        self.redraw_pending = self.powered;
+        self.compositor.reset_buffer_ages();
+        self.reset_plane_tracking();
+    }
+
+    pub(super) fn hdr_signalling(&self) -> bool {
+        self.hdr_metadata.is_some()
+    }
+
+    pub(super) fn hdr_active(&self) -> bool {
+        self.hdr.is_some()
+    }
+
+    pub(super) fn sdr_brightness(&self) -> sweets_config::SdrBrightness {
+        self.sdr_brightness
+    }
+
+    pub(super) fn scanout_format(&self) -> smithay::backend::allocator::Fourcc {
+        self.compositor.format()
+    }
+
+    /// clears a ramp another session may have left before HDR rendering resumes
+    pub(super) fn restore_neutral_gamma(&self, device: &DrmDevice) -> Result<(), ScanoutError> {
+        if self.hdr.is_some() {
+            hdr::neutral_gamma(device, self.crtc)?;
+        }
+        Ok(())
     }
 
     pub(super) fn output(&self) -> &Output {
@@ -362,7 +509,19 @@ impl NativeOutput {
         if background_changed {
             self.redraw_pending = self.powered;
         }
-        let unchanged = adaptive_sync_changed || background_changed;
+        let brightness_changed =
+            self.hdr.is_some() && self.sdr_brightness != desired.sdr_brightness;
+        self.sdr_brightness = desired.sdr_brightness;
+        if brightness_changed {
+            // the encoder re-encodes the whole frame by itself; it only needs one
+            self.redraw_pending = self.powered;
+            info!(
+                output = self.name,
+                sdr_white = self.sdr_brightness.nits(),
+                "changed HDR reference white"
+            );
+        }
+        let unchanged = adaptive_sync_changed || background_changed || brightness_changed;
         if self.scale == desired.scale && self.transform == desired.transform {
             return Ok(unchanged);
         }

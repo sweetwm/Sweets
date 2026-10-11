@@ -148,3 +148,29 @@ pub enum RgbRange {
     Full,
     Limited,
 }
+
+/// cd/m² an HDR output shows SDR white at; SDR outputs ignore it
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SdrBrightness(u16);
+
+impl SdrBrightness {
+    pub const MIN: u16 = 50;
+    pub const MAX: u16 = 1000;
+
+    pub fn new(nits: u16) -> Option<Self> {
+        (Self::MIN..=Self::MAX)
+            .contains(&nits)
+            .then_some(Self(nits))
+    }
+
+    pub fn nits(self) -> u16 {
+        self.0
+    }
+}
+
+impl Default for SdrBrightness {
+    /// BT.2408 reference white
+    fn default() -> Self {
+        Self(203)
+    }
+}

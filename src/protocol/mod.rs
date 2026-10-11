@@ -54,6 +54,7 @@ mod actions;
 mod capture;
 pub(crate) use capture::CaptureRequest;
 mod client;
+pub(crate) mod color_management;
 pub(crate) use client::surface_client_scale;
 pub(crate) mod binding_mode;
 mod bindings_overlay;
@@ -142,6 +143,7 @@ pub(crate) struct State {
     workspace_manager: workspace::WorkspaceManagerState,
     foreign_toplevel: foreign_toplevel::ForeignToplevelManagerState,
     gamma_control: gamma_control::GammaControlState,
+    color_management: color_management::ColorManagementState,
     session_lock: session_lock::SessionLock,
     idle: idle::IdleState,
     output_management: output_management::OutputManagementState,

@@ -4,8 +4,8 @@ use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
     AdaptiveSyncMode, LayoutKind, MonitorDescription, MonitorMode, MonitorModeRequest, MonitorRule,
-    MonitorScale, MonitorScaleRequest, MonitorSelector, MonitorTransform, RgbRange, StyleOverride,
-    WorkspaceRule,
+    MonitorScale, MonitorScaleRequest, MonitorSelector, MonitorTransform, RgbRange, SdrBrightness,
+    StyleOverride, WorkspaceRule,
     edges::edges_value,
     lua::{Candidate, boolean_value, integer_value, parse_color, schema_error, string_value},
     output::FRACTIONAL_SCALE_DENOMINATOR,
@@ -76,6 +76,8 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     let mut enabled = None;
     let mut adaptive_sync = None;
     let mut rgb_range = None;
+    let mut hdr = None;
+    let mut sdr_brightness = None;
     let mut background = None;
     let mut focus_at_startup = false;
     let mut style = StyleOverride::default();
@@ -121,6 +123,14 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
                 rgb_range = Some(parse_rgb_range(value)?);
                 Ok(())
             }
+            "hdr" => {
+                hdr = Some(boolean_value(value, "monitor hdr")?);
+                Ok(())
+            }
+            "sdr_brightness" => {
+                sdr_brightness = Some(parse_sdr_brightness(value)?);
+                Ok(())
+            }
             "background" => {
                 let text = string_value(value, "monitor background")?;
                 background = Some(parse_color(&text).ok_or_else(|| {
@@ -152,6 +162,8 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     .map(|rule| {
         rule.with_adaptive_sync(adaptive_sync)
             .with_rgb_range(rgb_range)
+            .with_hdr(hdr)
+            .with_sdr_brightness(sdr_brightness)
             .with_presentation(background, focus_at_startup)
             .with_layout(style, struts)
     })
@@ -205,6 +217,19 @@ fn parse_rgb_range(value: Value) -> mlua::Result<RgbRange> {
             "monitor rgb_range must be auto, full, or limited",
         )),
     }
+}
+
+fn parse_sdr_brightness(value: Value) -> mlua::Result<SdrBrightness> {
+    let nits = integer_value(
+        value,
+        "monitor sdr_brightness",
+        i32::from(SdrBrightness::MIN),
+        i32::from(SdrBrightness::MAX),
+    )?;
+    u16::try_from(nits)
+        .ok()
+        .and_then(SdrBrightness::new)
+        .ok_or_else(|| schema_error("monitor sdr_brightness is outside supported bounds"))
 }
 
 fn parse_adaptive_sync(value: Value) -> mlua::Result<AdaptiveSyncMode> {

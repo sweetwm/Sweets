@@ -271,6 +271,16 @@ impl Backend {
         }
     }
 
+    pub(crate) fn shm_formats(
+        &mut self,
+    ) -> Vec<smithay::reexports::wayland_server::protocol::wl_shm::Format> {
+        match self {
+            Self::Nested(backend) => backend.shm_formats(),
+            Self::Headless(backend) => backend.shm_formats(),
+            Self::Native(backend) => backend.shm_formats(),
+        }
+    }
+
     pub(crate) fn dmabuf_feedback(&mut self) -> Option<DmabufFeedback> {
         match self {
             Self::Nested(backend) => backend.dmabuf_feedback(),
@@ -320,7 +330,10 @@ impl Backend {
         rules: &[sweets_config::MonitorRule],
     ) -> Result<bool, BackendOutputConfigError> {
         match self {
-            Self::Headless(_) => Ok(false),
+            Self::Headless(backend) => {
+                backend.apply_sdr_brightness(rules);
+                Ok(false)
+            }
             Self::Nested(backend) => {
                 let changed = apply_nested_monitor_rules(backend, rules)?;
                 backend.set_runtime_monitor_override(false);
@@ -337,7 +350,10 @@ impl Backend {
         rules: &[sweets_config::MonitorRule],
     ) -> Result<bool, BackendOutputConfigError> {
         match self {
-            Self::Headless(_) => Ok(false),
+            Self::Headless(backend) => {
+                backend.apply_sdr_brightness(rules);
+                Ok(false)
+            }
             Self::Nested(backend) => {
                 let changed = apply_nested_monitor_rules(backend, rules)?;
                 backend.set_runtime_monitor_override(true);
@@ -437,6 +453,7 @@ impl Backend {
             modes: Vec::new(),
             adaptive_sync_supported: false,
             rgb_range_supported: false,
+            hdr_supported: false,
         };
         match self {
             Self::Native(backend) => backend.connected_for_resolution(),
@@ -638,6 +655,7 @@ fn log_nested_monitor_resolution(backend: &NestedBackend, rules: &[sweets_config
         modes: Vec::new(),
         adaptive_sync_supported: false,
         rgb_range_supported: false,
+        hdr_supported: false,
     }];
     output_config::log_monitor_resolution(&connected, rules);
 }
@@ -668,6 +686,7 @@ fn nested_monitor_candidate(
         }],
         adaptive_sync_supported: false,
         rgb_range_supported: false,
+        hdr_supported: false,
     }];
     // a nested output is never internal, so the lid policy cannot reach it
     let resolved = output_config::resolve_desired_outputs(

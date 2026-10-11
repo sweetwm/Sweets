@@ -43,6 +43,8 @@
             wayland-scanner
             wayland-protocols
             wayland-utils # wayland-info for protocol acceptance
+            edid-decode # HDR capability checks against the parser
+            libdrm.bin # modetest for connector property checks
             foot
             grim
             swaybg # background fixtures for blur acceptance

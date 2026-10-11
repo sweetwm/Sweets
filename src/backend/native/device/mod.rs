@@ -44,6 +44,7 @@ pub(super) struct NativeDrmDevice {
     outputs: Vec<NativeOutput>,
     clear_color: [f32; 4],
     render_config: sweets_config::NativeRenderConfig,
+    forced_hdr: Vec<String>,
     registration: Option<RegistrationToken>,
 }
 
@@ -115,6 +116,7 @@ impl NativeDrmDevice {
         session: &mut libseat::LibSeatSession,
         clear_color: [f32; 4],
         render_config: sweets_config::NativeRenderConfig,
+        forced_hdr: Vec<String>,
     ) -> Result<(Self, NativeDrmSource), NativeBackendError> {
         let fd = session
             .open(&path, OFlags::RDWR | OFlags::CLOEXEC)
@@ -150,6 +152,7 @@ impl NativeDrmDevice {
             outputs: Vec::new(),
             clear_color,
             render_config,
+            forced_hdr,
             registration: None,
         };
         info!(
@@ -210,6 +213,9 @@ impl NativeDrmDevice {
             .iter_mut()
             .filter(|output| only_output.is_none_or(|selected| selected == output.output()))
         {
+            output
+                .reacquire_hdr_signalling(&self.drm)
+                .map_err(|error| (output.name().to_owned(), error))?;
             let outcome = output
                 .render_with_queue_recovery(
                     renderer,
@@ -223,6 +229,12 @@ impl NativeDrmDevice {
             outcomes.push((output.output().clone(), outcome));
         }
         Ok(outcomes)
+    }
+
+    pub(super) fn shm_formats(
+        &mut self,
+    ) -> Vec<smithay::reexports::wayland_server::protocol::wl_shm::Format> {
+        smithay::backend::renderer::ImportMemWl::shm_formats(self.gpu.renderer()).collect()
     }
 
     pub(super) fn dmabuf_feedback(
@@ -332,6 +344,11 @@ impl NativeDrmDevice {
         else {
             return Ok(false);
         };
+        if ramp.is_some() && output.hdr_active() {
+            return Err(crate::backend::BackendGammaError::Unsupported(
+                output_name.to_owned(),
+            ));
+        }
         let info = self
             .drm
             .get_crtc(output.crtc())
@@ -362,6 +379,17 @@ impl NativeDrmDevice {
             .set_gamma(output.crtc(), red, green, blue)
             .map_err(crate::backend::BackendGammaError::Native)?;
         Ok(true)
+    }
+
+    /// returns HDR outputs to SDR, blanked, while this session still owns DRM
+    pub(super) fn release_hdr_signalling(&mut self) {
+        for output in &mut self.outputs {
+            output.release_hdr_signalling(&self.drm);
+        }
+    }
+
+    pub(super) fn has_hdr_signalling(&self) -> bool {
+        self.outputs.iter().any(NativeOutput::hdr_signalling)
     }
 
     pub(super) fn pause(&mut self) {
@@ -418,6 +446,18 @@ impl NativeDrmDevice {
         for output in &mut self.outputs {
             // another session may have rewritten the connector while this one
             // was paused, and no page flip is in flight until `resume`
+            output
+                .restore_color(&self.drm)
+                .map_err(|source| NativeBackendError::ResumeOutput {
+                    output: output.name().to_owned(),
+                    source,
+                })?;
+            output.restore_neutral_gamma(&self.drm).map_err(|source| {
+                NativeBackendError::ResumeOutput {
+                    output: output.name().to_owned(),
+                    source,
+                }
+            })?;
             if let Err(error) = output.restore_rgb_range(&self.drm) {
                 warn!(
                     output = output.name(),
@@ -457,7 +497,7 @@ impl NativeDrmDevice {
     }
 }
 
-fn identity_gamma(size: usize) -> Vec<u16> {
+pub(super) fn identity_gamma(size: usize) -> Vec<u16> {
     let mut ramp = vec![0; size.saturating_mul(3)];
     if size <= 1 {
         ramp.fill(u16::MAX);

@@ -115,7 +115,7 @@ pub use notify::NotifyConfig;
 pub use output::{
     AdaptiveSyncMode, FRACTIONAL_SCALE_DENOMINATOR, MonitorDescription, MonitorIdentity,
     MonitorMode, MonitorModeRequest, MonitorRule, MonitorScale, MonitorScaleRequest,
-    MonitorSelector, MonitorTransform, RefreshRate, RgbRange, WorkspaceRule,
+    MonitorSelector, MonitorTransform, RefreshRate, RgbRange, SdrBrightness, WorkspaceRule,
     applicable_monitor_rule,
 };
 pub use permission::{

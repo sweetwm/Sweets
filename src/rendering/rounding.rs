@@ -34,6 +34,8 @@ pub(super) struct TextureRoundingMapping {
 pub(super) struct RoundedRenderElement<E> {
     inner: E,
     program: GlesTexProgram,
+    /// a described surface converts inside the rounded program
+    conversion: Option<crate::color::description::Conversion>,
     shape: Rectangle<f64, Logical>,
     radius: [f32; 4],
     scale: f32,
@@ -41,7 +43,7 @@ pub(super) struct RoundedRenderElement<E> {
 }
 
 pub(super) type RoundedSurfaceRenderElement =
-    RoundedRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>;
+    RoundedRenderElement<super::color::ColorSurfaceElement>;
 pub(super) type RoundedTextureRenderElement =
     RoundedRenderElement<TextureRenderElement<smithay::backend::renderer::gles::GlesTexture>>;
 
@@ -99,15 +101,24 @@ impl TextureRoundingMapping {
 }
 
 impl RoundedSurfaceRenderElement {
+    /// "converted" is the conversion variant of "program", used when the surface has a description
     pub(super) fn from_surface(
-        inner: WaylandSurfaceRenderElement<GlesRenderer>,
+        mut inner: super::color::ColorSurfaceElement,
         scale: f64,
         shape: Rectangle<f64, Logical>,
         radius: [f32; 4],
         program: GlesTexProgram,
+        converted: Option<GlesTexProgram>,
     ) -> Self {
-        let mapping = TextureRoundingMapping::from_surface(&inner);
-        Self::new(inner, scale, shape, radius, mapping, program)
+        let mapping = TextureRoundingMapping::from_surface(inner.inner());
+        let conversion = converted.as_ref().and_then(|_| inner.take_conversion());
+        let program = match (conversion, converted) {
+            (Some(_), Some(converted)) => converted,
+            _ => program,
+        };
+        let mut element = Self::new(inner, scale, shape, radius, mapping, program);
+        element.conversion = conversion;
+        element
     }
 }
 
@@ -137,6 +148,7 @@ impl<E: Element> RoundedRenderElement<E> {
         Self {
             inner,
             program,
+            conversion: None,
             shape,
             radius,
             scale: scale as f32,
@@ -278,18 +290,19 @@ where
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        frame.override_default_tex_program(
-            self.program.clone(),
-            vec![
-                Uniform::new("sweets_scale", self.scale),
-                Uniform::new(
-                    "shape_size",
-                    (self.shape.size.w as f32, self.shape.size.h as f32),
-                ),
-                Uniform::new("corner_radius", self.radius),
-                matrix_uniform("input_to_shape", self.input_to_shape),
-            ],
-        );
+        let mut uniforms = vec![
+            Uniform::new("sweets_scale", self.scale),
+            Uniform::new(
+                "shape_size",
+                (self.shape.size.w as f32, self.shape.size.h as f32),
+            ),
+            Uniform::new("corner_radius", self.radius),
+            matrix_uniform("input_to_shape", self.input_to_shape),
+        ];
+        if let Some(conversion) = &self.conversion {
+            uniforms.extend(super::color::conversion_uniforms(conversion));
+        }
+        frame.override_default_tex_program(self.program.clone(), uniforms);
         let result = self
             .inner
             .draw(frame, src, dst, damage, opaque_regions, cache);
@@ -563,6 +576,16 @@ pub(super) fn fill_uniforms(fill: BorderFill) -> impl Iterator<Item = Uniform<'s
         ])
 }
 
+/// the rounded surface program's own uniforms
+pub(super) fn surface_uniform_names() -> [UniformName<'static>; 4] {
+    [
+        UniformName::new("sweets_scale", UniformType::_1f),
+        UniformName::new("shape_size", UniformType::_2f),
+        UniformName::new("corner_radius", UniformType::_4f),
+        UniformName::new("input_to_shape", UniformType::Matrix3x3),
+    ]
+}
+
 pub(super) fn shaders(
     renderer: &mut GlesRenderer,
 ) -> (
@@ -583,12 +606,7 @@ pub(super) fn shaders(
                 include_str!("rounded_surface.frag"),
                 include_str!("rounding_alpha.frag")
             ),
-            &[
-                UniformName::new("sweets_scale", UniformType::_1f),
-                UniformName::new("shape_size", UniformType::_2f),
-                UniformName::new("corner_radius", UniformType::_4f),
-                UniformName::new("input_to_shape", UniformType::Matrix3x3),
-            ],
+            &surface_uniform_names(),
         )
         .map_err(
             |error| tracing::warn!(%error, "failed to compile the rounded-window surface shader"),

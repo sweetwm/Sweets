@@ -273,6 +273,12 @@ impl NestedBackend {
             adaptive_sync: false,
             rgb_range: sweets_config::RgbRange::Auto,
             gamma_size: None,
+            hdr_supported: false,
+            hdr: false,
+            hdr_signalling: false,
+            color_volume: None,
+            sdr_brightness: sweets_config::SdrBrightness::default(),
+            scanout_format: None,
         }
     }
 
@@ -287,6 +293,12 @@ impl NestedBackend {
         let changed = self.clear_color != effective;
         self.clear_color = effective;
         changed
+    }
+
+    pub(crate) fn shm_formats(
+        &mut self,
+    ) -> Vec<smithay::reexports::wayland_server::protocol::wl_shm::Format> {
+        smithay::backend::renderer::ImportMemWl::shm_formats(self.graphics.renderer()).collect()
     }
 
     pub(crate) fn dmabuf_feedback(&mut self) -> Option<DmabufFeedback> {
@@ -420,6 +432,7 @@ impl NestedBackend {
                     transform: self.output.current_transform(),
                     clear_color: self.clear_color,
                     target: RenderTarget::Display,
+                    color: crate::color::description::ColorTarget::Sdr,
                 },
             );
 

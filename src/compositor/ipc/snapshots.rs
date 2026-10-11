@@ -955,7 +955,27 @@ fn output_snapshot(snapshot: &OutputHeadSnapshot) -> Result<OutputSnapshot, IpcE
         },
         adaptive_sync: snapshot.adaptive_sync,
         gamma_supported: snapshot.gamma_size.is_some(),
+        hdr_supported: snapshot.hdr_supported,
+        hdr: snapshot.hdr,
+        sdr_brightness: snapshot.hdr.then(|| snapshot.sdr_brightness.nits()),
+        scanout_format: snapshot.scanout_format.map(format_name),
     })
+}
+
+/// the readable name of the formats Sweets scans out, the four-character code otherwise
+fn format_name(format: smithay::backend::allocator::Fourcc) -> String {
+    use smithay::backend::allocator::Fourcc;
+    match format {
+        Fourcc::Argb8888 => "ARGB8888".to_owned(),
+        Fourcc::Xrgb8888 => "XRGB8888".to_owned(),
+        Fourcc::Abgr8888 => "ABGR8888".to_owned(),
+        Fourcc::Xbgr8888 => "XBGR8888".to_owned(),
+        Fourcc::Argb2101010 => "ARGB2101010".to_owned(),
+        Fourcc::Xrgb2101010 => "XRGB2101010".to_owned(),
+        Fourcc::Abgr2101010 => "ABGR2101010".to_owned(),
+        Fourcc::Xbgr2101010 => "XBGR2101010".to_owned(),
+        format => format.to_string(),
+    }
 }
 
 fn mode_snapshot(mode: crate::backend::AdvertisedMode) -> ModeSnapshot {

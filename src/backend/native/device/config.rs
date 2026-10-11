@@ -3,14 +3,16 @@ use std::collections::{HashMap, HashSet};
 use smithay::reexports::drm::control::{
     Device as ControlDevice, ModeTypeFlags, ResourceHandle, crtc,
 };
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::NativeDrmDevice;
 use crate::backend::{
     native::{
         NativeBackendError,
         connector::{ConnectorProbe, discover_connectors},
-        output::{InitialOutputState, NativeOutput, supports_rgb_range},
+        output::{
+            InitialOutputState, NativeOutput, hdr_supported, supports_rgb_range, target_volume,
+        },
     },
     output_config::{
         AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError, OutputHeadSnapshot,
@@ -43,6 +45,12 @@ impl NativeDrmDevice {
                             source,
                         }
                     })?;
+                let hdr_supported = hdr_supported(&self.drm, &candidate).map_err(|source| {
+                    NativeBackendError::InspectDrm {
+                        path: self.path.clone(),
+                        source,
+                    }
+                })?;
                 let physical_size = candidate.physical_size_mm.unwrap_or_default();
                 Ok(ConnectedOutput {
                     physical_size_mm: (
@@ -71,6 +79,7 @@ impl NativeDrmDevice {
                         .collect(),
                     adaptive_sync_supported,
                     rgb_range_supported,
+                    hdr_supported,
                 })
             })
             .collect()
@@ -107,7 +116,9 @@ impl NativeDrmDevice {
                         (location.x, location.y)
                     },
                 );
+                // a gamma ramp over a PQ signal is wrong, so HDR outputs offer no gamma control
                 let gamma_size = active
+                    .filter(|output| !output.hdr_active())
                     .and_then(|output| self.drm.get_crtc(output.crtc()).ok())
                     .and_then(|info| (info.gamma_length() != 0).then_some(info.gamma_length()));
                 let physical_size = candidate.physical_size_mm.unwrap_or_default();
@@ -162,6 +173,19 @@ impl NativeDrmDevice {
                     adaptive_sync: active.is_some_and(NativeOutput::adaptive_sync_enabled),
                     rgb_range: active.map_or(target.rgb_range, NativeOutput::rgb_range),
                     gamma_size,
+                    hdr_supported: target.hdr_supported,
+                    hdr: active.is_some_and(NativeOutput::hdr_active),
+                    hdr_signalling: active.map_or(target.hdr, NativeOutput::hdr_signalling),
+                    color_volume: active.filter(|output| output.hdr_active()).map(|output| {
+                        if output.hdr_signalling() {
+                            target_volume(&candidate.color)
+                        } else {
+                            crate::color::description::TargetVolume::SYNTHETIC
+                        }
+                    }),
+                    sdr_brightness: active
+                        .map_or(target.sdr_brightness, NativeOutput::sdr_brightness),
+                    scanout_format: active.map(NativeOutput::scanout_format),
                 }))
             })
             .collect()
@@ -240,6 +264,7 @@ impl NativeDrmDevice {
             let previous = preserved_handles
                 .and_then(|handles| handles.get(&candidate.name))
                 .cloned();
+            let force_hdr_render = self.forced_hdr.contains(&candidate.name);
             match NativeOutput::new(
                 &mut self.drm,
                 &mut self.gpu,
@@ -250,8 +275,9 @@ impl NativeDrmDevice {
                     output: previous,
                     powered: power_states.get(&target.name).copied().unwrap_or(true),
                     render_config: self.render_config,
+                    force_hdr_render,
+                    clear_color: self.clear_color,
                 },
-                self.clear_color,
             ) {
                 Ok(output) => outputs.push(output),
                 Err(error) => {
@@ -267,6 +293,29 @@ impl NativeDrmDevice {
 
         self.install_outputs(outputs);
         Ok(true)
+    }
+
+    pub(in crate::backend::native) fn retire_outputs_to_rebuild(
+        &mut self,
+        desired: &[DesiredOutputState],
+        retired_gamma_controls: &mut HashSet<String>,
+    ) -> Result<(), NativeBackendError> {
+        let candidates =
+            discover_connectors(&self.drm, self.id, &self.path, ConnectorProbe::Force)?;
+        let assignments = allocate_crtcs(&candidates, desired, &self.outputs)?;
+        let reusable = reusable_output_names(&candidates, desired, &assignments, &self.outputs);
+        let (kept, retired): (Vec<_>, Vec<_>) = std::mem::take(&mut self.outputs)
+            .into_iter()
+            .partition(|output| reusable.contains(output.name()));
+        for output in &retired {
+            info!(
+                output = output.name(),
+                "rebuilding the output on activation instead of restoring it"
+            );
+            retired_gamma_controls.insert(output.name().to_owned());
+        }
+        self.install_outputs(kept);
+        Ok(())
     }
 
     pub(in crate::backend::native) fn validate_crtc_allocation(
@@ -327,7 +376,15 @@ fn reusable_output_names(
                     let crtc_matches = assignments
                         .iter()
                         .any(|(assigned, crtc)| assigned == name && *crtc == output.crtc());
-                    Some(crtc_matches && output.matches_scanout(candidate, mode, target.rgb_range))
+                    Some(
+                        crtc_matches
+                            && output.matches_scanout(
+                                candidate,
+                                mode,
+                                target.rgb_range,
+                                target.hdr,
+                            ),
+                    )
                 })
                 .unwrap_or(false);
             can_reuse.then(|| name.to_owned())
@@ -441,7 +498,7 @@ fn topology_matches(
                 return false;
             };
             assigned_crtc(assignments, output.name()) == Some(output.crtc())
-                && output.matches_scanout(candidate, mode, target.rgb_range)
+                && output.matches_scanout(candidate, mode, target.rgb_range, target.hdr)
         })
 }
 

@@ -960,6 +960,10 @@ mod tests {
             adaptive_sync_mode: AdaptiveSyncMode::OnDemand,
             adaptive_sync: true,
             gamma_supported: true,
+            hdr_supported: true,
+            hdr: true,
+            sdr_brightness: Some(203),
+            scanout_format: Some("ARGB2101010".to_owned()),
         };
         let output_items = (0..(crate::MAX_BATCH_COST / crate::BATCH_OUTPUT_COST))
             .map(|_| BatchItemResult {

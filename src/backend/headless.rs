@@ -1,5 +1,6 @@
 //! offscreen multi-output backend for automated presentation testing.
 
+use crate::color::description::ColorTarget;
 use std::{error::Error as StdError, fmt, time::Instant};
 
 use smithay::{
@@ -27,8 +28,9 @@ use crate::{
     desktop::{OutputPlacement, OutputPlacementInput},
     rendering::{
         CaptureRenderContext, CaptureRenderError, CursorSnapshot, OutputSceneRenderer,
-        RenderTarget, SceneOutput, ViewImageCache, finish_capture_readback, output_geometry,
-        render_capture, take_presentation_feedback,
+        RenderTarget, SceneOutput, ViewImageCache,
+        color::{HdrComposition, HdrFrame, HdrOutputSpace},
+        finish_capture_readback, output_geometry, render_capture, take_presentation_feedback,
     },
     shell::SceneElement,
 };
@@ -41,12 +43,17 @@ pub(crate) struct HeadlessOutputSpec {
     pub(crate) size: Size<i32, Physical>,
     pub(crate) scale: sweets_config::MonitorScale,
     pub(crate) internal: bool,
+    /// renders through the HDR encoder into a 10-bit target
+    pub(crate) hdr: bool,
     pub(crate) identity: crate::backend::output_config::OutputIdentity,
 }
 
 struct HeadlessOutput {
     output: Output,
     target: GlesTexture,
+    format: Fourcc,
+    hdr: Option<HdrComposition>,
+    sdr_brightness: sweets_config::SdrBrightness,
     damage_tracker: OutputDamageTracker,
     scene_renderer: OutputSceneRenderer,
     scale: sweets_config::MonitorScale,
@@ -112,16 +119,48 @@ impl HeadlessBackend {
         for spec in specs {
             let output = build_output(spec, location);
             let logical_size = logical_size(spec.size, spec.scale);
+            let format = if spec.hdr {
+                Fourcc::Abgr2101010
+            } else {
+                Fourcc::Abgr8888
+            };
             let target = Offscreen::<GlesTexture>::create_buffer(
                 &mut renderer,
-                Fourcc::Abgr8888,
+                format,
                 (spec.size.w, spec.size.h).into(),
             )
             .context("allocating the headless output target")?;
+            let hdr = spec
+                .hdr
+                .then(|| {
+                    let space = HdrOutputSpace {
+                        mode_size: spec.size,
+                        scale: spec.scale.as_f64(),
+                        transform: Transform::Normal,
+                    };
+                    HdrComposition::new(&mut renderer, space)
+                })
+                .transpose()
+                .context("initializing headless HDR composition")?;
+            if spec.hdr {
+                info!(
+                    output = %spec.name,
+                    format = "ABGR2101010",
+                    intermediate = "ABGR16161616F",
+                    width = spec.size.w,
+                    height = spec.size.h,
+                    intermediate_bytes = i64::from(spec.size.w) * i64::from(spec.size.h) * 8,
+                    sdr_white = sweets_config::SdrBrightness::default().nits(),
+                    "enabled synthetic headless HDR rendering"
+                );
+            }
             outputs.push(HeadlessOutput {
                 damage_tracker: OutputDamageTracker::from_output(&output),
                 output,
                 target,
+                format,
+                hdr,
+                sdr_brightness: sweets_config::SdrBrightness::default(),
                 scene_renderer: OutputSceneRenderer::new(),
                 scale: spec.scale,
                 transform: sweets_config::MonitorTransform::default(),
@@ -173,6 +212,7 @@ impl HeadlessBackend {
                 modes: Vec::new(),
                 adaptive_sync_supported: false,
                 rgb_range_supported: false,
+                hdr_supported: output.hdr.is_some(),
             })
             .collect()
     }
@@ -271,6 +311,21 @@ impl HeadlessBackend {
         changed
     }
 
+    /// headless takes only the reference white from monitor rules; "hdr" comes from the output suffix
+    pub(crate) fn apply_sdr_brightness(&mut self, rules: &[sweets_config::MonitorRule]) {
+        for output in &mut self.outputs {
+            let identity = sweets_config::MonitorIdentity {
+                connector: &output.output.name(),
+                make: output.identity.make.as_deref(),
+                model: output.identity.model.as_deref(),
+                serial: output.identity.serial.as_deref(),
+            };
+            output.sdr_brightness = sweets_config::applicable_monitor_rule(rules, &identity)
+                .and_then(sweets_config::MonitorRule::sdr_brightness)
+                .unwrap_or_default();
+        }
+    }
+
     pub(crate) fn has_runtime_monitor_override(&self) -> bool {
         self.outputs
             .iter()
@@ -318,9 +373,24 @@ impl HeadlessBackend {
                     adaptive_sync: false,
                     rgb_range: sweets_config::RgbRange::Auto,
                     gamma_size: None,
+                    hdr_supported: output.hdr.is_some(),
+                    hdr: output.hdr.is_some(),
+                    hdr_signalling: false,
+                    color_volume: output
+                        .hdr
+                        .is_some()
+                        .then_some(crate::color::description::TargetVolume::SYNTHETIC),
+                    sdr_brightness: output.sdr_brightness,
+                    scanout_format: Some(output.format),
                 }
             })
             .collect()
+    }
+
+    pub(crate) fn shm_formats(
+        &self,
+    ) -> Vec<smithay::reexports::wayland_server::protocol::wl_shm::Format> {
+        smithay::backend::renderer::ImportMemWl::shm_formats(&self.renderer).collect()
     }
 
     pub(crate) fn dmabuf_feedback(&mut self) -> Option<DmabufFeedback> {
@@ -426,10 +496,6 @@ impl HeadlessBackend {
         }
         let geometry = output_geometry(output.output.current_location(), output.logical_size);
         let name = output.output.name();
-        let mut framebuffer = self
-            .renderer
-            .bind(&mut output.target)
-            .context("binding the headless output target")?;
         let elements = output.scene_renderer.scene_elements(
             &mut self.renderer,
             &self.view_images,
@@ -442,19 +508,66 @@ impl HeadlessBackend {
                 transform: output.output.current_transform(),
                 clear_color: self.clear_color,
                 target: RenderTarget::Display,
+                color: output
+                    .hdr
+                    .as_ref()
+                    .map_or(ColorTarget::Sdr, |_| ColorTarget::Hdr {
+                        sdr_brightness: output.sdr_brightness.nits(),
+                    }),
             },
         );
-        let result = output
-            .damage_tracker
-            .render_output(
+        let space = HdrOutputSpace {
+            mode_size: output.physical_size,
+            scale: output.scale.as_f64(),
+            transform: output.output.current_transform(),
+        };
+        let hdr = output
+            .hdr
+            .as_mut()
+            .map(|hdr| {
+                hdr.render(
+                    &mut self.renderer,
+                    space,
+                    &elements,
+                    self.clear_color,
+                    output.sdr_brightness.nits(),
+                    &name,
+                )
+            })
+            .transpose()
+            .context("rendering the headless HDR scene")?;
+        let hdr = hdr.map(HdrFrame::into_scanout);
+        let mut framebuffer = self
+            .renderer
+            .bind(&mut output.target)
+            .context("binding the headless output target")?;
+        let tracker = &mut output.damage_tracker;
+        let result = match &hdr {
+            Some((scanout, _)) => tracker.render_output(
+                &mut self.renderer,
+                &mut framebuffer,
+                0,
+                scanout,
+                self.clear_color,
+            ),
+            None => tracker.render_output(
                 &mut self.renderer,
                 &mut framebuffer,
                 0,
                 &elements,
                 self.clear_color,
-            )
-            .context("rendering the headless output")?;
+            ),
+        }
+        .context("rendering the headless output")?;
         drop(framebuffer);
+        // feedback follows the scene and the encoded cursor drawn above it
+        let states = match hdr {
+            Some((_, mut states)) => {
+                states.states.extend(result.states.states);
+                states
+            }
+            None => result.states,
+        };
 
         let mut status = HeadlessRenderStatus {
             resize_failed: output.scene_renderer.take_resize_failure(),
@@ -473,13 +586,8 @@ impl HeadlessBackend {
             .scene_renderer
             .accept_opening_frame(&self.renderer, &self.view_images, &name);
         if let Some(damage) = result.damage {
-            let mut feedback = take_presentation_feedback(
-                &output.output,
-                surfaces,
-                cursor,
-                geometry,
-                &result.states,
-            );
+            let mut feedback =
+                take_presentation_feedback(&output.output, surfaces, cursor, geometry, &states);
             output.presentation_sequence = output.presentation_sequence.wrapping_add(1);
             output.presented_secure = secure_scene;
             let presented_at = Clock::<Monotonic>::new().now();
@@ -494,7 +602,7 @@ impl HeadlessBackend {
             status.submitted = true;
             status.presented_at = Some(presented_at.into());
             status.presentation_sequence = Some(output.presentation_sequence);
-            status.states = Some(result.states);
+            status.states = Some(states);
             trace!(output = %name, rectangles = damage.len(), "rendered headless output frame");
         }
         status.secure_presented = secure_scene && output.presented_secure;

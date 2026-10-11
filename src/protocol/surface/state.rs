@@ -46,6 +46,8 @@ impl State {
             }
             if let Some(output) = assigned_output {
                 sync_surface_tree_state(&assignment.surface, &output);
+                self.color_management
+                    .follow_output(&assignment.surface, &output);
             }
         }
         self.sync_cursor_surface_state();
@@ -90,7 +92,7 @@ impl State {
         }
     }
 
-    fn output_for_surface(&self, target: &WlSurface) -> Option<Output> {
+    pub(in crate::protocol) fn output_for_surface(&self, target: &WlSurface) -> Option<Output> {
         if self
             .dnd_icon_surface()
             .is_some_and(|root| surface_tree_contains(root, target))

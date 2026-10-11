@@ -8,7 +8,6 @@ use smithay::{
             damage::OutputDamageTracker,
             element::{
                 Element, RenderElement,
-                surface::WaylandSurfaceRenderElement,
                 utils::{CropRenderElement, Relocate, RelocateRenderElement},
             },
             gles::{GlesRenderer, GlesTexture},
@@ -105,7 +104,7 @@ fn destination_commit_policy(
 /// what a live-surface snapshot borrowed to build its texture, held until the
 /// copy fence
 struct SurfaceSourceLease {
-    elements: Vec<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    elements: Vec<CropRenderElement<super::color::ColorSurfaceElement>>,
     #[expect(
         dead_code,
         reason = "held so each RendererBuffer's explicit-sync release point outlives the copy"
@@ -795,7 +794,7 @@ pub(crate) enum SnapshotRenderError {
     UndrawnTexture,
     Renderer {
         operation: &'static str,
-        source: Box<dyn Error>,
+        source: Box<dyn Error + Send + Sync>,
     },
 }
 
@@ -832,7 +831,7 @@ pub(super) trait SnapshotResultContext<T> {
 
 impl<T, E> SnapshotResultContext<T> for Result<T, E>
 where
-    E: Error + 'static,
+    E: Error + Send + Sync + 'static,
 {
     fn snapshot_context(self, operation: &'static str) -> Result<T, SnapshotRenderError> {
         self.map_err(|source| SnapshotRenderError::Renderer {

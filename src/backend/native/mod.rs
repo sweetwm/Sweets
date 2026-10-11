@@ -3,6 +3,7 @@ mod connector;
 mod device;
 mod edid;
 mod error;
+mod forced_hdr;
 mod frame_security;
 mod gpu;
 mod input;
@@ -65,6 +66,8 @@ pub(crate) struct NativeBackend {
     session: libseat::LibSeatSession,
     clear_color: [f32; 4],
     render_config: sweets_config::NativeRenderConfig,
+    /// outputs `SWEETS_DEBUG_FORCE_HDR_RENDER` names, fixed for the session
+    forced_hdr: Vec<String>,
     started_at: Instant,
     monitor_rules: Vec<sweets_config::MonitorRule>,
     runtime_monitor_rules: Option<Vec<sweets_config::MonitorRule>>,
@@ -134,6 +137,7 @@ impl NativeBackend {
             session,
             clear_color,
             render_config,
+            forced_hdr: forced_hdr::outputs(),
             started_at: Instant::now(),
             monitor_rules: monitor_rules.to_vec(),
             runtime_monitor_rules: None,
@@ -166,6 +170,13 @@ impl NativeBackend {
         if backend.session.is_active() && !backend.has_outputs() {
             return Err(NativeBackendError::NoUsableOutputs);
         }
+        let active = backend
+            .devices
+            .values()
+            .flat_map(NativeDrmDevice::outputs)
+            .map(output::NativeOutput::name)
+            .collect::<Vec<_>>();
+        forced_hdr::warn_unmatched(&backend.forced_hdr, &active);
         info!(
             seat = %seat_name,
             active = backend.session.is_active(),
@@ -232,6 +243,7 @@ impl NativeBackend {
                         .map_err(NativeBackendError::LibinputDispatch)?;
                 }
 
+                self.retire_outputs_to_rebuild();
                 for device in self.devices.values_mut() {
                     match device.activate() {
                         Ok(()) => {}
@@ -260,6 +272,11 @@ impl NativeBackend {
         // pause event. Restore while this explicit switch still owns DRM, and
         // an external deactivation is instead repaired immediately after resume
         self.restore_all_gamma();
+        // the console must not inherit PQ signalling; a refused or same-VT
+        // switch signals HDR again before the next frame
+        for device in self.devices.values_mut() {
+            device.release_hdr_signalling();
+        }
         self.session.change_vt(vt)
     }
 
@@ -358,6 +375,18 @@ impl NativeBackend {
         self.restore_all_gamma();
         info!("native shutdown phase complete: restored gamma tables");
 
+        if self.rendering_active() {
+            for device in self.devices.values_mut() {
+                device.release_hdr_signalling();
+            }
+        } else if self
+            .devices
+            .values()
+            .any(NativeDrmDevice::has_hdr_signalling)
+        {
+            info!("DRM access is already revoked; HDR signalling stays for the next DRM master");
+        }
+
         info!("native shutdown phase: suspending libinput");
         self.libinput.suspend();
         self.session_access = NativeSessionAccess::Paused;
@@ -422,10 +451,9 @@ impl NativeBackend {
         self.started_at.elapsed()
     }
 
+    /// stays available across VT pause: seats only drop DRM master there, and
+    /// syncobj ioctls do not need it
     pub(crate) fn explicit_sync_device(&self) -> Option<(u64, smithay::backend::drm::DrmDeviceFd)> {
-        if !self.rendering_active() {
-            return None;
-        }
         let device_id = self.devices.keys().copied().min()?;
         let device = self.devices.get(&device_id)?;
         Some((device_id, device.syncobj_import_device()))
@@ -459,6 +487,7 @@ impl NativeBackend {
             &mut self.session,
             self.clear_color,
             self.render_config,
+            self.forced_hdr.clone(),
         ) {
             Ok((device, source)) => {
                 self.devices.insert(device_id, device);

@@ -15,12 +15,12 @@ pub(in crate::protocol) fn rules_for_configuration(
     let mut rules = pending
         .into_iter()
         .map(|(name, head)| {
-            // the protocol cannot express an RGB range, so a head keeps the
-            // one it already has rather than resetting it to `auto`
-            let rgb_range = snapshot
-                .iter()
-                .find(|current| current.name == name)
-                .map(|current| current.rgb_range);
+            // the protocol cannot express an RGB range, HDR or a reference white,
+            // so a head keeps the ones it already has rather than resetting them
+            let current = snapshot.iter().find(|current| current.name == name);
+            let rgb_range = current.map(|current| current.rgb_range);
+            let sdr_brightness = current.map(|current| current.sdr_brightness);
+            let hdr = current.map(|current| current.hdr_signalling);
             sweets_config::MonitorRule::new(
                 name,
                 head.enabled.then_some(head.position),
@@ -36,6 +36,8 @@ pub(in crate::protocol) fn rules_for_configuration(
             .map(|rule| {
                 rule.with_adaptive_sync(Some(head.adaptive_sync))
                     .with_rgb_range(rgb_range)
+                    .with_hdr(hdr)
+                    .with_sdr_brightness(sdr_brightness)
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -88,13 +90,13 @@ mod tests {
     }
 
     #[test]
-    fn untouched_head_preserves_its_on_demand_adaptive_sync_policy() {
+    fn untouched_head_keeps_what_the_protocol_cannot_express() {
         let mode = AdvertisedMode {
             size: (2_560, 1_440),
             refresh_millihertz: 143_912,
             preferred: true,
         };
-        let snapshot = [OutputHeadSnapshot {
+        let mut snapshot = [OutputHeadSnapshot {
             name: "DP-1".to_owned(),
             description: "Display".to_owned(),
             make: "Example".to_owned(),
@@ -113,6 +115,12 @@ mod tests {
             adaptive_sync: false,
             rgb_range: sweets_config::RgbRange::Full,
             gamma_size: None,
+            hdr_supported: true,
+            hdr: true,
+            hdr_signalling: true,
+            color_volume: None,
+            sdr_brightness: sweets_config::SdrBrightness::new(120).expect("in range"),
+            scanout_format: None,
         }];
         let pending = HashMap::from([(
             "DP-1".to_owned(),
@@ -127,12 +135,25 @@ mod tests {
             },
         )]);
 
-        let rules = rules_for_configuration(&snapshot, pending)
+        let rules = rules_for_configuration(&snapshot, pending.clone())
             .unwrap_or_else(|| panic!("valid pending output state must resolve"));
         assert_eq!(
             rules[0].adaptive_sync(),
             Some(sweets_config::AdaptiveSyncMode::OnDemand)
         );
         assert_eq!(rules[0].rgb_range(), Some(sweets_config::RgbRange::Full));
+        assert_eq!(
+            rules[0]
+                .sdr_brightness()
+                .map(sweets_config::SdrBrightness::nits),
+            Some(120)
+        );
+        assert_eq!(rules[0].hdr(), Some(true));
+
+        // the debug render is not a request: carrying it would make the rule reject itself
+        snapshot[0].hdr_signalling = false;
+        let rules = rules_for_configuration(&snapshot, pending)
+            .unwrap_or_else(|| panic!("valid pending output state must resolve"));
+        assert_eq!(rules[0].hdr(), Some(false));
     }
 }

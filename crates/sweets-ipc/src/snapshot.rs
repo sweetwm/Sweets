@@ -49,6 +49,14 @@ pub struct OutputSnapshot {
     pub adaptive_sync_mode: AdaptiveSyncMode,
     pub adaptive_sync: bool,
     pub gamma_supported: bool,
+    /// the connector advertises HDR10 signalling; says nothing of how the panel shows it
+    pub hdr_supported: bool,
+    /// the output renders HDR
+    pub hdr: bool,
+    /// cd/m² SDR white is shown at, present while `hdr` is
+    pub sdr_brightness: Option<u16>,
+    /// the scanout buffer format, such as `XRGB2101010`, where the backend knows it
+    pub scanout_format: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -965,6 +973,10 @@ mod tests {
             adaptive_sync_mode: AdaptiveSyncMode::OnDemand,
             adaptive_sync: true,
             gamma_supported: true,
+            hdr_supported: true,
+            hdr: true,
+            sdr_brightness: Some(203),
+            scanout_format: Some("ARGB2101010".to_owned()),
         };
         let encoded = serde_json::to_string(&output)
             .unwrap_or_else(|error| panic!("output snapshot must encode: {error}"));

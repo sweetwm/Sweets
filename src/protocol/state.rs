@@ -293,6 +293,7 @@ impl State {
             workspace_manager,
             foreign_toplevel,
             gamma_control: gamma_control::GammaControlState::new(display),
+            color_management: super::color_management::ColorManagementState::new(display),
             session_lock: session_lock::SessionLock::new(display),
             idle: idle::IdleState::new(display),
             output_management: output_management::OutputManagementState::new(display),
