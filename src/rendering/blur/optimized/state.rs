@@ -1,9 +1,5 @@
 use smithay::{
-    backend::renderer::{
-        element::{Element, surface::WaylandSurfaceRenderElement},
-        gles::GlesRenderer,
-        utils::CommitCounter,
-    },
+    backend::renderer::{element::Element, utils::CommitCounter},
     utils::{Physical, Rectangle, Scale, Transform},
 };
 
@@ -26,7 +22,7 @@ pub(super) enum SourceChange {
 /// how `elements` differs from what this state was last built from
 fn classify(
     current: &[SourceState],
-    elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
+    elements: &[crate::rendering::color::ColorSurfaceElement],
     scale: f64,
 ) -> SourceChange {
     let scale = Scale::from(scale);
@@ -48,7 +44,7 @@ fn classify(
 /// whether `elements` is exactly what this state was built from
 pub(super) fn source_matches(
     current: &[SourceState],
-    elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
+    elements: &[crate::rendering::color::ColorSurfaceElement],
     scale: f64,
 ) -> bool {
     classify(current, elements, scale) == SourceChange::None
@@ -56,7 +52,7 @@ pub(super) fn source_matches(
 
 pub(super) fn update_source_state(
     current: &mut Vec<SourceState>,
-    elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
+    elements: &[crate::rendering::color::ColorSurfaceElement],
     scale: f64,
 ) -> SourceChange {
     let change = classify(current, elements, scale);

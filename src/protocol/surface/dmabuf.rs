@@ -14,6 +14,19 @@ pub(crate) struct PendingDmabufImport {
 }
 
 impl State {
+    /// lets HDR clients submit 10-bit and FP16 shared-memory buffers
+    pub(crate) fn advertise_shm_formats(
+        &mut self,
+        formats: Vec<smithay::reexports::wayland_server::protocol::wl_shm::Format>,
+    ) {
+        tracing::info!(
+            count = formats.len(),
+            "advertising shared-memory formats the renderer imports"
+        );
+        tracing::debug!(?formats, "shared-memory formats");
+        self.shm.update_formats(formats);
+    }
+
     pub(crate) fn install_dmabuf_global(&mut self, feedback: &DmabufFeedback) {
         let global = self
             .dmabuf

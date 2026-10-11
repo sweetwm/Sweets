@@ -522,3 +522,214 @@ fn encoded_cursor_leaves_the_scene_and_is_drawn_once() {
         "HDR cursor lab executed: encoded apart, drawn once at SDR white, motion leaves the scene idle"
     );
 }
+
+/// normal, positive values only, which is all the conversion lab feeds it
+fn half(value: f32) -> u16 {
+    if value == 0.0 {
+        return 0;
+    }
+    let bits = value.to_bits();
+    let exponent = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+    ((exponent as u32) << 10 | ((bits & 0x7f_ffff) + 0x1000) >> 13) as u16
+}
+
+/// one 64x32 texture filled with "pixel", already in "format"'s byte layout
+fn source(renderer: &mut GlesRenderer, format: Fourcc, pixel: &[u8]) -> GlesTexture {
+    let bytes = pixel.repeat(64 * 32);
+    renderer
+        .import_memory(&bytes, format, (64, 32).into(), false)
+        .expect("source import")
+}
+
+fn converted(
+    renderer: &mut GlesRenderer,
+    texture: GlesTexture,
+    conversion: Option<crate::color::description::Conversion>,
+) -> super::convert::ConvertedElement<TextureRenderElement<GlesTexture>> {
+    let inner = TextureRenderElement::from_static_texture(
+        Id::new(),
+        renderer.context_id(),
+        (0.0, 0.0),
+        texture,
+        1,
+        Transform::Normal,
+        None,
+        None,
+        None,
+        None,
+        Kind::Unspecified,
+    );
+    match conversion {
+        Some(conversion) => {
+            let program = super::ConvertPrograms::get(renderer).expect("conversion programs");
+            super::convert::ConvertedElement::converted(inner, 1, conversion, Some(program.plain))
+        }
+        None => super::convert::ConvertedElement::plain(inner),
+    }
+}
+
+/// the 8-bit RGB of an SDR render over black
+fn sdr_pixel(
+    renderer: &mut GlesRenderer,
+    element: super::convert::ConvertedElement<TextureRenderElement<GlesTexture>>,
+) -> [u8; 3] {
+    let mut target: GlesTexture = renderer
+        .create_buffer(Fourcc::Abgr8888, (64, 32).into())
+        .expect("8-bit target");
+    let mut tracker = OutputDamageTracker::new((64, 32), 1.0, Transform::Normal);
+    let mut fb = renderer.bind(&mut target).expect("target bind");
+    tracker
+        .render_output(renderer, &mut fb, 0, &[element], [0.0, 0.0, 0.0, 1.0])
+        .expect("conversion render")
+        .sync
+        .wait()
+        .expect("conversion fence");
+    let mapping = renderer
+        .copy_framebuffer(&fb, Rectangle::from_size((64, 32).into()), Fourcc::Abgr8888)
+        .expect("8-bit copy");
+    let bytes = renderer.map_texture(&mapping).expect("8-bit map");
+    [bytes[0], bytes[1], bytes[2]]
+}
+
+fn near(actual: [u8; 3], expected: [u8; 3]) {
+    assert!(
+        actual
+            .into_iter()
+            .zip(expected)
+            .all(|(a, b)| a.abs_diff(b) <= 2),
+        "{actual:?} vs {expected:?}"
+    );
+}
+
+#[test]
+fn described_surfaces_convert_for_sdr_and_pass_pq_through_hdr() {
+    use crate::color::description::{
+        ColorTarget, DescriptionParams, ImageDescription, NamedPrimaries, TransferFunction,
+    };
+    let _gpu = crate::rendering::RASTER_GPU
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(mut renderer) = crate::rendering::surfaceless_renderer() else {
+        eprintln!("EGL surfaceless unavailable; colour conversion lab skipped");
+        return;
+    };
+    let description = |tf, named: NamedPrimaries| {
+        let mut params = DescriptionParams::default();
+        params.set_tf(tf).expect("tf");
+        params
+            .set_primaries(named.primaries(), Some(named))
+            .expect("primaries");
+        params.create(3).expect("valid").expect("supported")
+    };
+    let linear = description(TransferFunction::ExtLinear, NamedPrimaries::Bt2020);
+    let pq = description(TransferFunction::St2084Pq, NamedPrimaries::Bt2020);
+
+    // BT.2020 green is outside sRGB: red clips, and the raw draw would show 51/153/51
+    let texture = source(&mut renderer, Fourcc::Argb8888, &[51, 153, 51, 255]);
+    let element = converted(&mut renderer, texture, linear.conversion(ColorTarget::Sdr));
+    near(sdr_pixel(&mut renderer, element), [0, 210, 111]);
+    let texture = source(&mut renderer, Fourcc::Argb8888, &[51, 153, 51, 255]);
+    let element = converted(&mut renderer, texture, None);
+    near(sdr_pixel(&mut renderer, element), [51, 153, 51]);
+    // half alpha, premultiplied: converting without un-premultiplying gives 77 green
+    let texture = source(&mut renderer, Fourcc::Argb8888, &[26, 77, 26, 128]);
+    let element = converted(&mut renderer, texture, linear.conversion(ColorTarget::Sdr));
+    near(sdr_pixel(&mut renderer, element), [0, 106, 56]);
+
+    // PQ 594 is 203 cd/m², the reference white
+    let code = 594_u32 | 594 << 10 | 594 << 20 | 3 << 30;
+    let texture = source(&mut renderer, Fourcc::Abgr2101010, &code.to_ne_bytes());
+    let element = converted(&mut renderer, texture, pq.conversion(ColorTarget::Sdr));
+    let white = sdr_pixel(&mut renderer, element);
+    assert!(white.iter().all(|channel| *channel >= 254), "{white:?}");
+
+    // scRGB 2.5375 is 203 cd/m² too, the reference Windows content gets on SDR
+    let channel = half(2.5375).to_le_bytes();
+    let one = half(1.0).to_le_bytes();
+    let pixel = [channel, channel, channel, one].concat();
+    let texture = source(&mut renderer, Fourcc::Abgr16161616f, &pixel);
+    let scrgb = ImageDescription::windows_scrgb().conversion(ColorTarget::Sdr);
+    let element = converted(&mut renderer, texture, scrgb);
+    near(sdr_pixel(&mut renderer, element), [255, 255, 255]);
+
+    // on an HDR output PQ content comes back out unchanged, highlights included
+    let space = HdrOutputSpace {
+        mode_size: (64, 32).into(),
+        scale: 1.0,
+        transform: Transform::Normal,
+    };
+    let mut hdr = HdrComposition::new(&mut renderer, space).expect("HDR initialization");
+    let mut target: GlesTexture = renderer
+        .create_buffer(Fourcc::Abgr2101010, (64, 32).into())
+        .expect("10-bit target");
+    let mut damage = OutputDamageTracker::new(space.mode_size, 1.0, space.transform);
+    let conversion = pq.conversion(ColorTarget::Hdr {
+        sdr_brightness: 203,
+    });
+    for code in [520_u32, 594, 769] {
+        let packed = code | code << 10 | code << 20 | 3 << 30;
+        let texture = source(&mut renderer, Fourcc::Abgr2101010, &packed.to_ne_bytes());
+        let element = converted(&mut renderer, texture, conversion);
+        let frame = hdr
+            .render(
+                &mut renderer,
+                space,
+                &[element],
+                [0.0, 0.0, 0.0, 1.0],
+                203,
+                "test",
+            )
+            .expect("described scene");
+        draw(&mut renderer, &mut target, &mut damage, &frame);
+        let actual = pixels(&mut renderer, &mut target, (64, 32))[0];
+        assert!(
+            actual.iter().all(|channel| channel.abs_diff(code) <= 2),
+            "PQ {code} came back as {actual:?}"
+        );
+    }
+    eprintln!("colour conversion lab executed: SDR clip, alpha, PQ, scRGB and HDR passthrough");
+}
+
+#[test]
+fn a_description_change_repaints_while_the_surface_keeps_its_id() {
+    use super::convert::ConvertedElement;
+    use crate::color::description::{ColorTarget, ImageDescription};
+    let geometry = Rectangle::from_size((64, 32).into());
+    let id = Id::new();
+    let at = |commit: usize| {
+        SolidColorRenderElement::new(
+            id.clone(),
+            geometry,
+            CommitCounter::from(commit),
+            [1.0; 4],
+            Kind::Unspecified,
+        )
+    };
+    let conversion = ImageDescription::windows_scrgb()
+        .conversion(ColorTarget::Sdr)
+        .expect("conversion");
+    let tag = |record| super::conversion_tag(record, ColorTarget::Sdr);
+    let plain = ConvertedElement::plain(at(3));
+    let first = ConvertedElement::converted(at(3), tag(7), conversion, None);
+    let second = ConvertedElement::converted(at(3), tag(8), conversion, None);
+    // frame callbacks, feedback and the primary output look the surface up by its own id
+    assert_eq!(first.id(), plain.id());
+    let full = |element: &ConvertedElement<SolidColorRenderElement>, since| {
+        element.damage_since(1.0.into(), Some(since)).to_vec() == [geometry]
+    };
+    assert!(
+        full(&first, plain.current_commit()),
+        "setting a description"
+    );
+    assert!(full(&second, first.current_commit()), "changing it");
+    assert!(full(&plain, second.current_commit()), "unsetting it");
+    assert!(
+        first
+            .damage_since(1.0.into(), Some(first.current_commit()))
+            .is_empty()
+    );
+    // a new buffer under the same description is the surface's own damage
+    let next = ConvertedElement::converted(at(4), tag(7), conversion, None);
+    assert_ne!(next.current_commit(), first.current_commit());
+    assert!(full(&next, first.current_commit()));
+}

@@ -91,8 +91,8 @@ render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     Blur=BlurRenderElement,
-    ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
-    FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    ClippedSurface=CropRenderElement<color::ColorSurfaceElement>,
+    FullDamageClippedSurface=FullCommitDamage<CropRenderElement<color::ColorSurfaceElement>>,
     RoundedSurface=RoundedSurfaceRenderElement,
     FullDamageRoundedSurface=FullCommitDamage<RoundedSurfaceRenderElement>,
     RoundedSnapshotTexture=RoundedTextureRenderElement,
@@ -509,6 +509,8 @@ pub(crate) struct SceneOutput<'a> {
     pub(crate) transform: Transform,
     pub(crate) clear_color: [f32; 4],
     pub(crate) target: RenderTarget,
+    /// how converted surfaces are encoded for this render
+    pub(crate) color: crate::color::description::ColorTarget,
 }
 
 impl RenderTarget {
@@ -813,6 +815,7 @@ impl OutputSceneRenderer {
                         output.geometry,
                         output.scale,
                         optimized.as_ref(),
+                        output.color,
                     );
                     // a view this frame is not a usable image of still keeps
                     // the one it has; see [`SceneViewImage::Retain`]
@@ -822,7 +825,12 @@ impl OutputSceneRenderer {
                     snapshot_refresh.cache_surface(
                         surface.image.refreshed(),
                         renderer,
-                        surface_nodes.iter().map(|node| &node.surface),
+                        // the cache redraws a client texture unconverted, so a
+                        // described surface stays out of it
+                        surface_nodes
+                            .iter()
+                            .filter(|node| !node.surface.is_converted())
+                            .map(|node| node.surface.inner()),
                         &snapshot_space,
                         SnapshotSurfacePresentation {
                             clip: local_clip,
@@ -858,6 +866,13 @@ impl OutputSceneRenderer {
                     } else {
                         (None, None, None)
                     };
+                    let converted_shader = if rounding.is_some()
+                        && surface_nodes.iter().any(|node| node.surface.is_converted())
+                    {
+                        color::ConvertPrograms::get(renderer).map(|programs| programs.rounded)
+                    } else {
+                        None
+                    };
                     for node in surface_nodes {
                         let element = node.surface;
                         let rendered = (|| {
@@ -868,7 +883,7 @@ impl OutputSceneRenderer {
                             if let Some((shape, radius)) = rounding
                                 && will_clip(&element, output.scale, shape, radius)
                             {
-                                match element.texture() {
+                                match element.inner().texture() {
                                 smithay::backend::renderer::element::surface::WaylandSurfaceTexture::Texture(_)
                                     if surface_shader.is_some() =>
                                 {
@@ -881,6 +896,7 @@ impl OutputSceneRenderer {
                                         shape,
                                         radius,
                                         shader,
+                                        converted_shader.clone(),
                                     );
                                     if contained {
                                         return Some(if full_commit_damage {
@@ -910,7 +926,7 @@ impl OutputSceneRenderer {
                                     if let Ok(inner) = self.fill_pixel.element(
                                         renderer,
                                         geometry.loc.to_f64(),
-                                        element.view().dst,
+                                        element.inner().view().dst,
                                     ) {
                                         let shader = color_shader.clone().unwrap_or_else(|| {
                                             unreachable!("the arm is guarded on the color shader")

@@ -10,7 +10,9 @@ use crate::backend::{
     native::{
         NativeBackendError,
         connector::{ConnectorProbe, discover_connectors},
-        output::{InitialOutputState, NativeOutput, hdr_supported, supports_rgb_range},
+        output::{
+            InitialOutputState, NativeOutput, hdr_supported, supports_rgb_range, target_volume,
+        },
     },
     output_config::{
         AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError, OutputHeadSnapshot,
@@ -174,6 +176,13 @@ impl NativeDrmDevice {
                     hdr_supported: target.hdr_supported,
                     hdr: active.is_some_and(NativeOutput::hdr_active),
                     hdr_signalling: active.map_or(target.hdr, NativeOutput::hdr_signalling),
+                    color_volume: active.filter(|output| output.hdr_active()).map(|output| {
+                        if output.hdr_signalling() {
+                            target_volume(&candidate.color)
+                        } else {
+                            crate::color::description::TargetVolume::SYNTHETIC
+                        }
+                    }),
                     sdr_brightness: active
                         .map_or(target.sdr_brightness, NativeOutput::sdr_brightness),
                     scanout_format: active.map(NativeOutput::scanout_format),

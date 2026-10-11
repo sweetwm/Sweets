@@ -271,6 +271,16 @@ impl Backend {
         }
     }
 
+    pub(crate) fn shm_formats(
+        &mut self,
+    ) -> Vec<smithay::reexports::wayland_server::protocol::wl_shm::Format> {
+        match self {
+            Self::Nested(backend) => backend.shm_formats(),
+            Self::Headless(backend) => backend.shm_formats(),
+            Self::Native(backend) => backend.shm_formats(),
+        }
+    }
+
     pub(crate) fn dmabuf_feedback(&mut self) -> Option<DmabufFeedback> {
         match self {
             Self::Nested(backend) => backend.dmabuf_feedback(),

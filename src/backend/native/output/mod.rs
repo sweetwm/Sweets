@@ -32,7 +32,7 @@ mod hdr;
 mod render;
 mod rgb_range;
 
-pub(super) use colorimetry::hdr_supported;
+pub(super) use colorimetry::{hdr_supported, target_volume};
 pub(super) use rgb_range::supports_rgb_range;
 
 type ScanoutCompositor = DrmCompositor<

@@ -210,6 +210,24 @@ impl NativeBackend {
         }
     }
 
+    /// formats every GPU renderer can import, since any of them may draw a buffer
+    pub(crate) fn shm_formats(
+        &mut self,
+    ) -> Vec<smithay::reexports::wayland_server::protocol::wl_shm::Format> {
+        let mut formats: Option<Vec<_>> = None;
+        for device in self.devices.values_mut() {
+            let device_formats = device.shm_formats();
+            formats = Some(match formats {
+                Some(formats) => formats
+                    .into_iter()
+                    .filter(|format| device_formats.contains(format))
+                    .collect(),
+                None => device_formats,
+            });
+        }
+        formats.unwrap_or_default()
+    }
+
     pub(crate) fn dmabuf_feedback(&self) -> Option<smithay::wayland::dmabuf::DmabufFeedback> {
         let mut device_ids = self.devices.keys().copied().collect::<Vec<_>>();
         device_ids.sort_unstable();

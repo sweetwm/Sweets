@@ -10,10 +10,14 @@ use smithay::{
 
 use crate::shell::SceneSurface;
 
-use super::blur;
+use super::{
+    blur,
+    color::{ColorSurfaceElement, ConvertPrograms, conversion_tag},
+};
+use crate::{color::description::ColorTarget, protocol::color_management::committed_description};
 
 pub(super) struct SurfaceTreeNode {
-    pub(super) surface: WaylandSurfaceRenderElement<GlesRenderer>,
+    pub(super) surface: ColorSurfaceElement,
     pub(super) blur: Option<blur::BlurRenderElement>,
 }
 
@@ -34,6 +38,7 @@ pub(super) fn render(
     output_geometry: Rectangle<i32, Logical>,
     output_scale: f64,
     optimized: Option<&blur::PreparedOptimizedBlur>,
+    target: ColorTarget,
 ) -> Vec<SurfaceTreeNode> {
     render_internal(
         renderer,
@@ -41,6 +46,7 @@ pub(super) fn render(
         output_geometry,
         output_scale,
         optimized,
+        target,
         false,
     )
     .nodes
@@ -52,7 +58,16 @@ pub(super) fn snapshot(
     output_geometry: Rectangle<i32, Logical>,
     output_scale: f64,
 ) -> SnapshotSurfaceTree {
-    render_internal(renderer, scene, output_geometry, output_scale, None, true)
+    // snapshots are 8-bit offscreen buffers, so they take the SDR target
+    render_internal(
+        renderer,
+        scene,
+        output_geometry,
+        output_scale,
+        None,
+        ColorTarget::Sdr,
+        true,
+    )
 }
 
 fn render_internal(
@@ -61,6 +76,7 @@ fn render_internal(
     output_geometry: Rectangle<i32, Logical>,
     output_scale: f64,
     optimized: Option<&blur::PreparedOptimizedBlur>,
+    target: ColorTarget,
     retain_buffers: bool,
 ) -> SnapshotSurfaceTree {
     let logical = scene.location - output_geometry.loc;
@@ -122,11 +138,23 @@ fn render_internal(
                     return;
                 }
             };
+            let element = match committed_description(states)
+                .filter(|record| !record.description.is_identity())
+                .and_then(|record| Some((record.id, record.description.conversion(target)?)))
+            {
+                Some((record, conversion)) => ColorSurfaceElement::converted(
+                    element,
+                    conversion_tag(record, target),
+                    conversion,
+                    ConvertPrograms::get(renderer).map(|programs| programs.plain),
+                ),
+                None => ColorSurfaceElement::plain(element),
+            };
             let effect = scene
                 .protocol_blur_at(
                     states,
                     location.logical + output_geometry.loc,
-                    element.view().dst,
+                    element.inner().view().dst,
                 )
                 .and_then(|effect| {
                     blur::render_element(

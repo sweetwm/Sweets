@@ -7,7 +7,11 @@
 #endif
 
 precision highp float;
-#if defined(EXTERNAL)
+#if defined(SWEETS_COLOR_CONVERT) && defined(EXTERNAL)
+uniform highp samplerExternalOES tex;
+#elif defined(SWEETS_COLOR_CONVERT)
+uniform highp sampler2D tex;
+#elif defined(EXTERNAL)
 uniform samplerExternalOES tex;
 #else
 uniform sampler2D tex;
@@ -26,12 +30,18 @@ uniform vec4 corner_radius;
 uniform mat3 input_to_shape;
 
 float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+#if defined(SWEETS_COLOR_CONVERT)
+vec4 sweets_convert(vec4 color);
+#endif
 
 void main() {
     vec3 shape = input_to_shape * vec3(v_coords, 1.0);
     vec4 color = texture2D(tex, v_coords);
 #if defined(NO_ALPHA)
     color = vec4(color.rgb, 1.0);
+#endif
+#if defined(SWEETS_COLOR_CONVERT)
+    color = sweets_convert(color);
 #endif
 
     if (shape.x < 0.0 || 1.0 < shape.x || shape.y < 0.0 || 1.0 < shape.y) {

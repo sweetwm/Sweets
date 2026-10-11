@@ -1,5 +1,6 @@
 //! offscreen multi-output backend for automated presentation testing.
 
+use crate::color::description::ColorTarget;
 use std::{error::Error as StdError, fmt, time::Instant};
 
 use smithay::{
@@ -375,11 +376,21 @@ impl HeadlessBackend {
                     hdr_supported: output.hdr.is_some(),
                     hdr: output.hdr.is_some(),
                     hdr_signalling: false,
+                    color_volume: output
+                        .hdr
+                        .is_some()
+                        .then_some(crate::color::description::TargetVolume::SYNTHETIC),
                     sdr_brightness: output.sdr_brightness,
                     scanout_format: Some(output.format),
                 }
             })
             .collect()
+    }
+
+    pub(crate) fn shm_formats(
+        &self,
+    ) -> Vec<smithay::reexports::wayland_server::protocol::wl_shm::Format> {
+        smithay::backend::renderer::ImportMemWl::shm_formats(&self.renderer).collect()
     }
 
     pub(crate) fn dmabuf_feedback(&mut self) -> Option<DmabufFeedback> {
@@ -497,6 +508,12 @@ impl HeadlessBackend {
                 transform: output.output.current_transform(),
                 clear_color: self.clear_color,
                 target: RenderTarget::Display,
+                color: output
+                    .hdr
+                    .as_ref()
+                    .map_or(ColorTarget::Sdr, |_| ColorTarget::Hdr {
+                        sdr_brightness: output.sdr_brightness.nits(),
+                    }),
             },
         );
         let space = HdrOutputSpace {

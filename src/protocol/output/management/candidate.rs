@@ -118,6 +118,7 @@ mod tests {
             hdr_supported: true,
             hdr: true,
             hdr_signalling: true,
+            color_volume: None,
             sdr_brightness: sweets_config::SdrBrightness::new(120).expect("in range"),
             scanout_format: None,
         }];

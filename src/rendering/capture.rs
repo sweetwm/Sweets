@@ -105,6 +105,7 @@ pub(crate) fn render_capture(
             target: RenderTarget::Capture {
                 include_cursor: target.include_cursor,
             },
+            color: crate::color::description::ColorTarget::Sdr,
         },
     );
     let offset = target.region_location.upscale(-1);

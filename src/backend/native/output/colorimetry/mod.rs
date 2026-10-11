@@ -100,6 +100,26 @@ pub(super) fn prepare(
     }
 }
 
+/// what the EDID says the panel can show, for the output's image description
+pub(in crate::backend::native) fn target_volume(
+    color: &ColorCharacteristics,
+) -> crate::color::description::TargetVolume {
+    let point = |[x, y]: [f32; 2]| [f64::from(x), f64::from(y)];
+    let hdr = color.hdr.as_ref();
+    crate::color::description::TargetVolume {
+        primaries: color
+            .chromaticities
+            .map(|[red, green, blue, white]| crate::color::Primaries {
+                red: point(red),
+                green: point(green),
+                blue: point(blue),
+                white: point(white),
+            }),
+        max_luminance: hdr.and_then(|hdr| hdr.max_luminance),
+        max_frame_average: hdr.and_then(|hdr| hdr.max_frame_average),
+    }
+}
+
 /// whether the connector advertises every HDR10 signalling prerequisite, without logging
 pub(in crate::backend::native) fn hdr_supported(
     device: &DrmDevice,

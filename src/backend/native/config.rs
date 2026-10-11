@@ -302,7 +302,7 @@ impl NativeBackend {
                     self.adaptive_sync_transition_failures.clear();
                     return Ok(changed);
                 }
-                Err(error) if recovery => {
+                Err(error) if recovery && !lost_session_access(&error) => {
                     if let Some(output) = adaptive_sync_failure_output(&error)
                         && disable_adaptive_sync(&mut rules, output)
                     {
@@ -486,6 +486,15 @@ fn merge_monitor_rules(
     effective
 }
 
+/// a VT switch can revoke DRM mid-rebuild; that says nothing about what the
+/// monitor supports, so recovery must not degrade the rules for it
+fn lost_session_access(error: &NativeBackendError) -> bool {
+    matches!(
+        error,
+        NativeBackendError::ConfigureOutput { source, .. } if source.is_session_access_loss()
+    )
+}
+
 fn adaptive_sync_failure_output(error: &NativeBackendError) -> Option<&str> {
     match error {
         NativeBackendError::OutputConfig(OutputConfigError::UnsupportedAdaptiveSync(output)) => {
@@ -597,8 +606,8 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
 #[cfg(test)]
 mod tests {
     use super::{
-        adaptive_sync_enabled, disable_adaptive_sync, merge_monitor_rules, reset_hdr,
-        reset_rgb_range,
+        adaptive_sync_enabled, disable_adaptive_sync, lost_session_access, merge_monitor_rules,
+        reset_hdr, reset_rgb_range,
     };
 
     fn rule(name: &str, scale_units: u16) -> sweets_config::MonitorRule {
@@ -722,5 +731,22 @@ mod tests {
         assert!(adaptive_sync_enabled(Always, true));
         assert!(!adaptive_sync_enabled(OnDemand, false));
         assert!(adaptive_sync_enabled(OnDemand, true));
+    }
+
+    #[test]
+    fn a_vt_switch_mid_rebuild_never_degrades_the_rules() {
+        let configure = |kind| super::NativeBackendError::ConfigureOutput {
+            output: "DP-4".to_owned(),
+            source: super::super::error::ScanoutError::HdrSignalling(Box::new(
+                std::io::Error::from(kind),
+            )),
+        };
+        // the logged case: the HDR write races the VT switch and gets EACCES
+        assert!(lost_session_access(&configure(
+            std::io::ErrorKind::PermissionDenied
+        )));
+        assert!(!lost_session_access(&configure(
+            std::io::ErrorKind::InvalidInput
+        )));
     }
 }

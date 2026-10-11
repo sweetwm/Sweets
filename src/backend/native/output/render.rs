@@ -1,3 +1,4 @@
+use crate::color::description::ColorTarget;
 use std::time::{Duration, Instant};
 
 use smithay::backend::{
@@ -116,6 +117,12 @@ impl NativeOutput {
                 transform: self.output.current_transform(),
                 clear_color: self.clear_color,
                 target: RenderTarget::Display,
+                color: self
+                    .hdr
+                    .as_ref()
+                    .map_or(ColorTarget::Sdr, |_| ColorTarget::Hdr {
+                        sdr_brightness: self.sdr_brightness.nits(),
+                    }),
             },
         );
         let resize_failed = self.scene_renderer.take_resize_failure();

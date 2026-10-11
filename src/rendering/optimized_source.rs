@@ -78,9 +78,16 @@ impl OutputSceneRenderer {
                 _ => None,
             })
             .flat_map(|surface| {
-                surface_tree::render(renderer, surface, output.geometry, output.scale, None)
-                    .into_iter()
-                    .map(|node| node.surface)
+                surface_tree::render(
+                    renderer,
+                    surface,
+                    output.geometry,
+                    output.scale,
+                    None,
+                    crate::color::description::ColorTarget::Sdr,
+                )
+                .into_iter()
+                .map(|node| node.surface)
             })
             .collect::<Vec<_>>();
         if !owns_cache && !self.optimized_blur.borrow().is_empty() {
@@ -312,6 +319,7 @@ mod tests {
             transform: Transform::Normal,
             clear_color: [0.0; 4],
             target: super::super::RenderTarget::Display,
+            color: crate::color::description::ColorTarget::Sdr,
         }
     }
 

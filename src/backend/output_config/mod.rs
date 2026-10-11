@@ -44,6 +44,8 @@ pub(crate) struct OutputHeadSnapshot {
     pub(crate) hdr: bool,
     /// whether the connector is told to expect HDR10; the debug render sets only `hdr`
     pub(crate) hdr_signalling: bool,
+    /// what an HDR output can show, from its EDID or synthetic; `None` while SDR
+    pub(crate) color_volume: Option<crate::color::description::TargetVolume>,
     pub(crate) sdr_brightness: sweets_config::SdrBrightness,
     /// the scanout buffer format, where the backend knows it
     pub(crate) scanout_format: Option<smithay::backend::allocator::Fourcc>,

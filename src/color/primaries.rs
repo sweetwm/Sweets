@@ -2,7 +2,7 @@
 
 use glam::{DMat3, DVec3};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Primaries {
     pub(crate) red: [f64; 2],
     pub(crate) green: [f64; 2],

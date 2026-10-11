@@ -4,7 +4,6 @@ use smithay::{
         renderer::{
             Bind, Color32F, ContextId, Frame, Offscreen, Renderer,
             damage::OutputDamageTracker,
-            element::surface::WaylandSurfaceRenderElement,
             gles::{GlesError, GlesRenderer, GlesTexture},
         },
     },
@@ -116,7 +115,7 @@ impl OptimizedBlurCache {
         transform: Transform,
         clear: [f32; 4],
         strength: sweets_config::BlurStrength,
-        elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
+        elements: &[crate::rendering::color::ColorSurfaceElement],
     ) -> Option<PreparedOptimizedBlur> {
         let size = Size::<i32, Buffer>::from((size.w, size.h));
         if size.w <= 0 || size.h <= 0 {
@@ -200,7 +199,7 @@ impl OptimizedBlurCache {
 
     pub(crate) fn prepared_for(
         &self,
-        elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
+        elements: &[crate::rendering::color::ColorSurfaceElement],
         scale: f64,
         clear: [f32; 4],
         strength: sweets_config::BlurStrength,
@@ -294,7 +293,7 @@ impl OptimizedBlurCache {
         &mut self,
         renderer: &mut GlesRenderer,
         clear: [f32; 4],
-        elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
+        elements: &[crate::rendering::color::ColorSurfaceElement],
     ) -> Result<bool, CacheError> {
         let resources = self.resources.as_mut().expect("resources are prepared");
         let mut target = renderer.bind(&mut resources.source)?;

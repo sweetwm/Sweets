@@ -231,6 +231,12 @@ impl NativeDrmDevice {
         Ok(outcomes)
     }
 
+    pub(super) fn shm_formats(
+        &mut self,
+    ) -> Vec<smithay::reexports::wayland_server::protocol::wl_shm::Format> {
+        smithay::backend::renderer::ImportMemWl::shm_formats(self.gpu.renderer()).collect()
+    }
+
     pub(super) fn dmabuf_feedback(
         &self,
     ) -> Result<smithay::wayland::dmabuf::DmabufFeedback, ScanoutError> {
