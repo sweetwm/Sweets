@@ -433,10 +433,9 @@ impl NativeBackend {
         self.started_at.elapsed()
     }
 
+    /// stays available across VT pause: seats only drop DRM master there, and
+    /// syncobj ioctls do not need it
     pub(crate) fn explicit_sync_device(&self) -> Option<(u64, smithay::backend::drm::DrmDeviceFd)> {
-        if !self.rendering_active() {
-            return None;
-        }
         let device_id = self.devices.keys().copied().min()?;
         let device = self.devices.get(&device_id)?;
         Some((device_id, device.syncobj_import_device()))
