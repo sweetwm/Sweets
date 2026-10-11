@@ -47,7 +47,7 @@ impl NativeBackend {
         &mut self,
         rules: &[sweets_config::MonitorRule],
     ) -> Result<bool, NativeBackendError> {
-        let changed = self.apply_effective_monitor_rules(rules)?;
+        let changed = !self.defer_while_inactive() && self.apply_effective_monitor_rules(rules)?;
         self.monitor_rules = rules.to_vec();
         self.runtime_monitor_rules = None;
         self.recovery_monitor_rules = None;
@@ -60,11 +60,22 @@ impl NativeBackend {
         rules: &[sweets_config::MonitorRule],
     ) -> Result<bool, NativeBackendError> {
         let effective = merge_monitor_rules(&self.monitor_rules, rules);
-        let changed = self.apply_effective_monitor_rules(&effective)?;
+        let changed =
+            !self.defer_while_inactive() && self.apply_effective_monitor_rules(&effective)?;
         self.runtime_monitor_rules = Some(rules.to_vec());
         self.recovery_monitor_rules = None;
         self.adaptive_sync_transition_failures.clear();
         Ok(changed)
+    }
+
+    /// while another session owns DRM a rebuild can only fail, and the shared
+    /// config makes that routine; activation applies the requested rules instead
+    fn defer_while_inactive(&self) -> bool {
+        if self.rendering_active() {
+            return false;
+        }
+        info!("monitor rules apply when this session is active again");
+        true
     }
 
     fn apply_effective_monitor_rules(
