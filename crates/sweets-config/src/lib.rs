@@ -40,12 +40,12 @@ mod switch;
 mod window;
 
 pub use animation::{
-    ANIMATION_DURATION_MAX_MS, AnimationCurve, AnimationDuration, AnimationSpec, AnimationsConfig,
-    EDGELESS_DIRECTION, LayerAnimationSpec, SlideDistance, SlideOrigin,
-    SpecialWorkspaceAnimationSpec, WindowAnimationDirection, WindowAnimationDistance,
-    WindowAnimationFamily, WindowAnimationRule, WindowAnimationScale, WindowAnimationSpec,
-    WindowAnimationType, WindowOpenAnimationSpec, WorkspaceAnimationDirection,
-    WorkspaceAnimationSpec,
+    ANIMATION_DURATION_MAX_MS, ANIMATION_SHADER_MAX_BYTES, AnimationCurve, AnimationDuration,
+    AnimationShader, AnimationShaders, AnimationSpec, AnimationsConfig, EDGELESS_DIRECTION,
+    LayerAnimationSpec, SlideDistance, SlideOrigin, SpecialWorkspaceAnimationSpec,
+    WindowAnimationDirection, WindowAnimationDistance, WindowAnimationFamily, WindowAnimationRule,
+    WindowAnimationScale, WindowAnimationSpec, WindowAnimationType, WindowOpenAnimationSpec,
+    WorkspaceAnimationDirection, WorkspaceAnimationSpec,
 };
 pub use appearance::{
     AppearancePolicy, BlockOutFrom, CaptureKind, DimAround, DimState, IdleInhibitMode,

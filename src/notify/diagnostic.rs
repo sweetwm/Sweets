@@ -32,6 +32,10 @@ impl ConfigErrorBarContent {
         Self::new("APPLY ERROR", Some(path), &error.to_string())
     }
 
+    pub(crate) fn shader_error(path: &Path, error: impl std::fmt::Display) -> Self {
+        Self::new("SHADER ERROR", Some(path), &error.to_string())
+    }
+
     fn new(badge: &'static str, path: Option<&Path>, detail: &str) -> Self {
         let (line, message) = split_lua_location(detail);
         let source = path.map(|path| source_label(path, line));

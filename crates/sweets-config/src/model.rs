@@ -31,6 +31,7 @@ pub struct Config {
     blur: BlurConfig,
     shadow: ShadowConfig,
     animations: AnimationsConfig,
+    animation_shaders: crate::AnimationShaders,
     window: WindowConfig,
     notify: NotifyConfig,
     mode_indicator: ModeIndicatorConfig,
@@ -128,6 +129,11 @@ impl Config {
     /// typed animation policy. Slice 1 has no runtime presentation consumer
     pub fn animations(&self) -> AnimationsConfig {
         self.animations
+    }
+
+    /// user shader sources for the families whose type is `shader`
+    pub fn animation_shaders(&self) -> &crate::AnimationShaders {
+        &self.animation_shaders
     }
 
     /// managed-window compositor appearance.
@@ -379,6 +385,10 @@ impl Config {
         &mut self.animations
     }
 
+    pub(crate) fn animation_shaders_mut(&mut self) -> &mut crate::AnimationShaders {
+        &mut self.animation_shaders
+    }
+
     pub(crate) fn window_mut(&mut self) -> &mut WindowConfig {
         &mut self.window
     }
@@ -512,6 +522,7 @@ impl Config {
             blur: BlurConfig::default(),
             shadow: ShadowConfig::default(),
             animations: AnimationsConfig::default(),
+            animation_shaders: crate::AnimationShaders::default(),
             window: WindowConfig::default(),
             notify: NotifyConfig::default(),
             mode_indicator: ModeIndicatorConfig::default(),

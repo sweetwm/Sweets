@@ -35,6 +35,7 @@ use crate::{
     },
 };
 
+pub(crate) mod animation_shader;
 mod animation_snapshot;
 mod blur;
 mod capture;
@@ -109,6 +110,7 @@ render_elements! {
     ClippedRoundedSurface=CropRenderElement<RoundedSurfaceRenderElement>,
     FullDamageClippedRoundedSurface=FullCommitDamage<CropRenderElement<RoundedSurfaceRenderElement>>,
     ClippedRoundedSnapshotTexture=CropRenderElement<RoundedTextureRenderElement>,
+    AnimationShader=CropRenderElement<smithay::backend::renderer::gles::element::TextureShaderElement>,
     HdrOutput=color::HdrEncodeElement,
     HdrCursor=color::HdrCursorElement,
 }

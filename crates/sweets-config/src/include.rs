@@ -50,7 +50,7 @@ impl SourceLoader {
     pub(crate) fn enter_root(&mut self, path: &Path) -> Result<SourceFile, String> {
         let observed = absolute_lexical(path)?;
         let canonical = self.resolve_source(observed, None)?;
-        let source = self.read_source(canonical)?;
+        let source = self.read_source(canonical, MAX_SOURCE_BYTES)?;
         let root = source
             .canonical
             .parent()
@@ -91,9 +91,28 @@ impl SourceLoader {
                 self.chain(&canonical)
             ));
         }
-        let source = self.read_source(canonical)?;
+        let source = self.read_source(canonical, MAX_SOURCE_BYTES)?;
         self.push(source.canonical.clone(), root)?;
         Ok(source)
+    }
+
+    /// reads a non-Lua file named relative to the current source, under the
+    /// same root, limits and change stamps as an include; one file may be read
+    /// more than once
+    pub(crate) fn read_asset(&mut self, argument: &str, limit: u64) -> Result<SourceFile, String> {
+        let frame = self.stack.last().ok_or_else(|| {
+            "a shader path requires a configuration loaded from a file".to_owned()
+        })?;
+        let including_path = frame.canonical.clone();
+        let root = frame.root.clone();
+        validate_relative(argument)?;
+        let observed = including_path
+            .parent()
+            .ok_or_else(|| "including source has no parent directory".to_owned())?
+            .join(argument);
+        validate_path_length(&observed)?;
+        let canonical = self.resolve_source(observed, Some(&root))?;
+        self.read_source(canonical, limit)
     }
 
     pub(crate) fn leave(&mut self) {
@@ -181,7 +200,7 @@ impl SourceLoader {
         Ok(canonical)
     }
 
-    fn read_source(&mut self, canonical: PathBuf) -> Result<SourceFile, String> {
+    fn read_source(&mut self, canonical: PathBuf, limit: u64) -> Result<SourceFile, String> {
         let file = File::open(&canonical).map_err(|error| {
             self.mark_failure(&canonical);
             format!("cannot open configuration source: {error}")
@@ -200,11 +219,11 @@ impl SourceLoader {
                 "configuration source count exceeds {CONFIG_SOURCE_FILE_LIMIT}"
             ));
         }
-        if metadata.len() > MAX_SOURCE_BYTES {
+        if metadata.len() > limit {
             self.mark_failure(&canonical);
             self.source_limit_failure = true;
             return Err(format!(
-                "configuration source exceeds the {MAX_SOURCE_BYTES}-byte per-file limit"
+                "configuration source exceeds the {limit}-byte per-file limit"
             ));
         }
         let next_bytes = self.aggregate_bytes.saturating_add(metadata.len());
@@ -215,7 +234,7 @@ impl SourceLoader {
                 "configuration sources exceed the {CONFIG_SOURCE_AGGREGATE_BYTES}-byte aggregate limit"
             ));
         }
-        let bytes = read_bounded(file).map_err(|error| {
+        let bytes = read_bounded(file, limit).map_err(|error| {
             self.mark_failure(&canonical);
             if error.kind() == io::ErrorKind::FileTooLarge {
                 self.source_limit_failure = true;
@@ -296,10 +315,10 @@ fn validate_path_length(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn read_bounded(file: File) -> io::Result<Vec<u8>> {
+fn read_bounded(file: File, limit: u64) -> io::Result<Vec<u8>> {
     let mut source = Vec::new();
-    file.take(MAX_SOURCE_BYTES + 1).read_to_end(&mut source)?;
-    if source.len() as u64 > MAX_SOURCE_BYTES {
+    file.take(limit + 1).read_to_end(&mut source)?;
+    if source.len() as u64 > limit {
         return Err(io::Error::new(
             io::ErrorKind::FileTooLarge,
             "configuration source grew beyond its per-file limit",

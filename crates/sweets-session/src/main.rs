@@ -106,7 +106,8 @@ fn configure_session_environment(command: &mut Command) {
 }
 
 /// the filter a debug-log session runs with when the user set none.
-const DEBUG_LOG_FILTER: &str = "sweets=info,sweets::shell=debug,sweets::rendering=debug";
+const DEBUG_LOG_FILTER: &str = "sweets=info,sweets::shell=debug,sweets::rendering=debug,\
+    smithay::backend::renderer::gles::shaders=error";
 
 fn configure_debug_log_environment(command: &mut Command) {
     if env::var_os("RUST_LOG").is_none() {

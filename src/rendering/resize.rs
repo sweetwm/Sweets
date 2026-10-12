@@ -652,7 +652,7 @@ fn render_frozen_content(
 }
 
 /// the physical rectangle a texture drawn over `content` keeps, or `None` when `clip` removes it
-fn texture_crop(
+pub(super) fn texture_crop(
     content: Rectangle<i32, Logical>,
     clip: Option<Rectangle<i32, Logical>>,
     output: SceneOutput<'_>,

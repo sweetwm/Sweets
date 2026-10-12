@@ -228,6 +228,10 @@ impl NestedBackend {
         self.powered
     }
 
+    pub(crate) fn renderer_mut(&mut self) -> &mut GlesRenderer {
+        self.graphics.renderer()
+    }
+
     pub(crate) fn invalidate_scene_resources(&mut self) {
         self.scene_renderer.release_optimized_blur();
         self.damage_tracker = OutputDamageTracker::from_output(&self.output);
