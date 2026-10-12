@@ -85,6 +85,15 @@ pub(crate) enum CloseOutcome {
     Locked,
 }
 
+/// whether activating a window may end another window's fullscreen or
+/// maximize on its workspace
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CoverPolicy {
+    /// only the user's own choice of window may do this
+    Exit,
+    Keep,
+}
+
 use appearance::AppearanceRuleSet;
 pub(crate) use layer::{
     LayerAnimationRefusal, LayerAppearanceUpdate, LayerScene, LayerShellSnapshot,
@@ -442,7 +451,9 @@ impl ShellState {
         if reveal == Some(RevealIntent::Policy) {
             let redirected = self.explicit_modal_focus_target(id);
             if redirected != id {
-                return self.activate_toplevel_by_id(redirected).1;
+                return self
+                    .activate_toplevel_by_id(redirected, CoverPolicy::Keep)
+                    .1;
             }
         }
         let shared_slot = self.focus_can_change_presentation(id, reveal);
@@ -471,6 +482,7 @@ impl ShellState {
     pub(crate) fn activate_toplevel_by_id(
         &mut self,
         id: ViewId,
+        cover: CoverPolicy,
     ) -> (bool, Option<KeyboardFocusChange>) {
         let Some(surface) = self
             .views
@@ -480,7 +492,7 @@ impl ShellState {
         else {
             return (false, None);
         };
-        self.activate_toplevel(&surface)
+        self.activate_toplevel(&surface, cover)
     }
 
     pub(crate) fn focus_toplevel_automatically(
@@ -510,6 +522,7 @@ impl ShellState {
     pub(crate) fn activate_toplevel(
         &mut self,
         surface: &WlSurface,
+        cover: CoverPolicy,
     ) -> (bool, Option<KeyboardFocusChange>) {
         let Some(requested) = self
             .views
@@ -546,10 +559,16 @@ impl ShellState {
         if switched {
             self.settle_window_close_fades();
         }
+        // a covered window is hidden, so the capture above already holds the cover
+        let uncovered = cover == CoverPolicy::Exit && self.desktop.exit_cover_over(id);
         let focused = self.desktop.focus(id);
         // activation is an explicit request, so it scrolls the window into view
         let revealed = self.desktop.reveal_view(id);
-        if restored || (was_hidden && switched) || (shared_slot && (focused || revealed)) {
+        if restored
+            || uncovered
+            || (was_hidden && switched)
+            || (shared_slot && (focused || revealed))
+        {
             if restored && animate_restore {
                 self.stage_minimize_transaction(id, true);
             } else {

@@ -243,7 +243,9 @@ impl State {
         if self.is_session_locked() {
             return;
         }
-        let (managed, change) = self.shell.activate_toplevel(surface);
+        let (managed, change) = self
+            .shell
+            .activate_toplevel(surface, crate::shell::CoverPolicy::Exit);
         if !managed {
             return;
         }

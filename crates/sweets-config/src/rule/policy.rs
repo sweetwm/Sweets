@@ -209,6 +209,7 @@ pub struct OpeningPolicy {
     pub(crate) maximize_requests: Option<bool>,
     pub(crate) minimize_requests: Option<bool>,
     pub(crate) fullscreen_requests: Option<bool>,
+    pub(crate) stacking_requests: Option<bool>,
 }
 
 impl OpeningPolicy {
@@ -358,6 +359,11 @@ impl OpeningPolicy {
         self.fullscreen_requests
     }
 
+    /// X11 window may ask to go above or below other windows
+    pub fn stacking_requests(&self) -> Option<bool> {
+        self.stacking_requests
+    }
+
     pub(crate) fn validated(self) -> Result<Self, RuleResolutionError> {
         self.validate()?;
         Ok(self)
@@ -449,6 +455,9 @@ impl OpeningPolicy {
         }
         if later.fullscreen_requests.is_some() {
             self.fullscreen_requests = later.fullscreen_requests;
+        }
+        if later.stacking_requests.is_some() {
+            self.stacking_requests = later.stacking_requests;
         }
     }
 

@@ -53,7 +53,7 @@ impl State {
                 self.refresh_switcher_overlay();
             }
             SwitcherStep::Committed(target) => {
-                self.focus_view(target);
+                self.focus_view(target, crate::shell::CoverPolicy::Exit);
             }
             SwitcherStep::Refused => {
                 debug!("declined a recent-windows step with nothing else to select");
@@ -138,7 +138,7 @@ impl State {
             self.hide_switcher_overlay();
         }
         if let Some(selected) = selected {
-            self.focus_view(selected);
+            self.focus_view(selected, crate::shell::CoverPolicy::Exit);
         }
     }
 

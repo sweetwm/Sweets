@@ -128,6 +128,7 @@ fn parse_rule(
     let mut maximize_requests = None;
     let mut minimize_requests = None;
     let mut fullscreen_requests = None;
+    let mut stacking_requests = None;
     let mut opacity = crate::OpacityStates::default();
     let mut dim_inactive = None;
     let mut dim_around = None;
@@ -323,6 +324,14 @@ fn parse_rule(
                 )?);
                 Ok(())
             }
+            "stacking_requests" if api.accepts_opening() => {
+                opening_property = true;
+                stacking_requests = Some(boolean_value(
+                    value,
+                    &format!("{} stacking_requests", api.context()),
+                )?);
+                Ok(())
+            }
             "opacity" if api.accepts_appearance() => {
                 appearance_property = true;
                 opacity = crate::appearance::lua::parse_opacity_states(
@@ -462,6 +471,7 @@ fn parse_rule(
         maximize_requests,
         minimize_requests,
         fullscreen_requests,
+        stacking_requests,
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;

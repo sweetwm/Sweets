@@ -95,6 +95,7 @@ pub(crate) enum ClientStateRequest {
     Maximize,
     Minimize,
     Fullscreen,
+    Stacking,
 }
 
 impl ClientStateRequest {
@@ -103,6 +104,7 @@ impl ClientStateRequest {
             Self::Maximize => "maximize",
             Self::Minimize => "minimize",
             Self::Fullscreen => "fullscreen",
+            Self::Stacking => "stacking",
         }
     }
 }
@@ -465,6 +467,7 @@ fn client_state_request_allowed(
         ClientStateRequest::Maximize => policy.maximize_requests(),
         ClientStateRequest::Minimize => policy.minimize_requests(),
         ClientStateRequest::Fullscreen => policy.fullscreen_requests(),
+        ClientStateRequest::Stacking => policy.stacking_requests(),
     });
     configured != Some(false)
 }
@@ -491,34 +494,40 @@ mod tests {
                     minimize_requests = true,
                     fullscreen_requests = false,
                 })
+                sweets.window_rule({ app_id = "wine", stacking_requests = false })
             "#,
         )
         .unwrap_or_else(|error| panic!("request rule should load: {error}"));
-        let policy = config
-            .resolve_opening_policy(&ViewIdentity::xdg(
-                Some("game".to_owned()),
-                None,
-                false,
-                false,
-            ))
-            .unwrap_or_else(|error| panic!("request rule should resolve: {error}"));
-
-        assert!(client_state_request_allowed(
-            None,
-            ClientStateRequest::Maximize
-        ));
-        assert!(!client_state_request_allowed(
-            Some(&policy),
-            ClientStateRequest::Maximize
-        ));
-        assert!(client_state_request_allowed(
-            Some(&policy),
-            ClientStateRequest::Minimize
-        ));
-        assert!(!client_state_request_allowed(
-            Some(&policy),
-            ClientStateRequest::Fullscreen
-        ));
+        let policy = |app_id: &str| {
+            config
+                .resolve_opening_policy(&ViewIdentity::xdg(
+                    Some(app_id.to_owned()),
+                    None,
+                    false,
+                    false,
+                ))
+                .unwrap_or_else(|error| panic!("request rule should resolve: {error}"))
+        };
+        let (game, wine) = (policy("game"), policy("wine"));
+        let requests = [
+            ClientStateRequest::Maximize,
+            ClientStateRequest::Minimize,
+            ClientStateRequest::Fullscreen,
+            ClientStateRequest::Stacking,
+        ];
+        for (request, game_allowed) in requests.into_iter().zip([false, true, false, true]) {
+            assert!(client_state_request_allowed(None, request), "{request:?}");
+            assert_eq!(
+                client_state_request_allowed(Some(&game), request),
+                game_allowed,
+                "game {request:?}"
+            );
+            assert_eq!(
+                client_state_request_allowed(Some(&wine), request),
+                request != ClientStateRequest::Stacking,
+                "wine {request:?}"
+            );
+        }
     }
 
     #[test]

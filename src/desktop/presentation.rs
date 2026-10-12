@@ -137,6 +137,21 @@ impl DesktopState {
             .map(|bounds| self.gaps_for_workspace(workspace).maximize_bounds(bounds))
     }
 
+    /// returns another window covering `id`'s workspace to normal
+    pub(crate) fn exit_cover_over(&mut self, id: ViewId) -> bool {
+        let Some(workspace) = self.view(id).map(|view| view.workspace) else {
+            return false;
+        };
+        let Some(cover) = self
+            .cover_for_workspace(workspace)
+            .filter(|cover| *cover != id)
+        else {
+            return false;
+        };
+        tracing::debug!(?id, ?cover, "explicit focus exits the workspace cover");
+        self.set_presentation(cover, ViewPresentation::Normal)
+    }
+
     pub(super) fn exit_cover(&mut self, workspace: WorkspaceRef) -> bool {
         let Some(id) = self.cover_for_workspace(workspace) else {
             return false;

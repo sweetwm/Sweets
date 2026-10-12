@@ -56,11 +56,11 @@ impl State {
         }
     }
 
-    pub(crate) fn focus_view(&mut self, id: ViewId) -> bool {
+    pub(crate) fn focus_view(&mut self, id: ViewId, cover: crate::shell::CoverPolicy) -> bool {
         if self.is_session_locked() {
             return false;
         }
-        let (managed, change) = self.shell.activate_toplevel_by_id(id);
+        let (managed, change) = self.shell.activate_toplevel_by_id(id, cover);
         if !managed {
             return false;
         }
@@ -118,7 +118,7 @@ impl State {
         let Some(target) = self.shell.urgent_focus_target() else {
             return false;
         };
-        self.focus_view(target)
+        self.focus_view(target, crate::shell::CoverPolicy::Exit)
     }
 
     pub(crate) fn swap_with_master(&mut self) -> bool {

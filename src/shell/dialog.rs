@@ -159,7 +159,9 @@ impl ShellState {
         if let Some(current) = self.desktop.focused() {
             let target = self.explicit_modal_focus_target(current);
             if target != current {
-                return self.activate_toplevel_by_id(target).1;
+                return self
+                    .activate_toplevel_by_id(target, super::CoverPolicy::Keep)
+                    .1;
             }
         }
         self.deliver_keyboard_focus()
