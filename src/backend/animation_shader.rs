@@ -67,13 +67,10 @@ impl Backend {
     ) -> Vec<AnimationShaderError> {
         let mut failures = Vec::new();
         self.for_each_renderer(|renderer, label| {
-            match animation_shader::compile(renderer, shaders, label) {
-                Ok(programs) => animation_shader::install(renderer, programs),
-                Err(error) => {
-                    animation_shader::install(renderer, CompiledAnimationShaders::default());
-                    failures.push(error);
-                }
-            }
+            let (programs, errors) =
+                animation_shader::compile_best_effort(renderer, shaders, label);
+            animation_shader::install(renderer, programs);
+            failures.extend(errors);
         });
         if let Self::Native(backend) = self {
             backend.set_animation_shaders(shaders);

@@ -37,6 +37,7 @@ struct InstalledShaders(RefCell<CompiledAnimationShaders>);
 #[derive(Clone, Default)]
 pub(crate) struct CompiledAnimationShaders {
     window_open: Option<GlesTexProgram>,
+    window_close: Option<GlesTexProgram>,
 }
 
 #[derive(Debug)]
@@ -70,34 +71,74 @@ pub(crate) fn compile(
     shaders: &sweets_config::AnimationShaders,
     renderer_name: &str,
 ) -> Result<CompiledAnimationShaders, AnimationShaderError> {
-    let window_open = shaders
-        .window_open()
-        .map(|shader| {
-            let started = std::time::Instant::now();
-            let program = compile_one(renderer, shader.source()).map_err(|error| {
-                tracing::warn!(
-                    family = "window_open",
-                    renderer = renderer_name,
-                    path = %shader.path().display(),
-                    %error,
-                    "animation shader did not compile"
-                );
-                AnimationShaderError {
-                    family: "window_open",
-                    renderer: renderer_name.to_owned(),
-                    path: shader.path().to_path_buf(),
-                }
-            })?;
-            tracing::debug!(
-                family = "window_open",
-                renderer = renderer_name,
-                elapsed_us = started.elapsed().as_micros(),
-                "compiled animation shader"
-            );
-            Ok(program)
+    Ok(CompiledAnimationShaders {
+        window_open: compile_family(
+            renderer,
+            shaders.window_open(),
+            "window_open",
+            renderer_name,
+        )?,
+        window_close: compile_family(
+            renderer,
+            shaders.window_close(),
+            "window_close",
+            renderer_name,
+        )?,
+    })
+}
+
+/// compiles each family on its own, so one that fails draws a fade and the
+/// other keeps its shader
+pub(crate) fn compile_best_effort(
+    renderer: &mut GlesRenderer,
+    shaders: &sweets_config::AnimationShaders,
+    renderer_name: &str,
+) -> (CompiledAnimationShaders, Vec<AnimationShaderError>) {
+    let mut failures = Vec::new();
+    let mut family = |shader, name| {
+        compile_family(renderer, shader, name, renderer_name).unwrap_or_else(|error| {
+            failures.push(error);
+            None
         })
-        .transpose()?;
-    Ok(CompiledAnimationShaders { window_open })
+    };
+    let compiled = CompiledAnimationShaders {
+        window_open: family(shaders.window_open(), "window_open"),
+        window_close: family(shaders.window_close(), "window_close"),
+    };
+    (compiled, failures)
+}
+
+fn compile_family(
+    renderer: &mut GlesRenderer,
+    shader: Option<&sweets_config::AnimationShader>,
+    family: &'static str,
+    renderer_name: &str,
+) -> Result<Option<GlesTexProgram>, AnimationShaderError> {
+    let Some(shader) = shader else {
+        return Ok(None);
+    };
+    let started = std::time::Instant::now();
+    let program = compile_one(renderer, shader.source()).map_err(|error| {
+        tracing::warn!(
+            family,
+            renderer = renderer_name,
+            path = %shader.path().display(),
+            %error,
+            "animation shader did not compile"
+        );
+        AnimationShaderError {
+            family,
+            renderer: renderer_name.to_owned(),
+            path: shader.path().to_path_buf(),
+        }
+    })?;
+    tracing::debug!(
+        family,
+        renderer = renderer_name,
+        elapsed_us = started.elapsed().as_micros(),
+        "compiled animation shader"
+    );
+    Ok(Some(program))
 }
 
 fn compile_one(
@@ -139,6 +180,14 @@ pub(super) fn window_open_program(renderer: &GlesRenderer) -> Option<GlesTexProg
         .user_data()
         .get::<InstalledShaders>()
         .and_then(|installed| installed.0.borrow().window_open.clone())
+}
+
+pub(super) fn window_close_program(renderer: &GlesRenderer) -> Option<GlesTexProgram> {
+    renderer
+        .egl_context()
+        .user_data()
+        .get::<InstalledShaders>()
+        .and_then(|installed| installed.0.borrow().window_close.clone())
 }
 
 /// one frame of a shader transition
@@ -220,9 +269,9 @@ pub(super) fn element(
     CropRenderElement::from_element(element, output.scale, crop).map(Into::into)
 }
 
-/// a stable value in `0..1` for one transition, so a reversal keeps its noise
-pub(super) fn seed(view: u64, generation: u64) -> f32 {
-    let mut value = view ^ generation.rotate_left(32) ^ 0x9e37_79b9_7f4a_7c15;
+/// a stable value in `0..1` for one window, so its open and close share their noise
+pub(super) fn seed(view: u64) -> f32 {
+    let mut value = view ^ 0x9e37_79b9_7f4a_7c15;
     value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     value ^= value >> 31;

@@ -183,11 +183,21 @@ impl WindowVisibilityFade {
         outer: LayoutRect,
         spec: Option<ResolvedVisibility>,
     ) -> Self {
+        Self::held_at(generation, outer, spec, 1.0)
+    }
+
+    /// the same, held at visibility: a close taking over a shader opening
+    pub(in crate::shell) fn held_at(
+        generation: TransitionGeneration,
+        outer: LayoutRect,
+        spec: Option<ResolvedVisibility>,
+        visibility: f32,
+    ) -> Self {
         Self::at(
             generation,
             outer,
             spec,
-            1.0,
+            visibility.clamp(0.0, 1.0),
             VisibilityPhase::Waiting(VisibilityDirection::Out),
         )
     }

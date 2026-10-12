@@ -96,6 +96,8 @@ pub(super) struct ClosingRenderCache {
     active: HashMap<(ImageId, TransitionGeneration), String>,
     live: HashSet<(ImageId, TransitionGeneration)>,
     objects: HashMap<(ImageId, TransitionGeneration), CachedCloseObject>,
+    /// shader closes already logged as drawn with the fade instead
+    shader_fallbacks: HashSet<(ImageId, TransitionGeneration)>,
 }
 
 impl ClosingRenderCache {
@@ -195,6 +197,30 @@ impl ClosingRenderCache {
             .get(&key)
             .map(|cached| (cached.texture.clone(), cached.bounds))
             .ok_or(CloseRenderError::MissingSnapshot)?;
+        if close.effect == sweets_config::WindowAnimationType::Shader
+            && let Some(program) = self.shader_program(renderer, close)
+        {
+            let window = Rectangle::new(close.outer.location.into(), close.outer.size.into());
+            let view = match close.image {
+                ImageId::View(view) => view.number(),
+                _ => 0,
+            };
+            return super::animation_shader::element(
+                renderer,
+                super::animation_shader::ShaderFrame {
+                    program,
+                    texture,
+                    texture_bounds: bounds,
+                    window,
+                    visibility: close.alpha,
+                    direction: -1.0,
+                    seed: super::animation_shader::seed(view),
+                    clip: None,
+                },
+                output,
+            )
+            .ok_or(CloseRenderError::Mapping);
+        }
         resize_texture_element(
             renderer,
             texture,
@@ -207,11 +233,33 @@ impl ClosingRenderCache {
         .ok_or(CloseRenderError::Mapping)
     }
 
+    /// this renderer's `window_close` program, or `None` to draw the fade
+    fn shader_program(
+        &mut self,
+        renderer: &GlesRenderer,
+        close: &SceneCloseFade,
+    ) -> Option<smithay::backend::renderer::gles::GlesTexProgram> {
+        let program = super::animation_shader::window_close_program(renderer);
+        if program.is_none()
+            && self
+                .shader_fallbacks
+                .insert((close.image, close.generation))
+        {
+            tracing::debug!(
+                image = ?close.image,
+                generation = close.generation.get(),
+                "shader close drawn as a fade: no window_close program on this renderer"
+            );
+        }
+        program
+    }
+
     pub(super) fn finish_frame(&mut self, output_name: &str) {
         let retired = retired_close_objects(&self.active, &self.live, output_name);
         for key in retired {
             self.active.remove(&key);
             self.objects.remove(&key);
+            self.shader_fallbacks.remove(&key);
         }
     }
 }

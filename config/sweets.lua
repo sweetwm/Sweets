@@ -79,6 +79,15 @@ sweets.special({
     blur = false,
 })
 
+-- Animations are off by default. Windows can open and close with your own
+-- GLSL: copy share/sweets/shaders/reveal.glsl or dissolve.glsl into a
+-- shaders folder next to your sweets.lua.
+-- sweets.animations({
+--     enabled = true,
+--     window_open = { type = "shader", shader = "shaders/reveal.glsl" },
+--     window_close = { type = "shader", shader = "shaders/reveal.glsl" },
+-- })
+
 -- === Input ===
 
 sweets.cursor({
