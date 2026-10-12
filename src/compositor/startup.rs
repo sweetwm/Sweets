@@ -145,7 +145,7 @@ impl Runtime {
             .context("cloning the Wayland display poll descriptor")?;
 
         let mut native_sources = None;
-        let backend = match mode {
+        let mut backend = match mode {
             BackendMode::Nested => {
                 let (backend, events) =
                     NestedBackend::new(&display.handle(), config.general().background().as_f32())
@@ -231,6 +231,14 @@ impl Runtime {
                 Backend::Native(Box::new(backend))
             }
         };
+        let shader_failures =
+            backend.install_animation_shaders_best_effort(config.animation_shaders());
+        if let Some(error) = shader_failures.first() {
+            compositor.show_config_error(
+                ConfigErrorBarContent::shader_error(error.path(), error),
+                config.notify(),
+            );
+        }
         backend.log_policy_selector_resolutions(config.workspace_rules(), config.window_rules());
         compositor.place_pointer_at_startup();
         compositor.deferred_commits =

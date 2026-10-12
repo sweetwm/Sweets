@@ -232,6 +232,59 @@ fn included_unknown_globals_identify_the_failing_leaf() -> Result<(), Box<dyn Er
     Ok(())
 }
 
+#[test]
+fn animation_shaders_load_through_the_source_boundary() -> Result<(), Box<dyn Error>> {
+    let fixture = Fixture::new("shader")?;
+    let shader = "vec4 sweets_window(vec2 c) { return sweets_sample(c); }\n";
+    fixture.write("shaders/open.glsl", shader)?;
+    let open = |fields: &str| {
+        format!("sweets.animations({{ window_open = {{ type = \"shader\", {fields} }} }})")
+    };
+    fixture.write("sweets.lua", &open(r#"shader = "shaders/open.glsl""#))?;
+    let attempt = load_explicit_attempt(fixture.path("sweets.lua"))?;
+    assert!(attempt.source_graph().sources().iter().any(|source| {
+        source
+            .canonical()
+            .is_some_and(|path| path.ends_with("shaders/open.glsl"))
+    }));
+    let loaded = attempt.into_result()?;
+    let open_shader = loaded.config().animation_shaders().window_open();
+    assert_eq!(open_shader.map(|shader| &**shader.source()), Some(shader));
+    assert_eq!(
+        loaded.config().animations().window_open().effect(),
+        sweets_config::WindowAnimationType::Shader
+    );
+
+    fixture.write("shaders/versioned.glsl", "// wipe\n#version 300 es\n")?;
+    fixture.write("big.glsl", &"/".repeat(64 * 1024 + 1))?;
+    let rejected = [
+        (open(r#"shader = "missing.glsl""#), "cannot resolve"),
+        (open(r#"shader = "../outside.glsl""#), "must not contain `..`"),
+        (open(r#"shader = "shaders/versioned.glsl""#), "versioned.glsl:2:"),
+        (open(r#"shader = "big.glsl""#), "byte per-file limit"),
+        (open(r#"scale = 0.5, shader = "shaders/open.glsl""#), "does nothing"),
+        (open(""), "requires shader"),
+        (
+            r#"sweets.animations({ window_open = { shader = "shaders/open.glsl" } })"#.to_owned(),
+            "requires type = \"shader\"",
+        ),
+        (
+            r#"sweets.animations({ window_close = { type = "shader" } })"#.to_owned(),
+            "cannot be shader",
+        ),
+        (
+            r#"sweets.window_rule({ app_id = "foot", animation = { open = { type = "shader" } } })"#
+                .to_owned(),
+            "cannot be shader",
+        ),
+    ];
+    for (source, expected) in rejected {
+        fixture.write("sweets.lua", &source)?;
+        assert_error_contains(&fixture.path("sweets.lua"), expected);
+    }
+    Ok(())
+}
+
 fn assert_error_contains(path: &Path, expected: &str) {
     let error = load_explicit(path).expect_err("configuration unexpectedly loaded");
     assert!(

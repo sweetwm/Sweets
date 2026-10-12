@@ -269,6 +269,10 @@ impl HeadlessBackend {
         Some(changed)
     }
 
+    pub(crate) fn renderer_mut(&mut self) -> &mut GlesRenderer {
+        &mut self.renderer
+    }
+
     pub(crate) fn invalidate_scene_resources(&mut self) {
         for output in &mut self.outputs {
             output.scene_renderer.release_optimized_blur();

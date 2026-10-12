@@ -183,6 +183,10 @@ impl NativeDrmDevice {
         &self.path
     }
 
+    pub(super) fn renderer_mut(&mut self) -> &mut smithay::backend::renderer::gles::GlesRenderer {
+        self.gpu.renderer()
+    }
+
     pub(super) fn outputs(&self) -> impl Iterator<Item = &NativeOutput> {
         self.outputs.iter()
     }

@@ -34,6 +34,8 @@ use smithay::{
 };
 use tracing::{debug, info, warn};
 
+use crate::rendering::animation_shader;
+
 use self::{
     connector::ConnectorProbe,
     device::{NativeDrmDevice, RetireReason},
@@ -82,6 +84,8 @@ pub(crate) struct NativeBackend {
     panel_policy: crate::backend::output_config::PanelPolicy,
     session_access: NativeSessionAccess,
     shutdown_complete: bool,
+    /// the installed animation shaders, compiled again for a GPU that appears later
+    animation_shaders: sweets_config::AnimationShaders,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -151,6 +155,7 @@ impl NativeBackend {
             panel_policy: crate::backend::output_config::PanelPolicy::default(),
             session_access,
             shutdown_complete: false,
+            animation_shaders: sweets_config::AnimationShaders::default(),
         };
         if backend.session.is_active() {
             backend
@@ -489,7 +494,13 @@ impl NativeBackend {
             self.render_config,
             self.forced_hdr.clone(),
         ) {
-            Ok((device, source)) => {
+            Ok((mut device, source)) => {
+                let label = device.path().display().to_string();
+                let renderer = device.renderer_mut();
+                match animation_shader::compile(renderer, &self.animation_shaders, &label) {
+                    Ok(compiled) => animation_shader::install(renderer, compiled),
+                    Err(error) => warn!(%error, "animation shaders fall back to fade on a new GPU"),
+                }
                 self.devices.insert(device_id, device);
                 Some(source)
             }
@@ -509,6 +520,25 @@ impl NativeBackend {
         self.devices
             .values()
             .any(|device| device.outputs().next().is_some())
+    }
+
+    /// every GPU renderer with a label for logs, in a stable order
+    pub(crate) fn for_each_renderer(
+        &mut self,
+        mut visit: impl FnMut(&mut smithay::backend::renderer::gles::GlesRenderer, &str),
+    ) {
+        let mut ids = self.devices.keys().copied().collect::<Vec<_>>();
+        ids.sort_unstable();
+        for id in ids {
+            if let Some(device) = self.devices.get_mut(&id) {
+                let label = device.path().display().to_string();
+                visit(device.renderer_mut(), &label);
+            }
+        }
+    }
+
+    pub(crate) fn set_animation_shaders(&mut self, shaders: &sweets_config::AnimationShaders) {
+        self.animation_shaders = shaders.clone();
     }
 
     pub(crate) fn invalidate_scene_resources(&mut self) {

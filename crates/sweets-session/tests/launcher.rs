@@ -79,8 +79,9 @@ fn a_debug_log_session_is_verbose_and_defers_to_an_explicit_filter() {
     let log = fs::read_to_string(&default_log)
         .unwrap_or_else(|error| panic!("cannot read debug log: {error}"));
     assert!(
-        log.lines()
-            .any(|line| line == "RUST_LOG=sweets=info,sweets::shell=debug,sweets::rendering=debug"),
+        log.lines().any(|line| line
+            == "RUST_LOG=sweets=info,sweets::shell=debug,sweets::rendering=debug,\
+                    smithay::backend::renderer::gles::shaders=error"),
         "debug-log session did not raise the filter"
     );
 

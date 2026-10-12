@@ -7,7 +7,7 @@ use smithay::{
     },
     utils::{Logical, Rectangle},
 };
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::{
     animation::TransitionGeneration,
@@ -33,6 +33,8 @@ pub(super) struct OpeningRenderCache {
     live: HashSet<(ViewId, TransitionGeneration)>,
     pending: HashMap<(ViewId, TransitionGeneration), PendingOpeningTexture>,
     transform_objects: HashMap<(ViewId, TransitionGeneration), CachedTransformObject>,
+    /// shader openings already logged as drawn with the fade instead
+    shader_fallbacks: HashSet<(ViewId, TransitionGeneration)>,
     failed: bool,
 }
 
@@ -100,7 +102,8 @@ impl OpeningRenderCache {
             sweets_config::WindowAnimationType::Zoom => {
                 self.prepare_transform(renderer, snapshots, fill, open, output)
             }
-            sweets_config::WindowAnimationType::Slide => {
+            sweets_config::WindowAnimationType::Slide
+            | sweets_config::WindowAnimationType::Shader => {
                 self.prepare_transform(renderer, snapshots, fill, open, output)
             }
         };
@@ -237,7 +240,27 @@ impl OpeningRenderCache {
             open.geometry_outer.location.into(),
             open.geometry_outer.size.into(),
         );
-        let element = if texture_clipped_away(geometry, open.clip, output) {
+        let program = (open.effect == sweets_config::WindowAnimationType::Shader)
+            .then(|| self.shader_program(renderer, open))
+            .flatten();
+        let element = if let Some(program) = program {
+            super::animation_shader::element(
+                renderer,
+                super::animation_shader::ShaderFrame {
+                    program,
+                    texture: texture.clone(),
+                    window: geometry,
+                    visibility: open.fade,
+                    direction: 1.0,
+                    seed: super::animation_shader::seed(
+                        open.view_id.number(),
+                        open.generation.get(),
+                    ),
+                    clip: open.clip,
+                },
+                output,
+            )
+        } else if texture_clipped_away(geometry, open.clip, output) {
             None
         } else {
             Some(
@@ -267,6 +290,27 @@ impl OpeningRenderCache {
         })
     }
 
+    /// this renderer's `window_open` program, or `None` to draw the fade
+    fn shader_program(
+        &mut self,
+        renderer: &GlesRenderer,
+        open: &SceneOpenFade,
+    ) -> Option<smithay::backend::renderer::gles::GlesTexProgram> {
+        let program = super::animation_shader::window_open_program(renderer);
+        if program.is_none()
+            && self
+                .shader_fallbacks
+                .insert((open.view_id, open.generation))
+        {
+            debug!(
+                view = ?open.view_id,
+                generation = open.generation.get(),
+                "shader opening drawn as a fade: no window_open program on this renderer"
+            );
+        }
+        program
+    }
+
     pub(super) fn finish_frame(
         &mut self,
         snapshots: &mut AnimationSnapshotCache,
@@ -283,6 +327,7 @@ impl OpeningRenderCache {
             snapshots.release_transition(view, generation);
             self.active.remove(&(view, generation));
             self.transform_objects.remove(&(view, generation));
+            self.shader_fallbacks.remove(&(view, generation));
         }
         snapshots.maintain();
     }

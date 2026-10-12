@@ -1,7 +1,9 @@
 pub(crate) mod curve;
 pub(crate) mod lua;
+mod shader;
 
 pub use curve::AnimationCurve;
+pub use shader::{ANIMATION_SHADER_MAX_BYTES, AnimationShader, AnimationShaders};
 
 /// maximum configured animation duration in milliseconds
 pub const ANIMATION_DURATION_MAX_MS: u16 = 5_000;
@@ -86,6 +88,8 @@ pub enum WindowAnimationType {
     Fade,
     Zoom,
     Slide,
+    /// drawn by the family's user shader, only where a section accepts one
+    Shader,
 }
 
 impl WindowAnimationType {
@@ -94,6 +98,7 @@ impl WindowAnimationType {
             "fade" => Some(Self::Fade),
             "zoom" => Some(Self::Zoom),
             "slide" => Some(Self::Slide),
+            "shader" => Some(Self::Shader),
             _ => None,
         }
     }
@@ -103,6 +108,7 @@ impl WindowAnimationType {
             Self::Fade => "fade",
             Self::Zoom => "zoom",
             Self::Slide => "slide",
+            Self::Shader => "shader",
         }
     }
 }

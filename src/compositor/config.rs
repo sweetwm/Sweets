@@ -247,6 +247,14 @@ impl State {
             return Ok(ConfigApplyReport::default());
         }
 
+        // compiled before anything changes, installed only once nothing else can fail
+        let shaders = (candidate.animation_shaders() != previous.animation_shaders())
+            .then(|| {
+                self.backend
+                    .prepare_animation_shaders(candidate.animation_shaders())
+            })
+            .transpose()?;
+
         let bindings_changed = bindings_differ(candidate, &previous);
         let gestures_changed = candidate.gestures() != previous.gestures();
         let hot_corners_changed = candidate.hot_corners() != previous.hot_corners();
@@ -622,6 +630,9 @@ impl State {
         }
         self.replace_keyboard_track_layout(candidate.keyboard().track_layout());
         self.cancel_pending_shortcut_sequence();
+        if let Some(prepared) = shaders {
+            self.backend.install_animation_shaders(prepared);
+        }
 
         Ok(ConfigApplyReport {
             bindings_changed,
@@ -857,6 +868,7 @@ impl ConfigApplyReport {
 enum ConfigApplyError {
     Keyboard(smithay::input::keyboard::Error),
     OutputConfig(BackendOutputConfigError),
+    AnimationShader(crate::rendering::animation_shader::AnimationShaderError),
 }
 
 impl fmt::Display for ConfigApplyError {
@@ -866,6 +878,7 @@ impl fmt::Display for ConfigApplyError {
             Self::OutputConfig(error) => {
                 write!(formatter, "output configuration failed: {error}")
             }
+            Self::AnimationShader(error) => error.fmt(formatter),
         }
     }
 }
@@ -875,6 +888,7 @@ impl Error for ConfigApplyError {
         match self {
             Self::Keyboard(error) => Some(error),
             Self::OutputConfig(error) => Some(error),
+            Self::AnimationShader(error) => Some(error),
         }
     }
 }
@@ -888,6 +902,12 @@ impl From<smithay::input::keyboard::Error> for ConfigApplyError {
 impl From<BackendOutputConfigError> for ConfigApplyError {
     fn from(error: BackendOutputConfigError) -> Self {
         Self::OutputConfig(error)
+    }
+}
+
+impl From<crate::rendering::animation_shader::AnimationShaderError> for ConfigApplyError {
+    fn from(error: crate::rendering::animation_shader::AnimationShaderError) -> Self {
+        Self::AnimationShader(error)
     }
 }
 

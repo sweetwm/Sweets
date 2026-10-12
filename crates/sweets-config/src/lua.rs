@@ -47,6 +47,8 @@ pub(crate) struct Candidate {
     rule_builder: WindowRuleBuilder,
     layer_rule_builder: LayerRuleBuilder,
     permission_builder: crate::permission::lua::PermissionRuleBuilder,
+    /// reads files a declaration names, such as a shader; absent for an in-memory source
+    pub(crate) sources: Option<Rc<RefCell<SourceLoader>>>,
 }
 
 impl Candidate {
@@ -274,6 +276,7 @@ fn prepare(
     constrain_base_library(&lua).map_err(|error| invalid(first_path, error))?;
     let candidate = Rc::new(RefCell::new(Candidate {
         config: Config::default_for(backend),
+        sources: sources.clone(),
         ..Candidate::default()
     }));
     install_api(&lua, Rc::clone(&candidate), sources)

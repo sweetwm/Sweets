@@ -1,3 +1,4 @@
+mod animation_shader;
 mod headless;
 mod mode;
 mod native;
