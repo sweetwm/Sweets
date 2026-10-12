@@ -240,7 +240,11 @@ fn animation_shaders_load_through_the_source_boundary() -> Result<(), Box<dyn Er
     let open = |fields: &str| {
         format!("sweets.animations({{ window_open = {{ type = \"shader\", {fields} }} }})")
     };
-    fixture.write("sweets.lua", &open(r#"shader = "shaders/open.glsl""#))?;
+    // travel fields are ignored under a shader, as they are under a fade
+    fixture.write(
+        "sweets.lua",
+        &open(r#"shader = "shaders/open.glsl", scale = 0.2, direction = "auto""#),
+    )?;
     let attempt = load_explicit_attempt(fixture.path("sweets.lua"))?;
     assert!(attempt.source_graph().sources().iter().any(|source| {
         source
@@ -262,7 +266,6 @@ fn animation_shaders_load_through_the_source_boundary() -> Result<(), Box<dyn Er
         (open(r#"shader = "../outside.glsl""#), "must not contain `..`"),
         (open(r#"shader = "shaders/versioned.glsl""#), "versioned.glsl:2:"),
         (open(r#"shader = "big.glsl""#), "byte per-file limit"),
-        (open(r#"scale = 0.5, shader = "shaders/open.glsl""#), "does nothing"),
         (open(""), "requires shader"),
         (
             r#"sweets.animations({ window_open = { shader = "shaders/open.glsl" } })"#.to_owned(),

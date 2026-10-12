@@ -144,8 +144,9 @@ pub(super) fn window_open_program(renderer: &GlesRenderer) -> Option<GlesTexProg
 /// one frame of a shader transition
 pub(super) struct ShaderFrame {
     pub(super) program: GlesTexProgram,
-    /// the window texture, covering exactly `window`
     pub(super) texture: GlesTexture,
+    /// what `texture` covers: the window and its shadow
+    pub(super) texture_bounds: Rectangle<i32, Logical>,
     pub(super) window: Rectangle<i32, Logical>,
     pub(super) visibility: f32,
     pub(super) direction: f32,
@@ -164,10 +165,15 @@ pub(super) fn element(
     }
     let margin_w = (f64::from(window.size.w) * AREA_MARGIN).ceil() as i32;
     let margin_h = (f64::from(window.size.h) * AREA_MARGIN).ceil() as i32;
+    let bounds = frame.texture_bounds;
+    if bounds.size.w <= 0 || bounds.size.h <= 0 {
+        return None;
+    }
     let area = Rectangle::new(
         (window.loc.x - margin_w, window.loc.y - margin_h).into(),
         (window.size.w + 2 * margin_w, window.size.h + 2 * margin_h).into(),
-    );
+    )
+    .merge(bounds);
     let crop = texture_crop(area, frame.clip, output)?;
     let physical = physical_rect_from_rounded_edges(area, output.geometry, output.scale);
     let texture_size = frame.texture.size();
@@ -195,7 +201,15 @@ pub(super) fn element(
                 (f64::from(area.loc.y - window.loc.y) / height) as f32,
             ],
         ),
-        Uniform::new("sweets_window_to_texture", [1.0f32, 1.0, 0.0, 0.0]),
+        Uniform::new(
+            "sweets_window_to_texture",
+            [
+                (width / f64::from(bounds.size.w)) as f32,
+                (height / f64::from(bounds.size.h)) as f32,
+                (f64::from(window.loc.x - bounds.loc.x) / f64::from(bounds.size.w)) as f32,
+                (f64::from(window.loc.y - bounds.loc.y) / f64::from(bounds.size.h)) as f32,
+            ],
+        ),
         Uniform::new("sweets_visibility", frame.visibility.clamp(0.0, 1.0)),
         Uniform::new("sweets_direction", frame.direction),
         Uniform::new("sweets_size", [width as f32, height as f32]),
