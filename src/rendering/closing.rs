@@ -43,7 +43,7 @@ struct CachedCloseObject {
 }
 
 /// `bounds` back in logical coordinates, rounded outward so nothing is lost
-fn logical_bounds(
+pub(super) fn logical_bounds(
     bounds: Rectangle<i32, smithay::utils::Physical>,
     output_geometry: Rectangle<i32, Logical>,
     scale: f64,

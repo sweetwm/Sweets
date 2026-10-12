@@ -218,7 +218,6 @@ fn parse_window_open(
     const SECTION: &str = "animations.window_open";
     let mut shader_path = None;
     let mut type_set = false;
-    let mut travel_field = None;
     for_each_field(table, SECTION, |key, value| {
         match key.as_str() {
             "shader" => {
@@ -226,7 +225,6 @@ fn parse_window_open(
                 return Ok(());
             }
             "type" => type_set = true,
-            "scale" | "direction" | "distance" => travel_field = Some(key.clone()),
             _ => {}
         }
         parse_effect_field(&key, value, SECTION, EffectSet::Shaded, spec, curves)
@@ -257,11 +255,6 @@ fn parse_window_open(
     if shaded && shaders.window_open().is_none() {
         return Err(schema_error(format!(
             "{SECTION}.type = \"shader\" requires shader, a GLSL file path"
-        )));
-    }
-    if let Some(field) = travel_field.filter(|_| shaded) {
-        return Err(schema_error(format!(
-            "{SECTION}.{field} does nothing with type = \"shader\"; the shader draws the window"
         )));
     }
     Ok(())

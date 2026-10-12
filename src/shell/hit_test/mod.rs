@@ -956,10 +956,8 @@ impl ShellState {
                             dim.fill = dim.fill.scaled(sample.visibility);
                             dim
                         });
-                    // a shadow is never baked into a whole-object texture:
-                    // that texture is bounded by the outer rectangle and the
-                    // falloff reaches outside it. It is projected through the
-                    // same transform instead, exactly as the backdrop is
+                    // the shadow is projected like the backdrop, except under a
+                    // shader, which draws it from its own texture
                     let fallback_shadow = self.scene_shadow_for_view(
                         index,
                         outer,
@@ -969,17 +967,21 @@ impl ShellState {
                         &output_name,
                         visually_focused,
                     );
-                    let shadow = fallback_shadow.clone().map(|mut shadow| {
-                        shadow.fill = shadow.fill.scaled(sample.visibility);
-                        project_window_shadow(
-                            &mut shadow,
-                            sample.outer,
-                            sample.scale,
-                            sample.offset,
-                        );
-                        shadow.clip = slide_clip;
-                        shadow
-                    });
+                    let shaded = sample.effect == sweets_config::WindowAnimationType::Shader;
+                    let shadow = fallback_shadow
+                        .clone()
+                        .filter(|_| !shaded)
+                        .map(|mut shadow| {
+                            shadow.fill = shadow.fill.scaled(sample.visibility);
+                            project_window_shadow(
+                                &mut shadow,
+                                sample.outer,
+                                sample.scale,
+                                sample.offset,
+                            );
+                            shadow.clip = slide_clip;
+                            shadow
+                        });
                     elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
                         view_id: id,
                         generation: sample.generation,
@@ -1067,10 +1069,8 @@ impl ShellState {
                             dim.fill = dim.fill.scaled(sample.fade);
                             dim
                         });
-                    // a shadow is never baked into a whole-object texture:
-                    // that texture is bounded by the outer rectangle and the
-                    // falloff reaches outside it. It is projected through the
-                    // same transform instead, exactly as the backdrop is
+                    // the shadow is projected like the backdrop, except under a
+                    // shader, which draws it from its own texture
                     let fallback_shadow = self.scene_shadow_for_view(
                         index,
                         outer,
@@ -1080,16 +1080,20 @@ impl ShellState {
                         &output_name,
                         visually_focused,
                     );
-                    let shadow = fallback_shadow.clone().map(|mut shadow| {
-                        shadow.fill = shadow.fill.scaled(sample.fade);
-                        project_window_shadow(
-                            &mut shadow,
-                            sample.outer,
-                            sample.scale,
-                            sample.offset,
-                        );
-                        shadow
-                    });
+                    let shaded = sample.effect == sweets_config::WindowAnimationType::Shader;
+                    let shadow = fallback_shadow
+                        .clone()
+                        .filter(|_| !shaded)
+                        .map(|mut shadow| {
+                            shadow.fill = shadow.fill.scaled(sample.fade);
+                            project_window_shadow(
+                                &mut shadow,
+                                sample.outer,
+                                sample.scale,
+                                sample.offset,
+                            );
+                            shadow
+                        });
                     elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
                         view_id: id,
                         generation: sample.generation,

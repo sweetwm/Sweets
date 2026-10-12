@@ -71,6 +71,14 @@ struct CachedTransformObject {
     qualification: TransformQualification,
     texture: GlesTexture,
     content: GlesTexture,
+    /// the object over its shadow, built the first time a shader draws it
+    shaded: Option<ShadedObject>,
+}
+
+#[derive(Clone)]
+struct ShadedObject {
+    texture: GlesTexture,
+    bounds: Rectangle<i32, Logical>,
 }
 
 impl OpeningRenderCache {
@@ -175,6 +183,7 @@ impl OpeningRenderCache {
                 .iter()
                 .map(|border| border.commit)
                 .chain(open.fallback_dim.iter().map(|dim| dim.commit))
+                .chain(open.fallback_shadow.iter().map(|shadow| shadow.commit))
                 .collect(),
         };
         let rebuild = self
@@ -228,6 +237,7 @@ impl OpeningRenderCache {
                     qualification: qualification.clone(),
                     texture,
                     content,
+                    shaded: None,
                 },
             );
         }
@@ -240,26 +250,8 @@ impl OpeningRenderCache {
             open.geometry_outer.location.into(),
             open.geometry_outer.size.into(),
         );
-        let program = (open.effect == sweets_config::WindowAnimationType::Shader)
-            .then(|| self.shader_program(renderer, open))
-            .flatten();
-        let element = if let Some(program) = program {
-            super::animation_shader::element(
-                renderer,
-                super::animation_shader::ShaderFrame {
-                    program,
-                    texture: texture.clone(),
-                    window: geometry,
-                    visibility: open.fade,
-                    direction: 1.0,
-                    seed: super::animation_shader::seed(
-                        open.view_id.number(),
-                        open.generation.get(),
-                    ),
-                    clip: open.clip,
-                },
-                output,
-            )
+        let element = if open.effect == sweets_config::WindowAnimationType::Shader {
+            self.shader_element(renderer, fill, open, output, &texture, geometry)?
         } else if texture_clipped_away(geometry, open.clip, output) {
             None
         } else {
@@ -288,6 +280,109 @@ impl OpeningRenderCache {
                 content: Rectangle::new(open.content.location.into(), open.content.size.into()),
             }),
         })
+    }
+
+    /// the shader's draw of the object and its shadow, or a fade of both when
+    /// this renderer has no program
+    fn shader_element(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        fill: &FillPixel,
+        open: &SceneOpenFade,
+        output: SceneOutput<'_>,
+        texture: &GlesTexture,
+        window: Rectangle<i32, Logical>,
+    ) -> Result<Option<SceneRenderElement>, OpeningRenderError> {
+        let shaded = self.shaded_object(renderer, fill, open, output, texture, window)?;
+        let Some(program) = self.shader_program(renderer, open) else {
+            if texture_clipped_away(shaded.bounds, open.clip, output) {
+                return Ok(None);
+            }
+            return resize_texture_element(
+                renderer,
+                shaded.texture,
+                shaded.bounds,
+                open.fade,
+                sweets_config::CornerRadius::default(),
+                output,
+                open.clip,
+            )
+            .map(Some)
+            .ok_or(OpeningRenderError::Shader);
+        };
+        Ok(super::animation_shader::element(
+            renderer,
+            super::animation_shader::ShaderFrame {
+                program,
+                texture: shaded.texture,
+                texture_bounds: shaded.bounds,
+                window,
+                visibility: open.fade,
+                direction: 1.0,
+                seed: super::animation_shader::seed(open.view_id.number(), open.generation.get()),
+                clip: open.clip,
+            },
+            output,
+        ))
+    }
+
+    /// composites the cached object over its shadow once per qualification
+    fn shaded_object(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        fill: &FillPixel,
+        open: &SceneOpenFade,
+        output: SceneOutput<'_>,
+        texture: &GlesTexture,
+        window: Rectangle<i32, Logical>,
+    ) -> Result<ShadedObject, OpeningRenderError> {
+        let key = (open.view_id, open.generation);
+        if let Some(shaded) = self
+            .transform_objects
+            .get(&key)
+            .and_then(|cached| cached.shaded.clone())
+        {
+            return Ok(shaded);
+        }
+        let mut elements = vec![
+            resize_texture_element(
+                renderer,
+                texture.clone(),
+                window,
+                1.0,
+                sweets_config::CornerRadius::default(),
+                output,
+                None,
+            )
+            .ok_or(OpeningRenderError::Shader)?,
+        ];
+        if let Some(shadow) = &open.fallback_shadow {
+            match prepare_border_element(renderer, fill, shadow, output) {
+                Ok(Some(prepared)) => elements.push(prepared.element.into()),
+                Ok(None) => {}
+                Err(error) => return Err(OpeningRenderError::Border(error)),
+            }
+        }
+        let physical = physical_rect_from_rounded_edges(window, output.geometry, output.scale);
+        let bounds = elements.iter().fold(physical, |bounds, element| {
+            use smithay::backend::renderer::element::Element;
+            bounds.merge(element.geometry(output.scale.into()))
+        });
+        let (shaded_texture, _sync) = super::animation_snapshot::render_snapshot_elements(
+            renderer,
+            bounds,
+            output.scale,
+            &elements,
+        )
+        .map_err(OpeningRenderError::Composition)?;
+        let shaded = ShadedObject {
+            texture: shaded_texture,
+            bounds: super::closing::logical_bounds(bounds, output.geometry, output.scale),
+        };
+        if let Some(cached) = self.transform_objects.get_mut(&key) {
+            cached.shaded = Some(shaded.clone());
+        }
+        Ok(shaded)
     }
 
     /// this renderer's `window_open` program, or `None` to draw the fade
