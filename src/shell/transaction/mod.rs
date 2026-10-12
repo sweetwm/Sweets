@@ -29,6 +29,16 @@ pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
 
+/// what the coverage probe reports beside a mismatch
+#[derive(Debug)]
+pub(super) struct CoverageContext {
+    pub(super) round: Option<u64>,
+    pub(super) role: &'static str,
+    pub(super) fence: Option<super::view::ConfigureFence>,
+    pub(super) applied: Option<super::view::CommitEvidence>,
+    pub(super) interactive_resize: bool,
+}
+
 /// what one outgoing image retains beside its pixels
 #[derive(Default)]
 pub(super) struct CapturedVisuals {
@@ -728,6 +738,28 @@ impl ShellState {
         }
     }
 
+    /// the active round and this view's part in it, which is what tells a
+    /// coverage warning's causes apart
+    pub(super) fn coverage_context(&self, view_id: ViewId) -> CoverageContext {
+        let round = self
+            .presentation
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol);
+        let (role, fence) = round.map_or(("none", None), |round| round.role_of(view_id));
+        CoverageContext {
+            round: round.map(|round| round.generation),
+            role,
+            fence,
+            applied: self
+                .views
+                .iter()
+                .find(|view| view.id() == view_id)
+                .and_then(super::View::applied_commit_evidence),
+            interactive_resize: self.interactive_resize_is_active(),
+        }
+    }
+
     fn interactive_resize_is_active(&self) -> bool {
         self.tiled_resize.is_some() || self.floating_resize.is_some()
     }
@@ -749,6 +781,9 @@ impl ShellState {
         let Some(evidence) = self.views[view_index].pending_commit_evidence() else {
             return ResizeCommitAction::None;
         };
+        let held = self
+            .presented_target(view_id)
+            .map(|(_, content)| content.size);
         let (generation, blocked) = {
             let Some(active) = self
                 .presentation
@@ -759,9 +794,22 @@ impl ShellState {
                 return ResizeCommitAction::None;
             };
             let Some(fence) = active.satisfy_pending(view_id, evidence) else {
-                trace!(
+                let (role, required) = active.role_of(view_id);
+                if role != "waiting" {
+                    return ResizeCommitAction::None;
+                }
+                // applied at once, because holding it would stall a client that
+                // waits for this frame before drawing the one the round needs;
+                // `fills_held = false` is a frame that leaves a strip
+                let fills_held = held
+                    .is_none_or(|size| super::view::content_covers(size, evidence.content_size()));
+                debug!(
                     ?view_id,
+                    generation = active.generation,
                     ?evidence,
+                    ?required,
+                    ?held,
+                    fills_held,
                     "resize transaction commit does not cover its target yet"
                 );
                 return ResizeCommitAction::None;

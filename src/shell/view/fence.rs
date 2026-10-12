@@ -83,7 +83,7 @@ pub(in crate::shell) enum CommitEvidence {
 }
 
 impl CommitEvidence {
-    fn content_size(self) -> Option<(i32, i32)> {
+    pub(in crate::shell) fn content_size(self) -> Option<(i32, i32)> {
         match self {
             Self::Xdg { content_size, .. } | Self::X11 { content_size, .. } => content_size,
         }
