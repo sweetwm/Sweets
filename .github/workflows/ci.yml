@@ -115,6 +115,17 @@ jobs:
           cargo test --locked -p sweets-session
           desktop-file-validate packaging/sweets.desktop
 
+  nix:
+    name: Nix
+    if: vars.RUN_CI == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+      # builds the package with its tests and install check, and evaluates the module and dev shell
+      - run: nix flake check --print-build-logs
+      - run: nix fmt -- --check .
+
   release-check:
     name: Release Check
     if: vars.RUN_CI == 'true'
@@ -141,7 +152,7 @@ jobs:
   release:
     name: Create GitHub Release
     if: vars.RUN_CI == 'true' && startsWith(github.ref, 'refs/tags/v')
-    needs: [fmt, clippy, check, test, dependencies, packaging, release-check]
+    needs: [fmt, clippy, check, test, dependencies, packaging, nix, release-check]
     runs-on: ubuntu-latest
     permissions:
       contents: write
