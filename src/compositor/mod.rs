@@ -6,6 +6,7 @@ mod ipc;
 mod lid;
 mod native;
 mod native_recovery;
+mod remembered_geometry;
 mod startup;
 pub(crate) mod xwayland;
 
@@ -96,6 +97,7 @@ impl Runtime {
                 state.refresh_panel_policy();
                 state.process_pending_actions();
                 state.process_pending_config_result();
+                state.persist_remembered_geometry();
                 state.dispatch_and_flush(
                     &loop_handle,
                     self.display.as_mut().expect("runtime display is present"),
@@ -113,6 +115,8 @@ impl Runtime {
             loop_handle.remove(token);
         }
         let state = self.state.as_mut().expect("runtime state is present");
+        // outputs still exist here, so open windows resolve their monitor
+        state.remember_open_geometry();
         state.ipc.shutdown(&loop_handle);
         state.release_all_timing();
         state.shutdown_input_method();
@@ -145,6 +149,7 @@ impl Runtime {
             state.shutdown_explicit_sync(&loop_handle);
             state.shutdown_native_backend(&loop_handle);
 
+            state.persist_remembered_geometry();
             info!("late runtime teardown phase: stopping background workers");
             state.shutdown_background_workers();
             info!("late runtime teardown phase complete: stopped background workers");
@@ -192,6 +197,7 @@ pub(crate) struct RuntimeData {
     gaming_mode: bool,
     config_watcher: ConfigWatcher,
     config_reloader: ReloadWorker,
+    geometry_writer: Option<crate::shell::remembered_geometry::GeometryWriter>,
     pending_config_result: Option<crate::config::ReloadResult>,
     pending_actions: VecDeque<QueuedAction>,
     pub(crate) ipc: IpcServer,
@@ -215,6 +221,9 @@ impl RuntimeData {
     fn shutdown_background_workers(&mut self) {
         self.config_watcher.shutdown();
         self.config_reloader.shutdown();
+        if let Some(writer) = &mut self.geometry_writer {
+            writer.shutdown();
+        }
         self._cursor_worker.shutdown();
         self._notify_worker.shutdown();
     }

@@ -81,6 +81,8 @@ pub(super) struct OpeningDecision {
     resolution_error: Option<RuleResolutionError>,
     monitor_missing: bool,
     geometry_deferred: bool,
+    /// a remembered rectangle floated this window, which counts as explicit
+    pub(super) geometry_restored: bool,
     pub(super) workspace_floating_default: Option<u8>,
     pub(super) group_enabled: bool,
     pub(super) group_target: Option<crate::desktop::OpeningGroup>,
@@ -135,6 +137,7 @@ impl OpeningDecision {
                     resolution_error: None,
                     monitor_missing: false,
                     geometry_deferred: false,
+                    geometry_restored: false,
                     workspace_floating_default: None,
                     group_enabled: false,
                     group_target: None,
@@ -153,6 +156,7 @@ impl OpeningDecision {
                     resolution_error: Some(error),
                     monitor_missing: false,
                     geometry_deferred: false,
+                    geometry_restored: false,
                     workspace_floating_default: None,
                     group_enabled: false,
                     group_target: None,
@@ -179,6 +183,13 @@ impl OpeningDecision {
 
     pub(super) fn policy(&self) -> &OpeningPolicy {
         &self.policy
+    }
+
+    /// the rule's floating choice, or floating when a remembered rectangle placed it
+    pub(super) fn explicit_floating(&self) -> Option<bool> {
+        self.policy
+            .floating()
+            .or(self.geometry_restored.then_some(true))
     }
 
     pub(super) fn resolution_error(&self) -> Option<RuleResolutionError> {
@@ -389,11 +400,12 @@ impl ShellState {
             .policy()
             .group()
             .unwrap_or(self.desktop.opening_group_enabled());
+        decision.geometry_restored = self.restore_remembered_geometry(view, decision);
         decision.workspace_floating_defaults = self.desktop.workspace_opening_floating_defaults();
         decision.workspace_floating_default = self.desktop.reconcile_workspace_opening_floating(
             view,
             None,
-            decision.policy().floating(),
+            decision.explicit_floating(),
             &decision.workspace_floating_defaults,
         );
         decision.monitor_missing = report.monitor_missing;

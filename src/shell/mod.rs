@@ -39,6 +39,7 @@ mod owner;
 mod pointer;
 mod popup;
 mod relayout;
+pub(crate) mod remembered_geometry;
 mod render_unfocused;
 mod spawn_origin;
 mod stacking;
@@ -165,6 +166,7 @@ pub(crate) struct ShellState {
     border_resize: sweets_config::BorderResize,
     insert_hint: insert_hint::InsertHint,
     opening_rules: OpeningRuleSet,
+    remembered_geometry: remembered_geometry::RememberedGeometry,
     appearance_rules: AppearanceRuleSet,
     presentation_audit: audit::PresentationAudit,
     presentation_redraw: bool,
@@ -297,6 +299,7 @@ impl ShellState {
             border_resize: config.general().border_resize(),
             insert_hint: insert_hint::InsertHint::new(config.general().insert_hint()),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
+            remembered_geometry: remembered_geometry::RememberedGeometry::default(),
             appearance_rules: AppearanceRuleSet::new(0, config.window(), config.window_rules()),
             presentation_audit: audit::PresentationAudit::default(),
             presentation_redraw: false,

@@ -28,6 +28,7 @@ mod pin;
 mod placement;
 mod presentation;
 mod recency;
+mod remembered_geometry;
 mod reset;
 mod resize;
 mod scrolling;
@@ -49,6 +50,7 @@ pub(crate) use output::{
     resolve_output_placements,
 };
 pub(crate) use placement::{TiledMove, TiledMoveAnchor};
+pub(crate) use remembered_geometry::ClosingGeometry;
 pub(crate) use reset::LayoutResetScope;
 pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};
 pub(crate) use scrolling::{ColumnEdge, ColumnSide, ColumnSizing, RevealIntent, StripGesture};

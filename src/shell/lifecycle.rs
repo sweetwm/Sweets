@@ -126,7 +126,7 @@ impl ShellState {
             self.desktop.stage_opening_group(id, target);
             let explicit_floating = self.views[index]
                 .opening_decision()
-                .and_then(|decision| decision.policy().floating());
+                .and_then(|decision| decision.explicit_floating());
             if let Some(reason) = self
                 .desktop
                 .apply_size_hint_opening_policy(id, explicit_floating)
@@ -202,6 +202,7 @@ impl ShellState {
                 self.views[index].pending_restore_barrier = None;
                 self.views[index].open = None;
                 self.close_minimize_presentation(id);
+                self.remember_closing_geometry(id);
                 self.desktop.unmap_view(id);
                 self.sync_toplevel_configures();
                 self.reconfigure_popups_for_output();
@@ -225,6 +226,7 @@ impl ShellState {
             .views
             .iter()
             .position(|view| view.root_surface() == surface.wl_surface())?;
+        self.remember_closing_geometry(self.views[index].id());
         let view = self.views.remove(index);
         let mapped = self.desktop.is_mapped(view.id());
         self.cancel_floating_resize(view.id());
@@ -269,6 +271,7 @@ impl ShellState {
         {
             self.handle_close_destroy(surface);
             let id = self.views[index].id();
+            self.remember_closing_geometry(id);
             let view = self.views.remove(index);
             let mapped = self.desktop.is_mapped(view.id());
             self.cancel_floating_resize(view.id());
@@ -317,6 +320,7 @@ impl ShellState {
             let surface = self.views[index].root_surface().clone();
             self.handle_close_destroy(&surface);
             let id = self.views[index].id();
+            self.remember_closing_geometry(id);
             let view = self.views.remove(index);
             self.cancel_floating_resize(view.id());
             self.close_minimize_presentation(view.id());

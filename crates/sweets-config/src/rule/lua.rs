@@ -121,6 +121,7 @@ fn parse_rule(
     let mut column_width = None;
     let mut scroll_factor = None;
     let mut keep_aspect_ratio = None;
+    let mut remember_geometry = None;
     let mut close_protection_ms = None;
     let mut animation = crate::WindowAnimationRule::default();
     let mut shortcuts_inhibit = None;
@@ -260,6 +261,11 @@ fn parse_rule(
             "keep_aspect_ratio" if api.accepts_opening() => {
                 opening_property = true;
                 keep_aspect_ratio = Some(boolean_value(value, "window rule keep_aspect_ratio")?);
+                Ok(())
+            }
+            "remember_geometry" if api.accepts_opening() => {
+                opening_property = true;
+                remember_geometry = Some(boolean_value(value, "window rule remember_geometry")?);
                 Ok(())
             }
             "close_protection_ms" if api.accepts_opening() => {
@@ -449,6 +455,7 @@ fn parse_rule(
         column_width,
         scroll_factor,
         keep_aspect_ratio,
+        remember_geometry,
         close_protection_ms,
         animation,
         shortcuts_inhibit,

@@ -418,6 +418,7 @@ impl Runtime {
         let explicit_sync_device = backend.explicit_sync_device();
         compositor.sync_explicit_sync_device(explicit_sync_device);
         let (backend, native_sources) = backend.into_parts();
+        let geometry_writer = compositor.start_remembered_geometry();
         compositor.install_runtime(RuntimeData {
             backend,
             capture_fences: Default::default(),
@@ -432,6 +433,7 @@ impl Runtime {
             gaming_mode: false,
             config_watcher,
             config_reloader,
+            geometry_writer,
             pending_config_result: None,
             pending_actions: Default::default(),
             ipc,
