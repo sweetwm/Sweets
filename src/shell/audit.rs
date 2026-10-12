@@ -301,11 +301,17 @@ impl super::ShellState {
                 continue;
             }
             if self.presentation_audit.coverage.observe(*sample) {
+                let context = self.coverage_context(sample.view_id);
                 warn!(
                     view = ?sample.view_id,
                     drawn = ?sample.drawn_size,
                     committed = ?sample.committed_size,
                     owner = ?held,
+                    round = ?context.round,
+                    role = context.role,
+                    fence = ?context.fence,
+                    applied = ?context.applied,
+                    interactive_resize = context.interactive_resize,
                     "drawn geometry is not covered by the client's committed content"
                 );
             }

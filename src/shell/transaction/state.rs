@@ -83,6 +83,28 @@ pub(super) struct ProtocolTransition {
 }
 
 impl ProtocolTransition {
+    /// how one view takes part in this round, for the coverage probe
+    pub(super) fn role_of(
+        &self,
+        view_id: ViewId,
+    ) -> (&'static str, Option<super::super::view::ConfigureFence>) {
+        let fence = |list: &[super::readiness::ConfigureParticipant]| {
+            list.iter()
+                .find(|participant| participant.view_id == view_id)
+                .map(|participant| participant.fence)
+        };
+        if let Some(fence) = fence(&self.waiting) {
+            return ("waiting", Some(fence));
+        }
+        if let Some(fence) = fence(&self.applying) {
+            return ("applying", Some(fence));
+        }
+        if self.unfenced.contains(&view_id) {
+            return ("unfenced", None);
+        }
+        ("none", None)
+    }
+
     /// moves one participant from waiting to applying
     pub(super) fn satisfy_pending(
         &mut self,
