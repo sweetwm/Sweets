@@ -202,6 +202,7 @@ pub struct OpeningPolicy {
     pub(crate) column_width: Option<crate::ColumnWidth>,
     pub(crate) scroll_factor: Option<crate::ScrollFactor>,
     pub(crate) keep_aspect_ratio: Option<bool>,
+    pub(crate) remember_geometry: Option<bool>,
     pub(crate) close_protection_ms: Option<u16>,
     pub(crate) animation: crate::WindowAnimationRule,
     pub(crate) shortcuts_inhibit: Option<bool>,
@@ -317,6 +318,11 @@ impl OpeningPolicy {
         self.keep_aspect_ratio
     }
 
+    /// reopen at this app's last floating rectangle on the opening output
+    pub fn remember_geometry(&self) -> Option<bool> {
+        self.remember_geometry
+    }
+
     /// duration after first map during which polite close requests are refused
     pub fn close_protection_ms(&self) -> Option<u16> {
         self.close_protection_ms
@@ -424,6 +430,9 @@ impl OpeningPolicy {
         }
         if later.keep_aspect_ratio.is_some() {
             self.keep_aspect_ratio = later.keep_aspect_ratio;
+        }
+        if later.remember_geometry.is_some() {
+            self.remember_geometry = later.remember_geometry;
         }
         if later.close_protection_ms.is_some() {
             self.close_protection_ms = later.close_protection_ms;

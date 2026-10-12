@@ -218,6 +218,7 @@ impl ShellState {
             .position(|view| view.x11_window_id() == Some(window))?;
         let root = self.views[index].root_surface().clone();
         self.handle_close_destroy(&root);
+        self.remember_closing_geometry(self.views[index].id());
         let view = self.views.remove(index);
         self.cancel_floating_resize(view.id());
         self.close_minimize_presentation(view.id());

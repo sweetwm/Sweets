@@ -386,7 +386,7 @@ fn anchor_location(bounds: LayoutRect, size: (i32, i32), anchor: WindowAnchor) -
     }
 }
 
-fn clamp_contained(geometry: LayoutRect, bounds: LayoutRect) -> LayoutRect {
+pub(super) fn clamp_contained(geometry: LayoutRect, bounds: LayoutRect) -> LayoutRect {
     let bounds_size = (bounds.size.0.max(1), bounds.size.1.max(1));
     let size = (
         geometry.size.0.max(1).min(bounds_size.0),

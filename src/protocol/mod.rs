@@ -65,6 +65,7 @@ mod input;
 pub(crate) use input::KeyboardFocusTarget;
 mod output;
 mod quit;
+mod remembered_geometry;
 mod responsiveness;
 pub(crate) use responsiveness::{ForceCloseOutcome, PING_TIMEOUT, TERMINATE_GRACE};
 mod scene;

@@ -486,6 +486,7 @@ pub struct OpeningPolicySnapshot {
     pub stacking: Option<RuleStacking>,
     pub corner_radius: Option<CornerRadiusSnapshot>,
     pub keep_aspect_ratio: Option<bool>,
+    pub remember_geometry: Option<bool>,
     pub close_protection_ms: Option<u16>,
 }
 

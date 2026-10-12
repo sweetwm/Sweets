@@ -80,12 +80,21 @@ impl ShellState {
         };
         let refusal = spawn_origin_refusal(decision);
         let position = decision.policy().position();
-        let explicit_floating = decision.policy().floating();
         let previous_floating_default = decision.workspace_floating_default;
         let floating_defaults = decision.workspace_floating_defaults;
         self.views[index].spawn_origin = None;
         let placement = refusal.unwrap_or_else(|| self.place_at_spawn_origin(id, origin));
         if placement == SpawnPlacement::Moved {
+            // the move dropped the floating rectangle, so look again on the new output
+            let restored = self.views[index]
+                .opening_decision()
+                .and_then(|decision| self.remembered_rect(id, decision))
+                .is_some_and(|rect| self.desktop.restore_floating_geometry(id, rect));
+            let Some(decision) = self.views[index].opening_decision_mut() else {
+                return placement;
+            };
+            decision.geometry_restored |= restored;
+            let explicit_floating = decision.explicit_floating();
             let source = self.desktop.reconcile_workspace_opening_floating(
                 id,
                 previous_floating_default,

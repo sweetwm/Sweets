@@ -878,6 +878,7 @@ fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPoli
         }),
         corner_radius: policy.corner_radius().map(corner_radius_snapshot),
         keep_aspect_ratio: policy.keep_aspect_ratio(),
+        remember_geometry: policy.remember_geometry(),
         close_protection_ms: policy.close_protection_ms(),
     }
 }
