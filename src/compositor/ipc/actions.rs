@@ -63,7 +63,7 @@ impl State {
             }
             Action::FocusWindow(view) => {
                 let view = self.mapped_view_id(view)?;
-                self.focus_view(view);
+                self.focus_view(view, crate::shell::CoverPolicy::Exit);
                 None
             }
             Action::FocusOutput(direction) => {

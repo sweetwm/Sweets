@@ -209,7 +209,9 @@ impl XdgActivationHandler for State {
                 }
             }
             ActivationOutcome::Focus => {
-                let (managed, change) = self.shell.activate_toplevel(&surface);
+                let (managed, change) = self
+                    .shell
+                    .activate_toplevel(&surface, crate::shell::CoverPolicy::Keep);
                 if !managed {
                     debug!(
                         surface = ?surface.id(),

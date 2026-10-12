@@ -758,10 +758,15 @@ impl DesktopState {
             return false;
         };
         let workspace = view.workspace;
-        if self
+        if let Some(cover) = self
             .cover_for_workspace(workspace)
-            .is_some_and(|cover| cover != id)
+            .filter(|cover| *cover != id)
         {
+            tracing::debug!(
+                ?id,
+                ?cover,
+                "focus refused: another window covers the workspace"
+            );
             return false;
         }
         let Some(output) = self.output_id_for_workspace(workspace) else {

@@ -308,7 +308,7 @@ impl State {
             if let Some(id) = self.shell.keyboard_focus_view(&target.focus_surface) {
                 let modal = self.shell.explicit_modal_focus_target(id);
                 if modal != id {
-                    self.focus_view(modal);
+                    self.focus_view(modal, crate::shell::CoverPolicy::Keep);
                     return;
                 }
             }

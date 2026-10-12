@@ -396,6 +396,13 @@ impl State {
         window: u32,
         stacking: crate::desktop::StackingClass,
     ) {
+        if !self.x11_client_state_request_allowed(
+            window,
+            crate::shell::ClientStateRequest::Stacking,
+            stacking != crate::desktop::StackingClass::Normal,
+        ) {
+            return;
+        }
         if !self.shell.set_x11_stacking(window, stacking) {
             self.shell
                 .set_pending_x11_state(window, |state| state.stacking = stacking);
