@@ -85,7 +85,7 @@ in
       # Loaded as the base layer before ~/.config/sweets/sweets.lua
       # (Sweets looks for <prefix>/share/sweets/sweets.lua next to its binary)
       install -Dm644 config/sweets.lua -t $out/share/sweets
-      installManPage packaging/man/sweets.1
+      installManPage packaging/man/sweets.1 packaging/man/sweets-session.1
 
       install -Dm644 packaging/sweets.desktop packaging/sweets-debug.desktop \
         -t $out/share/wayland-sessions
