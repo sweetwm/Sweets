@@ -339,6 +339,7 @@ pub enum BindingAction {
     SwapWorkspaceOutputCycle(CycleDirection),
     MoveDirection(Direction),
     MoveToOutput(Direction),
+    MoveToOutputTarget(crate::MonitorSelector),
     MoveToOutputCycle(CycleDirection),
     MoveToOutputKeepNumber(Direction),
     MoveToOutputCycleKeepNumber(CycleDirection),

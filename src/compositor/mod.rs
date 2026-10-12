@@ -549,6 +549,9 @@ impl State {
                         crate::desktop::OutputMoveWorkspace::Visible,
                     );
                 }
+                input::Action::MoveToOutputTarget(selector) => {
+                    self.move_focused_to_output_target(&selector);
+                }
                 input::Action::MoveToOutputCycle(direction) => {
                     self.cycle_focused_to_output(
                         direction,

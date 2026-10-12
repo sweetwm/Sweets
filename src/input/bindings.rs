@@ -72,6 +72,7 @@ pub(crate) enum Action {
     SwapWorkspaceOutputCycle(CycleDirection),
     MoveDirection(Direction),
     MoveToOutput(Direction),
+    MoveToOutputTarget(sweets_config::MonitorSelector),
     MoveToOutputCycle(CycleDirection),
     MoveToOutputKeepNumber(Direction),
     MoveToOutputCycleKeepNumber(CycleDirection),
@@ -169,6 +170,7 @@ impl Action {
             Self::SwapWorkspaceOutputCycle(_) => "workspace-swap-output-cycle",
             Self::MoveDirection(_) => "move-direction",
             Self::MoveToOutput(_) => "move-to-output",
+            Self::MoveToOutputTarget(_) => "move-to-output-target",
             Self::MoveToOutputCycle(_) => "move-to-output-cycle",
             Self::MoveToOutputKeepNumber(_) => "move-to-output-keep-number",
             Self::MoveToOutputCycleKeepNumber(_) => "move-to-output-cycle-keep-number",
@@ -1415,6 +1417,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::MoveToOutput(direction) => {
             Action::MoveToOutput(runtime_direction(*direction))
         }
+        BindingAction::MoveToOutputTarget(selector) => Action::MoveToOutputTarget(selector.clone()),
         BindingAction::MoveToOutputCycle(direction) => {
             Action::MoveToOutputCycle(runtime_cycle(*direction))
         }

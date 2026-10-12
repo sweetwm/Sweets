@@ -18,9 +18,10 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 12] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 13] = [
     "spawn",
     "focus_output",
+    "move_output",
     "workspace",
     "workspace_move",
     "layout",
@@ -551,14 +552,13 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         }));
     }
     if name.eq_ignore_ascii_case("focus_output") {
-        let selector = crate::output::lua::parse_selector(argument)?;
-        if selector.connector() == Some("*") {
-            return Err(schema_error(
-                "focus_output does not accept the fallback `*`",
-            ));
-        }
         return Ok(DeclaredAction::Action(BindingAction::FocusOutputTarget(
-            selector,
+            monitor_target(argument, "focus_output")?,
+        )));
+    }
+    if name.eq_ignore_ascii_case("move_output") {
+        return Ok(DeclaredAction::Action(BindingAction::MoveToOutputTarget(
+            monitor_target(argument, "move_output")?,
         )));
     }
     if name.eq_ignore_ascii_case("resize_window") {
@@ -952,6 +952,16 @@ fn recent_windows_scope(value: Value) -> mlua::Result<RecentWindowsScope> {
             "recent-windows binding scope must be workspace, monitor, or all",
         ))
     }
+}
+
+fn monitor_target(argument: Value, action: &'static str) -> mlua::Result<crate::MonitorSelector> {
+    let selector = crate::output::lua::parse_selector(argument)?;
+    if selector.connector() == Some("*") {
+        return Err(schema_error(format!(
+            "{action} does not accept the fallback `*`"
+        )));
+    }
+    Ok(selector)
 }
 
 fn gaps_target(value: Value) -> mlua::Result<GapsTarget> {

@@ -125,6 +125,7 @@ impl BindingAction {
                 ],
             ),
             Self::FocusOutputTarget(_) => "focus_output",
+            Self::MoveToOutputTarget(_) => "move_output",
             Self::FocusOutput(direction) => by_direction(
                 *direction,
                 [
@@ -244,7 +245,7 @@ impl BindingAction {
                 .to_owned(),
             ),
             Self::SetLayout(layout) => Some(layout.name().to_owned()),
-            Self::FocusOutputTarget(selector) => {
+            Self::FocusOutputTarget(selector) | Self::MoveToOutputTarget(selector) => {
                 Some(without_control(&crate::output::describe(selector)))
             }
             Self::ToggleInput(selector) => Some(without_control(selector.as_str())),
