@@ -116,15 +116,20 @@ jobs:
           desktop-file-validate packaging/sweets.desktop
 
   nix:
-    name: Nix
+    name: Nix (${{ matrix.runner }})
     if: vars.RUN_CI == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v31
       # builds the package with its tests and install check, and evaluates the module and dev shell
       - run: nix flake check --print-build-logs
       - run: nix fmt -- --check .
+        if: matrix.runner == 'ubuntu-latest'
 
   release-check:
     name: Release Check
