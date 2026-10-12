@@ -1121,6 +1121,24 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
+    pub(crate) fn move_focused_to_output_named(
+        &mut self,
+        name: &str,
+    ) -> Option<KeyboardFocusChange> {
+        let moved = self.desktop.focused();
+        let source_output = moved
+            .and_then(|id| self.desktop.output_name_for_view(id))
+            .map(str::to_owned);
+        self.capture_resize_presentation();
+        if !self.desktop.move_focused_to_output_named(name) {
+            self.finish_resize_transactions();
+            return self.deliver_keyboard_focus();
+        }
+        self.qualify_keyboard_output_move(moved, source_output);
+        self.stage_resize_transaction();
+        self.deliver_keyboard_focus()
+    }
+
     pub(crate) fn cycle_focused_to_output(
         &mut self,
         direction: CycleDirection,

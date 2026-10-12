@@ -207,6 +207,19 @@ impl DesktopState {
         self.move_focused_to_output_id(output_id, None, workspace)
     }
 
+    pub(crate) fn move_focused_to_output_named(&mut self, name: &str) -> bool {
+        let Some(output_id) = self
+            .outputs
+            .iter()
+            .find(|output| output.name == name)
+            .map(|output| output.id)
+        else {
+            return false;
+        };
+        // a name is not an edge, so the window enters at the layout's own slot
+        self.move_focused_to_output_id(output_id, None, OutputMoveWorkspace::Visible)
+    }
+
     fn move_focused_to_output_id(
         &mut self,
         output_id: OutputId,
