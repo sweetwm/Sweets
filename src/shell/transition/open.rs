@@ -48,6 +48,9 @@ pub(in crate::shell) struct OpenAcceptedPresentation {
 #[derive(Clone, Copy, Debug)]
 pub(in crate::shell) struct OpenCloseHandoff {
     pub(in crate::shell) alpha: f32,
+    /// where the close starts, below 1.0 only after a shader opening, whose
+    /// progress is in its pixels rather than an alpha
+    pub(in crate::shell) visibility: f32,
     pub(in crate::shell) outer: LayoutRect,
     pub(in crate::shell) content: LayoutRect,
     pub(in crate::shell) anchor: LayoutRect,
@@ -156,8 +159,10 @@ impl OpeningPresentation {
 
     fn accepted_handoff(&self) -> OpenCloseHandoff {
         let accepted = self.fade.accepted_sample();
+        let shaded = accepted.effect == sweets_config::WindowAnimationType::Shader;
         OpenCloseHandoff {
-            alpha: accepted.alpha,
+            alpha: if shaded { 1.0 } else { accepted.alpha },
+            visibility: if shaded { accepted.visibility } else { 1.0 },
             outer: accepted.geometry_outer,
             content: self.content,
             anchor: accepted.outer,
@@ -532,6 +537,7 @@ impl ShellState {
         });
         let fallback = OpenCloseHandoff {
             alpha: 1.0,
+            visibility: 1.0,
             outer,
             content,
             anchor: outer,

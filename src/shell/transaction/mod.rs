@@ -451,6 +451,7 @@ impl ShellState {
         };
         let handoff = super::transition::open::OpenCloseHandoff {
             alpha: 1.0,
+            visibility: 1.0,
             outer,
             content,
             anchor: outer,
@@ -592,8 +593,11 @@ impl ShellState {
                 source_rank,
                 special,
                 captured,
-                super::transition::visibility::WindowVisibilityFade::new(
-                    generation, outer, fade_spec,
+                super::transition::visibility::WindowVisibilityFade::held_at(
+                    generation,
+                    outer,
+                    fade_spec,
+                    opening.visibility,
                 ),
                 block_out_from,
                 smithay::backend::renderer::element::Id::new(),

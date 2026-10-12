@@ -66,6 +66,7 @@ impl AnimationShader {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct AnimationShaders {
     window_open: Option<AnimationShader>,
+    window_close: Option<AnimationShader>,
 }
 
 impl AnimationShaders {
@@ -73,7 +74,15 @@ impl AnimationShaders {
         self.window_open.as_ref()
     }
 
-    pub(crate) fn set_window_open(&mut self, shader: Option<AnimationShader>) {
-        self.window_open = shader;
+    pub const fn window_close(&self) -> Option<&AnimationShader> {
+        self.window_close.as_ref()
+    }
+
+    pub(crate) fn window_open_mut(&mut self) -> &mut Option<AnimationShader> {
+        &mut self.window_open
+    }
+
+    pub(crate) fn window_close_mut(&mut self) -> &mut Option<AnimationShader> {
+        &mut self.window_close
     }
 }

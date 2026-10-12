@@ -3,9 +3,9 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    ANIMATION_SHADER_MAX_BYTES, AnimationDuration, AnimationShader, AnimationShaders,
-    AnimationSpec, SlideDistance, SlideOrigin, WindowAnimationDistance, WindowAnimationScale,
-    WindowAnimationType, WorkspaceAnimationDirection,
+    ANIMATION_SHADER_MAX_BYTES, AnimationDuration, AnimationShader, AnimationSpec, SlideDistance,
+    SlideOrigin, WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
+    WorkspaceAnimationDirection,
     animation::curve::{CurveRegistry, lua::curve_value},
     animation::{
         WindowAnimationFamily, WindowAnimationFamilyRule, WindowAnimationPatch, WindowAnimationRule,
@@ -79,18 +79,21 @@ fn parse(
             next.window_opacity_mut(),
             curves,
         ),
-        "window_open" => parse_window_open(
+        "window_open" => parse_shaded_window(
             table_value(value, "animations.window_open")?,
+            "animations.window_open",
             next.window_open_mut(),
-            &mut shaders,
+            shaders.window_open_mut(),
             curves,
             sources,
         ),
-        "window_close" => parse_window_effect(
+        "window_close" => parse_shaded_window(
             table_value(value, "animations.window_close")?,
             "animations.window_close",
             next.window_close_mut(),
+            shaders.window_close_mut(),
             curves,
+            sources,
         ),
         "window_minimize" => parse_window_effect(
             table_value(value, "animations.window_minimize")?,
@@ -207,41 +210,41 @@ fn parse_window_effect(
     parse_effect(table, section, EffectSet::Whole, spec, curves)
 }
 
-/// `window_open`, the one section that may name a shader file
-fn parse_window_open(
+/// `window_open` or `window_close`, the sections that may name a shader file
+fn parse_shaded_window(
     table: Table,
+    section: &str,
     spec: &mut crate::WindowAnimationSpec,
-    shaders: &mut AnimationShaders,
+    slot: &mut Option<AnimationShader>,
     curves: &CurveRegistry,
     sources: Option<&Rc<RefCell<SourceLoader>>>,
 ) -> mlua::Result<()> {
-    const SECTION: &str = "animations.window_open";
     let mut shader_path = None;
     let mut type_set = false;
-    for_each_field(table, SECTION, |key, value| {
+    for_each_field(table, section, |key, value| {
         match key.as_str() {
             "shader" => {
-                shader_path = Some(string_value(value, &format!("{SECTION}.shader"))?);
+                shader_path = Some(string_value(value, &format!("{section}.shader"))?);
                 return Ok(());
             }
             "type" => type_set = true,
             _ => {}
         }
-        parse_effect_field(&key, value, SECTION, EffectSet::Shaded, spec, curves)
+        parse_effect_field(&key, value, section, EffectSet::Shaded, spec, curves)
     })?;
     let shaded = spec.effect() == WindowAnimationType::Shader;
     if type_set && !shaded {
-        shaders.set_window_open(None);
+        *slot = None;
     }
     if let Some(path) = shader_path {
         if !shaded {
             return Err(schema_error(format!(
-                "{SECTION}.shader requires type = \"shader\""
+                "{section}.shader requires type = \"shader\""
             )));
         }
         let sources = sources.ok_or_else(|| {
             schema_error(format!(
-                "{SECTION}.shader requires a configuration loaded from a file"
+                "{section}.shader requires a configuration loaded from a file"
             ))
         })?;
         let file = sources
@@ -250,11 +253,11 @@ fn parse_window_open(
             .map_err(schema_error)?;
         let shader =
             AnimationShader::from_file(file.canonical, file.bytes).map_err(schema_error)?;
-        shaders.set_window_open(Some(shader));
+        *slot = Some(shader);
     }
-    if shaded && shaders.window_open().is_none() {
+    if shaded && slot.is_none() {
         return Err(schema_error(format!(
-            "{SECTION}.type = \"shader\" requires shader, a GLSL file path"
+            "{section}.type = \"shader\" requires shader, a GLSL file path"
         )));
     }
     Ok(())
@@ -405,7 +408,7 @@ fn parse_effect_field(
             let value = string_value(value, &format!("{section}.type"))?;
             if value == "shader" && effects != EffectSet::Shaded {
                 return Err(schema_error(format!(
-                    "{section}.type cannot be shader; only animations.window_open takes a shader"
+                    "{section}.type cannot be shader; only animations.window_open and animations.window_close take a shader"
                 )));
             }
             let (effect, slide_fades) = effects.parse(&value).ok_or_else(|| {

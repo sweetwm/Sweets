@@ -497,9 +497,14 @@ impl NativeBackend {
             Ok((mut device, source)) => {
                 let label = device.path().display().to_string();
                 let renderer = device.renderer_mut();
-                match animation_shader::compile(renderer, &self.animation_shaders, &label) {
-                    Ok(compiled) => animation_shader::install(renderer, compiled),
-                    Err(error) => warn!(%error, "animation shaders fall back to fade on a new GPU"),
+                let (compiled, errors) = animation_shader::compile_best_effort(
+                    renderer,
+                    &self.animation_shaders,
+                    &label,
+                );
+                animation_shader::install(renderer, compiled);
+                for error in errors {
+                    warn!(%error, "an animation shader falls back to fade on a new GPU");
                 }
                 self.devices.insert(device_id, device);
                 Some(source)

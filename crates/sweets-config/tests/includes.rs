@@ -259,6 +259,14 @@ fn animation_shaders_load_through_the_source_boundary() -> Result<(), Box<dyn Er
         sweets_config::WindowAnimationType::Shader
     );
 
+    fixture.write(
+        "sweets.lua",
+        r#"sweets.animations({ window_close = { type = "shader", shader = "shaders/open.glsl" } })"#,
+    )?;
+    let loaded = load_explicit(fixture.path("sweets.lua"))?;
+    assert!(loaded.animation_shaders().window_close().is_some());
+    assert!(loaded.animation_shaders().window_open().is_none());
+
     fixture.write("shaders/versioned.glsl", "// wipe\n#version 300 es\n")?;
     fixture.write("big.glsl", &"/".repeat(64 * 1024 + 1))?;
     let rejected = [
@@ -272,7 +280,7 @@ fn animation_shaders_load_through_the_source_boundary() -> Result<(), Box<dyn Er
             "requires type = \"shader\"",
         ),
         (
-            r#"sweets.animations({ window_close = { type = "shader" } })"#.to_owned(),
+            r#"sweets.animations({ window_minimize = { type = "shader" } })"#.to_owned(),
             "cannot be shader",
         ),
         (

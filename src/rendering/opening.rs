@@ -272,7 +272,12 @@ impl OpeningRenderCache {
             element,
             accepted_texture: texture,
             accepted_geometry: geometry,
-            accepted_opacity: open.fade.clamp(0.0, 1.0),
+            // a shader hands its visibility to the close instead of baking it in
+            accepted_opacity: if open.effect == sweets_config::WindowAnimationType::Shader {
+                1.0
+            } else {
+                open.fade.clamp(0.0, 1.0)
+            },
             accepted_radius: sweets_config::CornerRadius::default(),
             whole_object: true,
             resize_source: Some(OpeningResizeSource {
@@ -319,7 +324,7 @@ impl OpeningRenderCache {
                 window,
                 visibility: open.fade,
                 direction: 1.0,
-                seed: super::animation_shader::seed(open.view_id.number(), open.generation.get()),
+                seed: super::animation_shader::seed(open.view_id.number()),
                 clip: open.clip,
             },
             output,
