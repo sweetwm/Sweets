@@ -1,0 +1,187 @@
+.Dd October 12, 2026
+.Dt SWEETS 1
+.Os
+.Sh NAME
+.Nm sweets ,
+.Nm sweets-session
+.Nd dynamic Wayland compositor
+.Sh SYNOPSIS
+.Nm sweets-session
+.Op Fl -debug-log
+.Nm sweets
+.Nm sweets
+.Fl -check-config Op Ar path
+.Nm sweets
+.Fl -init-config Op Ar path
+.Nm sweets
+.Cm msg
+.Op Fl -json
+.Ar command
+.Op Ar arguments ...
+.Sh DESCRIPTION
+Sweets is a keyboard-driven Wayland compositor with tiling and floating
+windows, workspaces, and multi-monitor support.
+It is configured in Lua.
+.Pp
+Start a desktop session with
+.Nm sweets-session ,
+from a login manager or a TTY.
+It sets up the session environment, opens the session log and runs
+.Nm sweets
+on the native backend.
+To try Sweets in a window inside another desktop, run
+.Ql SWEETS_BACKEND=nested sweets .
+.Pp
+The options are as follows:
+.Bl -tag -width Ds
+.It Fl -check-config Op Ar path
+Check the configuration and exit.
+Without
+.Ar path ,
+check the installed and personal files together.
+.It Fl -init-config Op Ar path
+Create a personal
+.Pa sweets.lua
+with commented examples, then check it.
+An existing file is never replaced.
+.It Fl -debug-log
+.Pq Nm sweets-session No only
+Write extra diagnostics to the session log.
+.It Fl h , Fl -help
+Print help and exit.
+.It Fl V , Fl -version
+Print the version and exit.
+.El
+.Sh IPC
+.Nm sweets Cm msg
+reads state from the running Sweets and runs actions.
+Output is JSON.
+.Fl -json
+prints compact output with the full response.
+.Pp
+.Dl $ sweets msg windows
+.Dl $ sweets msg switch-workspace 3
+.Dl $ sweets msg subscribe workspace window
+.Pp
+.Nm sweets Cm msg Fl -help
+lists every command.
+.Sh CONFIGURATION
+Sweets loads the installed defaults first, then the personal file on top.
+Put only the values you want to change in the personal file.
+Sweets reloads it on save.
+If it has an error, Sweets keeps the last working configuration and shows
+the error at the top of the screen.
+.Pp
+The installed
+.Pa sweets.lua
+is the commented reference for the default settings.
+The full option list is in the online documentation.
+.Sh DEFAULT BINDINGS
+These work even without a configuration file.
+A personal file can replace or remove them.
+.Em MOD
+is
+.Em SUPER
+unless the configuration changes it.
+.Bl -tag -width "MOD+Shift+H/J/K/L"
+.It MOD+Return
+Open
+.Xr foot 1 .
+.It MOD+Q
+Close the focused window.
+.It MOD+Shift+Q
+Quit Sweets.
+Press it twice.
+.It MOD+Shift+R
+Reload the configuration.
+.It MOD+Shift+E
+Hide the configuration error bar.
+.It MOD+Shift+slash
+List all bindings.
+.It MOD+Escape
+Pass shortcuts to the focused window, or stop passing them.
+.It MOD+Space
+Float or tile the focused window.
+.It MOD+F
+Fullscreen the focused window.
+.It MOD+J , MOD+K
+Focus the next or previous window.
+.It MOD+Shift+H/J/K/L
+Move the focused window.
+.It MOD+equal , MOD+minus
+Resize horizontally.
+.It MOD+Shift+equal , MOD+Shift+minus
+Resize vertically.
+.It MOD+Left drag
+Move a window.
+.It MOD+Right drag
+Resize a window.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width Ds
+.It Ev SWEETS_SOCKET
+Socket used by
+.Nm sweets Cm msg .
+Sweets sets it in the session.
+When unset,
+.Pa $XDG_RUNTIME_DIR/sweets-$WAYLAND_DISPLAY.sock
+is used.
+.It Ev SWEETS_SESSION_LOG
+Absolute path of the session log.
+Overrides the default location.
+.It Ev SWEETS_SESSION_DEBUG_LOG
+Set to 1 for the same effect as
+.Fl -debug-log .
+.It Ev SWEETS_BACKEND
+.Cm nested
+(default),
+.Cm native
+or
+.Cm headless .
+.Nm sweets-session
+sets
+.Cm native .
+.It Ev RUST_LOG
+Log filter, for example
+.Ql sweets=debug .
+.It Ev XDG_CONFIG_HOME , Ev XDG_STATE_HOME
+Base directories for the files below.
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa $XDG_CONFIG_HOME/sweets/sweets.lua
+Personal configuration.
+Falls back to
+.Pa ~/.config/sweets/sweets.lua .
+.It Pa <prefix>/share/sweets/sweets.lua
+Installed defaults, next to the
+.Nm sweets
+binary.
+Do not edit it; updates replace it.
+.It Pa $XDG_STATE_HOME/sweets/sweets.log
+Link to the current session log.
+Falls back to
+.Pa ~/.local/state/sweets/sweets.log .
+.It Pa $XDG_STATE_HOME/sweets/sessions/
+Logs of recent sessions.
+.El
+.Sh EXIT STATUS
+.Nm sweets
+exits 0 on success and 1 on failure.
+.Nm sweets Cm msg
+exits 2 on wrong usage, 3 when it cannot reach Sweets, and 4 on a server
+or protocol error.
+.Sh EXAMPLES
+Create a personal configuration and check it:
+.Pp
+.Dl $ sweets --init-config
+.Dl $ sweets --check-config
+.Pp
+Find warnings in the current session log:
+.Pp
+.Dl $ grep -E 'WARN|ERROR' ~/.local/state/sweets/sweets.log
+.Sh SEE ALSO
+.Xr foot 1 ,
+.Xr Xwayland 1
+.Pp
+.Lk https://github.com/naurissteins/Sweets
