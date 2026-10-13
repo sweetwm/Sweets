@@ -113,6 +113,7 @@ impl ShellState {
                 "applied a held spawn origin"
             );
         }
+        let mut resolve_floating_placement = resolve_group;
         if !was_mapped {
             if resolve_group && let Some(decision) = self.views[index].opening_decision() {
                 let target = self.resolve_tab_opening(id, decision);
@@ -132,6 +133,7 @@ impl ShellState {
                 .apply_size_hint_opening_policy(id, explicit_floating)
             {
                 self.views[index].set_size_hint_floating_reason(reason);
+                resolve_floating_placement = true;
                 if resolve_group && let Some(decision) = self.views[index].opening_decision_mut() {
                     decision.group_target = None;
                     self.desktop.stage_opening_group(id, None);
@@ -143,6 +145,14 @@ impl ShellState {
                     "floated XDG toplevel whose initial size hints cannot satisfy its tile"
                 );
             }
+        }
+        if resolve_floating_placement
+            && !self.views[index].has_mapped()
+            && self.views[index]
+                .opening_decision()
+                .is_some_and(|decision| decision.allows_cascade())
+        {
+            self.desktop.place_opening_floating(id);
         }
         let initial_target = self.desktop.initial_content_target(id);
         let active = self.desktop.focused() == Some(id);

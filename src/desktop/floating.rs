@@ -557,7 +557,7 @@ pub(super) fn initial_geometry(bounds: LayoutRect) -> LayoutRect {
     centered_geometry(bounds, DEFAULT_SIZE)
 }
 
-fn centered_geometry(bounds: LayoutRect, preferred_size: (i32, i32)) -> LayoutRect {
+pub(super) fn centered_geometry(bounds: LayoutRect, preferred_size: (i32, i32)) -> LayoutRect {
     let width = preferred_size
         .0
         .max(MINIMUM_SIZE.0.min(bounds.size.0))

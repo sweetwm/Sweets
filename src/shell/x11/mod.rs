@@ -176,6 +176,9 @@ impl ShellState {
             );
             decision.group_target = self.resolve_tab_opening(id, &decision);
             self.desktop.stage_opening_group(id, decision.group_target);
+            if decision.allows_cascade() {
+                self.desktop.place_opening_floating(id);
+            }
             self.pending_x11[index].opening = Some(decision);
         }
         let target = self.desktop.initial_content_target(id);

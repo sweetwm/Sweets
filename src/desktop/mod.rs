@@ -8,6 +8,7 @@ use crate::layout::{
 
 mod arrange;
 mod border;
+mod cascade;
 mod dialog;
 mod floating;
 mod fullscreen;
@@ -555,6 +556,7 @@ pub(crate) struct DesktopState {
     default_master_position: MasterPosition,
     new_window: sweets_config::NewWindowPlacement,
     reorder_ratio: sweets_config::ReorderRatio,
+    floating_placement: sweets_config::FloatingPlacement,
     floating_step: u16,
     gaps_step: u16,
     layout_cycle: Vec<LayoutKind>,
@@ -641,6 +643,7 @@ impl DesktopState {
             default_master_position: master_position,
             new_window: sweets_config::NewWindowPlacement::default(),
             reorder_ratio: sweets_config::ReorderRatio::default(),
+            floating_placement: sweets_config::FloatingPlacement::default(),
             floating_step: sweets_config::LayoutConfig::default().floating_step(),
             gaps_step: sweets_config::LayoutConfig::default().gaps_step(),
             snap: sweets_config::SnapConfig::default(),
