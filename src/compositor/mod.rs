@@ -1409,10 +1409,12 @@ impl State {
                 .context("registering a force-close deadline")?;
         }
         for (source, context) in self.take_pending_security_contexts() {
+            let sandbox =
+                sweets_config::SandboxIdentity::new(context.sandbox_engine, context.app_id);
             loop_handle
                 .insert_source(source, move |stream, _, state| {
-                    trace!(?context, "accepted restricted security-context client");
-                    let data = state.new_restricted_connection_data(&stream);
+                    trace!(?sandbox, "accepted restricted security-context client");
+                    let data = state.new_restricted_connection_data(&stream, sandbox.clone());
                     if let Err(error) = state.display_handle.insert_client(stream, Arc::new(data)) {
                         error!(%error, "failed to register restricted Wayland client");
                     }

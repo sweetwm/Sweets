@@ -258,6 +258,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 --     },
 -- })
 -- sweets.window_rule({ app_id = "mpv", group = false })
+-- sweets.window_rule({ sandbox_engine = "org.flatpak", sandbox_app_id = "org.mozilla.firefox", workspace = 2 })
 -- On scrolling layout this toggles the complete column.
 -- sweets.bind("MOD+G", "group_toggle")
 -- sweets.bind("MOD+Comma", "consume_or_expel_left")

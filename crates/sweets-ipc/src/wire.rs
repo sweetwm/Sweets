@@ -942,6 +942,61 @@ mod tests {
             refresh_millihertz: i32::MAX,
             preferred: true,
         };
+        let window = crate::WindowSnapshot {
+            id: WindowId(u64::MAX),
+            kind: crate::WindowKind::Xdg,
+            title: Some(escaped.clone()),
+            app_id: Some(escaped.clone()),
+            class: None,
+            instance: None,
+            sandbox_engine: Some(escaped.clone()),
+            sandbox_app_id: Some(escaped.clone()),
+            workspace: crate::WorkspaceLocation::Special(escaped.clone()),
+            output: Some(OutputId(escaped.clone())),
+            active: true,
+            floating: true,
+            group: None,
+            pinned: true,
+            maximized: true,
+            minimized: true,
+            fullscreen: true,
+            windowed_fullscreen: true,
+            urgent: true,
+            unresponsive: true,
+            idle_inhibit: true,
+            icon: Some(crate::WindowIconSnapshot {
+                name: Some(escaped.clone()),
+                buffers: vec![
+                    crate::WindowIconBufferSnapshot {
+                        size: i32::MAX,
+                        scale: i32::MAX,
+                        retained: true
+                    };
+                    crate::MAX_WINDOW_ICON_BUFFERS
+                ],
+            }),
+        };
+        let window_items = (0..(crate::MAX_BATCH_COST / crate::BATCH_WINDOW_COST))
+            .map(|_| BatchItemResult {
+                query: BatchQueryItem::Window(window.id),
+                outcome: BatchItemOutcome::Success(BatchItemData::Window(Box::new(window.clone()))),
+            })
+            .collect();
+        let window_response = Response::success(
+            19,
+            ResponseData::Batch(BatchResult {
+                sequence: u64::MAX,
+                items: window_items,
+            }),
+        );
+        let encoded = encode_response(&window_response)
+            .expect("maximum-cost escaped sandbox window batch must fit its response frame");
+        assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
+        assert_eq!(
+            decode_response(&encoded).expect("sandbox metadata must round trip"),
+            window_response
+        );
+
         let output = OutputSnapshot {
             id: OutputId(escaped.clone()),
             description: escaped.clone(),

@@ -183,6 +183,9 @@ impl XdgView {
                 })
                 .unwrap_or_else(|| sweets_config::ViewIdentity::xdg(None, None, false, false))
         })
+        .with_sandbox(crate::protocol::surface_sandbox_identity(
+            self.surface.wl_surface(),
+        ))
     }
 
     pub(super) fn opening_size_hints(&self) -> crate::desktop::WindowSizeHints {

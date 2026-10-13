@@ -247,7 +247,8 @@ impl View {
                 opening.is_dialog(),
                 opening.is_transient(),
             )
-            .with_at_startup(opening.is_at_startup()),
+            .with_at_startup(opening.is_at_startup())
+            .with_sandbox(opening.sandbox().clone()),
         );
         self.appearance_identity.as_ref()
     }

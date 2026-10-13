@@ -55,7 +55,7 @@ mod capture;
 pub(crate) use capture::CaptureRequest;
 mod client;
 pub(crate) mod color_management;
-pub(crate) use client::surface_client_scale;
+pub(crate) use client::{surface_client_scale, surface_sandbox_identity};
 pub(crate) mod binding_mode;
 mod bindings_overlay;
 mod config;

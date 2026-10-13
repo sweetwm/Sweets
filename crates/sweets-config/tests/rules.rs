@@ -674,6 +674,12 @@ fn identity_strings_are_bounded_without_splitting_utf8() {
     assert_eq!(identity.title().map(str::len), Some(512));
     assert!(identity.is_dialog());
     assert!(identity.is_transient());
+    let sandbox = sweets_config::SandboxIdentity::new(
+        Some(format!("{}é", "a".repeat(511))),
+        Some("title".repeat(200)),
+    );
+    assert_eq!(sandbox.engine().map(str::len), Some(511));
+    assert_eq!(sandbox.app_id().map(str::len), Some(512));
 }
 
 #[test]
@@ -1142,5 +1148,75 @@ fn later_group_rule_overrides_refusal_without_changing_placement() {
             .expect("resolved");
         assert_eq!(policy.group(), Some(group));
         assert_eq!(policy.workspace(), workspace);
+    }
+}
+
+#[test]
+fn sandbox_rules_match_launcher_identity_and_exclude_without_trusting_app_id() {
+    let config = load_source(
+        source(),
+        br#"
+        sweets.window_rule({ sandbox_engine = { prefix = "ORG.", ignore_case = true },
+            sandbox_app_id = { suffix = ".Editor" },
+            exclude = { sandbox_app_id = { contains = "Blocked" } }, floating = true })
+    "#,
+    )
+    .expect("sandbox matchers are valid");
+    let sandbox = |app: &str| {
+        sweets_config::SandboxIdentity::new(
+            Some("org.sweets.Test".to_owned()),
+            Some(app.to_owned()),
+        )
+    };
+    let native = ViewIdentity::xdg(Some("org.sweets.Editor".to_owned()), None, false, false);
+    let matches = |identity: &ViewIdentity| {
+        config
+            .resolve_opening_policy(identity)
+            .expect("sandbox rule resolves")
+            .floating()
+    };
+    assert_eq!(matches(&native), None);
+    assert_eq!(
+        matches(&native.clone().with_sandbox(sandbox("org.sweets.Editor"))),
+        Some(true)
+    );
+    assert_eq!(
+        matches(&native.with_sandbox(sandbox("org.sweets.Blocked.Editor"))),
+        None
+    );
+    let x11 = ViewIdentity::xwayland(
+        Some("org.sweets.Editor".to_owned()),
+        None,
+        None,
+        false,
+        false,
+    )
+    .with_sandbox(sandbox("org.sweets.Editor"));
+    assert_eq!(matches(&x11), None);
+    assert_eq!(x11.sandbox().engine(), None);
+}
+
+#[test]
+fn sandbox_matchers_reject_invalid_values_and_count_all_retained_bytes() {
+    for field in ["sandbox_engine", "sandbox_app_id"] {
+        for value in ["''", "true", "7", "{prefix=''}", "{exact='ok',typo=true}"] {
+            let text = format!("sweets.window_rule({{ {field} = {value}, floating = true }})");
+            let error = load_source(source(), text.as_bytes()).expect_err(&text);
+            assert!(error.to_string().contains(field), "{error}");
+        }
+        for excluded in [false, true] {
+            let matcher = format!("{field} = {{ prefix = {:?} }}", "x".repeat(256));
+            let matcher = if excluded {
+                format!("exclude = {{ {matcher} }}")
+            } else {
+                matcher
+            };
+            let text =
+                format!("sweets.window_rule({{ app_id = 'x', {matcher}, floating = true }})\n")
+                    .repeat(WINDOW_RULE_LIMIT);
+            let error =
+                load_source(source(), text.as_bytes()).expect_err("sandbox bytes must be bounded");
+            assert!(error.to_string().contains("aggregate"), "{error}");
+        }
     }
 }
