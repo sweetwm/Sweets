@@ -490,14 +490,41 @@ impl Backend {
                 ),
             }
         };
-        for rule in workspace_rules {
-            if let Some(selector) = rule.monitor() {
-                report("workspace", usize::from(rule.number()), selector);
-            }
-        }
+        self.log_workspace_preference_resolutions(workspace_rules, &outputs);
         for (index, rule) in window_rules.iter().enumerate() {
             if let Some(selector) = rule.policy().monitor() {
                 report("window_rule", index + 1, selector);
+            }
+        }
+    }
+
+    fn log_workspace_preference_resolutions(
+        &self,
+        rules: &[sweets_config::WorkspaceRule],
+        connected: &[output_config::ConnectedOutput],
+    ) {
+        let active = self.outputs();
+        for rule in rules.iter().filter(|rule| !rule.monitors().is_empty()) {
+            let output = sweets_config::resolve_monitor_preference(
+                rule.monitors(),
+                connected
+                    .iter()
+                    .filter(|output| {
+                        active
+                            .iter()
+                            .any(|(active, _)| active.name() == output.name)
+                    })
+                    .map(|output| output.monitor_identity()),
+            );
+            match output {
+                Some(output) => tracing::info!(
+                    number = rule.number(), monitors = ?rule.monitors(), output,
+                    "workspace monitor preference resolved"
+                ),
+                None => tracing::warn!(
+                    number = rule.number(), monitors = ?rule.monitors(),
+                    "workspace monitor preference matches no active output"
+                ),
             }
         }
     }

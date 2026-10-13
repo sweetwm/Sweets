@@ -161,6 +161,9 @@ sweets.bind("MOD+Shift+Down", "move_down")
 
 -- Outputs and workspaces
 
+-- Try monitors in order, returning to the preferred one when it reconnects.
+-- sweets.workspace(1, { monitor = { { make = "DEL", serial = "HOME1" }, "DP-1", "eDP-1" } })
+
 -- Select adjacent outputs. Add Shift to move the focused window.
 for _, binding in ipairs({
     { "H",     "left" },

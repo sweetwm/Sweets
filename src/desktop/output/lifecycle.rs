@@ -132,7 +132,7 @@ impl DesktopState {
         } else {
             previous_selected.filter(|workspace| self.workspace_enabled(*workspace))
         };
-        self.reconcile_workspace_pins(&mut outputs, selected_workspace);
+        let selected_workspace = self.reconcile_workspace_pins(&mut outputs, selected_workspace);
         self.fill_unassigned_outputs(&mut outputs);
         self.restore_selected_workspace(&outputs, selected_workspace);
         self.finish_output_transition(outputs);
@@ -159,7 +159,7 @@ impl DesktopState {
             self.selected_output =
                 self.migrate_selected_workspace(&mut outputs, selected_workspace, selected_bounds);
         }
-        self.reconcile_workspace_pins(&mut outputs, selected_workspace);
+        let selected_workspace = self.reconcile_workspace_pins(&mut outputs, selected_workspace);
         self.fill_unassigned_outputs(&mut outputs);
         self.restore_selected_workspace(&outputs, selected_workspace);
 
@@ -178,7 +178,7 @@ impl DesktopState {
         let selected_workspace = self.selected_numbered_workspace_id();
         self.workspace_pins = next;
         let mut outputs = std::mem::take(&mut self.outputs);
-        self.reconcile_workspace_pins(&mut outputs, selected_workspace);
+        let selected_workspace = self.reconcile_workspace_pins(&mut outputs, selected_workspace);
         self.fill_unassigned_outputs(&mut outputs);
         self.restore_selected_workspace(&outputs, selected_workspace);
         self.finish_output_transition(outputs);

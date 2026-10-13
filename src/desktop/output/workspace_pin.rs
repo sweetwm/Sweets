@@ -4,6 +4,23 @@ use super::lifecycle::nearest_output;
 use crate::desktop::{DesktopState, OutputId, OutputRecord, WorkspaceId, WorkspacePin};
 
 impl DesktopState {
+    pub(in crate::desktop) fn resolve_workspace_pin(
+        &self,
+        pin: &WorkspacePin,
+        outputs: &[OutputRecord],
+    ) -> Option<OutputId> {
+        let connector = sweets_config::resolve_monitor_preference(
+            &pin.monitors,
+            outputs
+                .iter()
+                .map(|output| output.monitor_identity.borrowed()),
+        )?;
+        outputs
+            .iter()
+            .find(|output| output.name == connector)
+            .map(|output| output.id)
+    }
+
     pub(super) fn fill_unassigned_outputs(&self, outputs: &mut [OutputRecord]) {
         let connected_pins = self.connected_pin_owners(outputs);
         if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
@@ -78,10 +95,9 @@ impl DesktopState {
         &mut self,
         outputs: &mut [OutputRecord],
         selected_workspace: Option<WorkspaceId>,
-    ) {
+    ) -> Option<WorkspaceId> {
         if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
-            self.reconcile_per_monitor_pins(outputs, selected_workspace);
-            return;
+            return self.reconcile_per_monitor_pins(outputs, selected_workspace);
         }
         let connected = self.connected_pin_owners(outputs);
         for (workspace, output) in &connected {
@@ -148,6 +164,7 @@ impl DesktopState {
                 output.workspace = Some(workspace);
             }
         }
+        selected_workspace
     }
 
     fn connected_pin_owners(&self, outputs: &[OutputRecord]) -> Vec<(WorkspaceId, OutputId)> {
@@ -155,19 +172,15 @@ impl DesktopState {
             .iter()
             .filter(|pin| self.workspace_enabled(pin.workspace))
             .filter_map(|pin| {
-                outputs
-                    .iter()
-                    .filter(|output| pin.monitor.matches(&output.monitor_identity.borrowed()))
-                    .min_by(|left, right| left.name.cmp(&right.name))
-                    .map(|output| {
-                        let workspace =
-                            if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
-                                WorkspaceId::for_output(pin.workspace.number(), output.id)
-                            } else {
-                                pin.workspace
-                            };
-                        (workspace, output.id)
-                    })
+                self.resolve_workspace_pin(pin, outputs).map(|owner| {
+                    let workspace =
+                        if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
+                            WorkspaceId::for_output(pin.workspace.number(), owner)
+                        } else {
+                            pin.workspace
+                        };
+                    (workspace, owner)
+                })
             })
             .collect()
     }
@@ -176,8 +189,17 @@ impl DesktopState {
         &mut self,
         outputs: &mut [OutputRecord],
         selected_workspace: Option<WorkspaceId>,
-    ) {
+    ) -> Option<WorkspaceId> {
         let connected = self.connected_pin_owners(outputs);
+        let focused = selected_workspace
+            .and_then(|selected| self.workspace(selected.into()))
+            .and_then(|workspace| workspace.focused);
+        let selected_workspace = selected_workspace.map(|selected| {
+            connected
+                .iter()
+                .find(|(target, _)| target.number() == selected.number())
+                .map_or(selected, |(target, _)| *target)
+        });
         for (target, _) in &connected {
             let sources = self
                 .workspaces
@@ -188,6 +210,14 @@ impl DesktopState {
             for source in sources {
                 self.evacuate_workspace(source, *target);
             }
+        }
+        if let (Some(selected), Some(focused)) = (selected_workspace, focused)
+            && self
+                .view(focused)
+                .is_some_and(|view| view.workspace == selected.into())
+            && let Some(workspace) = self.workspace_mut(selected.into())
+        {
+            workspace.focused = Some(focused);
         }
         for output in outputs.iter_mut() {
             if output.workspace.is_some_and(|workspace| {
@@ -214,6 +244,7 @@ impl DesktopState {
                 output.workspace = Some(winner);
             }
         }
+        selected_workspace
     }
 }
 
@@ -223,9 +254,12 @@ pub(in crate::desktop) fn workspace_pins(
     let mut pins = rules
         .iter()
         .filter_map(|rule| {
+            if rule.monitors().is_empty() {
+                return None;
+            }
             Some(WorkspacePin {
                 workspace: WorkspaceId::from_number(rule.number())?,
-                monitor: rule.monitor()?.clone(),
+                monitors: rule.monitors().to_vec(),
             })
         })
         .collect::<Vec<_>>();

@@ -1887,19 +1887,21 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.workspace_rules()[0].number(), 1);
     assert_eq!(
         loaded.workspace_rules()[0]
-            .monitor()
+            .monitors()
+            .first()
             .and_then(sweets_config::MonitorSelector::connector),
         Some("eDP-1")
     );
     assert_eq!(loaded.workspace_rules()[1].number(), 4);
     assert_eq!(
         loaded.workspace_rules()[1]
-            .monitor()
+            .monitors()
+            .first()
             .and_then(sweets_config::MonitorSelector::connector),
         Some("DP-1")
     );
     let sixth = &loaded.workspace_rules()[2];
-    assert_eq!(sixth.monitor(), None);
+    assert!(sixth.monitors().is_empty());
     assert_eq!(sixth.layout(), Some(LayoutKind::Monocle));
     assert_eq!(sixth.style().border().width(), Some(0));
     assert!(sixth.style().window().corner_radius().is_some());
@@ -1908,18 +1910,42 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
 }
 
 #[test]
-fn workspace_monitor_accepts_a_description_and_rejects_an_empty_one() {
+fn workspace_monitor_accepts_selectors_and_validates_ordered_preferences() {
     let configured = load_source(
         source(),
         br#"sweets.workspace(2, { monitor = { make = "DEL", serial = "B" } })"#,
     )
     .expect("description pin is valid");
     assert!(matches!(
-        configured.workspace_rules()[0].monitor(),
+        configured.workspace_rules()[0].monitors().first(),
         Some(MonitorSelector::Description(description))
             if description.make() == Some("DEL") && description.serial() == Some("B")
     ));
     assert!(load_source(source(), br#"sweets.workspace(2, { monitor = {} })"#).is_err());
+    let ordered = load_source(
+        source(),
+        br#"sweets.workspace(2, { monitor = {
+        { serial = "B", make = "DEL" }, "eDP-1"
+    } })"#,
+    )
+    .expect("ordered monitor choices");
+    assert!(matches!(ordered.workspace_rules()[0].monitors(),
+        [MonitorSelector::Description(_), MonitorSelector::Connector(name)] if name == "eDP-1"));
+    for invalid in [
+        r#"{ "DP-1", make = "DEL" }"#,
+        r#"{ [2] = "DP-1" }"#,
+        r#"{ [0] = "DP-1" }"#,
+        r#"{ [9] = "DP-1" }"#,
+        r#"{ "DP-1", "DP-1" }"#,
+        r#"{ {make="DEL", serial="A"}, {serial="A", make="DEL"} }"#,
+        r#"{ {} }"#,
+        r#"{ { "DP-1" } }"#,
+        r#"{ true }"#,
+    ] {
+        let source_text = format!("sweets.workspace(2, {{ monitor = {invalid} }})");
+        let error = load_source(source(), source_text.as_bytes()).expect_err("invalid choices");
+        assert!(error.to_string().contains("workspace 2 monitor"), "{error}");
+    }
 }
 
 #[test]

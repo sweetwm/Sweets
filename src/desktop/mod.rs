@@ -537,7 +537,7 @@ struct OutputMemory {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WorkspacePin {
     workspace: WorkspaceId,
-    monitor: sweets_config::MonitorSelector,
+    monitors: Vec<sweets_config::MonitorSelector>,
 }
 
 #[derive(Clone)]

@@ -6,7 +6,10 @@ pub use request::{
     AdaptiveSyncMode, MonitorMode, MonitorModeRequest, MonitorScale, MonitorScaleRequest,
     MonitorTransform, RefreshRate, RgbRange, SdrBrightness,
 };
-pub use selector::{MonitorDescription, MonitorIdentity, MonitorSelector, applicable_monitor_rule};
+pub use selector::{
+    MonitorDescription, MonitorIdentity, MonitorSelector, applicable_monitor_rule,
+    resolve_monitor_preference,
+};
 
 use std::{collections::HashSet, sync::Arc};
 
@@ -247,7 +250,7 @@ impl MonitorRule {
 pub struct WorkspaceRule {
     number: u8,
     name: Option<String>,
-    monitor: Option<MonitorSelector>,
+    monitors: Vec<MonitorSelector>,
     layout: Option<crate::LayoutKind>,
     open_as_floating: Option<bool>,
     style: crate::StyleOverride,
@@ -257,7 +260,7 @@ impl WorkspaceRule {
     pub(crate) fn new(
         number: u8,
         name: Option<String>,
-        monitor: Option<MonitorSelector>,
+        monitors: Vec<MonitorSelector>,
         layout: Option<crate::LayoutKind>,
         open_as_floating: Option<bool>,
         style: crate::StyleOverride,
@@ -265,7 +268,7 @@ impl WorkspaceRule {
         Self {
             number,
             name,
-            monitor,
+            monitors,
             layout,
             open_as_floating,
             style,
@@ -282,9 +285,9 @@ impl WorkspaceRule {
         self.name.as_deref()
     }
 
-    /// selector used as this workspace's home, if pinned
-    pub fn monitor(&self) -> Option<&MonitorSelector> {
-        self.monitor.as_ref()
+    /// Ordered monitor choices; an empty slice leaves the workspace unpinned.
+    pub fn monitors(&self) -> &[MonitorSelector] {
+        &self.monitors
     }
 
     /// the layout this workspace starts in, or layout.default when omitted
@@ -381,11 +384,8 @@ impl OutputBuilder {
 
     pub(crate) fn push_workspace(&mut self, rule: WorkspaceRule) -> Result<(), String> {
         let number = rule.number();
-        if rule.monitor().and_then(MonitorSelector::connector) == Some("") {
-            return Err("workspace monitor name must not be empty".to_owned());
-        }
         if rule.name.is_none()
-            && rule.monitor.is_none()
+            && rule.monitors.is_empty()
             && rule.layout.is_none()
             && rule.open_as_floating.is_none()
             && rule.style.is_empty()
