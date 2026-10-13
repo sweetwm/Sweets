@@ -191,13 +191,22 @@ impl BindingAction {
                 (Vertical, Grow) => "resize_grow_vertical",
                 (Vertical, Shrink) => "resize_shrink_vertical",
             },
-            Self::MoveFloating(direction) => by_direction(
+            Self::MoveFloating(direction) | Self::MoveFloatingToEdge(direction) => by_direction(
                 *direction,
                 [
                     "move_floating_left",
                     "move_floating_right",
                     "move_floating_up",
                     "move_floating_down",
+                ],
+            ),
+            Self::GrowFloatingToEdge(direction) => by_direction(
+                *direction,
+                [
+                    "grow_floating_left",
+                    "grow_floating_right",
+                    "grow_floating_up",
+                    "grow_floating_down",
                 ],
             ),
             Self::ResizeFloating { axis, direction } => match (axis, direction) {
@@ -232,6 +241,7 @@ impl BindingAction {
                     Some(mode.name().to_owned())
                 }
             }
+            Self::MoveFloatingToEdge(_) | Self::GrowFloatingToEdge(_) => Some("edge".to_owned()),
             Self::Quit { confirm: false } => Some("now".to_owned()),
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
             Self::FocusWindow { matcher, .. } => Some(without_control(&matcher_text(matcher))),

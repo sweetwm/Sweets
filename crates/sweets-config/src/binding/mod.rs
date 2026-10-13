@@ -360,6 +360,8 @@ pub enum BindingAction {
         direction: ResizeDirection,
     },
     MoveFloating(Direction),
+    MoveFloatingToEdge(Direction),
+    GrowFloatingToEdge(Direction),
     ResizeFloating {
         axis: ResizeAxis,
         direction: ResizeDirection,

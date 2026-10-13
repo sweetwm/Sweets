@@ -213,6 +213,12 @@ impl State {
         );
     }
 
+    pub(in crate::protocol) fn window_grab_active(&self) -> bool {
+        self.pointer
+            .with_grab(|_, grab| grab.as_any().is::<WindowGrab>())
+            .unwrap_or(false)
+    }
+
     pub(crate) fn cancel_window_grab(&mut self) {
         self.cancel_window_grab_matching(|_| true);
     }

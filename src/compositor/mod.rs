@@ -506,8 +506,11 @@ impl State {
                 input::Action::ExpandColumn => {
                     self.size_column(crate::desktop::ColumnSizing::Expand);
                 }
-                input::Action::MoveFloating(direction) => {
-                    self.move_focused_floating(direction);
+                input::Action::MoveFloating(direction, target) => {
+                    self.move_focused_floating(direction, target);
+                }
+                input::Action::GrowFloatingToEdge(direction) => {
+                    self.grow_focused_floating_to_edge(direction);
                 }
                 input::Action::ResizeFloating(axis, direction) => {
                     self.resize_focused_floating(axis, direction);

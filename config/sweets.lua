@@ -277,3 +277,6 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 -- sweets.bind("MOD+Alt+Down", "group_join_down")
 -- sweets.bind("MOD+Alt+G", "group_leave")
 -- sweets.bind("MOD+Alt+Tab", "tab_move", "next")
+
+-- sweets.bind("MOD+Ctrl+Alt+H", "move_floating_left", "edge")
+-- sweets.bind("MOD+Ctrl+Alt+Shift+H", "grow_floating_left", "edge")

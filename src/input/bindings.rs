@@ -58,7 +58,8 @@ pub(crate) enum Action {
     CycleColumnWidth(CycleDirection),
     ToggleFullWidth,
     ExpandColumn,
-    MoveFloating(Direction),
+    MoveFloating(Direction, crate::desktop::FloatingMove),
+    GrowFloatingToEdge(Direction),
     ResizeFloating(ResizeAxis, ResizeDirection),
     CycleLayout(CycleDirection),
     ResetLayout(LayoutResetScope),
@@ -155,7 +156,8 @@ impl Action {
             Self::CycleColumnWidth(_) => "cycle-column-width",
             Self::ToggleFullWidth => "toggle-full-width",
             Self::ExpandColumn => "expand-column",
-            Self::MoveFloating(_) => "move-floating",
+            Self::MoveFloating(_, _) => "move-floating",
+            Self::GrowFloatingToEdge(_) => "grow-floating-to-edge",
             Self::ResizeFloating(_, _) => "resize-floating",
             Self::CycleLayout(_) => "cycle-layout",
             Self::ResetLayout(_) => "reset-layout",
@@ -1448,8 +1450,16 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::ResizeFocused { axis, direction } => {
             Action::ResizeFocused(runtime_axis(*axis), runtime_resize(*direction))
         }
-        BindingAction::MoveFloating(direction) => {
-            Action::MoveFloating(runtime_direction(*direction))
+        BindingAction::MoveFloating(direction) => Action::MoveFloating(
+            runtime_direction(*direction),
+            crate::desktop::FloatingMove::Step,
+        ),
+        BindingAction::MoveFloatingToEdge(direction) => Action::MoveFloating(
+            runtime_direction(*direction),
+            crate::desktop::FloatingMove::Edge,
+        ),
+        BindingAction::GrowFloatingToEdge(direction) => {
+            Action::GrowFloatingToEdge(runtime_direction(*direction))
         }
         BindingAction::ResizeFloating { axis, direction } => {
             Action::ResizeFloating(runtime_axis(*axis), runtime_resize(*direction))

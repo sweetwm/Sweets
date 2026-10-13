@@ -293,13 +293,54 @@ impl State {
         changed
     }
 
-    /// moves the focused floating window one configured step
-    pub(crate) fn move_focused_floating(&mut self, direction: Direction) -> bool {
+    /// Moves the focused floating window by a step or to the next edge.
+    pub(crate) fn move_focused_floating(
+        &mut self,
+        direction: Direction,
+        target: crate::desktop::FloatingMove,
+    ) -> bool {
         if self.is_session_locked() {
+            debug!(
+                ?direction,
+                ?target,
+                "floating move suppressed by session lock"
+            );
             return false;
         }
-        self.cancel_window_grab();
-        let changed = self.shell.move_focused_floating(direction);
+        if target == crate::desktop::FloatingMove::Edge && self.window_grab_active() {
+            debug!(
+                ?direction,
+                "floating edge move refused an active window grab"
+            );
+            return false;
+        }
+        if target == crate::desktop::FloatingMove::Step {
+            self.cancel_window_grab();
+        }
+        let changed = self.shell.move_focused_floating(direction, target);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    pub(crate) fn grow_focused_floating_to_edge(&mut self, direction: Direction) -> bool {
+        if self.is_session_locked() {
+            debug!(
+                ?direction,
+                "floating edge growth suppressed by session lock"
+            );
+            return false;
+        }
+        if self.window_grab_active() {
+            debug!(
+                ?direction,
+                "floating edge growth refused an active window grab"
+            );
+            return false;
+        }
+        let changed = self.shell.grow_focused_floating_to_edge(direction);
         if changed {
             self.repair_pointer();
             self.redraw_requested = true;

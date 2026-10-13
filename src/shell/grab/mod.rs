@@ -302,7 +302,7 @@ impl ShellState {
                 .find(|view| view.id() == view_id)
                 .and_then(|view| view.committed_size());
             let committed_size_changed = committed_size
-                .is_some_and(|size| self.desktop.sync_floating_committed_size(view_id, size));
+                .is_some_and(|size| self.accept_floating_committed_size(view_id, size));
             if topology_changed || joined.is_some() {
                 self.stage_resize_transaction();
             } else {
@@ -372,18 +372,22 @@ impl ShellState {
         view_id: ViewId,
         committed_size: Option<(i32, i32)>,
     ) {
-        if self
-            .floating_resize
-            .as_ref()
-            .is_some_and(|resize| resize.view_id == view_id)
-        {
-            return;
-        }
-        if committed_size
-            .is_some_and(|size| self.desktop.sync_floating_committed_size(view_id, size))
-        {
+        if committed_size.is_some_and(|size| self.accept_floating_committed_size(view_id, size)) {
             self.reconfigure_popups_for_output();
         }
+    }
+
+    fn accept_floating_committed_size(&mut self, view_id: ViewId, size: (i32, i32)) -> bool {
+        if !self.desktop.is_floating(view_id)
+            || self
+                .floating_resize
+                .as_ref()
+                .is_some_and(|resize| resize.view_id == view_id)
+            || self.resize_request_owns_size(view_id)
+        {
+            return false;
+        }
+        self.desktop.sync_floating_committed_size(view_id, size)
     }
 }
 
