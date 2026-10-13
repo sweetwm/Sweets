@@ -204,6 +204,7 @@ impl ShellState {
                 self.close_minimize_presentation(id);
                 self.remember_closing_geometry(id);
                 self.desktop.unmap_view(id);
+                self.forget_resize_view(id);
                 self.sync_toplevel_configures();
                 self.reconfigure_popups_for_output();
                 info!(?id, surface = ?surface.id(), "unmapped managed toplevel");

@@ -530,11 +530,18 @@ impl ShellState {
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
         let opening = self.take_open_fade_for_close(view_id);
-        if !self.desktop.is_visible(view_id)
-            || !self
-                .presentation_order()
-                .any(|candidate| candidate == view_id)
+        if !self.desktop.is_visible(view_id) {
+            return None;
+        }
+        if !self
+            .presentation_order()
+            .any(|candidate| candidate == view_id)
         {
+            // an entering view has no image to retain, but its removal still reflows the target
+            self.capture_resize_presentation();
+            if self.desktop.begin_close_reflow(view_id) {
+                self.stage_resize_transaction();
+            }
             return None;
         }
         self.capture_resize_presentation();
