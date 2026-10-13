@@ -135,6 +135,20 @@ impl MonitorSelector {
     }
 }
 
+/// Resolves the first available choice, breaking description ties by connector name.
+pub fn resolve_monitor_preference<'a>(
+    selectors: &[MonitorSelector],
+    outputs: impl Iterator<Item = MonitorIdentity<'a>> + Clone,
+) -> Option<&'a str> {
+    selectors.iter().find_map(|selector| {
+        outputs
+            .clone()
+            .filter(|output| selector.matches(output))
+            .map(|output| output.connector)
+            .min()
+    })
+}
+
 /// picks the rule that applies to identity
 pub fn applicable_monitor_rule<'a>(
     rules: &'a [MonitorRule],

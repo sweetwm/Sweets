@@ -41,7 +41,7 @@ impl DesktopState {
                 output.workspace = Some(WorkspaceId::for_output(count, output.id));
             }
         }
-        self.reconcile_workspace_pins(&mut outputs, selected_workspace);
+        let selected_workspace = self.reconcile_workspace_pins(&mut outputs, selected_workspace);
         self.fill_unassigned_outputs(&mut outputs);
         self.restore_selected_workspace(&outputs, selected_workspace);
         self.finish_output_transition(outputs);
@@ -62,7 +62,7 @@ impl DesktopState {
         let selected_workspace = self.selected_numbered_workspace_id();
         let mut outputs = std::mem::take(&mut self.outputs);
         self.ensure_per_monitor_workspaces(&outputs);
-        self.reconcile_workspace_pins(&mut outputs, selected_workspace);
+        let selected_workspace = self.reconcile_workspace_pins(&mut outputs, selected_workspace);
         self.fill_unassigned_outputs(&mut outputs);
         self.restore_selected_workspace(&outputs, selected_workspace);
         self.finish_output_transition(outputs);

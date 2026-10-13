@@ -1013,7 +1013,7 @@ mod tests {
         assert_eq!(config.monitor_rules()[0].enabled(), None);
         assert_eq!(config.workspace_rules().len(), 1);
         assert_eq!(
-            config.workspace_rules()[0].monitor(),
+            config.workspace_rules()[0].monitors().first(),
             Some(&crate::MonitorSelector::Connector("DP-2".to_owned()))
         );
         let input = config.input().resolve("Elan Touchpad", true, true);

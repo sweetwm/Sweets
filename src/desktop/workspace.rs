@@ -173,11 +173,8 @@ impl DesktopState {
             let pinned_elsewhere = self.workspace_pins.iter().any(|pin| {
                 pin.workspace.number() == number
                     && self
-                        .outputs
-                        .iter()
-                        .filter(|output| pin.monitor.matches(&output.monitor_identity.borrowed()))
-                        .min_by(|left, right| left.name.cmp(&right.name))
-                        .is_some_and(|output| output.id != selected.id)
+                        .resolve_workspace_pin(pin, &self.outputs)
+                        .is_some_and(|output| output != selected.id)
             });
             let other_home = self.workspace_retains_home(candidate)
                 && self
@@ -497,19 +494,15 @@ impl DesktopState {
             .iter()
             .find(|pin| pin.workspace.number() == workspace.number());
         let pinned_output = pin
-            .and_then(|pin| {
-                self.outputs
-                    .iter()
-                    .filter(|output| pin.monitor.matches(&output.monitor_identity.borrowed()))
-                    .min_by(|left, right| left.name.cmp(&right.name))
-            })
-            .map(|output| output.id)
+            .and_then(|pin| self.resolve_workspace_pin(pin, &self.outputs))
             .or_else(|| {
                 let pin = pin?;
-                self.output_memory
-                    .iter()
-                    .find(|memory| pin.monitor.connector() == Some(memory.name.as_str()))
-                    .map(|memory| memory.id)
+                pin.monitors.iter().find_map(|selector| {
+                    self.output_memory
+                        .iter()
+                        .find(|memory| selector.connector() == Some(memory.name.as_str()))
+                        .map(|memory| memory.id)
+                })
             });
         for output in [
             pinned_output,

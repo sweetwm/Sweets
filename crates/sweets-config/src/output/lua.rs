@@ -247,6 +247,52 @@ fn parse_adaptive_sync(value: Value) -> mlua::Result<AdaptiveSyncMode> {
     }
 }
 
+fn parse_workspace_monitors(value: Value) -> mlua::Result<Vec<MonitorSelector>> {
+    let Value::Table(table) = value else {
+        return parse_selector(value).map(|selector| vec![selector]);
+    };
+    let mut entries = 0;
+    let mut description = false;
+    for pair in table.clone().pairs::<Value, Value>() {
+        let (key, _) = pair?;
+        match key {
+            Value::String(_) => description = true,
+            Value::Integer(index) if (1..=8).contains(&index) => entries += 1,
+            _ => {
+                return Err(schema_error(
+                    "monitor list must contain 1 to 8 consecutive choices",
+                ));
+            }
+        }
+    }
+    if description {
+        if entries != 0 {
+            return Err(schema_error(
+                "monitor cannot mix a description and a preference list",
+            ));
+        }
+        return parse_selector(Value::Table(table)).map(|selector| vec![selector]);
+    }
+    if entries == 0 {
+        return Err(schema_error("monitor list must contain 1 to 8 choices"));
+    }
+    let mut selectors = Vec::with_capacity(entries);
+    for index in 1..=entries {
+        let value = table.raw_get::<Value>(index)?;
+        if value.is_nil() {
+            return Err(schema_error(
+                "monitor list must contain consecutive choices",
+            ));
+        }
+        let selector = parse_selector(value)?;
+        if selectors.contains(&selector) {
+            return Err(schema_error("monitor list contains a duplicate selector"));
+        }
+        selectors.push(selector);
+    }
+    Ok(selectors)
+}
+
 fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
     if arguments.len() != 2 {
         return Err(schema_error(
@@ -268,7 +314,7 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
         "workspace rule",
     )?;
     let mut name = None;
-    let mut monitor = None;
+    let mut monitors = Vec::new();
     let mut layout = None;
     let mut open_as_floating = None;
     let mut style = StyleOverride::default();
@@ -287,7 +333,8 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
             Ok(())
         }
         "monitor" => {
-            monitor = Some(parse_selector(value)?);
+            monitors = parse_workspace_monitors(value)
+                .map_err(|error| schema_error(format!("workspace {number} monitor: {error}")))?;
             Ok(())
         }
         "layout" => {
@@ -307,7 +354,7 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
     Ok(WorkspaceRule::new(
         number,
         name,
-        monitor,
+        monitors,
         layout,
         open_as_floating,
         style,

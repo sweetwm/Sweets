@@ -1044,6 +1044,84 @@ mod tests {
     }
 
     #[test]
+    fn workspace_preferences_follow_order_and_reconnect_without_losing_focus() {
+        use sweets_config::WorkspaceMode;
+
+        let config = workspace_rules(
+            br#"sweets.workspace(1, { monitor = {
+            { make = "DEL", serial = "B" }, "left"
+        } })"#,
+        );
+        for mode in [WorkspaceMode::Shared, WorkspaceMode::PerMonitor] {
+            let mut desktop = DesktopState::default();
+            desktop.replace_workspace_mode(mode);
+            desktop.sync_outputs(vec![
+                identified_output("left", 0, "A"),
+                identified_output("right", 800, "B"),
+            ]);
+            assert!(desktop.select_output_named("right"));
+            let occupant = desktop.create_view(false).expect("destination workspace");
+            assert!(desktop.map_view(occupant));
+            assert!(desktop.select_output_named("left"));
+            let view = desktop.create_view(false).expect("workspace has room");
+            assert!(desktop.map_view(view));
+            assert!(desktop.replace_workspace_rules(config.workspace_rules()));
+            assert_eq!(desktop.output_name_for_view(view), Some("right"));
+            assert_eq!(desktop.focused(), Some(view));
+
+            for (outputs, expected) in [
+                (vec![identified_output("left", 0, "A")], "left"),
+                (vec![identified_output("survivor", 0, "C")], "survivor"),
+                (
+                    vec![
+                        identified_output("survivor", 0, "C"),
+                        identified_output("left", 800, "A"),
+                    ],
+                    "left",
+                ),
+                (
+                    vec![
+                        identified_output("left", 0, "A"),
+                        identified_output("renamed", 800, "B"),
+                    ],
+                    "renamed",
+                ),
+            ] {
+                desktop.sync_outputs(outputs);
+                assert_eq!(
+                    desktop.output_name_for_view(view),
+                    Some(expected),
+                    "{mode:?}"
+                );
+                assert_eq!(desktop.focused(), Some(view), "{mode:?}");
+                let owner = desktop
+                    .outputs
+                    .iter()
+                    .find(|output| output.name == expected)
+                    .expect("owner");
+                assert_eq!(owner.workspace.map(WorkspaceId::number), Some(1));
+                let visible = desktop
+                    .outputs
+                    .iter()
+                    .filter_map(|output| output.workspace)
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    visible.iter().copied().collect::<HashSet<_>>().len(),
+                    visible.len()
+                );
+                let request = desktop
+                    .resolve_workspace_request(WorkspaceId::from_number(1).expect("number"), None)
+                    .expect("request resolves");
+                assert_eq!(
+                    desktop.output_id_for_workspace(request.into()),
+                    Some(owner.id)
+                );
+            }
+            assert!(!desktop.replace_workspace_rules(config.workspace_rules()));
+        }
+    }
+
+    #[test]
     fn description_pin_follows_a_panel_across_connectors_and_disconnect() {
         let mut desktop = DesktopState::default();
         desktop.sync_outputs(vec![
