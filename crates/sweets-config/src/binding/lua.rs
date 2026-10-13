@@ -18,8 +18,9 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 13] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 14] = [
     "spawn",
+    "focus_window",
     "focus_output",
     "move_output",
     "workspace",
@@ -44,7 +45,7 @@ enum BindEntry {
 #[derive(Default)]
 struct ParsedBindingOptions {
     common: BindingOptions,
-    special_spawn: Option<DirectCommand>,
+    spawn: Option<DirectCommand>,
     all_modes_declared: bool,
 }
 
@@ -158,7 +159,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
             if !arguments.is_empty() {
                 return Err(schema_error(format!("{owner} received too many arguments")));
             }
-            let action = with_action_options(parse_action_list(table)?, options.special_spawn)?;
+            let action = with_action_options(parse_action_list(table)?, options.spawn)?;
             return Ok((
                 spec,
                 BindOptions {
@@ -210,7 +211,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
         return Err(schema_error(format!("{owner} received too many arguments")));
     }
     let action = parse_action(&action, argument)?;
-    let action = with_action_options(action, options.special_spawn)?;
+    let action = with_action_options(action, options.spawn)?;
     Ok((
         spec,
         BindOptions {
@@ -371,7 +372,7 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
             Ok(())
         }
         "spawn" => {
-            options.special_spawn = Some(parse_direct_command(value, "binding option spawn")?);
+            options.spawn = Some(parse_direct_command(value, "binding option spawn")?);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown binding option `{key}`"))),
@@ -381,9 +382,9 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
 
 fn with_action_options(
     action: DeclaredAction,
-    special_spawn: Option<DirectCommand>,
+    spawn: Option<DirectCommand>,
 ) -> mlua::Result<DeclaredAction> {
-    let Some(spawn) = special_spawn else {
+    let Some(spawn) = spawn else {
         return Ok(action);
     };
     match action {
@@ -400,11 +401,18 @@ fn with_action_options(
             number,
             spawn: Some(spawn),
         })),
+        DeclaredAction::Action(BindingAction::FocusWindow {
+            matcher,
+            spawn: None,
+        }) => Ok(DeclaredAction::Action(BindingAction::FocusWindow {
+            matcher,
+            spawn: Some(spawn),
+        })),
         DeclaredAction::Actions(_) => Err(schema_error(
             "binding option spawn cannot be used with an action list",
         )),
         _ => Err(schema_error(
-            "binding option spawn is accepted only by special_toggle or workspace",
+            "binding option spawn is accepted only by special_toggle, workspace, or focus_window",
         )),
     }
 }
@@ -465,6 +473,12 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         return Ok(DeclaredAction::Action(BindingAction::Spawn(
             parse_direct_command(argument, "spawn")?,
         )));
+    }
+    if name.eq_ignore_ascii_case("focus_window") {
+        return Ok(DeclaredAction::Action(BindingAction::FocusWindow {
+            matcher: std::sync::Arc::new(crate::rule::lua::parse_window_matcher(argument)?),
+            spawn: None,
+        }));
     }
     if name.eq_ignore_ascii_case("workspace") {
         return Ok(DeclaredAction::Action(BindingAction::SwitchWorkspace {

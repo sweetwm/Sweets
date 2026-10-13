@@ -86,6 +86,13 @@ impl DesktopState {
         }
     }
 
+    pub(crate) fn compare_focus_recency(&self, left: ViewId, right: ViewId) -> std::cmp::Ordering {
+        (Some(right) == self.focused())
+            .cmp(&(Some(left) == self.focused()))
+            .then_with(|| self.focus_mark(right).cmp(&self.focus_mark(left)))
+            .then_with(|| left.number().cmp(&right.number()))
+    }
+
     /// views assigned to one workspace, most recently focused first. Callers
     /// filter it; it is an ordering rather than a membership answer
     pub(super) fn recent_in_workspace(&self, workspace: super::WorkspaceRef) -> Vec<ViewId> {

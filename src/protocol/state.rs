@@ -352,6 +352,7 @@ impl State {
                 config.bindings_overlay().clone(),
             ),
             switcher: crate::switcher::RecentSwitcher::new(config.recent_windows().clone()),
+            window_cycle: None,
             switcher_overlay: crate::notify::SwitcherOverlay::new(config.recent_windows().clone()),
             switcher_generation: 0,
             switcher_reveal_pending: false,

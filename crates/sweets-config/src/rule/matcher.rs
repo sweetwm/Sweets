@@ -56,37 +56,46 @@ impl RulePredicates {
 
     /// whether every predicate this clause declares accepts an opening identity
     pub fn matches(&self, identity: &ViewIdentity) -> bool {
-        self.backend
-            .is_none_or(|backend| backend == identity.backend())
-            && self.app_id.as_ref().is_none_or(|app_id| {
-                identity
-                    .app_id()
-                    .is_some_and(|subject| app_id.matches(subject))
-            })
-            && self.sandbox_engine.as_ref().is_none_or(|matcher| {
-                identity
-                    .sandbox()
-                    .engine()
-                    .is_some_and(|subject| matcher.matches(subject))
-            })
-            && self.sandbox_app_id.as_ref().is_none_or(|matcher| {
-                identity
-                    .sandbox()
-                    .app_id()
-                    .is_some_and(|subject| matcher.matches(subject))
-            })
-            && self.title.as_ref().is_none_or(|title| {
-                identity
-                    .title()
-                    .is_some_and(|subject| title.matches(subject))
-            })
-            && self.dialog.is_none_or(|dialog| dialog == identity.dialog())
+        self.matches_metadata(
+            identity.backend(),
+            identity.app_id(),
+            identity.title(),
+            identity.sandbox(),
+        ) && self.dialog.is_none_or(|dialog| dialog == identity.dialog())
             && self
                 .transient
                 .is_none_or(|transient| transient == identity.transient())
             && self
                 .at_startup
                 .is_none_or(|at_startup| at_startup == identity.at_startup())
+    }
+
+    fn matches_metadata(
+        &self,
+        backend: ViewBackend,
+        app_id: Option<&str>,
+        title: Option<&str>,
+        sandbox: &super::SandboxIdentity,
+    ) -> bool {
+        self.backend.is_none_or(|required| required == backend)
+            && self
+                .app_id
+                .as_ref()
+                .is_none_or(|matcher| app_id.is_some_and(|subject| matcher.matches(subject)))
+            && self.sandbox_engine.as_ref().is_none_or(|matcher| {
+                sandbox
+                    .engine()
+                    .is_some_and(|subject| matcher.matches(subject))
+            })
+            && self.sandbox_app_id.as_ref().is_none_or(|matcher| {
+                sandbox
+                    .app_id()
+                    .is_some_and(|subject| matcher.matches(subject))
+            })
+            && self
+                .title
+                .as_ref()
+                .is_none_or(|matcher| title.is_some_and(|subject| matcher.matches(subject)))
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -152,6 +161,22 @@ impl RuleMatcher {
     pub fn matches(&self, identity: &ViewIdentity) -> bool {
         self.require.matches(identity)
             && !self.exclude.iter().any(|clause| clause.matches(identity))
+    }
+
+    /// matches current window metadata without allocating an opening identity
+    pub fn matches_metadata(
+        &self,
+        backend: ViewBackend,
+        app_id: Option<&str>,
+        title: Option<&str>,
+        sandbox: &super::SandboxIdentity,
+    ) -> bool {
+        self.require
+            .matches_metadata(backend, app_id, title, sandbox)
+            && !self
+                .exclude
+                .iter()
+                .any(|clause| clause.matches_metadata(backend, app_id, title, sandbox))
     }
 
     /// which exclusion skipped a rule whose required predicates accepted

@@ -52,6 +52,7 @@ use crate::{
 
 mod actions;
 mod capture;
+mod focus_window;
 pub(crate) use capture::CaptureRequest;
 mod client;
 pub(crate) mod color_management;
@@ -195,6 +196,7 @@ pub(crate) struct State {
     quit_confirmation: quit::QuitConfirmation,
     bindings_overlay: crate::notify::BindingsOverlay,
     switcher: crate::switcher::RecentSwitcher,
+    window_cycle: Option<focus_window::WindowCycle>,
     switcher_overlay: crate::notify::SwitcherOverlay,
     switcher_generation: u64,
     switcher_reveal_pending: bool,

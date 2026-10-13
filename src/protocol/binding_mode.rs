@@ -39,6 +39,7 @@ impl State {
     /// returns to the default set. This is the escape hatch a mode whose own
     /// exit binding is wrong is left by, so every path into it is recorded
     pub(crate) fn reset_binding_mode(&mut self, reset: BindingModeReset) -> bool {
+        self.window_cycle = None;
         let Some(left) = self.input.binding_mode().map(str::to_owned) else {
             // already the default set, so a reset is silent rather than noise
             // on every lock and reload
@@ -68,6 +69,7 @@ impl State {
     }
 
     fn announce_binding_mode(&mut self) {
+        self.window_cycle = None;
         self.clear_quit_confirmation();
         self.cancel_recent_windows(crate::switcher::SwitcherCancel::BindingMode);
         let mode = self.input.binding_mode().map(str::to_owned);
