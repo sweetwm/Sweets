@@ -47,6 +47,7 @@ sweets.layout({
     master_position = "left",
     new_window = "after_focused",
     reorder_ratio = 0.3, -- 0.1 through 0.9
+    floating_placement = "center", -- center | cascade
     floating_step = 50,
     gaps_step = 5,
     cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle", "scrolling" },

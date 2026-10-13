@@ -9,6 +9,7 @@ mod border_resize;
 mod cursor;
 mod edges;
 mod error;
+mod floating_placement;
 mod gaps;
 mod gesture;
 mod hot_corner;
@@ -70,6 +71,7 @@ pub use border_resize::BorderResize;
 pub use cursor::CursorConfig;
 pub use edges::Edges;
 pub use error::{ConfigError, ConfigErrorKind};
+pub use floating_placement::FloatingPlacement;
 pub use gaps::GapsConfig;
 pub use gesture::{
     GESTURE_LIMIT, GestureAction, GestureBinding, GestureConfig, GestureDirection, GestureSettings,

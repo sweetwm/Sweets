@@ -780,6 +780,14 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.layout_mut().set_reorder_ratio(ratio);
             Ok(())
         }
+        "floating_placement" => {
+            let text = string_value(value, "layout.floating_placement")?;
+            let placement = crate::FloatingPlacement::parse(&text).ok_or_else(|| {
+                schema_error("layout.floating_placement must be center or cascade")
+            })?;
+            config.layout_mut().set_floating_placement(placement);
+            Ok(())
+        }
         "floating_step" => {
             let step = integer_value(
                 value,

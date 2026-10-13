@@ -112,6 +112,12 @@ impl ShellState {
             }
             self.desktop
                 .refresh_pointer_opening_position(id, position, pointer);
+            if self.views[index]
+                .opening_decision()
+                .is_some_and(|decision| decision.allows_cascade())
+            {
+                self.desktop.place_opening_floating(id);
+            }
         }
         placement
     }

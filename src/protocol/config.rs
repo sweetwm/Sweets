@@ -48,6 +48,13 @@ impl State {
         self.shell.replace_reorder_ratio(ratio);
     }
 
+    pub(crate) fn replace_floating_placement(
+        &mut self,
+        placement: sweets_config::FloatingPlacement,
+    ) {
+        self.shell.replace_floating_placement(placement);
+    }
+
     pub(crate) fn replace_floating_step(&mut self, step: u16) {
         self.shell.replace_floating_step(step);
     }

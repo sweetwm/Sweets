@@ -1013,6 +1013,7 @@ pub struct LayoutConfig {
     master_position: MasterPosition,
     new_window: NewWindowPlacement,
     reorder_ratio: ReorderRatio,
+    floating_placement: crate::FloatingPlacement,
     floating_step: u16,
     gaps_step: u16,
     cycle: Vec<LayoutKind>,
@@ -1069,6 +1070,11 @@ impl LayoutConfig {
         self.reorder_ratio
     }
 
+    /// Automatic placement for newly opened ordinary floating windows.
+    pub fn floating_placement(&self) -> crate::FloatingPlacement {
+        self.floating_placement
+    }
+
     /// logical pixels one keyboard floating move or resize action travels
     pub fn floating_step(&self) -> u16 {
         self.floating_step
@@ -1117,6 +1123,10 @@ impl LayoutConfig {
         self.reorder_ratio = ratio;
     }
 
+    pub(crate) fn set_floating_placement(&mut self, placement: crate::FloatingPlacement) {
+        self.floating_placement = placement;
+    }
+
     pub(crate) fn set_floating_step(&mut self, step: u16) {
         self.floating_step = step;
     }
@@ -1144,6 +1154,7 @@ impl Default for LayoutConfig {
             master_position: MasterPosition::default(),
             new_window: NewWindowPlacement::default(),
             reorder_ratio: ReorderRatio::default(),
+            floating_placement: crate::FloatingPlacement::default(),
             floating_step: DEFAULT_FLOATING_STEP,
             gaps_step: DEFAULT_GAPS_STEP,
             cycle: LayoutKind::ALL.to_vec(),

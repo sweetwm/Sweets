@@ -110,6 +110,13 @@ impl ClientStateRequest {
 }
 
 impl OpeningDecision {
+    pub(super) fn allows_cascade(&self) -> bool {
+        !self.identity.is_dialog()
+            && !self.identity.is_transient()
+            && self.policy.position().is_none()
+            && !self.geometry_restored
+    }
+
     pub(super) fn resolve(
         generation: u64,
         rules: Arc<[WindowRule]>,

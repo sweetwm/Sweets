@@ -258,6 +258,7 @@ impl ShellState {
         desktop.replace_center_when_single_stack(config.layout().center_when_single_stack());
         desktop.replace_new_window(config.layout().new_window());
         desktop.replace_reorder_ratio(config.layout().reorder_ratio());
+        desktop.replace_floating_placement(config.layout().floating_placement());
         desktop.replace_floating_step(config.layout().floating_step());
         desktop.replace_gaps_step(config.layout().gaps_step());
         desktop.replace_snap(config.general().snap());
