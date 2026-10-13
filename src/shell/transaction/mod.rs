@@ -745,6 +745,33 @@ impl ShellState {
         }
     }
 
+    /// Keeps committed sizes from replacing a newer configure target.
+    pub(super) fn resize_request_owns_size(&self, view_id: ViewId) -> bool {
+        let Some(view) = self.views.iter().find(|view| view.id() == view_id) else {
+            return false;
+        };
+        if self.presentation.queued
+            && self
+                .desktop
+                .content_target(view_id)
+                .is_some_and(|target| Some(target.size) != view.configured_content_size())
+        {
+            return true;
+        }
+        self.presentation
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+            .is_some_and(|round| {
+                round.pacing_participants().any(|participant| {
+                    participant.view_id == view_id
+                        && !view
+                            .applied_commit_evidence()
+                            .is_some_and(|evidence| participant.is_ready(evidence))
+                })
+            })
+    }
+
     /// the active round and this view's part in it, which is what tells a
     /// coverage warning's causes apart
     pub(super) fn coverage_context(&self, view_id: ViewId) -> CoverageContext {

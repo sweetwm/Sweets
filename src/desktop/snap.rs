@@ -56,8 +56,8 @@ impl SnapTarget {
 
 #[derive(Clone)]
 pub(super) struct SnapCandidates {
-    bounds: LayoutRect,
-    windows: Vec<LayoutRect>,
+    pub(super) bounds: LayoutRect,
+    pub(super) windows: Vec<LayoutRect>,
 }
 
 impl SnapCandidates {
@@ -333,7 +333,7 @@ impl super::DesktopState {
             .map_or(geometry, |snap| snap.apply(geometry, edges))
     }
 
-    fn collect_snap_candidates(
+    pub(super) fn collect_snap_candidates(
         &self,
         id: ViewId,
         output: Option<OutputId>,
@@ -368,7 +368,7 @@ impl super::DesktopState {
         Some(self.gaps_for_workspace(workspace).maximize_bounds(bounds))
     }
 
-    fn snap_inner_gap(&self, output: Option<OutputId>) -> i32 {
+    pub(super) fn snap_inner_gap(&self, output: Option<OutputId>) -> i32 {
         self.snap_workspace_for_output(output)
             .map_or(0, |workspace| self.gaps_for_workspace(workspace).inner())
     }

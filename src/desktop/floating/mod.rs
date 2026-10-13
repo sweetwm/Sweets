@@ -1,3 +1,5 @@
+mod edge;
+
 use super::{
     DesktopState, Direction, ResizeAxis, ResizeDirection, ViewId, ViewLifecycle, ViewMode,
     snap::SnapEdges,
@@ -7,6 +9,12 @@ use crate::layout::LayoutRect;
 const DEFAULT_SIZE: (i32, i32) = (640, 480);
 const MINIMUM_SIZE: (i32, i32) = (64, 48);
 const RECOVERABLE_EDGE: i32 = 32;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum FloatingMove {
+    Step,
+    Edge,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GrabKind {

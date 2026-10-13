@@ -1019,13 +1019,43 @@ impl ShellState {
         true
     }
 
-    /// moves focused floating window one configured step
-    pub(crate) fn move_focused_floating(&mut self, direction: Direction) -> bool {
+    /// Moves the focused floating window by a step or to the next edge.
+    pub(crate) fn move_focused_floating(
+        &mut self,
+        direction: Direction,
+        target: crate::desktop::FloatingMove,
+    ) -> bool {
         if self.tiled_resize.is_some() || self.floating_resize.is_some() {
+            debug!(
+                ?direction,
+                ?target,
+                "floating move refused an active resize"
+            );
             return false;
         }
         self.capture_resize_presentation();
-        if !self.desktop.move_focused_floating(direction) {
+        let changed = match target {
+            crate::desktop::FloatingMove::Step => self.desktop.move_focused_floating(direction),
+            crate::desktop::FloatingMove::Edge => {
+                self.desktop.move_focused_floating_to_edge(direction)
+            }
+        };
+        if !changed {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        self.reconfigure_popups_for_output();
+        true
+    }
+
+    pub(crate) fn grow_focused_floating_to_edge(&mut self, direction: Direction) -> bool {
+        if self.tiled_resize.is_some() || self.floating_resize.is_some() {
+            debug!(?direction, "floating edge growth refused an active resize");
+            return false;
+        }
+        self.capture_resize_presentation();
+        if !self.desktop.grow_focused_floating_to_edge(direction) {
             self.finish_resize_transactions();
             return false;
         }

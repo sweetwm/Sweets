@@ -582,6 +582,21 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
             mode,
         }));
     }
+    if let Some(direction) = named_direction(name, "move_floating_") {
+        let action = if argument.is_nil() {
+            BindingAction::MoveFloating(direction)
+        } else {
+            edge_argument(argument, name)?;
+            BindingAction::MoveFloatingToEdge(direction)
+        };
+        return Ok(DeclaredAction::Action(action));
+    }
+    if let Some(direction) = named_direction(name, "grow_floating_") {
+        edge_argument(argument, name)?;
+        return Ok(DeclaredAction::Action(BindingAction::GrowFloatingToEdge(
+            direction,
+        )));
+    }
     reject_argument(name, argument)?;
 
     let action = if name.eq_ignore_ascii_case("noop") {
@@ -736,8 +751,6 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::MoveToOutputKeepNumber(direction)
     } else if let Some(direction) = named_direction(name, "move_output_") {
         BindingAction::MoveToOutput(direction)
-    } else if let Some(direction) = named_direction(name, "move_floating_") {
-        BindingAction::MoveFloating(direction)
     } else if let Some(direction) = named_direction(name, "move_") {
         BindingAction::MoveDirection(direction)
     } else if name.eq_ignore_ascii_case("resize_grow") {
@@ -784,6 +797,16 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         return Err(schema_error(format!("unknown binding action `{name}`")));
     };
     Ok(DeclaredAction::Action(action))
+}
+
+fn edge_argument(value: Value, action: &str) -> mlua::Result<()> {
+    let target = string_value(value, &format!("{action} binding argument"))?;
+    if target != "edge" {
+        return Err(schema_error(format!(
+            "binding action `{action}` argument must be edge"
+        )));
+    }
+    Ok(())
 }
 
 fn resize_window_argument(value: Value) -> mlua::Result<(bool, ResizeMode)> {

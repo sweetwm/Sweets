@@ -734,13 +734,36 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
         );
     }
 
+    for (name, expected) in [
+        (
+            "move_floating_right",
+            BindingAction::MoveFloatingToEdge(Direction::Right),
+        ),
+        (
+            "grow_floating_left",
+            BindingAction::GrowFloatingToEdge(Direction::Left),
+        ),
+    ] {
+        let source_text = format!(r#"sweets.bind("MOD+Tab", "{name}", "edge")"#);
+        let loaded = load_source(source(), source_text.as_bytes())?;
+        let action = loaded
+            .bindings()
+            .iter()
+            .find(|binding| binding.action() == &expected)
+            .map(|binding| binding.action())
+            .expect("edge binding");
+        assert_eq!(action.name(), name);
+        assert_eq!(action.argument_text(&[]).as_deref(), Some("edge"));
+    }
     for invalid in [
         br#"sweets.bind("MOD+Tab", "focus_latest")"#.as_slice(),
         br#"sweets.bind("MOD+Tab", "focus_last", 1)"#.as_slice(),
         br#"sweets.bind("MOD+Tab", "center_window", "yes")"#.as_slice(),
-        // a floating action must not fall through to the tiled action one
-        // prefix up, and must not accept an argument
+        // Floating action names must not fall through to the tiled direction prefix.
         br#"sweets.bind("MOD+Tab", "move_floating_out")"#.as_slice(),
+        br#"sweets.bind("MOD+Tab", "move_floating_left", "step")"#.as_slice(),
+        br#"sweets.bind("MOD+Tab", "grow_floating_left")"#.as_slice(),
+        br#"sweets.bind("MOD+Tab", "grow_floating_right", true)"#.as_slice(),
         br#"sweets.bind("MOD+Tab", "resize_floating")"#.as_slice(),
         br#"sweets.bind("MOD+Tab", "resize_floating_grow", 10)"#.as_slice(),
     ] {
