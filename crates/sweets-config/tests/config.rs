@@ -3793,3 +3793,87 @@ fn tab_label_style_rejects_unknown_fields_and_unbounded_fonts() {
     assert_eq!(config.tabs().align(), sweets_config::TabAlign::Center);
     assert_eq!(config.tabs().text()[0].channels(), [0x12, 0x34, 0x56, 0x78]);
 }
+
+#[test]
+fn custom_acceleration_curves_validate_and_overlay() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+        sweets.input({ accel_profile = "custom", accel_speed = 0.5,
+            accel_curve = { step = 1, points = { 0, 1, 2.5 } } })
+        sweets.input("mouse", { accel_profile = "custom",
+            scroll_curve = { step = 0.1, points = { 0, 0.015 } } })
+        sweets.input("name:Precise", { accel_profile = "custom",
+            accel_curve = { step = 0.5, points = { 0, 0.25 } } })
+    "#,
+    )?;
+    let mouse = config
+        .input()
+        .resolve("Precise mouse", true, false)
+        .settings();
+    assert_eq!(mouse.accel_profile(), Some(AccelProfile::Custom));
+    let curve = mouse.accel_curve().expect("name overlay curve");
+    assert_eq!(curve.step(), 0.5);
+    assert_eq!(curve.points().collect::<Vec<_>>(), [0.0, 0.25]);
+    assert_eq!(
+        mouse.scroll_curve().expect("mouse scroll curve").step(),
+        0.1
+    );
+    let touchpad = config.input().resolve("touchpad", true, true).settings();
+    assert_eq!(
+        touchpad.accel_curve().expect("global motion curve").step(),
+        1.0
+    );
+    assert!(touchpad.scroll_curve().is_none());
+    let maximum = format!(
+        "sweets.input({{ accel_profile = 'custom', accel_curve = {{ step = 1, points = {{ {} }} }} }})",
+        vec!["0"; 64].join(",")
+    );
+    assert!(load_source(source(), maximum.as_bytes()).is_ok());
+    Ok(())
+}
+
+#[test]
+fn custom_acceleration_rejects_malformed_curves_with_field_errors() {
+    let curves = [
+        "false",
+        "{}",
+        "{ step = 1 }",
+        "{ points = {0,1} }",
+        "{ step = 0, points = {0,1} }",
+        "{ step = -1, points = {0,1} }",
+        "{ step = 1/0, points = {0,1} }",
+        "{ step = 0/0, points = {0,1} }",
+        "{ step = 1, points = {} }",
+        "{ step = 1, points = {0} }",
+        "{ step = 1, points = {0,-1} }",
+        "{ step = 1, points = {0,1/0} }",
+        "{ step = 1, points = {0,0/0} }",
+        "{ step = 1, points = {0,'1'} }",
+        "{ step = 1, points = {[1]=0,[3]=1} }",
+        "{ step = 1, points = {0,1, typo=2} }",
+        "{ step = 1, points = {[0]=0,[1]=1} }",
+        "{ step = 1, points = {0,1}, typo = 1 }",
+    ];
+    for field in ["accel_curve", "scroll_curve"] {
+        for curve in curves
+            .into_iter()
+            .map(str::to_owned)
+            .chain(std::iter::once(format!(
+                "{{ step = 1, points = {{ {} }} }}",
+                vec!["0"; 65].join(",")
+            )))
+        {
+            let text = format!("sweets.input({{ accel_profile = 'custom', {field} = {curve} }})");
+            let error = load_source(source(), text.as_bytes()).expect_err(&text);
+            assert!(error.to_string().contains(field), "{error}");
+        }
+        for profile in ["", "accel_profile = 'flat',", "accel_profile = 'adaptive',"] {
+            let text =
+                format!("sweets.input({{ {profile} {field} = {{ step = 1, points = {{0,1}} }} }})");
+            let error = load_source(source(), text.as_bytes()).expect_err(&text);
+            assert!(error.to_string().contains(field), "{error}");
+            assert!(error.to_string().contains("custom"), "{error}");
+        }
+    }
+}

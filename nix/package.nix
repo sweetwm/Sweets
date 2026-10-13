@@ -18,6 +18,7 @@
 }: let
   cargoToml = lib.importTOML ../Cargo.toml;
 in
+  assert lib.assertMsg (lib.versionAtLeast libinput.version "1.23") "Sweets requires libinput >= 1.23";
   rustPlatform.buildRustPackage {
     pname = "sweets";
     inherit (cargoToml.package) version;

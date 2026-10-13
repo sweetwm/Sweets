@@ -133,6 +133,7 @@ impl ScrollFactor {
 pub enum AccelProfile {
     Adaptive,
     Flat,
+    Custom,
 }
 
 /// when a device turns motion into scrolling

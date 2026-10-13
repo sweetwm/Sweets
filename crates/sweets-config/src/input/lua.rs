@@ -103,8 +103,11 @@ fn parse_settings(table: Table) -> mlua::Result<InputSettings> {
                 &[
                     ("adaptive", AccelProfile::Adaptive),
                     ("flat", AccelProfile::Flat),
+                    ("custom", AccelProfile::Custom),
                 ],
             )?),
+            "accel_curve" => settings.set_accel_curve(super::curve::parse(value, &field)?),
+            "scroll_curve" => settings.set_scroll_curve(super::curve::parse(value, &field)?),
             "click_method" => {
                 settings.set_click_method(named(value, &field, &ClickMethod::NAMES)?);
             }
@@ -127,6 +130,18 @@ fn parse_settings(table: Table) -> mlua::Result<InputSettings> {
         }
         Ok(())
     })?;
+    if settings.accel_profile() != Some(AccelProfile::Custom) {
+        for (curve, field) in [
+            (settings.accel_curve(), "accel_curve"),
+            (settings.scroll_curve(), "scroll_curve"),
+        ] {
+            if curve.is_some() {
+                return Err(schema_error(format!(
+                    "input.{field} requires accel_profile = \"custom\" in the same input block"
+                )));
+            }
+        }
+    }
     Ok(settings)
 }
 

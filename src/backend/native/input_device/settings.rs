@@ -7,13 +7,13 @@ use tracing::{debug, info, warn};
 
 use super::{
     NativeInputDevice,
-    snapshot::{libinput_click_method, libinput_profile, libinput_scroll_method, libinput_tap_map},
+    snapshot::{libinput_click_method, libinput_scroll_method, libinput_tap_map},
 };
 
 impl NativeInputDevice {
     /// applies every libinput setting, restoring the device default for each
     /// one the configuration leaves out
-    pub(super) fn apply_settings(&mut self, settings: InputSettings, forced: Option<bool>) {
+    pub(super) fn apply_settings(&mut self, settings: &InputSettings, forced: Option<bool>) {
         self.apply_send_events(settings, forced);
         self.apply_tapping(settings);
         self.apply_boolean_settings(settings);
@@ -25,7 +25,7 @@ impl NativeInputDevice {
 
     /// forced is a runtime toggle_input, which overrides the configuration
     /// for as long as it lives
-    fn apply_send_events(&mut self, settings: InputSettings, forced: Option<bool>) {
+    fn apply_send_events(&mut self, settings: &InputSettings, forced: Option<bool>) {
         let available = self.device.config_send_events_modes();
         // ENABLED is zero bits, so a device is switchable only when it offers
         // a disabling mode; libinput warns against testing ENABLED as a mask
@@ -60,7 +60,7 @@ impl NativeInputDevice {
         });
     }
 
-    fn apply_tapping(&mut self, settings: InputSettings) {
+    fn apply_tapping(&mut self, settings: &InputSettings) {
         if !self.touchpad {
             self.unsupported_if_configured("tap", settings.tap());
             self.unsupported_if_configured("tap_drag", settings.tap_drag());
@@ -119,7 +119,7 @@ impl NativeInputDevice {
         );
     }
 
-    fn apply_boolean_settings(&mut self, settings: InputSettings) {
+    fn apply_boolean_settings(&mut self, settings: &InputSettings) {
         self.apply_optional_bool(
             "natural_scroll",
             settings.natural_scroll(),
@@ -162,7 +162,7 @@ impl NativeInputDevice {
         );
     }
 
-    fn apply_acceleration(&mut self, settings: InputSettings) {
+    fn apply_acceleration(&mut self, settings: &InputSettings) {
         if self.device.config_accel_is_available() {
             self.supported_settings.push("accel_speed");
             self.apply_value(
@@ -177,16 +177,7 @@ impl NativeInputDevice {
         } else {
             self.unsupported_if_configured("accel_speed", settings.accel_speed());
         }
-        self.apply_choice(
-            "accel_profile",
-            settings.accel_profile().map(libinput_profile),
-            Choice {
-                default: self.device.config_accel_default_profile(),
-                available: self.device.config_accel_profiles(),
-                current: self.device.config_accel_profile(),
-            },
-            Device::config_accel_set_profile,
-        );
+        self.apply_profile(settings);
         self.apply_choice(
             "click_method",
             settings.click_method().map(libinput_click_method),
@@ -199,7 +190,7 @@ impl NativeInputDevice {
         );
     }
 
-    fn apply_scrolling(&mut self, settings: InputSettings) {
+    fn apply_scrolling(&mut self, settings: &InputSettings) {
         let mut methods = self.device.config_scroll_methods();
         // libinput encodes "no scroll" as zero, so the bitmask never lists it
         if !methods.is_empty() {
@@ -319,7 +310,11 @@ impl NativeInputDevice {
         }
     }
 
-    fn unsupported_if_configured<T>(&mut self, property: &'static str, value: Option<T>) {
+    pub(super) fn unsupported_if_configured<T>(
+        &mut self,
+        property: &'static str,
+        value: Option<T>,
+    ) {
         if value.is_some() {
             self.unsupported_settings.push(property);
             debug!(

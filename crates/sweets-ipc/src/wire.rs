@@ -1018,7 +1018,7 @@ mod tests {
 
         let mut input = input_snapshot("event7");
         // server-produced input snapshots can contain at most 64 matched
-        // 256-byte Lua selectors and the seventeen fixed input properties
+        // 256-byte Lua selectors and the nineteen fixed input properties
         let escaped_selector = "\u{1}".repeat(256);
         input.name = escaped.clone();
         input.syspath = Some(escaped.clone());
@@ -1035,7 +1035,15 @@ mod tests {
             disable_while_typing: Some(false),
             disable_while_trackpointing: Some(false),
             accel_speed: Some(-0.123_456_789_012_345_67),
-            accel_profile: Some(AccelProfile::Adaptive),
+            accel_profile: Some(AccelProfile::Custom),
+            accel_curve: Some(crate::AccelCurve {
+                step: f64::MAX,
+                points: vec![f64::MAX; 64],
+            }),
+            scroll_curve: Some(crate::AccelCurve {
+                step: f64::MIN_POSITIVE,
+                points: vec![f64::MIN_POSITIVE; 64],
+            }),
             click_method: Some(ClickMethod::ButtonAreas),
             scroll_method: Some(ScrollMethod::OnButtonDown),
             scroll_button: Some(u32::MAX),
@@ -1058,6 +1066,8 @@ mod tests {
             "disable_while_trackpointing",
             "accel_speed",
             "accel_profile",
+            "accel_curve",
+            "scroll_curve",
             "click_method",
             "scroll_method",
             "scroll_button",
