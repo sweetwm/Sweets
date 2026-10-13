@@ -441,6 +441,20 @@ impl State {
                 input::Action::CancelRecentWindows => {
                     self.cancel_recent_windows(crate::switcher::SwitcherCancel::User);
                 }
+                input::Action::FocusWindow { matcher, spawn } => {
+                    if !self.focus_matching_window(matcher) {
+                        if let Some(command) = spawn {
+                            let token = self.mint_spawn_token();
+                            self.processes.launch(
+                                &command,
+                                token.as_ref().map(|token| token.as_str()),
+                                queued.requested_at.elapsed(),
+                            );
+                        } else {
+                            debug!("focus_window refused: no matching window and no spawn");
+                        }
+                    }
+                }
                 input::Action::FocusUrgent => {
                     self.focus_urgent();
                 }

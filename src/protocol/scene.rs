@@ -309,6 +309,7 @@ impl State {
     }
 
     fn set_keyboard_focus_with_layout(&mut self, focus: Option<KeyboardFocusTarget>) {
+        self.window_cycle = None;
         self.input.pending_pointer_focus = None;
         let keyboard = self.keyboard.clone();
         let previous = keyboard.current_focus();

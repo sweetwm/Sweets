@@ -309,6 +309,11 @@ pub enum BindingAction {
         selection: RecentWindowsSelection,
     },
     FocusUrgent,
+    /// focuses a live match, or launches its command when none exists
+    FocusWindow {
+        matcher: Arc<crate::RuleMatcher>,
+        spawn: Option<DirectCommand>,
+    },
     SwapWithMaster,
     RotateStack(CycleDirection),
     MoveCycle(CycleDirection),

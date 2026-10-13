@@ -34,8 +34,10 @@ mod image;
 mod insert_hint;
 mod layer;
 mod lifecycle;
+mod matching;
 mod opening;
 mod owner;
+pub(crate) use matching::WindowMatch;
 mod pointer;
 mod popup;
 mod relayout;
@@ -539,8 +541,9 @@ impl ShellState {
         };
         let was_minimized = self.desktop.is_minimized(id);
         let was_hidden = self.desktop.is_mapped(id) && !self.desktop.is_visible(id);
+        let obscured_special = cover == CoverPolicy::Exit && self.desktop.special_obscures_view(id);
         let shared_slot = self.focus_can_change_presentation(id, Some(RevealIntent::Policy));
-        if was_minimized || was_hidden || shared_slot {
+        if was_minimized || was_hidden || obscured_special || shared_slot {
             self.capture_resize_presentation();
         }
         let animate_restore = if was_minimized && self.minimize_animation_is_admitted() {
@@ -557,7 +560,8 @@ impl ShellState {
         } else {
             self.desktop.reveal_special_workspace(workspace)
         };
-        if switched {
+        let exited_special = cover == CoverPolicy::Exit && self.desktop.exit_special_over(id);
+        if switched || exited_special {
             self.settle_window_close_fades();
         }
         // a covered window is hidden, so the capture above already holds the cover
@@ -567,6 +571,7 @@ impl ShellState {
         let revealed = self.desktop.reveal_view(id);
         if restored
             || uncovered
+            || exited_special
             || (was_hidden && switched)
             || (shared_slot && (focused || revealed))
         {
@@ -577,7 +582,7 @@ impl ShellState {
             }
             self.sync_toplevel_configures();
         } else {
-            if was_minimized || was_hidden || shared_slot {
+            if was_minimized || was_hidden || obscured_special || shared_slot {
                 self.finish_resize_transactions();
             }
             if switched || focused {

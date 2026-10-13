@@ -78,6 +78,7 @@ impl BindingAction {
                 ..
             } => "recent_previous",
             Self::FocusUrgent => "focus_urgent",
+            Self::FocusWindow { .. } => "focus_window",
             Self::SwapWithMaster => "swap_with_master",
             Self::RotateStack(CycleDirection::Next) => "rotate_next",
             Self::RotateStack(CycleDirection::Previous) => "rotate_prev",
@@ -233,6 +234,7 @@ impl BindingAction {
             }
             Self::Quit { confirm: false } => Some("now".to_owned()),
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
+            Self::FocusWindow { matcher, .. } => Some(without_control(&matcher_text(matcher))),
             Self::SwitchWorkspace { number, .. } | Self::MoveToWorkspace(number) => {
                 Some(number.to_string())
             }
@@ -396,4 +398,38 @@ fn by_direction(direction: Direction, names: [&'static str; 4]) -> &'static str 
         Direction::Up => names[2],
         Direction::Down => names[3],
     }
+}
+
+fn matcher_text(matcher: &crate::RuleMatcher) -> String {
+    fn clause(clause: &crate::RulePredicates) -> String {
+        let mut fields = Vec::new();
+        if let Some(backend) = clause.backend() {
+            fields.push(format!("backend={}", backend.as_str()));
+        }
+        for (name, predicate) in [
+            ("app_id", clause.app_id()),
+            ("title", clause.title()),
+            ("sandbox_engine", clause.sandbox_engine()),
+            ("sandbox_app_id", clause.sandbox_app_id()),
+        ] {
+            if let Some(predicate) = predicate {
+                let case = if predicate.ignore_case() {
+                    " (ignore case)"
+                } else {
+                    ""
+                };
+                fields.push(format!(
+                    "{name} {} {:?}{case}",
+                    predicate.predicate().name(),
+                    predicate.pattern()
+                ));
+            }
+        }
+        fields.join(", ")
+    }
+    let mut text = clause(matcher.require());
+    for exclusion in matcher.exclude() {
+        let _ = write!(text, " exclude({})", clause(exclusion));
+    }
+    text
 }

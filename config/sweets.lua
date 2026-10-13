@@ -184,6 +184,11 @@ sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
 
 sweets.bind("MOD+S", "special_toggle")
+
+-- Focus a matching app, or launch it when none is open.
+-- sweets.bind("MOD+Alt+B", "focus_window", { app_id = "firefox" }, {
+--     spawn = { "firefox" }, cooldown = 1000,
+-- })
 sweets.bind("MOD+Shift+S", "special_move")
 
 -- Layout

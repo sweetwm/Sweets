@@ -522,6 +522,36 @@ fn parse_backend(value: Value, context: &str) -> mlua::Result<ViewBackend> {
     }
 }
 
+pub(crate) fn parse_window_matcher(value: Value) -> mlua::Result<RuleMatcher> {
+    let context = "focus_window matcher";
+    let table = table_value(value, context)?;
+    let mut builder = MatcherBuilder::default();
+    for_each_field(table, context, |key, value| {
+        if builder.parse_field(&key, &value, context)? {
+            Ok(())
+        } else {
+            Err(schema_error(format!("unknown {context} field `{key}`")))
+        }
+    })?;
+    let matcher = builder.finish(context)?;
+    for clause in std::iter::once(matcher.require()).chain(matcher.exclude()) {
+        if clause.dialog().is_some()
+            || clause.transient().is_some()
+            || clause.at_startup().is_some()
+        {
+            return Err(schema_error(
+                "focus_window matcher does not accept dialog, transient, or at_startup, including in exclude",
+            ));
+        }
+    }
+    if matcher.owned_bytes() > super::WINDOW_RULE_AGGREGATE_BYTES {
+        return Err(schema_error(
+            "focus_window matcher exceeds the window-rule byte limit",
+        ));
+    }
+    Ok(matcher)
+}
+
 #[derive(Default)]
 pub(crate) struct MatcherBuilder {
     require: RulePredicates,

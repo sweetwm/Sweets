@@ -34,6 +34,22 @@ impl DesktopState {
         self.special_output().is_some() && self.special_output() == self.selected_output
     }
 
+    pub(crate) fn special_obscures_view(&self, id: ViewId) -> bool {
+        self.workspace_for_view(id).is_some_and(|workspace| {
+            !workspace.is_special()
+                && self.special_output().is_some()
+                && self.output_id_for_workspace(workspace) == self.special_output()
+        })
+    }
+
+    pub(crate) fn exit_special_over(&mut self, id: ViewId) -> bool {
+        if !self.special_obscures_view(id) {
+            return false;
+        }
+        self.hide_special_workspace();
+        true
+    }
+
     pub(crate) fn special_workspace_named_visible(&self, name: &SpecialName) -> bool {
         self.visible_special
             .zip(self.special_id(name))
