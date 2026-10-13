@@ -120,6 +120,7 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) app_id: Option<String>,
     pub(crate) class: Option<String>,
     pub(crate) instance: Option<String>,
+    pub(crate) sandbox: sweets_config::SandboxIdentity,
     pub(crate) icon: Option<ViewIcon>,
     pub(crate) active: bool,
     pub(crate) maximized: bool,
@@ -808,6 +809,10 @@ impl ShellState {
             app_id: metadata.app_id,
             class: metadata.class,
             instance: metadata.instance,
+            sandbox: view
+                .opening_decision()
+                .map(|decision| decision.identity().sandbox().clone())
+                .unwrap_or_default(),
             icon: metadata.icon,
             active: self.desktop.focused() == Some(view.id()) && self.desktop.is_visible(view.id()),
             maximized: self.desktop.is_maximized(view.id()),

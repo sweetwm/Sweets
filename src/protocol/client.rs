@@ -24,6 +24,7 @@ pub(crate) struct ConnectionData {
     pub(in crate::protocol) compositor: CompositorClientState,
     pub(in crate::protocol) disconnect_pending: Arc<AtomicBool>,
     pub(in crate::protocol) restricted: bool,
+    sandbox: sweets_config::SandboxIdentity,
     /// the process that connected, which a force close signals
     pub(in crate::protocol) process: Option<ClientProcess>,
     /// the privileged protocol groups this client may bind, fixed at connect
@@ -59,6 +60,17 @@ pub(crate) fn compositor_state_for_client(client: &Client) -> &CompositorClientS
     unreachable!("Sweets registered a client without compositor state")
 }
 
+pub(crate) fn surface_sandbox_identity(surface: &WlSurface) -> sweets_config::SandboxIdentity {
+    surface
+        .client()
+        .and_then(|client| {
+            client
+                .get_data::<ConnectionData>()
+                .map(|data| data.sandbox.clone())
+        })
+        .unwrap_or_default()
+}
+
 pub(crate) fn surface_client_scale(surface: &WlSurface) -> f64 {
     surface
         .client()
@@ -69,14 +81,23 @@ pub(crate) fn surface_client_scale(surface: &WlSurface) -> f64 {
 
 impl State {
     pub(crate) fn new_connection_data(&self, stream: &UnixStream) -> ConnectionData {
-        self.connection_data(stream, false)
+        self.connection_data(stream, false, sweets_config::SandboxIdentity::default())
     }
 
-    pub(crate) fn new_restricted_connection_data(&self, stream: &UnixStream) -> ConnectionData {
-        self.connection_data(stream, true)
+    pub(crate) fn new_restricted_connection_data(
+        &self,
+        stream: &UnixStream,
+        sandbox: sweets_config::SandboxIdentity,
+    ) -> ConnectionData {
+        self.connection_data(stream, true, sandbox)
     }
 
-    fn connection_data(&self, stream: &UnixStream, restricted: bool) -> ConnectionData {
+    fn connection_data(
+        &self,
+        stream: &UnixStream,
+        restricted: bool,
+        sandbox: sweets_config::SandboxIdentity,
+    ) -> ConnectionData {
         let process = ClientProcess::from_stream(stream);
         let permissions = if restricted {
             // a security context already hides every privileged global
@@ -88,6 +109,7 @@ impl State {
             compositor: CompositorClientState::default(),
             disconnect_pending: Arc::clone(&self.disconnect_pending),
             restricted,
+            sandbox,
             process,
             permissions,
             primary_selection: self.primary_selection_enabled,

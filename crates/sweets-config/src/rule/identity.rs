@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 const VIEW_IDENTITY_STRING_BYTES: usize = 512;
 
 /// protocol family used by one managed view
@@ -30,6 +32,7 @@ pub struct ViewIdentity {
     dialog: bool,
     transient: bool,
     at_startup: bool,
+    sandbox: SandboxIdentity,
 }
 
 impl ViewIdentity {
@@ -49,6 +52,7 @@ impl ViewIdentity {
             dialog,
             transient,
             at_startup: false,
+            sandbox: SandboxIdentity::default(),
         }
     }
 
@@ -70,6 +74,7 @@ impl ViewIdentity {
             dialog,
             transient,
             at_startup: false,
+            sandbox: SandboxIdentity::default(),
         }
     }
 
@@ -78,6 +83,19 @@ impl ViewIdentity {
     pub fn with_at_startup(mut self, at_startup: bool) -> Self {
         self.at_startup = at_startup;
         self
+    }
+
+    /// attaches connection metadata to a native view, X11 has no sandbox identity
+    #[must_use]
+    pub fn with_sandbox(mut self, sandbox: SandboxIdentity) -> Self {
+        if self.backend == ViewBackend::Xdg {
+            self.sandbox = sandbox;
+        }
+        self
+    }
+
+    pub fn sandbox(&self) -> &SandboxIdentity {
+        &self.sandbox
     }
 
     /// view protocol family
@@ -130,6 +148,31 @@ impl ViewIdentity {
 
     pub(super) fn at_startup(&self) -> bool {
         self.at_startup
+    }
+}
+
+/// immutable launcher metadata shared by a connection and its native views
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SandboxIdentity {
+    engine: Option<Arc<str>>,
+    app_id: Option<Arc<str>>,
+}
+
+impl SandboxIdentity {
+    /// bounds both values to the same UTF-8 limit as other view identity strings
+    pub fn new(engine: Option<String>, app_id: Option<String>) -> Self {
+        Self {
+            engine: bounded_identity_string(engine).map(Arc::from),
+            app_id: bounded_identity_string(app_id).map(Arc::from),
+        }
+    }
+
+    pub fn engine(&self) -> Option<&str> {
+        self.engine.as_deref()
+    }
+
+    pub fn app_id(&self) -> Option<&str> {
+        self.app_id.as_deref()
     }
 }
 
