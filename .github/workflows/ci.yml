@@ -57,6 +57,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ${{ env.DEPS_APT }}
+          pkg-config --atleast-version=1.23 libinput
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
   check:
@@ -71,6 +72,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ${{ env.DEPS_APT }}
+          pkg-config --atleast-version=1.23 libinput
       - run: cargo check --workspace --all-targets --all-features --locked
 
   test:
@@ -85,6 +87,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ${{ env.DEPS_APT }}
+          pkg-config --atleast-version=1.23 libinput
       - run: cargo test --workspace --all-targets --all-features --locked
 
   dependencies:
@@ -150,6 +153,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ${{ env.DEPS_APT }}
+          pkg-config --atleast-version=1.23 libinput
       - name: Build release
         if: vars.RUN_RELEASE_CHECK != 'false'
         run: cargo build --release --workspace --all-features --locked

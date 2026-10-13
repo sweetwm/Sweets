@@ -90,6 +90,13 @@ sweets.special({
 
 -- === Input ===
 
+-- Custom curves require libinput 1.23; accel_speed does not affect them.
+-- sweets.input("mouse", {
+--     accel_profile = "custom",
+--     accel_curve = { step = 1.0, points = { 0, 1, 2.5, 4.5, 7 } },
+--     scroll_curve = { step = 0.1, points = { 0, 0.015, 0.04, 0.075, 0.12 } },
+-- })
+
 sweets.cursor({
     size = 24,
     hide_on_key_press = false,

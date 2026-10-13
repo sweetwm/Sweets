@@ -1,3 +1,4 @@
+use super::AccelCurve;
 use super::value::{
     AccelProfile, AccelSpeed, ClickMethod, InputEnabled, ScrollButton, ScrollFactor, ScrollMethod,
     TapButtonMap,
@@ -8,15 +9,15 @@ use super::value::{
 macro_rules! input_settings {
     ($($field:ident, $setter:ident: $type:ty;)*) => {
         /// optional settings overlaid by matching input rules
-        #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+        #[derive(Clone, Debug, Default, Eq, PartialEq)]
         pub struct InputSettings {
             $($field: Option<$type>,)*
         }
 
         impl InputSettings {
             $(
-                pub fn $field(self) -> Option<$type> {
-                    self.$field
+                pub fn $field(&self) -> Option<$type> {
+                    self.$field.as_ref().cloned()
                 }
 
                 pub(crate) fn $setter(&mut self, value: $type) {
@@ -24,10 +25,10 @@ macro_rules! input_settings {
                 }
             )*
 
-            pub(crate) fn overlay(&mut self, overlay: Self) {
+            pub(crate) fn overlay(&mut self, overlay: &Self) {
                 $(
                     if overlay.$field.is_some() {
-                        self.$field = overlay.$field;
+                        self.$field = overlay.$field.as_ref().cloned();
                     }
                 )*
             }
@@ -48,6 +49,8 @@ input_settings! {
     disable_while_trackpointing, set_disable_while_trackpointing: bool;
     accel_speed, set_accel_speed: AccelSpeed;
     accel_profile, set_accel_profile: AccelProfile;
+    accel_curve, set_accel_curve: AccelCurve;
+    scroll_curve, set_scroll_curve: AccelCurve;
     click_method, set_click_method: ClickMethod;
     scroll_method, set_scroll_method: ScrollMethod;
     scroll_button, set_scroll_button: ScrollButton;
@@ -57,7 +60,7 @@ input_settings! {
 
 impl InputSettings {
     /// names a set field that only a touchpad can honour
-    pub(crate) fn touchpad_only_field(self) -> Option<&'static str> {
+    pub(crate) fn touchpad_only_field(&self) -> Option<&'static str> {
         [
             (self.tap.is_some(), "tap"),
             (self.tap_drag.is_some(), "tap_drag"),

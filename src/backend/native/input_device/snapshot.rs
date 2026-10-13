@@ -52,7 +52,12 @@ impl DeviceCapabilities {
 pub(super) struct EffectiveSettings(sweets_ipc::InputSettings);
 
 impl EffectiveSettings {
-    pub(super) fn read(device: &Device, touchpad: bool, scroll_factor: ScrollFactor) -> Self {
+    pub(super) fn read(
+        device: &Device,
+        touchpad: bool,
+        scroll_factor: ScrollFactor,
+        curves: &[Option<sweets_config::AccelCurve>; 2],
+    ) -> Self {
         let scroll_methods = device.config_scroll_methods();
         let button_down = scroll_methods.contains(&LibinputScrollMethod::OnButtonDown);
         Self(sweets_ipc::InputSettings {
@@ -91,8 +96,11 @@ impl EffectiveSettings {
                 .and_then(|profile| match profile {
                     LibinputAccelProfile::Adaptive => Some(sweets_ipc::AccelProfile::Adaptive),
                     LibinputAccelProfile::Flat => Some(sweets_ipc::AccelProfile::Flat),
+                    LibinputAccelProfile::Custom => Some(sweets_ipc::AccelProfile::Custom),
                     _ => None,
                 }),
+            accel_curve: curves[0].as_ref().map(ipc_curve),
+            scroll_curve: curves[1].as_ref().map(ipc_curve),
             click_method: device
                 .config_click_method()
                 .and_then(|method| match method {
@@ -150,6 +158,7 @@ pub(super) fn libinput_profile(profile: sweets_config::AccelProfile) -> Libinput
     match profile {
         sweets_config::AccelProfile::Adaptive => LibinputAccelProfile::Adaptive,
         sweets_config::AccelProfile::Flat => LibinputAccelProfile::Flat,
+        sweets_config::AccelProfile::Custom => LibinputAccelProfile::Custom,
     }
 }
 
@@ -173,5 +182,12 @@ pub(super) fn libinput_tap_map(map: sweets_config::TapButtonMap) -> TapButtonMap
     match map {
         sweets_config::TapButtonMap::LeftRightMiddle => TapButtonMap::LeftRightMiddle,
         sweets_config::TapButtonMap::LeftMiddleRight => TapButtonMap::LeftMiddleRight,
+    }
+}
+
+fn ipc_curve(curve: &sweets_config::AccelCurve) -> sweets_ipc::AccelCurve {
+    sweets_ipc::AccelCurve {
+        step: curve.step(),
+        points: curve.points().collect(),
     }
 }

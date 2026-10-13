@@ -1,3 +1,4 @@
+mod acceleration;
 mod settings;
 mod snapshot;
 
@@ -26,6 +27,7 @@ pub(super) struct NativeInputDevice {
     matched_selectors: Vec<String>,
     supported_settings: Vec<&'static str>,
     effective: EffectiveSettings,
+    curves: [Option<sweets_config::AccelCurve>; 2],
     scroll_factor: ScrollFactor,
     unsupported_settings: Vec<&'static str>,
     warnings: Vec<String>,
@@ -56,6 +58,7 @@ impl NativeInputDevice {
             matched_selectors: Vec::new(),
             supported_settings: Vec::new(),
             effective: EffectiveSettings::default(),
+            curves: [None, None],
             scroll_factor: ScrollFactor::DEFAULT,
             unsupported_settings: Vec::new(),
             warnings: Vec::new(),
@@ -128,8 +131,13 @@ impl NativeInputDevice {
                 .map(|selector| selector.as_str().to_owned()),
         );
         let forced = overrides.resolve(&self.name, self.touchpad);
-        self.apply_settings(resolved.settings(), forced);
-        self.effective = EffectiveSettings::read(&self.device, self.touchpad, self.scroll_factor);
+        self.apply_settings(&resolved.settings(), forced);
+        self.effective = EffectiveSettings::read(
+            &self.device,
+            self.touchpad,
+            self.scroll_factor,
+            &self.curves,
+        );
 
         debug!(
             id = self.id,

@@ -653,6 +653,10 @@ pub struct InputSettings {
     pub disable_while_trackpointing: Option<bool>,
     pub accel_speed: Option<f64>,
     pub accel_profile: Option<AccelProfile>,
+    /// Last applied motion curve; null means a default curve or inactive custom profile.
+    pub accel_curve: Option<AccelCurve>,
+    /// Last applied scroll curve; null means a default curve or inactive custom profile.
+    pub scroll_curve: Option<AccelCurve>,
     pub click_method: Option<ClickMethod>,
     pub scroll_method: Option<ScrollMethod>,
     /// evdev code of the button on_button_down scrolling holds
@@ -678,11 +682,22 @@ pub struct ScrollFactor {
     pub vertical: f64,
 }
 
+/// custom libinput speed function sampled at uniform intervals
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccelCurve {
+    /// sample spacing in device units per millisecond
+    pub step: f64,
+    /// output speeds at successive sample positions
+    pub points: Vec<f64>,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccelProfile {
     Adaptive,
     Flat,
+    Custom,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

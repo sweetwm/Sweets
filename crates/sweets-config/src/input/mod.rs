@@ -1,9 +1,11 @@
+mod curve;
 pub(crate) mod lua;
 mod settings;
 mod value;
 
 use std::sync::Arc;
 
+pub use curve::AccelCurve;
 pub use settings::InputSettings;
 pub use value::{
     AccelProfile, AccelSpeed, ClickMethod, InputEnabled, ScrollAxisFactor, ScrollButton,
@@ -79,7 +81,7 @@ impl InputRule {
     }
 
     pub fn settings(&self) -> InputSettings {
-        self.settings
+        self.settings.clone()
     }
 }
 
@@ -92,7 +94,7 @@ pub struct InputConfig {
 
 impl InputConfig {
     pub fn global(&self) -> InputSettings {
-        self.global
+        self.global.clone()
     }
 
     pub fn rules(&self) -> &[InputRule] {
@@ -101,11 +103,11 @@ impl InputConfig {
 
     /// resolves all matching rules in declaration order for one device
     pub fn resolve(&self, name: &str, pointer: bool, touchpad: bool) -> ResolvedInputConfig {
-        let mut settings = self.global;
+        let mut settings = self.global.clone();
         let mut selectors = Vec::new();
         for rule in self.rules.iter() {
             if rule.selector.matches(name, pointer, touchpad) {
-                settings.overlay(rule.settings);
+                settings.overlay(&rule.settings);
                 selectors.push(rule.selector.clone());
             }
         }
@@ -125,7 +127,7 @@ pub struct ResolvedInputConfig {
 
 impl ResolvedInputConfig {
     pub fn settings(&self) -> InputSettings {
-        self.settings
+        self.settings.clone()
     }
 
     pub fn matched_selectors(&self) -> &[InputSelector] {
@@ -146,7 +148,7 @@ impl InputBuilder {
             return Err("duplicate global input block".to_owned());
         }
         self.global_seen = true;
-        self.global.overlay(settings);
+        self.global.overlay(&settings);
         Ok(())
     }
 

@@ -15,8 +15,8 @@ pub use event::{
     SubscriptionAck, WindowEvent, WindowMetadataEvent, WorkspaceEvent,
 };
 pub use snapshot::{
-    AccelProfile, AdaptiveSyncMode, BackendSnapshot, BindingEdge, BindingSnapshot, BindsSnapshot,
-    Capabilities, ClickMethod, ConfigOrigin, ConfigSnapshot, ConfigSourceSnapshot,
+    AccelCurve, AccelProfile, AdaptiveSyncMode, BackendSnapshot, BindingEdge, BindingSnapshot,
+    BindsSnapshot, Capabilities, ClickMethod, ConfigOrigin, ConfigSnapshot, ConfigSourceSnapshot,
     ConfigWatchCoverage, ConfigWatchSnapshot, CornerRadiusSnapshot, ExcludedRuleSnapshot,
     ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities, InputEnabled, InputSettings,
     InputSnapshot, KeyboardSnapshot, KeyboardTrackLayout, LayerAppearanceSnapshot, LayerBlurMode,
@@ -39,7 +39,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 56;
+pub const PROTOCOL_VERSION: u16 = 57;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
