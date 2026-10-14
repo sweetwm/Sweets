@@ -184,6 +184,7 @@ impl State {
             gaps_changed = report.gaps_changed,
             struts_changed = report.struts_changed,
             tabs_changed = report.tabs_changed,
+            overview_changed = report.overview_changed,
             border_changed = report.border_changed,
             window_changed = report.window_changed,
             blur_changed = report.blur_changed,
@@ -298,6 +299,10 @@ impl State {
             || candidate.tabs().hide_when_single() != previous.tabs().hide_when_single();
         if tabs_changed && !tabs_geometry_changed {
             self.replace_tabs_paints(candidate.tabs());
+        }
+        let overview_changed = candidate.overview() != previous.overview();
+        if overview_changed {
+            self.replace_overview_config(candidate.overview());
         }
         let scrolling_changed = candidate.scrolling() != previous.scrolling();
         let border_changed = candidate.border() != previous.border();
@@ -670,6 +675,7 @@ impl State {
             gaps_changed,
             struts_changed,
             tabs_changed,
+            overview_changed,
             border_changed,
             window_changed,
             blur_changed,
@@ -747,6 +753,7 @@ struct ConfigApplyReport {
     gaps_changed: bool,
     struts_changed: bool,
     tabs_changed: bool,
+    overview_changed: bool,
     border_changed: bool,
     window_changed: bool,
     blur_changed: bool,
@@ -822,6 +829,7 @@ impl ConfigApplyReport {
             || self.gaps_changed
             || self.struts_changed
             || self.tabs_changed
+            || self.overview_changed
             || self.border_changed
             || self.window_changed
             || self.blur_changed
@@ -863,6 +871,7 @@ impl ConfigApplyReport {
 
     fn visible_desktop_changed(&self) -> bool {
         self.background_changed
+            || self.overview_changed
             || self.visible_layout_changed
             || self.output_positions_changed
             || self.workspace_placement_changed

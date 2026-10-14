@@ -667,6 +667,9 @@ impl State {
                     let _ = self
                         .reorder_focused_floating(crate::desktop::FloatingStackDirection::Lower);
                 }
+                input::Action::ToggleOverview => {
+                    self.toggle_overview();
+                }
                 input::Action::ToggleOpacity => {
                     self.toggle_focused_opacity();
                 }

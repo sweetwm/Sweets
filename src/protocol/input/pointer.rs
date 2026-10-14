@@ -231,6 +231,17 @@ impl State {
                 }
             }
         }
+        if self.overview_owns_input() && (target.is_none() || self.overview_press.is_some()) {
+            if button == super::grab::BTN_LEFT {
+                match state {
+                    ButtonState::Pressed => self.begin_overview_click(),
+                    ButtonState::Released => self.finish_overview_click(),
+                }
+            } else if state == ButtonState::Pressed {
+                self.input.suppress_button(button);
+            }
+            return None;
+        }
         if state == ButtonState::Pressed
             && button == super::grab::BTN_LEFT
             && let Some(target) = target.as_ref()
@@ -580,6 +591,9 @@ impl State {
         time: InputTime,
         relocation: PointerRelocation,
     ) -> bool {
+        if self.overview_owns_input() && relocation.is_automatic_follow() {
+            return false;
+        }
         if !matches!(relocation, PointerRelocation::Input(_)) {
             self.input.pending_pointer_focus = None;
         }
@@ -679,6 +693,12 @@ impl State {
             .iter()
             .any(|geometry| geometry.to_f64().contains(location));
         let target = on_output.then(|| self.surface_under(location)).flatten();
+        if target.is_none()
+            && self.overview_owns_input()
+            && self.input.cursor_image != CursorImageStatus::default_named()
+        {
+            self.set_cursor_image(CursorImageStatus::default_named());
+        }
         let tab = target.as_ref().is_some_and(|target| target.tab.is_some());
         let tab_changed = self.input.set_tab_cursor(tab);
         self.sync_border_resize_cursor_for(target.as_ref().and_then(|target| target.resize_edge));
@@ -770,7 +790,7 @@ impl State {
         target_root_changed: bool,
     ) {
         // outermost, so a disabled policy cannot reorder the guards below it
-        if !self.input.pointer_config().focus_follows_mouse() {
+        if self.overview_owns_input() || !self.input.pointer_config().focus_follows_mouse() {
             self.input.pending_pointer_focus = None;
             return;
         }

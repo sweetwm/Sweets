@@ -287,6 +287,10 @@ impl DesktopState {
     }
 
     pub(super) fn show_special_workspace_on(&mut self, id: SpecialId, output: OutputId) -> bool {
+        if self.overview_open() {
+            tracing::debug!("special workspace reveal refused while overview is open");
+            return false;
+        }
         let Some(bounds) = self
             .outputs
             .iter()
@@ -345,7 +349,7 @@ impl DesktopState {
         true
     }
 
-    pub(super) fn hide_special_workspace(&mut self) {
+    pub(crate) fn hide_special_workspace(&mut self) {
         self.visible_special = None;
         if let Some(workspace) = self.selected_workspace_id() {
             self.repair_workspace_focus(workspace);

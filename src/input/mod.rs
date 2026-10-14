@@ -723,6 +723,7 @@ fn handle_keyboard_event<I: InputBackend>(
             ) {
                 return FilterResult::Intercept(Some(action));
             }
+            let overview_keysym = keysym.modified_sym().raw();
             let locked = state.is_session_locked();
             let decision = state.input_state().filter_shortcut(
                 keycode,
@@ -732,6 +733,15 @@ fn handle_keyboard_event<I: InputBackend>(
                 locked,
                 shortcuts_inhibited,
             );
+            if matches!(decision, FilterResult::Forward) && state.overview_withholds_keyboard() {
+                let can_close = state.overview_open();
+                return state.input_state().shortcuts.intercept_overview_key(
+                    keycode,
+                    key_state,
+                    overview_keysym,
+                    can_close,
+                );
+            }
             if matches!(decision, FilterResult::Forward)
                 && state.route_physical_key_delivery(keycode, key_state, serial, time)
             {

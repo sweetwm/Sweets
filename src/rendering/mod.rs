@@ -50,6 +50,7 @@ mod framebuffer_effect_contract;
 mod geometry;
 mod opening;
 mod optimized_source;
+mod projection;
 mod resize;
 mod rounding;
 mod shadow;
@@ -113,6 +114,7 @@ render_elements! {
     AnimationShader=CropRenderElement<smithay::backend::renderer::gles::element::TextureShaderElement>,
     HdrOutput=color::HdrEncodeElement,
     HdrCursor=color::HdrCursorElement,
+    Projected=projection::ProjectedRenderElement,
 }
 
 render_elements! {
@@ -501,6 +503,7 @@ impl<'a> TransitionSupport<'a> {
 pub(crate) enum RenderTarget {
     Display,
     Capture { include_cursor: bool },
+    Projection,
 }
 
 #[derive(Clone, Copy)]
@@ -562,6 +565,22 @@ impl OutputSceneRenderer {
         cursor: &CursorSnapshot,
         output: SceneOutput<'_>,
     ) -> Vec<SceneRenderElement> {
+        let mut refresh = SnapshotRefresh::new(output.target == RenderTarget::Display);
+        let elements =
+            self.prepare_scene_elements(renderer, views, scene, cursor, output, &mut refresh);
+        views.finish_refresh(refresh, &output.into());
+        elements
+    }
+
+    fn prepare_scene_elements(
+        &self,
+        renderer: &mut GlesRenderer,
+        views: &ViewImageCache,
+        scene: &[SceneElement],
+        cursor: &CursorSnapshot,
+        output: SceneOutput<'_>,
+        snapshot_refresh: &mut SnapshotRefresh,
+    ) -> Vec<SceneRenderElement> {
         let owns_frame = output.target == RenderTarget::Display;
         if owns_frame {
             views.maintain_resize_sources(scene);
@@ -620,9 +639,7 @@ impl OutputSceneRenderer {
         {
             elements.extend(self.dnd_icon_elements(renderer, icon, output.geometry, output.scale));
         }
-        let refresh_snapshots = output.target == RenderTarget::Display;
         let snapshot_space: SnapshotOutputSpace = output.into();
-        let mut snapshot_refresh = SnapshotRefresh::new(refresh_snapshots);
         let mut queue = scene.iter().cloned().collect::<VecDeque<_>>();
         while let Some(element) = queue.pop_front() {
             // drag and its admitted resize can leave the output that owns
@@ -633,6 +650,14 @@ impl OutputSceneRenderer {
                         snapshot_refresh.retain(image);
                     }
                 }
+                SceneElement::Projected(run) => {
+                    for image in run.elements.iter().filter_map(|element| match element {
+                        SceneElement::Surface(surface) => surface.image.retained(),
+                        _ => None,
+                    }) {
+                        snapshot_refresh.retain(image);
+                    }
+                }
                 SceneElement::Resize(resize) => snapshot_refresh.retain(resize.view_id.into()),
                 _ => {}
             }
@@ -640,6 +665,16 @@ impl OutputSceneRenderer {
                 continue;
             }
             match &element {
+                SceneElement::Projected(run) => {
+                    elements.extend(self.projected_elements(
+                        renderer,
+                        views,
+                        run,
+                        cursor,
+                        output,
+                        snapshot_refresh,
+                    ));
+                }
                 SceneElement::Blur(effect) => {
                     let mut alpha_masks = self.alpha_masks.borrow_mut();
                     if let Some(element) = blur::render_element(
@@ -679,7 +714,7 @@ impl OutputSceneRenderer {
                         {
                             queue.push_front(element);
                         }
-                    } else if close.failure_is_fatal && output.target == RenderTarget::Display {
+                    } else if close.failure_is_fatal && snapshot_refresh.is_enabled() {
                         self.closing_failed.set(true);
                     }
                 }
@@ -705,7 +740,7 @@ impl OutputSceneRenderer {
                             &self.fill_pixel,
                             open.dim.as_ref(),
                             output,
-                            (&mut snapshot_refresh, &snapshot_space),
+                            (&mut *snapshot_refresh, &snapshot_space),
                         );
                     }
                     if succeeded && let Some(rendered) = rendered {
@@ -735,7 +770,7 @@ impl OutputSceneRenderer {
                             &self.fill_pixel,
                             resize.dim.as_ref(),
                             output,
-                            (&mut snapshot_refresh, &snapshot_space),
+                            (&mut *snapshot_refresh, &snapshot_space),
                         );
                     }
                     if succeeded && let Some(rendered) = rendered {
@@ -997,7 +1032,6 @@ impl OutputSceneRenderer {
                 .borrow_mut()
                 .finish_frame(&mut self.animation_snapshots.borrow_mut(), output.name);
         }
-        views.finish_refresh(snapshot_refresh, &snapshot_space);
         elements
     }
 

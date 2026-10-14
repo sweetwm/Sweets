@@ -1,0 +1,157 @@
+use smithay::{
+    backend::renderer::{
+        element::{
+            memory::MemoryRenderBufferRenderElement,
+            render_elements,
+            solid::SolidColorRenderElement,
+            surface::WaylandSurfaceRenderElement,
+            texture::TextureRenderElement,
+            utils::{CropRenderElement, Relocate, RelocateRenderElement, RescaleRenderElement},
+        },
+        gles::{GlesRenderer, GlesTexture},
+    },
+    utils::{Logical, Point, Rectangle},
+};
+
+use super::{
+    CursorSnapshot, FillRenderElement, OutputSceneRenderer, RenderTarget, SceneOutput,
+    SceneRenderElement, ViewImageCache, color,
+    cursor_scale::ScaledXwaylandCursor,
+    damage::FullCommitDamage,
+    rounding::{
+        ExtraDamage, RoundedBorderRenderElement, RoundedColorRenderElement,
+        RoundedSurfaceRenderElement, RoundedTextureRenderElement,
+    },
+    shadow::ShadowRenderElement,
+    snapshot::SnapshotRefresh,
+};
+
+render_elements! {
+    pub(super) ProjectedSource<=GlesRenderer>;
+    Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    ClippedSurface=CropRenderElement<color::ColorSurfaceElement>,
+    FullDamageClippedSurface=FullCommitDamage<CropRenderElement<color::ColorSurfaceElement>>,
+    RoundedSurface=RoundedSurfaceRenderElement,
+    FullDamageRoundedSurface=FullCommitDamage<RoundedSurfaceRenderElement>,
+    RoundedSnapshotTexture=RoundedTextureRenderElement,
+    RoundedColor=RoundedColorRenderElement,
+    RoundedBorder=RoundedBorderRenderElement,
+    Shadow=ShadowRenderElement,
+    Damage=ExtraDamage,
+    RescaledCursor=ScaledXwaylandCursor,
+    SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
+    Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
+    ClippedMemory=CropRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
+    Solid=SolidColorRenderElement,
+    ClippedFill=CropRenderElement<FillRenderElement>,
+    ClippedRoundedSurface=CropRenderElement<RoundedSurfaceRenderElement>,
+    FullDamageClippedRoundedSurface=FullCommitDamage<CropRenderElement<RoundedSurfaceRenderElement>>,
+    ClippedRoundedSnapshotTexture=CropRenderElement<RoundedTextureRenderElement>,
+}
+
+pub(super) type ProjectedRenderElement =
+    CropRenderElement<RelocateRenderElement<RescaleRenderElement<ProjectedSource>>>;
+
+impl OutputSceneRenderer {
+    pub(super) fn projected_elements(
+        &self,
+        renderer: &mut GlesRenderer,
+        views: &ViewImageCache,
+        run: &crate::shell::overview::SceneProjectedRun,
+        cursor: &CursorSnapshot,
+        output: SceneOutput<'_>,
+        refresh: &mut SnapshotRefresh,
+    ) -> Vec<SceneRenderElement> {
+        let source = run.projection.source;
+        let derived = SceneOutput {
+            geometry: Rectangle::<i32, Logical>::new(source.location.into(), source.size.into()),
+            target: RenderTarget::Projection,
+            ..output
+        };
+        let offset = (run.projection.origin - output.geometry.loc.to_f64())
+            .to_physical_precise_round(output.scale);
+        let profile = self.profile_animations.then(|| {
+            (
+                std::time::Instant::now(),
+                self.optimized_blur_stats(),
+                self.animation_snapshot_stats(views),
+            )
+        });
+        let elements = self
+            .prepare_scene_elements(renderer, views, &run.elements, cursor, derived, refresh)
+            .into_iter()
+            .filter_map(|element| {
+                let element = match element {
+                    SceneRenderElement::Surface(element) => ProjectedSource::Surface(element),
+                    SceneRenderElement::ClippedSurface(element) => {
+                        ProjectedSource::ClippedSurface(element)
+                    }
+                    SceneRenderElement::FullDamageClippedSurface(element) => {
+                        ProjectedSource::FullDamageClippedSurface(element)
+                    }
+                    SceneRenderElement::RoundedSurface(element) => {
+                        ProjectedSource::RoundedSurface(element)
+                    }
+                    SceneRenderElement::FullDamageRoundedSurface(element) => {
+                        ProjectedSource::FullDamageRoundedSurface(element)
+                    }
+                    SceneRenderElement::RoundedSnapshotTexture(element) => {
+                        ProjectedSource::RoundedSnapshotTexture(element)
+                    }
+                    SceneRenderElement::RoundedColor(element) => {
+                        ProjectedSource::RoundedColor(element)
+                    }
+                    SceneRenderElement::RoundedBorder(element) => {
+                        ProjectedSource::RoundedBorder(element)
+                    }
+                    SceneRenderElement::Shadow(element) => ProjectedSource::Shadow(element),
+                    SceneRenderElement::Damage(element) => ProjectedSource::Damage(element),
+                    SceneRenderElement::RescaledCursor(element) => {
+                        ProjectedSource::RescaledCursor(element)
+                    }
+                    SceneRenderElement::SnapshotTexture(element) => {
+                        ProjectedSource::SnapshotTexture(element)
+                    }
+                    SceneRenderElement::Memory(element) => ProjectedSource::Memory(element),
+                    SceneRenderElement::ClippedMemory(element) => {
+                        ProjectedSource::ClippedMemory(element)
+                    }
+                    SceneRenderElement::Solid(element) => ProjectedSource::Solid(element),
+                    SceneRenderElement::ClippedFill(element) => {
+                        ProjectedSource::ClippedFill(element)
+                    }
+                    SceneRenderElement::ClippedRoundedSurface(element) => {
+                        ProjectedSource::ClippedRoundedSurface(element)
+                    }
+                    SceneRenderElement::FullDamageClippedRoundedSurface(element) => {
+                        ProjectedSource::FullDamageClippedRoundedSurface(element)
+                    }
+                    SceneRenderElement::ClippedRoundedSnapshotTexture(element) => {
+                        ProjectedSource::ClippedRoundedSnapshotTexture(element)
+                    }
+                    _ => return None,
+                };
+                let element = RescaleRenderElement::from_element(
+                    element,
+                    Point::default(),
+                    run.projection.scale,
+                );
+                let element =
+                    RelocateRenderElement::from_element(element, offset, Relocate::Relative);
+                CropRenderElement::from_element(element, output.scale, run.projection.tile)
+                    .map(SceneRenderElement::from)
+            })
+            .collect::<Vec<_>>();
+        if let Some((started, blur, snapshots)) = profile {
+            tracing::debug!(
+                output = output.name,
+                preparation_us = started.elapsed().as_micros(),
+                elements = elements.len(),
+                reader_cache_unchanged = blur == self.optimized_blur_stats()
+                    && snapshots == self.animation_snapshot_stats(views),
+                "prepared projected scene run"
+            );
+        }
+        elements
+    }
+}

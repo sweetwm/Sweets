@@ -311,6 +311,14 @@ impl DesktopState {
     }
 
     pub(super) fn retile_workspace(&mut self, workspace_id: WorkspaceRef) {
+        if let Some(bounds) = self
+            .output_id_for_workspace(workspace_id)
+            .and_then(|id| self.outputs.iter().find(|output| output.id == id))
+            .map(|output| output.bounds)
+            && let Some(workspace) = self.workspace_mut(workspace_id)
+        {
+            workspace.last_full_bounds = Some(bounds);
+        }
         self.normalize_groups(workspace_id);
         let Some(workspace) = self.workspace(workspace_id) else {
             return;

@@ -30,6 +30,7 @@ pub(crate) struct Candidate {
     pub(crate) mode_indicator_seen: bool,
     pub(crate) bindings_overlay_seen: bool,
     pub(crate) recent_windows_seen: bool,
+    pub(crate) overview_seen: bool,
     pub(crate) special_seen: bool,
     pub(crate) scrolling_seen: bool,
     pub(crate) tabs_seen: bool,
@@ -135,6 +136,7 @@ impl Candidate {
         self.mode_indicator_seen = false;
         self.bindings_overlay_seen = false;
         self.recent_windows_seen = false;
+        self.overview_seen = false;
         self.special_seen = false;
         self.scrolling_seen = false;
         self.tabs_seen = false;
@@ -443,6 +445,7 @@ fn install_api(
     crate::notify::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::binding::indicator::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::binding::overlay::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::overview::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::recent_windows::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::special::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::tabs::lua::install(lua, &sweets, Rc::clone(&candidate))?;

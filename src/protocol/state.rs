@@ -329,6 +329,7 @@ impl State {
             window_grab_ended: false,
             window_grab_cancelled: false,
             pending_new_window_follow: None,
+            overview_press: None,
             input: InputState::new(config),
             hot_corners: super::input::hot_corner::HotCornerState::new(
                 config.hot_corners().clone(),

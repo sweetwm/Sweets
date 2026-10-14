@@ -105,6 +105,7 @@ pub(crate) enum Action {
     LowerFloating,
     ToggleStacking(sweets_config::StackingToggle),
     ToggleOpacity,
+    ToggleOverview,
     ToggleGamingMode,
     MonitorPower(sweets_config::MonitorPower),
     TogglePin,
@@ -199,6 +200,7 @@ impl Action {
             Self::LowerFloating => "lower-floating",
             Self::ToggleStacking(_) => "toggle-stacking",
             Self::ToggleOpacity => "toggle-opacity",
+            Self::ToggleOverview => "toggle-overview",
             Self::ToggleGamingMode => "toggle-gaming-mode",
             Self::MonitorPower(_) => "monitor-power",
             Self::TogglePin => "toggle-pin",
@@ -520,6 +522,24 @@ fn key_child(
 }
 
 impl ShortcutState {
+    pub(super) fn intercept_overview_key(
+        &mut self,
+        keycode: Keycode,
+        state: KeyState,
+        keysym: u32,
+        can_close: bool,
+    ) -> FilterResult<Option<DispatchedAction>> {
+        if state == KeyState::Pressed {
+            self.suppressed_keys.insert(keycode);
+            if can_close && matches!(keysym, keysyms::KEY_Escape | keysyms::KEY_Return) {
+                return FilterResult::Intercept(Some(DispatchedAction::denied(
+                    Action::ToggleOverview,
+                )));
+            }
+        }
+        FilterResult::Intercept(None)
+    }
+
     pub(super) fn intercept_switcher_key(
         &mut self,
         keycode: Keycode,
@@ -1332,6 +1352,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::LowerFloating => Action::LowerFloating,
         BindingAction::ToggleStacking(stacking) => Action::ToggleStacking(*stacking),
         BindingAction::ToggleOpacity => Action::ToggleOpacity,
+        BindingAction::ToggleOverview => Action::ToggleOverview,
         BindingAction::ToggleGamingMode => Action::ToggleGamingMode,
         BindingAction::MonitorPower(power) => Action::MonitorPower(*power),
         BindingAction::TogglePin => Action::TogglePin,

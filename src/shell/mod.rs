@@ -36,6 +36,7 @@ mod layer;
 mod lifecycle;
 mod matching;
 mod opening;
+pub(crate) mod overview;
 mod owner;
 pub(crate) use matching::WindowMatch;
 mod pointer;
@@ -155,6 +156,9 @@ pub(crate) struct ShellState {
     x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
     tab_visuals: tabs::TabVisuals,
+    overview: sweets_config::OverviewConfig,
+    overview_visuals: overview::OverviewVisuals,
+    overview_scales: Vec<(String, f64)>,
     tab_text: tabs::text::TabTextCache,
     icon_theme: Option<String>,
     icon_theme_revision: u64,
@@ -304,6 +308,9 @@ impl ShellState {
             unmanaged_focus: Vec::new(),
             x11_coordinates: Default::default(),
             border,
+            overview: config.overview(),
+            overview_visuals: overview::OverviewVisuals::default(),
+            overview_scales: Vec::new(),
             tab_visuals: Default::default(),
             tab_text: Default::default(),
             icon_theme: config.general().icon_theme().map(str::to_owned),
@@ -558,7 +565,8 @@ impl ShellState {
             return (false, None);
         };
         let was_minimized = self.desktop.is_minimized(id);
-        let was_hidden = self.desktop.is_mapped(id) && !self.desktop.is_visible(id);
+        let was_hidden = self.desktop.is_mapped(id)
+            && (!self.desktop.is_visible(id) || !self.desktop.is_on_shown_workspace(id));
         let obscured_special = cover == CoverPolicy::Exit && self.desktop.special_obscures_view(id);
         let shared_slot = self.focus_can_change_presentation(id, Some(RevealIntent::Policy));
         if was_minimized || was_hidden || obscured_special || shared_slot {
@@ -1936,7 +1944,8 @@ impl ShellState {
     fn focus_can_change_presentation(&self, id: ViewId, reveal: Option<RevealIntent>) -> bool {
         // window its layout already shows stays shown, only a scroll
         // could still move anything
-        !self.desktop.is_visible(id)
+        !self.desktop.is_on_shown_workspace(id)
+            || !self.desktop.is_visible(id)
             || self.desktop.is_on_a_strip(id)
                 && reveal.is_some_and(|intent| self.desktop.reveal_can_scroll(intent))
     }

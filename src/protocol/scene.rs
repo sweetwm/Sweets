@@ -33,7 +33,10 @@ impl State {
     }
 
     pub(crate) fn primary_scanout_candidate_outputs(&self) -> Vec<String> {
-        if self.is_session_locked() || self.dnd_icon_surface().is_some() {
+        if self.is_session_locked()
+            || self.overview_presented()
+            || self.dnd_icon_surface().is_some()
+        {
             return Vec::new();
         }
         self.shell
@@ -50,7 +53,10 @@ impl State {
     }
 
     pub(crate) fn on_demand_adaptive_sync_outputs(&self) -> Vec<String> {
-        if self.is_session_locked() || self.dnd_icon_surface().is_some() {
+        if self.is_session_locked()
+            || self.overview_presented()
+            || self.dnd_icon_surface().is_some()
+        {
             return Vec::new();
         }
         let special = self.shell.presented_special_output_name();
@@ -71,6 +77,7 @@ impl State {
             .shell
             .fullscreen_output_names()
             .into_iter()
+            .filter(|_| !self.overview_presented())
             .map(str::to_owned)
             .collect::<Vec<_>>();
         let on_fullscreen_output = |element: &SceneElement| {
@@ -122,7 +129,11 @@ impl State {
         if self.is_session_locked() {
             return self.session_lock_scene_surfaces();
         }
-        let fullscreen_outputs = self.shell.fullscreen_output_names();
+        let fullscreen_outputs = if self.overview_presented() {
+            Vec::new()
+        } else {
+            self.shell.fullscreen_output_names()
+        };
         let on_fullscreen_output =
             |surface: &SceneSurface| fullscreen_outputs.contains(&surface.output_name.as_str());
         let (special, shell): (Vec<_>, Vec<_>) = self
@@ -202,6 +213,11 @@ impl State {
             self.layers
                 .surface_under(point, &[Layer::Overlay])
                 .or_else(|| {
+                    if self.overview_owns_input() {
+                        return (self.overview_presented() || !self.shell.fullscreen_at(point))
+                            .then(|| self.layers.surface_under(point, &[Layer::Top]))
+                            .flatten();
+                    }
                     if self.shell.special_workspace_presented_at(point) {
                         return self.shell.special_surface_under(point);
                     }
@@ -276,14 +292,20 @@ impl State {
             return;
         }
         let selected_output = self.shell.selected_output_name();
-        let fullscreen = self.shell.special_workspace_active()
-            || selected_output
-                .is_some_and(|selected| self.shell.fullscreen_output_names().contains(&selected));
+        let fullscreen = !self.overview_presented()
+            && (self.shell.special_workspace_active()
+                || selected_output.is_some_and(|selected| {
+                    self.shell.fullscreen_output_names().contains(&selected)
+                }));
         let focus = self
             .layers
             .keyboard_focus(selected_output, fullscreen)
             .map(KeyboardFocusTarget::wayland)
-            .or_else(|| self.shell.keyboard_focus_target());
+            .or_else(|| {
+                (!self.overview_owns_input())
+                    .then(|| self.shell.keyboard_focus_target())
+                    .flatten()
+            });
         let keyboard = self.keyboard.clone();
         if keyboard.current_focus() == focus {
             return;

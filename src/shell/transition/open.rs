@@ -179,7 +179,8 @@ impl OpeningPresentation {
 impl ShellState {
     pub(in crate::shell) fn mark_initial_open_fade(&mut self, id: ViewId) {
         let spec = self.animations.window_open();
-        let eligible = self.animations.enabled() && spec.enabled() && self.desktop.is_visible(id);
+        let eligible =
+            self.window_animations_enabled() && spec.enabled() && self.desktop.is_visible(id);
         if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
             view.pending_open_fade = eligible;
             view.pending_restore_fade = false;
@@ -229,7 +230,7 @@ impl ShellState {
             })
             .map(|view| view.id())
             .collect::<Vec<_>>();
-        let enabled = coordinated && self.animations.enabled();
+        let enabled = coordinated && self.window_animations_enabled();
         for view in &mut self.views {
             view.pending_open_fade = false;
             if view.pending_restore_barrier.as_ref() == Some(barrier) {
@@ -244,7 +245,7 @@ impl ShellState {
                     pending = ?pending,
                     coordinated,
                     covering_ready,
-                    animations_enabled = self.animations.enabled(),
+                    animations_enabled = self.window_animations_enabled(),
                     "window opening skipped because the round is not a coordinated first map"
                 );
             }

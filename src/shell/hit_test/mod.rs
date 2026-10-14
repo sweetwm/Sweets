@@ -160,7 +160,7 @@ impl SceneSurface {
         self.visibility
             .or(self.clip)
             .map_or(self.output_name == output_name, |geometry| {
-                geometry.overlaps(output_geometry)
+                geometry.size.w > 0 && geometry.size.h > 0 && geometry.overlaps(output_geometry)
             })
     }
 
@@ -375,6 +375,7 @@ pub(crate) struct SceneOpenFade {
 #[derive(Clone)]
 pub(crate) enum SceneElement {
     Surface(SceneSurface),
+    Projected(Box<super::overview::SceneProjectedRun>),
     Blur(SceneBlur),
     Border(SceneBorder),
     Solid(SceneSolid),
@@ -392,6 +393,7 @@ impl SceneElement {
     pub(crate) fn output_name(&self) -> &str {
         match self {
             Self::Surface(surface) => &surface.output_name,
+            Self::Projected(run) => &run.output_name,
             Self::Blur(blur) => &blur.output_name,
             Self::Border(border) => &border.output_name,
             Self::Solid(solid) => &solid.output_name,
@@ -412,6 +414,7 @@ impl SceneElement {
     ) -> bool {
         match self {
             Self::Surface(surface) => surface.visible_on_output(output_name, output_geometry),
+            Self::Projected(run) => run.output_name == output_name,
             Self::Blur(blur) => {
                 (!blur.exclusive_output || blur.output_name == output_name)
                     && blur.geometry.overlaps(output_geometry)
@@ -465,6 +468,7 @@ impl SceneElement {
     pub(crate) fn is_special(&self) -> bool {
         match self {
             Self::Surface(surface) => surface.special,
+            Self::Projected(_) => false,
             Self::Blur(blur) => blur.special,
             Self::Border(border) => border.special,
             Self::Solid(_) => false,
@@ -593,7 +597,9 @@ impl ShellState {
     }
 
     pub(crate) fn scene_surfaces(&self) -> Vec<SceneSurface> {
+        let overview = self.presented_overview();
         let mut scene = self.unmanaged_x11_scene_surfaces();
+        self.project_unmanaged_surfaces(overview.as_ref(), &mut scene);
         scene.extend(
             self.visual_presentation_order()
                 .into_iter()
@@ -643,6 +649,7 @@ impl ShellState {
                     // callback scenes identify every live root, even without a display cache entry
                     root.image = SceneViewImage::Refresh(id.into());
                     surfaces.push(root);
+                    self.project_scene_surfaces(overview.as_ref(), id, &mut surfaces);
                     Some(surfaces)
                 })
                 .flatten()
@@ -665,6 +672,7 @@ impl ShellState {
 
     /// assembles the scene for one purpose
     pub(crate) fn scene_elements(&mut self, purpose: ScenePurpose) -> Vec<SceneElement> {
+        let overview = self.presented_overview();
         let ids = self.visual_presentation_order();
         let visually_focused = self.visually_focused_view();
         // off in an ordinary session; see `audit::CoverageProbe`.
@@ -675,7 +683,7 @@ impl ShellState {
         let mut elements = self
             .unmanaged_x11_scene_surfaces_for(purpose)
             .into_iter()
-            .map(SceneElement::Surface)
+            .map(|surface| self.project_unmanaged_element(overview.as_ref(), surface))
             .collect::<Vec<_>>();
         // detached images keep the order they had in the source scene, so a
         // closing window never jumps above a sibling it was drawn under
@@ -684,12 +692,19 @@ impl ShellState {
             .collect::<Vec<_>>();
         detached.sort_by_key(|presentation| presentation.source_rank());
         for presentation in detached {
+            let start = elements.len();
             if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
                 elements.extend(self.outgoing_tab_elements(presentation));
                 elements.push(replacement);
-                continue;
+            } else {
+                elements.extend(self.outgoing_scene_elements(presentation, true));
             }
-            elements.extend(self.outgoing_scene_elements(presentation, true));
+            self.project_view_run(
+                overview.as_ref(),
+                presentation.view_id(),
+                &mut elements,
+                start,
+            );
         }
         for id in ids {
             if self
@@ -1280,6 +1295,7 @@ impl ShellState {
                 }
                 elements.splice(run_start..run_start, tabs);
             }
+            self.project_view_run(overview.as_ref(), id, &mut elements, run_start);
             if insert_hint.as_ref().is_some_and(|(_, owner)| *owner == id) {
                 elements.extend(
                     insert_hint
@@ -1291,12 +1307,19 @@ impl ShellState {
         elements.extend(insert_hint.map(|(hint, _)| SceneElement::Border(hint)));
 
         for presentation in self.outgoing_of(super::OutgoingKind::is_vacated_slot) {
+            let start = elements.len();
             if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
                 elements.extend(self.outgoing_tab_elements(presentation));
                 elements.push(replacement);
-                continue;
+            } else {
+                elements.extend(self.outgoing_scene_elements(presentation, false));
             }
-            elements.extend(self.outgoing_scene_elements(presentation, false));
+            self.project_view_run(
+                overview.as_ref(),
+                presentation.view_id(),
+                &mut elements,
+                start,
+            );
         }
         elements.extend(
             self.workspace_transition_damages()
@@ -1310,6 +1333,7 @@ impl ShellState {
             SceneElement::TabText(text) => text.allowed(purpose),
             _ => true,
         });
+        elements.extend(self.overview_chrome(overview.as_ref()));
         elements
     }
 

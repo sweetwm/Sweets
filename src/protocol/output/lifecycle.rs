@@ -131,6 +131,17 @@ impl State {
             .collect::<Vec<_>>();
         self.layers.sync_outputs(&outputs, selected.as_deref());
         let work_areas = self.layers.work_areas(&outputs);
+        self.shell.set_overview_output_scales(
+            self.outputs
+                .iter()
+                .map(|registered| {
+                    (
+                        registered.output.name(),
+                        registered.output.current_scale().fractional_scale(),
+                    )
+                })
+                .collect(),
+        );
         self.shell.finish_output_sync(&work_areas);
         self.rebuild_hot_corners();
         self.sync_x11_output_policy();
@@ -196,6 +207,17 @@ impl State {
             .collect::<Vec<_>>();
         self.layers.sync_outputs(&outputs, selected.as_deref());
         let work_areas = self.layers.work_areas(&outputs);
+        self.shell.set_overview_output_scales(
+            self.outputs
+                .iter()
+                .map(|registered| {
+                    (
+                        registered.output.name(),
+                        registered.output.current_scale().fractional_scale(),
+                    )
+                })
+                .collect(),
+        );
         self.shell.finish_output_sync(&work_areas);
         self.rebuild_hot_corners();
         self.sync_x11_output_policy();

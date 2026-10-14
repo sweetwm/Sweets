@@ -1318,7 +1318,12 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(|binding| binding.sequence().to_vec())
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 94);
+    assert_eq!(loaded.bindings().len(), 95);
+    let overview = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_o);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.sequence() == [BindingTrigger::Key(overview)]
+            && binding.action() == &BindingAction::ToggleOverview
+    }));
     assert!(loaded.switch_bindings().is_empty());
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);

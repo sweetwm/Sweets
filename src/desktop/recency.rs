@@ -74,13 +74,10 @@ impl DesktopState {
                 let Some(selected) = self.selected_output else {
                     return false;
                 };
-                let home = self.output_id_for_workspace(workspace).or_else(|| {
-                    let numbered = workspace.numbered()?;
-                    numbered.output().or_else(|| {
-                        self.workspace(workspace)
-                            .and_then(|workspace| workspace.home_output)
-                    })
-                });
+                let home = workspace
+                    .numbered()
+                    .and_then(|workspace| self.numbered_workspace_owner(workspace))
+                    .or_else(|| self.output_id_for_workspace(workspace));
                 home == Some(selected)
             }
         }

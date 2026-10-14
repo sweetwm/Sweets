@@ -195,7 +195,7 @@ impl DesktopState {
                 .is_some_and(|workspace| !self.workspace_is_occupied(workspace))
     }
 
-    fn workspace_is_occupied(&self, workspace: WorkspaceId) -> bool {
+    pub(super) fn workspace_is_occupied(&self, workspace: WorkspaceId) -> bool {
         self.views.iter().any(|view| {
             view.lifecycle == ViewLifecycle::Mapped
                 && view.workspace == workspace.into()
@@ -398,7 +398,7 @@ impl DesktopState {
         self.outputs.iter().find(|output| output.id == selected)
     }
 
-    fn workspace_retains_home(&self, workspace: WorkspaceId) -> bool {
+    pub(super) fn workspace_retains_home(&self, workspace: WorkspaceId) -> bool {
         self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor
             || self
                 .workspace_pins

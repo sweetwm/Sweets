@@ -15,6 +15,31 @@ use crate::{
 use super::{MAX_UNMANAGED_X11_WINDOWS, UnmanagedX11, X11WindowId};
 
 impl ShellState {
+    pub(in crate::shell) fn unmanaged_x11_owner(
+        &self,
+        surface: &WlSurface,
+    ) -> Option<crate::desktop::ViewId> {
+        let mut window = self
+            .unmanaged_x11
+            .iter()
+            .find(|window| window.root.as_ref() == Some(surface))?;
+        for _ in 0..MAX_UNMANAGED_X11_WINDOWS {
+            let parent = window.surface.is_transient_for()?;
+            if let Some(view) = self
+                .views
+                .iter()
+                .find(|view| view.x11_window_id() == Some(parent))
+            {
+                return Some(view.id());
+            }
+            window = self
+                .unmanaged_x11
+                .iter()
+                .find(|window| window.id.raw() == parent)?;
+        }
+        None
+    }
+
     pub(crate) fn unmanaged_x11_root(&self, id: X11WindowId) -> Option<WlSurface> {
         self.unmanaged_x11
             .iter()
@@ -101,15 +126,25 @@ impl ShellState {
     }
 
     pub(crate) fn unmanaged_x11_output_assignments(&self) -> Vec<SurfaceOutputAssignment> {
-        self.unmanaged_x11
-            .iter()
-            .filter(|window| self.unmanaged_x11_visible(window.id, 0))
-            .filter_map(|window| {
-                let root = window.root.clone()?;
-                let geometry = layout_rect(window.geometry);
-                let outputs = self.desktop.output_names_intersecting(geometry);
-                let preferred = self.desktop.preferred_output_intersecting(geometry);
-                Some(SurfaceOutputAssignment::new(root, outputs, preferred))
+        let mut surfaces = self.unmanaged_x11_scene_surfaces();
+        self.project_unmanaged_surfaces(self.presented_overview().as_ref(), &mut surfaces);
+        surfaces
+            .into_iter()
+            .filter_map(|surface| {
+                let geometry = layout_rect(surface.visibility?);
+                let (outputs, preferred) = if surface.exclusive_output {
+                    (vec![surface.output_name.clone()], Some(surface.output_name))
+                } else {
+                    (
+                        self.desktop.output_names_intersecting(geometry),
+                        self.desktop.preferred_output_intersecting(geometry),
+                    )
+                };
+                Some(SurfaceOutputAssignment::new(
+                    surface.surface,
+                    outputs,
+                    preferred,
+                ))
             })
             .collect()
     }

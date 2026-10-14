@@ -60,7 +60,7 @@ impl ShellState {
             return false;
         }
         let global = self.animations.window_minimize();
-        if !self.animations.enabled() || !global.enabled() {
+        if !self.window_animations_enabled() || !global.enabled() {
             tracing::debug!(
                 ?id,
                 "window minimize skipped because its global animation family is disabled"
@@ -140,7 +140,8 @@ impl ShellState {
 
     pub(in crate::shell) fn mark_restore_fade(&mut self, id: ViewId) -> bool {
         let spec = self.animations.window_minimize();
-        let eligible = self.animations.enabled() && spec.enabled() && self.desktop.is_mapped(id);
+        let eligible =
+            self.window_animations_enabled() && spec.enabled() && self.desktop.is_mapped(id);
         if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
             view.pending_restore_fade = eligible;
             view.pending_restore_barrier = None;

@@ -200,6 +200,8 @@ impl State {
         if !self.session_lock.begin_locking() {
             return;
         }
+        self.shell.close_overview_for_lock();
+        self.cancel_overview_click();
         info!("entering secure session-lock presentation");
         self.input.cancel_pending_shortcut_sequence();
         self.clear_quit_confirmation();

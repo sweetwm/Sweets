@@ -37,6 +37,7 @@ pub struct Config {
     mode_indicator: ModeIndicatorConfig,
     bindings_overlay: BindingsOverlayConfig,
     recent_windows: RecentWindowsConfig,
+    overview: crate::OverviewConfig,
     special: SpecialConfig,
     scrolling: ScrollingConfig,
     tabs: crate::TabsConfig,
@@ -154,6 +155,15 @@ impl Config {
     /// appearance of the overlay listing the active bindings
     pub fn bindings_overlay(&self) -> &BindingsOverlayConfig {
         &self.bindings_overlay
+    }
+
+    /// Appearance and density of the live workspace grid.
+    pub fn overview(&self) -> crate::OverviewConfig {
+        self.overview
+    }
+
+    pub(crate) fn overview_mut(&mut self) -> &mut crate::OverviewConfig {
+        &mut self.overview
     }
 
     /// behavior and appearance of the recent-windows switcher
@@ -528,6 +538,7 @@ impl Config {
             mode_indicator: ModeIndicatorConfig::default(),
             bindings_overlay: BindingsOverlayConfig::default(),
             recent_windows: RecentWindowsConfig::default(),
+            overview: crate::OverviewConfig::default(),
             special: SpecialConfig::default(),
             scrolling: ScrollingConfig::default(),
             tabs: crate::TabsConfig::default(),
