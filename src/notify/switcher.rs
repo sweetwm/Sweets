@@ -15,6 +15,8 @@ use crate::{
 pub(crate) struct SwitcherContent {
     pub(crate) rows: Vec<SwitcherRow>,
     pub(crate) selected: usize,
+    pub(crate) theme: Option<String>,
+    pub(crate) theme_revision: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -22,6 +24,7 @@ pub(crate) struct SwitcherRow {
     pub(crate) title: String,
     pub(crate) app_id: String,
     pub(crate) icon: Option<SwitcherIcon>,
+    pub(crate) lookup: super::IconLookup,
 }
 
 /// one square icon, premultiplied R, G, B, A, row-major
@@ -32,13 +35,20 @@ pub(crate) struct SwitcherIcon {
 }
 
 impl SwitcherContent {
-    /// builds the panel content, choosing each window's icon closest to the
-    /// configured edge without ever rendering a new one
+    /// builds panel rows with retained pixels and worker lookup identities
     pub(crate) fn new(entries: &[SwitcherEntry], selected: usize, icon_size: i32) -> Self {
         Self {
             rows: entries
                 .iter()
                 .map(|entry| SwitcherRow {
+                    lookup: super::IconLookup {
+                        name: entry
+                            .icon()
+                            .and_then(|icon| icon.name())
+                            .filter(|name| name.len() <= 256)
+                            .map(str::to_owned),
+                        app_id: entry.app_id().to_owned(),
+                    },
                     title: entry.title().to_owned(),
                     app_id: entry.app_id().to_owned(),
                     icon: (icon_size > 0)
@@ -47,13 +57,13 @@ impl SwitcherContent {
                 })
                 .collect(),
             selected,
+            theme: None,
+            theme_revision: 0,
         }
     }
 }
 
-/// the retained buffer whose edge is nearest the one the panel draws. A themed
-/// name with no retained pixels resolves nothing rather than rasterizing an
-/// icon theme inside the compositor
+/// Selects the retained buffer nearest the panel's icon size.
 fn best_icon(entry: &SwitcherEntry, wanted: i32) -> Option<SwitcherIcon> {
     entry
         .icon()?

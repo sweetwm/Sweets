@@ -225,7 +225,10 @@ impl State {
         let Some((entries, selected)) = self.switcher.content() else {
             return;
         };
-        let content = SwitcherContent::new(entries, selected, self.switcher.config().icon_size());
+        let mut content =
+            SwitcherContent::new(entries, selected, self.switcher.config().icon_size());
+        content.theme = self.shell.icon_theme().map(str::to_owned);
+        content.theme_revision = self.shell.icon_theme_revision();
         let Some(output) = self.shell.selected_output_name().map(str::to_owned) else {
             return;
         };

@@ -290,7 +290,9 @@ impl State {
         let layout_styles_changed = candidate.layout_styles() != previous.layout_styles();
         let gaps_changed = candidate.gaps() != previous.gaps();
         let struts_changed = candidate.layout().struts() != previous.layout().struts();
-        let tabs_changed = candidate.tabs() != previous.tabs();
+        let icon_theme_changed =
+            candidate.general().icon_theme() != previous.general().icon_theme();
+        let tabs_changed = candidate.tabs() != previous.tabs() || icon_theme_changed;
         let tabs_geometry_changed = candidate.tabs().height() != previous.tabs().height()
             || candidate.tabs().gap() != previous.tabs().gap()
             || candidate.tabs().hide_when_single() != previous.tabs().hide_when_single();
@@ -306,7 +308,11 @@ impl State {
         let notify_changed = candidate.notify() != previous.notify();
         let mode_indicator_changed = candidate.mode_indicator() != previous.mode_indicator();
         let bindings_overlay_changed = candidate.bindings_overlay() != previous.bindings_overlay();
-        let recent_windows_changed = candidate.recent_windows() != previous.recent_windows();
+        let recent_windows_changed =
+            candidate.recent_windows() != previous.recent_windows() || icon_theme_changed;
+        if icon_theme_changed {
+            self.replace_icon_theme(candidate.general().icon_theme());
+        }
         let special_changed = candidate.special() != previous.special();
         let cursor_changed = candidate.cursor() != previous.cursor();
         let native_render_changed = candidate.native() != previous.native();

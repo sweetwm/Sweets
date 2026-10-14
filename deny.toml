@@ -16,6 +16,7 @@ confidence-threshold = 0.8
 allow = [
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
     "BSD-3-Clause",
     "GPL-3.0-or-later",
     "ISC",
@@ -33,14 +34,14 @@ multiple-versions = "warn"
 wildcards = "allow"
 highlight = "all"
 deny = []
-# These older transitive versions are selected by Smithay's current dependency
-# graph. Keep the newer direct/runtime versions visible and remove skips as
-# upstream dependency ranges converge
+# Smithay and the icon raster dependencies select these older versions; keep newer
+# visible and remove skips as their dependency ranges converge.
 skip = [
     { name = "linux-raw-sys", version = "=0.4.15" },
     { name = "linux-raw-sys", version = "=0.9.4" },
     { name = "rustix", version = "=0.38.44" },
     { name = "syn", version = "=2.0.119" },
+    { name = "miniz_oxide", version = "=0.8.9" },
 ]
 skip-tree = []
 

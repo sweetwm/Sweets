@@ -1,0 +1,123 @@
+use tracing::warn;
+
+use crate::notify::{
+    icons::IconResolver,
+    worker::{
+        BindingsResult, ConfigErrorBarResult, ModeIndicatorResult, NotifyRequest, NotifyResult,
+        RenderedOverlay, SwitcherResult,
+    },
+};
+
+impl NotifyRequest {
+    pub(in crate::notify) fn render(self, icons: &mut IconResolver) -> NotifyResult {
+        match self {
+            Self::Tabs(mut request) => {
+                for label in &mut request.labels {
+                    icons.set_theme(label.key.theme.as_deref(), label.key.theme_revision);
+                    if label.icon.is_none()
+                        && let Some(lookup) = &label.key.lookup
+                    {
+                        label.icon = icons.resolve(
+                            lookup,
+                            label.key.theme.as_deref(),
+                            (label.key.height - 8).clamp(0, 32),
+                            label.key.scale,
+                        );
+                    }
+                }
+                NotifyResult::Tabs(super::render_tabs(request))
+            }
+            Self::ConfigError(request) => NotifyResult::ConfigError(ConfigErrorBarResult {
+                revision: request.revision,
+                bars: render_each(request.revision, request.outputs, |output| {
+                    super::render_bar(&request.content, &request.style, output)
+                }),
+            }),
+            Self::ModeIndicator(request) => NotifyResult::ModeIndicator(ModeIndicatorResult {
+                revision: request.revision,
+                indicators: render_each(request.revision, request.outputs, |output| {
+                    super::render_indicator(&request.content, &request.style, output)
+                }),
+            }),
+            Self::QuitNotice(request) => NotifyResult::QuitNotice(ModeIndicatorResult {
+                revision: request.revision,
+                indicators: render_each(request.revision, request.outputs, |output| {
+                    super::render_quit_notice(&request.content, &request.style, output)
+                }),
+            }),
+            Self::LockNotice(request) => NotifyResult::LockNotice(ModeIndicatorResult {
+                revision: request.revision,
+                indicators: render_each(request.revision, request.outputs, |output| {
+                    super::render_quit_notice(&request.content, &request.style, output)
+                }),
+            }),
+            Self::Switcher(mut request) => {
+                icons.set_theme(
+                    request.content.theme.as_deref(),
+                    request.content.theme_revision,
+                );
+                let scale = request
+                    .output
+                    .scale
+                    .ceil()
+                    .clamp(1.0, f64::from(super::switcher::MAX_RASTER_SCALE))
+                    as i32;
+                for row in &mut request.content.rows {
+                    if row.icon.is_none() {
+                        row.icon = icons.resolve(
+                            &row.lookup,
+                            request.content.theme.as_deref(),
+                            request.style.icon_size(),
+                            scale,
+                        );
+                    }
+                }
+                NotifyResult::Switcher(SwitcherResult {
+                    revision: request.revision,
+                    panel: match super::render_switcher(
+                        &request.content,
+                        &request.style,
+                        request.output,
+                    ) {
+                        Ok(panel) => Some(panel),
+                        Err(error) => {
+                            warn!(revision = request.revision, %error, "could not render the switcher");
+                            None
+                        }
+                    },
+                })
+            }
+            Self::Bindings(request) => NotifyResult::Bindings(BindingsResult {
+                revision: request.revision,
+                panel: match super::render_bindings(
+                    &request.content,
+                    &request.style,
+                    request.output,
+                ) {
+                    Ok(panel) => Some(panel),
+                    Err(error) => {
+                        warn!(revision = request.revision, %error, "could not render the bindings overlay");
+                        None
+                    }
+                },
+            }),
+        }
+    }
+}
+
+fn render_each<S>(
+    revision: u64,
+    outputs: Vec<S>,
+    mut render: impl FnMut(S) -> Result<RenderedOverlay, String>,
+) -> Vec<RenderedOverlay> {
+    outputs
+        .into_iter()
+        .filter_map(|output| match render(output) {
+            Ok(overlay) => Some(overlay),
+            Err(error) => {
+                warn!(revision, %error, "could not render a notification overlay for an output");
+                None
+            }
+        })
+        .collect()
+}

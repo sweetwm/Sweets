@@ -198,6 +198,20 @@ impl ShellState {
                             height,
                             scale,
                             output_scale: output.scale.to_bits(),
+                            theme: self.icon_theme.clone(),
+                            theme_revision: self.icon_theme_revision,
+                            lookup: bar.config.icons().then(|| crate::notify::IconLookup {
+                                name: icon
+                                    .and_then(|i| i.name())
+                                    .filter(|name| name.len() <= 256)
+                                    .map(str::to_owned),
+                                app_id: metadata
+                                    .app_id
+                                    .as_deref()
+                                    .filter(|name| name.len() <= 256)
+                                    .unwrap_or_default()
+                                    .to_owned(),
+                            }),
                             icon_revision: icon
                                 .filter(|_| icon_pixels.is_some())
                                 .map(|icon| icon.revision()),

@@ -11,9 +11,7 @@ use calloop::channel;
 use smithay::utils::{Logical, Point, Size};
 use tracing::{debug, info, warn};
 
-use super::{
-    BindingsContent, ConfigErrorBarContent, ModeIndicatorContent, SwitcherContent, render,
-};
+use super::{BindingsContent, ConfigErrorBarContent, ModeIndicatorContent, SwitcherContent};
 
 /// one slot per overlay kind, so a mode-indicator render can never displace a
 /// config-error render waiting behind it
@@ -64,64 +62,6 @@ impl NotifyRequest {
             Self::Switcher(request) => request.revision,
             Self::Bindings(request) => request.revision,
             Self::Tabs(request) => request.revision,
-        }
-    }
-
-    fn render(self) -> NotifyResult {
-        match self {
-            Self::Tabs(request) => NotifyResult::Tabs(render::render_tabs(request)),
-            Self::ConfigError(request) => NotifyResult::ConfigError(ConfigErrorBarResult {
-                revision: request.revision,
-                bars: render_each(request.revision, request.outputs, |output| {
-                    render::render_bar(&request.content, &request.style, output)
-                }),
-            }),
-            Self::ModeIndicator(request) => NotifyResult::ModeIndicator(ModeIndicatorResult {
-                revision: request.revision,
-                indicators: render_each(request.revision, request.outputs, |output| {
-                    render::render_indicator(&request.content, &request.style, output)
-                }),
-            }),
-            Self::QuitNotice(request) => NotifyResult::QuitNotice(ModeIndicatorResult {
-                revision: request.revision,
-                indicators: render_each(request.revision, request.outputs, |output| {
-                    render::render_quit_notice(&request.content, &request.style, output)
-                }),
-            }),
-            Self::LockNotice(request) => NotifyResult::LockNotice(ModeIndicatorResult {
-                revision: request.revision,
-                indicators: render_each(request.revision, request.outputs, |output| {
-                    render::render_quit_notice(&request.content, &request.style, output)
-                }),
-            }),
-            Self::Switcher(request) => NotifyResult::Switcher(SwitcherResult {
-                revision: request.revision,
-                panel: match render::render_switcher(
-                    &request.content,
-                    &request.style,
-                    request.output,
-                ) {
-                    Ok(panel) => Some(panel),
-                    Err(error) => {
-                        warn!(revision = request.revision, %error, "could not render the switcher");
-                        None
-                    }
-                },
-            }),
-            Self::Bindings(request) => NotifyResult::Bindings(BindingsResult {
-                revision: request.revision,
-                panel: match render::render_bindings(
-                    &request.content,
-                    &request.style,
-                    request.output,
-                ) {
-                    Ok(panel) => Some(panel),
-                    Err(error) => {
-                        warn!(revision = request.revision, %error, "could not render the bindings overlay");
-                        None
-                    }
-                },
-            }),
         }
     }
 }
@@ -302,24 +242,8 @@ impl NotifyLoader {
     }
 }
 
-fn render_each<S>(
-    revision: u64,
-    outputs: Vec<S>,
-    mut render: impl FnMut(S) -> Result<RenderedOverlay, String>,
-) -> Vec<RenderedOverlay> {
-    outputs
-        .into_iter()
-        .filter_map(|output| match render(output) {
-            Ok(overlay) => Some(overlay),
-            Err(error) => {
-                warn!(revision, %error, "could not render a notification overlay for an output");
-                None
-            }
-        })
-        .collect()
-}
-
 fn worker_loop(requests: Receiver<NotifyRequest>, results: channel::SyncSender<NotifyResult>) {
+    let mut icons = super::icons::IconResolver::default();
     while let Ok(request) = requests.recv() {
         // coalescing is per kind: the newest request of each kind is rendered
         // and older ones of that kind alone are dropped
@@ -331,7 +255,7 @@ fn worker_loop(requests: Receiver<NotifyRequest>, results: channel::SyncSender<N
             pending[kind] = Some(newer);
         }
         for request in pending.into_iter().flatten() {
-            let result = request.render();
+            let result = request.render(&mut icons);
             let revision = result.revision();
             match results.try_send(result) {
                 Ok(()) => {}

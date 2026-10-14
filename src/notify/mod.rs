@@ -1,5 +1,7 @@
 mod bindings;
 mod diagnostic;
+mod icons;
+pub(crate) use icons::IconLookup;
 mod mode;
 mod render;
 mod state;

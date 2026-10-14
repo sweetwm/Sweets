@@ -597,6 +597,7 @@ impl XWaylandConfig {
 /// general compositor settings
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GeneralConfig {
+    icon_theme: Option<String>,
     background: Rgba,
     mod_key: ModKey,
     mod_key_nested: Option<ModKey>,
@@ -622,6 +623,15 @@ pub struct GeneralConfig {
 }
 
 impl GeneralConfig {
+    /// Icon theme for application fallback, or none when fallback is disabled.
+    pub fn icon_theme(&self) -> Option<&str> {
+        self.icon_theme.as_deref()
+    }
+
+    pub(crate) fn set_icon_theme(&mut self, theme: Option<String>) {
+        self.icon_theme = theme;
+    }
+
     /// background clear color
     pub fn background(&self) -> Rgba {
         self.background
@@ -833,6 +843,7 @@ impl GeneralConfig {
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
+            icon_theme: Some("hicolor".to_owned()),
             background: Rgba::new(6, 8, 10, 255),
             mod_key: ModKey::Super,
             mod_key_nested: None,
