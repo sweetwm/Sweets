@@ -36,6 +36,7 @@ pub(crate) struct OutputHeadSnapshot {
     pub(crate) transform: sweets_config::MonitorTransform,
     pub(crate) adaptive_sync_supported: bool,
     pub(crate) adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
+    pub(crate) max_render_time: Option<sweets_config::MaxRenderTime>,
     pub(crate) adaptive_sync: bool,
     pub(crate) rgb_range: sweets_config::RgbRange,
     pub(crate) gamma_size: Option<u32>,
@@ -62,6 +63,7 @@ pub(crate) struct DesiredOutputState {
     pub(crate) transform: sweets_config::MonitorTransform,
     pub(crate) adaptive_sync_supported: bool,
     pub(crate) adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
+    pub(crate) max_render_time: Option<sweets_config::MaxRenderTime>,
     pub(crate) rgb_range: sweets_config::RgbRange,
     pub(crate) hdr_supported: bool,
     pub(crate) hdr: bool,
@@ -108,12 +110,17 @@ pub(crate) enum OutputConfigError {
     UnsupportedHdr(String),
     /// `SWEETS_DEBUG_FORCE_HDR_RENDER` already owns this output
     HdrDebugRender(String),
+    RenderTimeTooLong(String),
     AllConnectedDisabled,
 }
 
 impl fmt::Display for OutputConfigError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::RenderTimeTooLong(output) => write!(
+                formatter,
+                "monitor max_render_time exceeds the selected refresh interval on `{output}`"
+            ),
             Self::DuplicateOutput(output) => {
                 write!(formatter, "connected output name `{output}` is not unique")
             }
@@ -324,6 +331,7 @@ fn resolve_output(
         transform,
         adaptive_sync_supported: output.adaptive_sync_supported,
         adaptive_sync_mode,
+        max_render_time: rule.and_then(sweets_config::MonitorRule::max_render_time),
         rgb_range,
         hdr_supported: output.hdr_supported,
         hdr,

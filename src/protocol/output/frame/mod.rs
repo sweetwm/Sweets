@@ -7,6 +7,8 @@ use super::State;
 use crate::frame::{FrameClock, FrameCycleKind};
 
 mod callbacks;
+mod deadline;
+pub(crate) use deadline::RenderTimerUpdate;
 mod unfocused;
 
 pub(in crate::protocol) use unfocused::RenderUnfocusedPacing;
@@ -26,6 +28,11 @@ pub(crate) enum FrameTimerUpdate {
 
 pub(in crate::protocol) struct OutputFrameState {
     clock: FrameClock,
+    deadline: crate::frame::RenderDeadline,
+    render_timer_armed: bool,
+    render_timer_generation: u64,
+    pending_render_timer_update: Option<RenderTimerUpdate>,
+    mode: Option<smithay::output::Mode>,
     active: bool,
     timer_armed: bool,
     timer_generation: u64,
@@ -42,6 +49,11 @@ impl OutputFrameState {
     pub(in crate::protocol) fn new(output: &Output) -> Self {
         Self {
             clock: FrameClock::new(refresh_millihertz(output)),
+            deadline: crate::frame::RenderDeadline::default(),
+            render_timer_armed: false,
+            render_timer_generation: 0,
+            pending_render_timer_update: None,
+            mode: output.current_mode(),
             active: true,
             timer_armed: false,
             timer_generation: 0,
@@ -56,10 +68,15 @@ impl OutputFrameState {
     }
 
     pub(in crate::protocol) fn update_mode(&mut self, output: &Output) {
+        let mode_changed = self.mode != output.current_mode();
+        self.mode = output.current_mode();
         let previous = self.clock.refresh_interval();
         self.clock.set_refresh(refresh_millihertz(output));
-        if self.clock.refresh_interval() != previous {
+        if mode_changed || self.clock.refresh_interval() != previous {
+            self.clock.reset_timing();
             self.cancel_timer(&output.name());
+            self.cancel_render_timer(&output.name());
+            self.deadline.reset();
         }
     }
 
@@ -69,6 +86,8 @@ impl OutputFrameState {
         }
         self.clock.set_adaptive_sync(enabled);
         self.cancel_timer(output_name);
+        self.cancel_render_timer(output_name);
+        self.deadline.reset();
     }
 
     fn set_active(&mut self, output_name: &str, active: bool) {
@@ -77,6 +96,8 @@ impl OutputFrameState {
         }
         self.active = active;
         self.clock.reset_timing();
+        self.cancel_render_timer(output_name);
+        self.deadline.reset();
         if !active {
             self.cancel_timer(output_name);
         }
@@ -84,11 +105,19 @@ impl OutputFrameState {
 
     fn submitted(&mut self, output_name: &str, now: Duration) -> u64 {
         self.cancel_timer(output_name);
+        self.deadline.submitted();
+        self.cancel_render_timer(output_name);
         self.submissions = self.submissions.saturating_add(1);
         self.clock.submitted(now)
     }
 
-    fn presented(&mut self, at: Duration, sequence: Option<u64>) {
+    fn presented(&mut self, output_name: &str, at: Duration, sequence: Option<u64>) {
+        if self.deadline.presented(at, self.clock.refresh_interval()) {
+            tracing::debug!(
+                output = output_name,
+                "native frame missed its predicted vblank"
+            );
+        }
         self.presentations = self.presentations.saturating_add(1);
         self.clock.presented(at, sequence);
     }
@@ -148,16 +177,26 @@ impl OutputFrameState {
     }
 
     fn snapshot(&self, output: &Output, now: Duration) -> IpcFrameClockSnapshot {
-        let clock = self.clock.snapshot(now);
+        let clock = self.clock.snapshot();
         IpcFrameClockSnapshot {
             output: OutputId(output.name()),
             active: self.active,
             adaptive_sync: clock.adaptive_sync,
+            max_render_time_ns: self.deadline.budget.map(nanos),
+            effective_render_time_ns: self
+                .active
+                .then(|| self.deadline.effective_budget(&self.clock))
+                .flatten()
+                .map(nanos),
+            render_deadline_status: self.deadline_status(),
+            render_deadline_ns: self.deadline.start().map(nanos),
+            delayed_frames: self.deadline.delayed_frames,
+            render_deadline_misses: self.deadline.misses,
             refresh_interval_ns: nanos(clock.refresh_interval),
             last_submitted_ns: clock.last_submitted.map(nanos),
             last_presented_ns: clock.last_presented.map(nanos),
             last_presentation_sequence: clock.last_presentation_sequence,
-            next_presentation_ns: nanos(clock.next_presentation),
+            next_presentation_ns: nanos(self.target(now)),
             callback_sequence: clock.callback_sequence,
             submissions: self.submissions,
             presentations: self.presentations,
@@ -202,13 +241,20 @@ impl State {
             .iter_mut()
             .find(|registered| registered.output == *output)
         {
-            registered.frame.presented(at, sequence);
+            registered.frame.presented(&output.name(), at, sequence);
             self.frame_diagnostics
                 .record_output_presentation(&output.name());
         }
     }
 
     pub(crate) fn output_frame_no_damage(&mut self, output: &Output, now: Duration) {
+        if let Some(registered) = self
+            .outputs
+            .iter_mut()
+            .find(|registered| registered.output == *output)
+        {
+            registered.frame.cancel_render_timer(&output.name());
+        }
         if !self.output_has_pending_callbacks(output)
             && !self.has_fifo_barrier_for_output(output)
             && !self.shell.resize_transaction_paces_output(&output.name())

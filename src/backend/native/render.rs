@@ -82,7 +82,7 @@ impl NativeBackend {
 
     pub(crate) fn render(
         &mut self,
-        only_output: Option<&Output>,
+        selected_outputs: &[smithay::output::Output],
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         secure_scene: bool,
@@ -94,11 +94,12 @@ impl NativeBackend {
         let mut status = NativeRenderStatus::default();
         let mut access_loss = None;
         for device in self.devices.values_mut().filter(|device| {
-            only_output
-                .is_none_or(|selected| device.outputs().any(|output| output.output() == selected))
+            device
+                .outputs()
+                .any(|output| selected_outputs.contains(output.output()))
         }) {
             let outcomes = match device.render(
-                only_output,
+                selected_outputs,
                 surfaces,
                 cursor,
                 secure_scene,

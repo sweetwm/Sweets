@@ -204,7 +204,7 @@ impl NativeDrmDevice {
 
     pub(super) fn render(
         &mut self,
-        only_output: Option<&smithay::output::Output>,
+        selected_outputs: &[smithay::output::Output],
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         secure_scene: bool,
@@ -215,7 +215,7 @@ impl NativeDrmDevice {
         for output in self
             .outputs
             .iter_mut()
-            .filter(|output| only_output.is_none_or(|selected| selected == output.output()))
+            .filter(|output| selected_outputs.contains(output.output()))
         {
             output
                 .reacquire_hdr_signalling(&self.drm)

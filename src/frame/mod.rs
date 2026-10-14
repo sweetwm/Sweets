@@ -1,6 +1,8 @@
 use std::time::Duration;
 
+mod deadline;
 mod diagnostics;
+pub(crate) use deadline::RenderDeadline;
 pub(crate) use diagnostics::{FrameCycleKind, FrameDiagnostics};
 
 const DEFAULT_REFRESH_INTERVAL: Duration = Duration::from_micros(16_667);
@@ -24,7 +26,6 @@ pub(crate) struct FrameClockSnapshot {
     pub(crate) last_presented: Option<Duration>,
     pub(crate) last_presentation_sequence: Option<u64>,
     pub(crate) callback_sequence: u64,
-    pub(crate) next_presentation: Duration,
 }
 
 impl FrameClock {
@@ -108,7 +109,7 @@ impl FrameClock {
         self.callback_sequence
     }
 
-    pub(crate) fn snapshot(&self, now: Duration) -> FrameClockSnapshot {
+    pub(crate) fn snapshot(&self) -> FrameClockSnapshot {
         FrameClockSnapshot {
             refresh_interval: self.refresh_interval,
             adaptive_sync: self.adaptive_sync,
@@ -116,7 +117,6 @@ impl FrameClock {
             last_presented: self.last_presented,
             last_presentation_sequence: self.last_presentation_sequence,
             callback_sequence: self.callback_sequence,
-            next_presentation: self.next_presentation_time(now),
         }
     }
 

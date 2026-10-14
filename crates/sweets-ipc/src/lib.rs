@@ -22,8 +22,8 @@ pub use snapshot::{
     InputSnapshot, KeyboardSnapshot, KeyboardTrackLayout, LayerAppearanceSnapshot, LayerBlurMode,
     LayerBlurPolicy, LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot,
     LockSnapshot, MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot,
-    PointerSnapshot, RuleAnchor, RuleBackend, RuleDecorationPreference, RuleDiagnostic,
-    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
+    PointerSnapshot, RenderDeadlineStatus, RuleAnchor, RuleBackend, RuleDecorationPreference,
+    RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
     RuleMonitorSelectorSnapshot, RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot,
     RuleStacking, RuleStringPredicate, ScrollFactor, ScrollMethod, SpecialWorkspaceSnapshot,
     StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState, TapButtonMap, Transform,
@@ -39,7 +39,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 58;
+pub const PROTOCOL_VERSION: u16 = 59;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping

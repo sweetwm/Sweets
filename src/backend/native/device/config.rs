@@ -170,6 +170,8 @@ impl NativeDrmDevice {
                     adaptive_sync_supported: target.adaptive_sync_supported,
                     adaptive_sync_mode: active
                         .map_or(target.adaptive_sync_mode, NativeOutput::adaptive_sync_mode),
+                    max_render_time: active
+                        .map_or(target.max_render_time, NativeOutput::max_render_time),
                     adaptive_sync: active.is_some_and(NativeOutput::adaptive_sync_enabled),
                     rgb_range: active.map_or(target.rgb_range, NativeOutput::rgb_range),
                     gamma_size,

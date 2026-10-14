@@ -73,6 +73,12 @@ pub struct FrameClockSnapshot {
     pub output: OutputId,
     pub active: bool,
     pub adaptive_sync: bool,
+    pub max_render_time_ns: Option<u64>,
+    pub effective_render_time_ns: Option<u64>,
+    pub render_deadline_status: RenderDeadlineStatus,
+    pub render_deadline_ns: Option<u64>,
+    pub delayed_frames: u64,
+    pub render_deadline_misses: u64,
     pub refresh_interval_ns: u64,
     pub last_submitted_ns: Option<u64>,
     pub last_presented_ns: Option<u64>,
@@ -85,6 +91,17 @@ pub struct FrameClockSnapshot {
     pub callbacks_sent: u64,
     pub fifo_barriers_signaled: u64,
     pub commit_timers_signaled: u64,
+}
+
+/// Whether a configured native render deadline can currently run.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenderDeadlineStatus {
+    Disabled,
+    Enabled,
+    UnsupportedBackend,
+    AdaptiveSync,
+    Inactive,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1011,6 +1028,12 @@ mod tests {
             output: output.id,
             active: true,
             adaptive_sync: true,
+            max_render_time_ns: Some(3_000_000),
+            effective_render_time_ns: None,
+            render_deadline_status: crate::RenderDeadlineStatus::AdaptiveSync,
+            render_deadline_ns: None,
+            delayed_frames: 0,
+            render_deadline_misses: 0,
             refresh_interval_ns: 6_944_589,
             last_submitted_ns: None,
             last_presented_ns: None,

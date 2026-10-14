@@ -115,10 +115,10 @@ pub enum ConfigBackend {
 }
 pub use notify::NotifyConfig;
 pub use output::{
-    AdaptiveSyncMode, FRACTIONAL_SCALE_DENOMINATOR, MonitorDescription, MonitorIdentity,
-    MonitorMode, MonitorModeRequest, MonitorRule, MonitorScale, MonitorScaleRequest,
-    MonitorSelector, MonitorTransform, RefreshRate, RgbRange, SdrBrightness, WorkspaceRule,
-    applicable_monitor_rule, resolve_monitor_preference,
+    AdaptiveSyncMode, FRACTIONAL_SCALE_DENOMINATOR, MaxRenderTime, MonitorDescription,
+    MonitorIdentity, MonitorMode, MonitorModeRequest, MonitorRule, MonitorScale,
+    MonitorScaleRequest, MonitorSelector, MonitorTransform, RefreshRate, RgbRange, SdrBrightness,
+    WorkspaceRule, applicable_monitor_rule, resolve_monitor_preference,
 };
 pub use permission::{
     PERMISSION_RULE_LIMIT, PermissionMode, PermissionPolicy, PermissionProtocol, PermissionRule,

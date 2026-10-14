@@ -166,6 +166,22 @@ impl NativeBackend {
         let resolved =
             resolve_desired_outputs(&self.connected_outputs()?, rules, self.panel_policy)?;
         self.reject_forced_hdr(&resolved.desired)?;
+        for desired in &resolved.desired {
+            if let Some(budget) = desired.max_render_time {
+                let previous = self
+                    .devices
+                    .values()
+                    .flat_map(|device| device.outputs())
+                    .find(|output| output.name() == desired.name)
+                    .and_then(|output| output.max_render_time());
+                if previous != Some(budget)
+                    && std::time::Duration::from_millis(u64::from(budget.milliseconds()))
+                        > crate::frame::refresh_interval(desired.mode.refresh_millihertz)
+                {
+                    return Err(OutputConfigError::RenderTimeTooLong(desired.name.clone()).into());
+                }
+            }
+        }
         placements_for(&resolved.desired, &resolved.rules)?;
         for device in self.devices.values() {
             device.validate_crtc_allocation(&resolved.desired)?;

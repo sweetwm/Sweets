@@ -265,6 +265,7 @@ impl Runtime {
             .output_head_snapshots()
             .context("building initial output-management snapshot")?;
         compositor.sync_output_adaptive_sync(&output_snapshot);
+        compositor.sync_output_render_deadlines(&output_snapshot, mode == BackendMode::Native);
         compositor.sync_gamma_outputs(&output_snapshot);
         compositor.sync_color_outputs(&output_snapshot);
         compositor.sync_output_management(output_snapshot);
@@ -452,6 +453,7 @@ impl Runtime {
             render_unfocused_timer: None,
             resize_transaction_timer: None,
             frame_timers: HashMap::new(),
+            render_timers: HashMap::new(),
             commit_timing_timer: None,
             session_timer: Some(session_timer),
             native_recovery: Default::default(),

@@ -75,6 +75,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     let mut transform = None;
     let mut enabled = None;
     let mut adaptive_sync = None;
+    let mut max_render_time = None;
     let mut rgb_range = None;
     let mut hdr = None;
     let mut sdr_brightness = None;
@@ -119,6 +120,11 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
                 adaptive_sync = Some(parse_adaptive_sync(value)?);
                 Ok(())
             }
+            "max_render_time" => {
+                let milliseconds = integer_value(value, "monitor max_render_time", 1, 1000)?;
+                max_render_time = crate::MaxRenderTime::new(milliseconds as u16);
+                Ok(())
+            }
             "rgb_range" => {
                 rgb_range = Some(parse_rgb_range(value)?);
                 Ok(())
@@ -160,7 +166,8 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
         enabled,
     )
     .map(|rule| {
-        rule.with_adaptive_sync(adaptive_sync)
+        rule.with_max_render_time(max_render_time)
+            .with_adaptive_sync(adaptive_sync)
             .with_rgb_range(rgb_range)
             .with_hdr(hdr)
             .with_sdr_brightness(sdr_brightness)

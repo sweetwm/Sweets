@@ -3926,3 +3926,24 @@ fn custom_acceleration_rejects_malformed_curves_with_field_errors() {
         }
     }
 }
+
+#[test]
+fn render_budget_rejects_unusable_values_and_a_known_refresh_overrun()
+-> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"sweets.monitor("DP-1", { max_render_time = 3 })"#,
+    )?;
+    assert_eq!(
+        loaded.monitor_rules()[0]
+            .max_render_time()
+            .map(sweets_config::MaxRenderTime::milliseconds),
+        Some(3)
+    );
+    for value in ["0", "-1", "1001", "1.5", "true", "'3'", "0/0", "math.huge"] {
+        let text = format!("sweets.monitor('DP-1', {{ max_render_time = {value} }})");
+        assert!(load_source(source(), text.as_bytes()).is_err(), "{value}");
+    }
+    assert!(load_source(source(), br#"sweets.monitor("DP-1", { mode = {2560, 1440}, refresh_hz = 144, max_render_time = 7 })"#).is_err());
+    Ok(())
+}
