@@ -25,6 +25,7 @@ mod navigation;
 mod opening;
 mod order;
 mod output;
+pub(crate) mod overview;
 mod pin;
 mod placement;
 mod presentation;
@@ -470,6 +471,7 @@ struct WorkspaceRecord {
     strip_direction_overridden: bool,
     home_output: Option<OutputId>,
     last_bounds: Option<LayoutRect>,
+    last_full_bounds: Option<LayoutRect>,
     scroll_camera: Option<scrolling::ScrollCamera>,
 }
 
@@ -502,6 +504,7 @@ impl WorkspaceRecord {
             strip_direction_overridden: false,
             home_output: None,
             last_bounds: None,
+            last_full_bounds: None,
             scroll_camera: None,
         }
     }
@@ -570,6 +573,7 @@ pub(crate) struct DesktopState {
     output_overrides: style::OutputOverrides,
     workspace_overrides: style::WorkspaceOverrides,
     selected_output: Option<OutputId>,
+    overview_open: bool,
     /// consumed by the first selection, so a later hotplug never re-applies it
     startup_focus_output: Option<String>,
     visible_special: Option<VisibleSpecial>,
@@ -663,6 +667,7 @@ impl DesktopState {
             output_overrides: style::OutputOverrides::default(),
             workspace_overrides: style::WorkspaceOverrides::default(),
             selected_output: None,
+            overview_open: false,
             startup_focus_output: None,
             visible_special: None,
             minimized_order: Vec::new(),
@@ -895,7 +900,7 @@ impl DesktopState {
             view.lifecycle == ViewLifecycle::Mapped
                 && !view.closing
                 && !view.minimized
-                && self.output_id_for_workspace(view.workspace).is_some()
+                && self.drawn_output_for_workspace(view.workspace).is_some()
         })
     }
 
@@ -911,7 +916,7 @@ impl DesktopState {
         self.view(id).is_some_and(|view| {
             view.lifecycle == ViewLifecycle::Mapped
                 && !view.minimized
-                && self.output_id_for_workspace(view.workspace).is_some()
+                && self.drawn_output_for_workspace(view.workspace).is_some()
                 && self
                     .cover_for_workspace(view.workspace)
                     .is_none_or(|cover| cover == id)
@@ -945,6 +950,11 @@ impl DesktopState {
         self.view(id).map(|view| view.workspace)
     }
 
+    pub(crate) fn is_on_shown_workspace(&self, id: ViewId) -> bool {
+        self.view(id)
+            .is_some_and(|view| self.output_id_for_workspace(view.workspace).is_some())
+    }
+
     pub(crate) fn layout_for_view(&self, id: ViewId) -> Option<LayoutKind> {
         self.workspace(self.view(id)?.workspace)
             .map(|workspace| workspace.layout)
@@ -969,7 +979,7 @@ impl DesktopState {
     }
 
     pub(crate) fn output_name_for_view(&self, id: ViewId) -> Option<&str> {
-        let output = self.output_id_for_workspace(self.view(id)?.workspace)?;
+        let output = self.drawn_output_for_workspace(self.view(id)?.workspace)?;
         self.outputs
             .iter()
             .find(|record| record.id == output)
@@ -1156,7 +1166,16 @@ impl DesktopState {
             .chain(
                 self.outputs
                     .iter()
-                    .filter_map(|output| output.workspace.map(WorkspaceRef::from)),
+                    .filter_map(|output| output.workspace.map(WorkspaceRef::from))
+                    .chain(
+                        self.workspaces
+                            .iter()
+                            .filter(|workspace| {
+                                self.output_id_for_workspace(workspace.id).is_none()
+                                    && self.drawn_output_for_workspace(workspace.id).is_some()
+                            })
+                            .map(|workspace| workspace.id),
+                    ),
             );
         for workspace_id in visible_workspaces {
             let Some(workspace) = self.workspace(workspace_id) else {
@@ -1378,11 +1397,13 @@ impl DesktopState {
     }
 
     fn full_bounds_for_workspace(&self, id: WorkspaceRef) -> Option<LayoutRect> {
-        let output = self.output_id_for_workspace(id)?;
-        self.outputs
-            .iter()
-            .find(|candidate| candidate.id == output)
+        self.output_id_for_workspace(id)
+            .and_then(|output| self.outputs.iter().find(|candidate| candidate.id == output))
             .map(|output| output.bounds)
+            .or_else(|| {
+                self.workspace(id)
+                    .and_then(|workspace| workspace.last_full_bounds)
+            })
     }
 
     fn is_focusable(&self, id: ViewId) -> bool {

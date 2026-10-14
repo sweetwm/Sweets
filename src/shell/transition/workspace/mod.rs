@@ -32,7 +32,7 @@ pub(in crate::shell) struct WorkspaceSwitchIntent {
 impl ShellState {
     pub(in crate::shell) fn prepare_workspace_switch_intent(&mut self) {
         let spec = self.animations.workspace_switch();
-        if !self.animations.enabled()
+        if !self.window_animations_enabled()
             || !spec.enabled()
             || spec.duration().is_zero()
             || self.desktop.special_workspace_active()

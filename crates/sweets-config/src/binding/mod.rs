@@ -285,6 +285,7 @@ pub enum BindingAction {
     LowerFloating,
     ToggleStacking(StackingToggle),
     ToggleOpacity,
+    ToggleOverview,
     ToggleGamingMode,
     MonitorPower(MonitorPower),
     TogglePin,

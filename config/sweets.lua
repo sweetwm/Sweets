@@ -81,6 +81,18 @@ sweets.special({
     blur = false,
 })
 
+sweets.overview({
+    columns = 0,
+    gap = 32,
+    max_scale = 0.5,
+    empty = "show",
+    backdrop = colors.dim,
+    tile = colors.background,
+    corner_radius = 8,
+    selected = colors.magenta,
+    selected_width = 4,
+})
+
 -- Animations are off by default. Windows can open and close with your own
 -- GLSL: copy share/sweets/shaders/reveal.glsl or dissolve.glsl into a
 -- shaders folder next to your sweets.lua.
@@ -211,6 +223,8 @@ sweets.bind("MOD+I", "cycle_master_position")
 sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
 
 -- Cycle through the configured layouts.
+sweets.bind("MOD+O", "toggle_overview")
+
 sweets.bind("MOD+W", "cycle_layout")
 sweets.bind("MOD+Shift+W", "cycle_layout_reverse")
 

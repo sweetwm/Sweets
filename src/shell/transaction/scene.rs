@@ -78,12 +78,13 @@ impl PresentedView {
 }
 
 /// the membership a transition is moving toward.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct TargetMembership {
-    order: Vec<ViewId>,
-    focus: Option<ViewId>,
-    special: Vec<ViewId>,
-    special_overlay: Option<SpecialPresentation>,
+    pub(super) order: Vec<ViewId>,
+    pub(super) focus: Option<ViewId>,
+    pub(super) special: Vec<ViewId>,
+    pub(super) special_overlay: Option<SpecialPresentation>,
+    pub(super) overview: Option<crate::shell::overview::OverviewPresentation>,
 }
 
 impl TargetMembership {
@@ -92,12 +93,14 @@ impl TargetMembership {
         focus: Option<ViewId>,
         special: Vec<ViewId>,
         special_overlay: Option<SpecialPresentation>,
+        overview: Option<crate::shell::overview::OverviewPresentation>,
     ) -> Self {
         Self {
             order,
             focus,
             special,
             special_overlay,
+            overview,
         }
     }
 
@@ -105,24 +108,16 @@ impl TargetMembership {
         &self.order
     }
 
-    /// consumes the membership at handoff, where the caller supplies the
-    /// maximized cover it resolves from live state.
-    pub(super) fn into_hold_parts(
-        self,
-    ) -> (
-        Vec<ViewId>,
-        Option<ViewId>,
-        Vec<ViewId>,
-        Option<SpecialPresentation>,
-    ) {
-        (self.order, self.focus, self.special, self.special_overlay)
-    }
-
     /// removes a destroyed view from every part of the target together, for
     /// the same reason [`PresentedScene::forget`] exists.
     pub(super) fn forget(&mut self, view_id: ViewId, replacement_focus: Option<ViewId>) {
         self.order.retain(|candidate| *candidate != view_id);
         self.special.retain(|candidate| *candidate != view_id);
+        if let Some(tiles) = &mut self.overview {
+            for tile in tiles {
+                tile.views.retain(|candidate| *candidate != view_id);
+            }
+        }
         if self.focus == Some(view_id) {
             self.focus = replacement_focus;
         }
@@ -130,13 +125,14 @@ impl TargetMembership {
 }
 
 /// the global half of the sample, present only while a chain holds the desktop.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct HeldSample {
     order: Vec<ViewId>,
     focus: Option<ViewId>,
     covers: Vec<PresentedCover>,
     special: Vec<ViewId>,
     special_overlay: Option<SpecialPresentation>,
+    overview: Option<crate::shell::overview::OverviewPresentation>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -155,6 +151,7 @@ impl PresentedScene {
         covers: Vec<PresentedCover>,
         special: Vec<ViewId>,
         special_overlay: Option<SpecialPresentation>,
+        overview: Option<crate::shell::overview::OverviewPresentation>,
     ) {
         self.held = Some(HeldSample {
             order,
@@ -162,6 +159,7 @@ impl PresentedScene {
             covers,
             special,
             special_overlay,
+            overview,
         });
     }
 
@@ -193,6 +191,10 @@ impl PresentedScene {
     /// `None` when nothing is held; the inner option is the held overlay.
     pub(super) fn special_overlay(&self) -> Option<Option<&SpecialPresentation>> {
         self.held.as_ref().map(|held| held.special_overlay.as_ref())
+    }
+
+    pub(super) fn overview(&self) -> Option<Option<&crate::shell::overview::OverviewPresentation>> {
+        self.held.as_ref().map(|held| held.overview.as_ref())
     }
 
     pub(super) fn view(&self, view_id: ViewId) -> Option<&PresentedView> {
@@ -295,6 +297,7 @@ impl PresentedScene {
         held.order.retain(|candidate| *candidate != view_id);
         held.covers.retain(|cover| cover.view != view_id);
         held.special.retain(|candidate| *candidate != view_id);
+        // A retained departure still needs its source tile until handoff.
         if held.focus == Some(view_id) {
             held.focus = replacement_focus;
         }
@@ -359,6 +362,7 @@ mod tests {
                 output_name: "DP-1".to_owned(),
                 bounds: rect(),
             }),
+            None,
         );
         scene.forget(gone, Some(survivor));
         // membership, cover, special membership and geometry drop together,
@@ -383,6 +387,7 @@ mod tests {
             Vec::new(),
             Vec::new(),
             None,
+            None,
         );
         scene.release_held(|view_id| view_id == minimized);
         // the global sample is gone, so membership queries fall back to live
@@ -401,5 +406,42 @@ mod tests {
         let mut scene = scene_with(&[gone]);
         scene.forget(gone, None);
         assert!(scene.view(gone).is_none());
+    }
+
+    #[test]
+    fn departing_view_keeps_its_held_tile_until_the_target_hands_off() {
+        let gone = ViewId::for_test(1);
+        let mut tile = crate::desktop::overview::OverviewTile {
+            output_name: "DP-1".to_owned(),
+            workspace: crate::desktop::WorkspaceId::from_number(1).expect("valid workspace"),
+            projection: crate::desktop::overview::TileProjection::fitted(
+                rect(),
+                smithay::utils::Rectangle::new((0, 0).into(), (50, 50).into()),
+                rect(),
+                1.0,
+            ),
+            selected: true,
+            views: vec![gone],
+        };
+        let mut scene = scene_with(&[gone]);
+        scene.hold(
+            vec![gone],
+            Some(gone),
+            Vec::new(),
+            Vec::new(),
+            None,
+            Some(vec![tile.clone()]),
+        );
+        let mut target = super::TargetMembership {
+            order: vec![gone],
+            focus: Some(gone),
+            overview: Some(vec![tile.clone()]),
+            ..Default::default()
+        };
+        scene.forget(gone, None);
+        target.forget(gone, None);
+        assert_eq!(scene.overview(), Some(Some(&vec![tile.clone()])));
+        tile.views.clear();
+        assert_eq!(target.overview, Some(vec![tile]));
     }
 }

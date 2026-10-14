@@ -97,7 +97,7 @@ impl ShellState {
     pub(super) fn install_empty_held_presentation_for_test(&mut self) {
         self.presentation
             .presented
-            .hold(Vec::new(), None, Vec::new(), Vec::new(), None);
+            .hold(Vec::new(), None, Vec::new(), Vec::new(), None, None);
     }
 
     #[cfg(test)]
@@ -395,9 +395,10 @@ impl ShellState {
             .collect();
         let focus = self.desktop.focused();
         let overlay = self.current_special_presentation();
+        let overview = self.presented_overview();
         self.presentation
             .presented
-            .hold(order, focus, covers, special, overlay);
+            .hold(order, focus, covers, special, overlay, overview);
     }
 
     pub(super) fn stage_resize_transaction(&mut self) {
@@ -1266,6 +1267,24 @@ impl ShellState {
         self.desktop.special_workspace_output()
     }
 
+    pub(in crate::shell) fn presented_overview_is_open(&self) -> bool {
+        self.presentation
+            .presented
+            .overview()
+            .map(|overview| overview.is_some())
+            .unwrap_or_else(|| self.overview_open())
+    }
+
+    pub(in crate::shell) fn presented_overview(
+        &self,
+    ) -> Option<crate::shell::overview::OverviewPresentation> {
+        self.presentation
+            .presented
+            .overview()
+            .map(|overview| overview.map(|overview| self.reanchor_overview(overview)))
+            .unwrap_or_else(|| self.current_overview_presentation())
+    }
+
     fn current_special_presentation(&self) -> Option<SpecialPresentation> {
         self.desktop
             .special_workspace_output()
@@ -1445,6 +1464,7 @@ impl ShellState {
                     .filter(|id| self.desktop.special_workspace_contains(*id))
                     .collect(),
                 self.current_special_presentation(),
+                self.current_overview_presentation(),
             ),
             waiting,
             applying: Vec::new(),
@@ -1614,11 +1634,22 @@ impl ShellState {
         );
         active.barrier.signal();
         self.handoff_close_presentations(&active.barrier);
-        let (order, focus, special, special_overlay) = active.target.into_hold_parts();
+        let scene::TargetMembership {
+            order,
+            focus,
+            special,
+            special_overlay,
+            overview,
+        } = active.target;
         let order = without_departed(order, &detached_closing);
-        self.presentation
-            .presented
-            .hold(order, focus, target_covers, special, special_overlay);
+        self.presentation.presented.hold(
+            order,
+            focus,
+            target_covers,
+            special,
+            special_overlay,
+            overview,
+        );
         let unfenced_off_output = active
             .targets
             .iter()
@@ -2080,6 +2111,7 @@ mod tests {
                 output_name: "held".to_owned(),
                 bounds: LayoutRect::new((10, 20), (800, 600)),
             }),
+            None,
         );
         assert_eq!(
             shell.presented_special_output(),
@@ -2095,7 +2127,7 @@ mod tests {
         shell
             .presentation
             .presented
-            .hold(Vec::new(), None, Vec::new(), Vec::new(), None);
+            .hold(Vec::new(), None, Vec::new(), Vec::new(), None, None);
         assert_eq!(shell.presented_special_output(), None);
         assert!(!shell.special_workspace_presented_at((100.0, 100.0).into()));
     }

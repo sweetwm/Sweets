@@ -53,6 +53,7 @@ use crate::{
 mod actions;
 mod capture;
 mod focus_window;
+mod overview;
 pub(crate) use capture::CaptureRequest;
 mod client;
 pub(crate) mod color_management;
@@ -179,6 +180,7 @@ pub(crate) struct State {
     window_grab_ended: bool,
     window_grab_cancelled: bool,
     pending_new_window_follow: Option<PendingNewWindowFollow>,
+    overview_press: Option<overview::OverviewPress>,
     input: InputState,
     hot_corners: input::hot_corner::HotCornerState,
     cursor_theme: CursorThemeState,

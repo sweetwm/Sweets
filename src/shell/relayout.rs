@@ -500,7 +500,7 @@ impl ShellState {
         // one family paces every geometry motion, so a round's members share
         // this clock whether they travel, resize, or do both
         let spec = self.animations.window_move();
-        if !(self.animations.enabled()
+        if !(self.window_animations_enabled()
             && covering_ready
             && !topology_changed
             && spec.enabled()
@@ -512,7 +512,7 @@ impl ShellState {
                 covering_ready,
                 needs_move,
                 needs_resize,
-                animations_enabled = self.animations.enabled(),
+                animations_enabled = self.window_animations_enabled(),
                 move_enabled = spec.enabled(),
                 move_duration_ms = spec.duration().milliseconds(),
                 ?layout_reposition,

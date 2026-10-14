@@ -1,0 +1,52 @@
+use std::path::Path;
+
+use sweets_config::{BindingAction, OverviewEmpty, load_source};
+
+#[test]
+fn overview_rejects_invalid_geometry_and_unknown_declarations() {
+    for source in [
+        "sweets.overview({ columns = 11 })",
+        "sweets.overview({ gap = -1 })",
+        "sweets.overview({ max_scale = 0/0 })",
+        "sweets.overview({ max_scale = 1/0 })",
+        "sweets.overview({ max_scale = 0.01 })",
+        "sweets.overview({ empty = 'shown' })",
+        "sweets.overview({ tile = 'wallpaper' })",
+        "sweets.overview({ selected_width = 17 })",
+        "sweets.overview({ corner_radius = 65 })",
+        "sweets.overview({ columns = true })",
+        "sweets.overview({ colums = 3 })",
+        "sweets.overview({}); sweets.overview({})",
+    ] {
+        assert!(
+            load_source(Path::new("overview.lua"), source.as_bytes()).is_err(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn overview_is_available_through_every_binding_boundary() -> Result<(), sweets_config::ConfigError>
+{
+    let config = load_source(
+        Path::new("overview.lua"),
+        br##"
+        sweets.overview({ empty = "hide", max_scale = 0.456789 })
+        sweets.bind("MOD+O", "toggle_overview")
+        sweets.bind_mouse("BTN_MIDDLE", "toggle_overview")
+        sweets.bind_scroll("ScrollUp", "toggle_overview")
+        sweets.bind("MOD+F10", { { "toggle_overview" }, { "toggle_overview" } })
+        sweets.hot_corner("top-left", "toggle_overview")
+        sweets.gesture({ fingers = 3, direction = "up", action = "toggle_overview" })
+    "##,
+    )?;
+    assert_eq!(config.overview().empty(), OverviewEmpty::Hide);
+    assert_eq!(config.overview().max_scale(), 0.456789);
+    assert!(
+        config
+            .bindings()
+            .iter()
+            .any(|binding| binding.action() == &BindingAction::ToggleOverview)
+    );
+    Ok(())
+}

@@ -25,6 +25,10 @@ impl ShellState {
         output_name: &str,
         workspace: WorkspaceId,
     ) -> Option<TransitionGeneration> {
+        if self.overview_open() {
+            debug!("workspace preview refused: overview owns the presentation");
+            return None;
+        }
         if self.presentation.is_active()
             || self.resize_transaction_is_queued()
             || self.desktop.move_overlay().is_some()
@@ -127,7 +131,7 @@ impl ShellState {
             );
             return None;
         };
-        let animated = self.animations.enabled()
+        let animated = self.window_animations_enabled()
             && self.animations.workspace_switch().enabled()
             && !self.animations.workspace_switch().duration().is_zero();
         if commit {

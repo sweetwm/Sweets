@@ -502,6 +502,10 @@ impl ViewImageCache {
 }
 
 impl SnapshotRefresh {
+    pub(super) fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub(super) fn new(enabled: bool) -> Self {
         Self {
             enabled,
