@@ -147,6 +147,7 @@ pub(super) struct NativeOutput {
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
     adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
+    max_render_time: Option<sweets_config::MaxRenderTime>,
     rgb_range: sweets_config::RgbRange,
     logical_size: Size<i32, Logical>,
     output: Output,
@@ -319,6 +320,7 @@ impl NativeOutput {
             scale,
             transform,
             adaptive_sync_mode: desired.adaptive_sync_mode,
+            max_render_time: desired.max_render_time,
             rgb_range: desired.rgb_range,
             logical_size: desired.logical_size().into(),
             output,
@@ -478,6 +480,10 @@ impl NativeOutput {
         self.compositor.vrr_enabled()
     }
 
+    pub(super) fn max_render_time(&self) -> Option<sweets_config::MaxRenderTime> {
+        self.max_render_time
+    }
+
     pub(super) fn adaptive_sync_mode(&self) -> sweets_config::AdaptiveSyncMode {
         self.adaptive_sync_mode
     }
@@ -502,6 +508,11 @@ impl NativeOutput {
         let adaptive_sync_changed =
             self.apply_adaptive_sync(desired.initial_adaptive_sync_enabled())?;
         self.adaptive_sync_mode = desired.adaptive_sync_mode;
+        let deadline_changed = self.max_render_time != desired.max_render_time;
+        self.max_render_time = desired.max_render_time;
+        if deadline_changed {
+            self.redraw_pending = self.powered;
+        }
         // before the early return below: a background-only change moves neither
         // scale nor transform and would otherwise never reach the scene
         self.background_override = desired.background.map(|color| color.as_f32());
@@ -521,7 +532,8 @@ impl NativeOutput {
                 "changed HDR reference white"
             );
         }
-        let unchanged = adaptive_sync_changed || background_changed || brightness_changed;
+        let unchanged =
+            adaptive_sync_changed || background_changed || brightness_changed || deadline_changed;
         if self.scale == desired.scale && self.transform == desired.transform {
             return Ok(unchanged);
         }

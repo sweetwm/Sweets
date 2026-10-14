@@ -54,6 +54,7 @@ struct HeadlessOutput {
     format: Fourcc,
     hdr: Option<HdrComposition>,
     sdr_brightness: sweets_config::SdrBrightness,
+    max_render_time: Option<sweets_config::MaxRenderTime>,
     damage_tracker: OutputDamageTracker,
     scene_renderer: OutputSceneRenderer,
     scale: sweets_config::MonitorScale,
@@ -161,6 +162,7 @@ impl HeadlessBackend {
                 format,
                 hdr,
                 sdr_brightness: sweets_config::SdrBrightness::default(),
+                max_render_time: None,
                 scene_renderer: OutputSceneRenderer::new(),
                 scale: spec.scale,
                 transform: sweets_config::MonitorTransform::default(),
@@ -315,7 +317,7 @@ impl HeadlessBackend {
         changed
     }
 
-    /// headless takes only the reference white from monitor rules; "hdr" comes from the output suffix
+    /// applies reference white and retains the ignored render budget, HDR comes from the output suffix
     pub(crate) fn apply_sdr_brightness(&mut self, rules: &[sweets_config::MonitorRule]) {
         for output in &mut self.outputs {
             let identity = sweets_config::MonitorIdentity {
@@ -324,6 +326,8 @@ impl HeadlessBackend {
                 model: output.identity.model.as_deref(),
                 serial: output.identity.serial.as_deref(),
             };
+            output.max_render_time = sweets_config::applicable_monitor_rule(rules, &identity)
+                .and_then(sweets_config::MonitorRule::max_render_time);
             output.sdr_brightness = sweets_config::applicable_monitor_rule(rules, &identity)
                 .and_then(sweets_config::MonitorRule::sdr_brightness)
                 .unwrap_or_default();
@@ -375,6 +379,7 @@ impl HeadlessBackend {
                     adaptive_sync_supported: false,
                     adaptive_sync_mode: sweets_config::AdaptiveSyncMode::default(),
                     adaptive_sync: false,
+                    max_render_time: output.max_render_time,
                     rgb_range: sweets_config::RgbRange::Auto,
                     gamma_size: None,
                     hdr_supported: output.hdr.is_some(),

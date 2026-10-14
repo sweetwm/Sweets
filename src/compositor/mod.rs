@@ -7,6 +7,7 @@ mod lid;
 mod native;
 mod native_recovery;
 mod remembered_geometry;
+mod render_deadline;
 mod startup;
 pub(crate) mod xwayland;
 
@@ -208,6 +209,7 @@ pub(crate) struct RuntimeData {
     render_unfocused_timer: Option<RegistrationToken>,
     resize_transaction_timer: Option<RegistrationToken>,
     frame_timers: HashMap<String, RegistrationToken>,
+    render_timers: HashMap<String, RegistrationToken>,
     commit_timing_timer: Option<(RegistrationToken, std::time::Duration)>,
     session_timer: Option<RegistrationToken>,
     native_recovery: native_recovery::NativeRecovery,
@@ -1119,15 +1121,23 @@ impl State {
                     .collect::<Vec<_>>(),
             );
         }
-        // selection precedes sampling as well as rendering. An unrelated output
-        // must retain its accepted geometry until its own submission opportunity
+        // select before sampling so a delayed output keeps its last accepted geometry
         let output_targets = outputs
             .into_iter()
             .filter(|(output, _)| only_output.is_none_or(|selected| selected == output))
-            .map(|(output, _)| {
+            .filter_map(|(output, _)| {
+                let ready = matches!(&self.backend, Backend::Native(backend) if backend.output_render_ready(&output));
+                if ready && !self.output_render_due(&output, now) { return None; }
                 let target = self.output_frame_target(&output, now);
-                (output, target)
+                Some((output, target))
             })
+            .collect::<Vec<_>>();
+        if output_targets.is_empty() {
+            return Ok(NativeRenderStatus::default());
+        }
+        let selected_outputs = output_targets
+            .iter()
+            .map(|(output, _)| output.clone())
             .collect::<Vec<_>>();
         self.refresh_geometry_motion_pacing();
         let ready_outputs = output_targets.iter().filter(|(output, _)| {
@@ -1154,7 +1164,7 @@ impl State {
             .native_mut()
             .ok_or_else(|| RuntimeError::message("nested backend cannot render a native frame"))?;
         let status = match backend.render(
-            only_output,
+            &selected_outputs,
             &surfaces,
             &cursor,
             secure_scene,
@@ -1476,6 +1486,7 @@ impl State {
             self.service_redraw(loop_handle)?;
         }
         self.update_frame_timers(loop_handle);
+        self.update_render_timers(loop_handle);
         self.update_commit_timing_timer(loop_handle);
         self.process_pending_captures(loop_handle)?;
         self.publish_ipc_events(loop_handle);
@@ -1649,6 +1660,10 @@ impl State {
         match self.backend.output_head_snapshots() {
             Ok(snapshot) => {
                 self.sync_output_adaptive_sync(&snapshot);
+                self.sync_output_render_deadlines(
+                    &snapshot,
+                    matches!(self.backend, Backend::Native(_)),
+                );
                 self.sync_gamma_outputs(&snapshot);
                 self.sync_color_outputs(&snapshot);
                 self.sync_output_management(snapshot);

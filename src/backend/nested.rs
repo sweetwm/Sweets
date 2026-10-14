@@ -47,6 +47,7 @@ pub(crate) struct NestedBackend {
     clear_color: [f32; 4],
     global_background: [f32; 4],
     background_override: Option<[f32; 4]>,
+    max_render_time: Option<sweets_config::MaxRenderTime>,
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
     logical_size: Size<i32, Logical>,
@@ -109,6 +110,7 @@ impl NestedBackend {
                 clear_color,
                 global_background: clear_color,
                 background_override: None,
+                max_render_time: None,
                 scale,
                 transform,
                 logical_size: mode.size.to_logical(1),
@@ -145,6 +147,7 @@ impl NestedBackend {
     ) -> bool {
         // before the early return: a background-only change moves neither scale
         // nor transform and would otherwise never reach the scene
+        self.max_render_time = desired.max_render_time;
         self.background_override = desired.background.map(|color| color.as_f32());
         let background_changed = self.refresh_clear_color();
         if self.scale == desired.scale && self.transform == desired.transform {
@@ -275,6 +278,7 @@ impl NestedBackend {
             adaptive_sync_supported: false,
             adaptive_sync_mode: sweets_config::AdaptiveSyncMode::Disabled,
             adaptive_sync: false,
+            max_render_time: self.max_render_time,
             rgb_range: sweets_config::RgbRange::Auto,
             gamma_size: None,
             hdr_supported: false,

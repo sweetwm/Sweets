@@ -15,8 +15,7 @@ pub(in crate::protocol) fn rules_for_configuration(
     let mut rules = pending
         .into_iter()
         .map(|(name, head)| {
-            // the protocol cannot express an RGB range, HDR or a reference white,
-            // so a head keeps the ones it already has rather than resetting them
+            // keep settings that the output-management protocol cannot express
             let current = snapshot.iter().find(|current| current.name == name);
             let rgb_range = current.map(|current| current.rgb_range);
             let sdr_brightness = current.map(|current| current.sdr_brightness);
@@ -34,7 +33,8 @@ pub(in crate::protocol) fn rules_for_configuration(
                 Some(head.enabled),
             )
             .map(|rule| {
-                rule.with_adaptive_sync(Some(head.adaptive_sync))
+                rule.with_max_render_time(current.and_then(|current| current.max_render_time))
+                    .with_adaptive_sync(Some(head.adaptive_sync))
                     .with_rgb_range(rgb_range)
                     .with_hdr(hdr)
                     .with_sdr_brightness(sdr_brightness)
@@ -113,6 +113,7 @@ mod tests {
             adaptive_sync_supported: true,
             adaptive_sync_mode: sweets_config::AdaptiveSyncMode::OnDemand,
             adaptive_sync: false,
+            max_render_time: sweets_config::MaxRenderTime::new(3),
             rgb_range: sweets_config::RgbRange::Full,
             gamma_size: None,
             hdr_supported: true,
@@ -149,6 +150,12 @@ mod tests {
             Some(120)
         );
         assert_eq!(rules[0].hdr(), Some(true));
+        assert_eq!(
+            rules[0]
+                .max_render_time()
+                .map(sweets_config::MaxRenderTime::milliseconds),
+            Some(3)
+        );
 
         // the debug render is not a request: carrying it would make the rule reject itself
         snapshot[0].hdr_signalling = false;

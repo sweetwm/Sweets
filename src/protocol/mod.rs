@@ -80,7 +80,7 @@ mod unhandled;
 mod xwayland;
 
 pub(crate) use desktop::icon::{CommittedToplevelIcon, committed_toplevel_icon};
-pub(crate) use output::frame::{FrameTimerUpdate, RenderUnfocusedTimerUpdate};
+pub(crate) use output::frame::{FrameTimerUpdate, RenderTimerUpdate, RenderUnfocusedTimerUpdate};
 pub(crate) use session::IdleTimerUpdate;
 pub(crate) use surface::background_effect::{
     committed_blur_region_for_render, surface_tree_has_blur,

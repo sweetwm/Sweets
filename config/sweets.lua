@@ -284,3 +284,6 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 
 -- sweets.bind("MOD+Ctrl+Alt+H", "move_floating_left", "edge")
 -- sweets.bind("MOD+Ctrl+Alt+Shift+H", "grow_floating_left", "edge")
+
+-- Reserve time before native vblank; smaller budgets can miss a refresh.
+-- sweets.monitor("DP-1", { max_render_time = 6 })

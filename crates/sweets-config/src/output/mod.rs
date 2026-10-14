@@ -1,5 +1,7 @@
 pub(crate) mod lua;
+mod render_time;
 mod request;
+pub use render_time::MaxRenderTime;
 mod selector;
 
 pub use request::{
@@ -31,6 +33,7 @@ pub struct MonitorRule {
     transform: Option<MonitorTransform>,
     enabled: Option<bool>,
     adaptive_sync: Option<AdaptiveSyncMode>,
+    max_render_time: Option<MaxRenderTime>,
     rgb_range: Option<RgbRange>,
     hdr: Option<bool>,
     sdr_brightness: Option<SdrBrightness>,
@@ -100,6 +103,7 @@ impl MonitorRule {
             transform,
             enabled,
             adaptive_sync: None,
+            max_render_time: None,
             rgb_range: None,
             hdr: None,
             sdr_brightness: None,
@@ -122,6 +126,16 @@ impl MonitorRule {
     pub fn with_adaptive_sync(mut self, adaptive_sync: Option<AdaptiveSyncMode>) -> Self {
         self.adaptive_sync = adaptive_sync;
         self
+    }
+
+    /// returns this rule with a native render budget
+    pub fn with_max_render_time(mut self, budget: Option<MaxRenderTime>) -> Self {
+        self.max_render_time = budget;
+        self
+    }
+
+    pub fn max_render_time(&self) -> Option<MaxRenderTime> {
+        self.max_render_time
     }
 
     /// returns this validated rule with an explicit RGB range request
@@ -354,6 +368,7 @@ impl OutputBuilder {
             && rule.transform.is_none()
             && rule.enabled.is_none()
             && rule.adaptive_sync.is_none()
+            && rule.max_render_time.is_none()
             && rule.rgb_range.is_none()
             && rule.hdr.is_none()
             && rule.sdr_brightness.is_none()
@@ -366,6 +381,14 @@ impl OutputBuilder {
         }
         if rule.refresh.is_some() && rule.mode.and_then(MonitorModeRequest::exact).is_none() {
             return Err("monitor refresh_hz requires an explicit mode size".to_owned());
+        }
+        if let (Some(budget), Some(refresh)) = (rule.max_render_time, rule.refresh)
+            && u64::from(budget.milliseconds()) * 1_000_000
+                > 1_000_000_000_000 / refresh.millihertz() as u64
+        {
+            return Err(
+                "monitor max_render_time exceeds the requested refresh interval".to_owned(),
+            );
         }
         if let Some(existing) = self
             .monitors
