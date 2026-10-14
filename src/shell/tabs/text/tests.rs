@@ -31,6 +31,9 @@ fn request() -> TabRasterRequest {
             scale: 1,
             output_scale: 1f64.to_bits(),
             icon_revision: None,
+            theme: None,
+            theme_revision: 0,
+            lookup: None,
         },
         icon: None,
     }

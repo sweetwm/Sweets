@@ -156,6 +156,8 @@ pub(crate) struct ShellState {
     border: sweets_config::BorderConfig,
     tab_visuals: tabs::TabVisuals,
     tab_text: tabs::text::TabTextCache,
+    icon_theme: Option<String>,
+    icon_theme_revision: u64,
     /// per-frame projection of live modern window capture sessions
     captured_views: Vec<crate::desktop::ViewId>,
     window: sweets_config::WindowConfig,
@@ -239,6 +241,19 @@ impl Default for ShellState {
 }
 
 impl ShellState {
+    pub(crate) fn icon_theme(&self) -> Option<&str> {
+        self.icon_theme.as_deref()
+    }
+
+    pub(crate) const fn icon_theme_revision(&self) -> u64 {
+        self.icon_theme_revision
+    }
+
+    pub(crate) fn replace_icon_theme(&mut self, theme: Option<&str>) {
+        self.icon_theme_revision = self.icon_theme_revision.wrapping_add(1);
+        self.icon_theme = theme.map(str::to_owned);
+    }
+
     pub(crate) fn new(config: &sweets_config::Config) -> Self {
         let border = *config.border();
         let mut desktop = DesktopState::new(
@@ -291,6 +306,8 @@ impl ShellState {
             border,
             tab_visuals: Default::default(),
             tab_text: Default::default(),
+            icon_theme: config.general().icon_theme().map(str::to_owned),
+            icon_theme_revision: 0,
             captured_views: Vec::new(),
             window: config.window(),
             blur: config.blur(),

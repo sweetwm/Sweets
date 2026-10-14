@@ -21,6 +21,9 @@ pub(crate) struct TabRasterKey {
     pub(crate) scale: i32,
     pub(crate) output_scale: u64,
     pub(crate) icon_revision: Option<u64>,
+    pub(crate) theme: Option<String>,
+    pub(crate) theme_revision: u64,
+    pub(crate) lookup: Option<crate::notify::IconLookup>,
 }
 
 #[derive(Clone)]

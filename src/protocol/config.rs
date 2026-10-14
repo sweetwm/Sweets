@@ -5,6 +5,11 @@ use smithay::input::keyboard::{Error as KeyboardError, XkbConfig};
 use super::{State, pointer_extensions::PointerSuspension};
 
 impl State {
+    pub(crate) fn replace_icon_theme(&mut self, theme: Option<&str>) {
+        self.shell.replace_icon_theme(theme);
+        self.redraw_requested = true;
+    }
+
     pub(crate) fn set_gaming_mode_visuals(&mut self, enabled: bool) {
         self.shell.set_gaming_mode(enabled);
     }

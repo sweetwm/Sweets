@@ -530,6 +530,30 @@ fn parse_native(table: Table, config: &mut Config) -> mlua::Result<()> {
 
 fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
     for_each_field(table, "general", |key, value| match key.as_str() {
+        "icon_theme" => {
+            let theme = if matches!(value, Value::Boolean(false)) {
+                None
+            } else {
+                let name = string_value(value, "general.icon_theme")?;
+                if name.is_empty()
+                    || name.len() > 128
+                    || !name.is_ascii()
+                    || name.contains("..")
+                    || name.chars().any(|c| {
+                        c.is_ascii_whitespace()
+                            || c.is_ascii_control()
+                            || matches!(c, '/' | '\\' | ',')
+                    })
+                {
+                    return Err(schema_error(
+                        "general.icon_theme must be a theme name without paths, spaces or commas, or false",
+                    ));
+                }
+                Some(name)
+            };
+            config.general_mut().set_icon_theme(theme);
+            Ok(())
+        }
         "background" => {
             let text = string_value(value, "general.background")?;
             let color = parse_color(&text)

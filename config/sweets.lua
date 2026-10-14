@@ -26,6 +26,7 @@ local colors = {
 -- === General === --
 
 sweets.general({
+    icon_theme = "hicolor", -- Theme fallback for switcher and tab icons; false disables it.
     background = colors.background,
     mod_key = "SUPER",
     workspace_mode = "shared",
