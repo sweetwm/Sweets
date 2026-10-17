@@ -20,7 +20,7 @@ use super::{
     animation_snapshot::{SnapshotRenderError, render_snapshot_elements},
     geometry::physical_rect_from_rounded_edges,
     resize::resize_texture_element,
-    snapshot::ViewImageCache,
+    snapshot::{FrozenLayerImage, ViewImageCache},
     upload::FillPixel,
 };
 
@@ -36,10 +36,15 @@ struct CloseObjectQualification {
 
 struct CachedCloseObject {
     qualification: CloseObjectQualification,
-    texture: GlesTexture,
-    /// the rectangle the object was composited over, which is `close.outer`
-    /// grown to whatever the snapshot's elements actually cover
-    bounds: Rectangle<i32, Logical>,
+    content: CloseContent,
+}
+
+enum CloseContent {
+    Window {
+        texture: GlesTexture,
+        bounds: Rectangle<i32, Logical>,
+    },
+    Layer(FrozenLayerImage),
 }
 
 /// `bounds` back in logical coordinates, rounded outward so nothing is lost
@@ -117,15 +122,23 @@ impl ClosingRenderCache {
         output: SceneOutput<'_>,
         fill: &FillPixel,
     ) -> Option<Vec<SceneRenderElement>> {
-        if close.effect == sweets_config::WindowAnimationType::Fade {
+        if close.effect == sweets_config::WindowAnimationType::Fade
+            && !matches!(close.image, ImageId::Layer(_))
+        {
             return snapshots.render(renderer, close.image, close.alpha, &output.into(), fill);
         }
 
         let key = (close.image, close.generation);
         self.live.insert(key);
         self.active.insert(key, close.output_name.clone());
-        match self.render_transform(renderer, snapshots, close, output, fill) {
-            Ok(element) => Some(vec![element]),
+        let rendered = if matches!(close.image, ImageId::Layer(_)) {
+            self.render_layer(renderer, snapshots, close, output, fill)
+        } else {
+            self.render_transform(renderer, snapshots, close, output, fill)
+                .map(|element| vec![element])
+        };
+        match rendered {
+            Ok(elements) => Some(elements),
             Err(error) => {
                 warn!(
                     image = ?close.image,
@@ -136,6 +149,69 @@ impl ClosingRenderCache {
                 None
             }
         }
+    }
+
+    fn render_layer(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        snapshots: &ViewImageCache,
+        close: &SceneCloseFade,
+        output: SceneOutput<'_>,
+        fill: &FillPixel,
+    ) -> Result<Vec<SceneRenderElement>, CloseRenderError> {
+        let key = (close.image, close.generation);
+        let qualification = CloseObjectQualification {
+            renderer_context: renderer.context_id().erased(),
+            output_name: close.output_name.clone(),
+            output_geometry: output.geometry,
+            output_scale_bits: output.scale.to_bits(),
+            output_transform: output.transform,
+            outer: close.outer,
+        };
+        if self
+            .objects
+            .get(&key)
+            .is_none_or(|cached| cached.qualification != qualification)
+        {
+            let image = snapshots
+                .freeze_layer(renderer, close.image, &output.into(), fill)
+                .map_err(CloseRenderError::Composition)?;
+            self.objects.insert(
+                key,
+                CachedCloseObject {
+                    qualification,
+                    content: CloseContent::Layer(image),
+                },
+            );
+        }
+        let source = physical_rect_from_rounded_edges(
+            Rectangle::new(close.outer.location.into(), close.outer.size.into()),
+            output.geometry,
+            output.scale,
+        );
+        let destination = physical_rect_from_rounded_edges(
+            Rectangle::new(
+                close.geometry_outer.location.into(),
+                close.geometry_outer.size.into(),
+            ),
+            output.geometry,
+            output.scale,
+        );
+        let Some(CachedCloseObject {
+            content: CloseContent::Layer(image),
+            ..
+        }) = self.objects.get(&key)
+        else {
+            return Err(CloseRenderError::MissingSnapshot);
+        };
+        image
+            .render(
+                renderer,
+                &output.into(),
+                close.alpha,
+                destination.loc - source.loc,
+            )
+            .ok_or(CloseRenderError::Mapping)
     }
 
     fn render_transform(
@@ -187,15 +263,20 @@ impl ClosingRenderCache {
                 key,
                 CachedCloseObject {
                     qualification,
-                    texture,
-                    bounds: logical_bounds(bounds, output.geometry, output.scale),
+                    content: CloseContent::Window {
+                        texture,
+                        bounds: logical_bounds(bounds, output.geometry, output.scale),
+                    },
                 },
             );
         }
         let (texture, bounds) = self
             .objects
             .get(&key)
-            .map(|cached| (cached.texture.clone(), cached.bounds))
+            .and_then(|cached| match &cached.content {
+                CloseContent::Window { texture, bounds } => Some((texture.clone(), *bounds)),
+                CloseContent::Layer(_) => None,
+            })
             .ok_or(CloseRenderError::MissingSnapshot)?;
         if close.effect == sweets_config::WindowAnimationType::Shader
             && let Some(program) = self.shader_program(renderer, close)

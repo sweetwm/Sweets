@@ -93,14 +93,15 @@ impl LayerScene {
                 output,
             } = placed;
             let surface = &record.surface;
+            let close_image = self.close_image(record);
             surfaces.extend(layer_popup_surfaces(
                 record,
                 root_location,
                 output_bounds,
                 &output.name(),
                 global_blur,
+                close_image,
             ));
-            let close_image = self.close_image(record);
             let protocol_blur = layer_protocol_blur(record, global_blur);
             let consumes_blur = (protocol_blur.is_some()
                 && crate::protocol::surface_tree_has_blur(surface.wl_surface()))
@@ -229,9 +230,8 @@ impl LayerScene {
                     )
                 });
                 if let Some(mut blur) = blur {
-                    // its geometry already rode the sample through
-                    // `popup_geometry` so this is the other half of the same
-                    // object moving and blending together
+                    blur.snapshot_owner = self.close_image(record).refreshed();
+                    // Popup geometry already includes the sampled movement.
                     if let Some(sample) = sample {
                         blur.alpha *= sample.alpha;
                     }
@@ -420,6 +420,7 @@ fn layer_popup_surfaces(
     clip: Rectangle<i32, Logical>,
     output_name: &str,
     global_blur: Option<SceneProtocolBlur>,
+    image: SceneViewImage,
 ) -> Vec<SceneSurface> {
     PopupManager::popups_for_surface(record.surface.wl_surface())
         .filter(|(popup, _)| surface_is_mapped(popup.wl_surface()))
@@ -439,7 +440,14 @@ fn layer_popup_surfaces(
                 clip: Some(clip),
                 visibility: Some(geometry),
                 output_name: output_name.to_owned(),
-                image: SceneViewImage::Unrelated,
+                image: if matches!(popup, PopupKind::Xdg(_)) {
+                    match image {
+                        SceneViewImage::Refresh(owner) => SceneViewImage::Contribute(owner),
+                        other => other,
+                    }
+                } else {
+                    SceneViewImage::Unrelated
+                },
                 damage_policy: Default::default(),
                 rounding: None,
                 opacity,
@@ -569,6 +577,7 @@ fn layer_blur_element(
         })
     });
     Some(SceneBlur {
+        snapshot_owner: None,
         id: record.blur_id.clone(),
         commit: record.blur_commit,
         geometry,

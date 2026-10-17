@@ -15,7 +15,7 @@ use smithay::{
                 solid::{SolidColorBuffer, SolidColorRenderElement},
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
                 texture::TextureRenderElement,
-                utils::CropRenderElement,
+                utils::{CropRenderElement, RelocateRenderElement, RescaleRenderElement},
             },
             gles::{GlesError, GlesRenderer, GlesTexture},
         },
@@ -93,6 +93,8 @@ render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     Blur=BlurRenderElement,
+    FrozenTexture=RescaleRenderElement<TextureRenderElement<GlesTexture>>,
+    RelocatedBlur=RelocateRenderElement<BlurRenderElement>,
     ClippedSurface=CropRenderElement<color::ColorSurfaceElement>,
     FullDamageClippedSurface=FullCommitDamage<CropRenderElement<color::ColorSurfaceElement>>,
     RoundedSurface=RoundedSurfaceRenderElement,
@@ -685,6 +687,12 @@ impl OutputSceneRenderer {
                         optimized.as_ref(),
                         Some(&mut alpha_masks),
                     ) {
+                        snapshot_refresh.cache_blur(
+                            effect.snapshot_owner,
+                            effect,
+                            &snapshot_space,
+                            optimized.as_ref(),
+                        );
                         elements.push(element.into());
                     }
                 }
@@ -867,17 +875,29 @@ impl OutputSceneRenderer {
                         surface_nodes
                             .iter()
                             .filter(|node| !node.surface.is_converted())
-                            .map(|node| node.surface.inner()),
-                        &snapshot_space,
-                        SnapshotSurfacePresentation {
-                            clip: local_clip,
-                            content: surface.clip.map(|content| {
-                                physical_rect_from_rounded_edges(
-                                    content,
-                                    output.geometry,
-                                    output.scale,
+                            .map(|node| {
+                                (
+                                    node.surface.inner(),
+                                    (matches!(surface.image, SceneViewImage::Contribute(_))
+                                        && node.blur.is_some())
+                                    .then_some(node.blur_source.as_ref())
+                                    .flatten(),
                                 )
                             }),
+                        &snapshot_space,
+                        optimized.as_ref(),
+                        SnapshotSurfacePresentation {
+                            clip: local_clip,
+                            content: surface
+                                .clip
+                                .filter(|_| !matches!(surface.image, SceneViewImage::Contribute(_)))
+                                .map(|content| {
+                                    physical_rect_from_rounded_edges(
+                                        content,
+                                        output.geometry,
+                                        output.scale,
+                                    )
+                                }),
                             rounding: surface.rounding.map(|rounding| {
                                 (
                                     Rectangle::new(
