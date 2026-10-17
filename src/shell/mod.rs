@@ -1335,48 +1335,44 @@ impl ShellState {
 
     pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) -> bool {
         self.capture_resize_presentation();
-        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.cycle_master_position(direction) {
-            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;
         }
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         self.stage_resize_transaction();
         true
     }
 
     pub(crate) fn change_master_count(&mut self, change: sweets_config::MasterCountChange) -> bool {
         self.capture_resize_presentation();
-        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.change_master_count(change) {
-            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;
         }
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         self.stage_resize_transaction();
         true
     }
 
     pub(crate) fn cycle_layout(&mut self, direction: CycleDirection) -> bool {
         self.capture_resize_presentation();
-        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.cycle_layout(direction) {
-            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;
         }
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         self.stage_resize_transaction();
         true
     }
 
     pub(crate) fn reset_layout(&mut self, scope: LayoutResetScope) -> bool {
         self.capture_resize_presentation();
-        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.reset_layout(scope) {
-            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;
         }
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         self.stage_resize_transaction();
         true
     }
@@ -1387,36 +1383,33 @@ impl ShellState {
         direction: ResizeDirection,
     ) -> bool {
         self.capture_resize_presentation();
-        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.change_gaps(target, direction) {
-            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;
         }
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         self.stage_resize_transaction();
         true
     }
 
     pub(crate) fn toggle_gaps(&mut self) -> bool {
         self.capture_resize_presentation();
-        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.toggle_gaps() {
-            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;
         }
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         self.stage_resize_transaction();
         true
     }
 
     pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) -> bool {
         self.capture_resize_presentation();
-        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.set_layout(layout) {
-            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;
         }
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         self.stage_resize_transaction();
         true
     }

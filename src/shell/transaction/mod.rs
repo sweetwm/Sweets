@@ -234,7 +234,10 @@ impl ShellState {
             return;
         }
         self.audit_settled_presentation(SweepKind::Capture);
-        self.capture_presentation_membership();
+        let opening_materialized = self.opening_presentations_are_materialized();
+        if opening_materialized {
+            self.capture_presentation_membership();
+        }
         let ids = self.views.iter().map(|view| view.id()).collect::<Vec<_>>();
         let targets = ids
             .into_iter()
@@ -303,8 +306,11 @@ impl ShellState {
             );
             self.presentation.presented.set_view_drawn(id, drawn);
         }
-        self.hold_window_movements();
-        self.hold_window_resizes();
+        // keep slot geometry stable while the first opening frame establishes membership
+        if opening_materialized {
+            self.hold_window_movements();
+            self.hold_window_resizes();
+        }
     }
 
     /// the covering windows of `order`, which is one half of the global sample
@@ -857,6 +863,13 @@ impl ShellState {
                 generation = active.generation,
                 "resize transaction participant is ready"
             );
+            debug!(
+                target: "sweets::transaction_timing",
+                ?view_id,
+                generation = active.generation,
+                required = ?fence,
+                "transaction buffer ready"
+            );
             if !active.waiting_is_empty() {
                 if is_x11 {
                     // every X11 root belongs to the same Wayland client
@@ -908,6 +921,13 @@ impl ShellState {
             if !active.retire_applied(view_id, evidence) {
                 return;
             }
+            debug!(
+                target: "sweets::transaction_timing",
+                ?view_id,
+                generation = active.generation,
+                ?evidence,
+                "transaction buffer applied"
+            );
             if !active.is_ready_for_handoff() {
                 return;
             }
@@ -1416,8 +1436,16 @@ impl ShellState {
                     .find(|view| view.id() == *view_id)
                     .and_then(|view| view.resend_configure());
             }
-            // destination outside the visible presentation cannot answer a
-            // fence
+            if let Some(emission) = emission {
+                debug!(
+                    target: "sweets::transaction_timing",
+                    ?view_id,
+                    ?emission,
+                    ?required_size,
+                    "transaction configure emitted"
+                );
+            }
+            // destination outside the visible presentation cannot answer a fence
             let visible = self.desktop.is_visible(*view_id)
                 || self.workspace_preview_target(*view_id).is_some();
             if !visible {
@@ -2099,6 +2127,43 @@ mod tests {
     use crate::layout::LayoutRect;
     use crate::shell::{LayoutRepositionPolicy, ShellState};
 
+    #[test]
+    fn opening_acceptance_leaves_queued_work_for_geometry_materialization() {
+        let mut shell = ShellState::default();
+        shell.presentation.queue_latest();
+
+        assert!(!shell.accept_window_open_frame("left"));
+        assert!(shell.resize_transaction_is_queued());
+        assert!(shell.materialize_window_resize_frame("left"));
+        assert!(!shell.resize_transaction_is_queued());
+    }
+
+    #[test]
+    fn unchanged_layout_keeps_a_queued_output_moves_authority() {
+        let mut shell = crate::shell::ShellState::default();
+        shell
+            .desktop
+            .sync_outputs(vec![crate::desktop::OutputDescriptor::new(
+                crate::desktop::OutputIdentity::new("left", "", "", ""),
+                "left".to_owned(),
+                LayoutRect::new((0, 0), (1280, 720)),
+            )]);
+        assert!(
+            shell
+                .desktop
+                .set_layout(sweets_config::LayoutKind::Scrolling)
+        );
+        shell.presentation.queue_latest();
+        let authority = LayoutRepositionPolicy::KeyboardOutputMove {
+            view_id: crate::desktop::ViewId::for_test(1),
+            source_output: "right".to_owned(),
+        };
+        shell.pending_layout_reposition = authority.clone();
+
+        assert!(!shell.set_layout(sweets_config::LayoutKind::Scrolling));
+        assert_eq!(shell.pending_layout_reposition, authority);
+        assert!(shell.presentation.queued);
+    }
     #[test]
     fn held_special_overlay_remains_display_only_after_logical_hide() {
         let mut shell = ShellState::default();

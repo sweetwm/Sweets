@@ -1,14 +1,18 @@
 use smithay::{
     desktop::{
         LayerSurface, PopupKind, PopupManager, WindowSurfaceType, find_popup_root_surface,
-        get_popup_toplevel_coords, layer_map_for_output, utils::under_from_surface_tree,
+        get_popup_toplevel_coords, layer_map_for_output,
+        utils::{bbox_from_surface_tree, under_from_surface_tree},
     },
     output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle},
     wayland::{
-        compositor::get_parent,
-        shell::{wlr_layer::Layer, xdg::PopupSurface},
+        compositor::{get_parent, with_states},
+        shell::{
+            wlr_layer::Layer,
+            xdg::{PopupSurface, SurfaceCachedState},
+        },
     },
 };
 
@@ -387,10 +391,27 @@ fn layer_popup_placements(
         .map(|(popup, offset)| {
             (
                 popup.wl_surface().clone(),
-                root_location + offset - popup.geometry().loc,
+                root_location + offset - popup_geometry(&popup).loc,
             )
         })
         .collect()
+}
+
+fn popup_geometry(popup: &PopupKind) -> Rectangle<i32, Logical> {
+    let PopupKind::Xdg(_) = popup else {
+        return popup.geometry();
+    };
+    let bounds = bbox_from_surface_tree(popup.wl_surface(), (0, 0));
+    // XDG geometry defaults to the surface tree and is clamped to its bounds
+    with_states(popup.wl_surface(), |states| {
+        states
+            .cached_state
+            .get::<SurfaceCachedState>()
+            .current()
+            .geometry
+            .and_then(|geometry| geometry.intersection(bounds))
+            .unwrap_or(bounds)
+    })
 }
 
 fn layer_popup_surfaces(
@@ -403,7 +424,8 @@ fn layer_popup_surfaces(
     PopupManager::popups_for_surface(record.surface.wl_surface())
         .filter(|(popup, _)| surface_is_mapped(popup.wl_surface()))
         .map(|(popup, offset)| {
-            let geometry = Rectangle::new(root_location + offset, popup.geometry().size);
+            let popup_geometry = popup_geometry(&popup);
+            let geometry = Rectangle::new(root_location + offset, popup_geometry.size);
             let (opacity, protocol_blur) = match &popup {
                 PopupKind::Xdg(_) => (
                     record.appearance.popups().opacity().value(),
@@ -413,7 +435,7 @@ fn layer_popup_surfaces(
             };
             SceneSurface {
                 surface: popup.wl_surface().clone(),
-                location: root_location + offset - popup.geometry().loc,
+                location: root_location + offset - popup_geometry.loc,
                 clip: Some(clip),
                 visibility: Some(geometry),
                 output_name: output_name.to_owned(),

@@ -232,7 +232,10 @@ impl ShellState {
             .collect::<Vec<_>>();
         let enabled = coordinated && self.window_animations_enabled();
         for view in &mut self.views {
-            view.pending_open_fade = false;
+            // Other mapped views may belong to a queued round.
+            if added.contains(&view.id()) {
+                view.pending_open_fade = false;
+            }
             if view.pending_restore_barrier.as_ref() == Some(barrier) {
                 view.pending_restore_fade = false;
                 view.pending_restore_barrier = None;
@@ -288,17 +291,12 @@ impl ShellState {
                 );
                 continue;
             };
-            if !positive(outer)
-                || !positive(content)
-                || !self.desktop.is_visible(*id)
-                || self.desktop.output_name_for_view(*id) != Some(output_name.as_str())
-            {
+            if !positive(outer) || !positive(content) {
                 tracing::debug!(
                     ?id,
                     output = output_name,
                     ?outer,
                     ?content,
-                    visible = self.desktop.is_visible(*id),
                     "window opening skipped because its presented rectangle is unusable"
                 );
                 continue;
@@ -338,7 +336,9 @@ impl ShellState {
     }
 
     fn opening_is_still_drawn(&self, id: ViewId) -> bool {
-        self.desktop.is_visible(id) || self.retained_background_geometry(id).is_some()
+        self.desktop.is_visible(id)
+            || self.presentation_order().any(|candidate| candidate == id)
+            || self.retained_background_geometry(id).is_some()
     }
 
     pub(crate) fn prepare_window_open_frame(
@@ -355,17 +355,17 @@ impl ShellState {
                     return None;
                 }
                 let drawn = self.opening_is_still_drawn(view.id());
-                let desktop_output = self.desktop.output_name_for_view(view.id());
+                let presented_output = self.presented_output_name(view.id());
                 let presented = self.presented_target(view.id());
                 let expected = Some((open.outer(), open.content()));
                 let invalid =
-                    !drawn || desktop_output != Some(output_name) || presented != expected;
+                    !drawn || presented_output != Some(output_name) || presented != expected;
                 invalid.then_some(view.id())
             })
             .collect::<Vec<_>>();
         let retired = !invalid.is_empty();
         for id in invalid {
-            let desktop_output = self.desktop.output_name_for_view(id);
+            let presented_output = self.presented_output_name(id);
             let presented = self.presented_target(id);
             let expected = self
                 .views
@@ -377,7 +377,7 @@ impl ShellState {
                 ?id,
                 output_name,
                 drawn = self.opening_is_still_drawn(id),
-                ?desktop_output,
+                ?presented_output,
                 ?presented,
                 ?expected,
                 "retiring an opening presentation whose ownership geometry changed"
@@ -423,11 +423,10 @@ impl ShellState {
                 view.open = None;
             }
         }
-        // a round that only retains is paced by these openings, so it retires
-        // with the last of them
+        // retain-only round retires with the last opening that paces it
         self.prune_relayout_batch();
-        let resumed = self.resume_queued_resize_transaction();
-        accepted || resumed
+        // queued captures resume after every geometry owner accepts the rendered frame
+        accepted
     }
 
     pub(in crate::shell) fn opening_presentations_are_materialized(&self) -> bool {
