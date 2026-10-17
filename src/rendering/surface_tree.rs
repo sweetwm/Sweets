@@ -19,6 +19,7 @@ use crate::{color::description::ColorTarget, protocol::color_management::committ
 pub(super) struct SurfaceTreeNode {
     pub(super) surface: ColorSurfaceElement,
     pub(super) blur: Option<blur::BlurRenderElement>,
+    pub(super) blur_source: Option<crate::shell::SceneBlur>,
 }
 
 pub(super) struct SnapshotSurfaceTree {
@@ -150,25 +151,25 @@ fn render_internal(
                 ),
                 None => ColorSurfaceElement::plain(element),
             };
-            let effect = scene
-                .protocol_blur_at(
-                    states,
-                    location.logical + output_geometry.loc,
-                    element.inner().view().dst,
+            let blur_source = scene.protocol_blur_at(
+                states,
+                location.logical + output_geometry.loc,
+                element.inner().view().dst,
+            );
+            let effect = blur_source.as_ref().and_then(|effect| {
+                blur::render_element(
+                    renderer,
+                    effect,
+                    output_geometry,
+                    output_scale,
+                    optimized,
+                    None,
                 )
-                .and_then(|effect| {
-                    blur::render_element(
-                        renderer,
-                        &effect,
-                        output_geometry,
-                        output_scale,
-                        optimized,
-                        None,
-                    )
-                });
+            });
             nodes.push(SurfaceTreeNode {
                 surface: element,
                 blur: effect,
+                blur_source,
             });
         },
         |_, _, _| true,

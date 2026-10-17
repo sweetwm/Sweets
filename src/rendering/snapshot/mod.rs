@@ -24,7 +24,12 @@ use crate::{
     shell::{BorderFill, ImageId, SceneBorder, SceneFillKind},
 };
 
+mod blur;
+mod frozen;
 mod space;
+
+use blur::CachedBlur;
+pub(super) use frozen::FrozenLayerImage;
 
 pub(super) use space::SnapshotOutputSpace;
 
@@ -131,6 +136,7 @@ impl CachedSnapshot {
 
 #[derive(Clone)]
 enum CachedRenderElement {
+    Blur(Box<CachedBlur>),
     Texture {
         buffer: TextureBuffer<GlesTexture>,
         location: Point<f64, Physical>,
@@ -156,6 +162,7 @@ enum CachedRenderElement {
         commit: CommitCounter,
         color: Color32F,
         alpha: f32,
+        clip: Rectangle<i32, Physical>,
         geometry: Rectangle<i32, Physical>,
         logical_size: Size<i32, Logical>,
         rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
@@ -179,29 +186,30 @@ impl ViewImageCache {
         target: &SnapshotOutputSpace,
         fill_pixel: &super::upload::FillPixel,
     ) -> Option<Vec<SceneRenderElement>> {
-        let snapshots = self.snapshots.borrow();
-        let snapshot = snapshots
-            .get(&image)
-            .filter(|snapshot| snapshot.has_content)?;
+        let elements = {
+            let snapshots = self.snapshots.borrow();
+            let snapshot = snapshots
+                .get(&image)
+                .filter(|snapshot| snapshot.has_content)?;
+            let held = snapshot.relocation_from(target);
+            snapshot
+                .elements
+                .iter()
+                .map(|element| relocated(element, held, target).into_owned())
+                .collect::<Vec<_>>()
+        };
         if self.profile {
             let mut stats = self.stats.borrow_mut();
             stats.reused = stats.reused.saturating_add(1);
         }
-        let held = snapshot.relocation_from(target);
-        Some(
-            snapshot
-                .elements
-                .iter()
-                .filter_map(|element| {
-                    relocated(element, held, target).render(
-                        renderer,
-                        target.scale(),
-                        fill_pixel,
-                        fade.clamp(0.0, 1.0),
-                    )
-                })
-                .collect(),
-        )
+        elements.iter().try_fold(Vec::with_capacity(elements.len()), |mut rendered, element| {
+            let node = element.render(renderer, target, fill_pixel, fade.clamp(0.0, 1.0));
+            if node.is_none() && matches!(element, CachedRenderElement::Blur(effect) if effect.visible_on(target)) {
+                return None;
+            }
+            rendered.extend(node);
+            Some(rendered)
+        })
     }
 
     /// retires what this output stopped drawing
@@ -559,29 +567,67 @@ impl SnapshotRefresh {
         });
     }
 
+    /// Appends an admitted backdrop behind the pixels already collected for its owner.
+    pub(super) fn cache_blur(
+        &mut self,
+        owner: Option<ImageId>,
+        effect: &crate::shell::SceneBlur,
+        space: &SnapshotOutputSpace,
+        optimized: Option<&super::blur::PreparedOptimizedBlur>,
+    ) {
+        let Some(owner) = owner.filter(|_| self.enabled) else {
+            return;
+        };
+        let Some(entry) = self
+            .entries
+            .get_mut(&owner)
+            .filter(|entry| entry.has_content)
+        else {
+            return;
+        };
+        entry.space = Some(space.clone());
+        entry
+            .elements
+            .push(CachedRenderElement::Blur(Box::new(CachedBlur::new(
+                effect, optimized,
+            ))));
+    }
+
     pub(super) fn cache_surface<'a>(
         &mut self,
         owner: Option<ImageId>,
         renderer: &GlesRenderer,
-        elements: impl Iterator<Item = &'a WaylandSurfaceRenderElement<GlesRenderer>>,
+        elements: impl Iterator<
+            Item = (
+                &'a WaylandSurfaceRenderElement<GlesRenderer>,
+                Option<&'a crate::shell::SceneBlur>,
+            ),
+        >,
         space: &SnapshotOutputSpace,
+        optimized: Option<&super::blur::PreparedOptimizedBlur>,
         presentation: SnapshotSurfacePresentation,
     ) {
         let Some(owner) = owner.filter(|_| self.enabled) else {
             return;
         };
         self.retained.insert(owner);
-        let cached = elements
-            .filter_map(|element| {
-                CachedRenderElement::from_surface(
-                    renderer,
-                    element,
-                    space.scale(),
-                    presentation.clip,
-                    presentation.rounding,
-                )
-            })
-            .collect::<Vec<_>>();
+        let mut cached = Vec::new();
+        for (element, effect) in elements {
+            if let Some(surface) = CachedRenderElement::from_surface(
+                renderer,
+                element,
+                space.scale(),
+                presentation.clip,
+                presentation.rounding,
+            ) {
+                cached.push(surface);
+                if let Some(effect) = effect {
+                    cached.push(CachedRenderElement::Blur(Box::new(CachedBlur::new(
+                        effect, optimized,
+                    ))));
+                }
+            }
+        }
         let entry = self.entries.entry(owner).or_default();
         entry.space = Some(space.clone());
         if !cached.is_empty() {
@@ -609,6 +655,8 @@ impl CachedRenderElement {
     /// the same element expressed in `target`'s output space
     fn relocated(&self, source: &SnapshotOutputSpace, target: &SnapshotOutputSpace) -> Self {
         match self {
+            // Backdrops keep global geometry while client textures use output-local pixels.
+            Self::Blur(effect) => Self::Blur(effect.clone()),
             Self::Texture {
                 buffer,
                 location,
@@ -654,6 +702,7 @@ impl CachedRenderElement {
                 commit,
                 color,
                 alpha,
+                clip,
                 geometry,
                 logical_size,
                 rounding,
@@ -662,6 +711,7 @@ impl CachedRenderElement {
                 commit: *commit,
                 color: *color,
                 alpha: *alpha,
+                clip: source.relocate_rect(target, *clip),
                 geometry: source.relocate_rect(target, *geometry),
                 logical_size: *logical_size,
                 rounding: rounding
@@ -710,7 +760,7 @@ impl CachedRenderElement {
                 )
                 .into(),
             ),
-            Self::Border { .. } => None,
+            Self::Border { .. } | Self::Blur(_) => None,
         }
     }
 
@@ -745,6 +795,7 @@ impl CachedRenderElement {
                 commit: element.current_commit(),
                 color: *color,
                 alpha: element.alpha(),
+                clip,
                 geometry,
                 logical_size: element.view().dst,
                 rounding,
@@ -755,11 +806,13 @@ impl CachedRenderElement {
     fn render(
         &self,
         renderer: &mut GlesRenderer,
-        output_scale: f64,
+        target: &SnapshotOutputSpace,
         fill_pixel: &super::upload::FillPixel,
         fade: f32,
     ) -> Option<SceneRenderElement> {
+        let output_scale = target.scale();
         match self {
+            Self::Blur(effect) => effect.render(renderer, target, fade),
             Self::Texture {
                 buffer,
                 location,
@@ -903,6 +956,7 @@ impl CachedRenderElement {
                 commit,
                 color,
                 alpha,
+                clip,
                 geometry,
                 logical_size,
                 rounding,
@@ -912,24 +966,27 @@ impl CachedRenderElement {
                     && let Ok(inner) =
                         fill_pixel.element(renderer, geometry.loc.to_f64(), *logical_size)
                 {
-                    return Some(
-                        RoundedColorRenderElement::new(
-                            inner,
-                            id.clone(),
-                            *commit,
-                            BorderFill::solid(*color * *alpha * fade),
-                            *shape,
-                            *radius,
-                            output_scale,
-                            shader,
-                        )
-                        .into(),
+                    let rounded = RoundedColorRenderElement::new(
+                        inner,
+                        id.clone(),
+                        *commit,
+                        BorderFill::solid(*color * *alpha * fade),
+                        *shape,
+                        *radius,
+                        output_scale,
+                        shader,
                     );
+                    return CropRenderElement::from_element(
+                        super::FillRenderElement::RoundedColor(rounded),
+                        output_scale,
+                        *clip,
+                    )
+                    .map(Into::into);
                 }
                 Some(
                     SolidColorRenderElement::new(
                         id.clone(),
-                        *geometry,
+                        geometry.intersection(*clip)?,
                         *commit,
                         *color * *alpha * fade,
                         Kind::Unspecified,
@@ -969,6 +1026,7 @@ mod tests {
             commit: CommitCounter::default(),
             color: opaque_red,
             alpha: 0.78,
+            clip: Rectangle::new((0, 0).into(), (10, 10).into()),
             geometry: Rectangle::new((0, 0).into(), (10, 10).into()),
             logical_size: (10, 10).into(),
             rounding: None,

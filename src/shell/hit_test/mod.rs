@@ -44,6 +44,8 @@ pub(crate) enum SceneViewImage {
     #[default]
     Unrelated,
     Refresh(super::ImageId),
+    /// Adds descendant pixels and backdrops without replacing the owner's content anchor.
+    Contribute(super::ImageId),
     Retain(super::ImageId),
 }
 
@@ -51,7 +53,7 @@ impl SceneViewImage {
     /// the view whose image this frame replaces, if any
     pub(crate) const fn refreshed(self) -> Option<super::ImageId> {
         match self {
-            Self::Refresh(image) => Some(image),
+            Self::Refresh(image) | Self::Contribute(image) => Some(image),
             Self::Unrelated | Self::Retain(_) => None,
         }
     }
@@ -59,7 +61,7 @@ impl SceneViewImage {
     /// the view whose image must survive this frame, however it was produced
     pub(crate) const fn retained(self) -> Option<super::ImageId> {
         match self {
-            Self::Refresh(image) | Self::Retain(image) => Some(image),
+            Self::Refresh(image) | Self::Contribute(image) | Self::Retain(image) => Some(image),
             Self::Unrelated => None,
         }
     }
@@ -100,6 +102,7 @@ pub(crate) struct SceneRounding {
 
 #[derive(Clone)]
 pub(crate) struct SceneBlur {
+    pub(crate) snapshot_owner: Option<super::ImageId>,
     pub(crate) id: Id,
     pub(crate) commit: CommitCounter,
     pub(crate) geometry: Rectangle<i32, Logical>,
@@ -438,6 +441,10 @@ impl SceneElement {
             Self::TabText(text) => {
                 text.output_name == output_name && text.clip.overlaps(output_geometry)
             }
+            // Descendant pixels can remain visible after the root leaves the output.
+            Self::CloseFade(close) if matches!(close.image, super::ImageId::Layer(_)) => {
+                close.output_name == output_name
+            }
             Self::CloseFade(close) => output_owned_animation_visible(
                 &close.output_name,
                 output_name,
@@ -574,6 +581,7 @@ impl ShellState {
             self.special_blur_visual.last = Some(parameters);
         }
         Some(SceneElement::Blur(SceneBlur {
+            snapshot_owner: None,
             id: self.special_blur_visual.id.clone(),
             commit: self.special_blur_visual.commit,
             geometry: Rectangle::new(bounds.location.into(), bounds.size.into()),
@@ -1964,6 +1972,7 @@ mod tests {
                 special: false,
             }),
             SceneElement::Blur(SceneBlur {
+                snapshot_owner: None,
                 id: Id::new(),
                 commit: Default::default(),
                 geometry,
@@ -2031,6 +2040,7 @@ mod tests {
     fn opening_blur_uses_the_same_uniform_centered_projection() {
         let geometry = Rectangle::new((10, 10).into(), (180, 80).into());
         let mut effect = SceneBlur {
+            snapshot_owner: None,
             id: Id::new(),
             commit: Default::default(),
             geometry,
@@ -2075,6 +2085,7 @@ mod tests {
     fn sliding_blur_translates_without_changing_shape() {
         let geometry = Rectangle::new((10, 10).into(), (180, 80).into());
         let mut effect = SceneBlur {
+            snapshot_owner: None,
             id: Id::new(),
             commit: Default::default(),
             geometry,

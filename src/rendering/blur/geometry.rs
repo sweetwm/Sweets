@@ -135,6 +135,7 @@ mod tests {
 
     fn effect(mode: sweets_config::BlurMode) -> crate::shell::SceneBlur {
         crate::shell::SceneBlur {
+            snapshot_owner: None,
             id: smithay::backend::renderer::element::Id::new(),
             commit: Default::default(),
             geometry: Rectangle::new((30, 20).into(), (40, 30).into()),
@@ -180,6 +181,7 @@ mod tests {
     #[test]
     fn capture_expansion_is_clipped_to_the_output_and_mask_stays_local() {
         let effect = crate::shell::SceneBlur {
+            snapshot_owner: None,
             id: smithay::backend::renderer::element::Id::new(),
             commit: Default::default(),
             geometry: Rectangle::new((90, 40).into(), (30, 30).into()),
@@ -218,6 +220,7 @@ mod tests {
         assert!(
             BlurGeometry::for_output(
                 &crate::shell::SceneBlur {
+                    snapshot_owner: None,
                     id: smithay::backend::renderer::element::Id::new(),
                     commit: Default::default(),
                     geometry: Rectangle::new((120, 10).into(), (20, 20).into()),
@@ -244,6 +247,7 @@ mod tests {
     #[test]
     fn exact_regions_share_one_capture_and_keep_the_compositor_clip() {
         let effect = crate::shell::SceneBlur {
+            snapshot_owner: None,
             id: smithay::backend::renderer::element::Id::new(),
             commit: Default::default(),
             geometry: Rectangle::new((10, 20).into(), (80, 60).into()),
@@ -314,6 +318,7 @@ mod tests {
             ),
         ] {
             let effect = crate::shell::SceneBlur {
+                snapshot_owner: None,
                 id: smithay::backend::renderer::element::Id::new(),
                 commit: Default::default(),
                 geometry: effect_geometry,

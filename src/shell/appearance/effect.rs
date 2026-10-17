@@ -91,6 +91,7 @@ pub(in crate::shell) fn popup_blur_element(
             inner.commit.increment();
         }
         Some(SceneBlur {
+            snapshot_owner: None,
             id: inner.id.clone(),
             commit: inner.commit,
             geometry,
@@ -174,6 +175,7 @@ impl SceneSurface {
             .collect::<Vec<_>>();
         let geometry = blur_region_bounds(&rects)?;
         Some(SceneBlur {
+            snapshot_owner: None,
             id: region.id,
             commit: region.commit,
             geometry,
@@ -422,6 +424,7 @@ mod tests {
     #[test]
     fn protocol_masks_follow_the_intermediate_resize_geometry() {
         let effect = SceneBlur {
+            snapshot_owner: None,
             id: Id::new(),
             commit: Default::default(),
             geometry: Rectangle::new((110, 220).into(), (100, 50).into()),
@@ -493,6 +496,7 @@ mod tests {
 
     fn test_blur(geometry: Rectangle<i32, smithay::utils::Logical>) -> SceneBlur {
         SceneBlur {
+            snapshot_owner: None,
             id: Id::new(),
             commit: Default::default(),
             geometry,

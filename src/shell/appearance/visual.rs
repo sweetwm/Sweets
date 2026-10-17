@@ -288,6 +288,7 @@ impl ViewVisual {
             self.blur.commit.increment();
         }
         SceneBlur {
+            snapshot_owner: None,
             id: self.blur.id.clone(),
             commit: self.blur.commit,
             geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
