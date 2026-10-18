@@ -43,6 +43,7 @@ struct LayerRecord {
     resolved_output: Option<Output>,
     popup_roots: Vec<WlSurface>,
     in_map: bool,
+    map_order: u64,
     mapped: bool,
     layer: Layer,
     keyboard_interactivity: KeyboardInteractivity,
@@ -79,6 +80,7 @@ impl LayerRecord {
 pub(crate) struct LayerScene {
     records: Vec<LayerRecord>,
     next_id: u64,
+    map_order: u64,
     on_demand_focus: Option<LayerId>,
     rules: Arc<[LayerRule]>,
     /// closes in flight. They outlive their records, which is the whole reason
@@ -145,6 +147,7 @@ impl Default for LayerScene {
         Self {
             records: Vec::new(),
             next_id: 1,
+            map_order: 0,
             on_demand_focus: None,
             rules: Arc::from([]),
             closing: Vec::new(),

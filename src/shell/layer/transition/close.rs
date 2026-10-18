@@ -32,6 +32,7 @@ use crate::{
 pub(crate) struct PendingLayerClose {
     id: LayerId,
     layer: Layer,
+    map_order: u64,
     output_name: String,
     outer: LayoutRect,
     effects: Vec<SceneBlur>,
@@ -58,6 +59,7 @@ impl PendingLayerClose {
 pub(in crate::shell::layer) struct LayerCloseTransition {
     id: LayerId,
     layer: Layer,
+    map_order: u64,
     output_name: String,
     effects: Vec<SceneBlur>,
     shadow: Option<crate::shell::SceneBorder>,
@@ -199,6 +201,7 @@ impl LayerScene {
         self.pending_closes.push(PendingLayerClose {
             id: record.id,
             layer: record.layer,
+            map_order: record.map_order,
             output_name: output.name(),
             outer,
             effects: record.presented_blur.take().into_iter().collect(),
@@ -287,6 +290,7 @@ impl LayerScene {
         self.closing.push(LayerCloseTransition {
             id: pending.id,
             layer: pending.layer,
+            map_order: pending.map_order,
             output_name: pending.output_name,
             effects: pending.effects,
             shadow: pending.shadow,
@@ -376,8 +380,6 @@ impl LayerScene {
             .collect()
     }
 
-    /// the scene elements every live close on one layer set contributes, with
-    /// one damage element per transition after the content it sweeps
     /// whether a close in flight on one output is replaced in this scene
     pub(in crate::shell::layer) fn closing_blocks(
         &self,
@@ -394,25 +396,18 @@ impl LayerScene {
         &self,
         layers: &[Layer],
         purpose: crate::capture::ScenePurpose,
-    ) -> Vec<SceneElement> {
-        let closing = move || {
-            self.closing
-                .iter()
-                .filter(|close| layers.contains(&close.layer()))
-                .filter(move |close| !purpose.blocks(close.block_out_from))
-        };
-        // each dimmer directly below the image it belongs to
-        let mut elements = closing()
+    ) -> Vec<(Layer, u64, SceneElement)> {
+        self.closing
+            .iter()
+            .filter(|close| layers.contains(&close.layer()))
+            .filter(|close| !purpose.blocks(close.block_out_from))
             .flat_map(|close| {
-                std::iter::once(close.scene_element()).chain(close.dim_around_element())
+                std::iter::once(close.scene_element())
+                    .chain(close.dim_around_element())
+                    .chain(close.damage().map(SceneElement::Damage))
+                    .map(|element| (close.layer, close.map_order, element))
             })
-            .collect::<Vec<_>>();
-        elements.extend(
-            closing()
-                .filter_map(LayerCloseTransition::damage)
-                .map(SceneElement::Damage),
-        );
-        elements
+            .collect()
     }
 
     /// what one record's frame does for the renderer's image of it
