@@ -21,6 +21,11 @@ pub(crate) struct SceneDimAround {
 }
 
 impl SceneDimAround {
+    /// Applies a transition to this dimmer's premultiplied color.
+    pub(crate) fn fade(&mut self, alpha: f32) {
+        self.color = self.color.map(|value| value * alpha);
+    }
+
     pub(crate) fn output_name(&self) -> &str {
         &self.output_name
     }

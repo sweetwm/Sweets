@@ -36,7 +36,7 @@ pub(crate) struct PendingLayerClose {
     outer: LayoutRect,
     effects: Vec<SceneBlur>,
     shadow: Option<crate::shell::SceneBorder>,
-    dim_around: Option<crate::shell::DimAroundRequest>,
+    dim_around: Option<crate::shell::SceneDimAround>,
     spec: WindowAnimationSpec,
     direction: WindowAnimationDirection,
     travel: WindowAnimationDistance,
@@ -61,7 +61,7 @@ pub(in crate::shell::layer) struct LayerCloseTransition {
     output_name: String,
     effects: Vec<SceneBlur>,
     shadow: Option<crate::shell::SceneBorder>,
-    dim_around: Option<crate::shell::DimAroundRequest>,
+    dim_around: Option<crate::shell::SceneDimAround>,
     fade: WindowVisibilityFade,
     block_out_from: sweets_config::BlockOutFrom,
 }
@@ -139,9 +139,9 @@ impl LayerCloseTransition {
 
     /// the dimmer this surface drew, fading with the close's progress
     pub(in crate::shell::layer) fn dim_around_element(&self) -> Option<SceneElement> {
-        self.dim_around
-            .as_ref()?
-            .at(self.fade.scene_sample().visibility)
+        let mut dim = self.dim_around.clone()?;
+        dim.fade(self.fade.scene_sample().visibility);
+        Some(SceneElement::DimAround(dim))
     }
 
     pub(in crate::shell::layer) fn damage(&self) -> Option<SceneDamage> {
@@ -203,7 +203,7 @@ impl LayerScene {
             outer,
             effects: record.presented_blur.take().into_iter().collect(),
             shadow: record.presented_shadow.take(),
-            dim_around: crate::shell::layer::scene::layer_dim_around(record),
+            dim_around: record.presented_dim.take(),
             spec: resolved.spec,
             direction: resolved.direction,
             travel: resolved.travel,

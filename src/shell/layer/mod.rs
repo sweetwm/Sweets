@@ -61,6 +61,7 @@ struct LayerRecord {
     open: Option<transition::LayerOpenTransition>,
     presented_blur: Option<SceneBlur>,
     presented_shadow: Option<crate::shell::SceneBorder>,
+    presented_dim: Option<crate::shell::SceneDimAround>,
 }
 
 impl LayerRecord {

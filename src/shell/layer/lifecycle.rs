@@ -67,6 +67,7 @@ impl LayerScene {
             open: None,
             presented_blur: None,
             presented_shadow: None,
+            presented_dim: None,
         });
     }
 
