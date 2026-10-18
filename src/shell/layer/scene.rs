@@ -154,25 +154,27 @@ impl LayerScene {
                 }
                 continue;
             }
-            // a root and its popups are one object, so both ride the owning
-            // record's sample. A popup left at the settled origin while its
-            // root slides is the artifact this prevents
+            // root and its popups share the owning layer's visual sample
             let sample = root_index
                 .or(popup_index)
                 .and_then(|index| self.open_sample(index));
             if let Some(sample) = sample {
-                surface.location += Point::from(sample.offset);
+                let offset = Point::from(sample.offset);
+                surface.location += offset;
+                surface.visibility = surface.visibility.map(|mut geometry| {
+                    geometry.loc += offset;
+                    geometry
+                });
                 surface.opacity *= sample.alpha;
+                if let Some(blur) = &mut surface.protocol_blur {
+                    blur.alpha *= sample.alpha;
+                }
                 if let Some(index) = root_index {
                     animating.push(index);
                 }
             }
             let popup_surface = surface.surface.clone();
-            let popup_geometry = surface.visibility.map(|geometry| {
-                sample.map_or(geometry, |sample| {
-                    Rectangle::new(geometry.loc + Point::from(sample.offset), geometry.size)
-                })
-            });
+            let popup_geometry = surface.visibility;
             let output_name = surface.output_name.clone();
             elements.push(SceneElement::Surface(surface));
             if let Some(index) = root_index {
