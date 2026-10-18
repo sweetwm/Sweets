@@ -1,9 +1,15 @@
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
-    desktop::{PopupKind, find_popup_root_surface, get_popup_toplevel_coords},
+    desktop::{
+        PopupKind, find_popup_root_surface, get_popup_toplevel_coords,
+        utils::bbox_from_surface_tree,
+    },
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Point, Rectangle},
-    wayland::shell::xdg::{PopupSurface, PositionerState},
+    wayland::{
+        compositor::with_states,
+        shell::xdg::{PopupSurface, PositionerState, SurfaceCachedState},
+    },
 };
 use tracing::{debug, info, trace, warn};
 
@@ -250,6 +256,24 @@ impl ShellState {
             .find(|view| view.root_surface() == &root)
             .map(|view| view.id())
     }
+}
+
+/// Resolves committed popup geometry against its drawable surface tree.
+pub(super) fn effective_geometry(popup: &PopupKind) -> Rectangle<i32, Logical> {
+    let PopupKind::Xdg(_) = popup else {
+        return popup.geometry();
+    };
+    let bounds = bbox_from_surface_tree(popup.wl_surface(), (0, 0));
+    // XDG geometry defaults to the surface tree and is clamped to its bounds
+    with_states(popup.wl_surface(), |states| {
+        states
+            .cached_state
+            .get::<SurfaceCachedState>()
+            .current()
+            .geometry
+            .and_then(|geometry| geometry.intersection(bounds))
+            .unwrap_or(bounds)
+    })
 }
 
 fn constrained_geometry(
