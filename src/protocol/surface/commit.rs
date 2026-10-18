@@ -125,7 +125,11 @@ impl CompositorHandler for State {
                 self.dismiss_popups_for_root(&surface);
                 true
             }
-            SurfaceTransition::PopupMapped | SurfaceTransition::PopupUnmapped => true,
+            SurfaceTransition::PopupMapped => true,
+            SurfaceTransition::PopupUnmapped => {
+                self.leave_surface_outputs(surface);
+                true
+            }
         };
         self.repair_keyboard_focus();
         if let Some(mapped) = mapped_toplevel.as_ref() {

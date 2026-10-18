@@ -19,6 +19,7 @@ use super::{
         effect::{backdrop_blur_alpha, popup_blur_element},
         visual::ViewBlurParameters,
     },
+    popup::effective_geometry,
 };
 use crate::{
     capture::ScenePurpose,
@@ -633,8 +634,9 @@ impl ShellState {
                                 ),
                                 _ => (1.0, self.protocol_blur_for_appearance(appearance)),
                             };
-                            let projection =
-                                frame.geometry().popup_projection(offset, popup.geometry());
+                            let projection = frame
+                                .geometry()
+                                .popup_projection(offset, effective_geometry(&popup));
                             SceneSurface {
                                 surface: popup.wl_surface().clone(),
                                 location: projection.surface_location,
@@ -1174,7 +1176,9 @@ impl ShellState {
                     } else {
                         (1.0, self.protocol_blur_for_appearance(appearance))
                     };
-                    let projection = frame.geometry().popup_projection(offset, popup.geometry());
+                    let projection = frame
+                        .geometry()
+                        .popup_projection(offset, effective_geometry(&popup));
                     elements.push(SceneElement::Surface(SceneSurface {
                         surface: popup.wl_surface().clone(),
                         location: projection.surface_location,
@@ -1552,7 +1556,7 @@ impl ShellState {
             let mut surfaces = PopupManager::popups_for_surface(&root)
                 .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
                 .map(|(popup, offset)| {
-                    let projection = geometry.popup_projection(offset, popup.geometry());
+                    let projection = geometry.popup_projection(offset, effective_geometry(&popup));
                     (
                         popup.wl_surface().clone(),
                         projection.surface_location,
