@@ -186,23 +186,15 @@ impl LayerScene {
                             mask.location += Point::from(sample.offset);
                         }
                     }
-                    // retained at its settled strength rather than this frame's,
-                    // for the reason a cached image carries no transition alpha
-                    // either: a close re-derives its own alpha from 1.0, so a
-                    // faded value here would attenuate twice
-                    self.records[index].presented_blur = Some(blur.clone());
                     if let Some(sample) = sample {
                         blur.alpha *= sample.alpha;
                     }
+                    self.records[index].presented_blur = Some(blur.clone());
                     elements.push(SceneElement::Blur(blur));
                 }
                 // below the surface and below its backdrop, so nothing a root
                 // casts is drawn over the root casting it
                 if let Some(mut cast) = layer_shadow_element(&mut self.records[index], shadow) {
-                    // retained at settled strength for the reason the backdrop
-                    // is: the close re-derives its own alpha from 1.0, and a
-                    // faded value here would attenuate twice
-                    self.records[index].presented_shadow = Some(cast.clone());
                     if let Some(sample) = sample {
                         let offset = Point::from(sample.offset);
                         cast.geometry.loc += offset;
@@ -210,10 +202,15 @@ impl LayerScene {
                         cast.content.loc += offset;
                         cast.fill = cast.fill.scaled(sample.alpha);
                     }
+                    self.records[index].presented_shadow = Some(cast.clone());
                     elements.push(SceneElement::Border(cast));
                 }
-                if let Some(request) = layer_dim_around(&self.records[index]) {
-                    elements.extend(request.at(sample.map_or(1.0, |sample| sample.visibility)));
+                self.records[index].presented_dim = None;
+                if let Some(SceneElement::DimAround(dim)) = layer_dim_around(&self.records[index])
+                    .and_then(|request| request.at(sample.map_or(1.0, |sample| sample.visibility)))
+                {
+                    self.records[index].presented_dim = Some(dim.clone());
+                    elements.push(SceneElement::DimAround(dim));
                 }
             } else if let Some(index) = popup_index {
                 let record = &self.records[index];
