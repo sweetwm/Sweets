@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+
 use smithay::{
     desktop::{
         LayerSurface, PopupKind, PopupManager, WindowSurfaceType, find_popup_root_surface,
@@ -133,24 +135,34 @@ impl LayerScene {
         let surfaces = self.scene_surfaces(layers, global_blur);
         let mut elements = Vec::with_capacity(surfaces.len());
         let mut animating = Vec::new();
-        let mut blocked_roots = Vec::new();
         for mut surface in surfaces {
-            let root_index = self.records.iter().position(|record| {
-                record.mapped && record.surface.wl_surface() == &surface.surface
-            });
+            let Some(index) = self.record_index_for_surface(&surface.surface) else {
+                continue;
+            };
+            let record = &self.records[index];
+            let root_index = (record.surface.wl_surface() == &surface.surface).then_some(index);
             let popup_index = root_index
                 .is_none()
-                .then(|| self.record_index_for_surface(&surface.surface))
-                .flatten()
-                .filter(|index| xdg_popup_matches(&self.records[*index], &surface.surface));
-            // a root and its popups are one object here too, so a blocked root
-            // takes its popups and its backdrop effect with it and one opaque
-            // rectangle stands in for the whole of it
-            if let Some(index) = root_index.or(popup_index)
-                && purpose.blocks(self.records[index].appearance.block_out_from())
-            {
-                if root_index.is_some() {
-                    blocked_roots.push(index);
+                .then_some(index)
+                .filter(|_| xdg_popup_matches(record, &surface.surface));
+            let layer = record.layer;
+            let map_order = record.map_order;
+            let mut push = |element| elements.push((layer, map_order, element));
+            if purpose.blocks(record.appearance.block_out_from()) {
+                if root_index.is_some()
+                    && let Some(outer) = Self::outer_of(record.geometry)
+                    && let Some(output) = record.resolved_output.as_ref()
+                {
+                    push(SceneElement::Border(
+                        crate::shell::appearance::visual::block_out_fill(
+                            record.block_out_id.clone(),
+                            Default::default(),
+                            Rectangle::new(outer.location.into(), outer.size.into()),
+                            &output.name(),
+                            false,
+                            false,
+                        ),
+                    ));
                 }
                 continue;
             }
@@ -176,7 +188,7 @@ impl LayerScene {
             let popup_surface = surface.surface.clone();
             let popup_geometry = surface.visibility;
             let output_name = surface.output_name.clone();
-            elements.push(SceneElement::Surface(surface));
+            push(SceneElement::Surface(surface));
             if let Some(index) = root_index {
                 if let Some(mut blur) = layer_blur_element(&mut self.records[index], global_blur) {
                     if let Some(sample) = sample {
@@ -189,7 +201,7 @@ impl LayerScene {
                         blur.alpha *= sample.alpha;
                     }
                     self.records[index].presented_blur = Some(blur.clone());
-                    elements.push(SceneElement::Blur(blur));
+                    push(SceneElement::Blur(blur));
                 }
                 // below the surface and below its backdrop, so nothing a root
                 // casts is drawn over the root casting it
@@ -202,14 +214,14 @@ impl LayerScene {
                         cast.fill = cast.fill.scaled(sample.alpha);
                     }
                     self.records[index].presented_shadow = Some(cast.clone());
-                    elements.push(SceneElement::Border(cast));
+                    push(SceneElement::Border(cast));
                 }
                 self.records[index].presented_dim = None;
                 if let Some(SceneElement::DimAround(dim)) = layer_dim_around(&self.records[index])
                     .and_then(|request| request.at(sample.map_or(1.0, |sample| sample.visibility)))
                 {
                     self.records[index].presented_dim = Some(dim.clone());
-                    elements.push(SceneElement::DimAround(dim));
+                    push(SceneElement::DimAround(dim));
                 }
             } else if let Some(index) = popup_index {
                 let record = &self.records[index];
@@ -231,41 +243,29 @@ impl LayerScene {
                     if let Some(sample) = sample {
                         blur.alpha *= sample.alpha;
                     }
-                    elements.push(SceneElement::Blur(blur));
+                    push(SceneElement::Blur(blur));
                 }
             }
         }
-        // one damage element per animating root, after the content it sweeps.
-        // sorted first: `dedup` only removes adjacent duplicates, and a root
-        // drawn for more than one output would otherwise damage twice
         animating.sort_unstable();
         animating.dedup();
-        elements.extend(
-            animating
-                .into_iter()
-                .filter_map(|index| self.open_damage(index))
-                .map(SceneElement::Damage),
-        );
-        // placed after the live roots for the same reason the fill replacing a
-        // window is placed where its run was: it stands exactly where the root
-        // it replaces was drawn
-        elements.extend(blocked_roots.into_iter().filter_map(|index| {
+        elements.extend(animating.into_iter().filter_map(|index| {
             let record = &self.records[index];
-            let outer = Self::outer_of(record.geometry)?;
-            let output_name = record.resolved_output.as_ref()?.name();
-            Some(SceneElement::Border(
-                crate::shell::appearance::visual::block_out_fill(
-                    record.block_out_id.clone(),
-                    Default::default(),
-                    Rectangle::new(outer.location.into(), outer.size.into()),
-                    &output_name,
-                    false,
-                    false,
-                ),
-            ))
+            self.open_damage(index)
+                .map(|damage| (record.layer, record.map_order, SceneElement::Damage(damage)))
         }));
         elements.extend(self.close_scene_elements_for(layers, purpose));
+        // stable sorting keeps each root, its popups and its effects in one run
+        elements.sort_by_key(|(layer, order, _)| {
+            (
+                layers.iter().position(|candidate| candidate == layer),
+                Reverse(*order),
+            )
+        });
         elements
+            .into_iter()
+            .map(|(_, _, element)| element)
+            .collect()
     }
 
     /// the layer surface under `point`, if any of `layers` holds one there

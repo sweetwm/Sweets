@@ -49,6 +49,7 @@ impl LayerScene {
             resolved_output: Some(resolved_output),
             popup_roots: Vec::new(),
             in_map: false,
+            map_order: 0,
             mapped: false,
             layer: state.layer,
             keyboard_interactivity: state.keyboard_interactivity,

@@ -23,12 +23,18 @@ impl LayerScene {
     }
 
     pub(super) fn map_record(&mut self, index: usize) -> Result<(), String> {
+        if self.records[index].in_map {
+            return Ok(());
+        }
         let Some(output) = self.records[index].resolved_output.clone() else {
             return Ok(());
         };
         layer_map_for_output(&output)
             .map_layer(&self.records[index].surface)
             .map_err(|error| error.to_string())?;
+        // Smithay stacks each new map above the surfaces already in its layer map
+        self.map_order = self.map_order.saturating_add(1);
+        self.records[index].map_order = self.map_order;
         self.records[index].in_map = true;
         Ok(())
     }
