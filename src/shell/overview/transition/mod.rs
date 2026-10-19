@@ -95,7 +95,7 @@ impl ShellState {
             .overview
             .as_ref()
             .map_or(1.0, |transition| {
-                transition.progress(output, scene && !self.presentation.holds_configures()) as f32
+                transition.progress(output, scene && self.overview_camera_can_advance()) as f32
             })
     }
 
@@ -112,7 +112,7 @@ impl ShellState {
                 transition.effect_strength(
                     output,
                     workspace,
-                    scene && !self.presentation.holds_configures(),
+                    scene && self.overview_camera_can_advance(),
                 )
             })
     }
@@ -122,15 +122,26 @@ impl ShellState {
         purpose: crate::capture::ScenePurpose,
     ) -> Option<super::OverviewPresentation> {
         if let Some(transition) = &self.presentation.overview {
-            return Some(
-                transition.tiles(!purpose.may_block() && !self.presentation.holds_configures()),
-            );
+            let mut tiles =
+                transition.tiles(!purpose.may_block() && self.overview_camera_can_advance());
+            self.project_overview_drag(&mut tiles);
+            return Some(tiles);
         }
         self.presented_overview()
     }
 
+    fn overview_camera_can_advance(&self) -> bool {
+        !self.presentation.holds_configures() && self.overview_drag.is_none()
+    }
+
+    pub(in crate::shell) fn resume_overview_camera_after_move(&mut self) {
+        if self.overview_open() && self.presentation.overview.is_some() {
+            self.stage_resize_transaction();
+        }
+    }
+
     pub(in crate::shell) fn prepare_overview_frame(&mut self, output: &str, at: Duration) -> bool {
-        if self.presentation.holds_configures() {
+        if !self.overview_camera_can_advance() {
             return false;
         }
         self.presentation
@@ -140,7 +151,7 @@ impl ShellState {
     }
 
     pub(in crate::shell) fn accept_overview_frame(&mut self, output: &str) -> bool {
-        if self.presentation.holds_configures() {
+        if !self.overview_camera_can_advance() {
             return false;
         }
         let accepted = self
@@ -162,7 +173,7 @@ impl ShellState {
     }
 
     pub(in crate::shell) fn overview_paces_output(&self, output: &str) -> bool {
-        !self.presentation.holds_configures()
+        self.overview_camera_can_advance()
             && self
                 .presentation
                 .overview

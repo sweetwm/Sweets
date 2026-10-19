@@ -54,7 +54,7 @@ fn centered_single_stack_prospective_slot_matches_the_mapped_target() {
     for index in 1..=2 {
         let entering = desktop.create_view(false).expect("available view id");
         let workspace = desktop.view(entering).expect("new view").workspace;
-        let preview = desktop.prospective_slot(workspace, entering, index);
+        let preview = desktop.prospective_slot(workspace, entering, index, None);
         assert_eq!(preview, desktop.initial_tiled_target(entering));
         assert!(desktop.map_view(entering));
         assert_eq!(desktop.target(entering), preview);

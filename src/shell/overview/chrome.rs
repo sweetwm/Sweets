@@ -18,10 +18,12 @@ pub(in crate::shell) struct OverviewVisuals {
 struct TileVisual {
     fill: Id,
     ring: Id,
+    hover: Id,
     commit: CommitCounter,
     last: (
         Rectangle<i32, Logical>,
         sweets_config::OverviewConfig,
+        bool,
         bool,
         f32,
     ),
@@ -34,6 +36,7 @@ impl OverviewVisuals {
         config: sweets_config::OverviewConfig,
         desktop: &DesktopState,
         progress: &[(String, f32)],
+        pointer: Option<smithay::utils::Point<f64, Logical>>,
     ) -> Vec<SceneElement> {
         self.tiles.retain(|(output, workspace), _| {
             tiles
@@ -51,13 +54,15 @@ impl OverviewVisuals {
                 .iter()
                 .find(|(name, _)| *name == tile.output_name)
                 .map_or(1.0, |(_, alpha)| *alpha);
-            let parameters = (geometry, config, tile.selected, alpha);
+            let hovered = pointer.is_some_and(|point| logical.contains(point));
+            let parameters = (geometry, config, tile.selected, hovered, alpha);
             let visual = self
                 .tiles
                 .entry((tile.output_name.clone(), tile.workspace))
                 .or_insert_with(|| TileVisual {
                     fill: Id::new(),
                     ring: Id::new(),
+                    hover: Id::new(),
                     commit: CommitCounter::default(),
                     last: parameters,
                 });
@@ -82,6 +87,29 @@ impl OverviewVisuals {
                     config.corner_radius(),
                     &tile.output_name,
                     alpha,
+                )));
+            }
+            if hovered && config.selected_width() > 0 {
+                let width = config.selected_width();
+                let content = Rectangle::new(
+                    geometry.loc + smithay::utils::Point::from((width, width)),
+                    (
+                        (geometry.size.w - width * 2).max(1),
+                        (geometry.size.h - width * 2).max(1),
+                    )
+                        .into(),
+                );
+                elements.push(SceneElement::Border(border(
+                    visual.hover.clone(),
+                    visual.commit,
+                    SceneFillKind::Ring,
+                    geometry,
+                    content,
+                    width,
+                    config.selected(),
+                    config.corner_radius(),
+                    &tile.output_name,
+                    alpha * 0.5,
                 )));
             }
             elements.push(SceneElement::Border(border(

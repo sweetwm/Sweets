@@ -231,7 +231,10 @@ impl State {
                 }
             }
         }
-        if self.overview_owns_input() && (target.is_none() || self.overview_press.is_some()) {
+        if !self.pointer.is_grabbed()
+            && self.overview_owns_input()
+            && (target.is_none() || self.overview_press.is_some())
+        {
             if button == super::grab::BTN_LEFT {
                 match state {
                     ButtonState::Pressed => self.begin_overview_click(),
@@ -239,6 +242,9 @@ impl State {
                 }
             } else if state == ButtonState::Pressed {
                 self.input.suppress_button(button);
+                if button == 0x112 {
+                    self.close_overview_window_under_pointer();
+                }
             }
             return None;
         }
@@ -627,6 +633,9 @@ impl State {
             && !self.pointer().is_grabbed();
         let previous = self.input.pointer_location;
         self.input.pointer_location = location;
+        if matches!(relocation, PointerRelocation::Input(_)) {
+            self.advance_overview_press();
+        }
         if self.is_session_locked() {
             self.update_keyboard_focus();
         } else if !relocation.preserves_explicit_focus() && !self.pointer().is_grabbed() {
@@ -693,8 +702,12 @@ impl State {
             .iter()
             .any(|geometry| geometry.to_f64().contains(location));
         let target = on_output.then(|| self.surface_under(location)).flatten();
+        let hover = (target.is_none() && self.overview_owns_input() && !self.is_session_locked())
+            .then_some(location);
+        self.shell.update_overview_pointer(hover);
         if target.is_none()
             && self.overview_owns_input()
+            && !self.pointer.is_grabbed()
             && self.input.cursor_image != CursorImageStatus::default_named()
         {
             self.set_cursor_image(CursorImageStatus::default_named());

@@ -200,6 +200,18 @@ impl PresentedScene {
         self.held.as_ref().map(|held| held.overview.as_ref())
     }
 
+    pub(in crate::shell) fn retain_overview_drag(
+        &mut self,
+        view: ViewId,
+        output: &str,
+        workspace: crate::desktop::WorkspaceId,
+    ) {
+        let Some(tiles) = self.held.as_mut().and_then(|held| held.overview.as_mut()) else {
+            return;
+        };
+        crate::shell::overview::move_view_to_tile(tiles, view, output, workspace);
+    }
+
     pub(super) fn view(&self, view_id: ViewId) -> Option<&PresentedView> {
         self.views.get(&view_id)
     }

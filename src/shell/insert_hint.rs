@@ -89,7 +89,11 @@ impl ShellState {
 
     /// re-resolves where this grab would drop. Asks the same resolver the
     /// release does, so the hint cannot name a slot the drop would not take
-    pub(super) fn refresh_insert_hint(&mut self, grab: &TiledMove, point: (f64, f64)) {
+    pub(super) fn refresh_insert_hint(
+        &mut self,
+        grab: &TiledMove,
+        point: crate::desktop::MovePoint,
+    ) {
         if self.insert_hint.paint.is_none() {
             return;
         }

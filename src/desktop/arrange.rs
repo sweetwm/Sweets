@@ -153,7 +153,7 @@ impl DesktopState {
         point: (f64, f64),
         lowest: usize,
     ) -> Option<usize> {
-        let prospect = self.prospect(workspace, entering)?;
+        let prospect = self.prospect(workspace, entering, None)?;
         if prospect.projection.len() == 0 {
             return None;
         }
@@ -174,18 +174,24 @@ impl DesktopState {
         workspace: WorkspaceRef,
         entering: ViewId,
         index: usize,
+        bounds: Option<LayoutRect>,
     ) -> Option<LayoutRect> {
-        let prospect = self.prospect(workspace, entering)?;
+        let prospect = self.prospect(workspace, entering, bounds)?;
         self.prospective_slot_in(&prospect, prospect.projection.index_before(index))
     }
 
-    fn prospect(&self, workspace: WorkspaceRef, entering: ViewId) -> Option<Prospect<'_>> {
+    fn prospect(
+        &self,
+        workspace: WorkspaceRef,
+        entering: ViewId,
+        bounds: Option<LayoutRect>,
+    ) -> Option<Prospect<'_>> {
         let record = self.workspace(workspace)?;
         // a strip classifies a drop against its shown columns instead
         if record.layout == LayoutKind::Scrolling {
             return None;
         }
-        let bounds = record.last_bounds?;
+        let bounds = record.last_bounds.or(bounds)?;
         let projection = self.project_tiled_order(&record.tiled_order, None, Some(entering));
         Some(Prospect {
             record,

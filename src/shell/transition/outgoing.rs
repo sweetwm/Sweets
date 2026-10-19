@@ -30,6 +30,7 @@ impl OutgoingPresentation {
         block_out_id: smithay::backend::renderer::element::Id,
     ) -> Self {
         Self {
+            overview_tile: captured.overview_tile,
             view_id,
             output_name,
             kind,
@@ -371,6 +372,7 @@ mod tests {
 
     fn cover(kind: OutgoingKind, barrier: &Barrier) -> OutgoingPresentation {
         OutgoingPresentation {
+            overview_tile: None,
             view_id: crate::desktop::ViewId::for_test(7),
             output_name: "test".to_owned(),
             kind,

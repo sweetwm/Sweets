@@ -313,8 +313,9 @@ impl DesktopState {
         kind: GrabKind,
         aspect: Option<AspectRatio>,
         delta: (i32, i32),
-        pointer: (f64, f64),
+        pointer: impl Into<super::MovePoint>,
     ) -> bool {
+        let pointer = pointer.into();
         if !self.is_focusable(id) || !self.is_floating(id) || self.is_covering(id) {
             return false;
         }
@@ -327,14 +328,12 @@ impl DesktopState {
         // a move belongs to whichever output the pointer is over; a resize
         // cannot change output, so it keeps the view's own
         let output = match kind {
-            GrabKind::Move => self
-                .output_workspace_at(pointer)
-                .map(|(output, _, _)| output),
+            GrabKind::Move => self.move_destination(pointer).map(|(output, _, _)| output),
             GrabKind::Resize(_) => None,
         };
         let bounds = match kind {
             GrabKind::Move => self
-                .output_workspace_at(pointer)
+                .move_destination(pointer)
                 .map(|(_, _, work_area)| work_area)
                 .or_else(|| self.bounds_for_view(id)),
             GrabKind::Resize(_) => self.bounds_for_view(id),
@@ -365,7 +364,8 @@ impl DesktopState {
             Some(ResizeAxis::Vertical) => (SnapEdges::Fixed, snap_edges(kind).1),
             None => snap_edges(kind),
         };
-        let geometry = self.snap_floating_geometry(id, geometry, snap, output);
+        let geometry =
+            self.snap_floating_geometry(id, geometry, snap, output, pointer.projected_workspace());
         let geometry = match (kind, aspect, driver) {
             (GrabKind::Resize(edges), Some(ratio), Some(driver)) => {
                 aspect_geometry(origin, geometry, edges, ratio, driver)
@@ -463,12 +463,17 @@ impl DesktopState {
         LayoutRect::new(location, size)
     }
 
-    pub(crate) fn finish_floating_move(&mut self, id: ViewId, point: (f64, f64)) -> bool {
+    pub(crate) fn finish_floating_move(
+        &mut self,
+        id: ViewId,
+        point: impl Into<super::MovePoint>,
+    ) -> bool {
+        let point = point.into();
         self.clear_move_overlay(id);
         if !self.is_focusable(id) || !self.is_floating(id) || self.is_covering(id) {
             return false;
         }
-        let Some((output, workspace, _)) = self.output_workspace_at(point) else {
+        let Some((output, workspace, _)) = self.move_destination(point) else {
             return false;
         };
         self.move_view_between_workspaces_at(
