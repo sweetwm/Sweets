@@ -27,7 +27,7 @@ impl State {
         }
     }
 
-    pub(in crate::protocol) fn sync_surface_output_membership(&self) {
+    pub(crate) fn sync_surface_output_membership(&self) {
         for assignment in self.surface_output_assignments() {
             let assigned_output = self
                 .outputs

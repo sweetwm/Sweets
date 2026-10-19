@@ -325,6 +325,7 @@ mod tests {
 
     fn effect(regions: Option<Vec<Rectangle<i32, smithay::utils::Logical>>>) -> SceneBlur {
         SceneBlur {
+            snapshot_alpha: None,
             snapshot_owner: None,
             id: Id::new(),
             commit: Default::default(),

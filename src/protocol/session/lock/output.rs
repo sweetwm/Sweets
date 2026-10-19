@@ -69,6 +69,7 @@ impl LockOutput {
 
     fn scene_surface(&self) -> Option<SceneSurface> {
         Some(SceneSurface {
+            snapshot_opacity: None,
             surface: self.mapped_surface()?,
             location: self.output.current_location(),
             clip: Some(self.geometry()),

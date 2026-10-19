@@ -288,6 +288,7 @@ impl ViewVisual {
             self.blur.commit.increment();
         }
         SceneBlur {
+            snapshot_alpha: None,
             snapshot_owner: None,
             id: self.blur.id.clone(),
             commit: self.blur.commit,

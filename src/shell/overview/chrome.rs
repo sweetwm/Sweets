@@ -19,7 +19,12 @@ struct TileVisual {
     fill: Id,
     ring: Id,
     commit: CommitCounter,
-    last: (Rectangle<i32, Logical>, sweets_config::OverviewConfig, bool),
+    last: (
+        Rectangle<i32, Logical>,
+        sweets_config::OverviewConfig,
+        bool,
+        f32,
+    ),
 }
 
 impl OverviewVisuals {
@@ -28,6 +33,7 @@ impl OverviewVisuals {
         tiles: &[OverviewTile],
         config: sweets_config::OverviewConfig,
         desktop: &DesktopState,
+        progress: &[(String, f32)],
     ) -> Vec<SceneElement> {
         self.tiles.retain(|(output, workspace), _| {
             tiles
@@ -41,7 +47,11 @@ impl OverviewVisuals {
             };
             let logical = tile.projection.tile_logical(bounds);
             let geometry = Rectangle::new(logical.loc.to_i32_round(), logical.size.to_i32_round());
-            let parameters = (geometry, config, tile.selected);
+            let alpha = progress
+                .iter()
+                .find(|(name, _)| *name == tile.output_name)
+                .map_or(1.0, |(_, alpha)| *alpha);
+            let parameters = (geometry, config, tile.selected, alpha);
             let visual = self
                 .tiles
                 .entry((tile.output_name.clone(), tile.workspace))
@@ -71,6 +81,7 @@ impl OverviewVisuals {
                     config.selected(),
                     config.corner_radius(),
                     &tile.output_name,
+                    alpha,
                 )));
             }
             elements.push(SceneElement::Border(border(
@@ -83,6 +94,7 @@ impl OverviewVisuals {
                 config.tile(),
                 config.corner_radius(),
                 &tile.output_name,
+                alpha,
             )));
         }
         elements
@@ -103,12 +115,14 @@ fn border(
     color: sweets_config::Rgba,
     radius: i32,
     output: &str,
+    alpha: f32,
 ) -> SceneBorder {
     SceneBorder {
         id,
         commit,
         kind,
-        fill: BorderFill::solid(super::super::appearance::border::premultiplied(color).into()),
+        fill: BorderFill::solid(super::super::appearance::border::premultiplied(color).into())
+            .scaled(alpha),
         geometry,
         shape: geometry,
         content,

@@ -1,0 +1,63 @@
+use crate::{
+    desktop::ViewId,
+    shell::{SceneSurface, ShellState},
+};
+
+use super::{OverviewPresentation, spill};
+
+impl ShellState {
+    pub(in crate::shell) fn project_scene_surfaces(
+        &self,
+        overview: Option<&OverviewPresentation>,
+        id: ViewId,
+        scene: &mut Vec<SceneSurface>,
+    ) {
+        let Some(tile) =
+            overview.and_then(|tiles| tiles.iter().find(|tile| tile.views.contains(&id)))
+        else {
+            return;
+        };
+        let strength = self.overview_effect_strength(&tile.output_name, tile.workspace, false);
+        let outputs = self.overview_outputs();
+        let mut extra: Vec<SceneSurface> = Vec::new();
+        for surface in scene.iter_mut() {
+            let bounds = spill::surface_bounds(surface);
+            let pieces = if strength > 0.0 && surface.opacity > 0.0 && !surface.exclusive_output {
+                bounds.map_or_else(Vec::new, |bounds| spill::pieces(tile, bounds, &outputs))
+            } else {
+                Vec::new()
+            };
+            let mut visibility = bounds
+                .map(|bounds| tile.projection.visibility(bounds))
+                .unwrap_or_default();
+            let mut recipients: Vec<SceneSurface> = Vec::new();
+            for piece in pieces {
+                if piece.output_name == tile.output_name {
+                    visibility = if visibility.size.w > 0 && visibility.size.h > 0 {
+                        visibility.merge(piece.visibility)
+                    } else {
+                        piece.visibility
+                    };
+                } else if let Some(recipient) = recipients
+                    .iter_mut()
+                    .find(|recipient| recipient.output_name == piece.output_name)
+                {
+                    recipient.visibility = recipient
+                        .visibility
+                        .map(|bounds| bounds.merge(piece.visibility));
+                } else {
+                    let mut recipient = surface.clone();
+                    recipient.output_name = piece.output_name;
+                    recipient.visibility = Some(piece.visibility);
+                    recipient.exclusive_output = true;
+                    recipients.push(recipient);
+                }
+            }
+            surface.visibility = Some(visibility);
+            surface.output_name.clone_from(&tile.output_name);
+            surface.exclusive_output = true;
+            extra.extend(recipients);
+        }
+        scene.extend(extra);
+    }
+}

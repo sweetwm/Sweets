@@ -32,6 +32,16 @@ impl State {
         }
     }
 
+    pub(crate) fn settle_overview_for_reload(&mut self) {
+        let owned = self.overview_owns_input();
+        if self.shell.settle_overview_transition() {
+            if owned && !self.overview_owns_input() {
+                self.finish_overview_change();
+            }
+            self.request_redraw();
+        }
+    }
+
     pub(crate) fn replace_overview_config(&mut self, config: sweets_config::OverviewConfig) {
         self.shell.replace_overview_config(config);
         self.request_redraw();

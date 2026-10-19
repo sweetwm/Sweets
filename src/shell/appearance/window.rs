@@ -161,6 +161,7 @@ impl WindowVisualFrame<'_> {
                 .or_else(|| Some(Rectangle::new(output.loc, (0, 0).into())))
         });
         SceneSurface {
+            snapshot_opacity: None,
             surface: self.root.clone(),
             location: self.geometry.surface_location(),
             clip,

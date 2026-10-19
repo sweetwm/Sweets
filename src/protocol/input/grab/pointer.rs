@@ -168,9 +168,9 @@ impl PointerGrab<State> for WindowGrab {
             if finish.topology_changed {
                 data.sync_workspace_protocol();
                 data.sync_foreign_toplevel_protocol();
-                data.sync_surface_output_membership();
             }
         }
+        data.sync_surface_output_membership();
         data.window_grab_ended = true;
         data.set_cursor_image(smithay::input::pointer::CursorImageStatus::default_named());
         data.redraw_requested = true;

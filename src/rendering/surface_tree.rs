@@ -5,7 +5,10 @@ use smithay::{
         utils::{Buffer as RendererBuffer, RendererSurfaceStateUserData},
     },
     utils::{Logical, Physical, Point, Rectangle, Scale},
-    wayland::compositor::{TraversalAction, with_surface_tree_downward},
+    wayland::{
+        alpha_modifier::AlphaModifierSurfaceCachedState,
+        compositor::{TraversalAction, with_surface_tree_downward},
+    },
 };
 
 use crate::shell::SceneSurface;
@@ -18,6 +21,7 @@ use crate::{color::description::ColorTarget, protocol::color_management::committ
 
 pub(super) struct SurfaceTreeNode {
     pub(super) surface: ColorSurfaceElement,
+    pub(super) snapshot_alpha: Option<f32>,
     pub(super) blur: Option<blur::BlurRenderElement>,
     pub(super) blur_source: Option<crate::shell::SceneBlur>,
 }
@@ -124,6 +128,10 @@ fn render_internal(
             location.physical += view.offset.to_f64().to_physical(scale);
             location.logical += view.offset;
             drop(guard);
+            let snapshot_alpha = scene.snapshot_opacity.map(|opacity| {
+                let mut modifier = states.cached_state.get::<AlphaModifierSurfaceCachedState>();
+                opacity * modifier.current().multiplier_f32().unwrap_or(1.0)
+            });
             let element = match WaylandSurfaceRenderElement::from_surface(
                 renderer,
                 surface,
@@ -168,6 +176,7 @@ fn render_internal(
             });
             nodes.push(SurfaceTreeNode {
                 surface: element,
+                snapshot_alpha,
                 blur: effect,
                 blur_source,
             });

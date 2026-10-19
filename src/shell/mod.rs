@@ -402,6 +402,7 @@ impl ShellState {
 
     /// captures the presentation an output-topology change is about to replace
     pub(crate) fn begin_output_sync(&mut self) {
+        self.settle_overview_transition();
         self.capture_resize_presentation();
     }
 

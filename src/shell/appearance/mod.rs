@@ -497,6 +497,7 @@ impl ShellState {
 
     pub(crate) fn global_protocol_blur(&self) -> Option<super::SceneProtocolBlur> {
         self.blur.enabled().then_some(super::SceneProtocolBlur {
+            snapshot_alpha: None,
             mode: self.blur.mode(),
             strength: self.blur.strength(),
             finish: self.blur.finish(),

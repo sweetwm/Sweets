@@ -69,6 +69,7 @@ impl State {
     pub(in crate::protocol) fn input_method_scene_surface(&self) -> Option<SceneSurface> {
         let placement = self.input_method_popup_placement()?;
         Some(SceneSurface {
+            snapshot_opacity: None,
             surface: placement.surface,
             location: placement.root_location,
             clip: Some(placement.output_bounds),

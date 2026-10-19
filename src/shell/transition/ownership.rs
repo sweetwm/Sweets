@@ -35,6 +35,7 @@ pub(in crate::shell) enum PresentationOwner {
     Outgoing,
     WorkspaceTransition,
     SpecialWorkspace,
+    Overview,
     /// an interactive move overlay owns the dragged window.
     MoveOverlay,
     /// a pointer-driven tiled or floating resize owns the layout.
@@ -46,13 +47,14 @@ pub(in crate::shell) enum PresentationOwner {
 impl PresentationOwner {
     /// every owner, so the settle path can be driven from the same list the
     /// owner question is answered from.
-    const EVERY: [Self; 9] = [
+    const EVERY: [Self; 10] = [
         Self::Transaction,
         Self::QueuedTransaction,
         Self::Opening,
         Self::Outgoing,
         Self::WorkspaceTransition,
         Self::SpecialWorkspace,
+        Self::Overview,
         Self::MoveOverlay,
         Self::InteractiveResize,
         Self::GeometryMotion,
@@ -73,6 +75,7 @@ impl PresentationOwner {
             | Self::Outgoing
             | Self::WorkspaceTransition
             | Self::SpecialWorkspace
+            | Self::Overview
             | Self::GeometryMotion => true,
         }
     }
@@ -106,6 +109,9 @@ impl ShellState {
         }
         if !self.presentation.workspaces.is_empty() {
             return Some(PresentationOwner::WorkspaceTransition);
+        }
+        if self.presentation.overview.is_some() {
+            return Some(PresentationOwner::Overview);
         }
         if self.presentation.special.is_some() {
             return Some(PresentationOwner::SpecialWorkspace);
@@ -141,6 +147,7 @@ impl ShellState {
                     self.settle_numbered_workspace_transitions()
                 }
                 PresentationOwner::SpecialWorkspace => self.settle_special_workspace_transition(),
+                PresentationOwner::Overview => self.settle_overview_transition(),
                 // covers both geometry motions and the visual phase owning them.
                 PresentationOwner::GeometryMotion => self.settle_window_relayout(),
             };
@@ -158,9 +165,11 @@ impl ShellState {
         timed_out: bool,
     ) -> WorkspaceHandoff {
         if timed_out {
+            self.settle_overview_transition();
             self.settle_workspace_transitions();
             return WorkspaceHandoff::None;
         }
+        self.handoff_overview_transition();
         let numbered = self.handoff_workspace_switches(source_order, target_order);
         let special = self.handoff_special_workspace_transition(source_order, target_order);
         if numbered {

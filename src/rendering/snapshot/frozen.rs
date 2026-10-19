@@ -42,18 +42,19 @@ impl ViewImageCache {
         target: &SnapshotOutputSpace,
         fill: &FillPixel,
     ) -> Result<FrozenLayerImage, SnapshotRenderError> {
-        let elements = {
+        let (elements, separate_surfaces) = {
             let snapshots = self.snapshots.borrow();
             let snapshot = snapshots
                 .get(&image)
                 .filter(|image| image.has_content)
                 .ok_or(SnapshotRenderError::EmptyContent)?;
             let held = snapshot.relocation_from(target);
-            snapshot
+            let elements = snapshot
                 .elements
                 .iter()
                 .map(|element| relocated(element, held, target).into_owned())
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (elements, snapshot.separate_surfaces)
         };
         let mut image = FrozenLayerImage { planes: Vec::new() };
         let mut pixels = Vec::new();
@@ -63,7 +64,12 @@ impl ViewImageCache {
                     image.flush(renderer, &mut pixels, target.scale())?;
                     image.planes.push(Plane::Backdrop(effect));
                 }
-                element => pixels.extend(element.render(renderer, target, fill, 1.0)),
+                element => {
+                    pixels.extend(element.render(renderer, target, fill, 1.0));
+                    if separate_surfaces {
+                        image.flush(renderer, &mut pixels, target.scale())?;
+                    }
+                }
             }
         }
         image.flush(renderer, &mut pixels, target.scale())?;
@@ -148,7 +154,7 @@ fn pixel_element(
     scale: f64,
 ) -> Option<SceneRenderElement> {
     let location = bounds.loc + offset;
-    // round the intermediate destination outward, then restore its exact pixel extent
+    // Round the intermediate destination outward, then restore its exact pixel extent.
     let size = bounds.size.to_f64().to_logical(scale).to_i32_ceil();
     let texture = TextureRenderElement::from_texture_buffer(
         location.to_f64(),

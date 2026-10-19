@@ -79,6 +79,8 @@ pub(crate) struct SceneSurface {
     pub(crate) damage_policy: SurfaceDamagePolicy,
     pub(crate) rounding: Option<SceneRounding>,
     pub(crate) opacity: f32,
+    /// source appearance before a compositor-only reveal
+    pub(crate) snapshot_opacity: Option<f32>,
     pub(crate) protocol_blur: Option<SceneProtocolBlur>,
     pub(crate) optimized_blur_source: bool,
     pub(crate) exclusive_output: bool,
@@ -87,6 +89,7 @@ pub(crate) struct SceneSurface {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SceneProtocolBlur {
+    pub(crate) snapshot_alpha: Option<f32>,
     pub(crate) mode: sweets_config::BlurMode,
     pub(crate) strength: sweets_config::BlurStrength,
     pub(crate) finish: sweets_config::BlurFinish,
@@ -103,6 +106,7 @@ pub(crate) struct SceneRounding {
 
 #[derive(Clone)]
 pub(crate) struct SceneBlur {
+    pub(crate) snapshot_alpha: Option<f32>,
     pub(crate) snapshot_owner: Option<super::ImageId>,
     pub(crate) id: Id,
     pub(crate) commit: CommitCounter,
@@ -582,6 +586,7 @@ impl ShellState {
             self.special_blur_visual.last = Some(parameters);
         }
         Some(SceneElement::Blur(SceneBlur {
+            snapshot_alpha: None,
             snapshot_owner: None,
             id: self.special_blur_visual.id.clone(),
             commit: self.special_blur_visual.commit,
@@ -638,6 +643,7 @@ impl ShellState {
                                 .geometry()
                                 .popup_projection(offset, effective_geometry(&popup));
                             SceneSurface {
+                                snapshot_opacity: None,
                                 surface: popup.wl_surface().clone(),
                                 location: projection.surface_location,
                                 clip: frame.output_clip(),
@@ -682,7 +688,7 @@ impl ShellState {
 
     /// assembles the scene for one purpose
     pub(crate) fn scene_elements(&mut self, purpose: ScenePurpose) -> Vec<SceneElement> {
-        let overview = self.presented_overview();
+        let overview = self.overview_scene(purpose);
         let ids = self.visual_presentation_order();
         let visually_focused = self.visually_focused_view();
         // off in an ordinary session; see `audit::CoverageProbe`.
@@ -714,6 +720,7 @@ impl ShellState {
                 presentation.view_id(),
                 &mut elements,
                 start,
+                purpose,
             );
         }
         for id in ids {
@@ -1180,6 +1187,7 @@ impl ShellState {
                         .geometry()
                         .popup_projection(offset, effective_geometry(&popup));
                     elements.push(SceneElement::Surface(SceneSurface {
+                        snapshot_opacity: None,
                         surface: popup.wl_surface().clone(),
                         location: projection.surface_location,
                         clip: frame.output_clip(),
@@ -1307,7 +1315,7 @@ impl ShellState {
                 }
                 elements.splice(run_start..run_start, tabs);
             }
-            self.project_view_run(overview.as_ref(), id, &mut elements, run_start);
+            self.project_view_run(overview.as_ref(), id, &mut elements, run_start, purpose);
             if insert_hint.as_ref().is_some_and(|(_, owner)| *owner == id) {
                 elements.extend(
                     insert_hint
@@ -1331,6 +1339,7 @@ impl ShellState {
                 presentation.view_id(),
                 &mut elements,
                 start,
+                purpose,
             );
         }
         elements.extend(
@@ -1345,7 +1354,7 @@ impl ShellState {
             SceneElement::TabText(text) => text.allowed(purpose),
             _ => true,
         });
-        elements.extend(self.overview_chrome(overview.as_ref()));
+        elements.extend(self.overview_chrome(overview.as_ref(), purpose));
         elements
     }
 
@@ -1414,6 +1423,7 @@ impl ShellState {
         appearance: PresentedAppearance,
     ) -> Option<SceneProtocolBlur> {
         (appearance.blur_enabled() && !appearance.blur_vetoed()).then_some(SceneProtocolBlur {
+            snapshot_alpha: None,
             mode: appearance.blur_mode(),
             strength: appearance.blur_strength(),
             finish: appearance.blur_finish(),
@@ -1433,6 +1443,7 @@ impl ShellState {
         appearance
             .popup_protocol_blur_enabled()
             .then_some(SceneProtocolBlur {
+                snapshot_alpha: None,
                 mode: appearance.popup_blur_mode(),
                 strength: appearance.blur_strength(),
                 finish: appearance.blur_finish(),
@@ -1976,6 +1987,7 @@ mod tests {
                 special: false,
             }),
             SceneElement::Blur(SceneBlur {
+                snapshot_alpha: None,
                 snapshot_owner: None,
                 id: Id::new(),
                 commit: Default::default(),
@@ -2044,6 +2056,7 @@ mod tests {
     fn opening_blur_uses_the_same_uniform_centered_projection() {
         let geometry = Rectangle::new((10, 10).into(), (180, 80).into());
         let mut effect = SceneBlur {
+            snapshot_alpha: None,
             snapshot_owner: None,
             id: Id::new(),
             commit: Default::default(),
@@ -2089,6 +2102,7 @@ mod tests {
     fn sliding_blur_translates_without_changing_shape() {
         let geometry = Rectangle::new((10, 10).into(), (180, 80).into());
         let mut effect = SceneBlur {
+            snapshot_alpha: None,
             snapshot_owner: None,
             id: Id::new(),
             commit: Default::default(),

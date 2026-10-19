@@ -155,6 +155,7 @@ impl ShellState {
             .desktop
             .preferred_output_intersecting(layout_rect(window.geometry))?;
         Some(SceneSurface {
+            snapshot_opacity: None,
             surface: root.clone(),
             location: unmanaged_surface_location(&root, window.geometry),
             clip: None,

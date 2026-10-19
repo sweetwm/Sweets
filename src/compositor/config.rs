@@ -127,6 +127,7 @@ impl State {
             report.window_rules_changed,
             report.visible_desktop_changed(),
         );
+        self.sync_surface_output_membership();
         self.clear_quit_confirmation();
         // An accepted reload re-arms only after leaving the currently occupied zone.
         self.seed_hot_corners();
@@ -241,6 +242,7 @@ impl State {
             debug_assert!(!appearance_update.effective_changed);
             self.cancel_pending_shortcut_sequence();
             self.input_state().cancel_tap_candidate();
+            self.settle_overview_for_reload();
             self.reset_binding_mode(BindingModeReset::ConfigReload);
             self.backend.clear_input_overrides();
             self.clear_stacking_overrides();
@@ -418,6 +420,7 @@ impl State {
             self.backend.update_keyboard_leds(leds);
         }
 
+        self.settle_overview_for_reload();
         self.reset_binding_mode(BindingModeReset::ConfigReload);
         if bindings_changed || keymap_changed {
             self.replace_bindings(candidate);

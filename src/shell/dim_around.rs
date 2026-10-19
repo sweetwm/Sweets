@@ -10,9 +10,16 @@ use smithay::{
 use super::{BorderFill, SceneBorder, SceneElement, SceneFillKind};
 use crate::layout::LayoutRect;
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum DimPhase {
+    Ordinary,
+    Overview,
+}
+
 /// one owner's wish to darken what lies below it on its output
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SceneDimAround {
+    phase: DimPhase,
     output_name: String,
     bounds: Rectangle<i32, Logical>,
     /// premultiplied, because the renderer draws a solid fill as one
@@ -21,7 +28,15 @@ pub(crate) struct SceneDimAround {
 }
 
 impl SceneDimAround {
-    /// Applies a transition to this dimmer's premultiplied color.
+    pub(crate) fn is_visible(&self) -> bool {
+        self.alpha() > 0.0
+    }
+
+    pub(crate) fn for_overview(&mut self) {
+        self.phase = DimPhase::Overview;
+    }
+
+    /// applies a transition to this dimmer's premultiplied color
     pub(crate) fn fade(&mut self, alpha: f32) {
         self.color = self.color.map(|value| value * alpha);
     }
@@ -72,6 +87,7 @@ impl DimAroundRequest {
             .map(|channel| channel * strength);
         (color[3] > 0.0).then(|| {
             SceneElement::DimAround(SceneDimAround {
+                phase: DimPhase::Ordinary,
                 output_name: self.output_name.clone(),
                 bounds: Rectangle::new(self.bounds.location.into(), self.bounds.size.into()),
                 color,
@@ -81,8 +97,7 @@ impl DimAroundRequest {
     }
 }
 
-/// the one dimmer each output drew last, so a change reports damage and an
-/// unchanged one does not
+/// retained fill identity for one output contribution
 struct OutputDimmer {
     id: Id,
     commit: CommitCounter,
@@ -92,21 +107,20 @@ struct OutputDimmer {
 
 #[derive(Default)]
 pub(crate) struct DimAroundFills {
-    outputs: HashMap<String, OutputDimmer>,
+    outputs: HashMap<(String, DimPhase), OutputDimmer>,
 }
 
 impl DimAroundFills {
-    /// replaces every request with one dimmer per output
+    /// Resolves the strongest request in each output contribution.
     pub(crate) fn resolve(&mut self, elements: &mut Vec<SceneElement>) {
         let mut chosen: Vec<(usize, SceneDimAround)> = Vec::new();
         for (index, element) in elements.iter().enumerate() {
             let SceneElement::DimAround(request) = element else {
                 continue;
             };
-            match chosen
-                .iter_mut()
-                .find(|(_, kept)| kept.output_name == request.output_name)
-            {
+            match chosen.iter_mut().find(|(_, kept)| {
+                kept.output_name == request.output_name && kept.phase == request.phase
+            }) {
                 Some((_, kept)) if request.alpha() > kept.alpha() => {
                     kept.color = request.color;
                 }
@@ -116,6 +130,31 @@ impl DimAroundFills {
         }
         if chosen.is_empty() {
             return;
+        }
+        let mut compensation = Vec::new();
+        for (front_index, (front_position, front)) in chosen.iter().enumerate() {
+            for (back_index, (back_position, back)) in chosen.iter().enumerate() {
+                if front_index == back_index
+                    || front_position >= back_position
+                    || front.output_name != back.output_name
+                    || back.alpha() <= 0.0
+                {
+                    continue;
+                }
+                let remaining = 1.0 - front.alpha();
+                let factor = if remaining > 0.0 {
+                    remaining.recip().min(back.alpha().recip())
+                } else {
+                    0.0
+                };
+                compensation.push((back_index, factor));
+            }
+        }
+        for (index, factor) in compensation {
+            // back contribution compensates for the front contribution's transmittance
+            if let Some((_, dim)) = chosen.get_mut(index) {
+                dim.fade(factor);
+            }
         }
         let mut resolved = chosen
             .into_iter()
@@ -139,7 +178,7 @@ impl DimAroundFills {
     fn fill(&mut self, request: SceneDimAround) -> SceneBorder {
         let dimmer = self
             .outputs
-            .entry(request.output_name.clone())
+            .entry((request.output_name.clone(), request.phase))
             .or_insert_with(|| OutputDimmer {
                 id: Id::new(),
                 commit: CommitCounter::default(),
@@ -172,7 +211,7 @@ impl DimAroundFills {
 
     /// forgets an output that no longer exists
     pub(crate) fn retain_outputs(&mut self, live: impl Fn(&str) -> bool) {
-        self.outputs.retain(|name, _| live(name));
+        self.outputs.retain(|(name, _), _| live(name));
     }
 }
 

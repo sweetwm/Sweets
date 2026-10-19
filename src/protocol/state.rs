@@ -479,7 +479,11 @@ impl State {
     }
 
     pub(crate) fn handle_resize_transaction_timeout(&mut self, generation: u64) {
+        let owned = self.overview_owns_input();
         self.shell.handle_resize_transaction_timeout(generation);
+        if owned && !self.overview_owns_input() {
+            self.finish_overview_change();
+        }
         self.release_resize_transaction_blockers();
         self.redraw_requested = true;
     }
@@ -488,7 +492,13 @@ impl State {
         &mut self,
         animations: sweets_config::AnimationsConfig,
     ) -> bool {
+        let owned = self.overview_owns_input();
         let shell = self.shell.replace_animations_config(animations);
+        if owned && !self.overview_owns_input() {
+            self.finish_overview_change();
+        } else if shell {
+            self.sync_surface_output_membership();
+        }
         // the layer scene keeps its own copy because it gates more than
         // admission: an ineligible session must not cache a renderer image for
         // every layer root either.
@@ -584,15 +594,27 @@ impl State {
     }
 
     pub(crate) fn accept_window_move_frame(&mut self, output_name: &str) -> bool {
-        self.shell.accept_window_move_frame(output_name)
+        let accepted = self.shell.accept_window_move_frame(output_name);
+        if accepted {
+            self.sync_surface_output_membership();
+        }
+        accepted
     }
 
     pub(crate) fn accept_window_resize_frame(&mut self, output_name: &str) -> bool {
-        self.shell.accept_window_resize_frame(output_name)
+        let accepted = self.shell.accept_window_resize_frame(output_name);
+        if accepted {
+            self.sync_surface_output_membership();
+        }
+        accepted
     }
 
     pub(crate) fn accept_window_relayout_frame(&mut self, output_name: &str) -> bool {
-        self.shell.accept_window_relayout_frame(output_name)
+        let accepted = self.shell.accept_window_relayout_frame(output_name);
+        if accepted {
+            self.sync_surface_output_membership();
+        }
+        accepted
     }
 
     /// advances every live layer transition on one output, both halves.
@@ -613,15 +635,30 @@ impl State {
     }
 
     pub(crate) fn accept_window_open_frame(&mut self, output_name: &str) -> bool {
-        self.shell.accept_window_open_frame(output_name)
+        let accepted = self.shell.accept_window_open_frame(output_name);
+        if accepted {
+            self.sync_surface_output_membership();
+        }
+        accepted
     }
 
     pub(crate) fn accept_window_close_frame(&mut self, output_name: &str) -> bool {
-        self.shell.accept_window_close_frame(output_name)
+        let accepted = self.shell.accept_window_close_frame(output_name);
+        if accepted {
+            self.sync_surface_output_membership();
+        }
+        accepted
     }
 
     pub(crate) fn accept_workspace_transition_frame(&mut self, output_name: &str) -> bool {
-        self.shell.accept_workspace_transition_frame(output_name)
+        let before = self.overview_owns_input();
+        let accepted = self.shell.accept_workspace_transition_frame(output_name);
+        if before && !self.overview_owns_input() {
+            self.finish_overview_change();
+        } else if accepted {
+            self.sync_surface_output_membership();
+        }
+        accepted
     }
 
     pub(crate) fn materialize_window_resize_frame(&mut self, output_name: &str) -> bool {
@@ -634,18 +671,32 @@ impl State {
 
     /// settles every cosmetic transition on the desktop, layer surfaces included.
     pub(crate) fn settle_visual_presentation(&mut self) -> bool {
+        let owned = self.overview_owns_input();
         let shell = self.shell.settle_visual_presentation();
         let open = self.layers.settle_open_transitions();
         let close = self.layers.settle_close_transitions();
+        if owned && !self.overview_owns_input() {
+            self.finish_overview_change();
+        } else if shell {
+            self.sync_surface_output_membership();
+        }
         shell || open || close
     }
 
     pub(crate) fn settle_window_open_fades(&mut self) -> bool {
-        self.shell.settle_window_open_fades()
+        let changed = self.shell.settle_window_open_fades();
+        if changed {
+            self.sync_surface_output_membership();
+        }
+        changed
     }
 
     pub(crate) fn settle_window_close_fades(&mut self) -> bool {
-        self.shell.settle_window_close_fades()
+        let changed = self.shell.settle_window_close_fades();
+        if changed {
+            self.sync_surface_output_membership();
+        }
+        changed
     }
 
     /// retires every layer close, for the same degraded recovery a window
@@ -656,11 +707,19 @@ impl State {
     }
 
     pub(crate) fn settle_special_workspace_transition(&mut self) -> bool {
-        self.shell.settle_special_workspace_transition()
+        let changed = self.shell.settle_special_workspace_transition();
+        if changed {
+            self.sync_surface_output_membership();
+        }
+        changed
     }
 
     pub(crate) fn settle_window_relayout(&mut self) -> bool {
-        self.shell.settle_window_relayout()
+        let changed = self.shell.settle_window_relayout();
+        if changed {
+            self.sync_surface_output_membership();
+        }
+        changed
     }
 
     /// applies commits held back by the explicit-sync emulation.
