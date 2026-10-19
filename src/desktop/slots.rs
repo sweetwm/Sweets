@@ -221,7 +221,7 @@ mod tests {
                 Some(raw)
             );
             let preview = desktop
-                .prospective_slot(workspace, entering, raw)
+                .prospective_slot(workspace, entering, raw, None)
                 .expect("valid insertion has a preview");
             assert!(preview.location.0 as f64 <= point.0);
             assert!(point.0 < (preview.location.0 + preview.size.0) as f64);

@@ -79,6 +79,7 @@ pub(super) struct FloatingSnap {
     policy: SnapConfig,
     inner_gap: i32,
     pub(super) output: Option<OutputId>,
+    workspace: Option<super::WorkspaceId>,
     candidates: SnapCandidates,
     latch: SnapLatch,
 }
@@ -96,6 +97,7 @@ impl FloatingSnap {
             policy,
             inner_gap: if policy.respect_gaps() { inner_gap } else { 0 },
             output,
+            workspace: None,
             candidates,
             latch: SnapLatch::default(),
         }
@@ -305,6 +307,7 @@ impl super::DesktopState {
         geometry: LayoutRect,
         edges: (SnapEdges, SnapEdges),
         output: Option<OutputId>,
+        workspace: Option<super::WorkspaceId>,
     ) -> LayoutRect {
         if self
             .floating_snap
@@ -316,16 +319,22 @@ impl super::DesktopState {
         if self
             .floating_snap
             .as_ref()
-            .is_some_and(|snap| snap.output != output)
+            .is_some_and(|snap| snap.output != output || snap.workspace != workspace)
         {
             let policy = self
                 .floating_snap
                 .as_ref()
                 .map(FloatingSnap::policy)
                 .unwrap_or_default();
-            let candidates = self.collect_snap_candidates(id, output, policy);
+            let candidates = self.collect_snap_candidates_in(id, output, workspace, policy);
+            let gap = workspace.map_or_else(
+                || self.snap_inner_gap(output),
+                |workspace| self.gaps_for_workspace(workspace.into()).inner(),
+            );
             if let Some(snap) = self.floating_snap.as_mut() {
                 snap.rebind(output, candidates);
+                snap.workspace = workspace;
+                snap.inner_gap = if policy.respect_gaps() { gap } else { 0 };
             }
         }
         self.floating_snap
@@ -339,14 +348,46 @@ impl super::DesktopState {
         output: Option<OutputId>,
         policy: SnapConfig,
     ) -> SnapCandidates {
-        let bounds = self
-            .snap_bounds(id, output, policy)
-            .unwrap_or(LayoutRect::new((0, 0), (0, 0)));
+        self.collect_snap_candidates_in(id, output, None, policy)
+    }
+
+    fn collect_snap_candidates_in(
+        &self,
+        id: ViewId,
+        output: Option<OutputId>,
+        workspace: Option<super::WorkspaceId>,
+        policy: SnapConfig,
+    ) -> SnapCandidates {
+        let bounds = match workspace {
+            None => self.snap_bounds(id, output, policy),
+            Some(workspace) => {
+                let bounds = self.bounds_for_workspace(workspace.into()).or_else(|| {
+                    self.outputs
+                        .iter()
+                        .find(|record| Some(record.id) == output)
+                        .map(|record| record.work_area)
+                });
+                bounds.map(|bounds| {
+                    if policy.respect_gaps() {
+                        self.gaps_for_workspace(workspace.into())
+                            .maximize_bounds(bounds)
+                    } else {
+                        bounds
+                    }
+                })
+            }
+        }
+        .unwrap_or(LayoutRect::new((0, 0), (0, 0)));
         let windows = self
             .stacking_top_to_bottom()
             .filter(|other| *other != id)
             .filter(|other| self.is_floating(*other) && self.is_visible(*other))
-            .filter(|other| self.output_for_view(*other) == output)
+            .filter(|other| {
+                workspace.map_or_else(
+                    || self.output_for_view(*other) == output,
+                    |workspace| self.workspace_for_view(*other) == Some(workspace.into()),
+                )
+            })
             .filter_map(|other| self.target(other))
             .take(CANDIDATE_MAX)
             .collect();

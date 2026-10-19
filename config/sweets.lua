@@ -90,7 +90,7 @@ sweets.overview({
     tile = colors.background,
     corner_radius = 8,
     selected = colors.magenta,
-    selected_width = 4,
+    selected_width = 4, -- Also sets the faint hover ring; 0 hides both rings.
 })
 
 -- Animations are off by default. Windows can open and close with your own

@@ -158,6 +158,8 @@ pub(crate) struct ShellState {
     tab_visuals: tabs::TabVisuals,
     overview: sweets_config::OverviewConfig,
     overview_visuals: overview::OverviewVisuals,
+    overview_pointer: Option<smithay::utils::Point<f64, smithay::utils::Logical>>,
+    overview_drag: Option<grab::overview::OverviewDrag>,
     overview_scales: Vec<(String, f64)>,
     tab_text: tabs::text::TabTextCache,
     icon_theme: Option<String>,
@@ -197,6 +199,7 @@ struct FloatingResize {
 /// one presentation whose view is in the source scene and absent from the target, held from a
 /// renderer-owned image until a barrier releases it
 pub(super) struct OutgoingPresentation {
+    overview_tile: Option<(String, crate::desktop::WorkspaceId)>,
     view_id: crate::desktop::ViewId,
     output_name: String,
     kind: OutgoingKind,
@@ -310,6 +313,8 @@ impl ShellState {
             border,
             overview: config.overview(),
             overview_visuals: overview::OverviewVisuals::default(),
+            overview_pointer: None,
+            overview_drag: None,
             overview_scales: Vec::new(),
             tab_visuals: Default::default(),
             tab_text: Default::default(),

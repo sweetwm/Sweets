@@ -1,4 +1,4 @@
-use super::{TiledMove, TiledMoveFinish, candidate::drop_candidate};
+use super::{MovePoint, TiledMove, TiledMoveFinish, candidate::drop_candidate};
 use crate::{
     desktop::{
         DesktopState, OutputId, WorkspaceId, WorkspaceRef,
@@ -39,9 +39,10 @@ impl DesktopState {
     pub(in crate::desktop) fn resolve_tiled_drop(
         &mut self,
         grab: &TiledMove,
-        point: (f64, f64),
+        point: impl Into<MovePoint>,
         tab: Option<crate::desktop::ViewId>,
     ) -> Option<TiledDrop> {
+        let point = point.into();
         let visual = self
             .tiled_move_visual
             .filter(|visual| visual.view_id == grab.view_id)?
@@ -57,20 +58,22 @@ impl DesktopState {
         {
             return Some(TiledDrop::Join { member });
         }
-        if let Some((output, workspace, _)) = self.output_workspace_at(point)
+        if let Some((output, workspace, _)) = self.move_destination(point)
             && WorkspaceRef::from(workspace) != grab.workspace
             && !grab.workspace.is_special()
         {
-            let entry = match self.strip_target(workspace.into(), point).map(|target| {
-                if grouped {
-                    target.into_group_column()
-                } else {
-                    target
-                }
-            }) {
+            let entry = match self
+                .strip_target(workspace.into(), point.location)
+                .map(|target| {
+                    if grouped {
+                        target.into_group_column()
+                    } else {
+                        target
+                    }
+                }) {
                 Some(target) => DropEntry::Strip(target),
                 None => DropEntry::Index(
-                    self.prospective_index_at(workspace.into(), grab.view_id, point, 0)
+                    self.prospective_index_at(workspace.into(), grab.view_id, point.location, 0)
                         .unwrap_or(0),
                 ),
             };
@@ -85,13 +88,14 @@ impl DesktopState {
             .is_some_and(|record| record.layout == LayoutKind::Scrolling);
         if travelled && own_strip {
             return Some(TiledDrop::OwnStrip(
-                self.strip_target(grab.workspace, point).map(|target| {
-                    if grouped {
-                        target.into_group_column()
-                    } else {
-                        target
-                    }
-                }),
+                self.strip_target(grab.workspace, point.location)
+                    .map(|target| {
+                        if grouped {
+                            target.into_group_column()
+                        } else {
+                            target
+                        }
+                    }),
             ));
         }
         let from = self
@@ -108,7 +112,7 @@ impl DesktopState {
     pub(crate) fn finish_tiled_move(
         &mut self,
         grab: &TiledMove,
-        point: (f64, f64),
+        point: impl Into<MovePoint>,
         tab: Option<crate::desktop::ViewId>,
     ) -> Option<TiledMoveFinish> {
         let visual_target = self
@@ -242,9 +246,10 @@ impl DesktopState {
     pub(crate) fn tiled_drop_hint(
         &mut self,
         grab: &TiledMove,
-        point: (f64, f64),
+        point: impl Into<MovePoint>,
         tab: Option<crate::desktop::ViewId>,
     ) -> Option<(String, LayoutRect)> {
+        let point = point.into();
         let drop = self.resolve_tiled_drop(grab, point, tab)?;
         let (output, rect) = match &drop {
             TiledDrop::Join { member } => {
@@ -261,14 +266,17 @@ impl DesktopState {
             } => {
                 let rect = match entry {
                     DropEntry::Strip(target) => target.shape(),
-                    DropEntry::Index(index) => {
-                        self.prospective_slot((*workspace).into(), grab.view_id, *index)?
-                    }
+                    DropEntry::Index(index) => self.prospective_slot(
+                        (*workspace).into(),
+                        grab.view_id,
+                        *index,
+                        Some(self.move_destination(point)?.2),
+                    )?,
                 };
                 (Some(*output), rect)
             }
             TiledDrop::OwnStrip(target) => (
-                self.output_id_for_workspace(grab.workspace),
+                self.drawn_output_for_workspace(grab.workspace),
                 match target {
                     Some(target) => target.shape(),
                     None => self.workspace(grab.workspace)?.last_bounds?,
@@ -283,7 +291,7 @@ impl DesktopState {
                 let index = projection.views().position(|id| id == grab.view_id)?;
                 let slots = self.tiled_slots(grab.workspace, record.last_bounds?, &projection);
                 (
-                    self.output_id_for_workspace(grab.workspace),
+                    self.drawn_output_for_workspace(grab.workspace),
                     *slots.get(index)?,
                 )
             }

@@ -8,6 +8,8 @@ use super::State;
 pub(super) struct OverviewPress {
     pub(super) origin: Point<f64, Logical>,
     pub(super) hit: Option<crate::shell::overview::OverviewHit>,
+    travelled: bool,
+    anchor: Option<Point<f64, Logical>>,
 }
 
 impl State {
@@ -34,6 +36,10 @@ impl State {
 
     pub(crate) fn settle_overview_for_reload(&mut self) {
         let owned = self.overview_owns_input();
+        if owned {
+            self.cancel_window_grab();
+            self.cancel_overview_click();
+        }
         if self.shell.settle_overview_transition() {
             if owned && !self.overview_owns_input() {
                 self.finish_overview_change();
@@ -63,7 +69,41 @@ impl State {
         self.overview_press = Some(OverviewPress {
             origin: self.input.pointer_location,
             hit: self.shell.overview_hit(self.input.pointer_location),
+            travelled: false,
+            anchor: self
+                .shell
+                .overview_tile_at(self.input.pointer_location)
+                .and_then(|tile| tile.projection.inverse_visible(self.input.pointer_location)),
         });
+    }
+
+    pub(in crate::protocol) fn advance_overview_press(&mut self) {
+        let Some(mut press) = self.overview_press.take() else {
+            return;
+        };
+        let delta = self.input.pointer_location - press.origin;
+        press.travelled |= delta.x * delta.x + delta.y * delta.y > 64.0;
+        if press.travelled
+            && self.overview_open()
+            && let Some(view) = press.hit.as_ref().and_then(|hit| hit.view)
+            && let Some(anchor) = press.anchor
+            && self.start_overview_grab(view, press.origin, anchor)
+        {
+            return;
+        }
+        self.overview_press = Some(press);
+    }
+
+    pub(in crate::protocol) fn close_overview_window_under_pointer(&mut self) {
+        if self.overview_open()
+            && let Some(view) = self
+                .shell
+                .overview_hit(self.input.pointer_location)
+                .and_then(|hit| hit.view)
+        {
+            self.shell.close_toplevel_by_id(view);
+            self.request_redraw();
+        }
     }
 
     pub(in crate::protocol) fn cancel_overview_click(&mut self) {
@@ -77,7 +117,7 @@ impl State {
             return;
         };
         let delta = self.input.pointer_location - press.origin;
-        if delta.x * delta.x + delta.y * delta.y > 64.0 {
+        if press.travelled || delta.x * delta.x + delta.y * delta.y > 64.0 {
             return;
         }
         if let Some(hit) = press.hit {

@@ -110,14 +110,14 @@ impl ShellState {
         if !self.presentation.workspaces.is_empty() {
             return Some(PresentationOwner::WorkspaceTransition);
         }
-        if self.presentation.overview.is_some() {
-            return Some(PresentationOwner::Overview);
-        }
         if self.presentation.special.is_some() {
             return Some(PresentationOwner::SpecialWorkspace);
         }
         if self.desktop.move_overlay().is_some() {
             return Some(PresentationOwner::MoveOverlay);
+        }
+        if self.presentation.overview.is_some() {
+            return Some(PresentationOwner::Overview);
         }
         if self.tiled_resize.is_some() || self.floating_resize.is_some() {
             return Some(PresentationOwner::InteractiveResize);

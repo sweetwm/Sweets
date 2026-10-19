@@ -5,6 +5,8 @@ mod candidate;
 mod drop;
 mod entry;
 mod group;
+mod point;
+pub(crate) use point::MovePoint;
 
 /// the window one pointer move grab is carrying, and whether that grab has
 /// travelled yet

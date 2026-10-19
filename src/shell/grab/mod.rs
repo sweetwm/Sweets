@@ -8,6 +8,7 @@ use crate::{
 use super::ShellState;
 
 mod centering;
+pub(in crate::shell) mod overview;
 mod tabs;
 
 pub(crate) enum WindowGrabStart {
@@ -32,6 +33,7 @@ pub(crate) enum WindowGrabSource {
         keep_aspect: bool,
     },
     Client,
+    Overview,
     TabPress {
         pointer: (f64, f64),
     },
@@ -120,6 +122,7 @@ impl ShellState {
                         }
                         WindowGrabSource::Compositor { .. }
                         | WindowGrabSource::Client
+                        | WindowGrabSource::Overview
                         | WindowGrabSource::TabPress { .. }
                         | WindowGrabSource::TabDetach => TiledMoveAnchor::Preserve,
                     };
@@ -190,9 +193,10 @@ impl ShellState {
         grab: &mut WindowGrabStart,
         kind: GrabKind,
         delta: (i32, i32),
-        point: (f64, f64),
+        point: impl Into<crate::desktop::MovePoint>,
     ) -> bool {
-        if !self.start_detached_tab_move(grab, point) {
+        let point = point.into();
+        if !self.start_detached_tab_move(grab, point.location) {
             return false;
         }
         let changed = match grab {
@@ -231,7 +235,7 @@ impl ShellState {
             | WindowGrabStart::TiledResize(_)
             | WindowGrabStart::TabPending { .. } => false,
         };
-        if !changed {
+        if !changed && self.overview_drag.is_none() {
             return false;
         }
         if kind == GrabKind::Move {
@@ -251,8 +255,9 @@ impl ShellState {
         &mut self,
         grab: &WindowGrabStart,
         kind: GrabKind,
-        point: (f64, f64),
+        point: impl Into<crate::desktop::MovePoint>,
     ) -> super::WindowGrabFinish {
+        let point = point.into();
         let view_id = grab.view_id();
         if matches!(grab, WindowGrabStart::TabPending { .. }) {
             return super::WindowGrabFinish {
@@ -343,9 +348,12 @@ impl ShellState {
             self.reconfigure_popups_for_output();
         } else if kind == GrabKind::Move
             && let Some(origin) = grab.floating_origin()
-            && self.desktop.cancel_floating_move(view_id, origin)
         {
-            self.reconfigure_popups_for_output();
+            self.capture_resize_presentation();
+            if self.desktop.cancel_floating_move(view_id, origin) {
+                self.stage_resize_transaction();
+                self.reconfigure_popups_for_output();
+            }
         }
         if self.cancel_floating_resize(view_id) {
             self.sync_toplevel_configure(view_id);

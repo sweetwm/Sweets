@@ -42,6 +42,26 @@ enum OverviewAnimationRefusal {
     ProjectionOwnsPresentation,
 }
 
+pub(in crate::shell) fn move_view_to_tile(
+    tiles: &mut OverviewPresentation,
+    view: ViewId,
+    output: &str,
+    workspace: WorkspaceId,
+) {
+    if !tiles
+        .iter()
+        .any(|tile| tile.output_name == output && tile.workspace == workspace)
+    {
+        return;
+    }
+    for tile in tiles {
+        tile.views.retain(|candidate| *candidate != view);
+        if tile.output_name == output && tile.workspace == workspace {
+            tile.views.push(view);
+        }
+    }
+}
+
 impl ShellState {
     pub(in crate::shell) fn window_animations_enabled(&self) -> bool {
         if self.overview_open() || self.overview_presented() {
@@ -68,7 +88,11 @@ impl ShellState {
     }
 
     pub(in crate::shell) fn current_overview_presentation(&self) -> Option<OverviewPresentation> {
-        self.overview_open().then(|| self.overview_grid())
+        self.overview_open().then(|| {
+            let mut tiles = self.overview_grid();
+            self.project_overview_drag(&mut tiles);
+            tiles
+        })
     }
 
     pub(crate) fn overview_presented(&self) -> bool {
@@ -119,6 +143,45 @@ impl ShellState {
         else {
             return;
         };
+        self.project_overview_tile(tile, elements, start, purpose);
+    }
+
+    pub(in crate::shell) fn project_outgoing_run(
+        &self,
+        overview: Option<&OverviewPresentation>,
+        outgoing: &super::OutgoingPresentation,
+        elements: &mut Vec<SceneElement>,
+        start: usize,
+        purpose: crate::capture::ScenePurpose,
+    ) {
+        let Some(tiles) = overview else {
+            return;
+        };
+        let tile = outgoing
+            .overview_tile
+            .as_ref()
+            .and_then(|(output, workspace)| {
+                tiles
+                    .iter()
+                    .find(|tile| tile.output_name == *output && tile.workspace == *workspace)
+            })
+            .or_else(|| {
+                tiles
+                    .iter()
+                    .find(|tile| tile.views.contains(&outgoing.view_id()))
+            });
+        if let Some(tile) = tile {
+            self.project_overview_tile(tile, elements, start, purpose);
+        }
+    }
+
+    fn project_overview_tile(
+        &self,
+        tile: &OverviewTile,
+        elements: &mut Vec<SceneElement>,
+        start: usize,
+        purpose: crate::capture::ScenePurpose,
+    ) {
         let outputs = self.overview_outputs();
         join::append(
             tile,
@@ -158,9 +221,13 @@ impl ShellState {
                 )
             })
             .collect::<Vec<_>>();
-        let mut elements =
-            self.overview_visuals
-                .elements(tiles, self.overview, &self.desktop, &progress);
+        let mut elements = self.overview_visuals.elements(
+            tiles,
+            self.overview,
+            &self.desktop,
+            &progress,
+            self.overview_pointer,
+        );
         let mut outputs = Vec::new();
         for tile in tiles {
             if outputs.contains(&tile.output_name) {

@@ -42,6 +42,7 @@ pub(super) struct CoverageContext {
 /// what one outgoing image retains beside its pixels
 #[derive(Default)]
 pub(super) struct CapturedVisuals {
+    pub(super) overview_tile: Option<(String, crate::desktop::WorkspaceId)>,
     pub(super) effects: Vec<super::SceneBlur>,
     pub(super) shadow: Option<super::SceneBorder>,
     pub(super) dim_around: Option<super::DimAroundRequest>,
@@ -675,10 +676,7 @@ impl ShellState {
                 opening.offset,
             );
         }
-        // the image and the shadow behind it are one object, so the shadow is
-        // captured here with everything else the outgoing image retains. Its
-        // owner may be gone before the first frame is drawn, so nothing can
-        // re-resolve it afterwards
+        // The shadow keeps the image's captured appearance after its owner disappears.
         let shadow = self
             .scene_shadow_for_view(
                 index,
@@ -707,7 +705,12 @@ impl ShellState {
             self.presented_is_special(view_id),
         );
         let tabs = self.capture_tab_elements(view_id, output_name, opening);
+        let overview_tile = self
+            .presented_overview()
+            .and_then(|tiles| tiles.into_iter().find(|tile| tile.views.contains(&view_id)))
+            .map(|tile| (tile.output_name, tile.workspace));
         Some(CapturedVisuals {
+            overview_tile,
             tabs,
             effects,
             shadow,
@@ -1284,17 +1287,31 @@ impl ShellState {
             .unwrap_or_else(|| self.overview_open())
     }
 
+    pub(in crate::shell) fn retain_overview_drag_sample(
+        &mut self,
+        view: ViewId,
+        output: &str,
+        workspace: crate::desktop::WorkspaceId,
+    ) {
+        self.presentation
+            .presented
+            .retain_overview_drag(view, output, workspace);
+    }
+
     pub(in crate::shell) fn presented_overview(
         &self,
     ) -> Option<crate::shell::overview::OverviewPresentation> {
-        if let Some(transition) = &self.presentation.overview {
-            return Some(transition.tiles(false));
-        }
-        self.presentation
-            .presented
-            .overview()
-            .map(|overview| overview.map(|overview| self.reanchor_overview(overview)))
-            .unwrap_or_else(|| self.current_overview_presentation())
+        let mut tiles = if let Some(transition) = &self.presentation.overview {
+            Some(transition.tiles(false))
+        } else {
+            self.presentation
+                .presented
+                .overview()
+                .map(|overview| overview.map(|overview| self.reanchor_overview(overview)))
+                .unwrap_or_else(|| self.current_overview_presentation())
+        }?;
+        self.project_overview_drag(&mut tiles);
+        Some(tiles)
     }
 
     fn current_special_presentation(&self) -> Option<SpecialPresentation> {

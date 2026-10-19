@@ -104,6 +104,7 @@ impl State {
             surface: surface.clone(),
             kind: requested,
             forward_buttons: true,
+            point_map: super::WindowPointMap::Desktop,
         };
         self.suspend_pointer_interactions(PointerSuspension::Grab, InputTime::now());
         pointer.set_grab(self, grab, serial, Focus::Clear);

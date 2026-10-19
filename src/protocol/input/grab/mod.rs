@@ -32,6 +32,14 @@ pub(in crate::protocol) struct WindowGrab {
     surface: WlSurface,
     kind: GrabKind,
     forward_buttons: bool,
+    point_map: WindowPointMap,
+}
+
+enum WindowPointMap {
+    Desktop,
+    Overview {
+        anchor: smithay::utils::Point<f64, smithay::utils::Logical>,
+    },
 }
 
 impl State {
@@ -57,6 +65,44 @@ impl State {
             }
         );
         self.start_compositor_grab(target, kind, keep_aspect, button, serial)
+    }
+
+    pub(in crate::protocol) fn start_overview_grab(
+        &mut self,
+        id: crate::desktop::ViewId,
+        origin: smithay::utils::Point<f64, smithay::utils::Logical>,
+        anchor: smithay::utils::Point<f64, smithay::utils::Logical>,
+    ) -> bool {
+        if self.is_session_locked() || self.pointer.is_grabbed() {
+            return false;
+        }
+        let Some((target, surface)) = self.shell.begin_overview_move(id) else {
+            debug!(?id, "overview move refused");
+            return false;
+        };
+        let grab = WindowGrab {
+            start_data: GrabStartData {
+                focus: None,
+                button: BTN_LEFT,
+                location: origin,
+            },
+            target,
+            surface,
+            kind: GrabKind::Move,
+            forward_buttons: false,
+            point_map: WindowPointMap::Overview { anchor },
+        };
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Grab, time);
+        let pointer = self.pointer();
+        pointer.set_grab(self, grab, SERIAL_COUNTER.next_serial(), Focus::Clear);
+        self.forget_border_resize_cursor();
+        self.set_cursor_image(CursorImageStatus::Named(CursorIcon::Grabbing));
+        self.input.arm_click_reveal(None);
+        self.update_pointer_focus(time);
+        self.request_redraw();
+        debug!(?id, "started overview window grab");
+        true
     }
 
     pub(in crate::protocol) fn start_tab_grab(
@@ -131,6 +177,7 @@ impl State {
             surface: target.focus_surface.clone(),
             kind,
             forward_buttons: false,
+            point_map: WindowPointMap::Desktop,
         };
         self.suspend_pointer_interactions(PointerSuspension::Grab, InputTime::now());
         let pointer = self.pointer.clone();
@@ -197,6 +244,7 @@ impl State {
             surface: surface.clone(),
             kind: requested,
             forward_buttons: true,
+            point_map: WindowPointMap::Desktop,
         };
         self.suspend_pointer_interactions(PointerSuspension::Grab, InputTime::now());
         pointer.set_grab(self, grab, serial, Focus::Clear);

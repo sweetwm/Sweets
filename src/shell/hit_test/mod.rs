@@ -715,9 +715,9 @@ impl ShellState {
             } else {
                 elements.extend(self.outgoing_scene_elements(presentation, true));
             }
-            self.project_view_run(
+            self.project_outgoing_run(
                 overview.as_ref(),
-                presentation.view_id(),
+                presentation,
                 &mut elements,
                 start,
                 purpose,
@@ -1317,11 +1317,13 @@ impl ShellState {
             }
             self.project_view_run(overview.as_ref(), id, &mut elements, run_start, purpose);
             if insert_hint.as_ref().is_some_and(|(_, owner)| *owner == id) {
+                let hint_start = elements.len();
                 elements.extend(
                     insert_hint
                         .take()
                         .map(|(hint, _)| SceneElement::Border(hint)),
                 );
+                self.project_view_run(overview.as_ref(), id, &mut elements, hint_start, purpose);
             }
         }
         elements.extend(insert_hint.map(|(hint, _)| SceneElement::Border(hint)));
@@ -1334,9 +1336,9 @@ impl ShellState {
             } else {
                 elements.extend(self.outgoing_scene_elements(presentation, false));
             }
-            self.project_view_run(
+            self.project_outgoing_run(
                 overview.as_ref(),
-                presentation.view_id(),
+                presentation,
                 &mut elements,
                 start,
                 purpose,
@@ -1497,15 +1499,21 @@ impl ShellState {
 
     pub(in crate::shell) fn drop_tab_under(
         &self,
-        point: (f64, f64),
+        point: impl Into<crate::desktop::MovePoint>,
         dragged: ViewId,
     ) -> Option<ViewId> {
-        let point = Point::from(point);
-        if self.unmanaged_x11_under(point).is_some() {
+        let point = point.into();
+        let location = Point::from(point.location);
+        if point.projected_workspace().is_none() && self.unmanaged_x11_under(location).is_some() {
             return None;
         }
-        self.managed_surface_under(point, |id| id != dragged)
-            .and_then(|target| target.tab)
+        self.managed_surface_under(location, |id| {
+            id != dragged
+                && point.projected_workspace().is_none_or(|workspace| {
+                    self.desktop.workspace_for_view(id) == Some(workspace.into())
+                })
+        })
+        .and_then(|target| target.tab)
     }
 
     pub(crate) fn special_surface_under(
