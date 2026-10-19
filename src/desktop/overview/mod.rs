@@ -1,5 +1,6 @@
 //! Workspace ownership and projection into the overview grid.
 
+pub(crate) mod camera;
 mod geometry;
 pub(crate) use geometry::{TileProjection, grid};
 #[cfg(test)]

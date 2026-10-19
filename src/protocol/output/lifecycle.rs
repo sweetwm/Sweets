@@ -64,7 +64,11 @@ impl State {
     fn begin_output_change(&mut self) {
         self.suspend_pointer_interactions(PointerSuspension::Topology, InputTime::now());
         self.cancel_active_grabs();
+        let owned = self.overview_owns_input();
         self.shell.begin_output_sync();
+        if owned && !self.overview_owns_input() {
+            self.finish_overview_change();
+        }
     }
 
     pub(crate) fn sync_outputs(

@@ -240,6 +240,9 @@ pub(crate) struct Presentation {
         Vec<crate::shell::transition::workspace::WorkspaceSwitchIntent>,
     pub(in crate::shell) special:
         Option<crate::shell::transition::special::SpecialWorkspaceTransition>,
+    pub(in crate::shell) overview: Option<crate::shell::overview::transition::OverviewTransition>,
+    pub(in crate::shell) pending_overview:
+        Option<crate::shell::overview::transition::OverviewIntent>,
     pub(in crate::shell) pending_special:
         Option<crate::shell::transition::special::SpecialWorkspaceIntent>,
     pub(in crate::shell) next_transition_generation: crate::animation::TransitionGeneration,
@@ -262,6 +265,8 @@ impl Default for Presentation {
             workspaces: Vec::new(),
             pending_workspaces: Vec::new(),
             special: None,
+            overview: None,
+            pending_overview: None,
             pending_special: None,
             next_transition_generation: crate::animation::TransitionGeneration::FIRST,
             next_generation: 1,

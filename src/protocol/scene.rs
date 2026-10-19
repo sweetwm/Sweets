@@ -183,7 +183,71 @@ impl State {
     ) -> Vec<SceneElement> {
         let blur = self.shell.global_protocol_blur();
         let shadow = self.shell.global_shadow();
-        self.layers.scene_elements(layers, blur, shadow, purpose)
+        let mut elements = self.layers.scene_elements(layers, blur, shadow, purpose);
+        if !self.overview_presented() {
+            return elements;
+        }
+        let fullscreen = self.shell.fullscreen_output_names();
+        let hidden_layers = layers
+            .iter()
+            .any(|layer| matches!(layer, Layer::Top | Layer::Bottom | Layer::Background));
+        for element in &mut elements {
+            let alpha = self
+                .shell
+                .overview_progress(element.output_name(), !purpose.may_block());
+            if !hidden_layers || !fullscreen.contains(&element.output_name()) {
+                continue;
+            }
+            match element {
+                SceneElement::Surface(surface) => {
+                    surface.snapshot_opacity = Some(surface.opacity);
+                    surface.opacity *= alpha;
+                    if let Some(blur) = &mut surface.protocol_blur {
+                        blur.snapshot_alpha = Some(blur.alpha);
+                        blur.alpha *= alpha;
+                    }
+                }
+                SceneElement::Blur(effect) => {
+                    effect.snapshot_alpha = Some(effect.alpha);
+                    effect.alpha *= alpha;
+                }
+                SceneElement::Border(border) => border.fill = border.fill.scaled(alpha),
+                SceneElement::DimAround(dim) => dim.fade(alpha),
+                SceneElement::CloseFade(close) => {
+                    close.alpha *= alpha;
+                    for effect in &mut close.effects {
+                        effect.alpha *= alpha;
+                    }
+                    if let Some(shadow) = &mut close.shadow {
+                        shadow.fill = shadow.fill.scaled(alpha);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut joined = Vec::new();
+        for mut element in elements {
+            let alpha = self
+                .shell
+                .overview_progress(element.output_name(), !purpose.may_block());
+            if let SceneElement::DimAround(dim) = &mut element {
+                let hidden = hidden_layers && fullscreen.contains(&dim.output_name());
+                if !hidden {
+                    let mut ordinary = dim.clone();
+                    ordinary.fade(1.0 - alpha);
+                    if ordinary.is_visible() {
+                        joined.push(SceneElement::DimAround(ordinary));
+                    }
+                    dim.fade(alpha);
+                }
+                dim.for_overview();
+                if !dim.is_visible() {
+                    continue;
+                }
+            }
+            joined.push(element);
+        }
+        joined
     }
 
     pub(in crate::protocol) fn repair_keyboard_focus(&mut self) {

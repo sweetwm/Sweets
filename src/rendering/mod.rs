@@ -882,6 +882,7 @@ impl OutputSceneRenderer {
                                         && node.blur.is_some())
                                     .then_some(node.blur_source.as_ref())
                                     .flatten(),
+                                    node.snapshot_alpha,
                                 )
                             }),
                         &snapshot_space,

@@ -98,6 +98,7 @@ struct CachedSnapshot {
     space: Option<SnapshotOutputSpace>,
     has_content: bool,
     borders_included: bool,
+    separate_surfaces: bool,
 }
 
 impl CachedSnapshot {
@@ -486,6 +487,7 @@ impl ViewImageCache {
                 space: Some(space),
                 has_content: true,
                 borders_included: !preserve_borders,
+                separate_surfaces: false,
             },
         );
         if self.profile {
@@ -601,6 +603,7 @@ impl SnapshotRefresh {
             Item = (
                 &'a WaylandSurfaceRenderElement<GlesRenderer>,
                 Option<&'a crate::shell::SceneBlur>,
+                Option<f32>,
             ),
         >,
         space: &SnapshotOutputSpace,
@@ -612,13 +615,16 @@ impl SnapshotRefresh {
         };
         self.retained.insert(owner);
         let mut cached = Vec::new();
-        for (element, effect) in elements {
+        let mut separate_surfaces = false;
+        for (element, effect, alpha) in elements {
+            separate_surfaces |= alpha.is_some();
             if let Some(surface) = CachedRenderElement::from_surface(
                 renderer,
                 element,
                 space.scale(),
                 presentation.clip,
                 presentation.rounding,
+                alpha,
             ) {
                 cached.push(surface);
                 if let Some(effect) = effect {
@@ -629,6 +635,7 @@ impl SnapshotRefresh {
             }
         }
         let entry = self.entries.entry(owner).or_default();
+        entry.separate_surfaces |= separate_surfaces;
         entry.space = Some(space.clone());
         if !cached.is_empty() {
             entry.content = entry.content.or(presentation.content);
@@ -770,8 +777,10 @@ impl CachedRenderElement {
         output_scale: f64,
         clip: Rectangle<i32, Physical>,
         rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
+        alpha: Option<f32>,
     ) -> Option<Self> {
         let geometry = element.geometry(output_scale.into());
+        let alpha = alpha.unwrap_or_else(|| element.alpha());
         match element.texture() {
             WaylandSurfaceTexture::Texture(texture) => Some(Self::Texture {
                 buffer: TextureBuffer::from_texture(
@@ -782,7 +791,7 @@ impl CachedRenderElement {
                     None,
                 ),
                 location: geometry.loc.to_f64(),
-                alpha: element.alpha(),
+                alpha,
                 src: element.view().src,
                 size: element.view().dst,
                 clip,
@@ -794,7 +803,7 @@ impl CachedRenderElement {
                 id: element.id().clone(),
                 commit: element.current_commit(),
                 color: *color,
-                alpha: element.alpha(),
+                alpha,
                 clip,
                 geometry,
                 logical_size: element.view().dst,

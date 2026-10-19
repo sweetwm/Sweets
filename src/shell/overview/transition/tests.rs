@@ -1,0 +1,264 @@
+use std::{path::Path, time::Duration};
+
+use super::state::OverviewTransition;
+use crate::{
+    animation::TransitionGeneration,
+    desktop::{
+        WorkspaceId,
+        overview::{OverviewTile, TileProjection},
+    },
+    layout::LayoutRect,
+};
+use smithay::utils::Rectangle;
+
+fn ms(value: u64) -> Duration {
+    Duration::from_millis(value)
+}
+
+fn transition(
+    showing: bool,
+    previous: Option<&OverviewTransition>,
+    selected: usize,
+) -> OverviewTransition {
+    let spec = sweets_config::load_source(
+        Path::new("/test/overview.lua"),
+        b"sweets.animations({ enabled = true, overview = { duration = 100, curve = {0,0,1,1} } })",
+    )
+    .expect("valid spec")
+    .animations()
+    .overview();
+    let outputs = vec![
+        ("A".to_owned(), LayoutRect::new((-800, 0), (800, 600))),
+        ("B".to_owned(), LayoutRect::new((0, 0), (1000, 700))),
+    ];
+    let mut grid = Vec::new();
+    for (name, bounds) in &outputs {
+        for index in 0..2 {
+            grid.push(OverviewTile {
+                output_name: name.clone(),
+                workspace: WorkspaceId::from_number(index as u8 + 1).expect("workspace"),
+                selected: index == selected,
+                views: Vec::new(),
+                projection: TileProjection::fitted(
+                    *bounds,
+                    Rectangle::new((30 + index as i32 * 420, 30).into(), (380, 260).into()),
+                    *bounds,
+                    1.0,
+                ),
+            });
+        }
+    }
+    OverviewTransition::new(
+        TransitionGeneration::FIRST.next(),
+        spec,
+        super::OverviewIntent {
+            showing,
+            source_open: !showing,
+        },
+        grid,
+        outputs,
+        previous,
+    )
+}
+
+#[test]
+fn slow_output_keeps_ownership_after_fast_output_accepts_endpoint() {
+    let mut zoom = transition(true, None, 0);
+    assert!(zoom.prepare("A", ms(0)));
+    assert!(zoom.accept("A"));
+    assert!(zoom.prepare("B", ms(40)));
+    assert!((zoom.progress("B", true) - 0.4).abs() < 1e-6);
+    assert_eq!(zoom.progress("B", false), 0.0);
+    assert!(zoom.accept("B"));
+    assert!(zoom.prepare("A", ms(100)));
+    assert!(zoom.accept("A"));
+    assert!(!zoom.paces("A"));
+    assert!(zoom.paces("B"));
+    assert!(!zoom.completed());
+    assert!((zoom.progress("B", false) - 0.4).abs() < 1e-6);
+    assert!(zoom.prepare("B", ms(140)));
+    assert!(zoom.accept("B"));
+    assert!(zoom.completed());
+}
+
+#[test]
+fn reversal_uses_each_outputs_accepted_camera_instead_of_pending_scene() {
+    let mut opening = transition(true, None, 0);
+    opening.prepare("A", ms(0));
+    opening.accept("A");
+    opening.prepare("A", ms(40));
+    opening.accept("A");
+    opening.prepare("B", ms(20));
+    opening.accept("B");
+    let accepted = opening.tiles(false);
+    opening.prepare("A", ms(90));
+    opening.prepare("B", ms(95));
+    assert_ne!(opening.tiles(true), accepted);
+    let mut closing = transition(false, Some(&opening), 0);
+    assert_eq!(closing.tiles(false), accepted);
+    closing.prepare("A", ms(95));
+    closing.accept("A");
+    closing.prepare("A", ms(145));
+    assert!((closing.progress("A", true) - 0.2).abs() < 1e-6);
+    assert!((closing.progress("B", false) - 0.2).abs() < 1e-6);
+}
+
+#[test]
+fn retargeting_changes_the_destination_without_changing_the_first_transform() {
+    let mut opening = transition(true, None, 0);
+    opening.prepare("A", ms(0));
+    opening.accept("A");
+    opening.prepare("A", ms(40));
+    opening.accept("A");
+    let accepted = opening.tiles(false);
+    let mut closing = transition(false, Some(&opening), 1);
+    let rebased = closing.tiles(false);
+    assert_eq!(
+        accepted.iter().map(|t| t.projection).collect::<Vec<_>>(),
+        rebased.iter().map(|t| t.projection).collect::<Vec<_>>()
+    );
+    closing.prepare("A", ms(40));
+    closing.accept("A");
+    closing.prepare("A", ms(140));
+    closing.accept("A");
+    let destination = closing
+        .tiles(false)
+        .into_iter()
+        .find(|t| t.output_name == "A" && t.selected)
+        .expect("selected");
+    assert!((destination.projection.scale - 1.0).abs() < 1e-10);
+    assert_eq!(destination.projection.origin, (-800.0, 0.0).into());
+}
+
+#[test]
+fn failed_preparation_never_advances_accepted_state_or_reversal_origin() {
+    let mut zoom = transition(false, None, 0);
+    zoom.prepare("A", ms(0));
+    zoom.accept("A");
+    let before = zoom.tiles(false);
+    zoom.prepare("A", ms(100));
+    assert_eq!(zoom.tiles(false), before);
+    assert_ne!(zoom.tiles(true), before);
+    let reversed = transition(true, Some(&zoom), 0);
+    assert_eq!(reversed.tiles(false), before);
+    assert!(!zoom.accept("unknown"));
+    assert!(zoom.paces("B"));
+}
+
+#[test]
+fn accepting_one_output_does_not_consume_the_other_prepared_sample() {
+    let mut zoom = transition(true, None, 0);
+    zoom.prepare("A", ms(0));
+    zoom.accept("A");
+    zoom.prepare("A", ms(40));
+    zoom.prepare("B", ms(60));
+    zoom.accept("A");
+    assert!((zoom.progress("B", true) - 0.6).abs() < 1e-6);
+    assert_eq!(zoom.progress("B", false), 0.0);
+    zoom.accept("B");
+    assert!((zoom.progress("B", false) - 0.6).abs() < 1e-6);
+    assert!(!zoom.prepare("B", ms(59)));
+    assert!(!zoom.accept("B"));
+}
+
+#[test]
+fn retargeting_retains_outgoing_effects_before_blending_the_new_destination() {
+    let mut opening = transition(true, None, 0);
+    opening.prepare("A", ms(0));
+    opening.accept("A");
+    opening.prepare("A", ms(40));
+    opening.accept("A");
+    let first = WorkspaceId::from_number(1).expect("first");
+    let second = WorkspaceId::from_number(2).expect("second");
+    let outgoing = opening.effect_strength("A", first, false);
+    assert!((outgoing - 0.6).abs() < 1e-6);
+    let mut closing = transition(false, Some(&opening), 1);
+    assert_eq!(closing.effect_strength("A", first, false), outgoing);
+    assert_eq!(closing.effect_strength("A", second, false), 0.0);
+    closing.prepare("A", ms(40));
+    closing.accept("A");
+    closing.prepare("A", ms(90));
+    closing.accept("A");
+    assert!((closing.effect_strength("A", first, false) - 0.3).abs() < 1e-6);
+    assert!((closing.effect_strength("A", second, false) - 0.5).abs() < 1e-6);
+}
+
+fn configured_shell() -> crate::shell::ShellState {
+    use crate::desktop::{OutputDescriptor, OutputIdentity};
+    let config = sweets_config::load_source(
+        Path::new("/test/overview-shell.lua"),
+        b"sweets.animations({enabled=true,overview={duration=100,curve={0,0,1,1}}})",
+    )
+    .expect("config");
+    let mut shell = crate::shell::ShellState::new(&config);
+    shell.sync_output_topology(vec![OutputDescriptor::new(
+        OutputIdentity::new("A", "", "", ""),
+        "A".to_owned(),
+        LayoutRect::new((0, 0), (800, 600)),
+    )]);
+    shell.set_overview_output_scales(vec![("A".to_owned(), 1.0)]);
+    shell
+}
+
+fn shell() -> crate::shell::ShellState {
+    let mut shell = configured_shell();
+    assert!(shell.toggle_overview());
+    assert!(shell.prepare_overview_frame("A", ms(0)));
+    shell.accept_overview_frame("A");
+    shell
+}
+
+#[test]
+fn disabling_only_overview_settles_and_reports_a_visible_change() {
+    let mut shell = shell();
+    let config = sweets_config::load_source(
+        Path::new("/test/disabled.lua"),
+        b"sweets.animations({enabled=true,overview={enabled=false}})",
+    )
+    .expect("config");
+    assert!(shell.replace_animations_config(config.animations()));
+    assert!(shell.presentation.overview.is_none());
+    assert!(shell.presentation.pending_overview.is_none());
+    assert!(shell.overview_open());
+}
+
+#[test]
+fn lock_discards_active_and_pending_camera_ownership() {
+    let mut shell = shell();
+    shell.queue_overview_transition(false);
+    shell.close_overview_for_lock();
+    assert!(!shell.overview_open());
+    assert!(shell.presentation.overview.is_none());
+    assert!(shell.presentation.pending_overview.is_none());
+    assert!(!shell.overview_presented());
+}
+
+#[test]
+fn a_capture_without_a_staged_change_leaves_no_rebase_intent() {
+    let mut shell = shell();
+    shell.capture_resize_presentation();
+    assert!(shell.presentation.pending_overview.is_none());
+    shell.stage_resize_transaction();
+    assert!(shell.presentation.pending_overview.is_none());
+    assert!(shell.presentation.overview.is_some());
+}
+
+#[test]
+fn coalesced_toggles_keep_the_presented_source_before_any_camera_handoff() {
+    for source_open in [false, true] {
+        let mut shell = configured_shell();
+        shell.desktop.set_overview_open(source_open);
+        shell.capture_resize_presentation();
+        shell.desktop.set_overview_open(!source_open);
+        shell.queue_overview_transition(!source_open);
+        shell.desktop.set_overview_open(source_open);
+        shell.queue_overview_transition(source_open);
+        shell.handoff_overview_transition();
+        assert!(
+            shell.presentation.overview.is_none(),
+            "coalescing invented an unpresented source endpoint"
+        );
+        assert!(shell.presentation.pending_overview.is_none());
+        assert_eq!(shell.overview_open(), source_open);
+    }
+}

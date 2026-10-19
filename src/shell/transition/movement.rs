@@ -284,6 +284,9 @@ impl ShellState {
             return false;
         }
         let previous = self.animations;
+        let overview_changed = (!animations.enabled()
+            || previous.overview() != animations.overview())
+            && self.settle_overview_transition();
         let master_disabled = !animations.enabled();
         // one family paces every geometry motion, so a change to it settles the
         // relayout round whichever mechanism that round's members are using
@@ -309,12 +312,14 @@ impl ShellState {
                 || minimize_changed
                 || special_changed
                 || workspace_changed
+                || overview_changed
         } else {
             open_changed
                 || close_changed
                 || minimize_changed
                 || special_changed
                 || workspace_changed
+                || overview_changed
         }
     }
 

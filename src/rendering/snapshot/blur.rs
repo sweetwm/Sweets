@@ -27,8 +27,10 @@ pub(super) struct CachedBlur {
 impl CachedBlur {
     /// keeps the effect and its prepared optimized source together
     pub(super) fn new(effect: &SceneBlur, optimized: Option<&PreparedOptimizedBlur>) -> Self {
+        let mut effect = effect.clone();
+        effect.alpha = effect.snapshot_alpha.take().unwrap_or(effect.alpha);
         Self {
-            effect: effect.clone(),
+            effect,
             optimized: optimized.cloned(),
             offset: (0, 0).into(),
         }
@@ -106,6 +108,7 @@ mod tests {
         };
         let bounds = Rectangle::new((0, 0).into(), (10, 10).into());
         let effect = SceneBlur {
+            snapshot_alpha: None,
             snapshot_owner: None,
             id: Id::new(),
             commit: Default::default(),

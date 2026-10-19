@@ -97,6 +97,7 @@ sweets.overview({
 -- GLSL: copy share/sweets/shaders/reveal.glsl or dissolve.glsl into a
 -- shaders folder next to your sweets.lua.
 -- sweets.animations({
+--     overview = { enabled = true, duration = 220, curve = "default" },
 --     enabled = true,
 --     window_open = { type = "shader", shader = "shaders/reveal.glsl" },
 --     window_close = { type = "shader", shader = "shaders/reveal.glsl" },

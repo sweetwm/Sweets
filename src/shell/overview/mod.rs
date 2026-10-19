@@ -1,10 +1,15 @@
 //! The overview's held projection, chrome and pointer selection.
 
+mod blur;
 mod chrome;
+mod join;
+mod spill;
 #[cfg(test)]
 mod tests;
 mod topology;
+pub(in crate::shell) mod transition;
 mod unmanaged;
+mod visibility;
 pub(super) use chrome::OverviewVisuals;
 
 use smithay::utils::{Logical, Point};
@@ -55,6 +60,7 @@ impl ShellState {
     }
 
     pub(crate) fn replace_overview_config(&mut self, config: sweets_config::OverviewConfig) {
+        self.settle_overview_transition();
         self.capture_resize_presentation();
         self.overview = config;
         self.stage_resize_transaction();
@@ -82,14 +88,16 @@ impl ShellState {
             self.desktop.hide_special_workspace();
         }
         self.desktop.set_overview_open(open);
+        self.queue_overview_transition(open);
         self.stage_resize_transaction();
         self.sync_toplevel_configures();
         self.deliver_keyboard_focus();
-        tracing::debug!(open, "changed overview state; tile blur is omitted");
+        tracing::debug!(open, "changed overview state");
         true
     }
 
     pub(crate) fn close_overview_for_lock(&mut self) {
+        self.settle_overview_transition();
         if self.overview_open() {
             self.capture_resize_presentation();
             self.desktop.set_overview_open(false);
@@ -103,42 +111,55 @@ impl ShellState {
         id: ViewId,
         elements: &mut Vec<SceneElement>,
         start: usize,
+        purpose: crate::capture::ScenePurpose,
     ) {
         let Some(tile) =
             overview.and_then(|tiles| tiles.iter().find(|tile| tile.views.contains(&id)))
         else {
             return;
         };
-        let mut run = elements.split_off(start);
-        run.retain(|element| {
-            !matches!(element, SceneElement::Blur(_) | SceneElement::DimAround(_))
-        });
-        for element in &mut run {
-            match element {
-                SceneElement::Surface(surface) => {
-                    surface.protocol_blur = None;
-                }
-                SceneElement::CloseFade(close) => close.effects.clear(),
-                _ => {}
-            }
-        }
-        elements.push(SceneElement::Projected(Box::new(SceneProjectedRun {
-            output_name: tile.output_name.clone(),
-            projection: tile.projection,
-            elements: run,
-        })));
+        let outputs = self.overview_outputs();
+        join::append(
+            tile,
+            elements,
+            start,
+            &outputs,
+            self.overview_effect_strength(&tile.output_name, tile.workspace, !purpose.may_block()),
+        );
+    }
+
+    pub(in crate::shell) fn overview_outputs(&self) -> Vec<(&str, crate::layout::LayoutRect, f64)> {
+        self.overview_scales
+            .iter()
+            .filter_map(|(name, scale)| {
+                self.desktop
+                    .overview_output_bounds(name)
+                    .map(|bounds| (name.as_str(), bounds, *scale))
+            })
+            .collect()
     }
 
     pub(in crate::shell) fn overview_chrome(
         &mut self,
         overview: Option<&OverviewPresentation>,
+        purpose: crate::capture::ScenePurpose,
     ) -> Vec<SceneElement> {
         let Some(tiles) = overview else {
             return Vec::new();
         };
-        let mut elements = self
-            .overview_visuals
-            .elements(tiles, self.overview, &self.desktop);
+        let progress = self
+            .overview_scales
+            .iter()
+            .map(|(name, _)| {
+                (
+                    name.clone(),
+                    self.overview_progress(name, !purpose.may_block()),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut elements =
+            self.overview_visuals
+                .elements(tiles, self.overview, &self.desktop, &progress);
         let mut outputs = Vec::new();
         for tile in tiles {
             if outputs.contains(&tile.output_name) {
@@ -152,7 +173,15 @@ impl ShellState {
                         bounds,
                         false,
                     )
-                    .and_then(|dim| dim.at(1.0)),
+                    .and_then(|dim| {
+                        dim.at(self.overview_progress(&tile.output_name, !purpose.may_block()))
+                    })
+                    .map(|mut element| {
+                        if let SceneElement::DimAround(dim) = &mut element {
+                            dim.for_overview();
+                        }
+                        element
+                    }),
                 );
             }
             outputs.push(tile.output_name.clone());
@@ -186,30 +215,5 @@ impl ShellState {
             workspace: tile.workspace,
             view,
         })
-    }
-
-    pub(in crate::shell) fn project_scene_surfaces(
-        &self,
-        overview: Option<&OverviewPresentation>,
-        id: ViewId,
-        scene: &mut [super::SceneSurface],
-    ) {
-        let Some(tiles) = overview else {
-            return;
-        };
-        for surface in scene {
-            let Some(tile) = tiles.iter().find(|tile| tile.views.contains(&id)) else {
-                continue;
-            };
-            let visibility = surface.visibility.or(surface.clip).unwrap_or_else(|| {
-                smithay::utils::Rectangle::new(
-                    tile.projection.source.location.into(),
-                    tile.projection.source.size.into(),
-                )
-            });
-            surface.visibility = Some(tile.projection.visibility(visibility));
-            surface.output_name.clone_from(&tile.output_name);
-            surface.exclusive_output = true;
-        }
     }
 }

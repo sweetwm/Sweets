@@ -58,6 +58,24 @@ impl ShellState {
                 }),
         );
         assignments.extend(self.unmanaged_x11_output_assignments());
+        let surfaces = self.scene_surfaces();
+        let outputs = self.overview_outputs();
+        for assignment in &mut assignments {
+            assignment.entered = outputs
+                .iter()
+                .filter_map(|(name, bounds, _)| {
+                    let geometry =
+                        smithay::utils::Rectangle::new(bounds.location.into(), bounds.size.into());
+                    surfaces
+                        .iter()
+                        .any(|surface| {
+                            surface.surface == assignment.surface
+                                && surface.visible_on_output(name, geometry)
+                        })
+                        .then(|| (*name).to_owned())
+                })
+                .collect();
+        }
         assignments
     }
 }

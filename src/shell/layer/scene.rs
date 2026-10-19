@@ -106,6 +106,7 @@ impl LayerScene {
                 && crate::protocol::surface_tree_has_blur(surface.wl_surface()))
                 || layer_forced_blur_enabled(record, global_blur);
             surfaces.push(SceneSurface {
+                snapshot_opacity: None,
                 surface: surface.wl_surface().clone(),
                 location: root_location,
                 clip: Some(output_bounds),
@@ -414,6 +415,7 @@ fn layer_popup_surfaces(
                 _ => (1.0, global_blur),
             };
             SceneSurface {
+                snapshot_opacity: None,
                 surface: popup.wl_surface().clone(),
                 location: root_location + offset - popup_geometry.loc,
                 clip: Some(clip),
@@ -556,6 +558,7 @@ fn layer_blur_element(
         })
     });
     Some(SceneBlur {
+        snapshot_alpha: None,
         snapshot_owner: None,
         id: record.blur_id.clone(),
         commit: record.blur_commit,

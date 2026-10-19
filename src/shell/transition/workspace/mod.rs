@@ -165,7 +165,10 @@ impl ShellState {
             .iter_mut()
             .filter(|transition| transition.output_name() == output_name)
             .any(|transition| transition.prepare(sampled_at));
-        self.prepare_special_workspace_transition_frame(output_name, sampled_at) || numbered
+        let overview = self.prepare_overview_frame(output_name, sampled_at);
+        self.prepare_special_workspace_transition_frame(output_name, sampled_at)
+            || numbered
+            || overview
     }
 
     pub(crate) fn accept_workspace_transition_frame(&mut self, output_name: &str) -> bool {
@@ -185,11 +188,13 @@ impl ShellState {
             self.settle_visual_presentation();
             self.finish_resize_transactions();
         }
-        self.accept_special_workspace_transition_frame(output_name) || accepted
+        let overview = self.accept_overview_frame(output_name);
+        self.accept_special_workspace_transition_frame(output_name) || accepted || overview
     }
 
     pub(crate) fn workspace_transition_owns_output(&self, output_name: &str) -> bool {
-        self.special_workspace_transition_paces_output(output_name)
+        self.overview_paces_output(output_name)
+            || self.special_workspace_transition_paces_output(output_name)
             || self
                 .presentation
                 .workspaces
@@ -198,7 +203,8 @@ impl ShellState {
     }
 
     pub(crate) fn workspace_transition_paces_output(&self, output_name: &str) -> bool {
-        self.special_workspace_transition_paces_output(output_name)
+        self.overview_paces_output(output_name)
+            || self.special_workspace_transition_paces_output(output_name)
             || self
                 .presentation
                 .workspaces
@@ -237,7 +243,16 @@ impl ShellState {
     }
 
     pub(in crate::shell) fn visual_presentation_order(&self) -> Vec<ViewId> {
-        let ready = self.presentation_order().collect::<Vec<_>>();
+        let mut ready = self.presentation_order().collect::<Vec<_>>();
+        if let Some(transition) = &self.presentation.overview {
+            for tile in &transition.grid {
+                for id in &tile.views {
+                    if !ready.contains(id) {
+                        ready.push(*id);
+                    }
+                }
+            }
+        }
         let hoisted = if self.presentation.workspaces.is_empty() {
             Vec::new()
         } else {

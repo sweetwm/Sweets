@@ -792,6 +792,7 @@ pub struct AnimationsConfig {
     layer_close: LayerAnimationSpec,
     special_workspace: SpecialWorkspaceAnimationSpec,
     workspace_switch: WorkspaceAnimationSpec,
+    overview: AnimationSpec,
 }
 
 impl AnimationsConfig {
@@ -839,6 +840,14 @@ impl AnimationsConfig {
 
     pub const fn special_workspace(self) -> SpecialWorkspaceAnimationSpec {
         self.special_workspace
+    }
+
+    pub const fn overview(self) -> AnimationSpec {
+        self.overview
+    }
+
+    pub(crate) fn overview_mut(&mut self) -> &mut AnimationSpec {
+        &mut self.overview
     }
 
     pub const fn workspace_switch(self) -> WorkspaceAnimationSpec {
@@ -906,8 +915,9 @@ impl AnimationsConfig {
     }
 
     /// the common timing of every family, listed once beside the fields
-    fn common_mut(&mut self) -> [&mut AnimationSpec; 10] {
+    fn common_mut(&mut self) -> [&mut AnimationSpec; 11] {
         [
+            &mut self.overview,
             &mut self.window_move,
             &mut self.border,
             &mut self.window_opacity,
@@ -938,6 +948,7 @@ impl Default for AnimationsConfig {
             layer_close: LayerAnimationSpec::default(),
             special_workspace: SpecialWorkspaceAnimationSpec::default(),
             workspace_switch: WorkspaceAnimationSpec::default(),
+            overview: AnimationSpec::with_duration(220),
         }
     }
 }

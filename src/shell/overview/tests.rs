@@ -45,3 +45,103 @@ fn held_tiles_on_a_removed_output_reanchor_their_surviving_views() {
         1
     );
 }
+
+mod spill {
+    use smithay::utils::{Point, Rectangle};
+
+    use crate::{
+        desktop::{
+            WorkspaceId,
+            overview::{OverviewTile, TileProjection},
+        },
+        layout::LayoutRect,
+    };
+
+    use super::super::spill;
+
+    fn tile() -> OverviewTile {
+        OverviewTile {
+            output_name: "left".to_owned(),
+            workspace: WorkspaceId::from_number(1).expect("workspace 1"),
+            projection: TileProjection {
+                source: LayoutRect::new((0, 0), (800, 600)),
+                tile: Rectangle::new((20, 20).into(), (750, 550).into()),
+                origin: (22.25, 22.75).into(),
+                scale: 0.95,
+                output_scale: 1.0,
+            },
+            selected: true,
+            views: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn spill_keeps_the_camera_mapping_when_preparation_extends_the_source() {
+        let tile = tile();
+        let outputs = [
+            ("left", tile.projection.source, 1.0),
+            ("right", LayoutRect::new((800, 0), (600, 600)), 1.5),
+        ];
+        let parts = spill::pieces(
+            &tile,
+            Rectangle::new((-40, 100).into(), (1000, 300).into()),
+            &outputs,
+        );
+        assert!(parts.iter().any(|part| part.output_name == "right"));
+        for part in parts {
+            for point in [Point::from((-40.0, 100.0)), Point::from((960.0, 400.0))] {
+                let before = tile.projection.forward(point);
+                let after = part.projection.forward(point);
+                assert!((before.x - after.x).abs() < 1e-9 && (before.y - after.y).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn spill_crops_partition_the_outside_without_double_blending() {
+        let tile = tile();
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let outputs = [
+                ("left", tile.projection.source, 1.0),
+                ("right", LayoutRect::new((800, 0), (600, 600)), scale),
+            ];
+            let parts = spill::pieces(
+                &tile,
+                Rectangle::new((-100, -100).into(), (1600, 900).into()),
+                &outputs,
+            );
+            for (name, bounds, scale) in outputs {
+                let tile_bounds = tile.projection.tile_logical(tile.projection.source);
+                let origin = Point::from(bounds.location).to_f64();
+                let first = (tile_bounds.loc - origin).to_physical_precise_round(scale);
+                let last = (tile_bounds.loc + tile_bounds.size.to_point() - origin)
+                    .to_physical_precise_round(scale);
+                let inside = Rectangle::new(first, (last - first).to_size());
+                let viewport = Rectangle::from_size(
+                    Point::from(bounds.size)
+                        .to_physical_precise_round(scale)
+                        .to_size(),
+                );
+                let crops = parts
+                    .iter()
+                    .filter(|part| part.output_name == name)
+                    .map(|part| part.projection.tile)
+                    .collect::<Vec<_>>();
+                let mut area = inside
+                    .intersection(viewport)
+                    .map_or(0, |rect| rect.size.w * rect.size.h);
+                for (index, crop) in crops.iter().enumerate() {
+                    assert!(viewport.contains_rect(*crop) && !inside.overlaps(*crop));
+                    assert!(
+                        crops
+                            .iter()
+                            .skip(index + 1)
+                            .all(|other| !crop.overlaps(*other))
+                    );
+                    area += crop.size.w * crop.size.h;
+                }
+                assert_eq!(area, viewport.size.w * viewport.size.h);
+            }
+        }
+    }
+}

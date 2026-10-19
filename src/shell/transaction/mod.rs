@@ -221,7 +221,7 @@ impl ShellState {
         self.capture_resize_presentation_inner();
     }
 
-    fn capture_resize_presentation_inner(&mut self) {
+    pub(in crate::shell) fn capture_resize_presentation_inner(&mut self) {
         if self.presentation.is_active() {
             return;
         }
@@ -390,6 +390,7 @@ impl ShellState {
     }
 
     pub(super) fn stage_resize_transaction(&mut self) {
+        self.queue_overview_rebase();
         if self.interactive_resize_is_active() {
             self.presentation.interactive_resize_pending = true;
         }
@@ -636,6 +637,7 @@ impl ShellState {
         let appearance = self.presented_appearance(&self.views[index]);
         let visually_focused = self.visually_focused_view();
         let root_scene = SceneSurface {
+            snapshot_opacity: None,
             surface: self.views[index].root_surface().clone(),
             location: self.views[index].surface_location(opening.content),
             clip: Some(Rectangle::new(
@@ -722,10 +724,12 @@ impl ShellState {
             self.presentation.deferred_configure = false;
             self.sync_toplevel_configures_now();
         }
-        if held_transaction_chain_is_idle(
-            self.presentation.queued,
-            self.direct_manipulation_is_active(),
-        ) {
+        if self.presentation.overview.is_none()
+            && held_transaction_chain_is_idle(
+                self.presentation.queued,
+                self.direct_manipulation_is_active(),
+            )
+        {
             self.clear_presented_targets();
             self.presentation.interactive_resize_pending = false;
         }
@@ -1270,6 +1274,9 @@ impl ShellState {
     }
 
     pub(in crate::shell) fn presented_overview_is_open(&self) -> bool {
+        if self.presentation.overview.is_some() {
+            return true;
+        }
         self.presentation
             .presented
             .overview()
@@ -1280,6 +1287,9 @@ impl ShellState {
     pub(in crate::shell) fn presented_overview(
         &self,
     ) -> Option<crate::shell::overview::OverviewPresentation> {
+        if let Some(transition) = &self.presentation.overview {
+            return Some(transition.tiles(false));
+        }
         self.presentation
             .presented
             .overview()
@@ -2651,5 +2661,85 @@ mod tests {
 
         assert!(participates_in_relayout(&source_order, existing));
         assert!(!participates_in_relayout(&source_order, newcomer));
+    }
+}
+
+#[cfg(test)]
+mod overview_tests {
+    #[test]
+    fn held_round_and_capture_keep_the_accepted_camera_while_display_prepares() {
+        use crate::{
+            desktop::{OutputDescriptor, OutputIdentity},
+            layout::LayoutRect,
+            shell::ShellState,
+        };
+        use std::{path::Path, time::Duration};
+        let config = sweets_config::load_source(
+            Path::new("/test/held-camera.lua"),
+            b"sweets.animations({enabled=true,overview={duration=100}})",
+        )
+        .expect("config");
+        let mut shell = ShellState::new(&config);
+        shell.sync_output_topology(vec![OutputDescriptor::new(
+            OutputIdentity::new("A", "", "", ""),
+            "A".to_owned(),
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        shell.set_overview_output_scales(vec![("A".to_owned(), 1.0)]);
+        shell.toggle_overview();
+        shell.prepare_overview_frame("A", Duration::ZERO);
+        shell.accept_overview_frame("A");
+        let accepted = shell.presented_overview().expect("accepted source");
+        shell.prepare_overview_frame("A", Duration::from_millis(50));
+        assert_ne!(
+            shell.overview_scene(crate::capture::ScenePurpose::Display),
+            Some(accepted.clone())
+        );
+        assert_eq!(
+            shell.overview_scene(crate::capture::ScenePurpose::Capture(
+                sweets_config::CaptureKind::OneShot
+            )),
+            Some(accepted.clone())
+        );
+        shell.presentation.queued = true;
+        assert_eq!(
+            shell.overview_scene(crate::capture::ScenePurpose::Display),
+            Some(accepted)
+        );
+        assert!(!shell.accept_overview_frame("A"));
+        assert!(!shell.prepare_overview_frame("A", Duration::from_millis(80)));
+    }
+    #[test]
+    fn output_sync_settles_camera_before_capturing_the_topology_round() {
+        use crate::{
+            desktop::{OutputDescriptor, OutputIdentity},
+            layout::LayoutRect,
+            shell::ShellState,
+        };
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/output-camera.lua"),
+            b"sweets.animations({enabled=true})",
+        )
+        .expect("config");
+        let mut shell = ShellState::new(&config);
+        let output = |width| {
+            OutputDescriptor::new(
+                OutputIdentity::new("A", "", "", ""),
+                "A".to_owned(),
+                LayoutRect::new((0, 0), (width, 600)),
+            )
+        };
+        shell.sync_output_topology(vec![output(800)]);
+        shell.set_overview_output_scales(vec![("A".to_owned(), 1.0)]);
+        shell.toggle_overview();
+        assert!(shell.presentation.overview.is_some());
+        shell.begin_output_sync();
+        assert!(shell.presentation.overview.is_none());
+        assert!(shell.presentation.presented.overview().is_some());
+        shell.sync_output_topology(vec![output(1000)]);
+        assert!(
+            shell.presentation.presented.overview().is_some(),
+            "settlement discarded the new topology round's source"
+        );
     }
 }
