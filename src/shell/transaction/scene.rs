@@ -77,11 +77,12 @@ impl PresentedView {
     }
 }
 
-/// the membership a transition is moving toward.
+/// the membership and cover state a transition is moving toward.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct TargetMembership {
     pub(super) order: Vec<ViewId>,
     pub(super) focus: Option<ViewId>,
+    pub(super) covers: Vec<PresentedCover>,
     pub(super) special: Vec<ViewId>,
     pub(super) special_overlay: Option<SpecialPresentation>,
     pub(super) overview: Option<crate::shell::overview::OverviewPresentation>,
@@ -91,6 +92,7 @@ impl TargetMembership {
     pub(super) const fn new(
         order: Vec<ViewId>,
         focus: Option<ViewId>,
+        covers: Vec<PresentedCover>,
         special: Vec<ViewId>,
         special_overlay: Option<SpecialPresentation>,
         overview: Option<crate::shell::overview::OverviewPresentation>,
@@ -98,6 +100,7 @@ impl TargetMembership {
         Self {
             order,
             focus,
+            covers,
             special,
             special_overlay,
             overview,
@@ -108,10 +111,10 @@ impl TargetMembership {
         &self.order
     }
 
-    /// removes a destroyed view from every part of the target together, for
-    /// the same reason [`PresentedScene::forget`] exists.
+    /// A destroyed view cannot survive in a queued target.
     pub(super) fn forget(&mut self, view_id: ViewId, replacement_focus: Option<ViewId>) {
         self.order.retain(|candidate| *candidate != view_id);
+        self.covers.retain(|cover| cover.view != view_id);
         self.special.retain(|candidate| *candidate != view_id);
         if let Some(tiles) = &mut self.overview {
             for tile in tiles {
@@ -435,6 +438,10 @@ mod tests {
         let mut target = super::TargetMembership {
             order: vec![gone],
             focus: Some(gone),
+            covers: vec![super::PresentedCover {
+                view: gone,
+                kind: super::CoverKind::Fullscreen,
+            }],
             overview: Some(vec![tile.clone()]),
             ..Default::default()
         };
@@ -443,5 +450,6 @@ mod tests {
         assert_eq!(scene.overview(), Some(Some(&vec![tile.clone()])));
         tile.views.clear();
         assert_eq!(target.overview, Some(vec![tile]));
+        assert!(target.covers.is_empty());
     }
 }
