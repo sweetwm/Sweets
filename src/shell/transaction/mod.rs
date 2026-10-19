@@ -1457,6 +1457,7 @@ impl ShellState {
             .collect::<Vec<_>>();
         let topology_changed =
             presentation_membership_changed(presented_order.as_deref(), &ready_membership);
+        let covers = self.presented_covers(&order);
         let generation = self.presentation.next_generation();
         let active = ProtocolTransition {
             generation,
@@ -1469,6 +1470,7 @@ impl ShellState {
             target: scene::TargetMembership::new(
                 order,
                 self.desktop.focused(),
+                covers,
                 self.desktop
                     .stacking_top_to_bottom()
                     .filter(|id| self.desktop.special_workspace_contains(*id))
@@ -1545,8 +1547,8 @@ impl ShellState {
             .covers()
             .map(<[PresentedCover]>::to_vec)
             .unwrap_or_default();
-        let target_covers = self.presented_covers(&target_order);
-        let recomposing = recomposing_views(&source_covers, &target_covers);
+        let target_covers = &active.target.covers;
+        let recomposing = recomposing_views(&source_covers, target_covers);
         let candidates = active
             .targets
             .iter()
@@ -1613,7 +1615,7 @@ impl ShellState {
             }
         }
         let source_cover = workspace_cover_views(&source_covers);
-        let target_cover = workspace_cover_views(&target_covers);
+        let target_cover = workspace_cover_views(target_covers);
         let workspace_cover = workspace_cover_retention(
             &source_order,
             &target_order,
@@ -1647,19 +1649,15 @@ impl ShellState {
         let scene::TargetMembership {
             order,
             focus,
+            covers,
             special,
             special_overlay,
             overview,
         } = active.target;
         let order = without_departed(order, &detached_closing);
-        self.presentation.presented.hold(
-            order,
-            focus,
-            target_covers,
-            special,
-            special_overlay,
-            overview,
-        );
+        self.presentation
+            .presented
+            .hold(order, focus, covers, special, special_overlay, overview);
         let unfenced_off_output = active
             .targets
             .iter()
