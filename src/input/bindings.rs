@@ -531,10 +531,16 @@ impl ShortcutState {
     ) -> FilterResult<Option<DispatchedAction>> {
         if state == KeyState::Pressed {
             self.suppressed_keys.insert(keycode);
-            if can_close && matches!(keysym, keysyms::KEY_Escape | keysyms::KEY_Return) {
-                return FilterResult::Intercept(Some(DispatchedAction::denied(
-                    Action::ToggleOverview,
-                )));
+            if can_close {
+                let action = match keysym {
+                    keysyms::KEY_Escape | keysyms::KEY_Return => Action::ToggleOverview,
+                    keysyms::KEY_Left => Action::FocusDirection(Direction::Left),
+                    keysyms::KEY_Right => Action::FocusDirection(Direction::Right),
+                    keysyms::KEY_Up => Action::FocusDirection(Direction::Up),
+                    keysyms::KEY_Down => Action::FocusDirection(Direction::Down),
+                    _ => return FilterResult::Intercept(None),
+                };
+                return FilterResult::Intercept(Some(DispatchedAction::denied(action)));
             }
         }
         FilterResult::Intercept(None)

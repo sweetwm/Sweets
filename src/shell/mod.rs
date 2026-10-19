@@ -1110,6 +1110,9 @@ impl ShellState {
     }
 
     pub(crate) fn focus_direction(&mut self, direction: Direction) -> DirectionalFocusOutcome {
+        if self.overview_open() {
+            return self.focus_overview_direction(direction);
+        }
         let geometry = self.committed_tiled_geometry();
         let shared_slot = self.focus_change_is_visual(|desktop| {
             desktop.focus_direction(direction, &geometry, self.focus_cross_monitor)

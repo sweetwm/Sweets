@@ -430,32 +430,23 @@ impl DesktopState {
 
     fn adjacent_output_from(&self, current: OutputId, direction: Direction) -> Option<OutputId> {
         let current = self.outputs.iter().find(|output| output.id == current)?;
-        let current_center = center(current.bounds);
         self.outputs
             .iter()
             .filter(|output| output.id != current.id)
             .filter_map(|output| {
-                let candidate = center(output.bounds);
-                let along = direction.along(current_center, candidate);
-                (along > 0).then(|| {
-                    let inline = direction.cross_overlap(current.bounds, output.bounds);
-                    let cost = if inline {
-                        direction
-                            .leading_edge_gap(current.bounds, output.bounds)
-                            .max(0)
-                    } else {
-                        along.saturating_add(direction.cross_distance(current_center, candidate))
-                    };
-                    (
+                direction
+                    .rank(current.bounds, output.bounds)
+                    .map(|(off_axis, cost)| {
                         (
-                            usize::from(!inline),
-                            cost,
-                            output.bounds.location,
-                            output.id.0,
-                        ),
-                        output.id,
-                    )
-                })
+                            (
+                                usize::from(off_axis),
+                                cost,
+                                output.bounds.location,
+                                output.id.0,
+                            ),
+                            output.id,
+                        )
+                    })
             })
             .min_by_key(|(key, _)| *key)
             .map(|(_, output)| output)
