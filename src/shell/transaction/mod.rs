@@ -117,14 +117,6 @@ impl ShellState {
             .is_some_and(ProtocolTransition::swap_is_incomplete)
     }
 
-    pub(in crate::shell) fn round_left_unfenced(&self, id: ViewId) -> bool {
-        self.presentation
-            .active
-            .as_ref()
-            .and_then(Transition::as_protocol)
-            .is_some_and(|round| round.unfenced.contains(&id))
-    }
-
     pub(super) fn dropped_view_awaiting_relayout(&self) -> Option<ViewId> {
         self.pending_layout_reposition.dropped_view().or_else(|| {
             self.presentation
@@ -265,22 +257,12 @@ impl ShellState {
                         Some((outer, content, output_name, false))
                     })
                     .or_else(|| {
-                        self.views.iter().find(|view| view.id() == id)?;
-                        let presented = self.presentation.presented.view(id)?;
-                        let (outer, content) = presented.target();
+                        let frame = self.window_visual_frame(id)?;
                         Some((
-                            outer,
-                            content,
-                            presented.output_name().to_owned(),
-                            presented.output_exclusive(),
-                        ))
-                    })
-                    .or_else(|| {
-                        Some((
-                            self.desktop.target(id)?,
-                            self.desktop.content_target(id)?,
-                            self.desktop.output_name_for_view(id)?.to_owned(),
-                            self.desktop.presentation_is_output_confined(id),
+                            frame.geometry().outer(),
+                            frame.geometry().content(),
+                            frame.output_name().to_owned(),
+                            self.view_presentation_is_output_confined(id),
                         ))
                     })?;
                 Some((

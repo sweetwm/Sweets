@@ -6,7 +6,7 @@ use smithay::{
 
 use crate::shell::{
     SceneProtocolBlur, SceneRounding, SceneSurface, SceneViewImage, ShellState,
-    SurfaceDamagePolicy, appearance::PresentedAppearance,
+    SurfaceDamagePolicy, appearance::PresentedAppearance, view::View,
 };
 use crate::{desktop::ViewId, layout::LayoutRect};
 
@@ -229,7 +229,7 @@ impl ShellState {
         );
         let appearance = self.presented_appearance(view);
         let presented_content = content;
-        let (outer, content) = self.covered_by_commit(id, outer, content);
+        let (outer, content) = self.covered_by_commit(view, outer, content);
         let geometry = WindowVisualGeometry::new(outer, content, view.surface_location(content));
         let geometry = if workspace.is_some() {
             geometry
@@ -259,8 +259,7 @@ impl ShellState {
                 self.desktop.output_contains(output_name, geometry.outer())
             };
         let image = if content != presented_content {
-            // an unfenced client can shrink while its old slot is still held
-            // keep the complete source image while drawing the covered area
+            // Keep the complete source image while live content covers only part of its slot.
             SceneViewImage::Retain(crate::shell::ImageId::View(id))
         } else if refreshes_image {
             SceneViewImage::Refresh(crate::shell::ImageId::View(id))
@@ -302,17 +301,10 @@ struct ManagedOutputClips {
 impl crate::shell::ShellState {
     fn covered_by_commit(
         &self,
-        id: ViewId,
+        view: &View,
         outer: LayoutRect,
         content: LayoutRect,
     ) -> (LayoutRect, LayoutRect) {
-        // both were configured without waiting for the client to draw
-        if !self.desktop.is_occluded_by_layout(id) && !self.round_left_unfenced(id) {
-            return (outer, content);
-        }
-        let Some(view) = self.views.iter().find(|view| view.id() == id) else {
-            return (outer, content);
-        };
         if view.motion.is_some() || view.open.is_some() {
             return (outer, content);
         }
@@ -326,7 +318,7 @@ impl crate::shell::ShellState {
             content.size.0.min(committed.0).max(0),
             content.size.1.min(committed.1).max(0),
         );
-        let border = self.desktop.border_width(id);
+        let border = self.desktop.border_width(view.id());
         let content = LayoutRect::new(content.location, size);
         let outer = LayoutRect::new(
             outer.location,
