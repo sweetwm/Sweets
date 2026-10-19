@@ -2,6 +2,7 @@
 
 pub(crate) mod camera;
 mod geometry;
+mod navigation;
 pub(crate) use geometry::{TileProjection, grid};
 #[cfg(test)]
 mod tests;

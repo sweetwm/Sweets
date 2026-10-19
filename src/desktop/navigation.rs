@@ -355,24 +355,14 @@ impl DesktopState {
         preference: NeighborPreference,
     ) -> Option<(ViewId, Alignment)> {
         let current_rect = geometry_for(geometry, current)?;
-        let current_center = center(current_rect);
         let slots = self.tiled_projection(self.workspace_for_view(current)?);
         slots
             .views()
             .filter(|candidate| *candidate != current && self.is_visible(*candidate))
             .filter_map(|candidate| {
                 let rect = geometry_for(geometry, candidate)?;
-                let candidate_center = center(rect);
-                let along = direction.along(current_center, candidate_center);
-                (along > 0).then(|| {
-                    let inline = direction.cross_overlap(current_rect, rect);
-                    let cost = if inline {
-                        direction.leading_edge_gap(current_rect, rect).max(0)
-                    } else {
-                        along.saturating_add(
-                            direction.cross_distance(current_center, candidate_center),
-                        )
-                    };
+                direction.rank(current_rect, rect).map(|(off_axis, cost)| {
+                    let inline = !off_axis;
                     // focus may return to a recent stack member, movement
                     // must not change its destination after focus repair
                     let recency = std::cmp::Reverse(match preference {
@@ -401,6 +391,23 @@ impl DesktopState {
 }
 
 impl Direction {
+    /// returns the off-axis flag and distance key for a candidate in this direction
+    pub(crate) fn rank(self, current: LayoutRect, candidate: LayoutRect) -> Option<(bool, i64)> {
+        let current_center = center(current);
+        let candidate_center = center(candidate);
+        let along = self.along(current_center, candidate_center);
+        if along <= 0 {
+            return None;
+        }
+        let inline = self.cross_overlap(current, candidate);
+        let cost = if inline {
+            self.leading_edge_gap(current, candidate).max(0)
+        } else {
+            along.saturating_add(self.cross_distance(current_center, candidate_center))
+        };
+        Some((!inline, cost))
+    }
+
     pub(super) fn along(self, current: (i64, i64), candidate: (i64, i64)) -> i64 {
         match self {
             Self::Left => current.0.saturating_sub(candidate.0),

@@ -3,6 +3,7 @@
 mod blur;
 mod chrome;
 mod join;
+mod navigation;
 mod spill;
 #[cfg(test)]
 mod tests;

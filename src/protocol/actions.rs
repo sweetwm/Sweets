@@ -469,6 +469,7 @@ impl State {
         let outcome = self.shell.focus_direction(direction);
         let focus_changed = outcome.focus.is_some();
         self.apply_keyboard_focus(outcome.focus);
+        self.redraw_requested |= outcome.moved;
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         if focus_changed {
@@ -486,6 +487,7 @@ impl State {
         self.apply_keyboard_focus(outcome.focus);
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
+        self.redraw_requested |= outcome.moved;
         if outcome.moved {
             if focus_changed {
                 self.follow_focused_toplevel();
