@@ -191,11 +191,11 @@ enum BorderPreparationRole {
 }
 
 fn border_preparation_role(
-    has_rounded_ring: bool,
+    needs_ring_shader: bool,
     primary: bool,
     primary_shader_available: bool,
 ) -> BorderPreparationRole {
-    if !has_rounded_ring || !primary_shader_available {
+    if !needs_ring_shader || !primary_shader_available {
         BorderPreparationRole::Ordinary
     } else if primary {
         BorderPreparationRole::PrimaryRing
@@ -245,8 +245,16 @@ fn prepare_border_element(
         );
     }
     let (_, color_shader, border_shader) = shaders(renderer);
+    let full_ring =
+        border.kind == crate::shell::SceneFillKind::Ring && border.geometry == border.shape;
+    if full_ring && border_shader.is_none() {
+        return Ok(None);
+    }
+    // A full ring needs its hole cut out even when its corners are square.
     match border_preparation_role(
-        !border.content_radius.is_zero() && border.kind == crate::shell::SceneFillKind::Ring,
+        full_ring
+            || (border.kind == crate::shell::SceneFillKind::Ring
+                && !border.content_radius.is_zero()),
         border.primary,
         border_shader.is_some(),
     ) {
