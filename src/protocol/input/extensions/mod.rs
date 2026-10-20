@@ -74,6 +74,7 @@ pub(in crate::protocol) struct PointerExtensionState {
 }
 
 enum CompositorSwipe {
+    Overview(crate::animation::TransitionGeneration),
     Workspace {
         generation: crate::animation::TransitionGeneration,
         target: crate::desktop::WorkspaceId,

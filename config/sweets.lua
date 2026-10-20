@@ -93,6 +93,8 @@ sweets.overview({
     selected_width = 4, -- Also sets the faint hover ring; 0 hides both rings.
 })
 
+-- sweets.gesture({ fingers = 3, direction = "vertical", action = "overview" })
+
 -- Animations are off by default. Windows can open and close with your own
 -- GLSL: copy share/sweets/shaders/reveal.glsl or dissolve.glsl into a
 -- shaders folder next to your sweets.lua.

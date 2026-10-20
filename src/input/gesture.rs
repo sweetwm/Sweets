@@ -100,7 +100,11 @@ impl SwipeRecognizer {
             candidates,
             locked: None,
             locked_direction: None,
-            history: VecDeque::new(),
+            history: VecDeque::from([Sample {
+                time,
+                x: 0.0,
+                y: 0.0,
+            }]),
             settings: self.config.settings(),
         });
         true
@@ -116,8 +120,8 @@ impl SwipeRecognizer {
         sequence.cumulative += delta;
         sequence.history.push_back(Sample {
             time,
-            x: delta.x,
-            y: delta.y,
+            x: sequence.cumulative.x,
+            y: sequence.cumulative.y,
         });
         trim_history(&mut sequence.history, time);
         let newly_locked = sequence.locked.is_none();
@@ -165,8 +169,8 @@ impl SwipeRecognizer {
         }
     }
 
-    pub(super) fn end(&mut self, cancelled: bool) -> GestureEnd {
-        let Some(sequence) = self.sequence.take() else {
+    pub(super) fn end(&mut self, cancelled: bool, time: u32) -> GestureEnd {
+        let Some(mut sequence) = self.sequence.take() else {
             return GestureEnd::None;
         };
         let Some(binding) = sequence.locked else {
@@ -178,6 +182,12 @@ impl SwipeRecognizer {
         let direction = sequence
             .locked_direction
             .expect("cardinal direction is locked");
+        sequence.history.push_back(Sample {
+            time,
+            x: sequence.cumulative.x,
+            y: sequence.cumulative.y,
+        });
+        trim_history(&mut sequence.history, time);
         let distance = directed_distance(sequence.cumulative, direction);
         GestureEnd::Owned {
             progress: (distance / sequence.settings.swipe_distance()).clamp(0.0, 1.0),
@@ -231,9 +241,7 @@ fn directed_velocity(history: &VecDeque<Sample>, direction: GestureDirection) ->
     if elapsed == 0 {
         return 0.0;
     }
-    let delta = history
-        .iter()
-        .fold((0.0, 0.0), |(x, y), sample| (x + sample.x, y + sample.y));
+    let delta = (last.x - first.x, last.y - first.y);
     directed_distance(delta.into(), direction) / f64::from(elapsed)
 }
 
@@ -301,11 +309,11 @@ mod tests {
         let mut swipe =
             recognizer(r#"sweets.gesture({ fingers = 4, direction = "up", action = "close" })"#);
         assert!(swipe.begin(4, BindingModifiers::new(false, false, false, false), 1));
-        assert!(matches!(swipe.end(false), GestureEnd::Forward { .. }));
+        assert!(matches!(swipe.end(false, 1), GestureEnd::Forward { .. }));
         assert!(swipe.begin(4, BindingModifiers::new(false, false, false, false), 2));
         let _ = swipe.update((0.0, -20.0).into(), 10);
         assert!(matches!(
-            swipe.end(true),
+            swipe.end(true, 10),
             GestureEnd::Owned {
                 cancelled: true,
                 ..
@@ -349,9 +357,27 @@ mod tests {
         assert!(swipe.begin(3, BindingModifiers::new(false, false, false, false), 0));
         let _ = swipe.update((-20.0, 0.0).into(), 10);
         let _ = swipe.update((-40.0, 0.0).into(), 12);
-        let GestureEnd::Owned { velocity, .. } = swipe.end(false) else {
+        let GestureEnd::Owned { velocity, .. } = swipe.end(false, 12) else {
             panic!("swipe should be owned");
         };
-        assert_eq!(velocity, 30.0);
+        assert_eq!(velocity, 5.0);
+    }
+
+    #[test]
+    fn resting_before_release_discards_stale_flick_speed() {
+        let mut swipe = recognizer(
+            r#"sweets.gesture({ fingers = 3, direction = "vertical", action = "overview" })"#,
+        );
+        assert!(swipe.begin(3, BindingModifiers::new(false, false, false, false), 0));
+        let _ = swipe.update((0.0, -30.0).into(), 1);
+        let _ = swipe.update((0.0, -30.0).into(), 2);
+        let GestureEnd::Owned {
+            progress, velocity, ..
+        } = swipe.end(false, 1000)
+        else {
+            panic!("swipe should be owned");
+        };
+        assert_eq!(progress, 0.2);
+        assert_eq!(velocity, 0.0);
     }
 }

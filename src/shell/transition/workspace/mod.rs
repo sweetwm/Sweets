@@ -193,7 +193,10 @@ impl ShellState {
     }
 
     pub(crate) fn workspace_transition_owns_output(&self, output_name: &str) -> bool {
-        self.overview_paces_output(output_name)
+        self.presentation
+            .overview
+            .as_ref()
+            .is_some_and(|transition| transition.owns_output(output_name))
             || self.special_workspace_transition_paces_output(output_name)
             || self
                 .presentation

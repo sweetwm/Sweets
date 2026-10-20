@@ -20,6 +20,15 @@ fn transition(
     previous: Option<&OverviewTransition>,
     selected: usize,
 ) -> OverviewTransition {
+    build_transition(showing, previous, selected, None)
+}
+
+fn build_transition(
+    showing: bool,
+    previous: Option<&OverviewTransition>,
+    selected: usize,
+    drive: Option<super::OverviewDrive>,
+) -> OverviewTransition {
     let spec = sweets_config::load_source(
         Path::new("/test/overview.lua"),
         b"sweets.animations({ enabled = true, overview = { duration = 100, curve = {0,0,1,1} } })",
@@ -54,11 +63,76 @@ fn transition(
         super::OverviewIntent {
             showing,
             source_open: !showing,
+            drive,
         },
         grid,
         outputs,
         previous,
     )
+}
+
+#[test]
+fn driven_camera_reverses_and_holds_endpoints_without_idle_pacing() {
+    for showing in [true, false] {
+        let mut zoom = build_transition(
+            showing,
+            None,
+            0,
+            Some(super::OverviewDrive {
+                generation: TransitionGeneration::FIRST.next(),
+                position: 0.0,
+            }),
+        );
+        zoom.prepare("A", ms(0));
+        zoom.accept("A");
+        assert!(!zoom.paces("A"));
+        for (index, position) in [0.7, 0.3, 1.0].into_iter().enumerate() {
+            assert!(zoom.drive(position));
+            assert!(zoom.paces("A"));
+            zoom.prepare("A", ms(10 + index as u64 * 10));
+            assert!(zoom.accept("A"));
+            let expected = if showing { position } else { 1.0 - position };
+            assert!((zoom.progress("A", false) - expected).abs() < 1e-10);
+            assert!(!zoom.paces("A"));
+            assert!(zoom.owns_output("A"));
+            assert!(!zoom.prepare("A", ms(1000 + index as u64 * 10)));
+            assert!(zoom.paces("B"));
+            assert!(!zoom.completed());
+        }
+        zoom.prepare("B", ms(100_000));
+        zoom.accept("B");
+        assert!(!zoom.paces("B"));
+        assert!(!zoom.completed());
+    }
+}
+
+#[test]
+fn driven_release_rebases_from_each_outputs_accepted_progress() {
+    let mut driven = build_transition(
+        true,
+        None,
+        0,
+        Some(super::OverviewDrive {
+            generation: TransitionGeneration::FIRST.next(),
+            position: 0.4,
+        }),
+    );
+    driven.prepare("A", ms(10));
+    driven.accept("A");
+    driven.drive(0.2);
+    driven.prepare("B", ms(20));
+    driven.accept("B");
+    let accepted = driven.tiles(false);
+    driven.drive(0.9);
+    driven.prepare("A", ms(30));
+    assert_ne!(driven.tiles(true), accepted);
+    let mut returning = transition(false, Some(&driven), 0);
+    assert_eq!(returning.tiles(false), accepted);
+    returning.prepare("A", ms(30));
+    returning.accept("A");
+    returning.prepare("A", ms(80));
+    assert!((returning.progress("A", true) - 0.2).abs() < 1e-6);
+    assert!((returning.progress("B", false) - 0.2).abs() < 1e-6);
 }
 
 #[test]

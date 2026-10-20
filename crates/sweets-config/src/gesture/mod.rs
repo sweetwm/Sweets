@@ -56,6 +56,7 @@ impl GestureDirection {
 pub enum GestureAction {
     Workspace,
     ScrollStrip,
+    Overview,
     Discrete(BindingAction),
 }
 

@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+mod clock;
+mod driven;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -11,6 +13,13 @@ use crate::shell::ShellState;
 pub(in crate::shell) struct OverviewIntent {
     showing: bool,
     source_open: bool,
+    drive: Option<OverviewDrive>,
+}
+
+#[derive(Clone, Copy)]
+struct OverviewDrive {
+    generation: crate::animation::TransitionGeneration,
+    position: f64,
 }
 
 #[derive(Debug)]
@@ -25,6 +34,7 @@ impl ShellState {
             self.presentation.pending_overview = Some(OverviewIntent {
                 showing: self.overview_open(),
                 source_open: self.presented_overview_is_open(),
+                drive: None,
             });
         }
     }
@@ -43,6 +53,7 @@ impl ShellState {
         self.presentation.pending_overview = Some(OverviewIntent {
             showing,
             source_open,
+            drive: None,
         });
     }
 
@@ -59,7 +70,9 @@ impl ShellState {
             })
             .collect();
         let previous = self.presentation.overview.take();
-        let generation = self.next_generation();
+        let generation = intent
+            .drive
+            .map_or_else(|| self.next_generation(), |drive| drive.generation);
         let transition = OverviewTransition::new(
             generation,
             self.animations.overview(),

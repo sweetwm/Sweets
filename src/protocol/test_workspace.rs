@@ -1,8 +1,9 @@
-//! opt-in input for exercising workspace progress without a physical touchpad
+//! opt-in input for exercising workspace previews and swipe routing without a touchpad
 
 use super::State;
 use crate::{animation::TransitionGeneration, desktop::WorkspaceId};
 use calloop::{Interest, Mode, PostAction, generic::Generic};
+use smithay::backend::input::InputTime;
 use std::{env, io, os::unix::net::UnixDatagram, path::PathBuf};
 use tracing::{info, warn};
 
@@ -57,6 +58,35 @@ fn apply(state: &mut State, generation: &mut Option<TransitionGeneration>, comma
     }
     let fields = command.split_whitespace().collect::<Vec<_>>();
     match fields.as_slice() {
+        ["swipe-begin", fingers, time] => {
+            let (Ok(fingers), Ok(time)) = (fingers.parse::<u32>(), time.parse::<u32>()) else {
+                return false;
+            };
+            if !(2..=5).contains(&fingers) {
+                return false;
+            }
+            state.pointer_gesture_swipe_begin(fingers, InputTime::from_millis(time));
+            true
+        }
+        ["swipe-update", x, y, time] => {
+            let (Ok(x), Ok(y), Ok(time)) =
+                (x.parse::<f64>(), y.parse::<f64>(), time.parse::<u32>())
+            else {
+                return false;
+            };
+            if !x.is_finite() || !y.is_finite() || x.abs() > 10_000.0 || y.abs() > 10_000.0 {
+                return false;
+            }
+            state.pointer_gesture_swipe_update((x, y).into(), InputTime::from_millis(time));
+            true
+        }
+        ["swipe-end", outcome @ ("release" | "cancel"), time] => {
+            let Ok(time) = time.parse::<u32>() else {
+                return false;
+            };
+            state.pointer_gesture_swipe_end(*outcome == "cancel", InputTime::from_millis(time));
+            true
+        }
         ["begin", number] => {
             if state.pointer().is_grabbed() {
                 return false;
