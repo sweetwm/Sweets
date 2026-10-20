@@ -1497,6 +1497,11 @@ impl State {
     }
 
     fn request_notify_overlay_renders(&mut self) {
+        if let Some(request) = self.take_overview_numbers_request()
+            && !self.notify_loader.request(NotifyRequest::Overview(request))
+        {
+            self.retry_overview_numbers();
+        }
         if let Some(request) = self.take_tab_text_request()
             && !self.notify_loader.request(NotifyRequest::Tabs(request))
         {

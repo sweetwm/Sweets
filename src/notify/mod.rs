@@ -3,6 +3,7 @@ mod diagnostic;
 mod icons;
 pub(crate) use icons::IconLookup;
 mod mode;
+pub(crate) mod overview;
 mod render;
 mod state;
 mod switcher;

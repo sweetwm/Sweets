@@ -386,9 +386,10 @@ pub(crate) enum SceneElement {
     Projected(Box<super::overview::SceneProjectedRun>),
     Blur(SceneBlur),
     Border(SceneBorder),
+    Wallpaper(SceneBorder),
     Solid(SceneSolid),
     Memory(SceneMemory),
-    TabText(super::tabs::text::SceneTabText),
+    Text(super::text::SceneText),
     CloseFade(Box<SceneCloseFade>),
     OpenFade(Box<SceneOpenFade>),
     Resize(Box<SceneResize>),
@@ -403,10 +404,10 @@ impl SceneElement {
             Self::Surface(surface) => &surface.output_name,
             Self::Projected(run) => &run.output_name,
             Self::Blur(blur) => &blur.output_name,
-            Self::Border(border) => &border.output_name,
+            Self::Border(border) | Self::Wallpaper(border) => &border.output_name,
             Self::Solid(solid) => &solid.output_name,
             Self::Memory(memory) => &memory.output_name,
-            Self::TabText(text) => &text.output_name,
+            Self::Text(text) => &text.output_name,
             Self::CloseFade(close) => &close.output_name,
             Self::OpenFade(open) => &open.destination.output_name,
             Self::Resize(resize) => &resize.destination.output_name,
@@ -427,7 +428,7 @@ impl SceneElement {
                 (!blur.exclusive_output || blur.output_name == output_name)
                     && blur.geometry.overlaps(output_geometry)
             }
-            Self::Border(border) => {
+            Self::Border(border) | Self::Wallpaper(border) => {
                 if border.exclusive_output && border.output_name != output_name {
                     return false;
                 }
@@ -443,7 +444,7 @@ impl SceneElement {
             }
             Self::Solid(solid) => solid.output_name == output_name,
             Self::Memory(memory) => memory.output_name == output_name,
-            Self::TabText(text) => {
+            Self::Text(text) => {
                 text.output_name == output_name && text.clip.overlaps(output_geometry)
             }
             // Descendant pixels can remain visible after the root leaves the output.
@@ -482,10 +483,10 @@ impl SceneElement {
             Self::Surface(surface) => surface.special,
             Self::Projected(_) => false,
             Self::Blur(blur) => blur.special,
-            Self::Border(border) => border.special,
+            Self::Border(border) | Self::Wallpaper(border) => border.special,
             Self::Solid(_) => false,
             Self::Memory(_) => false,
-            Self::TabText(text) => text.special,
+            Self::Text(text) => text.special,
             Self::CloseFade(close) => close.special,
             Self::OpenFade(open) => open.special,
             Self::Resize(resize) => resize.special,
@@ -1311,7 +1312,7 @@ impl ShellState {
                     tab_placement.transform,
                 );
                 if self.tab_labels_blocked(&bar, purpose) {
-                    tabs.retain(|element| !matches!(element, SceneElement::TabText(_)));
+                    tabs.retain(|element| !matches!(element, SceneElement::Text(_)));
                 }
                 elements.splice(run_start..run_start, tabs);
             }
@@ -1353,9 +1354,15 @@ impl ShellState {
             self.observe_drawn_coverage(&drawn);
         }
         elements.retain(|element| match element {
-            SceneElement::TabText(text) => text.allowed(purpose),
+            SceneElement::Text(text) => text.allowed(purpose),
             _ => true,
         });
+        if let Some(tiles) = &overview {
+            elements.splice(
+                0..0,
+                self.overview_number_elements(tiles, !purpose.may_block()),
+            );
+        }
         elements.extend(self.overview_chrome(overview.as_ref(), purpose));
         elements
     }

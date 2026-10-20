@@ -25,13 +25,13 @@ type MemoryElement = MemoryRenderBufferRenderElement<GlesRenderer>;
 enum UploadSubject {
     FillPixel,
     Overlay(SceneOverlay),
-    TabText,
+    Text,
 }
 
 impl UploadSubject {
     fn omitted(self) -> &'static str {
         match self {
-            Self::TabText => "tab titles and icons",
+            Self::Text => "compositor text and icons",
             Self::FillPixel => "shaped borders, dims, shadows and rounded single-pixel surfaces",
             Self::Overlay(SceneOverlay::ConfigError) => "the configuration-error bar",
             Self::Overlay(SceneOverlay::ModeIndicator) => "the binding-mode indicator",
@@ -165,11 +165,11 @@ impl OverlayUploads {
 }
 
 impl UploadLatch {
-    pub(crate) fn tab_element(
+    pub(crate) fn text_element(
         &self,
         renderer: &mut GlesRenderer,
         location: Point<f64, Physical>,
-        text: &crate::shell::tabs::text::SceneTabText,
+        text: &crate::shell::text::SceneText,
         output: &str,
     ) -> Option<MemoryElement> {
         let result = MemoryRenderBufferRenderElement::from_buffer(
@@ -181,7 +181,6 @@ impl UploadLatch {
             None,
             Kind::Unspecified,
         );
-        self.observe(UploadSubject::TabText, Some(output), result)
-            .ok()
+        self.observe(UploadSubject::Text, Some(output), result).ok()
     }
 }

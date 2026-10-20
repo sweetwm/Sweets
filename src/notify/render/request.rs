@@ -11,6 +11,9 @@ use crate::notify::{
 impl NotifyRequest {
     pub(in crate::notify) fn render(self, icons: &mut IconResolver) -> NotifyResult {
         match self {
+            Self::Overview(request) => {
+                NotifyResult::Overview(crate::notify::overview::render(request))
+            }
             Self::Tabs(mut request) => {
                 for label in &mut request.labels {
                     icons.set_theme(label.key.theme.as_deref(), label.key.theme_revision);

@@ -10,7 +10,7 @@ use crate::shell::{SceneBlur, SceneElement, SceneSurface};
 
 use super::{
     OutputSceneRenderer, RenderTarget, SceneOutput,
-    blur::{PreparedOptimizedBlur, visible_masks},
+    blur::{PreparedBackdrop, visible_masks},
     constant_alpha::surface_constant_alpha_is_opaque,
     geometry::physical_rect_from_rounded_edges,
     surface_tree,
@@ -33,21 +33,24 @@ impl OutputSceneRenderer {
         renderer: &mut GlesRenderer,
         scene: &[SceneElement],
         output: SceneOutput<'_>,
-    ) -> Option<PreparedOptimizedBlur> {
+    ) -> Option<PreparedBackdrop> {
         let owns_cache = output.target == RenderTarget::Display;
+        let wallpaper = scene.iter().any(|element| {
+            matches!(element,
+            SceneElement::Wallpaper(fill) if fill.output_name == output.name)
+        });
         let strength = match optimized_demand(scene, output) {
+            OptimizedDemand::Visible(strength) => Some(strength),
+            _ if wallpaper => None,
             OptimizedDemand::None | OptimizedDemand::Occluded if !owns_cache => return None,
-            OptimizedDemand::None => {
-                self.optimized_blur.borrow_mut().release();
-                return None;
-            }
-            OptimizedDemand::Occluded => {
+            demand => {
                 let mut cache = self.optimized_blur.borrow_mut();
-                cache.note_occlusion_cull();
+                if demand == OptimizedDemand::Occluded {
+                    cache.note_occlusion_cull();
+                }
                 cache.release();
                 return None;
             }
-            OptimizedDemand::Visible(strength) => strength,
         };
         let size = output
             .geometry

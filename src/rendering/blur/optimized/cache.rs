@@ -48,9 +48,15 @@ use super::{
 
 #[derive(Clone, Debug)]
 pub(crate) struct PreparedOptimizedBlur {
-    pub(super) texture: GlesTexture,
-    pub(super) generation: usize,
-    pub(super) context: ContextId<GlesTexture>,
+    pub(crate) texture: GlesTexture,
+    pub(crate) generation: usize,
+    pub(crate) context: ContextId<GlesTexture>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PreparedBackdrop {
+    pub(crate) source: PreparedOptimizedBlur,
+    pub(crate) blur: Option<PreparedOptimizedBlur>,
 }
 
 #[derive(Debug, Default)]
@@ -70,7 +76,8 @@ pub(crate) struct OptimizedBlurCache {
 struct Resources {
     key: ResourceKey,
     source: GlesTexture,
-    blur: [GlesTexture; 2],
+    blur: Option<[GlesTexture; 2]>,
+    source_ready: bool,
     damage: OutputDamageTracker,
     ready: bool,
 }
@@ -114,9 +121,9 @@ impl OptimizedBlurCache {
         scale: f64,
         transform: Transform,
         clear: [f32; 4],
-        strength: sweets_config::BlurStrength,
+        strength: Option<sweets_config::BlurStrength>,
         elements: &[crate::rendering::color::ColorSurfaceElement],
-    ) -> Option<PreparedOptimizedBlur> {
+    ) -> Option<PreparedBackdrop> {
         let size = Size::<i32, Buffer>::from((size.w, size.h));
         if size.w <= 0 || size.h <= 0 {
             self.release();
@@ -142,7 +149,7 @@ impl OptimizedBlurCache {
         let source_changed = source_change != SourceChange::None;
         let clear = clear.map(f32::to_bits);
         let clear_changed = self.clear != Some(clear);
-        let strength_changed = self.strength != Some(strength);
+        let strength_changed = self.strength != strength;
         if requested_resource_changed || source_changed || clear_changed || strength_changed {
             self.generation = self.generation.wrapping_add(1);
         }
@@ -155,12 +162,11 @@ impl OptimizedBlurCache {
             self.failure_generation = None;
         }
         self.clear = Some(clear);
-        self.strength = Some(strength);
+        self.strength = strength;
 
         if self.failure_generation == Some(self.retry_generation) {
             return None;
         }
-        let shaders = super::super::shaders::get(renderer)?;
         if resource_changed {
             let key = self
                 .requested_resource
@@ -172,7 +178,13 @@ impl OptimizedBlurCache {
                 return None;
             }
         }
-        let source_dirty = resource_changed || source_changed || clear_changed;
+        let source_dirty = resource_changed
+            || source_changed
+            || clear_changed
+            || self
+                .resources
+                .as_ref()
+                .is_some_and(|resources| !resources.source_ready);
         let source_rendered = if source_dirty {
             match self.render_source(renderer, clear.map(f32::from_bits), elements) {
                 Ok(rendered) => rendered,
@@ -190,9 +202,15 @@ impl OptimizedBlurCache {
             .is_some_and(|resources| !resources.ready)
             || source_rendered
             || strength_changed;
-        if needs_blur && let Err(error) = self.render_blur(renderer, strength, &shaders) {
-            self.fail(output_name, &error, "blur");
-            return None;
+        if let Some(strength) = strength {
+            let shaders = super::super::shaders::get(renderer)?;
+            if needs_blur && let Err(error) = self.render_blur(renderer, strength, &shaders) {
+                self.fail(output_name, &error, "blur");
+                return None;
+            }
+        } else if let Some(resources) = &mut self.resources {
+            resources.blur = None;
+            resources.ready = false;
         }
         self.prepared()
     }
@@ -202,9 +220,9 @@ impl OptimizedBlurCache {
         elements: &[crate::rendering::color::ColorSurfaceElement],
         scale: f64,
         clear: [f32; 4],
-        strength: sweets_config::BlurStrength,
-    ) -> Option<PreparedOptimizedBlur> {
-        (self.strength == Some(strength)
+        strength: Option<sweets_config::BlurStrength>,
+    ) -> Option<PreparedBackdrop> {
+        (self.strength == strength
             && self.clear == Some(clear.map(f32::to_bits))
             && source_matches(&self.source_state, elements, scale))
         .then(|| self.prepared())
@@ -217,13 +235,23 @@ impl OptimizedBlurCache {
         self.resources.is_none()
     }
 
-    /// the prepared texture with no question asked about who is asking
-    fn prepared(&self) -> Option<PreparedOptimizedBlur> {
+    fn prepared(&self) -> Option<PreparedBackdrop> {
         let resources = self.resources.as_ref()?;
-        resources.ready.then(|| PreparedOptimizedBlur {
-            texture: resources.blur[0].clone(),
-            generation: self.generation,
-            context: resources.key.context.clone(),
+        resources.source_ready.then(|| PreparedBackdrop {
+            source: PreparedOptimizedBlur {
+                texture: resources.source.clone(),
+                generation: self.generation,
+                context: resources.key.context.clone(),
+            },
+            blur: resources
+                .blur
+                .as_ref()
+                .filter(|_| resources.ready)
+                .map(|blur| PreparedOptimizedBlur {
+                    texture: blur[0].clone(),
+                    generation: self.generation,
+                    context: resources.key.context.clone(),
+                }),
         })
     }
 
@@ -271,9 +299,7 @@ impl OptimizedBlurCache {
         scale: f64,
     ) -> Result<(), CacheError> {
         let source = renderer.create_buffer(Fourcc::Abgr8888, key.size)?;
-        let primary = renderer.create_buffer(Fourcc::Abgr8888, key.size)?;
-        let scratch = renderer.create_buffer(Fourcc::Abgr8888, key.size)?;
-        configure_clamp(renderer, &[&source, &primary, &scratch])?;
+        configure_clamp(renderer, &[&source])?;
         let physical = Size::<i32, Physical>::from((key.size.w, key.size.h));
         if self.resources.take().is_some() {
             self.stats.releases = self.stats.releases.saturating_add(1);
@@ -281,7 +307,8 @@ impl OptimizedBlurCache {
         self.resources = Some(Resources {
             key: key.clone(),
             source,
-            blur: [primary, scratch],
+            blur: None,
+            source_ready: false,
             damage: OutputDamageTracker::new(physical, Scale::from(scale), Transform::Normal),
             ready: false,
         });
@@ -300,13 +327,14 @@ impl OptimizedBlurCache {
         let result = resources.damage.render_output(
             renderer,
             &mut target,
-            1,
+            usize::from(resources.source_ready),
             elements,
             Color32F::from(clear),
         )?;
         let rendered = result.damage.is_some();
         renderer.wait(&result.sync)?;
         if rendered {
+            resources.source_ready = true;
             resources.ready = false;
             self.stats.source_renders = self.stats.source_renders.saturating_add(1);
         }
@@ -321,7 +349,17 @@ impl OptimizedBlurCache {
     ) -> Result<(), CacheError> {
         let resources = self.resources.as_mut().expect("resources are prepared");
         let physical = Size::<i32, Physical>::from((resources.key.size.w, resources.key.size.h));
-        let mut target = renderer.bind(&mut resources.blur[0])?;
+        if resources.blur.is_none() {
+            let primary = renderer.create_buffer(Fourcc::Abgr8888, resources.key.size)?;
+            let scratch = renderer.create_buffer(Fourcc::Abgr8888, resources.key.size)?;
+            configure_clamp(renderer, &[&primary, &scratch])?;
+            resources.blur = Some([primary, scratch]);
+        }
+        let blur = resources
+            .blur
+            .as_mut()
+            .expect("blur textures were allocated above");
+        let mut target = renderer.bind(&mut blur[0])?;
         let mut frame = renderer.render(&mut target, physical, Transform::Normal)?;
         frame.render_texture_from_to(
             &resources.source,
@@ -339,7 +377,7 @@ impl OptimizedBlurCache {
         renderer.wait(&sync)?;
         render_passes(
             renderer,
-            &mut resources.blur,
+            blur,
             shaders,
             BlurParameters::for_strength(strength),
         )?;
@@ -362,6 +400,93 @@ impl OptimizedBlurCache {
         self.failure_generation = Some(self.retry_generation);
         if let Some(resources) = &mut self.resources {
             resources.ready = false;
+            resources.source_ready = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_only_demand_never_allocates_or_runs_blur_and_can_upgrade_in_place() {
+        let _guard = crate::rendering::RASTER_GPU.lock().expect("raster lock");
+        let Some(mut renderer) = crate::rendering::surfaceless_renderer() else {
+            return;
+        };
+        let mut cache = OptimizedBlurCache::default();
+        let size = (64, 48).into();
+        let clear = [0.2, 0.4, 0.6, 1.0];
+        let source = cache
+            .prepare(
+                &mut renderer,
+                "test",
+                size,
+                1.5,
+                Transform::Normal,
+                clear,
+                None,
+                &[],
+            )
+            .expect("source");
+        assert!(source.blur.is_none());
+        assert!(cache.resources.as_ref().expect("resources").blur.is_none());
+        assert_eq!(cache.stats.source_renders, 1);
+        assert_eq!(cache.stats.blur_renders, 0);
+        cache
+            .prepare(
+                &mut renderer,
+                "test",
+                size,
+                1.5,
+                Transform::Normal,
+                clear,
+                None,
+                &[],
+            )
+            .expect("reuse");
+        assert_eq!(cache.stats.source_renders, 1);
+        let strength = Some(sweets_config::BlurStrength::new(4).expect("strength"));
+        assert!(
+            cache
+                .prepare(
+                    &mut renderer,
+                    "test",
+                    size,
+                    1.5,
+                    Transform::Normal,
+                    clear,
+                    strength,
+                    &[]
+                )
+                .expect("blur")
+                .blur
+                .is_some()
+        );
+        assert_eq!(cache.stats.resource_sets, 1);
+        assert_eq!(cache.stats.source_renders, 1);
+        assert_eq!(cache.stats.blur_renders, 1);
+        cache
+            .prepare(
+                &mut renderer,
+                "test",
+                size,
+                1.5,
+                Transform::Normal,
+                clear,
+                None,
+                &[],
+            )
+            .expect("source only");
+        assert!(cache.resources.as_ref().expect("resources").blur.is_none());
+        assert_eq!(cache.stats.source_renders, 1);
+        assert!(
+            cache
+                .prepared_for(&[], 1.5, [0.9, 0.1, 0.2, 1.0], None)
+                .is_none()
+        );
+        cache.release();
+        assert!(cache.resources.is_none());
     }
 }

@@ -11,7 +11,9 @@ fn overview_rejects_invalid_geometry_and_unknown_declarations() {
         "sweets.overview({ max_scale = 1/0 })",
         "sweets.overview({ max_scale = 0.01 })",
         "sweets.overview({ empty = 'shown' })",
-        "sweets.overview({ tile = 'wallpaper' })",
+        "sweets.overview({ tile = 'wallpapre' })",
+        "sweets.overview({ numbers = 1 })",
+        "sweets.overview({ shadow = 'yes' })",
         "sweets.overview({ selected_width = 17 })",
         "sweets.overview({ corner_radius = 65 })",
         "sweets.overview({ columns = true })",
@@ -48,5 +50,28 @@ fn overview_is_available_through_every_binding_boundary() -> Result<(), sweets_c
             .iter()
             .any(|binding| binding.action() == &BindingAction::ToggleOverview)
     );
+    Ok(())
+}
+
+#[test]
+fn overview_polish_is_typed_and_reverts_to_defaults_in_a_fresh_candidate()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        Path::new("overview.lua"),
+        br#"sweets.overview({ tile = "wallpaper", numbers = true, shadow = true })"#,
+    )?;
+    assert_eq!(
+        config.overview().tile(),
+        sweets_config::OverviewTile::Wallpaper
+    );
+    assert!(config.overview().numbers());
+    assert!(config.overview().shadow());
+    let defaults = load_source(Path::new("overview.lua"), b"sweets.overview({})")?;
+    assert!(!defaults.overview().numbers());
+    assert!(!defaults.overview().shadow());
+    assert!(matches!(
+        defaults.overview().tile(),
+        sweets_config::OverviewTile::Color(_)
+    ));
     Ok(())
 }

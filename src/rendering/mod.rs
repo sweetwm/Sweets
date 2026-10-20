@@ -57,6 +57,7 @@ mod shadow;
 mod snapshot;
 mod surface_tree;
 pub(crate) mod upload;
+mod wallpaper;
 
 use animation_snapshot::AnimationSnapshotCache;
 pub(crate) use animation_snapshot::AnimationSnapshotStats;
@@ -165,6 +166,7 @@ pub(crate) struct OutputSceneRenderer {
     fill_pixel: FillPixel,
     overlay_uploads: OverlayUploads,
     optimized_blur: RefCell<OptimizedBlurCache>,
+    wallpaper: RefCell<wallpaper::WallpaperCache>,
     alpha_masks: RefCell<AlphaMaskCache>,
     animation_snapshots: RefCell<AnimationSnapshotCache>,
     opening: RefCell<OpeningRenderCache>,
@@ -550,6 +552,7 @@ impl OutputSceneRenderer {
             fill_pixel: FillPixel::new(),
             overlay_uploads: OverlayUploads::default(),
             optimized_blur: RefCell::new(OptimizedBlurCache::default()),
+            wallpaper: Default::default(),
             alpha_masks: RefCell::new(AlphaMaskCache::default()),
             animation_snapshots: RefCell::new(AnimationSnapshotCache::default()),
             opening: RefCell::new(OpeningRenderCache::default()),
@@ -585,13 +588,17 @@ impl OutputSceneRenderer {
     ) -> Vec<SceneRenderElement> {
         let owns_frame = output.target == RenderTarget::Display;
         if owns_frame {
+            self.wallpaper.borrow_mut().retain(scene);
             views.maintain_resize_sources(scene);
             self.alpha_masks.borrow_mut().begin_frame();
             self.opening.borrow_mut().begin_frame(output.name);
             self.closing.borrow_mut().begin_frame(output.name);
             self.resize.borrow_mut().begin_frame(output.name);
         }
-        let optimized = self.prepare_optimized_blur(renderer, scene, output);
+        let backdrop = self.prepare_optimized_blur(renderer, scene, output);
+        let optimized = backdrop
+            .as_ref()
+            .and_then(|backdrop| backdrop.blur.as_ref());
         let mut prepared_resizes = scene
             .iter()
             .filter_map(|element| match element {
@@ -684,14 +691,14 @@ impl OutputSceneRenderer {
                         effect,
                         output.geometry,
                         output.scale,
-                        optimized.as_ref(),
+                        optimized,
                         Some(&mut alpha_masks),
                     ) {
                         snapshot_refresh.cache_blur(
                             effect.snapshot_owner,
                             effect,
                             &snapshot_space,
-                            optimized.as_ref(),
+                            optimized,
                         );
                         elements.push(element.into());
                     }
@@ -786,7 +793,15 @@ impl OutputSceneRenderer {
                     }
                     TransitionSupport::of_resize(resize).queue(succeeded, &mut queue);
                 }
-                SceneElement::Border(border) => {
+                SceneElement::Border(border) | SceneElement::Wallpaper(border) => {
+                    if matches!(element, SceneElement::Wallpaper(_))
+                        && let Some(source) = backdrop.as_ref().map(|backdrop| &backdrop.source)
+                        && let Some(wallpaper) =
+                            self.wallpaper_element(renderer, border, source, output)
+                    {
+                        elements.push(wallpaper);
+                        continue;
+                    }
                     if let Ok(Some(prepared)) =
                         prepare_border_element(renderer, &self.fill_pixel, border, output)
                     {
@@ -813,7 +828,7 @@ impl OutputSceneRenderer {
                     )
                     .into(),
                 ),
-                SceneElement::TabText(text) => {
+                SceneElement::Text(text) => {
                     let Some(clip) = text.clip.intersection(output.geometry) else {
                         continue;
                     };
@@ -821,7 +836,7 @@ impl OutputSceneRenderer {
                         .to_physical_precise_round(output.scale);
                     if let Some(element) =
                         text.upload
-                            .tab_element(renderer, location.to_f64(), text, output.name)
+                            .text_element(renderer, location.to_f64(), text, output.name)
                     {
                         let crop =
                             physical_rect_from_rounded_edges(clip, output.geometry, output.scale);
@@ -859,7 +874,7 @@ impl OutputSceneRenderer {
                         surface,
                         output.geometry,
                         output.scale,
-                        optimized.as_ref(),
+                        optimized,
                         output.color,
                     );
                     // a view this frame is not a usable image of still keeps
@@ -886,7 +901,7 @@ impl OutputSceneRenderer {
                                 )
                             }),
                         &snapshot_space,
-                        optimized.as_ref(),
+                        optimized,
                         SnapshotSurfacePresentation {
                             clip: local_clip,
                             content: surface
@@ -1091,6 +1106,7 @@ impl OutputSceneRenderer {
     }
 
     pub(crate) fn release_optimized_blur(&self) {
+        self.wallpaper.borrow_mut().release();
         self.optimized_blur.borrow_mut().release();
         self.alpha_masks.borrow_mut().release();
     }

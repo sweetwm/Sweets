@@ -4,7 +4,9 @@ pub(crate) mod lua;
 
 use crate::Rgba;
 
-/// Empty workspaces shown in the grid.
+const DEFAULT_TILE_COLOR: Rgba = Rgba::new(0x12, 0x12, 0x1c, 0xff);
+
+/// empty workspaces shown in the grid
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum OverviewEmpty {
     /// Include empty numbered workspaces.
@@ -12,6 +14,15 @@ pub enum OverviewEmpty {
     Show,
     /// Omit empty workspaces except the selected one.
     Hide,
+}
+
+/// background drawn inside each workspace tile
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OverviewTile {
+    /// solid configured color
+    Color(Rgba),
+    /// output's background and bottom layers
+    Wallpaper,
 }
 
 /// Appearance of the live workspace overview.
@@ -22,7 +33,9 @@ pub struct OverviewConfig {
     pub(crate) max_scale: f64,
     pub(crate) empty: OverviewEmpty,
     pub(crate) backdrop: Rgba,
-    pub(crate) tile: Rgba,
+    pub(crate) tile: OverviewTile,
+    pub(crate) numbers: bool,
+    pub(crate) shadow: bool,
     pub(crate) corner_radius: u8,
     pub(crate) selected: Rgba,
     pub(crate) selected_width: u8,
@@ -36,7 +49,9 @@ impl Default for OverviewConfig {
             max_scale: 0.5,
             empty: OverviewEmpty::Show,
             backdrop: Rgba::new(0, 0, 0, 0xa6),
-            tile: Rgba::new(0x12, 0x12, 0x1c, 0xff),
+            tile: OverviewTile::Color(DEFAULT_TILE_COLOR),
+            numbers: false,
+            shadow: false,
             corner_radius: 8,
             selected: Rgba::new(0xc2, 0x7a, 0xff, 0xff),
             selected_width: 4,
@@ -65,11 +80,26 @@ impl OverviewConfig {
     pub fn backdrop(self) -> Rgba {
         self.backdrop
     }
-    /// Tile background color.
-    pub fn tile(self) -> Rgba {
+    /// tile background source
+    pub fn tile(self) -> OverviewTile {
         self.tile
     }
-    /// Tile background radius, in logical pixels.
+    /// workspace numbers are drawn inside tiles
+    pub fn numbers(self) -> bool {
+        self.numbers
+    }
+    /// tiles cast shadows using the global shadow style
+    pub fn shadow(self) -> bool {
+        self.shadow
+    }
+    /// retained when the wallpaper source is unavailable
+    pub fn tile_color(self) -> Rgba {
+        match self.tile {
+            OverviewTile::Color(color) => color,
+            OverviewTile::Wallpaper => DEFAULT_TILE_COLOR,
+        }
+    }
+    /// tile background radius, in logical pixels
     pub fn corner_radius(self) -> i32 {
         i32::from(self.corner_radius)
     }

@@ -18,7 +18,7 @@ const MAX_BUFFER_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RASTER_SCALE: i32 = 4;
 
 mod bindings;
-mod layout;
+pub(super) mod layout;
 mod mode;
 mod switcher;
 mod tabs;

@@ -87,7 +87,9 @@ sweets.overview({
     max_scale = 0.5,
     empty = "show",
     backdrop = colors.dim,
-    tile = colors.background,
+    tile = colors.background, -- Or "wallpaper" for the output background.
+    numbers = false,
+    shadow = false, -- Uses sweets.shadow styling independently of window shadows.
     corner_radius = 8,
     selected = colors.magenta,
     selected_width = 4, -- Also sets the faint hover ring; 0 hides both rings.

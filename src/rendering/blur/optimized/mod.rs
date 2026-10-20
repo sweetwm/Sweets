@@ -22,7 +22,7 @@ mod cache;
 mod state;
 mod stats;
 
-pub(crate) use cache::{OptimizedBlurCache, PreparedOptimizedBlur};
+pub(crate) use cache::{OptimizedBlurCache, PreparedBackdrop, PreparedOptimizedBlur};
 pub(crate) use stats::OptimizedBlurStats;
 
 #[derive(Debug)]

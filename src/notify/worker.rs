@@ -15,7 +15,7 @@ use super::{BindingsContent, ConfigErrorBarContent, ModeIndicatorContent, Switch
 
 /// one slot per overlay kind, so a mode-indicator render can never displace a
 /// config-error render waiting behind it
-const NOTIFY_KINDS: usize = 7;
+const NOTIFY_KINDS: usize = 8;
 const REQUEST_CAPACITY: usize = NOTIFY_KINDS;
 const RESULT_CAPACITY: usize = NOTIFY_KINDS * 2;
 
@@ -38,6 +38,7 @@ pub(crate) enum NotifyRequest {
     Switcher(SwitcherRequest),
     Bindings(BindingsRequest),
     Tabs(super::tabs::TabsRequest),
+    Overview(super::overview::NumbersRequest),
 }
 
 impl NotifyRequest {
@@ -50,6 +51,7 @@ impl NotifyRequest {
             Self::Switcher(_) => 4,
             Self::Bindings(_) => 5,
             Self::Tabs(_) => 6,
+            Self::Overview(_) => 7,
         }
     }
 
@@ -62,6 +64,7 @@ impl NotifyRequest {
             Self::Switcher(request) => request.revision,
             Self::Bindings(request) => request.revision,
             Self::Tabs(request) => request.revision,
+            Self::Overview(request) => request.revision,
         }
     }
 }
@@ -74,6 +77,7 @@ pub(crate) enum NotifyResult {
     Switcher(SwitcherResult),
     Bindings(BindingsResult),
     Tabs(super::tabs::TabsResult),
+    Overview(super::overview::NumbersResult),
 }
 
 impl NotifyResult {
@@ -86,6 +90,7 @@ impl NotifyResult {
             Self::Switcher(result) => result.revision,
             Self::Bindings(result) => result.revision,
             Self::Tabs(result) => result.revision,
+            Self::Overview(result) => result.revision,
         }
     }
 }

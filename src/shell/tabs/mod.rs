@@ -211,7 +211,7 @@ impl ShellState {
                             tab.commit = commit;
                         }
                     }
-                    super::SceneElement::TabText(text) => {
+                    super::SceneElement::Text(text) => {
                         text.project(sample.outer, sample.scale, sample.offset, sample.alpha)
                     }
                     _ => return None,

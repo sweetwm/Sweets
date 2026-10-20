@@ -383,6 +383,9 @@ impl Runtime {
         event_loop
             .handle()
             .insert_source(notify_results, |event, _, state| match event {
+                calloop::channel::Event::Msg(NotifyResult::Overview(result)) => {
+                    state.apply_overview_numbers(result);
+                }
                 calloop::channel::Event::Msg(NotifyResult::Tabs(result)) => {
                     state.apply_tab_text_result(result);
                 }

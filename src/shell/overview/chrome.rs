@@ -19,10 +19,12 @@ struct TileVisual {
     fill: Id,
     ring: Id,
     hover: Id,
+    shadow: Id,
     commit: CommitCounter,
     last: (
         Rectangle<i32, Logical>,
         sweets_config::OverviewConfig,
+        sweets_config::ShadowConfig,
         bool,
         bool,
         f32,
@@ -35,6 +37,7 @@ impl OverviewVisuals {
         tiles: &[OverviewTile],
         config: sweets_config::OverviewConfig,
         desktop: &DesktopState,
+        shadow: sweets_config::ShadowConfig,
         progress: &[(String, f32)],
         pointer: Option<smithay::utils::Point<f64, Logical>>,
     ) -> Vec<SceneElement> {
@@ -44,6 +47,7 @@ impl OverviewVisuals {
                 .any(|tile| &tile.output_name == output && tile.workspace == *workspace)
         });
         let mut elements = Vec::new();
+        let mut shadows = Vec::new();
         for tile in tiles {
             let Some(bounds) = desktop.overview_output_bounds(&tile.output_name) else {
                 continue;
@@ -55,7 +59,7 @@ impl OverviewVisuals {
                 .find(|(name, _)| *name == tile.output_name)
                 .map_or(1.0, |(_, alpha)| *alpha);
             let hovered = pointer.is_some_and(|point| logical.contains(point));
-            let parameters = (geometry, config, tile.selected, hovered, alpha);
+            let parameters = (geometry, config, shadow, tile.selected, hovered, alpha);
             let visual = self
                 .tiles
                 .entry((tile.output_name.clone(), tile.workspace))
@@ -63,6 +67,7 @@ impl OverviewVisuals {
                     fill: Id::new(),
                     ring: Id::new(),
                     hover: Id::new(),
+                    shadow: Id::new(),
                     commit: CommitCounter::default(),
                     last: parameters,
                 });
@@ -112,19 +117,45 @@ impl OverviewVisuals {
                     alpha * 0.5,
                 )));
             }
-            elements.push(SceneElement::Border(border(
+            let mut fill = border(
                 visual.fill.clone(),
                 visual.commit,
                 SceneFillKind::Whole,
                 geometry,
                 geometry,
                 0,
-                config.tile(),
+                config.tile_color(),
                 config.corner_radius(),
                 &tile.output_name,
                 alpha,
-            )));
+            );
+            if config.tile() == sweets_config::OverviewTile::Wallpaper {
+                elements.push(SceneElement::Wallpaper(fill.clone()));
+            } else {
+                elements.push(SceneElement::Border(fill.clone()));
+            }
+            if config.shadow() && !shadow.with_enabled(true).draws_nothing() {
+                let rect =
+                    crate::layout::LayoutRect::new(geometry.loc.into(), geometry.size.into());
+                fill = super::super::appearance::visual::shadow_fill(
+                    visual.shadow.clone(),
+                    visual.commit,
+                    super::super::appearance::shadow::geometry(
+                        rect,
+                        rect,
+                        sweets_config::CornerRadius::uniform(config.corner_radius() as u16),
+                        shadow,
+                    ),
+                    shadow.power().value(),
+                    BorderFill::from_config(shadow.paint_for(tile.selected)).scaled(alpha),
+                    &tile.output_name,
+                    false,
+                );
+                fill.exclusive_output = true;
+                shadows.push(SceneElement::Border(fill));
+            }
         }
+        elements.extend(shadows);
         elements
     }
 }

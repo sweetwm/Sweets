@@ -4,6 +4,8 @@ mod blur;
 mod chrome;
 mod join;
 mod navigation;
+mod numbers;
+pub(super) use numbers::OverviewNumbers;
 mod spill;
 #[cfg(test)]
 mod tests;
@@ -225,6 +227,7 @@ impl ShellState {
             tiles,
             self.overview,
             &self.desktop,
+            self.shadow,
             &progress,
             self.overview_pointer,
         );

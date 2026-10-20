@@ -12,7 +12,7 @@ use crate::{
 };
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
-    utils::{Logical, Point, Rectangle, Transform},
+    utils::{Logical, Rectangle, Transform},
 };
 use std::{collections::HashMap, rc::Rc};
 
@@ -33,42 +33,7 @@ struct Entry {
     upload: Rc<UploadLatch>,
 }
 
-#[derive(Clone)]
-pub(crate) struct SceneTabText {
-    pub(crate) buffer: MemoryRenderBuffer,
-    pub(crate) location: Point<i32, Logical>,
-    pub(crate) clip: Rectangle<i32, Logical>,
-    pub(crate) alpha: f32,
-    pub(crate) output_name: String,
-    pub(crate) special: bool,
-    pub(crate) upload: Rc<UploadLatch>,
-    pub(crate) blocked: Vec<sweets_config::BlockOutFrom>,
-}
-
-impl SceneTabText {
-    pub(in crate::shell) fn project(
-        &mut self,
-        anchor: LayoutRect,
-        scale: f64,
-        offset: (i32, i32),
-        alpha: f32,
-    ) {
-        let rect = LayoutRect::new(self.clip.loc.into(), self.clip.size.into());
-        if let Some(rect) =
-            super::super::transition::motion::transform_layout_rect(rect, anchor, scale, offset)
-        {
-            self.clip = Rectangle::new(rect.location.into(), rect.size.into());
-            self.location = self.clip.loc;
-        } else {
-            self.clip.size = (0, 0).into();
-        }
-        self.alpha *= alpha;
-    }
-
-    pub(crate) fn allowed(&self, purpose: ScenePurpose) -> bool {
-        !self.blocked.iter().any(|rule| purpose.blocks(*rule))
-    }
-}
+use crate::shell::text::SceneText;
 
 impl TabTextCache {
     fn apply(&mut self, result: TabsResult) -> bool {
@@ -282,7 +247,7 @@ impl ShellState {
                 }
                 let index = bar.members.iter().position(|member| *member == id.member)?;
                 let rect = super::tab_rectangle(bar, outer, index);
-                let mut text = SceneTabText {
+                let mut text = SceneText {
                     buffer: entry.buffer.clone()?,
                     location: rect.location.into(),
                     clip: Rectangle::new(rect.location.into(), rect.size.into()),
@@ -298,7 +263,7 @@ impl ShellState {
                 if let Some(clip) = clip {
                     text.clip = text.clip.intersection(clip)?;
                 }
-                Some(SceneElement::TabText(text))
+                Some(SceneElement::Text(text))
             })
             .collect()
     }

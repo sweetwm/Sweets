@@ -3,10 +3,10 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    OverviewEmpty,
+    OverviewEmpty, OverviewTile,
     lua::{
-        Candidate, for_each_field, integer_value, number_value, parse_color, schema_error,
-        string_value,
+        Candidate, boolean_value, for_each_field, integer_value, number_value, parse_color,
+        schema_error, string_value,
     },
 };
 
@@ -46,7 +46,20 @@ pub(crate) fn install(
                         }
                     }
                     "backdrop" => config.backdrop = color(value, &field)?,
-                    "tile" => config.tile = color(value, &field)?,
+                    "tile" => {
+                        let value = string_value(value, &field)?;
+                        config.tile = if value == "wallpaper" {
+                            OverviewTile::Wallpaper
+                        } else {
+                            OverviewTile::Color(parse_color(&value).ok_or_else(|| {
+                                schema_error(
+                                    "overview.tile must be wallpaper, #RRGGBB or #RRGGBBAA",
+                                )
+                            })?)
+                        };
+                    }
+                    "numbers" => config.numbers = boolean_value(value, &field)?,
+                    "shadow" => config.shadow = boolean_value(value, &field)?,
                     "corner_radius" => {
                         config.corner_radius = integer_value(value, &field, 0, 64)? as u8
                     }

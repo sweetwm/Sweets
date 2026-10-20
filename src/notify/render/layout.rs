@@ -194,7 +194,7 @@ fn text_layout(context: &Context, text: &str, font: &FontDescription, width: i32
     layout
 }
 
-pub(super) fn single_line_layout(
+pub(in crate::notify) fn single_line_layout(
     context: &Context,
     text: &str,
     font: &FontDescription,
@@ -208,7 +208,7 @@ pub(super) fn single_line_layout(
     layout
 }
 
-pub(super) fn scaled_font(description: &str, raster_scale: i32) -> FontDescription {
+pub(in crate::notify) fn scaled_font(description: &str, raster_scale: i32) -> FontDescription {
     let mut font = FontDescription::from_string(description);
     let logical_size = if font.size() > 0 {
         f64::from(font.size()) / f64::from(pango::SCALE)

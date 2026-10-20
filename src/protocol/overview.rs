@@ -155,3 +155,20 @@ impl State {
             && self.keyboard.current_focus().is_none()
     }
 }
+
+impl State {
+    pub(crate) fn take_overview_numbers_request(
+        &mut self,
+    ) -> Option<crate::notify::overview::NumbersRequest> {
+        self.shell.take_overview_numbers_request()
+    }
+    pub(crate) fn retry_overview_numbers(&mut self) {
+        self.shell.retry_overview_numbers();
+    }
+    pub(crate) fn apply_overview_numbers(
+        &mut self,
+        result: crate::notify::overview::NumbersResult,
+    ) {
+        self.redraw_requested |= self.shell.apply_overview_numbers(result);
+    }
+}
