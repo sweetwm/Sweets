@@ -905,7 +905,6 @@ impl CachedRenderElement {
                         });
                 }
                 if let Some((inner_shape, inner_radius)) = ring
-                    && radius.iter().any(|radius| *radius > 0.0)
                     && let (_, _, Some(shader)) = shaders(renderer)
                     && let Ok(inner) =
                         fill_pixel.element(renderer, geometry.loc.to_f64(), *logical_size)
@@ -1026,6 +1025,69 @@ mod tests {
     };
     use crate::{desktop::ViewId, shell::ImageId};
     use smithay::utils::Rectangle;
+
+    #[test]
+    fn cached_square_ring_keeps_its_hole_and_border() {
+        use smithay::backend::{
+            allocator::Fourcc,
+            renderer::{Bind, ExportMem, Offscreen, damage::OutputDamageTracker},
+        };
+        use smithay::utils::Transform;
+
+        let _gpu = crate::rendering::RASTER_GPU.lock().expect("GPU test lock");
+        let Some(mut renderer) = crate::rendering::surfaceless_renderer() else {
+            return;
+        };
+        let cached = CachedRenderElement::Border {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            kind: crate::shell::SceneFillKind::Ring,
+            fill: crate::shell::BorderFill::solid([1.0, 0.0, 0.0, 1.0].into()),
+            geometry: Rectangle::new((4, 4).into(), (24, 24).into()),
+            logical_size: (24, 24).into(),
+            shape: Rectangle::new((4.0, 4.0).into(), (24.0, 24.0).into()),
+            radius: [0.0; 4],
+            ring: Some((
+                Rectangle::new((8.0, 8.0).into(), (16.0, 16.0).into()),
+                [0.0; 4],
+            )),
+        };
+        let space = SnapshotOutputSpace::new("test", Rectangle::from_size((32, 32).into()), 1.0);
+        let element = cached
+            .render(
+                &mut renderer,
+                &space,
+                &crate::rendering::upload::FillPixel::new(),
+                1.0,
+            )
+            .expect("square ring must survive a retained image");
+        let mut target: smithay::backend::renderer::gles::GlesTexture = renderer
+            .create_buffer(Fourcc::Abgr8888, (32, 32).into())
+            .expect("raster target");
+        let mut framebuffer = renderer.bind(&mut target).expect("bind raster target");
+        OutputDamageTracker::new((32, 32), 1.0, Transform::Normal)
+            .render_output(
+                &mut renderer,
+                &mut framebuffer,
+                0,
+                &[element],
+                [0.0, 1.0, 0.0, 1.0],
+            )
+            .expect("draw square ring")
+            .sync
+            .wait()
+            .expect("raster fence");
+        let mapping = renderer
+            .copy_framebuffer(
+                &framebuffer,
+                Rectangle::from_size((32, 32).into()),
+                Fourcc::Abgr8888,
+            )
+            .expect("read square ring");
+        let pixels = renderer.map_texture(&mapping).expect("map square ring");
+        assert_eq!(&pixels[(16 * 32 + 16) * 4..][..4], &[0, 255, 0, 255]);
+        assert_eq!(&pixels[(16 * 32 + 5) * 4..][..4], &[255, 0, 0, 255]);
+    }
 
     #[test]
     fn a_cached_element_keeps_no_opacity_of_its_own_in_a_transition_source() {
