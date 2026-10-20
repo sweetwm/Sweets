@@ -16,6 +16,7 @@ impl State {
         self.cancel_compositor_swipe();
         self.cancel_pointer_gesture(time);
         let eligible = !self.is_session_locked()
+            && !self.pointer_interactions_suspended()
             && !self.pointer().is_grabbed()
             && !self.shortcuts_inhibited_for_keyboard_focus()
             && !self.shell.special_workspace_active();
@@ -84,7 +85,7 @@ impl State {
     }
 
     pub(crate) fn pointer_gesture_swipe_end(&mut self, cancelled: bool, time: InputTime) {
-        match self.input.end_swipe(cancelled) {
+        match self.input.end_swipe(cancelled, time.millis()) {
             GestureEnd::None => {}
             GestureEnd::Forward {
                 fingers,
@@ -125,6 +126,19 @@ impl State {
             return;
         };
         let execution = match binding.action() {
+            sweets_config::GestureAction::Overview => {
+                let showing =
+                    (direction == sweets_config::GestureDirection::Up) == settings.natural();
+                let generation = (!self.keyboard.is_grabbed())
+                    .then(|| self.shell.begin_driven_overview(showing))
+                    .flatten();
+                let Some(generation) = generation else {
+                    self.pointer_extensions.compositor_swipe = Some(CompositorSwipe::Unavailable);
+                    return;
+                };
+                self.finish_overview_change();
+                CompositorSwipe::Overview(generation)
+            }
             sweets_config::GestureAction::Workspace => {
                 let forward = matches!(
                     direction,
@@ -165,6 +179,12 @@ impl State {
         settings: sweets_config::GestureSettings,
     ) {
         let queued = match self.pointer_extensions.compositor_swipe.as_mut() {
+            Some(CompositorSwipe::Overview(generation)) => {
+                if self.shell.update_driven_overview(*generation, progress) {
+                    self.redraw_requested = true;
+                }
+                None
+            }
             Some(CompositorSwipe::Workspace { generation, .. }) => {
                 if self.shell.update_driven_workspace(*generation, progress) {
                     self.redraw_requested = true;
@@ -224,6 +244,14 @@ impl State {
         let execution = self.pointer_extensions.compositor_swipe.take();
         self.pointer_extensions.compositor_swipe_output = None;
         match execution {
+            Some(CompositorSwipe::Overview(generation)) => {
+                let commit = !cancelled
+                    && (progress >= settings.cancel_ratio()
+                        || velocity >= settings.min_speed_to_force());
+                if self.shell.release_driven_overview(generation, commit) {
+                    self.finish_overview_change();
+                }
+            }
             Some(CompositorSwipe::Workspace { generation, target }) => {
                 let commit = !cancelled
                     && (progress >= settings.cancel_ratio()

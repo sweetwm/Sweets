@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::super::OverviewPresentation;
 use crate::{
-    animation::{AnimationFrameSample, Timeline, TransitionGeneration},
+    animation::{AnimationFrameSample, TransitionGeneration},
     desktop::WorkspaceId,
     desktop::overview::camera::Camera,
     layout::LayoutRect,
@@ -46,7 +46,7 @@ pub(in crate::shell) struct OverviewTransition {
     pub(in crate::shell) grid: OverviewPresentation,
     generation: TransitionGeneration,
     spec: sweets_config::AnimationSpec,
-    timeline: Option<Timeline>,
+    clock: super::clock::Clock,
     probe: bool,
     outputs: Vec<OutputCamera>,
 }
@@ -115,7 +115,7 @@ impl OverviewTransition {
                     accepted: from,
                     pending: None,
                     accepted_at: None,
-                    complete: from == to,
+                    complete: intent.drive.is_none() && from == to,
                     effects,
                 })
             })
@@ -124,7 +124,7 @@ impl OverviewTransition {
             grid,
             generation,
             spec,
-            timeline: None,
+            clock: super::clock::Clock::new(intent.drive.map(|drive| drive.position)),
             probe: crate::rendering::profile_render(),
             outputs,
         }
@@ -188,20 +188,26 @@ impl OverviewTransition {
         {
             return false;
         }
-        let (progress, endpoint) = self.timeline.map_or((0.0, false), |timeline| {
-            (timeline.bounded_progress(at), timeline.is_done(at))
-        });
+        let (progress, endpoint) = self.clock.sample(at);
+        let sample = if endpoint || progress >= 1.0 {
+            output.to
+        } else {
+            CameraSample {
+                camera: output.from.camera.interpolate(output.to.camera, progress),
+                progress: output.from.progress
+                    + (output.to.progress - output.from.progress) * progress,
+            }
+        };
+        if self.clock.driven().is_some()
+            && output.accepted_at.is_some()
+            && output.pending.is_none()
+            && output.accepted == sample
+        {
+            return false;
+        }
         output.pending = Some(Pending {
             frame: AnimationFrameSample::new(self.generation, at),
-            sample: if endpoint {
-                output.to
-            } else {
-                CameraSample {
-                    camera: output.from.camera.interpolate(output.to.camera, progress),
-                    progress: output.from.progress
-                        + (output.to.progress - output.from.progress) * progress,
-                }
-            },
+            sample,
             endpoint,
         });
         for effect in &mut output.effects {
@@ -232,13 +238,7 @@ impl OverviewTransition {
                 effect.accepted = value;
             }
         }
-        if self.timeline.is_none() {
-            // first accepted source establishes one time origin for every output
-            self.timeline =
-                Timeline::from_config(true, 0.0, 1.0, pending.frame.sampled_at(), self.spec)
-                    .ok()
-                    .flatten();
-        }
+        self.clock.accept(pending.frame.sampled_at(), self.spec);
         if self.probe {
             tracing::debug!(
                 generation = self.generation.get(),
@@ -252,7 +252,26 @@ impl OverviewTransition {
     }
 
     pub(in crate::shell) fn paces(&self, name: &str) -> bool {
-        self.output(name).is_some_and(|output| !output.complete)
+        self.output(name).is_some_and(|output| {
+            output.pending.is_some()
+                || self.clock.driven().map_or(!output.complete, |position| {
+                    output.accepted.progress
+                        != output.from.progress
+                            + (output.to.progress - output.from.progress) * position
+                })
+        })
+    }
+
+    pub(in crate::shell) fn owns_output(&self, name: &str) -> bool {
+        self.output(name).is_some()
+    }
+
+    pub(super) fn driven_generation(&self) -> Option<TransitionGeneration> {
+        self.clock.driven().map(|_| self.generation)
+    }
+
+    pub(super) fn drive(&mut self, position: f64) -> bool {
+        self.clock.drive(position)
     }
 
     pub(in crate::shell) fn completed(&self) -> bool {

@@ -23,6 +23,7 @@ struct GestureTemplate {
 enum TemplateAction {
     Workspace,
     ScrollStrip,
+    Overview,
     Binding(DeclaredAction),
 }
 
@@ -54,6 +55,7 @@ impl GestureBuilder {
             let action = match declaration.action {
                 TemplateAction::Workspace => GestureAction::Workspace,
                 TemplateAction::ScrollStrip => GestureAction::ScrollStrip,
+                TemplateAction::Overview => GestureAction::Overview,
                 TemplateAction::Binding(action) => GestureAction::Discrete(
                     action
                         .resolve(&|name| {
@@ -138,6 +140,17 @@ fn parse_declaration(table: Table) -> mlua::Result<GestureTemplate> {
         } else if action_name.eq_ignore_ascii_case("scroll_strip") {
             reject_action_argument(&table, &action_name)?;
             TemplateAction::ScrollStrip
+        } else if action_name.eq_ignore_ascii_case("overview") {
+            reject_action_argument(&table, &action_name)?;
+            if !matches!(
+                direction,
+                GestureDirection::Vertical | GestureDirection::Up | GestureDirection::Down
+            ) {
+                return Err(schema_error(
+                    "gesture action `overview` requires vertical, up, or down direction",
+                ));
+            }
+            TemplateAction::Overview
         } else {
             let argument = action_argument(&table)?;
             let action = crate::binding::lua::parse_action(&action_name, argument)?;
@@ -257,10 +270,15 @@ mod tests {
                 sweets.general({ mod_key = "ALT" })
                 sweets.gesture({ fingers = 3, direction = "horizontal", action = "workspace", mods = "MOD+Shift" })
                 sweets.gesture({ fingers = 4, direction = "down", action = "spawn", command = { "fuzzel" } })
+                sweets.gesture({ fingers = 3, direction = "vertical", action = "overview" })
                 sweets.gestures({ swipe_distance = 420, cancel_ratio = 0.35, min_speed_to_force = 20, natural = false })
             "#,
         );
-        assert_eq!(config.gestures().bindings().len(), 2);
+        assert_eq!(config.gestures().bindings().len(), 3);
+        assert_eq!(
+            config.gestures().bindings()[2].action(),
+            &crate::GestureAction::Overview
+        );
         assert_eq!(config.gestures().settings().swipe_distance(), 420.0);
         assert_eq!(config.gestures().settings().cancel_ratio(), 0.35);
         assert!(!config.gestures().settings().natural());
@@ -277,6 +295,8 @@ mod tests {
             r#"sweets.gesture({ fingers = 3, direction = "diagonal", action = "close" })"#,
             r#"sweets.gesture({ fingers = 3, direction = "left", action = "move_window" })"#,
             r#"sweets.gestures({ cancel_ratio = 1.1 })"#,
+            r#"sweets.gesture({ fingers = 3, direction = "horizontal", action = "overview" })"#,
+            r#"sweets.gesture({ fingers = 3, direction = "up", action = "overview", argument = 2 })"#,
         ] {
             assert!(crate::load_source(Path::new("/test/sweets.lua"), source.as_bytes()).is_err());
         }

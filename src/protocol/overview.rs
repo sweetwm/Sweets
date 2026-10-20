@@ -29,12 +29,19 @@ impl State {
             tracing::debug!("overview toggle refused while locked or grabbed");
             return;
         }
+        if self.shell.overview_is_driven() {
+            self.cancel_compositor_swipe();
+            return;
+        }
         if self.shell.toggle_overview() {
             self.finish_overview_change();
         }
     }
 
     pub(crate) fn settle_overview_for_reload(&mut self) {
+        if self.shell.overview_is_driven() {
+            self.cancel_compositor_swipe();
+        }
         let owned = self.overview_owns_input();
         if owned {
             self.cancel_window_grab();

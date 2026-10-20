@@ -219,12 +219,13 @@ impl InputState {
         self.swipe.update(delta, time)
     }
 
-    pub(crate) fn end_swipe(&mut self, cancelled: bool) -> GestureEnd {
-        self.swipe.end(cancelled)
+    pub(crate) fn end_swipe(&mut self, cancelled: bool, time: u32) -> GestureEnd {
+        self.swipe.end(cancelled, time)
     }
 
     pub(crate) fn cancel_swipe(&mut self) -> GestureEnd {
-        self.swipe.end(true)
+        self.swipe
+            .end(true, smithay::backend::input::InputTime::now().millis())
     }
 
     /// name of the active binding mode, absent for the default set

@@ -163,6 +163,9 @@ impl State {
         self.input.record_pointer_time(time);
         self.reveal_cursor_after_pointer_activity(origin);
         self.input.record_pointer_button(button, state);
+        if state == ButtonState::Pressed && self.shell.overview_is_driven() {
+            self.cancel_compositor_swipe();
+        }
         if state == ButtonState::Pressed {
             self.input.pending_pointer_focus = None;
             self.note_bindings_overlay_input();
