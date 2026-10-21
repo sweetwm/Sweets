@@ -160,6 +160,7 @@ pub(crate) struct ShellState {
     overview: sweets_config::OverviewConfig,
     overview_visuals: overview::OverviewVisuals,
     overview_numbers: overview::OverviewNumbers,
+    overview_scroll: overview::ScrollInput,
     overview_pointer: Option<smithay::utils::Point<f64, smithay::utils::Logical>>,
     overview_drag: Option<grab::overview::OverviewDrag>,
     overview_scales: Vec<(String, f64)>,
@@ -316,6 +317,7 @@ impl ShellState {
             overview: config.overview(),
             overview_visuals: overview::OverviewVisuals::default(),
             overview_numbers: Default::default(),
+            overview_scroll: Default::default(),
             overview_pointer: None,
             overview_drag: None,
             overview_scales: Vec::new(),
@@ -410,6 +412,7 @@ impl ShellState {
 
     /// captures the presentation an output-topology change is about to replace
     pub(crate) fn begin_output_sync(&mut self) {
+        self.forget_overview_scroll();
         self.settle_overview_transition();
         self.capture_resize_presentation();
     }
@@ -625,6 +628,7 @@ impl ShellState {
                 self.reconfigure_popups_for_output();
             }
         }
+        self.reveal_overview_selection();
         (true, self.deliver_keyboard_focus())
     }
 
@@ -1586,6 +1590,7 @@ impl ShellState {
             self.discard_workspace_switch_intents();
             self.finish_resize_transactions();
         }
+        self.reveal_overview_selection();
         WorkspaceActionOutcome {
             focus: self.deliver_keyboard_focus(),
             switched,
@@ -1863,9 +1868,9 @@ impl ShellState {
         self.views
             .iter()
             .find(|view| view.root_surface() == surface)
-            .is_some_and(|view| self.desktop.is_visible(view.id()))
+            .is_some_and(|view| self.view_is_drawn(view.id(), false))
             || self.popup_root_view(surface).is_some_and(|view_id| {
-                self.popup_is_mapped(surface) && self.desktop.is_visible(view_id)
+                self.popup_is_mapped(surface) && self.view_is_drawn(view_id, false)
             })
             || self.unmanaged_x11_contains_surface(surface)
     }

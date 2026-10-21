@@ -5,6 +5,9 @@ use sweets_config::{BindingAction, OverviewEmpty, load_source};
 #[test]
 fn overview_rejects_invalid_geometry_and_unknown_declarations() {
     for source in [
+        "sweets.overview({ style = 'scroll' })",
+        "sweets.overview({ style = true })",
+        "sweets.overview({ style = 'scrolling', columns = 11 })",
         "sweets.overview({ columns = 11 })",
         "sweets.overview({ gap = -1 })",
         "sweets.overview({ max_scale = 0/0 })",
@@ -33,7 +36,7 @@ fn overview_is_available_through_every_binding_boundary() -> Result<(), sweets_c
     let config = load_source(
         Path::new("overview.lua"),
         br##"
-        sweets.overview({ empty = "one", max_scale = 0.456789 })
+        sweets.overview({ style = "scrolling", empty = "one", max_scale = 0.456789 })
         sweets.bind("MOD+O", "toggle_overview")
         sweets.bind_mouse("BTN_MIDDLE", "toggle_overview")
         sweets.bind_scroll("ScrollUp", "toggle_overview")
@@ -42,6 +45,14 @@ fn overview_is_available_through_every_binding_boundary() -> Result<(), sweets_c
         sweets.gesture({ fingers = 3, direction = "up", action = "toggle_overview" })
     "##,
     )?;
+    assert_eq!(
+        config.overview().style(),
+        sweets_config::OverviewStyle::Scrolling
+    );
+    assert_eq!(
+        sweets_config::OverviewConfig::default().style(),
+        sweets_config::OverviewStyle::Grid
+    );
     assert_eq!(config.overview().empty(), OverviewEmpty::One);
     assert_eq!(config.overview().max_scale(), 0.456789);
     assert!(

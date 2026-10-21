@@ -1,12 +1,41 @@
-use super::OverviewPresentation;
+use super::{OverviewPresentation, viewport};
 use crate::shell::ShellState;
 
 impl ShellState {
     pub(in crate::shell) fn overview_grid(&self) -> OverviewPresentation {
-        self.overview_scales
+        let requested = self
+            .presentation
+            .pending_overview
+            .as_ref()
+            .and_then(|intent| intent.target.as_ref())
+            .or_else(|| {
+                self.presentation
+                    .overview
+                    .as_ref()
+                    .map(|motion| &motion.grid)
+            });
+        if self.overview_scrolling()
+            && let Some(drag) = &self.overview_drag
+        {
+            return requested
+                .or_else(|| self.settled_overview())
+                .unwrap_or(&drag.tiles)
+                .clone();
+        }
+        let mut next = self
+            .overview_scales
             .iter()
             .flat_map(|(name, scale)| self.desktop.overview_tiles(name, *scale, self.overview))
-            .collect()
+            .collect::<Vec<_>>();
+        if self.overview_scrolling() {
+            let previous = requested.or_else(|| self.settled_overview());
+            if let Some(previous) = previous {
+                for (name, bounds, _) in self.overview_outputs() {
+                    viewport::align(&mut next, previous, name, bounds);
+                }
+            }
+        }
+        next
     }
 
     pub(in crate::shell) fn reanchor_overview(

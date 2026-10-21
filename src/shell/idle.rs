@@ -18,7 +18,7 @@ impl ShellState {
 
     fn idle_inhibit_state(&self, id: ViewId) -> IdleInhibitState {
         IdleInhibitState::new(
-            self.desktop.is_visible(id),
+            self.view_is_drawn(id, false),
             self.desktop.focused() == Some(id),
             self.desktop.is_fullscreen(id),
         )

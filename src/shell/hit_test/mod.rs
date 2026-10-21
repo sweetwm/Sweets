@@ -725,6 +725,9 @@ impl ShellState {
             );
         }
         for id in ids {
+            if !self.overview_run_drawn(overview.as_deref(), id, !purpose.may_block()) {
+                continue;
+            }
             if self
                 .outgoing_of(super::OutgoingKind::is_detached)
                 .any(|presentation| presentation.view_id() == id)
@@ -1324,7 +1327,13 @@ impl ShellState {
                         .take()
                         .map(|(hint, _)| SceneElement::Border(hint)),
                 );
-                self.project_view_run(overview.as_ref(), id, &mut elements, hint_start, purpose);
+                self.project_overview_hint(
+                    overview.as_ref(),
+                    id,
+                    &mut elements,
+                    hint_start,
+                    purpose,
+                );
             }
         }
         elements.extend(insert_hint.map(|(hint, _)| SceneElement::Border(hint)));

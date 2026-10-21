@@ -130,6 +130,7 @@ impl TargetMembership {
 /// the global half of the sample, present only while a chain holds the desktop.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct HeldSample {
+    overview_ghost: Option<(ViewId, crate::desktop::overview::TileProjection)>,
     order: Vec<ViewId>,
     focus: Option<ViewId>,
     covers: Vec<PresentedCover>,
@@ -141,6 +142,7 @@ struct HeldSample {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct PresentedScene {
     held: Option<HeldSample>,
+    pub(super) settled_overview: Option<crate::shell::overview::OverviewPresentation>,
     views: HashMap<ViewId, PresentedView>,
 }
 
@@ -157,6 +159,7 @@ impl PresentedScene {
         overview: Option<crate::shell::overview::OverviewPresentation>,
     ) {
         self.held = Some(HeldSample {
+            overview_ghost: None,
             order,
             focus,
             covers,
@@ -197,7 +200,25 @@ impl PresentedScene {
     }
 
     pub(super) fn overview(&self) -> Option<Option<&crate::shell::overview::OverviewPresentation>> {
-        self.held.as_ref().map(|held| held.overview.as_ref())
+        self.held
+            .as_ref()
+            .map(|held| held.overview.as_ref())
+            .or_else(|| self.settled_overview.as_ref().map(Some))
+    }
+
+    pub(super) fn overview_ghost(
+        &self,
+    ) -> Option<(ViewId, crate::desktop::overview::TileProjection)> {
+        self.held.as_ref().and_then(|held| held.overview_ghost)
+    }
+
+    pub(super) fn retain_overview_ghost(
+        &mut self,
+        ghost: Option<(ViewId, crate::desktop::overview::TileProjection)>,
+    ) {
+        if let Some(held) = &mut self.held {
+            held.overview_ghost = ghost;
+        }
     }
 
     pub(in crate::shell) fn retain_overview_drag(
@@ -309,6 +330,9 @@ impl PresentedScene {
         let Some(held) = self.held.as_mut() else {
             return;
         };
+        if held.overview_ghost.is_some_and(|(id, _)| id == view_id) {
+            held.overview_ghost = None;
+        }
         held.order.retain(|candidate| *candidate != view_id);
         held.covers.retain(|cover| cover.view != view_id);
         held.special.retain(|candidate| *candidate != view_id);
@@ -323,6 +347,27 @@ impl PresentedScene {
     pub(super) fn release_held(&mut self, retain: impl Fn(ViewId) -> bool) {
         self.held = None;
         self.views.retain(|view_id, _| retain(*view_id));
+    }
+}
+
+impl PresentedScene {
+    pub(in crate::shell) fn accept_overview(&mut self) {
+        let Some(accepted) = self.settled_overview.as_ref() else {
+            return;
+        };
+        if let Some(held) = self
+            .held
+            .as_mut()
+            .and_then(|sample| sample.overview.as_mut())
+        {
+            for tile in held {
+                if let Some(sample) = accepted.iter().find(|sample| {
+                    sample.output_name == tile.output_name && sample.workspace == tile.workspace
+                }) {
+                    tile.projection = sample.projection;
+                }
+            }
+        }
     }
 }
 

@@ -656,7 +656,11 @@ impl State {
         if before && !self.overview_owns_input() {
             self.finish_overview_change();
         } else if accepted {
+            self.refresh_overview_grab_target();
             self.sync_surface_output_membership();
+        }
+        if self.shell.workspace_transition_paces_output(output_name) {
+            self.request_redraw();
         }
         accepted
     }

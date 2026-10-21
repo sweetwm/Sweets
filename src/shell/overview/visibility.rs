@@ -17,6 +17,11 @@ impl ShellState {
         else {
             return;
         };
+        let mut tile = tile.clone();
+        if let Some(projection) = self.overview_ghost_projection(id) {
+            tile.projection = projection;
+        }
+        let tile = &tile;
         let strength = self.overview_effect_strength(&tile.output_name, tile.workspace, false);
         let outputs = self.overview_outputs();
         let mut extra: Vec<SceneSurface> = Vec::new();
@@ -60,4 +65,76 @@ impl ShellState {
         }
         scene.extend(extra);
     }
+}
+
+impl ShellState {
+    pub(in crate::shell) fn view_is_drawn(&self, id: ViewId, target: bool) -> bool {
+        let projected =
+            self.overview_scrolling() || (!target && self.presented_overview_has_viewport());
+        if !projected {
+            return self.desktop.is_visible(id);
+        }
+        if !target {
+            let root = self
+                .views
+                .iter()
+                .find(|view| view.id() == id)
+                .map(|view| view.root_surface());
+            return self.scene_surfaces().iter().any(|surface| {
+                (root == Some(&surface.surface)
+                    || self.popup_root_view(&surface.surface) == Some(id)
+                    || self.unmanaged_x11_owner(&surface.surface) == Some(id))
+                    && surface
+                        .visibility
+                        .is_none_or(|bounds| bounds.size.w > 0 && bounds.size.h > 0)
+            });
+        }
+        let tiles = self.current_overview_presentation();
+        let Some(tiles) = tiles else {
+            return self.desktop.is_visible(id);
+        };
+        let Some(tile) = tiles.iter().find(|tile| tile.views.contains(&id)) else {
+            return false;
+        };
+        let projection = self
+            .overview_drag
+            .as_ref()
+            .and_then(|_| self.overview_ghost_projection(id))
+            .unwrap_or(tile.projection);
+        self.desktop.is_visible(id)
+            && self.desktop.target(id).is_some_and(|bounds| {
+                let bounds =
+                    smithay::utils::Rectangle::new(bounds.location.into(), bounds.size.into());
+                let visible = projection.visibility(bounds);
+                if visible.size.w > 0 && visible.size.h > 0 {
+                    return true;
+                }
+                let Some(source) = self.presented_overview().and_then(|tiles| {
+                    tiles.into_iter().find(|source| {
+                        source.output_name == tile.output_name && source.workspace == tile.workspace
+                    })
+                }) else {
+                    return false;
+                };
+                crosses_viewport(source.projection, projection, bounds)
+            })
+    }
+}
+
+fn crosses_viewport(
+    mut start: crate::desktop::overview::TileProjection,
+    mut end: crate::desktop::overview::TileProjection,
+    bounds: smithay::utils::Rectangle<i32, smithay::utils::Logical>,
+) -> bool {
+    let clip = match (start.viewport, end.viewport) {
+        (Some(a), Some(b)) => a.merge(b),
+        _ => return false,
+    };
+    start.viewport = None;
+    end.viewport = None;
+    start
+        .visibility(bounds)
+        .merge(end.visibility(bounds))
+        .intersection(clip)
+        .is_some_and(|visible| visible.size.w > 0 && visible.size.h > 0)
 }

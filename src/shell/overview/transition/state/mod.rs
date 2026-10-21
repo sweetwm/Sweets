@@ -1,3 +1,4 @@
+use smithay::utils::Rectangle;
 use std::time::Duration;
 
 use super::super::OverviewPresentation;
@@ -30,6 +31,7 @@ struct OutputCamera {
     pending: Option<Pending>,
     accepted_at: Option<Duration>,
     complete: bool,
+    immediate: bool,
     effects: Vec<EffectWeight>,
 }
 
@@ -48,6 +50,7 @@ pub(in crate::shell) struct OverviewTransition {
     spec: sweets_config::AnimationSpec,
     clock: super::clock::Clock,
     probe: bool,
+    pub(in crate::shell) motion: super::OverviewMotion,
     outputs: Vec<OutputCamera>,
 }
 
@@ -61,6 +64,10 @@ impl OverviewTransition {
         previous: Option<&Self>,
     ) -> Self {
         let showing = intent.showing;
+        let viewport = intent.motion.is_viewport();
+        let source_tiles = previous
+            .map(|old| old.tiles(false))
+            .or_else(|| intent.source.clone());
         let outputs = outputs
             .into_iter()
             .filter_map(|(name, bounds)| {
@@ -71,14 +78,64 @@ impl OverviewTransition {
                     camera: Camera::new(selected.projection, bounds, progress),
                     progress,
                 };
-                let from = previous
+                let mut from = previous
                     .and_then(|old| old.output(&name))
                     .filter(|old| old.bounds == bounds)
                     .map_or_else(
                         || sample(if intent.source_open { 1.0 } else { 0.0 }),
                         |old| old.accepted,
                     );
-                let to = sample(if showing { 1.0 } else { 0.0 });
+                if (viewport
+                    || previous.is_none()
+                    || previous.is_some_and(|old| {
+                        old.grid
+                            .iter()
+                            .find(|tile| {
+                                tile.output_name == name && tile.workspace == selected.workspace
+                            })
+                            .is_none_or(|tile| tile.projection != selected.projection)
+                    }))
+                    && let Some(source) = source_tiles.as_ref().and_then(|tiles| {
+                        tiles.iter().find(|tile| {
+                            tile.output_name == name && tile.workspace == selected.workspace
+                        })
+                    })
+                {
+                    from.camera = Camera::between(selected.projection, source.projection);
+                    if intent.source_open && previous.is_none() {
+                        from.progress = 1.0;
+                    }
+                }
+                let old_tile = previous.and_then(|old| {
+                    old.grid.iter().find(|tile| {
+                        tile.output_name == name && tile.workspace == selected.workspace
+                    })
+                });
+                let timed_zoom = viewport
+                    && intent.motion.direct()
+                    && !intent.freeze_zoom
+                    && spec.enabled()
+                    && !spec.duration().is_zero()
+                    && from.progress < 1.0
+                    && previous
+                        .is_some_and(|old| !matches!(old.clock, super::clock::Clock::Immediate));
+                if timed_zoom && let Some(old) = old_tile {
+                    from.camera = from
+                        .camera
+                        .translated(selected.projection.origin - old.projection.origin);
+                }
+                let immediate = matches!(intent.motion, super::OverviewMotion::Immediate)
+                    || (intent.motion.direct()
+                        && !timed_zoom
+                        && (old_tile.is_none_or(|old| old.projection != selected.projection)
+                            || previous.is_some_and(|old| {
+                                matches!(old.clock, super::clock::Clock::Immediate)
+                            })));
+                let to = if intent.freeze_zoom {
+                    sample(from.progress)
+                } else {
+                    sample(if showing { 1.0 } else { 0.0 })
+                };
                 tracing::debug!(
                     generation = generation.get(),
                     output = name,
@@ -116,16 +173,25 @@ impl OverviewTransition {
                     pending: None,
                     accepted_at: None,
                     complete: intent.drive.is_none() && from == to,
+                    immediate,
                     effects,
                 })
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let immediate = outputs
+            .iter()
+            .all(|output| output.complete || output.immediate);
         Self {
             grid,
             generation,
             spec,
-            clock: super::clock::Clock::new(intent.drive.map(|drive| drive.position)),
+            clock: if immediate && intent.drive.is_none() {
+                super::clock::Clock::Immediate
+            } else {
+                super::clock::Clock::new(intent.drive.map(|drive| drive.position))
+            },
             probe: crate::rendering::profile_render(),
+            motion: intent.motion,
             outputs,
         }
     }
@@ -171,120 +237,30 @@ impl OverviewTransition {
                     .sample(scene)
                     .camera
                     .project(tile.projection, output.bounds);
+                if let Some(viewport) = tile.projection.viewport {
+                    let p = output.sample(scene).progress;
+                    let bounds = Rectangle::<i32, smithay::utils::Logical>::new(
+                        output.bounds.location.into(),
+                        output.bounds.size.into(),
+                    );
+                    let lerp =
+                        |a: i32, b: i32| (f64::from(a) + f64::from(b - a) * p).round() as i32;
+                    tile.projection.viewport = Some(Rectangle::new(
+                        (
+                            lerp(bounds.loc.x, viewport.loc.x),
+                            lerp(bounds.loc.y, viewport.loc.y),
+                        )
+                            .into(),
+                        (
+                            lerp(bounds.size.w, viewport.size.w),
+                            lerp(bounds.size.h, viewport.size.h),
+                        )
+                            .into(),
+                    ));
+                }
                 Some(tile)
             })
             .collect()
     }
-
-    pub(in crate::shell) fn prepare(&mut self, name: &str, at: Duration) -> bool {
-        let Some(output) = self.outputs.iter_mut().find(|output| output.name == name) else {
-            return false;
-        };
-        if output.complete
-            || output.accepted_at.is_some_and(|accepted| at <= accepted)
-            || output
-                .pending
-                .is_some_and(|pending| at <= pending.frame.sampled_at())
-        {
-            return false;
-        }
-        let (progress, endpoint) = self.clock.sample(at);
-        let sample = if endpoint || progress >= 1.0 {
-            output.to
-        } else {
-            CameraSample {
-                camera: output.from.camera.interpolate(output.to.camera, progress),
-                progress: output.from.progress
-                    + (output.to.progress - output.from.progress) * progress,
-            }
-        };
-        if self.clock.driven().is_some()
-            && output.accepted_at.is_some()
-            && output.pending.is_none()
-            && output.accepted == sample
-        {
-            return false;
-        }
-        output.pending = Some(Pending {
-            frame: AnimationFrameSample::new(self.generation, at),
-            sample,
-            endpoint,
-        });
-        for effect in &mut output.effects {
-            effect.pending = Some(if endpoint {
-                effect.to
-            } else {
-                effect.from + (effect.to - effect.from) * progress as f32
-            });
-        }
-        true
-    }
-
-    pub(in crate::shell) fn accept(&mut self, name: &str) -> bool {
-        let Some(output) = self.outputs.iter_mut().find(|output| output.name == name) else {
-            return false;
-        };
-        let Some(pending) = output.pending.take() else {
-            return false;
-        };
-        if pending.frame.generation() != self.generation {
-            return false;
-        }
-        output.accepted = pending.sample;
-        output.accepted_at = Some(pending.frame.sampled_at());
-        output.complete = pending.endpoint;
-        for effect in &mut output.effects {
-            if let Some(value) = effect.pending.take() {
-                effect.accepted = value;
-            }
-        }
-        self.clock.accept(pending.frame.sampled_at(), self.spec);
-        if self.probe {
-            tracing::debug!(
-                generation = self.generation.get(),
-                output = name,
-                progress = output.accepted.progress,
-                endpoint = pending.endpoint,
-                "accepted overview camera"
-            );
-        }
-        true
-    }
-
-    pub(in crate::shell) fn paces(&self, name: &str) -> bool {
-        self.output(name).is_some_and(|output| {
-            output.pending.is_some()
-                || self.clock.driven().map_or(!output.complete, |position| {
-                    output.accepted.progress
-                        != output.from.progress
-                            + (output.to.progress - output.from.progress) * position
-                })
-        })
-    }
-
-    pub(in crate::shell) fn owns_output(&self, name: &str) -> bool {
-        self.output(name).is_some()
-    }
-
-    pub(super) fn driven_generation(&self) -> Option<TransitionGeneration> {
-        self.clock.driven().map(|_| self.generation)
-    }
-
-    pub(super) fn drive(&mut self, position: f64) -> bool {
-        self.clock.drive(position)
-    }
-
-    pub(in crate::shell) fn completed(&self) -> bool {
-        self.outputs.iter().all(|output| output.complete)
-    }
 }
-
-impl OutputCamera {
-    fn sample(&self, scene: bool) -> CameraSample {
-        if scene {
-            self.pending.map_or(self.accepted, |pending| pending.sample)
-        } else {
-            self.accepted
-        }
-    }
-}
+mod frame;

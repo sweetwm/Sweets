@@ -82,6 +82,7 @@ sweets.special({
 })
 
 sweets.overview({
+    style = "grid", -- "grid" or "scrolling"
     columns = 0,
     gap = 32,
     max_scale = 0.5,

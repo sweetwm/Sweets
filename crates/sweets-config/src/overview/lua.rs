@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    OverviewEmpty, OverviewTile,
+    OverviewEmpty, OverviewStyle, OverviewTile,
     lua::{
         Candidate, boolean_value, for_each_field, integer_value, number_value, parse_color,
         schema_error, string_value,
@@ -27,6 +27,17 @@ pub(crate) fn install(
             for_each_field(table, "overview", |key, value| {
                 let field = format!("overview.{key}");
                 match key.as_str() {
+                    "style" => {
+                        config.style = match string_value(value, &field)?.as_str() {
+                            "grid" => OverviewStyle::Grid,
+                            "scrolling" => OverviewStyle::Scrolling,
+                            _ => {
+                                return Err(schema_error(
+                                    "overview.style must be grid or scrolling",
+                                ));
+                            }
+                        }
+                    }
                     "columns" => config.columns = integer_value(value, &field, 0, 10)? as u8,
                     "gap" => config.gap = integer_value(value, &field, 0, 256)? as u16,
                     "max_scale" => {

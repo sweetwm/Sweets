@@ -6,6 +6,14 @@ use crate::Rgba;
 
 const DEFAULT_TILE_COLOR: Rgba = Rgba::new(0x12, 0x12, 0x1c, 0xff);
 
+/// arrangement of workspace previews
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum OverviewStyle {
+    #[default]
+    Grid,
+    Scrolling,
+}
+
 /// empty workspaces shown in the grid
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum OverviewEmpty {
@@ -30,6 +38,7 @@ pub enum OverviewTile {
 /// Appearance of the live workspace overview.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OverviewConfig {
+    pub(crate) style: OverviewStyle,
     pub(crate) columns: u8,
     pub(crate) gap: u16,
     pub(crate) max_scale: f64,
@@ -46,6 +55,7 @@ pub struct OverviewConfig {
 impl Default for OverviewConfig {
     fn default() -> Self {
         Self {
+            style: OverviewStyle::Grid,
             columns: 0,
             gap: 32,
             max_scale: 0.5,
@@ -62,7 +72,10 @@ impl Default for OverviewConfig {
 }
 
 impl OverviewConfig {
-    /// Zero chooses the column count automatically.
+    pub fn style(self) -> OverviewStyle {
+        self.style
+    }
+    /// zero chooses the column count automatically
     pub fn columns(self) -> usize {
         usize::from(self.columns)
     }

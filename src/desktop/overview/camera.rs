@@ -21,6 +21,19 @@ impl Camera {
         }
     }
 
+    pub(crate) fn translated(mut self, delta: Point<f64, Logical>) -> Self {
+        self.offset += delta;
+        self
+    }
+
+    pub(crate) fn between(source: TileProjection, target: TileProjection) -> Self {
+        let scale = target.scale / source.scale;
+        Self {
+            scale,
+            offset: target.origin - source.origin.upscale(scale),
+        }
+    }
+
     pub(crate) fn interpolate(self, target: Self, progress: f64) -> Self {
         Self {
             scale: self.scale + (target.scale - self.scale) * progress,

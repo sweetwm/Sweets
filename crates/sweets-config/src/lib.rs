@@ -27,7 +27,7 @@ mod overview;
 mod permission;
 mod pointer;
 mod recent_windows;
-pub use overview::{OverviewConfig, OverviewEmpty, OverviewTile};
+pub use overview::{OverviewConfig, OverviewEmpty, OverviewStyle, OverviewTile};
 mod rule;
 mod scrolling;
 mod tabs;

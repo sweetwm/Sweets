@@ -1,10 +1,12 @@
 //! The overview's held projection, chrome and pointer selection.
 
+mod axis;
 mod blur;
 mod chrome;
 mod join;
 mod navigation;
 mod numbers;
+mod projection;
 pub(super) use numbers::OverviewNumbers;
 mod spill;
 #[cfg(test)]
@@ -12,8 +14,11 @@ mod tests;
 mod topology;
 pub(in crate::shell) mod transition;
 mod unmanaged;
+pub(in crate::shell) mod viewport;
 mod visibility;
+pub(in crate::shell) use axis::ScrollInput;
 pub(super) use chrome::OverviewVisuals;
+pub(crate) use viewport::OverviewScroll;
 
 use smithay::utils::{Logical, Point};
 
@@ -83,9 +88,15 @@ impl ShellState {
     }
 
     pub(crate) fn replace_overview_config(&mut self, config: sweets_config::OverviewConfig) {
+        let style_changed = self.overview.style() != config.style();
         self.settle_overview_transition();
         self.capture_resize_presentation();
+        self.forget_overview_scroll();
         self.overview = config;
+        if style_changed {
+            self.clear_settled_overview();
+        }
+        self.queue_overview_config_rebase();
         self.stage_resize_transaction();
     }
 
@@ -109,13 +120,19 @@ impl ShellState {
             tracing::debug!("overview toggle refused during direct manipulation");
             return false;
         }
+        let source = self.presented_overview();
         self.capture_resize_presentation();
         let open = !self.overview_open();
         if open && self.desktop.special_workspace_visible() {
             self.desktop.hide_special_workspace();
         }
+        self.forget_overview_scroll();
         self.desktop.set_overview_open(open);
         self.queue_overview_transition(open);
+        self.set_overview_source(source);
+        if open {
+            self.clear_settled_overview();
+        }
         self.stage_resize_transaction();
         self.sync_toplevel_configures();
         self.deliver_keyboard_focus();
@@ -124,74 +141,14 @@ impl ShellState {
     }
 
     pub(crate) fn close_overview_for_lock(&mut self) {
+        self.forget_overview_scroll();
         self.settle_overview_transition();
+        self.clear_settled_overview();
         if self.overview_open() {
             self.capture_resize_presentation();
             self.desktop.set_overview_open(false);
             self.stage_resize_transaction();
         }
-    }
-
-    pub(in crate::shell) fn project_view_run(
-        &self,
-        overview: Option<&OverviewPresentation>,
-        id: ViewId,
-        elements: &mut Vec<SceneElement>,
-        start: usize,
-        purpose: crate::capture::ScenePurpose,
-    ) {
-        let Some(tile) =
-            overview.and_then(|tiles| tiles.iter().find(|tile| tile.views.contains(&id)))
-        else {
-            return;
-        };
-        self.project_overview_tile(tile, elements, start, purpose);
-    }
-
-    pub(in crate::shell) fn project_outgoing_run(
-        &self,
-        overview: Option<&OverviewPresentation>,
-        outgoing: &super::OutgoingPresentation,
-        elements: &mut Vec<SceneElement>,
-        start: usize,
-        purpose: crate::capture::ScenePurpose,
-    ) {
-        let Some(tiles) = overview else {
-            return;
-        };
-        let tile = outgoing
-            .overview_tile
-            .as_ref()
-            .and_then(|(output, workspace)| {
-                tiles
-                    .iter()
-                    .find(|tile| tile.output_name == *output && tile.workspace == *workspace)
-            })
-            .or_else(|| {
-                tiles
-                    .iter()
-                    .find(|tile| tile.views.contains(&outgoing.view_id()))
-            });
-        if let Some(tile) = tile {
-            self.project_overview_tile(tile, elements, start, purpose);
-        }
-    }
-
-    fn project_overview_tile(
-        &self,
-        tile: &OverviewTile,
-        elements: &mut Vec<SceneElement>,
-        start: usize,
-        purpose: crate::capture::ScenePurpose,
-    ) {
-        let outputs = self.overview_outputs();
-        join::append(
-            tile,
-            elements,
-            start,
-            &outputs,
-            self.overview_effect_strength(&tile.output_name, tile.workspace, !purpose.may_block()),
-        );
     }
 
     pub(in crate::shell) fn overview_outputs(&self) -> Vec<(&str, crate::layout::LayoutRect, f64)> {
@@ -261,12 +218,7 @@ impl ShellState {
     }
 
     pub(crate) fn overview_hit(&self, point: Point<f64, Logical>) -> Option<OverviewHit> {
-        let tiles = self.presented_overview()?;
-        let tile = tiles.iter().find(|tile| {
-            self.desktop
-                .overview_output_bounds(&tile.output_name)
-                .is_some_and(|bounds| tile.projection.tile_logical(bounds).contains(point))
-        })?;
+        let tile = self.overview_tile_at(point)?;
         let view = tile.projection.inverse_visible(point).and_then(|logical| {
             self.visual_presentation_order()
                 .into_iter()

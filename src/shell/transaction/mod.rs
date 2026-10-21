@@ -375,6 +375,14 @@ impl ShellState {
     }
 
     fn capture_presentation_membership(&mut self) {
+        let ghost = self
+            .overview_drag
+            .as_ref()
+            .and_then(|drag| {
+                self.overview_ghost_projection(drag.view)
+                    .map(|projection| (drag.view, projection))
+            })
+            .or_else(|| self.presentation.presented.overview_ghost());
         let order = self.presentation_order().collect::<Vec<_>>();
         let covers = self.presented_covers(&order);
         let special = order
@@ -388,6 +396,7 @@ impl ShellState {
         self.presentation
             .presented
             .hold(order, focus, covers, special, overlay, overview);
+        self.presentation.presented.retain_overview_ghost(ghost);
     }
 
     pub(super) fn stage_resize_transaction(&mut self) {
@@ -1276,6 +1285,24 @@ impl ShellState {
         self.desktop.special_workspace_output()
     }
 
+    pub(in crate::shell) fn settled_overview(
+        &self,
+    ) -> Option<&crate::shell::overview::OverviewPresentation> {
+        self.presentation.presented.settled_overview.as_ref()
+    }
+
+    pub(in crate::shell) fn retain_settled_overview(
+        &mut self,
+        tiles: Option<crate::shell::overview::OverviewPresentation>,
+    ) {
+        self.presentation.presented.settled_overview = tiles;
+        self.presentation.presented.accept_overview();
+    }
+
+    pub(in crate::shell) fn clear_settled_overview(&mut self) {
+        self.presentation.presented.settled_overview = None;
+    }
+
     pub(in crate::shell) fn presented_overview_is_open(&self) -> bool {
         if self.presentation.overview.is_some() {
             return true;
@@ -1285,6 +1312,27 @@ impl ShellState {
             .overview()
             .map(|overview| overview.is_some())
             .unwrap_or_else(|| self.overview_open())
+    }
+
+    pub(in crate::shell) fn presented_overview_has_viewport(&self) -> bool {
+        let tiles = self
+            .presentation
+            .overview
+            .as_ref()
+            .map(|motion| &motion.grid)
+            .or_else(|| self.presentation.presented.overview().flatten());
+        tiles.is_some_and(|tiles| tiles.iter().any(|tile| tile.projection.viewport.is_some()))
+    }
+
+    pub(in crate::shell) fn retained_overview_ghost_projection(
+        &self,
+        id: ViewId,
+    ) -> Option<crate::desktop::overview::TileProjection> {
+        self.presentation
+            .presented
+            .overview_ghost()
+            .filter(|(view, _)| *view == id)
+            .map(|(_, projection)| projection)
     }
 
     pub(in crate::shell) fn retain_overview_drag_sample(
@@ -1350,9 +1398,12 @@ impl ShellState {
                 };
                 // equal geometry is not sufficient when a hidden view re-enters
                 let held = self.presentation.presented.view(id);
-                let entering_presentation = presented_order
-                    .as_deref()
-                    .is_some_and(|order| !order.contains(&id))
+                let fragment_entering =
+                    self.view_is_drawn(id, true) && !self.view_is_drawn(id, false);
+                let entering_presentation = fragment_entering
+                    || presented_order
+                        .as_deref()
+                        .is_some_and(|order| !order.contains(&id))
                     || (self.desktop.is_visible(id)
                         && held.is_some_and(|held| {
                             held.output_exclusive()
@@ -1366,7 +1417,7 @@ impl ShellState {
                 let presented_output = held
                     .map(scene::PresentedView::output_name)
                     .unwrap_or(target.output_name.as_str());
-                let stale_configure = (preview.is_some() || self.desktop.is_visible(id))
+                let stale_configure = (preview.is_some() || self.view_is_drawn(id, true))
                     && configure_is_stale(
                         entering_presentation,
                         view.configured_content_size(),
@@ -1455,7 +1506,7 @@ impl ShellState {
                 );
             }
             // destination outside the visible presentation cannot answer a fence
-            let visible = self.desktop.is_visible(*view_id)
+            let visible = self.view_is_drawn(*view_id, true)
                 || self.workspace_preview_target(*view_id).is_some();
             if !visible {
                 unfenced.push(*view_id);
@@ -1690,7 +1741,8 @@ impl ShellState {
             .iter()
             .filter(|(view_id, target)| {
                 active.unfenced.contains(view_id)
-                    && !self.desktop.output_meets(&target.output_name, target.outer)
+                    && (!self.desktop.output_meets(&target.output_name, target.outer)
+                        || !self.view_is_drawn(*view_id, true))
             })
             .map(|(view_id, _)| *view_id)
             .collect::<Vec<_>>();
