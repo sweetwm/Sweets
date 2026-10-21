@@ -29,9 +29,13 @@ impl ShellState {
         };
         for surface in surfaces {
             if let Some(tile) = self.unmanaged_overview_tile(surface, tiles) {
+                let projection = self
+                    .unmanaged_x11_owner(&surface.surface)
+                    .and_then(|id| self.overview_ghost_projection(id))
+                    .unwrap_or(tile.projection);
                 surface.visibility = surface
                     .visibility
-                    .map(|visibility| tile.projection.visibility(visibility));
+                    .map(|visibility| projection.visibility(visibility));
                 surface.output_name.clone_from(&tile.output_name);
                 surface.exclusive_output = true;
             }
@@ -47,9 +51,13 @@ impl ShellState {
         else {
             return SceneElement::Surface(surface);
         };
+        let projection = self
+            .unmanaged_x11_owner(&surface.surface)
+            .and_then(|id| self.overview_ghost_projection(id))
+            .unwrap_or(tile.projection);
         SceneElement::Projected(Box::new(super::SceneProjectedRun {
             output_name: tile.output_name.clone(),
-            projection: tile.projection,
+            projection,
             elements: vec![SceneElement::Surface(surface)],
         }))
     }

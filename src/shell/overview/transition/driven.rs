@@ -14,6 +14,8 @@ impl ShellState {
             tracing::debug!("overview gesture refused while unchanged, held or grabbed");
             return None;
         }
+        let source = self.presented_overview();
+        self.forget_overview_scroll();
         self.capture_resize_presentation();
         let source_open = self.overview_open();
         self.desktop.set_overview_open(showing);
@@ -25,7 +27,14 @@ impl ShellState {
                 generation,
                 position: 0.0,
             }),
+            target: None,
+            source,
+            motion: Default::default(),
+            freeze_zoom: false,
         });
+        if showing {
+            self.clear_settled_overview();
+        }
         self.stage_resize_transaction();
         self.sync_toplevel_configures();
         self.deliver_keyboard_focus();

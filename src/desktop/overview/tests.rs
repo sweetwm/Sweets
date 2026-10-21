@@ -320,3 +320,45 @@ fn one_empty_tile_reuses_vacancies_without_exceeding_the_workspace_count() {
         .collect::<Vec<_>>();
     assert_eq!(numbers, [1, 3]);
 }
+
+#[test]
+fn scrolling_keeps_full_slots_and_clips_hits_without_refitting() {
+    let bounds = LayoutRect::new((1280, 30), (1280, 720));
+    let work = LayoutRect::new((1280, 70), (1280, 680));
+    let source = LayoutRect::new((0, 0), (1920, 1080));
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let single =
+            super::strip::strip(work, bounds, scale, &[source], Default::default(), 0.0)[0];
+        for count in [3, 10] {
+            let tiles = super::strip::strip(
+                work,
+                bounds,
+                scale,
+                &vec![source; count],
+                Default::default(),
+                0.0,
+            );
+            assert_eq!(tiles[0], single, "workspace count changed the preview");
+            let partial = tiles[1];
+            let point = partial.forward(Point::from((960.0, 540.0)));
+            assert!(
+                partial.inverse_visible(point).is_none(),
+                "off-viewport content accepted a hit"
+            );
+            assert_eq!(partial.scale, single.scale, "clipping refitted the source");
+            let last = super::strip::strip(
+                work,
+                bounds,
+                scale,
+                &vec![source; count],
+                Default::default(),
+                999.0,
+            );
+            assert_eq!(
+                last[count - 1].tile,
+                single.tile,
+                "end clamp missed the last centre"
+            );
+        }
+    }
+}

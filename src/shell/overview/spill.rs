@@ -75,6 +75,7 @@ pub(super) fn pieces(
             projection.source = LayoutRect::new(source.loc.into(), source.size.into());
             projection.tile = crop;
             projection.output_scale = *scale;
+            projection.viewport = None;
             let start = visible.loc.to_f64().to_logical(*scale) + origin;
             let end = (visible.loc + visible.size.to_point())
                 .to_f64()

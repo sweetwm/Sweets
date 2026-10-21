@@ -58,7 +58,13 @@ impl OverviewVisuals {
                 .iter()
                 .find(|(name, _)| *name == tile.output_name)
                 .map_or(1.0, |(_, alpha)| *alpha);
-            let hovered = pointer.is_some_and(|point| logical.contains(point));
+            let hovered = pointer.is_some_and(|point| {
+                logical.contains(point)
+                    && tile
+                        .projection
+                        .viewport
+                        .is_none_or(|clip| clip.to_f64().contains(point))
+            });
             let parameters = (geometry, config, shadow, tile.selected, hovered, alpha);
             let visual = self
                 .tiles
@@ -156,6 +162,19 @@ impl OverviewVisuals {
             }
         }
         elements.extend(shadows);
+        for element in &mut elements {
+            let fill = match element {
+                SceneElement::Border(fill) | SceneElement::Wallpaper(fill) => fill,
+                _ => continue,
+            };
+            if let Some(clip) = tiles
+                .iter()
+                .find(|tile| tile.output_name == fill.output_name)
+                .and_then(|tile| tile.projection.viewport)
+            {
+                fill.geometry = fill.geometry.intersection(clip).unwrap_or_default();
+            }
+        }
         elements
     }
 }

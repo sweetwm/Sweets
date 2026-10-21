@@ -10,12 +10,35 @@ pub(crate) struct TileProjection {
     pub(crate) origin: Point<f64, Logical>,
     pub(crate) scale: f64,
     pub(crate) output_scale: f64,
+    pub(crate) viewport: Option<Rectangle<i32, Logical>>,
 }
 
 impl TileProjection {
     pub(crate) fn reanchored(self, bounds: LayoutRect, output_scale: f64) -> Self {
-        Self::fitted(self.source, self.tile, bounds, output_scale)
-            .with_max_scale(self.scale * self.output_scale / output_scale)
+        let mut kept = Self::fitted(self.source, self.tile, bounds, output_scale)
+            .with_max_scale(self.scale * self.output_scale / output_scale);
+        kept.viewport = self.viewport.map(|clip| {
+            let inset = Point::<f64, Logical>::from((
+                (f64::from(self.tile.size.w) / self.output_scale
+                    - f64::from(self.source.size.0) * self.scale)
+                    / 2.0,
+                (f64::from(self.tile.size.h) / self.output_scale
+                    - f64::from(self.source.size.1) * self.scale)
+                    / 2.0,
+            ));
+            let old_origin =
+                self.origin - self.tile.loc.to_f64().to_logical(self.output_scale) - inset;
+            let ratio = self.output_scale / output_scale;
+            let location = Point::from(bounds.location).to_f64()
+                + (clip.loc.to_f64() - old_origin).upscale(ratio);
+            Rectangle::new(
+                location.to_i32_round(),
+                clip.size.to_f64().upscale(ratio).to_i32_round(),
+            )
+            .intersection(Rectangle::new(bounds.location.into(), bounds.size.into()))
+            .unwrap_or_default()
+        });
+        kept
     }
 
     pub(crate) fn with_max_scale(mut self, maximum: f64) -> Self {
@@ -49,6 +72,7 @@ impl TileProjection {
             origin,
             scale,
             output_scale,
+            viewport: None,
         }
     }
 
@@ -61,6 +85,12 @@ impl TileProjection {
     }
 
     pub(crate) fn inverse_visible(self, point: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
+        if self
+            .viewport
+            .is_some_and(|clip| !clip.to_f64().contains(point))
+        {
+            return None;
+        }
         let point = self.inverse(point);
         Rectangle::<i32, Logical>::new(self.source.location.into(), self.source.size.into())
             .to_f64()
@@ -76,14 +106,17 @@ impl TileProjection {
         let start = self.forward(rectangle.loc.to_f64());
         let end = self.forward((rectangle.loc + rectangle.size.to_point()).to_f64());
         let loc = (start.x.floor() as i32, start.y.floor() as i32);
-        Rectangle::new(
+        let projected = Rectangle::new(
             loc.into(),
             (
                 (end.x.ceil() as i32 - loc.0).max(1),
                 (end.y.ceil() as i32 - loc.1).max(1),
             )
                 .into(),
-        )
+        );
+        self.viewport.map_or(projected, |clip| {
+            projected.intersection(clip).unwrap_or_default()
+        })
     }
 
     pub(crate) fn tile_logical(self, output: LayoutRect) -> Rectangle<f64, Logical> {

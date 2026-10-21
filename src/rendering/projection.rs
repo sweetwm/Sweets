@@ -62,6 +62,17 @@ impl OutputSceneRenderer {
         output: SceneOutput<'_>,
         refresh: &mut SnapshotRefresh,
     ) -> Vec<SceneRenderElement> {
+        let clip = run
+            .projection
+            .viewport
+            .map(|clip| {
+                Rectangle::new(clip.loc - output.geometry.loc, clip.size)
+                    .to_physical_precise_round(output.scale)
+            })
+            .unwrap_or(run.projection.tile);
+        let Some(clip) = clip.intersection(run.projection.tile) else {
+            return Vec::new();
+        };
         let source = run.projection.source;
         let derived = SceneOutput {
             geometry: Rectangle::<i32, Logical>::new(source.location.into(), source.size.into()),
@@ -138,7 +149,7 @@ impl OutputSceneRenderer {
                 );
                 let element =
                     RelocateRenderElement::from_element(element, offset, Relocate::Relative);
-                CropRenderElement::from_element(element, output.scale, run.projection.tile)
+                CropRenderElement::from_element(element, output.scale, clip)
                     .map(SceneRenderElement::from)
             })
             .collect::<Vec<_>>();

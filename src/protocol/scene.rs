@@ -312,7 +312,10 @@ impl State {
                 .layers
                 .scene_contains_surface(surface, &self.shell.fullscreen_output_names())
             || self.shell.scene_surfaces().iter().any(|visible| {
-                super::surface_state::surface_tree_contains(&visible.surface, surface)
+                visible
+                    .visibility
+                    .is_none_or(|bounds| bounds.size.w > 0 && bounds.size.h > 0)
+                    && super::surface_state::surface_tree_contains(&visible.surface, surface)
             })
     }
 

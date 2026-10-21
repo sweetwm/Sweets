@@ -184,6 +184,17 @@ impl PointerGrab<State> for WindowGrab {
         if std::mem::take(&mut data.window_grab_cancelled) || mapped.is_none() {
             data.shell.cancel_window_grab_state(&self.target, self.kind);
         } else if let Some(point) = mapped {
+            if data.shell.overview_scrolling()
+                && let super::WindowPointMap::Overview { anchor } = self.point_map
+            {
+                let delta = Point::from(point.location) - anchor;
+                data.shell.update_window_grab(
+                    &mut self.target,
+                    self.kind,
+                    (delta.x.round() as i32, delta.y.round() as i32),
+                    point,
+                );
+            }
             let finish = data
                 .shell
                 .finish_window_grab(&self.target, self.kind, point);

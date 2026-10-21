@@ -64,6 +64,7 @@ mod spill {
             output_name: "left".to_owned(),
             workspace: WorkspaceId::from_number(1).expect("workspace 1"),
             projection: TileProjection {
+                viewport: None,
                 source: LayoutRect::new((0, 0), (800, 600)),
                 tile: Rectangle::new((20, 20).into(), (750, 550).into()),
                 origin: (22.25, 22.75).into(),
@@ -144,4 +145,58 @@ mod spill {
             }
         }
     }
+}
+
+#[test]
+fn wheel_carry_and_retargeting_keep_requested_and_accepted_viewports_distinct() {
+    use smithay::{
+        backend::input::{Axis, AxisSource, InputTime},
+        input::pointer::AxisFrame,
+    };
+    use std::{path::Path, time::Duration};
+    let config = sweets_config::load_source(
+        Path::new("/overview.lua"),
+        b"sweets.general({workspace_count=5}); sweets.overview({style='scrolling'})",
+    )
+    .expect("config");
+    let mut shell = ShellState::new(&config);
+    let bounds = LayoutRect::new((0, 0), (800, 600));
+    shell.sync_output_topology(vec![OutputDescriptor::new(
+        OutputIdentity::new("A", "", "", ""),
+        "A".to_owned(),
+        bounds,
+    )]);
+    shell.set_overview_output_scales(vec![("A".to_owned(), 1.0)]);
+    shell.toggle_overview();
+    let source = shell.presented_overview().expect("open");
+    for delta in [40, 40] {
+        let frame = AxisFrame::new(InputTime::from_millis(0))
+            .source(AxisSource::Wheel)
+            .v120(Axis::Vertical, delta);
+        assert!(shell.overview_axis((400.0, 300.0).into(), &frame));
+        assert_eq!(shell.presented_overview(), Some(source.clone()));
+    }
+    for (tick, delta, expected) in [(1, 40, 1.0), (2, 300, 3.0), (3, -40, 3.0), (4, -80, 2.0)] {
+        let frame = AxisFrame::new(InputTime::from_millis(tick))
+            .source(AxisSource::Wheel)
+            .v120(Axis::Vertical, delta);
+        shell.overview_axis((400.0, 300.0).into(), &frame);
+        let requested = shell.overview_grid();
+        let (position, _) = super::viewport::metrics(&requested, "A", bounds).expect("strip");
+        assert!(
+            (position - expected).abs() < 0.005,
+            "{position} != {expected}"
+        );
+        assert!(requested[0].selected, "browsing changed selection");
+    }
+    assert_eq!(shell.presented_overview(), Some(source));
+    assert!(shell.prepare_overview_frame("A", Duration::from_millis(10)));
+    assert!(shell.accept_overview_frame("A"));
+    let accepted = shell.presented_overview().expect("settled");
+    let (position, _) = super::viewport::metrics(&accepted, "A", bounds).expect("strip");
+    assert!((position - 2.0).abs() < 0.005);
+    assert!(
+        !shell.overview_paces_output("A"),
+        "accepted immediate travel kept pacing"
+    );
 }

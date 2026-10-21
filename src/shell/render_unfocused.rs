@@ -33,6 +33,6 @@ impl ShellState {
         view.appearance_decision().render_unfocused()
             && self.desktop.is_mapped(view.id())
             && !self.desktop.is_minimized(view.id())
-            && !self.desktop.is_visible(view.id())
+            && !self.view_is_drawn(view.id(), false)
     }
 }

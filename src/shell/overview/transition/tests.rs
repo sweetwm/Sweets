@@ -64,6 +64,10 @@ fn build_transition(
             showing,
             source_open: !showing,
             drive,
+            target: None,
+            source: None,
+            motion: Default::default(),
+            freeze_zoom: false,
         },
         grid,
         outputs,
@@ -335,4 +339,62 @@ fn coalesced_toggles_keep_the_presented_source_before_any_camera_handoff() {
         assert!(shell.presentation.pending_overview.is_none());
         assert_eq!(shell.overview_open(), source_open);
     }
+}
+
+#[test]
+fn direct_viewport_input_preserves_an_interrupted_zoom() {
+    let generation = TransitionGeneration::FIRST.next();
+    let mut opening = build_transition(
+        true,
+        None,
+        0,
+        Some(super::OverviewDrive {
+            generation,
+            position: 0.4,
+        }),
+    );
+    for output in ["A", "B"] {
+        opening.prepare(output, ms(0));
+        opening.accept(output);
+    }
+    let config = sweets_config::load_source(
+        Path::new("/overview.lua"),
+        b"sweets.animations({enabled=true,overview={duration=100,curve={0,0,1,1}}})",
+    )
+    .expect("config");
+    let mut grid = opening.grid.clone();
+    for tile in grid.iter_mut().filter(|tile| tile.output_name == "A") {
+        tile.projection.origin.y -= 100.0;
+        tile.projection.tile.loc.y -= 100;
+    }
+    let mut viewport = OverviewTransition::new(
+        generation.next(),
+        config.animations().overview(),
+        super::OverviewIntent {
+            showing: true,
+            source_open: true,
+            drive: None,
+            target: None,
+            source: None,
+            motion: super::OverviewMotion::Viewport { direct: true },
+            freeze_zoom: false,
+        },
+        grid,
+        vec![
+            ("A".to_owned(), LayoutRect::new((-800, 0), (800, 600))),
+            ("B".to_owned(), LayoutRect::new((0, 0), (1000, 700))),
+        ],
+        Some(&opening),
+    );
+    assert!(viewport.prepare("A", ms(10)));
+    assert!(
+        (viewport.progress("A", true) - 0.4).abs() < 1e-9,
+        "finger travel completed the zoom"
+    );
+    viewport.accept("A");
+    assert!(viewport.paces("A"));
+    viewport.prepare("A", ms(110));
+    viewport.accept("A");
+    assert_eq!(viewport.progress("A", false), 1.0);
+    assert!(!viewport.paces("A"));
 }

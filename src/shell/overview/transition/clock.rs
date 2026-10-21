@@ -5,6 +5,7 @@ use crate::animation::Timeline;
 pub(super) enum Clock {
     Timed(Option<Timeline>),
     Driven(f64),
+    Immediate,
 }
 
 impl Clock {
@@ -18,6 +19,7 @@ impl Clock {
                 (timeline.bounded_progress(at), timeline.is_done(at))
             }),
             Self::Driven(position) => (*position, false),
+            Self::Immediate => (1.0, true),
         }
     }
 
@@ -32,7 +34,7 @@ impl Clock {
     pub(super) fn driven(&self) -> Option<f64> {
         match self {
             Self::Driven(position) => Some(*position),
-            Self::Timed(_) => None,
+            Self::Timed(_) | Self::Immediate => None,
         }
     }
 

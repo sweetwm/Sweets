@@ -3,6 +3,7 @@
 pub(crate) mod camera;
 mod geometry;
 mod navigation;
+mod strip;
 pub(crate) use geometry::{TileProjection, grid};
 #[cfg(test)]
 mod tests;
@@ -136,7 +137,26 @@ impl DesktopState {
             .iter()
             .map(|(_, source)| *source)
             .collect::<Vec<_>>();
-        grid(output.work_area, output.bounds, scale, &sources, config)
+        let projections = match config.style() {
+            sweets_config::OverviewStyle::Grid => {
+                grid(output.work_area, output.bounds, scale, &sources, config)
+            }
+            sweets_config::OverviewStyle::Scrolling => {
+                let position = workspaces
+                    .iter()
+                    .position(|(id, _)| Some(*id) == output.workspace)
+                    .unwrap_or(0);
+                strip::strip(
+                    output.work_area,
+                    output.bounds,
+                    scale,
+                    &sources,
+                    config,
+                    position as f64,
+                )
+            }
+        };
+        projections
             .into_iter()
             .zip(workspaces)
             .map(|(projection, (workspace, _))| OverviewTile {

@@ -87,15 +87,14 @@ impl ShellState {
         }
     }
 
-    /// re-resolves where this grab would drop. Asks the same resolver the
-    /// release does, so the hint cannot name a slot the drop would not take
+    /// resolves the hint through the same policy as the final drop
     pub(super) fn refresh_insert_hint(
         &mut self,
         grab: &TiledMove,
         point: crate::desktop::MovePoint,
-    ) {
+    ) -> bool {
         if self.insert_hint.paint.is_none() {
-            return;
+            return false;
         }
         let tab = self.drop_tab_under(point, grab.view_id());
         let next = (self.desktop.dragged_view() == Some(grab.view_id()))
@@ -107,7 +106,8 @@ impl ShellState {
                 rect,
             });
         let resolved = next.is_some();
-        if self.insert_hint.show(next) {
+        let changed = self.insert_hint.show(next);
+        if changed {
             debug!(
                 view = ?grab.view_id(),
                 resolved,
@@ -120,10 +120,11 @@ impl ShellState {
                 "insert hint moved"
             );
         }
+        changed
     }
 
-    pub(super) fn clear_insert_hint(&mut self) {
-        self.insert_hint.show(None);
+    pub(super) fn clear_insert_hint(&mut self) -> bool {
+        self.insert_hint.show(None)
     }
 
     pub(super) fn insert_hint_element(&self) -> Option<SceneBorder> {

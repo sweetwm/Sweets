@@ -39,6 +39,7 @@ impl State {
     }
 
     pub(crate) fn settle_overview_for_reload(&mut self) {
+        self.shell.forget_overview_scroll();
         if self.shell.overview_is_driven() {
             self.cancel_compositor_swipe();
         }
@@ -47,7 +48,7 @@ impl State {
             self.cancel_window_grab();
             self.cancel_overview_click();
         }
-        if self.shell.settle_overview_transition() {
+        if self.shell.rebase_overview_for_reload() {
             if owned && !self.overview_owns_input() {
                 self.finish_overview_change();
             }

@@ -359,7 +359,7 @@ impl State {
         self.reveal_cursor_after_pointer_activity(origin);
         self.note_bindings_overlay_input();
         let target = self.update_pointer_focus_inner(frame.time, false).target;
-        if let Some(tab) = target.and_then(|target| target.tab) {
+        if let Some(tab) = target.as_ref().and_then(|target| target.tab) {
             if let Some(direction) = self.input.tab_scroll_direction(&frame) {
                 if let Some(next) = self.shell.wheel_tab(tab, direction) {
                     self.layers.clear_on_demand_focus();
@@ -373,8 +373,27 @@ impl State {
         // bindings read the unscaled frame, so a detent stays one detent
         // whatever factor the device has
         if let Some(dispatched) = self.match_pointer_scroll(&frame) {
+            self.shell.forget_overview_scroll();
             return dispatched;
         }
+        let modifiers = self.keyboard.modifier_state();
+        if !self.is_session_locked()
+            && !self.pointer.is_grabbed()
+            && target.is_none()
+            && !(modifiers.ctrl
+                || modifiers.alt
+                || modifiers.shift
+                || modifiers.logo
+                || modifiers.iso_level3_shift
+                || modifiers.iso_level5_shift)
+            && self
+                .shell
+                .overview_axis(self.input.pointer_location, &frame)
+        {
+            self.request_redraw();
+            return None;
+        }
+        self.shell.forget_overview_scroll();
         let frame = self.input.scale_scroll(frame, scroll_factor, native_scroll);
         let pointer = self.pointer();
         pointer.axis(self, frame);

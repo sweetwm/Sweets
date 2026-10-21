@@ -267,7 +267,7 @@ impl super::ShellState {
             .iter()
             .filter(|view| {
                 let id = view.id();
-                self.desktop.is_visible(id) && !self.desktop.is_floating(id)
+                self.view_is_drawn(id, false) && !self.desktop.is_floating(id)
             })
             .filter_map(|view| {
                 Some(AuditSample {

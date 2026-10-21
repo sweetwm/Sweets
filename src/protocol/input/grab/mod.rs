@@ -76,7 +76,7 @@ impl State {
         if self.is_session_locked() || self.pointer.is_grabbed() {
             return false;
         }
-        let Some((target, surface)) = self.shell.begin_overview_move(id) else {
+        let Some((target, surface)) = self.shell.begin_overview_move(id, anchor) else {
             debug!(?id, "overview move refused");
             return false;
         };
@@ -259,6 +259,20 @@ impl State {
             ?requested,
             "accepted client window grab"
         );
+    }
+
+    pub(in crate::protocol) fn refresh_overview_grab_target(&mut self) {
+        let pointer = self.pointer.clone();
+        let changed = pointer
+            .with_grab(|_, grab| {
+                grab.as_any()
+                    .downcast_ref::<WindowGrab>()
+                    .is_some_and(|grab| self.shell.refresh_overview_drop_target(&grab.target))
+            })
+            .unwrap_or(false);
+        if changed {
+            self.request_redraw();
+        }
     }
 
     pub(in crate::protocol) fn window_grab_active(&self) -> bool {

@@ -132,9 +132,14 @@ impl ShellState {
                     tile_rect.loc.to_i32_round(),
                     tile_rect.size.to_i32_round(),
                 );
+                let location = clip.loc + Point::from((8, 8));
+                let clip = tile
+                    .projection
+                    .viewport
+                    .map_or(Some(clip), |viewport| clip.intersection(viewport))?;
                 Some(SceneElement::Text(SceneText {
                     buffer: entry.buffer.clone()?,
-                    location: clip.loc + Point::from((8, 8)),
+                    location,
                     clip,
                     alpha: self.overview_progress(&tile.output_name, pending),
                     output_name: tile.output_name.clone(),

@@ -303,9 +303,6 @@ impl State {
             self.replace_tabs_paints(candidate.tabs());
         }
         let overview_changed = candidate.overview() != previous.overview();
-        if overview_changed {
-            self.replace_overview_config(candidate.overview());
-        }
         let scrolling_changed = candidate.scrolling() != previous.scrolling();
         let border_changed = candidate.border() != previous.border();
         let window_changed = candidate.window() != previous.window();
@@ -647,6 +644,9 @@ impl State {
             animations_changed && self.replace_animations_config(gaming_effects.animations);
         if visible_animation_changed {
             self.request_redraw();
+        }
+        if overview_changed {
+            self.replace_overview_config(candidate.overview());
         }
         self.replace_keyboard_track_layout(candidate.keyboard().track_layout());
         self.cancel_pending_shortcut_sequence();
