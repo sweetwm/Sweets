@@ -42,7 +42,12 @@ pub(crate) fn install(
                         config.empty = match string_value(value, &field)?.as_str() {
                             "show" => OverviewEmpty::Show,
                             "hide" => OverviewEmpty::Hide,
-                            _ => return Err(schema_error("overview.empty must be show or hide")),
+                            "one" => OverviewEmpty::One,
+                            _ => {
+                                return Err(schema_error(
+                                    "overview.empty must be show, hide or one",
+                                ));
+                            }
                         }
                     }
                     "backdrop" => config.backdrop = color(value, &field)?,

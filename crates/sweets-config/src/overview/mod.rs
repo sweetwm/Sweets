@@ -14,6 +14,8 @@ pub enum OverviewEmpty {
     Show,
     /// Omit empty workspaces except the selected one.
     Hide,
+    /// Include one eligible empty workspace per output, preferring the selected one.
+    One,
 }
 
 /// background drawn inside each workspace tile

@@ -33,7 +33,7 @@ fn overview_is_available_through_every_binding_boundary() -> Result<(), sweets_c
     let config = load_source(
         Path::new("overview.lua"),
         br##"
-        sweets.overview({ empty = "hide", max_scale = 0.456789 })
+        sweets.overview({ empty = "one", max_scale = 0.456789 })
         sweets.bind("MOD+O", "toggle_overview")
         sweets.bind_mouse("BTN_MIDDLE", "toggle_overview")
         sweets.bind_scroll("ScrollUp", "toggle_overview")
@@ -42,7 +42,7 @@ fn overview_is_available_through_every_binding_boundary() -> Result<(), sweets_c
         sweets.gesture({ fingers = 3, direction = "up", action = "toggle_overview" })
     "##,
     )?;
-    assert_eq!(config.overview().empty(), OverviewEmpty::Hide);
+    assert_eq!(config.overview().empty(), OverviewEmpty::One);
     assert_eq!(config.overview().max_scale(), 0.456789);
     assert!(
         config
