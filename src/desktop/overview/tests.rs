@@ -216,3 +216,107 @@ fn unowned_populated_workspace_is_drawn_once_and_empty_home_is_released() {
             .any(|tile| Some(tile.workspace) == workspace.numbered())
     );
 }
+
+#[test]
+fn one_empty_tile_respects_output_ownership_and_selected_empty_priority() {
+    let config = sweets_config::load_source(
+        std::path::Path::new("overview.lua"),
+        b"sweets.overview({ empty = 'one' })",
+    )
+    .expect("valid config")
+    .overview();
+    for mode in [
+        sweets_config::WorkspaceMode::Shared,
+        sweets_config::WorkspaceMode::PerMonitor,
+    ] {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            OutputDescriptor::test("left", LayoutRect::new((0, 0), (1280, 720))),
+            OutputDescriptor::test("right", LayoutRect::new((1280, 0), (1280, 720))),
+        ]);
+        desktop.replace_workspace_mode(mode);
+        desktop.replace_workspace_count(5);
+        desktop.select_output_named("left");
+        let first = desktop.create_view(false).expect("output available");
+        desktop.map_view(first);
+        desktop.select_output_named("right");
+        let peer = desktop.create_view(false).expect("output available");
+        desktop.map_view(peer);
+        desktop.select_output_named("left");
+        desktop.set_overview_open(true);
+        let numbers = |desktop: &DesktopState, output| {
+            desktop
+                .overview_tiles(output, 1.5, config)
+                .into_iter()
+                .map(|tile| tile.workspace.number())
+                .collect::<Vec<_>>()
+        };
+        let spare = if mode == sweets_config::WorkspaceMode::Shared {
+            3
+        } else {
+            2
+        };
+        assert_eq!(numbers(&desktop, "left"), [1, spare]);
+        assert_eq!(
+            numbers(&desktop, "right"),
+            [
+                if mode == sweets_config::WorkspaceMode::Shared {
+                    2
+                } else {
+                    1
+                },
+                spare
+            ]
+        );
+        assert!(desktop.move_view_to_workspace(
+            first,
+            super::super::WorkspaceId::from_number(spare).expect("spare workspace"),
+        ));
+        assert_eq!(numbers(&desktop, "left"), [1, spare]);
+        let fill = desktop
+            .create_view(false)
+            .expect("selected empty output available");
+        desktop.map_view(fill);
+        assert_eq!(numbers(&desktop, "left"), [1, spare, spare + 1]);
+        desktop.switch_workspace(super::super::WorkspaceId::from_number(5).expect("workspace 5"));
+        assert_eq!(numbers(&desktop, "left"), [1, spare, 5]);
+        assert!(desktop.is_visible(first));
+        assert!(desktop.is_visible(peer));
+    }
+}
+
+#[test]
+fn one_empty_tile_reuses_vacancies_without_exceeding_the_workspace_count() {
+    let config = sweets_config::load_source(
+        std::path::Path::new("overview.lua"),
+        b"sweets.overview({ empty = 'one' })",
+    )
+    .expect("valid config")
+    .overview();
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![OutputDescriptor::test(
+        "only",
+        LayoutRect::new((0, 0), (1280, 720)),
+    )]);
+    desktop.replace_workspace_count(3);
+    let mut views = Vec::new();
+    for number in 1..=3 {
+        desktop
+            .switch_workspace(super::super::WorkspaceId::from_number(number).expect("workspace"));
+        let view = desktop.create_view(false).expect("output available");
+        desktop.map_view(view);
+        views.push(view);
+    }
+    desktop.set_overview_open(true);
+    let tiles = desktop.overview_tiles("only", 1.0, config);
+    assert_eq!(tiles.len(), 3);
+    assert!(tiles.iter().all(|tile| !tile.views.is_empty()));
+    desktop.remove_view(views[0]);
+    desktop.remove_view(views[1]);
+    let numbers = desktop
+        .overview_tiles("only", 1.0, config)
+        .into_iter()
+        .map(|tile| tile.workspace.number())
+        .collect::<Vec<_>>();
+    assert_eq!(numbers, [1, 3]);
+}

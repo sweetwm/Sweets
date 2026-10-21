@@ -85,7 +85,7 @@ sweets.overview({
     columns = 0,
     gap = 32,
     max_scale = 0.5,
-    empty = "show",
+    empty = "show", -- "show", "hide" or "one"
     backdrop = colors.dim,
     tile = colors.background, -- Or "wallpaper" for the output background.
     numbers = false,

@@ -53,6 +53,26 @@ impl DesktopState {
         }
     }
 
+    fn overview_empty_workspace(
+        &self,
+        output: OutputId,
+        selected: Option<WorkspaceId>,
+    ) -> Option<WorkspaceId> {
+        selected
+            .filter(|workspace| !self.workspace_is_occupied(*workspace))
+            .or_else(|| {
+                self.workspaces
+                    .iter()
+                    .filter_map(|record| record.id.numbered())
+                    .filter(|workspace| {
+                        self.workspace_enabled(*workspace)
+                            && self.grid_contains(output, *workspace)
+                            && !self.workspace_is_occupied(*workspace)
+                    })
+                    .min_by_key(|workspace| workspace.number())
+            })
+    }
+
     pub(super) fn drawn_output_for_workspace(&self, workspace: WorkspaceRef) -> Option<OutputId> {
         self.output_id_for_workspace(workspace).or_else(|| {
             if !self.overview_open {
@@ -79,7 +99,10 @@ impl DesktopState {
         else {
             return Vec::new();
         };
-        let workspaces = self
+        let empty_workspace = (config.empty() == sweets_config::OverviewEmpty::One)
+            .then(|| self.overview_empty_workspace(output.id, output.workspace))
+            .flatten();
+        let mut workspaces = self
             .workspaces
             .iter()
             .filter_map(|record| {
@@ -87,9 +110,13 @@ impl DesktopState {
                 if !self.workspace_enabled(workspace) || !self.grid_contains(output.id, workspace) {
                     return None;
                 }
-                if config.empty() == sweets_config::OverviewEmpty::Hide
-                    && output.workspace != Some(workspace)
+                if output.workspace != Some(workspace)
                     && !self.workspace_is_occupied(workspace)
+                    && match config.empty() {
+                        sweets_config::OverviewEmpty::Show => false,
+                        sweets_config::OverviewEmpty::Hide => true,
+                        sweets_config::OverviewEmpty::One => empty_workspace != Some(workspace),
+                    }
                 {
                     return None;
                 }
@@ -104,6 +131,7 @@ impl DesktopState {
                 Some((workspace, source))
             })
             .collect::<Vec<_>>();
+        workspaces.sort_by_key(|(workspace, _)| workspace.number());
         let sources = workspaces
             .iter()
             .map(|(_, source)| *source)
