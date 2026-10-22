@@ -5,7 +5,7 @@ use crate::{
 };
 
 #[test]
-fn clipped_square_outlines_keep_their_full_ring_and_a_separate_viewport_crop() {
+fn clipped_square_outlines_keep_one_outer_ring_and_a_separate_viewport_crop() {
     let config = sweets_config::load_source(
         std::path::Path::new("overview.lua"),
         b"sweets.overview({ style = 'scrolling', corner_radius = 0, selected_width = 4 })",
@@ -19,35 +19,41 @@ fn clipped_square_outlines_keep_their_full_ring_and_a_separate_viewport_crop() {
         "only".to_owned(),
         bounds,
     )]);
-    let mut tile = shell.desktop.overview_tiles("only", 1.0, config).remove(0);
-    tile.projection.tile.loc.y = -180;
-    tile.projection.origin.y = -180.0;
-    let clip = smithay::utils::Rectangle::new(bounds.location.into(), bounds.size.into());
-    tile.projection.viewport = Some(clip);
-    let rings = super::OverviewVisuals::default()
-        .elements(
-            &[tile],
-            config,
-            &shell.desktop,
-            Default::default(),
-            &[],
-            Some((640.0, 50.0).into()),
-        )
-        .into_iter()
-        .filter_map(|element| match element {
-            crate::shell::SceneElement::Border(fill)
-                if fill.kind == crate::shell::SceneFillKind::Ring =>
-            {
-                Some(fill)
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(rings.len(), 2);
-    for ring in rings {
-        assert_eq!(ring.geometry, ring.shape);
-        assert_eq!(ring.clip, Some(clip));
-        assert!(ring.shape.loc.y < 0);
+    for selected in [true, false] {
+        let mut tile = shell.desktop.overview_tiles("only", 1.0, config).remove(0);
+        tile.selected = selected;
+        tile.projection.tile.loc.y = -180;
+        tile.projection.origin.y = -180.0;
+        let clip = smithay::utils::Rectangle::new(bounds.location.into(), bounds.size.into());
+        tile.projection.viewport = Some(clip);
+        let rings = super::OverviewVisuals::default()
+            .elements(
+                std::slice::from_ref(&tile),
+                config,
+                &shell.desktop,
+                Default::default(),
+                &[],
+                Some((640.0, 50.0).into()),
+            )
+            .into_iter()
+            .filter_map(|element| match element {
+                crate::shell::SceneElement::Border(fill)
+                    if fill.kind == crate::shell::SceneFillKind::Ring =>
+                {
+                    Some(fill)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(rings.len(), 1);
+        for ring in rings {
+            assert_eq!(ring.geometry, ring.shape);
+            assert!(ring.shape.contains_rect(ring.content));
+            assert!(ring.shape.size.w > ring.content.size.w);
+            assert_eq!(ring.fill.stops()[0][3], if selected { 1.0 } else { 0.5 });
+            assert_eq!(ring.clip, Some(clip));
+            assert!(ring.shape.loc.y < 0);
+        }
     }
 }
 
