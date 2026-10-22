@@ -500,8 +500,7 @@ impl ShellState {
         // one family paces every geometry motion, so a round's members share
         // this clock whether they travel, resize, or do both
         let spec = self.animations.window_move();
-        let overview_move = !needs_resize
-            && source_order.len() == target_order.len()
+        let overview_relayout = source_order.len() == target_order.len()
             && source_order.iter().all(|id| target_order.contains(id))
             && self.overview_open()
             && self.overview_presented()
@@ -512,7 +511,7 @@ impl ShellState {
                 self.desktop.output_name_for_view(member.candidate.id)
                     == Some(member.candidate.source_output.as_str())
             });
-        if !((overview_move || self.window_animations_enabled())
+        if !((overview_relayout || self.window_animations_enabled())
             && covering_ready
             && !topology_changed
             && spec.enabled()
@@ -650,7 +649,8 @@ impl ShellState {
             members = batch.members.len(),
             needs_move,
             needs_resize,
-            overview_move,
+            overview_move = overview_relayout && !needs_resize,
+            overview_resize = overview_relayout && needs_resize,
             ?layout_reposition,
             ?batch.members,
             "admitted coordinated relayout"

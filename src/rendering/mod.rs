@@ -515,7 +515,7 @@ impl<'a> TransitionSupport<'a> {
 pub(crate) enum RenderTarget {
     Display,
     Capture { include_cursor: bool },
-    Projection,
+    Projection { display: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -602,6 +602,7 @@ impl OutputSceneRenderer {
             self.opening.borrow_mut().begin_frame(output.name);
             self.closing.borrow_mut().begin_frame(output.name);
             self.resize.borrow_mut().begin_frame(output.name);
+            self.prepare_projected_resizes(renderer, views, scene, output);
         }
         let backdrop = self.prepare_optimized_blur(renderer, scene, output);
         let optimized = backdrop
@@ -670,6 +671,7 @@ impl OutputSceneRenderer {
                 SceneElement::Projected(run) => {
                     for image in run.elements.iter().filter_map(|element| match element {
                         SceneElement::Surface(surface) => surface.image.retained(),
+                        SceneElement::Resize(resize) => Some(resize.view_id.into()),
                         _ => None,
                     }) {
                         snapshot_refresh.retain(image);
