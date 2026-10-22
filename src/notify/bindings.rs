@@ -39,12 +39,11 @@ impl BindingsContent {
                 described,
             }
         };
-        let described = bindings
-            .iter()
+        let visible = bindings.iter().filter(|binding| binding.show_in_overlay());
+        let described = visible
+            .clone()
             .filter(|binding| binding.description().is_some());
-        let plain = bindings
-            .iter()
-            .filter(|binding| binding.description().is_none());
+        let plain = visible.filter(|binding| binding.description().is_none());
         Self {
             mode: mode.map(str::to_owned),
             rows: described.chain(plain).map(row).collect(),
@@ -232,6 +231,33 @@ fn next_revision(revision: u64) -> u64 {
 mod tests {
     use super::{BindingsContent, BindingsOverlay, BindingsRow};
     use crate::notify::worker;
+
+    #[test]
+    fn hidden_bindings_do_not_take_rows_or_change_description_order() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/sweets.lua"),
+            br#"
+                sweets.bind("F1", "close", { show_in_overlay = false, description = "Hidden" })
+                sweets.bind("F2", "close", { show_in_overlay = false })
+                sweets.bind("F3", "close")
+                sweets.bind("F4", "close", { description = "Visible" })
+            "#,
+        )
+        .expect("valid overlay configuration");
+        let content = BindingsContent::new(None, config.bindings(), config.binding_modes());
+        assert_eq!(content.rows.len(), config.bindings().len() - 2);
+        assert_eq!(
+            content.rows.first().map(|row| row.label.as_str()),
+            Some("Visible")
+        );
+        assert!(content.rows.iter().any(|row| row.trigger == "F3"));
+        assert!(
+            !content
+                .rows
+                .iter()
+                .any(|row| row.trigger == "F1" || row.trigger == "F2")
+        );
+    }
 
     fn content(mode: Option<&str>) -> (BindingsContent, String) {
         let row = BindingsRow {

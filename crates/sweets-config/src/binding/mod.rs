@@ -464,6 +464,7 @@ pub(crate) struct BindingOptions {
     pub(crate) cooldown: BindingCooldown,
     pub(crate) repeat: bool,
     pub(crate) on_release: bool,
+    pub(crate) show_in_overlay: bool,
     pub(crate) description: Option<BindingDescription>,
 }
 
@@ -477,6 +478,7 @@ impl Default for BindingOptions {
             cooldown: BindingCooldown::default(),
             repeat: false,
             on_release: false,
+            show_in_overlay: true,
             description: None,
         }
     }
@@ -547,6 +549,10 @@ impl Binding {
 
     pub fn description(&self) -> Option<&BindingDescription> {
         self.options.description.as_ref()
+    }
+
+    pub fn show_in_overlay(&self) -> bool {
+        self.options.show_in_overlay
     }
 }
 
