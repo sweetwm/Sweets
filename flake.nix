@@ -33,6 +33,8 @@
           rustup
           cargo-deny
           shellcheck
+          fish
+          zsh
           desktop-file-utils
           (python3.withPackages (python: [python.pygobject3]))
           gobject-introspection
