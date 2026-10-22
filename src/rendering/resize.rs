@@ -95,7 +95,6 @@ impl ResizeRenderCache {
         output: SceneOutput<'_>,
     ) -> TransitionRenderOutcome {
         let key = entry_key(resize, output);
-        self.live.insert(key.clone());
         // A crossing can leave this output while its per-output cache still
         // retains an earlier texture. Capture shares the scene's admission;
         // that retained texture cannot resurrect a departed participant.
@@ -103,10 +102,20 @@ impl ResizeRenderCache {
             return TransitionRenderOutcome::Absent;
         }
         if output.target != super::RenderTarget::Display {
+            if output.target == (super::RenderTarget::Projection { display: true }) {
+                return if self.failed {
+                    TransitionRenderOutcome::Failed
+                } else {
+                    TransitionRenderOutcome::from_accepted(
+                        self.render_pending(renderer, &key, output),
+                    )
+                };
+            }
             return TransitionRenderOutcome::from_accepted(
                 self.render_accepted(renderer, &key, output),
             );
         }
+        self.live.insert(key.clone());
         let prepared = self.prepare(renderer, snapshots, views, resize, output, &key);
         self.attempted.insert(key);
         match prepared {
@@ -351,6 +360,29 @@ impl ResizeRenderCache {
                     && entry.source.is_some()
             })
             .and_then(|entry| entry.source.clone())
+    }
+
+    fn render_pending(
+        &self,
+        renderer: &mut GlesRenderer,
+        key: &ResizeEntryKey,
+        output: SceneOutput<'_>,
+    ) -> Option<SceneRenderElement> {
+        let pending = self
+            .entries
+            .iter()
+            .find(|entry| entry.key == *key)?
+            .pending
+            .as_ref()?;
+        resize_texture_element(
+            renderer,
+            pending.texture.clone(),
+            pending.content,
+            pending.opacity,
+            pending.radius,
+            output,
+            None,
+        )
     }
 
     fn render_accepted(

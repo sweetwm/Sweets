@@ -348,6 +348,10 @@ impl ViewImageCache {
     pub(super) fn maintain_resize_sources(&self, scene: &[crate::shell::SceneElement]) {
         let live = scene
             .iter()
+            .flat_map(|element| match element {
+                crate::shell::SceneElement::Projected(run) => run.elements.as_slice(),
+                element => std::slice::from_ref(element),
+            })
             .filter_map(|element| match element {
                 crate::shell::SceneElement::Resize(resize) => {
                     Some(ImageId::ResizeSource(resize.view_id, resize.generation))

@@ -53,6 +53,42 @@ pub(super) type ProjectedRenderElement =
     CropRenderElement<RelocateRenderElement<RescaleRenderElement<ProjectedSource>>>;
 
 impl OutputSceneRenderer {
+    // parent display prepares natural-size textures before projected readers borrow them
+    pub(super) fn prepare_projected_resizes(
+        &self,
+        renderer: &mut GlesRenderer,
+        views: &ViewImageCache,
+        scene: &[crate::shell::SceneElement],
+        output: SceneOutput<'_>,
+    ) {
+        for element in scene {
+            let crate::shell::SceneElement::Projected(run) = element else {
+                continue;
+            };
+            if !element.visible_on_output(output.name, output.geometry) {
+                continue;
+            }
+            let source = run.projection.source;
+            let derived = SceneOutput {
+                geometry: Rectangle::new(source.location.into(), source.size.into()),
+                ..output
+            };
+            for element in &run.elements {
+                if let crate::shell::SceneElement::Resize(resize) = element
+                    && element.visible_on_output(derived.name, derived.geometry)
+                {
+                    self.resize.borrow_mut().render(
+                        renderer,
+                        &mut self.animation_snapshots.borrow_mut(),
+                        views,
+                        resize,
+                        derived,
+                    );
+                }
+            }
+        }
+    }
+
     pub(super) fn projected_elements(
         &self,
         renderer: &mut GlesRenderer,
@@ -76,7 +112,9 @@ impl OutputSceneRenderer {
         let source = run.projection.source;
         let derived = SceneOutput {
             geometry: Rectangle::<i32, Logical>::new(source.location.into(), source.size.into()),
-            target: RenderTarget::Projection,
+            target: RenderTarget::Projection {
+                display: output.target == RenderTarget::Display,
+            },
             ..output
         };
         let offset = (run.projection.origin - output.geometry.loc.to_f64())
