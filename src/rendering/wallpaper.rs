@@ -6,6 +6,7 @@ use smithay::{
         element::{
             Id, Kind,
             texture::{TextureRenderBuffer, TextureRenderElement},
+            utils::CropRenderElement,
         },
         gles::{GlesRenderer, GlesTexture},
         utils::CommitCounter,
@@ -52,8 +53,8 @@ impl OutputSceneRenderer {
     ) -> Option<SceneRenderElement> {
         let program = shaders(renderer).0?;
         let shape = Rectangle::new(
-            (fill.geometry.loc - output.geometry.loc).to_f64(),
-            fill.geometry.size.to_f64(),
+            (fill.shape.loc - output.geometry.loc).to_f64(),
+            fill.shape.size.to_f64(),
         );
         let location: smithay::utils::Point<i32, smithay::utils::Physical> =
             shape.loc.to_physical_precise_round(output.scale);
@@ -99,7 +100,7 @@ impl OutputSceneRenderer {
                 &entry.buffer,
                 Some(fill.fill.stops()[0][3]),
                 Some(source_rect),
-                Some(fill.geometry.size),
+                Some(fill.shape.size),
                 Kind::Unspecified,
             )
         } else {
@@ -113,7 +114,7 @@ impl OutputSceneRenderer {
                 &entry.buffer,
                 Some(fill.fill.stops()[0][3]),
                 Some(source_rect),
-                Some(fill.geometry.size),
+                Some(fill.shape.size),
                 Kind::Unspecified,
             )
         };
@@ -123,17 +124,17 @@ impl OutputSceneRenderer {
             transform: Transform::Normal,
             y_inverted: source.texture.is_y_inverted(),
         };
-        Some(
-            RoundedTextureRenderElement::from_snapshot(
-                element,
-                output.scale,
-                shape,
-                fitted_radius(fill.content_radius, shape.size),
-                mapping,
-                program,
-            )
-            .into(),
-        )
+        let rounded = RoundedTextureRenderElement::from_snapshot(
+            element,
+            output.scale,
+            shape,
+            fitted_radius(fill.content_radius, shape.size),
+            mapping,
+            program,
+        );
+        let crop =
+            super::physical_rect_from_rounded_edges(fill.geometry, output.geometry, output.scale);
+        CropRenderElement::from_element(rounded, output.scale, crop).map(Into::into)
     }
 }
 
