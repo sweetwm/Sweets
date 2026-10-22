@@ -5,7 +5,7 @@ use tracing::debug;
 use super::State;
 use crate::{
     desktop::{CycleDirection, ViewId},
-    notify::{SwitcherContent, SwitcherRequest, SwitcherResult, output_spec},
+    notify::{SwitcherContent, SwitcherRequest, SwitcherResult},
     switcher::{SwitcherCancel, SwitcherStep},
 };
 
@@ -197,16 +197,9 @@ impl State {
 
     pub(crate) fn take_switcher_render_request(&mut self) -> Option<SwitcherRequest> {
         let outputs = self
-            .outputs
-            .iter()
-            .map(|output| {
-                output_spec(
-                    output.output.name(),
-                    output.output.current_location(),
-                    output.size,
-                    output.output.current_scale().fractional_scale(),
-                )
-            })
+            .inset_output_specs()
+            .into_iter()
+            .map(crate::notify::IndicatorOutputSpec::available)
             .collect::<Vec<_>>();
         self.switcher_overlay.take_render_request(&outputs)
     }

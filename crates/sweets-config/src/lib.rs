@@ -115,7 +115,7 @@ pub enum ConfigBackend {
     /// Sweets renders into offscreen test outputs.
     Headless,
 }
-pub use notify::NotifyConfig;
+pub use notify::{NotifyConfig, NotifyPosition};
 pub use output::{
     AdaptiveSyncMode, FRACTIONAL_SCALE_DENOMINATOR, MaxRenderTime, MonitorDescription,
     MonitorIdentity, MonitorMode, MonitorModeRequest, MonitorRule, MonitorScale,

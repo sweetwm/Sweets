@@ -24,24 +24,40 @@ fn rasterizes_a_structured_fractional_scale_bar_within_the_allocation_bound() {
     );
     assert!(measured.hint_x > measured.text_x);
 
-    let rendered = render_bar(
-        &content,
-        &style,
-        OutputSpec {
-            name: "test".to_owned(),
-            location: Point::from((100, 200)),
-            size: Size::from((1280, 720)),
-            scale: 1.5,
-        },
-    )
-    .expect("ordinary notification should rasterize");
-
-    assert_eq!(rendered.buffer_scale, 2);
-    assert_eq!(rendered.pixel_size.w, 2560);
-    assert!(rendered.pixel_size.h > 0 && rendered.pixel_size.h <= 1440);
-    assert_eq!(
-        rendered.pixels.len(),
-        (rendered.pixel_size.w * rendered.pixel_size.h * 4) as usize
-    );
-    assert!(rendered.pixels.len() <= MAX_BUFFER_BYTES);
+    for position in ["top", "bottom"] {
+        for (size, scale) in [((1280, 720), 1.5), ((720, 1280), 1.25), ((240, 30), 2.0)] {
+            let style = sweets_config::load_source(
+                std::path::Path::new("/test/sweets.lua"),
+                format!("sweets.notify({{ position = \"{position}\" }})").as_bytes(),
+            )
+            .expect("bar position should load");
+            let origin = Point::from((-1200, -200));
+            let rendered = render_bar(
+                &content,
+                style.notify(),
+                OutputSpec {
+                    name: "test".to_owned(),
+                    location: origin,
+                    size: Size::from(size),
+                    scale,
+                },
+            )
+            .expect("notification should rasterize");
+            let logical_height =
+                super::logical_extent(rendered.pixel_size.h, rendered.buffer_scale);
+            assert_eq!(rendered.location.x, origin.x);
+            if position == "bottom" {
+                assert_eq!(rendered.location.y + logical_height, origin.y + size.1);
+            } else {
+                assert_eq!(rendered.location.y, origin.y);
+            }
+            assert!(logical_height <= size.1);
+            assert_eq!(rendered.pixel_size.h % rendered.buffer_scale, 0);
+            assert_eq!(
+                rendered.pixels.len(),
+                (rendered.pixel_size.w * rendered.pixel_size.h * 4) as usize
+            );
+            assert!(rendered.pixels.len() <= MAX_BUFFER_BYTES);
+        }
+    }
 }

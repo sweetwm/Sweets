@@ -127,17 +127,20 @@ impl ConfigErrorBars {
         !self.bars.is_empty()
     }
 
-    /// logical height this bar occupies on one output. A bar is anchored at
-    /// its output's own origin, so the mode indicator clears it by starting
-    /// this far down rather than by knowing where either of them sits
-    pub(crate) fn height_on(&self, output_name: &str) -> i32 {
+    /// logical space occupied at each output edge by the currently painted bar
+    pub(crate) fn insets_on(&self, output_name: &str) -> (i32, i32) {
         if self.dismissed || self.content.is_none() {
-            return 0;
+            return (0, 0);
         }
-        self.bars
+        let height = self
+            .bars
             .iter()
             .find(|bar| bar.output_name == output_name)
-            .map_or(0, |bar| bar.logical_height)
+            .map_or(0, |bar| bar.logical_height);
+        match self.style.position() {
+            sweets_config::NotifyPosition::Top => (height, 0),
+            sweets_config::NotifyPosition::Bottom => (0, height),
+        }
     }
 
     pub(crate) fn scene_elements(&self) -> Vec<SceneElement> {

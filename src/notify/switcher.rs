@@ -138,8 +138,14 @@ impl SwitcherOverlay {
         false
     }
 
-    /// output topology or scale changed under a live panel, so its buffer no
-    /// longer describes the screen
+    /// keeps the live pixels until the panel is placed beside the new bar
+    pub(crate) fn bar_changed(&mut self) {
+        if self.content.is_some() {
+            self.revision = next_revision(self.revision);
+            self.render_needed = true;
+        }
+    }
+
     pub(crate) fn outputs_changed(&mut self) {
         if self.content.is_some() {
             self.revision = next_revision(self.revision);

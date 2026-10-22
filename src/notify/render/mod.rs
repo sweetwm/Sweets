@@ -43,7 +43,10 @@ pub(super) fn render_bar(
     let maximum_height = maximum_bar_height(output.size.h)
         .checked_mul(raster_scale)
         .ok_or_else(|| format!("output {} notification height overflowed", output.name))?;
-    let measured = measure(content, style, pixel_width, maximum_height, raster_scale)?;
+    let mut measured = measure(content, style, pixel_width, maximum_height, raster_scale)?;
+    let height = logical_extent(measured.pixel_height, raster_scale);
+    // whole logical rows keep bottom placement flush at fractional output scales
+    measured.pixel_height = height * raster_scale;
     validate_allocation(pixel_width, measured.pixel_height, &output.name)?;
 
     let surface = ImageSurface::create(Format::ARgb32, pixel_width, measured.pixel_height)
@@ -58,9 +61,13 @@ pub(super) fn render_bar(
         .map_err(|error| format!("reading notification pixels for {}: {error}", output.name))?
         .to_vec();
 
+    let offset = match style.position() {
+        sweets_config::NotifyPosition::Top => 0,
+        sweets_config::NotifyPosition::Bottom => (output.size.h - height).max(0),
+    };
     Ok(RenderedOverlay {
         output_name: output.name,
-        location: output.location,
+        location: output.location + smithay::utils::Point::from((0, offset)),
         pixel_size: Size::from((pixel_width, measured.pixel_height)),
         buffer_scale: raster_scale,
         pixels,

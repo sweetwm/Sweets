@@ -50,6 +50,7 @@ impl State {
             .into_iter()
             .map(|mut output| {
                 output.top_inset = 0;
+                output.bottom_inset = 0;
                 output
             })
             .collect();

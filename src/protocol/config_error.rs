@@ -13,6 +13,7 @@ impl State {
             self.mode_indicator_outputs_changed();
             self.quit_confirmation.outputs_changed();
             self.bindings_overlay_bar_changed();
+            self.switcher_overlay.bar_changed();
             self.redraw_requested = true;
         }
     }
@@ -22,6 +23,7 @@ impl State {
             self.mode_indicator_outputs_changed();
             self.quit_confirmation.outputs_changed();
             self.bindings_overlay_bar_changed();
+            self.switcher_overlay.bar_changed();
             self.redraw_requested = true;
         }
     }
@@ -31,6 +33,7 @@ impl State {
             self.mode_indicator_outputs_changed();
             self.quit_confirmation.outputs_changed();
             self.bindings_overlay_bar_changed();
+            self.switcher_overlay.bar_changed();
             self.redraw_requested = true;
         }
     }
@@ -57,11 +60,11 @@ impl State {
 
     pub(crate) fn apply_config_error_bar_result(&mut self, result: ConfigErrorBarResult) {
         if self.config_error_bars.apply(result) {
-            // the bar's height decides where a top-anchored indicator starts,
-            // so the indicator is re-placed once that height is known.
+            // re-place adjacent overlays once the painted bar height is known
             self.mode_indicator_outputs_changed();
             self.quit_confirmation.outputs_changed();
             self.bindings_overlay_bar_changed();
+            self.switcher_overlay.bar_changed();
             self.redraw_requested = true;
         }
     }

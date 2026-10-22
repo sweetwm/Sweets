@@ -83,8 +83,7 @@ impl State {
         self.refresh_bindings_overlay_content();
     }
 
-    /// output topology or scale changed, or a config-error bar appeared over
-    /// the edge a top-anchored indicator is measured from
+    /// output geometry or the space occupied by its error bar changed
     pub(crate) fn mode_indicator_outputs_changed(&mut self) {
         self.mode_indicator.outputs_changed();
     }
@@ -94,13 +93,13 @@ impl State {
         self.mode_indicator.take_render_request(outputs)
     }
 
-    /// every output with the height the config-error bar takes at its top
+    /// every output with the space occupied by its painted error bar
     pub(crate) fn inset_output_specs(&self) -> Vec<IndicatorOutputSpec> {
         self.outputs
             .iter()
             .map(|output| {
                 let name = output.output.name();
-                let top_inset = self.config_error_bars.height_on(&name);
+                let (top_inset, bottom_inset) = self.config_error_bars.insets_on(&name);
                 IndicatorOutputSpec {
                     output: output_spec(
                         name,
@@ -109,6 +108,7 @@ impl State {
                         output.output.current_scale().fractional_scale(),
                     ),
                     top_inset,
+                    bottom_inset,
                 }
             })
             .collect()
