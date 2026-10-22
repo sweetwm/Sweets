@@ -218,6 +218,58 @@ fn unowned_populated_workspace_is_drawn_once_and_empty_home_is_released() {
 }
 
 #[test]
+fn reused_empty_workspace_projects_a_drop_in_its_new_output_coordinates() {
+    use crate::desktop::{TiledMoveAnchor, WorkspaceId};
+
+    for style in ["grid", "scrolling"] {
+        let config = sweets_config::load_source(
+            std::path::Path::new("overview.lua"),
+            format!("sweets.overview({{ style = '{style}', empty = 'one' }})").as_bytes(),
+        )
+        .expect("valid config")
+        .overview();
+        let left = LayoutRect::new((0, 0), (1280, 720));
+        let right = LayoutRect::new((1280, 0), (1920, 1080));
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            OutputDescriptor::test("left", left),
+            OutputDescriptor::test("right", right),
+        ]);
+        desktop.replace_workspace_mode(sweets_config::WorkspaceMode::Shared);
+        let spare = WorkspaceId::from_number(3).expect("workspace 3");
+        desktop.select_output_named("right");
+        desktop.switch_workspace(spare);
+        desktop.switch_workspace(WorkspaceId::from_number(2).expect("workspace 2"));
+        desktop.select_output_named("left");
+        let view = desktop.create_view(false).expect("output available");
+        desktop.map_view(view);
+        desktop.set_overview_open(true);
+        let grab = desktop
+            .begin_tiled_move(view, TiledMoveAnchor::Preserve)
+            .expect("tiled move");
+        let point = desktop
+            .projected_move_point("left", spare, (2240.0, 540.0))
+            .expect("projected destination");
+        desktop.finish_tiled_move(&grab, point, None).expect("drop");
+        let tile = desktop
+            .overview_tiles("left", 1.0, config)
+            .into_iter()
+            .find(|tile| tile.views.contains(&view))
+            .expect("destination tile");
+        let target = desktop.target(view).expect("dropped target");
+        let visible = tile.projection.visibility(smithay::utils::Rectangle::new(
+            target.location.into(),
+            target.size.into(),
+        ));
+        assert!(
+            visible.size.w > 0 && visible.size.h > 0,
+            "{style}: {tile:?}"
+        );
+        assert_eq!(tile.projection.source, left);
+    }
+}
+
+#[test]
 fn one_empty_tile_respects_output_ownership_and_selected_empty_priority() {
     let config = sweets_config::load_source(
         std::path::Path::new("overview.lua"),
