@@ -129,9 +129,6 @@ impl ShellState {
         if self.overview_drag.is_none() {
             return self.retained_overview_ghost_projection(id);
         }
-        if !self.overview_scrolling() {
-            return None;
-        }
         let drag = self.overview_drag.as_ref().filter(|drag| drag.view == id)?;
         let point = drag.pointer;
         let tiles = self.presented_overview()?;
@@ -140,9 +137,12 @@ impl ShellState {
             .find(|tile| tile.output_name == drag.output_name && tile.workspace == drag.workspace)?
             .projection;
         let bounds = self.desktop.overview_output_bounds(&drag.output_name)?;
-        let clip = projection.viewport?;
+        let clip = projection.viewport.unwrap_or_else(|| {
+            smithay::utils::Rectangle::new(bounds.location.into(), bounds.size.into())
+        });
         projection.source = self.desktop.target(id)?;
         projection.origin = point - drag.anchor.upscale(projection.scale);
+        projection.viewport = Some(clip);
         projection.tile = smithay::utils::Rectangle::new(
             (clip.loc - Point::from(bounds.location))
                 .to_f64()
@@ -169,5 +169,80 @@ impl ShellState {
             return self.clear_insert_hint();
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        desktop::{OutputDescriptor, OutputIdentity},
+        layout::LayoutRect,
+    };
+
+    #[test]
+    fn both_overview_styles_keep_the_drag_anchor_visible_outside_its_tile() {
+        for style in ["grid", "scrolling"] {
+            for scale in [1.0, 1.5] {
+                let overview = sweets_config::load_source(
+                    std::path::Path::new("overview.lua"),
+                    format!("sweets.overview({{ style = '{style}' }})").as_bytes(),
+                )
+                .expect("valid config")
+                .overview();
+                let mut shell = ShellState {
+                    overview,
+                    ..Default::default()
+                };
+                let bounds = LayoutRect::new((0, 0), (1280, 720));
+                shell.desktop.sync_outputs(vec![OutputDescriptor::new(
+                    OutputIdentity::new("test", "", "", ""),
+                    "test".to_owned(),
+                    bounds,
+                )]);
+                shell.set_overview_output_scales(vec![("test".to_owned(), scale)]);
+                let view = shell.desktop.create_view(false).expect("output available");
+                shell.desktop.map_view(view);
+                shell.desktop.set_overview_open(true);
+                let tiles = shell.overview_grid();
+                let tile = tiles
+                    .iter()
+                    .find(|tile| tile.views.contains(&view))
+                    .expect("source tile");
+                let source_tile = tile.projection;
+                let workspace = tile.workspace;
+                let pointer = Point::from((640.0, 360.0));
+                let anchor = Point::from((50.0, 30.0));
+                shell.overview_drag = Some(OverviewDrag {
+                    view,
+                    output_name: "test".to_owned(),
+                    workspace,
+                    anchor,
+                    pointer,
+                    tiles,
+                    edge: Default::default(),
+                });
+                let ghost = shell
+                    .overview_ghost_projection(view)
+                    .expect("floating preview");
+                let target = shell.desktop.target(view).expect("drag target");
+                let mapped = ghost.forward(Point::from(target.location).to_f64() + anchor);
+                assert!((mapped.x - pointer.x).abs() < 1e-9);
+                assert!((mapped.y - pointer.y).abs() < 1e-9);
+                let visible = ghost.visibility(smithay::utils::Rectangle::new(
+                    target.location.into(),
+                    target.size.into(),
+                ));
+                assert!(visible.to_f64().contains(pointer));
+                assert!(ghost.tile.size.w > source_tile.tile.size.w);
+                assert_eq!(
+                    ghost.viewport,
+                    Some(smithay::utils::Rectangle::new(
+                        bounds.location.into(),
+                        bounds.size.into()
+                    ))
+                );
+            }
+        }
     }
 }
