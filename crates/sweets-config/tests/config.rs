@@ -2975,6 +2975,11 @@ fn every_binding_takes_a_cooldown_and_a_key_binding_may_repeat()
         br#"sweets.bind("MOD+q", "close", { description = "two\nlines" })"#,
         br#"sweets.bind("MOD+q", "close", { description = string.rep("x", 129) })"#,
         br#"sweets.bind("MOD+q", "close", { description = 3 })"#,
+        br#"sweets.bind("F2", "close", { show_in_overlay = "false" })"#,
+        br#"sweets.bind_mouse("BTN_SIDE", "close", { show_in_overlay = 0 })"#,
+        br#"sweets.bind_scroll("ScrollDown", "close", { show_in_overlay = {} })"#,
+        br#"sweets.bind("F2", "close", { show_in_overlay = false }); sweets.bind("F2", "close")"#,
+        br#"sweets.bind("F2", "close", { show_in_overlay = false }); sweets.bind("F2 F3", "close")"#,
     ];
     for case in refused {
         let Err(error) = load_source(source(), case) else {

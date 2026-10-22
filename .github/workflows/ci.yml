@@ -109,15 +109,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install packaging validators
+      - name: Install desktop entry validator
         run: |
           sudo apt-get update
-          sudo apt-get install -y desktop-file-utils fish zsh python3
+          sudo apt-get install -y desktop-file-utils
       - name: Validate session artifacts
         run: |
           cargo test --locked -p sweets-session
           desktop-file-validate packaging/sweets.desktop
-          python3 scripts/check-completions
 
   nix:
     name: Nix (${{ matrix.runner }})

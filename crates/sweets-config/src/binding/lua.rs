@@ -337,6 +337,11 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
             options.all_modes_declared = true;
             Ok(())
         }
+        "show_in_overlay" => {
+            options.common.show_in_overlay =
+                boolean_value(value, "binding option show_in_overlay")?;
+            Ok(())
+        }
         "cooldown" => {
             let millis = integer_value(
                 value,
