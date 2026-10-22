@@ -172,7 +172,11 @@ impl OverviewVisuals {
                 .find(|tile| tile.output_name == fill.output_name)
                 .and_then(|tile| tile.projection.viewport)
             {
-                fill.geometry = fill.geometry.intersection(clip).unwrap_or_default();
+                if fill.kind == SceneFillKind::Ring {
+                    fill.clip = Some(clip);
+                } else {
+                    fill.geometry = fill.geometry.intersection(clip).unwrap_or_default();
+                }
             }
         }
         elements

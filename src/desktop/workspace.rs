@@ -626,14 +626,18 @@ impl DesktopState {
             .or_else(|| (!target_retains_home).then_some(source_output).flatten());
         self.exit_cover(target);
         let source_bounds = self.bounds_for_workspace(source);
-        let target_bounds = target_output
-            .and_then(|target| {
-                self.outputs
-                    .iter()
-                    .find(|output| output.id == target)
-                    .map(|output| output.work_area)
-            })
+        let target_output_bounds = target_output.and_then(|target| {
+            self.outputs
+                .iter()
+                .find(|output| output.id == target)
+                .map(|output| (output.work_area, output.bounds))
+        });
+        let target_bounds = target_output_bounds
+            .map(|(work_area, _)| work_area)
             .or_else(|| self.bounds_for_workspace(target));
+        let target_full_bounds = target_output_bounds
+            .map(|(_, bounds)| bounds)
+            .or_else(|| self.full_bounds_for_workspace(target));
         let tiled_index = match tiled_entry {
             TiledEntry::At(index)
             | TiledEntry::Restored(index)
@@ -704,6 +708,7 @@ impl DesktopState {
                 }
                 if target.is_special() || !target_retains_home {
                     workspace.last_bounds = target_bounds;
+                    workspace.last_full_bounds = target_full_bounds;
                 }
             }
             self.rehome_pin(member, target, target_output);
