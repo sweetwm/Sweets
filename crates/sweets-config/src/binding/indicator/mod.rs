@@ -39,8 +39,7 @@ impl ModeIndicatorPosition {
         Some(position)
     }
 
-    /// config-error bar, which owns the top edge of every output,
-    /// can cover this position
+    /// whether the indicator is anchored to the top of its available area
     pub fn is_top(self) -> bool {
         matches!(self, Self::TopLeft | Self::TopCenter | Self::TopRight)
     }

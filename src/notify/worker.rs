@@ -140,11 +140,24 @@ pub(crate) struct OutputSpec {
     pub(crate) scale: f64,
 }
 
-/// an output plus the space a config-error bar already occupies on it, so an
-/// overlay is placed below that bar rather than behind it
+/// output and the edges occupied by its configuration-error bar
 pub(crate) struct IndicatorOutputSpec {
     pub(crate) output: OutputSpec,
     pub(crate) top_inset: i32,
+    pub(crate) bottom_inset: i32,
+}
+
+impl IndicatorOutputSpec {
+    /// leaves at least one logical row when the bar fills a short output
+    pub(crate) fn available(self) -> OutputSpec {
+        let mut output = self.output;
+        let height = output.size.h.max(1);
+        let top = self.top_inset.clamp(0, height - 1);
+        let bottom = self.bottom_inset.clamp(0, height - top - 1);
+        output.location.y += top;
+        output.size.h = height - top - bottom;
+        output
+    }
 }
 
 pub(crate) struct ConfigErrorBarResult {

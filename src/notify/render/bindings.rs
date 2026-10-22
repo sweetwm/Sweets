@@ -28,20 +28,15 @@ const MAX_RASTER_SCALE: i32 = 4;
 const PLAIN_LABEL_ALPHA: f64 = 0.68;
 const FOOTER_ALPHA: f64 = 0.6;
 
-/// rasterizes the bindings list for one output, centered in the area below
-/// whatever the config-error bar occupies
+/// rasterizes the bindings list in the area left by the error bar
 pub(crate) fn render_bindings(
     content: &BindingsContent,
     style: &BindingsOverlayConfig,
     output: IndicatorOutputSpec,
 ) -> Result<RenderedOverlay, String> {
-    let IndicatorOutputSpec { output, top_inset } = output;
-    validate_output(&output)?;
-    let area = Size::<i32, Logical>::from((
-        output.size.w,
-        (output.size.h - top_inset.clamp(0, output.size.h)).max(1),
-    ));
-    let panel = measure(content, style, area, output.scale)?;
+    validate_output(&output.output)?;
+    let output = output.available();
+    let panel = measure(content, style, output.size, output.scale)?;
     validate_allocation(panel.width, panel.height, &output.name)?;
 
     let surface =
@@ -76,7 +71,7 @@ pub(crate) fn render_bindings(
     ));
     Ok(RenderedOverlay {
         output_name: output.name,
-        location: place(output.location, output.size, top_inset, logical),
+        location: place(output.location, output.size, logical),
         pixel_size: Size::from((panel.width, panel.height)),
         buffer_scale: panel.scale,
         pixels,
@@ -256,16 +251,14 @@ fn paint(
     Ok(())
 }
 
-/// centers the panel in the part of the output below the config-error bar
+/// centers the panel in the available output area
 fn place(
     origin: Point<i32, Logical>,
     output: Size<i32, Logical>,
-    top_inset: i32,
     panel: Size<i32, Logical>,
 ) -> Point<i32, Logical> {
-    let inset = top_inset.clamp(0, output.h);
     let x = ((output.w - panel.w) / 2).max(0);
-    let y = inset + ((output.h - inset - panel.h) / 2).max(0);
+    let y = ((output.h - panel.h) / 2).max(0);
     origin + Point::from((x, y.clamp(0, (output.h - panel.h).max(0))))
 }
 
@@ -281,7 +274,7 @@ mod tests {
     };
 
     #[test]
-    fn a_full_set_stays_inside_the_area_below_the_error_bar() {
+    fn a_full_set_stays_inside_the_area_left_by_either_bar_edge() {
         let content = BindingsContent {
             mode: None,
             rows: (0..256)
@@ -294,31 +287,34 @@ mod tests {
         };
         let origin = Point::from((1920, 0));
         let output = Size::from((1280, 720));
-        let rendered = render_bindings(
-            &content,
-            &sweets_config::BindingsOverlayConfig::default(),
-            IndicatorOutputSpec {
-                output: OutputSpec {
-                    name: "HL-2".to_owned(),
-                    location: origin,
-                    size: output,
-                    scale: 1.5,
+        for (top, bottom) in [(120, 0), (0, 120)] {
+            let rendered = render_bindings(
+                &content,
+                &sweets_config::BindingsOverlayConfig::default(),
+                IndicatorOutputSpec {
+                    output: OutputSpec {
+                        name: "HL-2".to_owned(),
+                        location: origin,
+                        size: output,
+                        scale: 1.5,
+                    },
+                    top_inset: top,
+                    bottom_inset: bottom,
                 },
-                top_inset: 120,
-            },
-        )
-        .expect("a full binding set should rasterize");
+            )
+            .expect("a full binding set should rasterize");
 
-        assert_eq!(rendered.buffer_scale, 2);
-        let height = rendered.pixel_size.h / rendered.buffer_scale;
-        let width = rendered.pixel_size.w / rendered.buffer_scale;
-        assert!(
-            rendered.location.y >= origin.y + 120,
-            "{:?}",
-            rendered.location
-        );
-        assert!(rendered.location.y + height <= origin.y + output.h);
-        assert!(rendered.location.x >= origin.x);
-        assert!(rendered.location.x + width <= origin.x + output.w);
+            assert_eq!(rendered.buffer_scale, 2);
+            let height = rendered.pixel_size.h / rendered.buffer_scale;
+            let width = rendered.pixel_size.w / rendered.buffer_scale;
+            assert!(
+                rendered.location.y >= origin.y + top,
+                "{:?}",
+                rendered.location
+            );
+            assert!(rendered.location.y + height <= origin.y + output.h - bottom);
+            assert!(rendered.location.x >= origin.x);
+            assert!(rendered.location.x + width <= origin.x + output.w);
+        }
     }
 }

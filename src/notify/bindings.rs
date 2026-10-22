@@ -283,6 +283,7 @@ mod tests {
                 scale: 1.0,
             },
             top_inset: 0,
+            bottom_inset: 0,
         };
         let request = overlay
             .take_render_request(vec![output])

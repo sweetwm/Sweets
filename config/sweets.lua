@@ -76,6 +76,10 @@ sweets.window({
     corner_radius = 0,
 })
 
+sweets.notify({
+    position = "top", -- "top" or "bottom"
+})
+
 sweets.special({
     dim = colors.dim,
     blur = false,

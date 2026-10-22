@@ -947,6 +947,7 @@ fn config_error_bar_style_is_typed_and_layered() -> Result<(), sweets_config::Co
                 text = "#AABBCC",
                 accent = "#DEADBEEF",
                 font = "Sans Bold 12",
+                position = "bottom",
             })
             sweets.bind("MOD+e", "dismiss_error")
         "##,
@@ -961,6 +962,10 @@ fn config_error_bar_style_is_typed_and_layered() -> Result<(), sweets_config::Co
         [0xde, 0xad, 0xbe, 0xef]
     );
     assert_eq!(loaded.notify().font(), "Sans Bold 12");
+    assert_eq!(
+        loaded.notify().position(),
+        sweets_config::NotifyPosition::Bottom
+    );
     assert!(
         loaded
             .bindings()
@@ -971,6 +976,8 @@ fn config_error_bar_style_is_typed_and_layered() -> Result<(), sweets_config::Co
     for invalid in [
         br##"sweets.notify({ background = "red" })"##.as_slice(),
         br#"sweets.notify({ font = "" })"#.as_slice(),
+        br#"sweets.notify({ position = "left" })"#.as_slice(),
+        br#"sweets.notify({ position = false })"#.as_slice(),
         br#"sweets.notify({ opacity = 50 })"#.as_slice(),
         br#"sweets.notify({}); sweets.notify({})"#.as_slice(),
     ] {

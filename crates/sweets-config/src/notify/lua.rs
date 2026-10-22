@@ -33,6 +33,16 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         "accent" => set_color(value, "notify.accent", |color| {
             config.notify_mut().set_accent(color);
         }),
+        "position" => {
+            let position = string_value(value, "notify.position")?;
+            let position = match position.as_str() {
+                "top" => super::NotifyPosition::Top,
+                "bottom" => super::NotifyPosition::Bottom,
+                _ => return Err(schema_error("notify.position must be top or bottom")),
+            };
+            config.notify_mut().set_position(position);
+            Ok(())
+        }
         "font" => {
             let font = string_value(value, "notify.font")?;
             if font.trim().is_empty() {

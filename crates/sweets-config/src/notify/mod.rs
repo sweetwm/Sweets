@@ -4,13 +4,22 @@ use std::sync::Arc;
 
 use crate::Rgba;
 
-/// appearance of the compositor-owned configuration-error bar.
+/// output edge occupied by the configuration-error bar
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum NotifyPosition {
+    #[default]
+    Top,
+    Bottom,
+}
+
+/// appearance of the compositor-owned configuration-error bar
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NotifyConfig {
     background: Rgba,
     text: Rgba,
     accent: Rgba,
     font: Arc<str>,
+    position: NotifyPosition,
 }
 
 impl NotifyConfig {
@@ -32,6 +41,15 @@ impl NotifyConfig {
     /// pango font description used for the message and derived title.
     pub fn font(&self) -> &str {
         &self.font
+    }
+
+    /// output edge used by the error bar
+    pub fn position(&self) -> NotifyPosition {
+        self.position
+    }
+
+    pub(crate) fn set_position(&mut self, position: NotifyPosition) {
+        self.position = position;
     }
 
     pub(crate) fn set_background(&mut self, color: Rgba) {
@@ -58,6 +76,7 @@ impl Default for NotifyConfig {
             text: Rgba::new(0xff, 0xff, 0xff, 0xff),
             accent: Rgba::new(0xed, 0x45, 0x45, 0xff),
             font: Arc::from("Monospace 10"),
+            position: NotifyPosition::default(),
         }
     }
 }

@@ -11,7 +11,7 @@ use super::{
 };
 use crate::notify::{
     ModeIndicatorContent,
-    worker::{IndicatorOutputSpec, RenderedOverlay},
+    worker::{IndicatorOutputSpec, OutputSpec, RenderedOverlay},
 };
 
 const HORIZONTAL_PADDING: i32 = 14;
@@ -23,15 +23,21 @@ const ACCENT_GAP: i32 = 9;
 const MAX_WIDTH_SHARE: i32 = 3;
 const MAX_RASTER_SCALE: i32 = 4;
 
-/// rasterizes the binding-mode pill for one output, and places it against the
-/// configured edge below whatever the config-error bar already occupies
+/// rasterizes the binding-mode pill against an unoccupied output edge
 pub(crate) fn render_indicator(
     content: &ModeIndicatorContent,
     style: &ModeIndicatorConfig,
     output: IndicatorOutputSpec,
 ) -> Result<RenderedOverlay, String> {
-    let IndicatorOutputSpec { output, top_inset } = output;
-    validate_output(&output)?;
+    validate_output(&output.output)?;
+    render_indicator_in_area(content, style, output.available())
+}
+
+fn render_indicator_in_area(
+    content: &ModeIndicatorContent,
+    style: &ModeIndicatorConfig,
+    output: OutputSpec,
+) -> Result<RenderedOverlay, String> {
     let raster_scale = output.scale.ceil().clamp(1.0, f64::from(MAX_RASTER_SCALE)) as i32;
     let maximum_text_width = output
         .size
@@ -113,30 +119,28 @@ pub(crate) fn render_indicator(
     ));
     Ok(RenderedOverlay {
         output_name: output.name,
-        location: place(style, output.location, output.size, logical, top_inset),
+        location: place(style, output.location, output.size, logical),
         pixel_size: Size::from((pixel_width, pixel_height)),
         buffer_scale: raster_scale,
         pixels,
     })
 }
 
-/// the quit notice uses the mode palette but occupies the centre of each
-/// output, moving below a config error bar if that bar reaches the centre
+/// centers the quit notice in the area left by the error bar
 pub(crate) fn render_quit_notice(
     content: &ModeIndicatorContent,
     style: &ModeIndicatorConfig,
     output: IndicatorOutputSpec,
 ) -> Result<RenderedOverlay, String> {
-    let origin = output.output.location;
-    let size = output.output.size;
-    let top_inset = output.top_inset;
-    let mut rendered = render_indicator(content, style, output)?;
+    validate_output(&output.output)?;
+    let output = output.available();
+    let origin = output.location;
+    let size = output.size;
+    let mut rendered = render_indicator_in_area(content, style, output)?;
     let width = logical_extent(rendered.pixel_size.w, rendered.buffer_scale);
     let height = logical_extent(rendered.pixel_size.h, rendered.buffer_scale);
     let x = (size.w - width).max(0) / 2;
-    let y = ((size.h - height).max(0) / 2)
-        .max(top_inset)
-        .min((size.h - height).max(0));
+    let y = (size.h - height).max(0) / 2;
     rendered.location = origin + Point::from((x, y));
     Ok(rendered)
 }
@@ -155,14 +159,13 @@ fn place(
     origin: Point<i32, Logical>,
     output: Size<i32, Logical>,
     indicator: Size<i32, Logical>,
-    top_inset: i32,
 ) -> Point<i32, Logical> {
     let position = style.position();
     let margin = style.margin();
     let free_width = (output.w - indicator.w).max(0);
     let x = (free_width as f64 * position.horizontal_bias()).round() as i32;
     let y = if position.is_top() {
-        top_inset.saturating_add(margin)
+        margin
     } else {
         output.h - indicator.h - margin
     };
@@ -193,24 +196,34 @@ mod tests {
 
         let top_center = style("sweets.mode_indicator({ position = \"top_center\", margin = 10 })");
         assert_eq!(
-            place(&top_center, origin, output, indicator, 0),
+            place(&top_center, origin, output, indicator),
             origin + Point::from((400, 10))
         );
         // a live error bar owns the top edge, so the pill sits under it
         assert_eq!(
-            place(&top_center, origin, output, indicator, 120),
+            place(
+                &top_center,
+                origin + Point::from((0, 120)),
+                Size::from((1000, 680)),
+                indicator
+            ),
             origin + Point::from((400, 130))
         );
 
         let bottom_right =
             style("sweets.mode_indicator({ position = \"bottom_right\", margin = 10 })");
         assert_eq!(
-            place(&bottom_right, origin, output, indicator, 120),
+            place(
+                &bottom_right,
+                origin + Point::from((0, 120)),
+                Size::from((1000, 680)),
+                indicator
+            ),
             origin + Point::from((800, 750))
         );
 
         let top_left = style("sweets.mode_indicator({ position = \"top_left\", margin = 0 })");
-        assert_eq!(place(&top_left, origin, output, indicator, 0), origin);
+        assert_eq!(place(&top_left, origin, output, indicator), origin);
     }
 
     #[test]
@@ -220,9 +233,9 @@ mod tests {
         let origin = Point::from((0, 0));
 
         let top = style("sweets.mode_indicator({ position = \"top_center\", margin = 512 })");
-        assert_eq!(place(&top, origin, output, indicator, 512), origin);
+        assert_eq!(place(&top, origin, output, indicator), origin);
 
         let bottom = style("sweets.mode_indicator({ position = \"bottom_center\", margin = 512 })");
-        assert_eq!(place(&bottom, origin, output, indicator, 0), origin);
+        assert_eq!(place(&bottom, origin, output, indicator), origin);
     }
 }
