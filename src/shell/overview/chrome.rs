@@ -18,7 +18,6 @@ pub(in crate::shell) struct OverviewVisuals {
 struct TileVisual {
     fill: Id,
     ring: Id,
-    hover: Id,
     shadow: Id,
     commit: CommitCounter,
     last: (
@@ -58,13 +57,14 @@ impl OverviewVisuals {
                 .iter()
                 .find(|(name, _)| *name == tile.output_name)
                 .map_or(1.0, |(_, alpha)| *alpha);
-            let hovered = pointer.is_some_and(|point| {
-                logical.contains(point)
-                    && tile
-                        .projection
-                        .viewport
-                        .is_none_or(|clip| clip.to_f64().contains(point))
-            });
+            let hovered = !tile.selected
+                && pointer.is_some_and(|point| {
+                    logical.contains(point)
+                        && tile
+                            .projection
+                            .viewport
+                            .is_none_or(|clip| clip.to_f64().contains(point))
+                });
             let parameters = (geometry, config, shadow, tile.selected, hovered, alpha);
             let visual = self
                 .tiles
@@ -72,7 +72,6 @@ impl OverviewVisuals {
                 .or_insert_with(|| TileVisual {
                     fill: Id::new(),
                     ring: Id::new(),
-                    hover: Id::new(),
                     shadow: Id::new(),
                     commit: CommitCounter::default(),
                     last: parameters,
@@ -81,7 +80,7 @@ impl OverviewVisuals {
                 visual.last = parameters;
                 visual.commit.increment();
             }
-            if tile.selected && config.selected_width() > 0 {
+            if (tile.selected || hovered) && config.selected_width() > 0 {
                 let width = config.selected_width();
                 let shape = Rectangle::new(
                     geometry.loc - smithay::utils::Point::from((width, width)),
@@ -97,30 +96,7 @@ impl OverviewVisuals {
                     config.selected(),
                     config.corner_radius(),
                     &tile.output_name,
-                    alpha,
-                )));
-            }
-            if hovered && config.selected_width() > 0 {
-                let width = config.selected_width();
-                let content = Rectangle::new(
-                    geometry.loc + smithay::utils::Point::from((width, width)),
-                    (
-                        (geometry.size.w - width * 2).max(1),
-                        (geometry.size.h - width * 2).max(1),
-                    )
-                        .into(),
-                );
-                elements.push(SceneElement::Border(border(
-                    visual.hover.clone(),
-                    visual.commit,
-                    SceneFillKind::Ring,
-                    geometry,
-                    content,
-                    width,
-                    config.selected(),
-                    config.corner_radius(),
-                    &tile.output_name,
-                    alpha * 0.5,
+                    if tile.selected { alpha } else { alpha * 0.5 },
                 )));
             }
             let mut fill = border(
