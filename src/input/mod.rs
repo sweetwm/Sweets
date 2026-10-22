@@ -708,6 +708,7 @@ fn handle_keyboard_event<I: InputBackend>(
     if keyboard.is_grabbed() && state.recent_windows_is_open() {
         state.cancel_recent_windows(crate::switcher::SwitcherCancel::KeyboardGrab);
     }
+    let previous_modifiers = keyboard.modifier_state();
     let outcome = keyboard.input(
         state,
         keycode,
@@ -752,6 +753,13 @@ fn handle_keyboard_event<I: InputBackend>(
             }
         },
     );
+    if outcome.is_some()
+        && previous_modifiers != keyboard.modifier_state()
+        && !keyboard.is_grabbed()
+    {
+        // A new focus can inherit modifiers whose releases the filter consumes.
+        keyboard.advertise_modifier_state(state);
+    }
     let action = outcome
         .flatten()
         .or_else(|| state.input_state().take_release_action());
