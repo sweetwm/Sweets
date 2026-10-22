@@ -13,7 +13,10 @@ use nix::{
 };
 use tracing::{info, warn};
 
+mod environment;
 mod shutdown;
+
+use environment::owned_environment;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ProcessTag {
@@ -21,6 +24,8 @@ pub(crate) enum ProcessTag {
     LockRestart,
     SessionReset,
     EnvironmentCleanup,
+    ActivationCleanup,
+    TimedOutHelper,
     ActivationSync,
     ActivationRefresh,
     TargetStart,
@@ -39,7 +44,7 @@ pub(crate) struct ProcessLauncher {
     wayland_display: OsString,
     x11_display: Option<OsString>,
     ipc_socket: Option<OsString>,
-    environment: Vec<(OsString, OsString)>,
+    environment: Vec<(OsString, Option<OsString>)>,
     managed_environment: Vec<OsString>,
     cursor_theme: Option<OsString>,
     cursor_size: OsString,
@@ -284,41 +289,9 @@ impl ProcessLauncher {
             if let Err(error) = process.child.kill() {
                 warn!(pid = process.pid, ?tag, %error, "failed to terminate timed-out helper");
             }
+            // A late exit must not complete a replacement with the same tag.
+            process.tag = ProcessTag::TimedOutHelper;
         }
-    }
-
-    pub(crate) fn activation_environment(&self) -> Vec<OsString> {
-        let mut environment = self
-            .environment
-            .iter()
-            .filter(|(name, _)| {
-                let name = name.as_os_str();
-                name != OsStr::new("XCURSOR_SIZE")
-                    && name != OsStr::new("SWEETS_SOCKET")
-                    && name != OsStr::new("DISPLAY")
-                    && (self.cursor_theme.is_none() || name != OsStr::new("XCURSOR_THEME"))
-            })
-            .map(|(name, value)| assignment(name, value))
-            .collect::<Vec<_>>();
-        environment.extend([
-            assignment(OsStr::new("WAYLAND_DISPLAY"), &self.wayland_display),
-            assignment(OsStr::new("XCURSOR_SIZE"), &self.cursor_size),
-            OsString::from("XDG_CURRENT_DESKTOP=Sweets"),
-            OsString::from("XDG_SESSION_DESKTOP=sweets"),
-            OsString::from("DESKTOP_SESSION=sweets"),
-            OsString::from("XDG_SESSION_TYPE=wayland"),
-        ]);
-        environment.push(assignment(
-            OsStr::new("DISPLAY"),
-            self.x11_display.as_deref().unwrap_or_default(),
-        ));
-        if let Some(socket) = &self.ipc_socket {
-            environment.push(assignment(OsStr::new("SWEETS_SOCKET"), socket));
-        }
-        if let Some(theme) = self.cursor_theme.as_ref() {
-            environment.push(assignment(OsStr::new("XCURSOR_THEME"), theme));
-        }
-        environment
     }
 
     fn spawn_direct(
@@ -370,7 +343,11 @@ impl ProcessLauncher {
             command.env_remove(name);
         }
         command
-            .envs(self.environment.iter().cloned())
+            .envs(
+                self.environment
+                    .iter()
+                    .filter_map(|(name, value)| value.as_ref().map(|value| (name, value))),
+            )
             .env("WAYLAND_DISPLAY", &self.wayland_display)
             .env("XCURSOR_SIZE", &self.cursor_size)
             .env("XDG_CURRENT_DESKTOP", "Sweets")
@@ -397,22 +374,6 @@ impl ProcessLauncher {
         }
         configure_child(command, new_session);
     }
-}
-
-fn owned_environment(
-    environment: &[sweets_config::EnvironmentVariable],
-) -> Vec<(OsString, OsString)> {
-    environment
-        .iter()
-        .map(|entry| (entry.name().into(), entry.value().into()))
-        .collect()
-}
-
-fn assignment(name: &OsStr, value: &OsStr) -> OsString {
-    let mut assignment = OsString::from(name);
-    assignment.push("=");
-    assignment.push(value);
-    assignment
 }
 
 struct LaunchedProcess {
@@ -496,6 +457,8 @@ mod tests {
             Path::new("environment-test.lua"),
             br#"
                 sweets.env("SWEETS_TEST_MANAGED", "configured")
+                sweets.unset_env("SWEETS_TEST_UNSET")
+                sweets.env("SWEETS_TEST_EMPTY", "")
                 sweets.cursor({ theme = "Adwaita", size = 32 })
             "#,
         )
@@ -505,6 +468,19 @@ mod tests {
             OsString::from("wayland-test"),
             configured.environment(),
             configured.cursor(),
+        );
+        let mut initial = Command::new("true");
+        launcher.configure(&mut initial, false);
+        assert!(
+            initial
+                .get_envs()
+                .any(|(name, value)| name == "SWEETS_TEST_UNSET" && value.is_none())
+        );
+        assert!(
+            initial
+                .get_envs()
+                .any(|(name, value)| name == "SWEETS_TEST_EMPTY"
+                    && value == Some(std::ffi::OsStr::new("")))
         );
         launcher.retain_managed_environment(&[String::from("SWEETS_TEST_PRIOR")]);
         launcher.replace_environment(defaults.environment());
@@ -544,9 +520,11 @@ mod tests {
         let configured = sweets_config::load_source(
             Path::new("activation-environment-test.lua"),
             br#"
-                sweets.env("XCURSOR_SIZE", "96")
-                sweets.env("XCURSOR_THEME", "Configured")
-                sweets.env("SWEETS_SOCKET", "/wrong/socket")
+                sweets.unset_env("XCURSOR_SIZE")
+                sweets.unset_env("XCURSOR_THEME")
+                sweets.unset_env("SWEETS_SOCKET")
+                sweets.unset_env("SWEETS_TEST_UNSET")
+                sweets.env("SWEETS_TEST_EMPTY", "")
                 sweets.cursor({ theme = "Adwaita", size = 32 })
             "#,
         )
@@ -580,6 +558,16 @@ mod tests {
                 .filter(|value| value.to_string_lossy().starts_with("XCURSOR_THEME="))
                 .count(),
             1
+        );
+        assert_eq!(
+            launcher.activation_unset_names(),
+            [OsString::from("SWEETS_TEST_UNSET")]
+        );
+        assert!(environment.contains(&OsString::from("SWEETS_TEST_EMPTY=")));
+        assert!(
+            !environment
+                .iter()
+                .any(|entry| entry.to_string_lossy().starts_with("SWEETS_TEST_UNSET="))
         );
         assert!(environment.contains(&OsString::from("XCURSOR_SIZE=32")));
         assert!(environment.contains(&OsString::from("XCURSOR_THEME=Adwaita")));

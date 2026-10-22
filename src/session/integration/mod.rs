@@ -154,6 +154,11 @@ impl SessionManager {
                 log_helper_result("portal service refresh", exit);
                 self.start_commands(processes);
             }
+            (StartupPhase::CleaningActivation, ProcessTag::ActivationCleanup) => {
+                self.helper_deadline = None;
+                log_helper_result("activation environment cleanup", exit);
+                self.start_activation_refresh(processes);
+            }
             (StartupPhase::RefreshingActivation, ProcessTag::ActivationRefresh) => {
                 self.helper_deadline = None;
                 log_helper_result("activation environment refresh", exit);
@@ -185,6 +190,10 @@ impl SessionManager {
             StartupPhase::RefreshingPortals => {
                 (ProcessTag::PortalRefresh, "portal service refresh")
             }
+            StartupPhase::CleaningActivation => (
+                ProcessTag::ActivationCleanup,
+                "activation environment cleanup",
+            ),
             StartupPhase::RefreshingActivation => (
                 ProcessTag::ActivationRefresh,
                 "activation environment refresh",
@@ -206,6 +215,7 @@ impl SessionManager {
             }
             StartupPhase::StartingTarget => self.start_portal_refresh(processes),
             StartupPhase::RefreshingPortals => self.start_commands(processes),
+            StartupPhase::CleaningActivation => self.start_activation_refresh(processes),
             StartupPhase::RefreshingActivation => {
                 self.phase = StartupPhase::Running;
                 self.start_pending_activation_refresh(processes);
@@ -298,6 +308,7 @@ enum StartupPhase {
     Syncing,
     StartingTarget,
     RefreshingPortals,
+    CleaningActivation,
     RefreshingActivation,
     Running,
     Stopped,

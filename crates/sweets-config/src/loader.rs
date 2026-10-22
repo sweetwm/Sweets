@@ -855,6 +855,8 @@ mod tests {
                 sweets.bind("MOD+B f", "spawn", { "firefox" })
                 sweets.bind("MOD+B c", "spawn", { "chromium" })
                 sweets.env("LAYER_TEST", "system")
+                sweets.env("LAYER_UNSET", "system")
+                sweets.unset_env("LAYER_RESTORE")
                 sweets.exec_once({ "system-command" })
                 sweets.monitor("DP-1", { position = { 0, 0 }, enabled = true })
                 sweets.workspace(1, { monitor = "DP-1" })
@@ -889,6 +891,8 @@ mod tests {
                 sweets.unbind("MOD+1")
                 sweets.unbind("MOD+B f")
                 sweets.env("LAYER_TEST", "user")
+                sweets.unset_env("LAYER_UNSET")
+                sweets.env("LAYER_RESTORE", "user")
                 sweets.exec_once({ "user-command" })
                 sweets.monitor("DP-1", { position = { 100, 0 } })
                 sweets.workspace(1, { monitor = "DP-2" })
@@ -1003,8 +1007,10 @@ mod tests {
                 || binding.sequence() != [alt_h]
         }));
 
-        assert_eq!(config.environment().len(), 1);
-        assert_eq!(config.environment()[0].value(), "user");
+        assert_eq!(config.environment().len(), 3);
+        assert_eq!(config.environment()[0].value(), Some("user"));
+        assert_eq!(config.environment()[1].value(), None);
+        assert_eq!(config.environment()[2].value(), Some("user"));
         assert_eq!(config.startup_commands().len(), 2);
         assert_eq!(config.startup_commands()[0].program(), "system-command");
         assert_eq!(config.startup_commands()[1].program(), "user-command");

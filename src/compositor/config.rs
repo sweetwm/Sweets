@@ -448,6 +448,12 @@ impl State {
             self.replace_cursor_config(candidate.cursor());
             self.processes.replace_cursor(candidate.cursor());
         }
+        if environment_changed {
+            let runtime = &mut **self;
+            runtime
+                .session
+                .refresh_activation_environment(&mut runtime.processes);
+        }
         let native_render_effect_changed = native_render_changed
             && self
                 .backend
