@@ -314,3 +314,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 
 -- Reserve time before native vblank; smaller budgets can miss a refresh.
 -- sweets.monitor("DP-1", { max_render_time = 6 })
+
+-- === Process environment ===
+-- sweets.env("MOZ_ENABLE_WAYLAND", "1")
+-- sweets.unset_env("QT_QPA_PLATFORMTHEME")

@@ -30,7 +30,26 @@ pub(crate) fn install(
             environment
                 .borrow_mut()
                 .session_builder_mut()
-                .push_environment(name, value)
+                .push_environment(name, Some(value))
+                .map_err(schema_error)
+        })?,
+    )?;
+
+    let environment = Rc::clone(&candidate);
+    sweets.set(
+        "unset_env",
+        lua.create_function(move |_, mut arguments: MultiValue| {
+            if arguments.len() != 1 {
+                return Err(schema_error("sweets.unset_env expects exactly one name"));
+            }
+            let Some(name) = arguments.pop_front() else {
+                return Err(schema_error("sweets.unset_env requires a variable name"));
+            };
+            let name = string_value(name, "environment variable name")?;
+            environment
+                .borrow_mut()
+                .session_builder_mut()
+                .push_environment(name, None)
                 .map_err(schema_error)
         })?,
     )?;

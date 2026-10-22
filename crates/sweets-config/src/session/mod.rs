@@ -5,15 +5,15 @@ use std::{collections::HashSet, sync::Arc};
 const ENVIRONMENT_LIMIT: usize = 128;
 const STARTUP_COMMAND_LIMIT: usize = 64;
 
-/// one validated environment assignment for Sweets-launched processes
+/// one validated set or unset operation for Sweets-launched processes
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EnvironmentVariable {
     name: String,
-    value: String,
+    value: Option<String>,
 }
 
 impl EnvironmentVariable {
-    pub(crate) fn new(name: String, value: String) -> Self {
+    pub(crate) fn new(name: String, value: Option<String>) -> Self {
         Self { name, value }
     }
 
@@ -22,9 +22,9 @@ impl EnvironmentVariable {
         &self.name
     }
 
-    /// environment variable value
-    pub fn value(&self) -> &str {
-        &self.value
+    /// missing value removes the variable; an empty string still sets it
+    pub fn value(&self) -> Option<&str> {
+        self.value.as_deref()
     }
 }
 
@@ -36,7 +36,11 @@ pub(crate) struct SessionBuilder {
 }
 
 impl SessionBuilder {
-    pub(crate) fn push_environment(&mut self, name: String, value: String) -> Result<(), String> {
+    pub(crate) fn push_environment(
+        &mut self,
+        name: String,
+        value: Option<String>,
+    ) -> Result<(), String> {
         validate_environment_name(&name)?;
         if !self.layer_environment.insert(name.clone()) {
             return Err(format!("duplicate environment variable `{name}`"));

@@ -301,7 +301,7 @@ impl Config {
         &self.switch_bindings
     }
 
-    /// validated environment assignments for future Sweets-launched processes
+    /// Validated environment operations for future Sweets-launched processes.
     pub fn environment(&self) -> &[EnvironmentVariable] {
         &self.environment
     }

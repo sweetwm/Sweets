@@ -1842,7 +1842,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     );
     assert_eq!(loaded.environment().len(), 1);
     assert_eq!(loaded.environment()[0].name(), "MOZ_ENABLE_WAYLAND");
-    assert_eq!(loaded.environment()[0].value(), "1");
+    assert_eq!(loaded.environment()[0].value(), Some("1"));
     assert_eq!(loaded.startup_commands().len(), 2);
     assert_eq!(loaded.startup_commands()[0].argv(), ["waybar"]);
     assert_eq!(
@@ -2156,6 +2156,15 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.env("WAYLAND_DISPLAY", "wrong")"#,
         br#"sweets.env("NAME", "one"); sweets.env("NAME", "two")"#,
         br#"sweets.env("NAME")"#,
+        br#"sweets.unset_env()"#,
+        br#"sweets.unset_env("NAME", "extra")"#,
+        br#"sweets.unset_env(nil)"#,
+        br#"sweets.unset_env(false)"#,
+        br#"sweets.unset_env("HAS-DASH")"#,
+        br#"sweets.unset_env("DISPLAY")"#,
+        br#"sweets.unset_env("NAME"); sweets.unset_env("NAME")"#,
+        br#"sweets.env("NAME", "one"); sweets.unset_env("NAME")"#,
+        br#"sweets.unset_env("NAME"); sweets.env("NAME", "one")"#,
         br#"sweets.exec_once("waybar")"#,
         br#"sweets.exec_once({})"#,
         br#"sweets.exec_once({ "waybar" }, { "dunst" })"#,
