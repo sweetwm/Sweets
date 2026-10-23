@@ -90,9 +90,9 @@ pub(crate) fn install(
     sweets.set(
         "mode",
         lua.create_function(move |_, mut arguments: MultiValue| {
-            if arguments.len() != 2 {
+            if !(2..=3).contains(&arguments.len()) {
                 return Err(schema_error(
-                    "sweets.mode expects a mode name and a function declaring its bindings",
+                    "sweets.mode expects a name, a binding declaration function, and optional options",
                 ));
             }
             let Some(name) = arguments.pop_front() else {
@@ -104,10 +104,11 @@ pub(crate) fn install(
                     "sweets.mode requires a function declaring the mode's bindings",
                 ));
             };
+            let unmatched = parse_mode_options(arguments.pop_front())?;
             mode_candidate
                 .borrow_mut()
                 .binding_builder_mut()
-                .begin_mode(&name)
+                .begin_mode(&name, unmatched)
                 .map_err(schema_error)?;
             // the body declares through the same borrow, so it runs with none
             // held and the mode is closed whether or not the body succeeded
@@ -134,6 +135,34 @@ pub(crate) fn install(
                 .map_err(schema_error)
         })?,
     )
+}
+
+fn parse_mode_options(value: Option<Value>) -> mlua::Result<Option<super::BindingModeUnmatched>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let Value::Table(table) = value else {
+        return Err(schema_error("binding mode options must be a table"));
+    };
+    let mut unmatched = None;
+    for_each_field(table, "binding mode options", |key, value| {
+        if key != "unmatched" {
+            return Err(schema_error(format!("unknown binding mode option `{key}`")));
+        }
+        let value = string_value(value, "binding mode unmatched")?;
+        unmatched = Some(match value.as_str() {
+            "forward" => super::BindingModeUnmatched::Forward,
+            "consume" => super::BindingModeUnmatched::Consume,
+            "exit" => super::BindingModeUnmatched::Exit,
+            _ => {
+                return Err(schema_error(
+                    "binding mode unmatched must be forward, consume, or exit",
+                ));
+            }
+        });
+        Ok(())
+    })?;
+    Ok(unmatched)
 }
 
 fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(String, BindOptions)> {

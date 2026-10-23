@@ -10,6 +10,18 @@ pub const DEFAULT_BINDING_MODE: &str = "default";
 
 const NAME_BYTES: usize = 32;
 
+/// what a named mode does with an unbound non-modifier key press
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum BindingModeUnmatched {
+    /// send the key to the client and keep the mode active
+    #[default]
+    Forward,
+    /// consume the key and keep the mode active
+    Consume,
+    /// consume the key and return to the default binding set
+    Exit,
+}
+
 /// validated name of one declared binding mode
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BindingModeName(Arc<str>);
@@ -87,18 +99,29 @@ impl BindingModeIndex {
 pub struct BindingModeSet {
     name: BindingModeName,
     bindings: Arc<[Binding]>,
+    unmatched: BindingModeUnmatched,
 }
 
 impl BindingModeSet {
-    pub(crate) fn new(name: BindingModeName, bindings: Vec<Binding>) -> Self {
+    pub(crate) fn new(
+        name: BindingModeName,
+        bindings: Vec<Binding>,
+        unmatched: BindingModeUnmatched,
+    ) -> Self {
         Self {
             name,
             bindings: bindings.into(),
+            unmatched,
         }
     }
 
     pub fn name(&self) -> &BindingModeName {
         &self.name
+    }
+
+    /// policy for unbound non-modifier key presses at the sequence root
+    pub fn unmatched(&self) -> BindingModeUnmatched {
+        self.unmatched
     }
 
     /// complete set matched while this mode is active, including emergency

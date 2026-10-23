@@ -1158,6 +1158,47 @@ mod tests {
     }
 
     #[test]
+    fn mode_unmatched_policy_inherits_until_a_later_layer_sets_it() {
+        let directory = test_directory();
+        let system = directory.join("system.lua");
+        let user = directory.join("user.lua");
+        std::fs::write(
+            &system,
+            r#"
+            sweets.mode("launch", function()
+                sweets.bind("Escape", "mode", "default")
+            end, { unmatched = "exit" })
+        "#,
+        )
+        .expect("write installed mode");
+        let mut previous = None;
+        for (options, expected) in [
+            ("", crate::BindingModeUnmatched::Exit),
+            (
+                ", { unmatched = \"consume\" }",
+                crate::BindingModeUnmatched::Consume,
+            ),
+            (
+                ", { unmatched = \"forward\" }",
+                crate::BindingModeUnmatched::Forward,
+            ),
+        ] {
+            std::fs::write(
+                &user,
+                format!("sweets.mode(\"launch\", function() end{options})"),
+            )
+            .expect("write user mode");
+            let loaded = load_paths(user.clone(), Some(system.clone())).expect("load mode layers");
+            let modes = loaded.config().binding_modes();
+            assert_eq!(modes[0].unmatched(), expected);
+            if let Some(previous) = previous {
+                assert_ne!(previous, modes);
+            }
+            previous = Some(modes.to_vec());
+        }
+    }
+
+    #[test]
     fn included_singletons_follow_installed_and_user_layer_boundaries() {
         let directory = test_directory();
         let user_path = directory.join("user.lua");

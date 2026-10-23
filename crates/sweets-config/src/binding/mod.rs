@@ -18,7 +18,8 @@ use crate::{InputSelector, LayoutKind, SpecialName};
 pub use self::{
     indicator::{ModeIndicatorConfig, ModeIndicatorPosition},
     mode::{
-        BINDING_MODE_LIMIT, BindingModeIndex, BindingModeName, BindingModeSet, DEFAULT_BINDING_MODE,
+        BINDING_MODE_LIMIT, BindingModeIndex, BindingModeName, BindingModeSet,
+        BindingModeUnmatched, DEFAULT_BINDING_MODE,
     },
     overlay::BindingsOverlayConfig,
     trigger::{
@@ -648,6 +649,7 @@ struct PendingSet {
     name: Option<BindingModeName>,
     declared_layer: usize,
     pending: Vec<PendingBinding>,
+    unmatched: BindingModeUnmatched,
 }
 
 pub(crate) struct BindingBuilder {
@@ -663,6 +665,7 @@ impl Default for BindingBuilder {
                 name: None,
                 declared_layer: 0,
                 pending: Vec::new(),
+                unmatched: BindingModeUnmatched::default(),
             }],
             active: None,
             layer: 0,
@@ -697,7 +700,11 @@ impl BindingBuilder {
     }
 
     /// opens one mode body
-    pub(crate) fn begin_mode(&mut self, name: &str) -> Result<(), String> {
+    pub(crate) fn begin_mode(
+        &mut self,
+        name: &str,
+        unmatched: Option<BindingModeUnmatched>,
+    ) -> Result<(), String> {
         if self.active.is_some() {
             return Err("sweets.mode may not be declared inside another mode".to_owned());
         }
@@ -714,6 +721,9 @@ impl BindingBuilder {
                 ));
             }
             self.sets[existing].declared_layer = self.layer;
+            if let Some(unmatched) = unmatched {
+                self.sets[existing].unmatched = unmatched;
+            }
             self.active = Some(existing);
             return Ok(());
         }
@@ -724,6 +734,7 @@ impl BindingBuilder {
             name: Some(name),
             declared_layer: self.layer,
             pending: Vec::new(),
+            unmatched: unmatched.unwrap_or_default(),
         });
         self.active = Some(self.sets.len() - 1);
         Ok(())
@@ -800,7 +811,7 @@ impl BindingBuilder {
                     set.declared_layer,
                     &shared,
                 )?;
-                Ok(BindingModeSet::new(name, bindings))
+                Ok(BindingModeSet::new(name, bindings, set.unmatched))
             })
             .collect::<Result<Vec<_>, (usize, String)>>()?;
         Ok((default, modes))
