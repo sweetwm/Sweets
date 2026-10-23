@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-/// maximum number of files participating in one configuration candidate.
+/// maximum unique source paths, including absent optional sources
 pub const CONFIG_SOURCE_FILE_LIMIT: usize = 32;
 /// maximum nesting depth below a root configuration file.
 pub const CONFIG_INCLUDE_DEPTH_LIMIT: usize = 16;
@@ -13,6 +13,7 @@ pub struct ConfigSource {
     observed: PathBuf,
     canonical: Option<PathBuf>,
     retry_on_creation: bool,
+    dependencies: Vec<PathBuf>,
 }
 
 impl ConfigSource {
@@ -21,6 +22,7 @@ impl ConfigSource {
             observed,
             canonical,
             retry_on_creation: false,
+            dependencies: Vec::new(),
         }
     }
 
@@ -29,7 +31,7 @@ impl ConfigSource {
         &self.observed
     }
 
-    /// canonical regular-file target, when resolution succeeded.
+    /// resolved target, when resolution succeeded
     pub fn canonical(&self) -> Option<&Path> {
         self.canonical.as_deref()
     }
@@ -40,23 +42,34 @@ impl ConfigSource {
     }
 }
 
-/// bounded files observed while building a successful or failed candidate.
+/// bounded source attempts for a successful or failed candidate
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ConfigSourceGraph {
     sources: Vec<ConfigSource>,
 }
 
 impl ConfigSourceGraph {
-    pub(crate) fn record_attempt(&mut self, observed: PathBuf) -> usize {
+    pub(crate) fn record_attempt(&mut self, observed: PathBuf) -> Result<usize, String> {
         if let Some(index) = self
             .sources
             .iter()
             .position(|source| source.observed == observed)
         {
-            return index;
+            return Ok(index);
+        }
+        if self.sources.len() == CONFIG_SOURCE_FILE_LIMIT {
+            return Err(format!(
+                "configuration source count exceeds {CONFIG_SOURCE_FILE_LIMIT}"
+            ));
         }
         self.sources.push(ConfigSource::new(observed, None));
-        self.sources.len() - 1
+        Ok(self.sources.len() - 1)
+    }
+
+    pub(crate) fn record_dependencies(&mut self, index: usize, dependencies: Vec<PathBuf>) {
+        if let Some(source) = self.sources.get_mut(index) {
+            source.dependencies = dependencies;
+        }
     }
 
     pub(crate) fn resolve(&mut self, index: usize, canonical: PathBuf) {
@@ -76,13 +89,16 @@ impl ConfigSourceGraph {
         &self.sources
     }
 
-    /// observed and canonical paths that should trigger another candidate.
+    /// observed paths and resolved dependencies that can change this candidate
     pub fn watch_paths(&self) -> Vec<PathBuf> {
         let mut paths = Vec::new();
         for source in &self.sources {
             push_unique(&mut paths, source.observed.clone());
             if let Some(canonical) = &source.canonical {
                 push_unique(&mut paths, canonical.clone());
+            }
+            for dependency in &source.dependencies {
+                push_unique(&mut paths, dependency.clone());
             }
         }
         paths

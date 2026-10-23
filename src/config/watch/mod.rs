@@ -289,7 +289,10 @@ fn watch_loop(
                 stamps = fresh;
                 watcher = create_watch_set(&targets.paths, true);
                 send_event(&events, ConfigWatchEvent::PollFallback);
-            } else if watcher.is_none() {
+            } else if watcher
+                .as_ref()
+                .is_none_or(|watcher| watcher.coverage() == WatchCoverage::Partial)
+            {
                 watcher = create_watch_set(&targets.paths, false);
             }
             status.publish(active_revision, watcher.as_ref());
@@ -415,7 +418,7 @@ fn retry_if_source_appeared(
     if targets
         .retry_paths
         .iter()
-        .any(|path| std::fs::symlink_metadata(path).is_ok())
+        .any(|path| std::fs::metadata(path).is_ok())
     {
         send_event(events, ConfigWatchEvent::Filesystem);
     }

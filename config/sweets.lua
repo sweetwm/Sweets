@@ -11,6 +11,8 @@
 --   sweets --init-config
 --
 
+-- sweets.include("machine.lua", { optional = true })
+
 -- === Color Palette === --
 
 -- Colors use #RRGGBB[AA].

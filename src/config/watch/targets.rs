@@ -229,32 +229,47 @@ impl FileStamps {
 #[derive(Eq, PartialEq)]
 struct FileStamp {
     canonical: Option<PathBuf>,
-    device: u64,
-    inode: u64,
-    size: u64,
-    modified_seconds: i64,
-    modified_nanoseconds: i64,
+    observed: Option<FileIdentity>,
+    target: Option<FileIdentity>,
 }
 
 impl FileStamp {
     fn read(path: &Path) -> Self {
         let canonical = path.canonicalize().ok();
-        let metadata = canonical
+        let observed = fs::symlink_metadata(path).ok();
+        let target = canonical
             .as_deref()
             .and_then(|path| fs::metadata(path).ok());
         Self {
             canonical,
-            device: metadata.as_ref().map(MetadataExt::dev).unwrap_or_default(),
-            inode: metadata.as_ref().map(MetadataExt::ino).unwrap_or_default(),
-            size: metadata.as_ref().map(MetadataExt::size).unwrap_or_default(),
-            modified_seconds: metadata
+            observed: observed.as_ref().map(FileIdentity::from),
+            target: target
                 .as_ref()
-                .map(MetadataExt::mtime)
-                .unwrap_or_default(),
-            modified_nanoseconds: metadata
-                .as_ref()
-                .map(MetadataExt::mtime_nsec)
-                .unwrap_or_default(),
+                .filter(|metadata| metadata.is_file())
+                .map(FileIdentity::from),
+        }
+    }
+}
+
+#[derive(Eq, PartialEq)]
+struct FileIdentity {
+    device: u64,
+    inode: u64,
+    size: u64,
+    mode: u32,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl From<&fs::Metadata> for FileIdentity {
+    fn from(metadata: &fs::Metadata) -> Self {
+        Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            size: metadata.size(),
+            mode: metadata.mode(),
+            modified: (metadata.mtime(), metadata.mtime_nsec()),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
         }
     }
 }
@@ -349,9 +364,10 @@ mod tests {
 
     #[test]
     fn stamps_detect_content_and_symlink_target_changes() -> Result<(), Box<dyn Error>> {
-        use std::os::unix::fs::symlink;
+        use std::os::unix::fs::{PermissionsExt, symlink};
 
         let directory = test_directory()?;
+        let _cleanup = TestDirectory(directory.clone());
         let first = directory.join("first.lua");
         let second = directory.join("second.lua");
         let link = directory.join("sweets.lua");
@@ -368,6 +384,14 @@ mod tests {
         symlink(&second, &link)?;
         let target_changed = FileStamps::read(std::slice::from_ref(&link));
         assert!(content_changed != target_changed);
+        fs::set_permissions(&second, fs::Permissions::from_mode(0o400))?;
+        assert!(target_changed != FileStamps::read(std::slice::from_ref(&link)));
+        fs::remove_file(&first)?;
+        fs::remove_file(&second)?;
+        let absent_target = FileStamps::read(std::slice::from_ref(&link));
+        fs::remove_file(&link)?;
+        symlink(&first, &link)?;
+        assert!(absent_target != FileStamps::read(std::slice::from_ref(&link)));
         fs::remove_dir_all(directory)?;
         Ok(())
     }
@@ -380,5 +404,13 @@ mod tests {
             std::env::temp_dir().join(format!("sweets-hot-reload-{}-{nanos}", process::id()));
         fs::create_dir(&directory)?;
         Ok(directory)
+    }
+
+    struct TestDirectory(std::path::PathBuf);
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 }
