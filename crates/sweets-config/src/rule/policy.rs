@@ -188,6 +188,7 @@ pub struct OpeningPolicy {
     pub(crate) group: Option<bool>,
     pub(crate) pinned: Option<bool>,
     pub(crate) focus: Option<bool>,
+    pub(crate) focus_on_hover: Option<bool>,
     pub(crate) decorations: Option<DecorationPreference>,
     pub(crate) size: Option<RuleSize>,
     pub(crate) min_size: Option<RuleSize>,
@@ -247,6 +248,11 @@ impl OpeningPolicy {
     /// requested initial-focus participation
     pub fn focus(&self) -> Option<bool> {
         self.focus
+    }
+
+    /// whether pointer entry may give this window keyboard focus
+    pub fn focus_on_hover(&self) -> Option<bool> {
+        self.focus_on_hover
     }
 
     /// preferred XDG decoration mode, when a rule sets one
@@ -394,6 +400,9 @@ impl OpeningPolicy {
         }
         if later.focus.is_some() {
             self.focus = later.focus;
+        }
+        if later.focus_on_hover.is_some() {
+            self.focus_on_hover = later.focus_on_hover;
         }
         if later.decorations.is_some() {
             self.decorations = later.decorations;

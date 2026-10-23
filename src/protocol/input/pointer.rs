@@ -856,6 +856,13 @@ impl State {
             self.input.pending_pointer_focus = None;
             return;
         }
+        if !self.shell.focus_on_hover_allowed(&target.focus_surface) {
+            self.input.pending_pointer_focus = None;
+            if target_root_changed {
+                debug!("declined pointer focus by window hover policy");
+            }
+            return;
+        }
         let threshold = self.input.pointer_config().focus_follows_mouse_threshold();
         if threshold == 0 {
             if !target_root_changed {

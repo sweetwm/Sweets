@@ -276,6 +276,16 @@ impl ShellState {
             .unwrap_or(sweets_config::ScrollFactor::DEFAULT)
     }
 
+    /// retained hover policy for the owning root supplied by hit testing
+    pub(crate) fn focus_on_hover_allowed(&self, root: &WlSurface) -> bool {
+        self.views
+            .iter()
+            .find(|view| view.root_surface() == root)
+            .and_then(|view| view.opening_decision())
+            .and_then(|decision| decision.policy().focus_on_hover())
+            != Some(false)
+    }
+
     /// retained xdg-activation policy for the managed view owning surface
     pub(crate) fn activation_policy(&self, surface: &WlSurface) -> Option<OnActivate> {
         self.view_activation_policy(|view| view.root_surface() == surface)
