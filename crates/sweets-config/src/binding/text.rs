@@ -419,6 +419,7 @@ fn matcher_text(matcher: &crate::RuleMatcher) -> String {
         }
         for (name, predicate) in [
             ("app_id", clause.app_id()),
+            ("instance", clause.instance()),
             ("title", clause.title()),
             ("sandbox_engine", clause.sandbox_engine()),
             ("sandbox_app_id", clause.sandbox_app_id()),

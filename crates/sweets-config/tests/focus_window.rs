@@ -33,7 +33,7 @@ fn focus_window_shares_string_matchers_and_exclusions_with_window_rules() {
     );
     let sandbox = SandboxIdentity::new(Some("org.test".into()), Some("editor".into()));
     let matches = |backend, title, sandbox: &SandboxIdentity| {
-        matcher.matches_metadata(backend, Some("org.Editor"), Some(title), sandbox)
+        matcher.matches_metadata(backend, Some("org.Editor"), None, Some(title), sandbox)
     };
     assert!(matches(ViewBackend::Xdg, "project", &sandbox));
     assert!(!matches(ViewBackend::XWayland, "project", &sandbox));
@@ -53,6 +53,9 @@ fn focus_window_rejects_opening_predicates_and_invalid_matchers_transactionally(
         "42",
         "{ typo = true }",
         "{ app_id = '' }",
+        "{ instance = '' }",
+        "{ instance = true }",
+        "{ exclude = { instance = { prefix = '' } } }",
         "{ dialog = false }",
         "{ transient = true }",
         "{ at_startup = false }",
@@ -80,7 +83,7 @@ fn focus_window_rejects_opening_predicates_and_invalid_matchers_transactionally(
 fn focus_window_is_shared_by_pointer_scroll_and_compound_actions() {
     let config = load(
         r#"
-        sweets.bind_mouse("BTN_SIDE", "focus_window", {app_id="foot"}, {spawn={"foot"}})
+        sweets.bind_mouse("BTN_SIDE", "focus_window", {instance="scratch"}, {spawn={"xterm"}})
         sweets.bind_scroll("ScrollDown", "focus_window", {exclude={app_id="ignored"}})
         sweets.bind("F9", {{"focus_window", {backend="xwayland"}}, {"center_window"}})
     "#,
@@ -91,5 +94,16 @@ fn focus_window_is_shared_by_pointer_scroll_and_compound_actions() {
             .bindings()
             .iter()
             .any(|binding| binding.action().name() == "actions")
+    );
+    let binding = config
+        .bindings()
+        .iter()
+        .find(|binding| binding.action().name() == "focus_window")
+        .expect("instance binding");
+    assert!(
+        binding
+            .action()
+            .argument_text(config.binding_modes())
+            .is_some_and(|text| text.contains("instance exact \"scratch\""))
     );
 }
