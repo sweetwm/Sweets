@@ -48,7 +48,7 @@ impl DesktopState {
         let constrained = self.constrain_floating_geometry(id, requested, edges);
         // A minimum or client aspect hint must not push growth beyond the requested edge.
         let contained =
-            crate::desktop::opening::clamp_contained(constrained, bounds) == constrained;
+            crate::desktop::floating::geometry::clamp_contained(constrained, bounds) == constrained;
         let growth = constrained.size.0 >= target.size.0 && constrained.size.1 >= target.size.1;
         let limited =
             constrained.size.0 <= requested.size.0 && constrained.size.1 <= requested.size.1;

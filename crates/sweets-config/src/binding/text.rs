@@ -87,6 +87,7 @@ impl BindingAction {
             Self::MoveCycle(CycleDirection::Previous) => "move_prev",
             Self::FocusMaster => "focus_master",
             Self::CenterWindow => "center_window",
+            Self::SetFloatingGeometry(_) => "set_floating_geometry",
             Self::ConsumeOrExpel(ColumnSide::Left) => "consume_or_expel_left",
             Self::ConsumeOrExpel(ColumnSide::Right) => "consume_or_expel_right",
             Self::MoveColumn(ColumnSide::Left) => "move_column_left",
@@ -242,6 +243,7 @@ impl BindingAction {
                     Some(mode.name().to_owned())
                 }
             }
+            Self::SetFloatingGeometry(preset) => Some(preset.describe()),
             Self::MoveFloatingToEdge(_) | Self::GrowFloatingToEdge(_) => Some("edge".to_owned()),
             Self::Quit { confirm: false } => Some("now".to_owned()),
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),

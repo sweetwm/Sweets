@@ -60,8 +60,8 @@ pub use binding::{
     BindingKey, BindingKeyCode, BindingModeIndex, BindingModeName, BindingModeSet,
     BindingModeUnmatched, BindingModifiers, BindingScroll, BindingTrigger, BindingsOverlayConfig,
     ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, DirectCommand, Direction,
-    GapsTarget, KeyboardLayoutTarget, LayoutResetScope, MasterCountChange, ModKey,
-    ModeIndicatorConfig, ModeIndicatorPosition, MonitorPower, RecentWindowsFilter,
+    FloatingGeometryPreset, GapsTarget, KeyboardLayoutTarget, LayoutResetScope, MasterCountChange,
+    ModKey, ModeIndicatorConfig, ModeIndicatorPosition, MonitorPower, RecentWindowsFilter,
     RecentWindowsScope, RecentWindowsSelection, ResizeAxis, ResizeCorner, ResizeDirection,
     ResizeMode, ScrollDirection, StackingToggle,
 };

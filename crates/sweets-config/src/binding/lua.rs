@@ -18,7 +18,7 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 14] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 15] = [
     "spawn",
     "focus_window",
     "focus_output",
@@ -33,6 +33,7 @@ const ACTIONS_WITH_ARGUMENT: [&str; 14] = [
     "recent_next",
     "recent_previous",
     "resize_window",
+    "set_floating_geometry",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -607,6 +608,11 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
     if name.eq_ignore_ascii_case("move_output") {
         return Ok(DeclaredAction::Action(BindingAction::MoveToOutputTarget(
             monitor_target(argument, "move_output")?,
+        )));
+    }
+    if name.eq_ignore_ascii_case("set_floating_geometry") {
+        return Ok(DeclaredAction::Action(BindingAction::SetFloatingGeometry(
+            std::sync::Arc::new(super::FloatingGeometryPreset::parse(argument)?),
         )));
     }
     if name.eq_ignore_ascii_case("resize_window") {

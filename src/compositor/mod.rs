@@ -472,6 +472,9 @@ impl State {
                 input::Action::FocusMaster => {
                     self.focus_master();
                 }
+                input::Action::SetFloatingGeometry(preset) => {
+                    self.set_focused_floating_geometry(&preset);
+                }
                 input::Action::CenterWindow => {
                     self.center_focused_window();
                 }

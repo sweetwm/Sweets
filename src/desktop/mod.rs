@@ -331,8 +331,8 @@ impl RuleSizeBounds {
 
 fn resolve_rule_size(size: sweets_config::RuleSize, bounds: LayoutRect) -> (i32, i32) {
     (
-        opening::resolve_length(size.width(), bounds.size.0),
-        opening::resolve_length(size.height(), bounds.size.1),
+        floating::geometry::resolve_length(size.width(), bounds.size.0),
+        floating::geometry::resolve_length(size.height(), bounds.size.1),
     )
 }
 
