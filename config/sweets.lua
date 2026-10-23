@@ -161,6 +161,7 @@ sweets.scrolling({
 
 -- Reopen a floating app where it was last closed, on each monitor.
 -- sweets.window_rule({ app_id = "org.gnome.Nautilus", floating = true, remember_geometry = true })
+-- sweets.window_rule({ app_id = "XTerm", instance = "scratch", floating = true })
 
 sweets.bind("MOD+Shift+F", "toggle_maximize")
 sweets.bind("MOD+M", "minimize")

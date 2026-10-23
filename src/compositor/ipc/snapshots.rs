@@ -818,6 +818,7 @@ fn rule_predicates_snapshot(predicates: &sweets_config::RulePredicates) -> RuleP
             sweets_config::ViewBackend::XWayland => RuleBackend::Xwayland,
         }),
         app_id: predicates.app_id().map(string_match_snapshot),
+        instance: predicates.instance().map(string_match_snapshot),
         sandbox_engine: predicates.sandbox_engine().map(string_match_snapshot),
         sandbox_app_id: predicates.sandbox_app_id().map(string_match_snapshot),
         title: predicates.title().map(string_match_snapshot),

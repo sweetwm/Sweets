@@ -444,6 +444,7 @@ pub struct RuleMatcherSnapshot {
 pub struct RulePredicatesSnapshot {
     pub backend: Option<RuleBackend>,
     pub app_id: Option<StringMatchSnapshot>,
+    pub instance: Option<StringMatchSnapshot>,
     pub sandbox_engine: Option<StringMatchSnapshot>,
     pub sandbox_app_id: Option<StringMatchSnapshot>,
     pub title: Option<StringMatchSnapshot>,

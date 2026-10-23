@@ -7,6 +7,7 @@ use super::{ViewBackend, ViewIdentity, WINDOW_RULE_EXCLUDE_LIMIT};
 pub struct RulePredicates {
     pub(crate) backend: Option<ViewBackend>,
     pub(crate) app_id: Option<StringMatch>,
+    pub(crate) instance: Option<StringMatch>,
     pub(crate) sandbox_engine: Option<StringMatch>,
     pub(crate) sandbox_app_id: Option<StringMatch>,
     pub(crate) title: Option<StringMatch>,
@@ -24,6 +25,11 @@ impl RulePredicates {
     /// required predicate over the shared app ID
     pub fn app_id(&self) -> Option<&StringMatch> {
         self.app_id.as_ref()
+    }
+
+    /// required X11 instance; native windows and absent instances never match
+    pub fn instance(&self) -> Option<&StringMatch> {
+        self.instance.as_ref()
     }
 
     pub fn sandbox_engine(&self) -> Option<&StringMatch> {
@@ -59,6 +65,7 @@ impl RulePredicates {
         self.matches_metadata(
             identity.backend(),
             identity.app_id(),
+            identity.instance(),
             identity.title(),
             identity.sandbox(),
         ) && self.dialog.is_none_or(|dialog| dialog == identity.dialog())
@@ -74,6 +81,7 @@ impl RulePredicates {
         &self,
         backend: ViewBackend,
         app_id: Option<&str>,
+        instance: Option<&str>,
         title: Option<&str>,
         sandbox: &super::SandboxIdentity,
     ) -> bool {
@@ -82,6 +90,10 @@ impl RulePredicates {
                 .app_id
                 .as_ref()
                 .is_none_or(|matcher| app_id.is_some_and(|subject| matcher.matches(subject)))
+            && self.instance.as_ref().is_none_or(|matcher| {
+                backend == ViewBackend::XWayland
+                    && instance.is_some_and(|subject| matcher.matches(subject))
+            })
             && self.sandbox_engine.as_ref().is_none_or(|matcher| {
                 sandbox
                     .engine()
@@ -101,6 +113,7 @@ impl RulePredicates {
     pub(crate) fn is_empty(&self) -> bool {
         self.backend.is_none()
             && self.app_id.is_none()
+            && self.instance.is_none()
             && self.sandbox_engine.is_none()
             && self.sandbox_app_id.is_none()
             && self.title.is_none()
@@ -111,6 +124,7 @@ impl RulePredicates {
 
     pub(crate) fn owned_bytes(&self) -> usize {
         self.app_id.as_ref().map_or(0, StringMatch::owned_bytes)
+            + self.instance.as_ref().map_or(0, StringMatch::owned_bytes)
             + self.title.as_ref().map_or(0, StringMatch::owned_bytes)
             + self
                 .sandbox_engine
@@ -168,15 +182,16 @@ impl RuleMatcher {
         &self,
         backend: ViewBackend,
         app_id: Option<&str>,
+        instance: Option<&str>,
         title: Option<&str>,
         sandbox: &super::SandboxIdentity,
     ) -> bool {
         self.require
-            .matches_metadata(backend, app_id, title, sandbox)
+            .matches_metadata(backend, app_id, instance, title, sandbox)
             && !self
                 .exclude
                 .iter()
-                .any(|clause| clause.matches_metadata(backend, app_id, title, sandbox))
+                .any(|clause| clause.matches_metadata(backend, app_id, instance, title, sandbox))
     }
 
     /// which exclusion skipped a rule whose required predicates accepted

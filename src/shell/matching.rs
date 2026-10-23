@@ -34,6 +34,7 @@ impl ShellState {
                         Some(matcher.matches_metadata(
                             ViewBackend::Xdg,
                             attributes.app_id.as_deref(),
+                            None,
                             attributes.title.as_deref(),
                             sandbox,
                         ))
@@ -42,10 +43,12 @@ impl ShellState {
                 } else if let Some(surface) = view.x11_surface() {
                     // Smithay exposes X11 properties as owned strings
                     let class = surface.class();
+                    let instance = surface.instance();
                     let title = surface.title();
                     matcher.matches_metadata(
                         ViewBackend::XWayland,
                         (!class.is_empty()).then_some(class.as_str()),
+                        (!instance.is_empty()).then_some(instance.as_str()),
                         (!title.is_empty()).then_some(title.as_str()),
                         sandbox,
                     )

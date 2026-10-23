@@ -1197,8 +1197,58 @@ fn sandbox_rules_match_launcher_identity_and_exclude_without_trusting_app_id() {
 }
 
 #[test]
-fn sandbox_matchers_reject_invalid_values_and_count_all_retained_bytes() {
-    for field in ["sandbox_engine", "sandbox_app_id"] {
+fn x11_instances_distinguish_shared_classes_and_fail_closed_when_absent() {
+    let config = load_source(
+        source(),
+        br#"sweets.window_rule({ app_id = "Terminal",
+            instance = { prefix = "SCRATCH", ignore_case = true },
+            exclude = { instance = { suffix = "-private" } }, floating = true })"#,
+    )
+    .expect("instance matcher");
+    let matcher = config.window_rules()[0].matcher();
+    let identity = |instance| {
+        ViewIdentity::xwayland(
+            Some("Terminal".into()),
+            instance,
+            Some("shared title".into()),
+            false,
+            false,
+        )
+    };
+    assert!(matcher.matches(&identity(Some("scratch-main".into()))));
+    assert!(!matcher.matches(&identity(Some("normal".into()))));
+    assert_eq!(
+        matcher.excluded_by(&identity(Some("scratch-private".into()))),
+        Some(0)
+    );
+    assert!(!matcher.matches(&identity(None)));
+    assert!(!matcher.matches(&identity(Some(String::new()))));
+    assert!(!matcher.matches(&ViewIdentity::xdg(
+        Some("Terminal".into()),
+        Some("scratch-main".into()),
+        false,
+        false,
+    )));
+    let sandbox = sweets_config::SandboxIdentity::default();
+    assert!(!matcher.matches_metadata(
+        ViewBackend::Xdg,
+        Some("Terminal"),
+        Some("scratch-main"),
+        None,
+        &sandbox,
+    ));
+    assert!(matcher.matches_metadata(
+        ViewBackend::XWayland,
+        Some("Terminal"),
+        Some("scratch-live"),
+        None,
+        &sandbox,
+    ));
+}
+
+#[test]
+fn identity_matchers_reject_invalid_values_and_count_all_retained_bytes() {
+    for field in ["sandbox_engine", "sandbox_app_id", "instance"] {
         for value in ["''", "true", "7", "{prefix=''}", "{exact='ok',typo=true}"] {
             let text = format!("sweets.window_rule({{ {field} = {value}, floating = true }})");
             let error = load_source(source(), text.as_bytes()).expect_err(&text);
@@ -1215,7 +1265,7 @@ fn sandbox_matchers_reject_invalid_values_and_count_all_retained_bytes() {
                 format!("sweets.window_rule({{ app_id = 'x', {matcher}, floating = true }})\n")
                     .repeat(WINDOW_RULE_LIMIT);
             let error =
-                load_source(source(), text.as_bytes()).expect_err("sandbox bytes must be bounded");
+                load_source(source(), text.as_bytes()).expect_err("matcher bytes must be bounded");
             assert!(error.to_string().contains("aggregate"), "{error}");
         }
     }

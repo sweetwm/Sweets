@@ -593,6 +593,12 @@ fn parse_predicate(
                 &format!("{context} app_id"),
             )?)
         }
+        "instance" => {
+            target.instance = Some(string_match_value(
+                value.clone(),
+                &format!("{context} instance"),
+            )?);
+        }
         "sandbox_engine" => {
             target.sandbox_engine = Some(string_match_value(
                 value.clone(),
