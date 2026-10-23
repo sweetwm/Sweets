@@ -3139,6 +3139,10 @@ fn binding_modes_replace_the_default_set_without_leaking_into_it()
     let modes = config.binding_modes();
     assert_eq!(modes.len(), 1);
     assert_eq!(modes[0].name().as_str(), "resize");
+    assert_eq!(
+        modes[0].unmatched(),
+        sweets_config::BindingModeUnmatched::Forward
+    );
 
     let enter = BindingTrigger::Key(BindingKey::new(
         BindingModifiers::new(false, false, false, true),
@@ -3301,6 +3305,22 @@ fn all_modes_rejects_nested_mode_entries_and_reports_merged_ambiguity() {
 #[test]
 fn binding_modes_fail_closed_on_stuck_states_and_bad_names() {
     for (source_text, reason) in [
+        (
+            r#"sweets.mode("resize", function() sweets.bind("Escape", "mode", "default") end, { unmatched = "swallow" })"#,
+            "unknown unmatched policy",
+        ),
+        (
+            r#"sweets.mode("resize", function() sweets.bind("Escape", "mode", "default") end, { unmatched = false })"#,
+            "non-string unmatched policy",
+        ),
+        (
+            r#"sweets.mode("resize", function() sweets.bind("Escape", "mode", "default") end, { typo = "exit" })"#,
+            "unknown mode option",
+        ),
+        (
+            r#"sweets.mode("resize", function() sweets.bind("Escape", "mode", "default") end, false)"#,
+            "non-table mode options",
+        ),
         (
             r#"sweets.mode("resize", function() sweets.bind("Left", "resize_shrink") end)"#,
             "a mode with no way back to the default set",

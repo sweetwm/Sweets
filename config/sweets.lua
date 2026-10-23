@@ -253,6 +253,13 @@ sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 -- Hide a shortcut from the bindings list without disabling it.
 -- sweets.bind("MOD+Ctrl+F12", "layout", "tile", { show_in_overlay = false })
 
+-- Leave a launcher mode after an unbound key.
+-- sweets.mode("launch", function()
+--     sweets.bind("T", { { "spawn", { "foot" } }, { "mode", "default" } })
+--     sweets.bind("Escape", "mode", "default")
+-- end, { unmatched = "exit" })
+-- sweets.bind("MOD+Alt+R", "mode", "launch")
+
 -- Commands and media
 
 sweets.bind("XF86AudioRaiseVolume", "spawn", { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+", },

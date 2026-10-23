@@ -6,11 +6,12 @@ use std::{
 
 use smithay::{
     backend::input::{KeyState, Keycode},
-    input::keyboard::{FilterResult, KeysymHandle, ModifiersState, keysyms},
+    input::keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState, keysyms},
 };
 use sweets_config::{
-    BindingAction, BindingButton, BindingKey, BindingKeyCode, BindingModeIndex, BindingModifiers,
-    BindingScroll, BindingTrigger, ColumnEdge as ConfigColumnEdge, ColumnSide as ConfigColumnSide,
+    BindingAction, BindingButton, BindingKey, BindingKeyCode, BindingModeIndex,
+    BindingModeUnmatched, BindingModifiers, BindingScroll, BindingTrigger,
+    ColumnEdge as ConfigColumnEdge, ColumnSide as ConfigColumnSide,
     CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
     LayoutResetScope as ConfigLayoutResetScope, RecentWindowsSelection,
     ResizeAxis as ConfigResizeAxis, ResizeDirection as ConfigResizeDirection, ScrollDirection,
@@ -332,6 +333,7 @@ pub(crate) enum ButtonMatch {
 #[derive(Default)]
 struct ModeTrie {
     name: Option<Arc<str>>,
+    unmatched: BindingModeUnmatched,
     nodes: Vec<ShortcutNode>,
     extra_keysyms: HashMap<u32, (BindingModifiers, usize)>,
     extra_keycodes: HashMap<u32, (BindingModifiers, usize)>,
@@ -591,11 +593,16 @@ impl ShortcutState {
         self.repeat.cancel(BindingRepeatCancel::BindingsReplaced);
         self.current = DEFAULT_MODE;
         self.modes.clear();
-        self.modes.push(build_trie(None, config.bindings()));
+        self.modes.push(build_trie(
+            None,
+            config.bindings(),
+            BindingModeUnmatched::default(),
+        ));
         for mode in config.binding_modes() {
             self.modes.push(build_trie(
                 Some(Arc::from(mode.name().as_str())),
                 mode.bindings(),
+                mode.unmatched(),
             ));
         }
     }
@@ -656,9 +663,14 @@ impl ShortcutState {
 
 /// builds one set's trie, reporting any binding the configuration boundary
 /// should already have refused
-fn build_trie(name: Option<Arc<str>>, bindings: &[sweets_config::Binding]) -> ModeTrie {
+fn build_trie(
+    name: Option<Arc<str>>,
+    bindings: &[sweets_config::Binding],
+    unmatched: BindingModeUnmatched,
+) -> ModeTrie {
     let mut trie = ModeTrie {
         name,
+        unmatched,
         nodes: vec![ShortcutNode::default()],
         extra_keysyms: HashMap::new(),
         extra_keycodes: HashMap::new(),
@@ -1180,16 +1192,16 @@ impl ShortcutState {
             event.keycode,
             event.keysym,
         ) else {
-            return self.consume_mismatch(event.keycode, starting_node);
+            return self.consume_mismatch(&event, starting_node, inhibited);
         };
         let Some(child_node) = nodes.get(child) else {
-            return self.consume_mismatch(event.keycode, starting_node);
+            return self.consume_mismatch(&event, starting_node, inhibited);
         };
         if inhibited && !child_node.allows_inhibited {
-            return self.consume_mismatch(event.keycode, starting_node);
+            return self.consume_mismatch(&event, starting_node, inhibited);
         }
         if event.locked && !child_node.allows_when_locked {
-            return self.consume_mismatch(event.keycode, starting_node);
+            return self.consume_mismatch(&event, starting_node, inhibited);
         }
 
         if child_node.action.is_some() {
@@ -1201,7 +1213,7 @@ impl ShortcutState {
         }
         if child_node.children.is_empty() {
             error!("discarding an internally incomplete configured key sequence");
-            return self.consume_mismatch(event.keycode, starting_node);
+            return self.consume_mismatch(&event, starting_node, inhibited);
         }
 
         self.pending = Some(PendingSequence {
@@ -1282,15 +1294,37 @@ impl ShortcutState {
 
     fn consume_mismatch(
         &mut self,
-        keycode: Keycode,
+        event: &ShortcutEvent,
         starting_node: usize,
+        inhibited: bool,
     ) -> FilterResult<Option<DispatchedAction>> {
         self.pending = None;
-        if starting_node == 0 {
+        if starting_node != 0 {
+            self.suppressed_keys.insert(event.keycode);
+            return FilterResult::Intercept(None);
+        }
+        if inhibited
+            || event.locked
+            || event
+                .keysym
+                .is_some_and(|sym| Keysym::new(sym).is_modifier_key())
+        {
             return FilterResult::Forward;
         }
-        self.suppressed_keys.insert(keycode);
-        FilterResult::Intercept(None)
+        let policy = self
+            .modes
+            .get(self.current)
+            .map_or(BindingModeUnmatched::default(), |mode| mode.unmatched);
+        if policy == BindingModeUnmatched::Forward {
+            return FilterResult::Forward;
+        }
+        self.suppressed_keys.insert(event.keycode);
+        debug!(mode = self.mode_name(), ?policy, keycode = ?event.keycode, "consumed unmatched binding-mode key");
+        FilterResult::Intercept(
+            (policy == BindingModeUnmatched::Exit).then(|| {
+                DispatchedAction::denied(Action::SetBindingMode(BindingModeIndex::DEFAULT))
+            }),
+        )
     }
 }
 
@@ -3114,6 +3148,98 @@ mod mode_tests {
             panic!("MOD+r should enter the mode");
         };
         index
+    }
+
+    fn unmatched_config(policy: &str) -> sweets_config::Config {
+        let source = format!(
+            r#"
+            sweets.mode("resize", function()
+                sweets.bind("Escape", "mode", "default")
+                sweets.bind("b f", "noop")
+                sweets.bind("F1", "noop")
+            end, {{ unmatched = "{policy}" }})
+        "#
+        );
+        sweets_config::load_source(Path::new("/test/mode.lua"), source.as_bytes())
+            .expect("valid mode policy")
+    }
+
+    #[test]
+    fn unmatched_root_policy_balances_keys_across_exit_and_reload() {
+        let a = Keycode::new(38);
+        for policy in ["forward", "consume", "exit"] {
+            let mut shortcuts = ShortcutState::new(&unmatched_config(policy));
+            assert!(shortcuts.set_mode(resize_mode()));
+            let result = press(&mut shortcuts, a, none(), key::KEY_a);
+            match policy {
+                "forward" => assert!(matches!(result, FilterResult::Forward)),
+                "consume" => assert!(matches!(result, FilterResult::Intercept(None))),
+                _ => {
+                    assert!(
+                        matches!(result, FilterResult::Intercept(Some(Action::SetBindingMode(index))) if index.is_default())
+                    );
+                    assert!(shortcuts.reset_mode());
+                }
+            }
+            if policy == "consume" {
+                shortcuts.replace_bindings(&unmatched_config("forward"));
+            }
+            let release = key_event(
+                &mut shortcuts,
+                a,
+                KeyState::Released,
+                none(),
+                key::KEY_a,
+                false,
+            );
+            assert_eq!(
+                matches!(release, FilterResult::Forward),
+                policy == "forward"
+            );
+        }
+    }
+
+    #[test]
+    fn unmatched_policy_respects_modifiers_inhibition_lock_and_sequence_ownership() {
+        let a = Keycode::new(38);
+        for (keysym, inhibited, locked) in [
+            (key::KEY_Shift_L, false, false),
+            (key::KEY_ISO_Level3_Shift, false, false),
+            (key::KEY_a, true, false),
+            (key::KEY_a, false, true),
+        ] {
+            let mut shortcuts = ShortcutState::new(&unmatched_config("exit"));
+            assert!(shortcuts.set_mode(resize_mode()));
+            let result = shortcuts.filter_key(
+                ShortcutEvent {
+                    keycode: a,
+                    state: KeyState::Pressed,
+                    modifiers: none(),
+                    keysym: Some(keysym),
+                    virtual_terminal: None,
+                    locked,
+                },
+                inhibited,
+                Instant::now(),
+            );
+            assert!(matches!(result, FilterResult::Forward));
+            assert_eq!(shortcuts.mode_name(), Some("resize"));
+        }
+        let mut shortcuts = ShortcutState::new(&unmatched_config("exit"));
+        assert!(shortcuts.set_mode(resize_mode()));
+        assert!(matches!(
+            press(&mut shortcuts, Keycode::new(67), none(), key::KEY_F1),
+            FilterResult::Intercept(Some(Action::Noop))
+        ));
+        assert!(matches!(
+            press(&mut shortcuts, Keycode::new(56), none(), key::KEY_b),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            press(&mut shortcuts, a, none(), key::KEY_a),
+            FilterResult::Intercept(None)
+        ));
+        assert_eq!(shortcuts.mode_name(), Some("resize"));
     }
 
     #[test]
