@@ -107,6 +107,7 @@ fn parse_rule(
     let mut group = None;
     let mut pinned = None;
     let mut focus = None;
+    let mut focus_on_hover = None;
     let mut decorations = None;
     let mut size = None;
     let mut min_size = None;
@@ -196,6 +197,11 @@ fn parse_rule(
                 decorations = Some(DecorationPreference::parse(&value).ok_or_else(|| {
                     schema_error("window rule decorations must be client or server")
                 })?);
+                Ok(())
+            }
+            "focus_on_hover" if api.accepts_opening() => {
+                opening_property = true;
+                focus_on_hover = Some(boolean_value(value, "window rule focus_on_hover")?);
                 Ok(())
             }
             "size" if api.accepts_opening() => {
@@ -450,6 +456,7 @@ fn parse_rule(
         group,
         pinned,
         focus,
+        focus_on_hover,
         decorations,
         size,
         min_size,

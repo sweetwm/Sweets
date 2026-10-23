@@ -924,6 +924,8 @@ fn opt_outs_are_overlaid_opening_properties() -> Result<(), sweets_config::Confi
             sweets.window_rule({ app_id = "gcr-prompter", animation = false })
             sweets.window_rule({ app_id = "com.obsproject.Studio", shortcuts_inhibit = false })
             sweets.window_rule({ app_id = "gcr-prompter", title = "Unlock", animation = true })
+            sweets.window_rule({ app_id = "player", focus_on_hover = false })
+            sweets.window_rule({ app_id = "player", title = "Main", focus_on_hover = true })
         "#,
     )?;
 
@@ -936,14 +938,25 @@ fn opt_outs_are_overlaid_opening_properties() -> Result<(), sweets_config::Confi
                 false,
             ))
             .unwrap_or_else(|error| panic!("rule should resolve: {error}"));
-        (policy.animation(), policy.shortcuts_inhibit())
+        (
+            policy.animation(),
+            policy.shortcuts_inhibit(),
+            policy.focus_on_hover(),
+        )
     };
 
-    assert_eq!(resolve("gcr-prompter", None), (Some(false), None));
-    assert_eq!(resolve("gcr-prompter", Some("Unlock")), (Some(true), None));
-    assert_eq!(resolve("com.obsproject.Studio", None), (None, Some(false)));
-    // an unmatched window keeps both global defaults
-    assert_eq!(resolve("foot", None), (None, None));
+    assert_eq!(resolve("gcr-prompter", None), (Some(false), None, None));
+    assert_eq!(
+        resolve("gcr-prompter", Some("Unlock")),
+        (Some(true), None, None)
+    );
+    assert_eq!(
+        resolve("com.obsproject.Studio", None),
+        (None, Some(false), None)
+    );
+    assert_eq!(resolve("player", None), (None, None, Some(false)));
+    assert_eq!(resolve("player", Some("Main")), (None, None, Some(true)));
+    assert_eq!(resolve("foot", None), (None, None, None));
     Ok(())
 }
 
@@ -1058,6 +1071,7 @@ fn opt_outs_stand_alone_and_stay_out_of_the_appearance_api() {
     for source_text in [
         br#"sweets.window_rule({ app_id = "gcr-prompter", animation = false })"#.as_slice(),
         br#"sweets.window_rule({ app_id = "obs", shortcuts_inhibit = false })"#.as_slice(),
+        br#"sweets.window_rule({ app_id = "player", focus_on_hover = false })"#.as_slice(),
         br#"sweets.window_rule({ app_id = "game", maximize_requests = false })"#.as_slice(),
         br#"sweets.window_rule({ app_id = "game", minimize_requests = false })"#.as_slice(),
         br#"sweets.window_rule({ app_id = "game", fullscreen_requests = false })"#.as_slice(),
@@ -1067,6 +1081,9 @@ fn opt_outs_stand_alone_and_stay_out_of_the_appearance_api() {
     for rejected in [
         r#"sweets.appearance_rule({ app_id = "obs", animation = false })"#.to_owned(),
         r#"sweets.appearance_rule({ app_id = "obs", shortcuts_inhibit = false })"#.to_owned(),
+        r#"sweets.appearance_rule({ app_id = "player", focus_on_hover = false })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "player", focus_on_hover = 0 })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "player", focus_on_hover = "false" })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "obs", animation = "no" })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "obs", shortcuts_inhibit = 0 })"#.to_owned(),
         r#"sweets.appearance_rule({ app_id = "game", maximize_requests = false })"#.to_owned(),
