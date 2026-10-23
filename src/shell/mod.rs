@@ -24,6 +24,7 @@ mod config;
 mod configure;
 mod dialog;
 mod dim_around;
+mod floating;
 mod fullscreen;
 pub(crate) mod tabs;
 pub(crate) use fullscreen::WindowedFullscreen;

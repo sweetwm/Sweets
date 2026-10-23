@@ -135,7 +135,7 @@ mod tests {
                 for _ in 0..256 {
                     let result = cascade_geometry(bounds, size, &stack, OFFSET);
                     assert_eq!(
-                        super::super::opening::clamp_contained(result, bounds),
+                        super::super::floating::geometry::clamp_contained(result, bounds),
                         result
                     );
                     if stack.len() == 1
@@ -170,7 +170,7 @@ mod tests {
                         .collect();
                     let result = cascade_geometry(bounds, size, &stack, OFFSET);
                     assert_eq!(
-                        super::super::opening::clamp_contained(result, bounds),
+                        super::super::floating::geometry::clamp_contained(result, bounds),
                         result
                     );
                     if result != centered {

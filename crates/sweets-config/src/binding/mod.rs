@@ -1,4 +1,5 @@
 pub(crate) mod emergency;
+mod geometry;
 pub(crate) mod indicator;
 mod key;
 pub(crate) mod lua;
@@ -16,6 +17,7 @@ use xkbcommon::xkb::keysyms;
 use crate::{InputSelector, LayoutKind, SpecialName};
 
 pub use self::{
+    geometry::FloatingGeometryPreset,
     indicator::{ModeIndicatorConfig, ModeIndicatorPosition},
     mode::{
         BINDING_MODE_LIMIT, BindingModeIndex, BindingModeName, BindingModeSet,
@@ -321,6 +323,7 @@ pub enum BindingAction {
     MoveCycle(CycleDirection),
     FocusMaster,
     CenterWindow,
+    SetFloatingGeometry(Arc<FloatingGeometryPreset>),
     ConsumeOrExpel(ColumnSide),
     MoveColumn(ColumnSide),
     FocusColumn(ColumnEdge),

@@ -53,6 +53,7 @@ pub(crate) enum Action {
     MoveCycle(CycleDirection),
     FocusMaster,
     CenterWindow,
+    SetFloatingGeometry(Arc<sweets_config::FloatingGeometryPreset>),
     ConsumeOrExpel(ColumnSide),
     MoveColumn(ColumnSide),
     FocusColumn(ColumnEdge),
@@ -147,6 +148,7 @@ impl Action {
             Self::MoveCycle(_) => "move-cycle",
             Self::FocusMaster => "focus-master",
             Self::CenterWindow => "center-window",
+            Self::SetFloatingGeometry(_) => "set-floating-geometry",
             Self::ConsumeOrExpel(_) => "consume-or-expel",
             Self::GroupToggle => "group-toggle",
             Self::GroupJoin(_) => "group-join",
@@ -1428,6 +1430,9 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::MoveCycle(direction) => Action::MoveCycle(runtime_cycle(*direction)),
         BindingAction::FocusMaster => Action::FocusMaster,
         BindingAction::CenterWindow => Action::CenterWindow,
+        BindingAction::SetFloatingGeometry(preset) => {
+            Action::SetFloatingGeometry(Arc::clone(preset))
+        }
         BindingAction::ConsumeOrExpel(side) => Action::ConsumeOrExpel(runtime_side(*side)),
         BindingAction::MoveColumn(side) => Action::MoveColumn(runtime_side(*side)),
         BindingAction::FocusColumn(edge) => Action::FocusColumn(match edge {

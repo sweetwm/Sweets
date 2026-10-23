@@ -221,7 +221,7 @@ fn parse_rule(
             }
             "position" if api.accepts_opening() => {
                 opening_property = true;
-                position = Some(parse_position(value)?);
+                position = Some(parse_position(value, "window rule position")?);
                 Ok(())
             }
             "maximized" if api.accepts_opening() => {
@@ -704,55 +704,55 @@ fn parse_size(value: Value, context: &str) -> mlua::Result<RuleSize> {
     ))
 }
 
-fn parse_position(value: Value) -> mlua::Result<RulePosition> {
+pub(crate) fn parse_position(value: Value, context: &str) -> mlua::Result<RulePosition> {
     match value {
         Value::String(value) => {
-            let value = string_value(Value::String(value), "window rule position")?;
+            let value = string_value(Value::String(value), context)?;
             if value == "pointer" {
                 return Ok(RulePosition::Pointer);
             }
-            Ok(RulePosition::Anchor(parse_anchor(&value)?))
+            Ok(RulePosition::Anchor(parse_anchor(&value, context)?))
         }
         Value::Table(table) if table.raw_len() == 0 => {
             let mut count = 0;
             table.for_each::<Value, Value>(|key, _| {
                 count += 1;
-                let name = string_value(key, "window rule position key")?;
+                let name = string_value(key, &format!("{context} key"))?;
                 if !matches!(name.as_str(), "anchor" | "x" | "y") {
-                    return Err(schema_error(format!(
-                        "unknown window rule position field `{name}`"
-                    )));
+                    return Err(schema_error(format!("unknown {context} field `{name}`")));
                 }
                 Ok(())
             })?;
             if count != 3 {
-                return Err(schema_error(
-                    "window rule anchored position requires anchor, x, and y",
-                ));
+                return Err(schema_error(format!("{context} requires anchor, x, and y")));
             }
             let anchor = string_value(
                 table.raw_get::<Value>("anchor")?,
-                "window rule position anchor",
+                &format!("{context} anchor"),
             )?;
-            let x = parse_offset(table.raw_get::<Value>("x")?, "window rule position x")?;
-            let y = parse_offset(table.raw_get::<Value>("y")?, "window rule position y")?;
-            Ok(RulePosition::AnchoredOffset(parse_anchor(&anchor)?, x, y))
+            let x = parse_offset(table.raw_get::<Value>("x")?, &format!("{context} x"))?;
+            let y = parse_offset(table.raw_get::<Value>("y")?, &format!("{context} y"))?;
+            Ok(RulePosition::AnchoredOffset(
+                parse_anchor(&anchor, context)?,
+                x,
+                y,
+            ))
         }
         Value::Table(table) => {
-            validate_pair_shape(&table, "window rule position")?;
+            validate_pair_shape(&table, context)?;
             Ok(RulePosition::Coordinates(
-                parse_length(table.raw_get::<Value>(1)?, "window rule position x")?,
-                parse_length(table.raw_get::<Value>(2)?, "window rule position y")?,
+                parse_length(table.raw_get::<Value>(1)?, &format!("{context} x"))?,
+                parse_length(table.raw_get::<Value>(2)?, &format!("{context} y"))?,
             ))
         }
         value => Err(schema_error(format!(
-            "window rule position must be an anchor, pointer, pair, or anchored offset, got {}",
+            "{context} must be an anchor, pointer, pair, or anchored offset, got {}",
             value.type_name()
         ))),
     }
 }
 
-fn parse_anchor(value: &str) -> mlua::Result<WindowAnchor> {
+fn parse_anchor(value: &str, context: &str) -> mlua::Result<WindowAnchor> {
     match value {
         "center" => Ok(WindowAnchor::Center),
         "top-left" => Ok(WindowAnchor::TopLeft),
@@ -763,9 +763,7 @@ fn parse_anchor(value: &str) -> mlua::Result<WindowAnchor> {
         "bottom-left" => Ok(WindowAnchor::BottomLeft),
         "bottom" => Ok(WindowAnchor::Bottom),
         "bottom-right" => Ok(WindowAnchor::BottomRight),
-        _ => Err(schema_error(format!(
-            "unknown window rule position `{value}`"
-        ))),
+        _ => Err(schema_error(format!("unknown {context} `{value}`"))),
     }
 }
 
@@ -784,7 +782,7 @@ fn parse_offset(value: Value, field: &str) -> mlua::Result<RuleLength> {
         .ok_or_else(|| schema_error(format!("{field} must be finite and 0 through 16384")))
 }
 
-fn parse_length(value: Value, field: &str) -> mlua::Result<RuleLength> {
+pub(crate) fn parse_length(value: Value, field: &str) -> mlua::Result<RuleLength> {
     let number = match value {
         Value::Integer(value) => value as f64,
         Value::Number(value) => value,

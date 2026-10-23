@@ -1,4 +1,6 @@
 mod edge;
+pub(super) mod geometry;
+mod preset;
 
 use super::{
     DesktopState, Direction, ResizeAxis, ResizeDirection, ViewId, ViewLifecycle, ViewMode,

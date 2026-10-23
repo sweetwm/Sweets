@@ -325,6 +325,23 @@ impl State {
         changed
     }
 
+    pub(crate) fn set_focused_floating_geometry(
+        &mut self,
+        preset: &sweets_config::FloatingGeometryPreset,
+    ) -> bool {
+        if self.is_session_locked() || self.window_grab_active() {
+            debug!("floating geometry preset refused a locked session or active window grab");
+            return false;
+        }
+        let pointer = self.opening_pointer();
+        let changed = self.shell.set_focused_floating_geometry(preset, pointer);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
     pub(crate) fn grow_focused_floating_to_edge(&mut self, direction: Direction) -> bool {
         if self.is_session_locked() {
             debug!(

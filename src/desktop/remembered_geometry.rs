@@ -1,5 +1,6 @@
 use super::{
-    DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation, opening::clamp_contained,
+    DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation,
+    floating::geometry::clamp_contained,
 };
 use crate::layout::LayoutRect;
 
