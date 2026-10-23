@@ -1,9 +1,11 @@
+pub(crate) mod lua;
+mod path;
+
 use std::{
     collections::HashSet,
-    fs::{self, File, Metadata},
+    fs::{self, File},
     io::{self, Read},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 use crate::{
@@ -11,14 +13,16 @@ use crate::{
     source::{CONFIG_INCLUDE_DEPTH_LIMIT, CONFIG_SOURCE_AGGREGATE_BYTES, CONFIG_SOURCE_FILE_LIMIT},
 };
 
+use self::path::{PathStamp, SourceStamp, absolute_lexical, validate_relative};
+
 pub(crate) const MAX_SOURCE_BYTES: u64 = 256 * 1024;
-const MAX_CANONICAL_PATH_BYTES: usize = 4_096;
 
 pub(crate) struct SourceLoader {
     graph: ConfigSourceGraph,
     stack: Vec<SourceFrame>,
     loaded: HashSet<PathBuf>,
     stamps: Vec<SourceStamp>,
+    paths: Vec<PathStamp>,
     aggregate_bytes: u64,
     failure_path: Option<PathBuf>,
     source_limit_failure: bool,
@@ -41,6 +45,7 @@ impl SourceLoader {
             stack: Vec::new(),
             loaded: HashSet::new(),
             stamps: Vec::new(),
+            paths: Vec::new(),
             aggregate_bytes: 0,
             failure_path: None,
             source_limit_failure: false,
@@ -49,7 +54,7 @@ impl SourceLoader {
 
     pub(crate) fn enter_root(&mut self, path: &Path) -> Result<SourceFile, String> {
         let observed = absolute_lexical(path)?;
-        let canonical = self.resolve_source(observed, None)?;
+        let canonical = self.require_source(observed, None)?;
         let source = self.read_source(canonical, MAX_SOURCE_BYTES)?;
         let root = source
             .canonical
@@ -60,7 +65,11 @@ impl SourceLoader {
         Ok(source)
     }
 
-    pub(crate) fn enter_include(&mut self, argument: &str) -> Result<SourceFile, String> {
+    pub(crate) fn enter_include(
+        &mut self,
+        argument: &str,
+        optional: bool,
+    ) -> Result<Option<SourceFile>, String> {
         if self.stack.len().saturating_sub(1) >= CONFIG_INCLUDE_DEPTH_LIMIT {
             return Err(format!(
                 "include nesting exceeds the {CONFIG_INCLUDE_DEPTH_LIMIT}-file depth limit"
@@ -77,8 +86,14 @@ impl SourceLoader {
             .parent()
             .ok_or_else(|| "including source has no parent directory".to_owned())?
             .join(argument);
-        validate_path_length(&observed)?;
-        let canonical = self.resolve_source(observed, Some(&root))?;
+        let canonical = if optional {
+            let Some(canonical) = self.resolve_source(observed, Some(&root))? else {
+                return Ok(None);
+            };
+            canonical
+        } else {
+            self.require_source(observed, Some(&root))?
+        };
         if self.loaded.contains(&canonical) {
             let cycle = self.stack.iter().any(|entry| entry.canonical == canonical);
             return Err(format!(
@@ -93,7 +108,7 @@ impl SourceLoader {
         }
         let source = self.read_source(canonical, MAX_SOURCE_BYTES)?;
         self.push(source.canonical.clone(), root)?;
-        Ok(source)
+        Ok(Some(source))
     }
 
     /// reads a non-Lua file named relative to the current source, under the
@@ -110,8 +125,7 @@ impl SourceLoader {
             .parent()
             .ok_or_else(|| "including source has no parent directory".to_owned())?
             .join(argument);
-        validate_path_length(&observed)?;
-        let canonical = self.resolve_source(observed, Some(&root))?;
+        let canonical = self.require_source(observed, Some(&root))?;
         self.read_source(canonical, limit)
     }
 
@@ -134,20 +148,17 @@ impl SourceLoader {
     }
 
     pub(crate) fn verify_unchanged(&self) -> Result<(), String> {
-        for source in self.graph.sources() {
-            let Some(canonical) = source.canonical() else {
-                continue;
-            };
-            let current = source.observed().canonicalize().map_err(|error| {
+        for stamp in &self.paths {
+            let current = PathStamp::read(&stamp.observed).map_err(|error| {
                 format!(
                     "configuration source changed during evaluation at {}: {error}",
-                    source.observed().display()
+                    stamp.observed.display()
                 )
             })?;
-            if current != canonical {
+            if current != *stamp {
                 return Err(format!(
-                    "configuration symlink changed during evaluation at {}; retry after saves settle",
-                    source.observed().display()
+                    "configuration source changed during evaluation at {}; retry after saves settle",
+                    stamp.observed.display()
                 ));
             }
         }
@@ -176,31 +187,82 @@ impl SourceLoader {
         &mut self,
         observed: PathBuf,
         permitted_root: Option<&Path>,
-    ) -> Result<PathBuf, String> {
-        let graph_index = self.graph.record_attempt(observed.clone());
-        let canonical = observed.canonicalize().map_err(|error| {
+    ) -> Result<Option<PathBuf>, String> {
+        let graph_index = self
+            .graph
+            .record_attempt(observed.clone())
+            .inspect_err(|_| {
+                self.mark_failure(&observed);
+            })?;
+        let stamp = PathStamp::read(&observed).map_err(|error| {
             self.mark_failure(&observed);
-            if error.kind() == io::ErrorKind::NotFound {
-                self.graph.mark_missing(graph_index);
-            }
             format!(
                 "cannot resolve configuration source {}: {error}",
                 observed.display()
             )
         })?;
-        validate_path_length(&canonical)?;
-        if permitted_root.is_some_and(|root| !canonical.starts_with(root)) {
+        if permitted_root.is_some_and(|root| !stamp.target.starts_with(root)) {
             self.mark_failure(&observed);
             return Err(format!(
                 "include target escapes permitted root {}",
                 permitted_root.unwrap_or(Path::new("")).display()
             ));
         }
-        self.graph.resolve(graph_index, canonical.clone());
+        let dependencies = stamp
+            .dependencies
+            .iter()
+            .filter(|path| permitted_root.is_none_or(|root| path.starts_with(root)))
+            .cloned()
+            .collect();
+        self.graph.record_dependencies(graph_index, dependencies);
+        let canonical = stamp.present.then(|| stamp.target.clone());
+        if let Some(canonical) = &canonical {
+            self.graph.resolve(graph_index, canonical.clone());
+        } else {
+            self.graph.mark_missing(graph_index);
+        }
+        if let Some(previous) = self
+            .paths
+            .iter()
+            .find(|path| path.observed == stamp.observed)
+        {
+            if *previous != stamp {
+                self.mark_failure(&observed);
+                return Err(
+                    "configuration source changed during evaluation; retry after saves settle"
+                        .to_owned(),
+                );
+            }
+        } else {
+            self.paths.push(stamp);
+        }
         Ok(canonical)
     }
 
+    fn require_source(
+        &mut self,
+        observed: PathBuf,
+        permitted_root: Option<&Path>,
+    ) -> Result<PathBuf, String> {
+        self.resolve_source(observed.clone(), permitted_root)?
+            .ok_or_else(|| {
+                self.mark_failure(&observed);
+                format!(
+                    "cannot resolve configuration source {}: file not found",
+                    observed.display()
+                )
+            })
+    }
+
     fn read_source(&mut self, canonical: PathBuf, limit: u64) -> Result<SourceFile, String> {
+        let regular = fs::metadata(&canonical).map_err(|error| {
+            self.mark_failure(&canonical);
+            format!("cannot inspect configuration source: {error}")
+        })?;
+        if !regular.is_file() {
+            self.mark_failure(&canonical);
+            return Err("configuration source must be a regular file".to_owned());
+        }
         let file = File::open(&canonical).map_err(|error| {
             self.mark_failure(&canonical);
             format!("cannot open configuration source: {error}")
@@ -276,45 +338,6 @@ impl SourceLoader {
     }
 }
 
-fn absolute_lexical(path: &Path) -> Result<PathBuf, String> {
-    if !path.is_absolute() {
-        return Err(format!(
-            "configuration path must be absolute: {}",
-            path.display()
-        ));
-    }
-    validate_path_length(path)?;
-    Ok(path.to_path_buf())
-}
-
-fn validate_relative(argument: &str) -> Result<(), String> {
-    if argument.is_empty() {
-        return Err("include path must not be empty".to_owned());
-    }
-    let path = Path::new(argument);
-    if path.is_absolute() {
-        return Err("include path must be relative".to_owned());
-    }
-    if path.components().any(|component| {
-        matches!(
-            component,
-            Component::ParentDir | Component::RootDir | Component::Prefix(_)
-        )
-    }) {
-        return Err("include path must not contain `..` or escape its root".to_owned());
-    }
-    validate_path_length(path)
-}
-
-fn validate_path_length(path: &Path) -> Result<(), String> {
-    if path.as_os_str().as_bytes().len() > MAX_CANONICAL_PATH_BYTES {
-        return Err(format!(
-            "configuration path exceeds {MAX_CANONICAL_PATH_BYTES} bytes"
-        ));
-    }
-    Ok(())
-}
-
 fn read_bounded(file: File, limit: u64) -> io::Result<Vec<u8>> {
     let mut source = Vec::new();
     file.take(limit + 1).read_to_end(&mut source)?;
@@ -327,90 +350,5 @@ fn read_bounded(file: File, limit: u64) -> io::Result<Vec<u8>> {
     Ok(source)
 }
 
-struct SourceStamp {
-    path: PathBuf,
-    device: u64,
-    inode: u64,
-    size: u64,
-    modified_seconds: i64,
-    modified_nanoseconds: i64,
-}
-
-impl SourceStamp {
-    fn new(path: PathBuf, metadata: &Metadata) -> Self {
-        Self {
-            path,
-            device: metadata.dev(),
-            inode: metadata.ino(),
-            size: metadata.size(),
-            modified_seconds: metadata.mtime(),
-            modified_nanoseconds: metadata.mtime_nsec(),
-        }
-    }
-
-    fn matches(&self, metadata: &Metadata) -> bool {
-        self.device == metadata.dev()
-            && self.inode == metadata.ino()
-            && self.size == metadata.size()
-            && self.modified_seconds == metadata.mtime()
-            && self.modified_nanoseconds == metadata.mtime_nsec()
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use std::{
-        fs,
-        sync::atomic::{AtomicU64, Ordering},
-    };
-
-    use super::SourceLoader;
-
-    static TEST_ID: AtomicU64 = AtomicU64::new(0);
-
-    #[test]
-    fn source_replacement_during_evaluation_is_retryable() {
-        use std::os::unix::fs::symlink;
-
-        let id = TEST_ID.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "sweets-config-source-stamp-{}-{id}",
-            std::process::id()
-        ));
-        fs::create_dir(&directory)
-            .unwrap_or_else(|error| panic!("failed to create fixture: {error}"));
-        let path = directory.join("sweets.lua");
-        fs::write(&path, "sweets.gaps({ inner = 1 })")
-            .unwrap_or_else(|error| panic!("failed to write fixture: {error}"));
-
-        let mut loader = SourceLoader::new();
-        loader
-            .enter_root(&path)
-            .unwrap_or_else(|error| panic!("failed to read fixture: {error}"));
-        fs::write(&path, "sweets.gaps({ inner = 222 })")
-            .unwrap_or_else(|error| panic!("failed to replace fixture: {error}"));
-        assert!(loader.verify_unchanged().is_err());
-
-        let first = directory.join("first.lua");
-        let second = directory.join("second.lua");
-        let link = directory.join("linked.lua");
-        fs::write(&first, "sweets.gaps({ inner = 1 })")
-            .unwrap_or_else(|error| panic!("failed to write first target: {error}"));
-        fs::write(&second, "sweets.gaps({ inner = 2 })")
-            .unwrap_or_else(|error| panic!("failed to write second target: {error}"));
-        symlink(&first, &link)
-            .unwrap_or_else(|error| panic!("failed to create source link: {error}"));
-        let mut linked_loader = SourceLoader::new();
-        linked_loader
-            .enter_root(&link)
-            .unwrap_or_else(|error| panic!("failed to read linked fixture: {error}"));
-        fs::remove_file(&link)
-            .unwrap_or_else(|error| panic!("failed to remove source link: {error}"));
-        symlink(&second, &link)
-            .unwrap_or_else(|error| panic!("failed to retarget source link: {error}"));
-        assert!(linked_loader.verify_unchanged().is_err());
-
-        fs::remove_dir_all(directory)
-            .unwrap_or_else(|error| panic!("failed to remove fixture: {error}"));
-    }
-}
+mod tests;

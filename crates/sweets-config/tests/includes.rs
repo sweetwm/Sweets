@@ -172,6 +172,11 @@ fn include_resource_limits_are_candidate_wide() -> Result<(), Box<dyn Error>> {
     }
     many.write("sweets.lua", &root)?;
     assert_error_contains(&many.path("sweets.lua"), "source count exceeds");
+    let missing = (0..CONFIG_SOURCE_FILE_LIMIT)
+        .map(|index| format!("sweets.include('absent-{index}.lua', {{ optional = true }})\n"))
+        .collect::<String>();
+    many.write("sweets.lua", &missing)?;
+    assert_error_contains(&many.path("sweets.lua"), "source count exceeds");
 
     let aggregate = Fixture::new("aggregate")?;
     aggregate.write(
@@ -191,7 +196,10 @@ fn include_resource_limits_are_candidate_wide() -> Result<(), Box<dyn Error>> {
     assert_eq!(error.kind(), ConfigErrorKind::SourceTooLarge);
 
     let slow = Fixture::new("slow")?;
-    slow.write("sweets.lua", r#"sweets.include("loop.lua")"#)?;
+    slow.write(
+        "sweets.lua",
+        r#"sweets.include("loop.lua", { optional = true })"#,
+    )?;
     slow.write("loop.lua", "while true do end")?;
     assert_error_contains(&slow.path("sweets.lua"), "configuration resource limit");
     Ok(())
@@ -292,6 +300,110 @@ fn animation_shaders_load_through_the_source_boundary() -> Result<(), Box<dyn Er
     for (source, expected) in rejected {
         fixture.write("sweets.lua", &source)?;
         assert_error_contains(&fixture.path("sweets.lua"), expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn optional_absence_retains_safe_creation_dependencies() -> Result<(), Box<dyn Error>> {
+    use std::os::unix::fs::symlink;
+
+    let fixture = Fixture::new("optional")?;
+    fixture.write(
+        "sweets.lua",
+        r#"sweets.include("alias.lua", { optional = true })"#,
+    )?;
+    symlink("parts/machine.lua", fixture.path("alias.lua"))?;
+    let attempt = load_explicit_attempt(fixture.path("sweets.lua"))?;
+    let graph = attempt.source_graph();
+    assert_eq!(graph.sources().len(), 2);
+    assert!(graph.sources()[1].canonical().is_none());
+    assert!(graph.sources()[1].retry_on_creation());
+    assert!(
+        attempt
+            .watch_paths()
+            .contains(&fixture.path("parts/machine.lua"))
+    );
+    assert!(attempt.into_result().is_ok());
+
+    fixture.write("parts/machine.lua", "sweets.gaps({ inner = 23 })")?;
+    let loaded = load_explicit(fixture.path("sweets.lua"))?;
+    assert_eq!(loaded.gaps().inner(), 23);
+    fixture.write("parts/machine.lua", "sweets.gaps({ inner = 'invalid' })")?;
+    assert_error_contains(&fixture.path("sweets.lua"), "inner");
+
+    fs::remove_file(fixture.path("parts/machine.lua"))?;
+    fs::remove_file(fixture.path("alias.lua"))?;
+    fixture.write("parts/inside.lua", "sweets.gaps({ inner = 29 })")?;
+    symlink("parts/absent/../inside.lua", fixture.path("alias.lua"))?;
+    let attempt = load_explicit_attempt(fixture.path("sweets.lua"))?;
+    assert!(
+        attempt
+            .watch_paths()
+            .contains(&fixture.path("parts/absent"))
+    );
+    assert!(attempt.into_result().is_ok());
+    fs::create_dir(fixture.path("parts/absent"))?;
+    assert_eq!(
+        load_explicit(fixture.path("sweets.lua"))?.gaps().inner(),
+        29
+    );
+    fs::remove_file(fixture.path("alias.lua"))?;
+    symlink("../missing-outside.lua", fixture.path("alias.lua"))?;
+    let attempt = load_explicit_attempt(fixture.path("sweets.lua"))?;
+    assert!(
+        attempt
+            .watch_paths()
+            .iter()
+            .all(|path| path.starts_with(&fixture.root))
+    );
+    assert!(
+        attempt
+            .into_result()
+            .expect_err("missing escape")
+            .to_string()
+            .contains("escapes permitted root")
+    );
+    Ok(())
+}
+
+#[test]
+fn optional_only_ignores_missing_sources_and_validates_its_options() -> Result<(), Box<dyn Error>> {
+    use std::os::unix::{
+        fs::{PermissionsExt, symlink},
+        net::UnixListener,
+    };
+
+    let fixture = Fixture::new("optional-errors")?;
+    for call in [
+        "sweets.include()",
+        "sweets.include('absent', {}, true)",
+        "sweets.include('absent', true)",
+        "sweets.include('absent', {optional='yes'})",
+        "sweets.include('absent', {typo=true})",
+        "sweets.include('absent', {[1]=true})",
+        "sweets.include('absent', {optional=false})",
+        "sweets.include('../absent', {optional=true})",
+    ] {
+        fixture.write("sweets.lua", call)?;
+        assert!(load_explicit(fixture.path("sweets.lua")).is_err(), "{call}");
+    }
+    fixture.write("sweets.lua", "sweets.include('leaf', {optional=true})")?;
+    fs::create_dir(fixture.path("leaf"))?;
+    assert_error_contains(&fixture.path("sweets.lua"), "regular file");
+    fs::remove_dir(fixture.path("leaf"))?;
+    let socket = UnixListener::bind(fixture.path("leaf"))?;
+    assert_error_contains(&fixture.path("sweets.lua"), "regular file");
+    drop(socket);
+    fs::remove_file(fixture.path("leaf"))?;
+    symlink("leaf", fixture.path("leaf"))?;
+    assert!(load_explicit(fixture.path("sweets.lua")).is_err());
+    fs::remove_file(fixture.path("leaf"))?;
+    fixture.write("leaf", "not valid Lua !")?;
+    assert!(load_explicit(fixture.path("sweets.lua")).is_err());
+    fs::set_permissions(fixture.path("leaf"), fs::Permissions::from_mode(0o000))?;
+    if fs::File::open(fixture.path("leaf")).is_err() {
+        assert_error_contains(&fixture.path("sweets.lua"), "cannot open");
     }
     Ok(())
 }

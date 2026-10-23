@@ -41,7 +41,7 @@ impl State {
                 generation,
                 error,
                 watch_paths,
-                retry_paths,
+                mut retry_paths,
                 source_graph,
             } => {
                 let notification = ConfigErrorBarContent::from_config_error(&error);
@@ -52,6 +52,11 @@ impl State {
                     watch_paths,
                     source_graph,
                 );
+                for path in self.active_config.retry_paths() {
+                    if !retry_paths.contains(&path) {
+                        retry_paths.push(path);
+                    }
+                }
                 self.config_watcher
                     .replace_paths(self.active_config.watch_paths(), retry_paths);
                 let notify = self.active_config.current().notify().clone();
@@ -105,8 +110,10 @@ impl State {
                     watch_paths,
                     source_graph,
                 );
-                self.config_watcher
-                    .replace_paths(self.active_config.watch_paths(), Vec::new());
+                self.config_watcher.replace_paths(
+                    self.active_config.watch_paths(),
+                    self.active_config.retry_paths(),
+                );
                 let notify = self.active_config.current().notify().clone();
                 self.show_config_error(notification, &notify);
                 warn!(
@@ -136,8 +143,10 @@ impl State {
             // an open list reads the committed set, which is only now current
             self.refresh_bindings_overlay_content();
         }
-        self.config_watcher
-            .replace_paths(self.active_config.watch_paths(), Vec::new());
+        self.config_watcher.replace_paths(
+            self.active_config.watch_paths(),
+            self.active_config.retry_paths(),
+        );
         if permissions_differ {
             // a reload can come from anything that can write the config file,
             // so it must not be able to widen the policy

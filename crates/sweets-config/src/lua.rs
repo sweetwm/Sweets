@@ -379,7 +379,7 @@ fn install_api(
 ) -> mlua::Result<()> {
     let sweets = lua.create_table()?;
 
-    install_include(lua, &sweets, sources)?;
+    crate::include::lua::install(lua, &sweets, sources)?;
     let general = Rc::clone(&candidate);
     sweets.set(
         "general",
@@ -463,43 +463,6 @@ fn install_api(
     crate::permission::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::output::lua::install(lua, &sweets, candidate)?;
     lua.globals().set("sweets", sweets)
-}
-
-fn install_include(
-    lua: &Lua,
-    sweets: &Table,
-    sources: Option<Rc<RefCell<SourceLoader>>>,
-) -> mlua::Result<()> {
-    let Some(sources) = sources else {
-        return sweets.set(
-            "include",
-            lua.create_function(|_, _: Value| {
-                Err::<(), _>(schema_error(
-                    "sweets.include requires a configuration loaded from a file",
-                ))
-            })?,
-        );
-    };
-    sweets.set(
-        "include",
-        lua.create_function(move |lua, value: Value| {
-            let argument = string_value(value, "include path")?;
-            let source = sources
-                .borrow_mut()
-                .enter_include(&argument)
-                .map_err(schema_error)?;
-            let result = lua
-                .load(&source.bytes)
-                .set_name(source.canonical.to_string_lossy())
-                .set_mode(ChunkMode::Text)
-                .exec();
-            if result.is_err() {
-                sources.borrow_mut().mark_failure(&source.canonical);
-            }
-            sources.borrow_mut().leave();
-            result
-        })?,
-    )
 }
 
 fn parse_xwayland(table: Table, config: &mut Config) -> mlua::Result<()> {

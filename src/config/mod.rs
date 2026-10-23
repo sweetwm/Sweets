@@ -213,6 +213,16 @@ impl ActiveConfig {
         paths
     }
 
+    pub(crate) fn retry_paths(&self) -> Vec<PathBuf> {
+        let mut paths = self.source_graph.retry_paths();
+        for path in self.failed_source_graph.retry_paths() {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        paths
+    }
+
     pub(crate) fn ipc_reload_event(&self) -> sweets_ipc::ConfigEvent {
         sweets_ipc::ConfigEvent {
             generation: self.completed_generation,
