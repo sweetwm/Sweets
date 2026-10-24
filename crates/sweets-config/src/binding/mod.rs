@@ -328,6 +328,8 @@ pub enum BindingAction {
     MoveColumn(ColumnSide),
     FocusColumn(ColumnEdge),
     CycleColumnWidth(CycleDirection),
+    CycleMemberSize(CycleDirection),
+    ResetMemberSize,
     ToggleFullWidth,
     ExpandColumn,
     CycleLayout(CycleDirection),

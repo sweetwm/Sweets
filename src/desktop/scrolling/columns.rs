@@ -79,7 +79,7 @@ impl DesktopState {
                     minimum_height: hints
                         .minimum
                         .and_then(|size| outer(axes.across_size(size)))
-                        .unwrap_or(0),
+                        .unwrap_or(frame.saturating_add(1)),
                 }
             })
             .collect();

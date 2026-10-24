@@ -487,6 +487,12 @@ impl State {
                 input::Action::FocusColumn(edge) => {
                     self.focus_column_edge(edge);
                 }
+                input::Action::CycleMemberSize(direction) => {
+                    self.size_column(crate::desktop::ColumnSizing::CycleMember(direction));
+                }
+                input::Action::ResetMemberSize => {
+                    self.size_column(crate::desktop::ColumnSizing::ResetMember);
+                }
                 input::Action::CycleColumnWidth(direction) => {
                     self.size_column(crate::desktop::ColumnSizing::Cycle(direction));
                 }

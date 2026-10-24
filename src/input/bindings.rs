@@ -58,6 +58,8 @@ pub(crate) enum Action {
     MoveColumn(ColumnSide),
     FocusColumn(ColumnEdge),
     CycleColumnWidth(CycleDirection),
+    CycleMemberSize(CycleDirection),
+    ResetMemberSize,
     ToggleFullWidth,
     ExpandColumn,
     MoveFloating(Direction, crate::desktop::FloatingMove),
@@ -158,6 +160,8 @@ impl Action {
             Self::MoveColumn(_) => "move-column",
             Self::FocusColumn(_) => "focus-column",
             Self::CycleColumnWidth(_) => "cycle-column-width",
+            Self::CycleMemberSize(_) => "cycle-member-size",
+            Self::ResetMemberSize => "reset-member-size",
             Self::ToggleFullWidth => "toggle-full-width",
             Self::ExpandColumn => "expand-column",
             Self::MoveFloating(_, _) => "move-floating",
@@ -1439,6 +1443,10 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
             ConfigColumnEdge::First => ColumnEdge::First,
             ConfigColumnEdge::Last => ColumnEdge::Last,
         }),
+        BindingAction::CycleMemberSize(direction) => {
+            Action::CycleMemberSize(runtime_cycle(*direction))
+        }
+        BindingAction::ResetMemberSize => Action::ResetMemberSize,
         BindingAction::CycleColumnWidth(direction) => {
             Action::CycleColumnWidth(runtime_cycle(*direction))
         }

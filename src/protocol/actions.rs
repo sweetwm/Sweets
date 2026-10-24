@@ -236,7 +236,7 @@ impl State {
         changed
     }
 
-    /// changes the width of the focused windows column
+    /// changes the focused scrolling column or slot size
     pub(crate) fn size_column(&mut self, sizing: ColumnSizing) -> bool {
         if self.is_session_locked() {
             return false;

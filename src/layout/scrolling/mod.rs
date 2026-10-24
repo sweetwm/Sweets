@@ -8,6 +8,7 @@ use super::{
 };
 
 mod axes;
+mod member;
 mod pointer;
 mod sizing;
 
