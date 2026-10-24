@@ -398,3 +398,75 @@ fn direct_viewport_input_preserves_an_interrupted_zoom() {
     assert_eq!(viewport.progress("A", false), 1.0);
     assert!(!viewport.paces("A"));
 }
+
+#[test]
+fn camera_adds_only_shown_members_even_when_their_workspace_is_hidden() {
+    for showing in [true, false] {
+        let mut shell = crate::shell::ShellState::default();
+        let bounds = LayoutRect::new((0, 0), (1000, 700));
+        shell
+            .desktop
+            .sync_outputs(vec![crate::desktop::OutputDescriptor::new(
+                crate::desktop::OutputIdentity::new("only", "", "", ""),
+                "only".to_owned(),
+                bounds,
+            )]);
+        shell.set_overview_output_scales(vec![("only".to_owned(), 1.0)]);
+        let first = shell.desktop.create_view(false).expect("workspace");
+        assert!(shell.desktop.map_view(first));
+        assert!(shell.desktop.group_toggle());
+        let mut members = vec![first];
+        for _ in 0..2 {
+            let member = shell.desktop.create_view(false).expect("workspace");
+            let group = shell.desktop.resolve_opening_group(member);
+            assert!(group.is_some());
+            shell.desktop.stage_opening_group(member, group);
+            assert!(shell.desktop.map_view(member));
+            members.push(member);
+        }
+        let minimized = shell.desktop.create_view(false).expect("workspace");
+        assert!(shell.desktop.map_view(minimized));
+        assert!(shell.desktop.set_minimized(minimized, true));
+        let shown = shell.desktop.group_shown(first).expect("shown tab");
+        assert!(
+            shell
+                .desktop
+                .switch_workspace(WorkspaceId::from_number(2).expect("two"))
+        );
+        let peer = shell.desktop.create_view(false).expect("workspace");
+        assert!(shell.desktop.map_view(peer));
+        assert!(
+            shell
+                .desktop
+                .switch_workspace(WorkspaceId::from_number(1).expect("one"))
+        );
+        shell.desktop.set_overview_open(true);
+        let grid = shell.overview_grid();
+        let spec = sweets_config::Config::default().animations().overview();
+        shell.presentation.overview = Some(OverviewTransition::new(
+            TransitionGeneration::FIRST.next(),
+            spec,
+            super::OverviewIntent {
+                showing,
+                source_open: !showing,
+                drive: None,
+                target: None,
+                source: None,
+                motion: Default::default(),
+                freeze_zoom: false,
+            },
+            grid,
+            vec![("only".to_owned(), bounds)],
+            None,
+        ));
+        shell.desktop.set_overview_open(showing);
+        let order = shell.visual_presentation_order();
+        assert!(order.contains(&shown));
+        assert!(
+            order.contains(&peer),
+            "closing must retain the other workspace"
+        );
+        assert!(members.iter().all(|id| *id == shown || !order.contains(id)));
+        assert!(!order.contains(&minimized));
+    }
+}

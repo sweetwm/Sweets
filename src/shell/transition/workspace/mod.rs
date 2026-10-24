@@ -250,7 +250,7 @@ impl ShellState {
         if let Some(transition) = &self.presentation.overview {
             for tile in &transition.grid {
                 for id in &tile.views {
-                    if !ready.contains(id) {
+                    if !ready.contains(id) && self.desktop.is_shown_in_workspace(*id) {
                         ready.push(*id);
                     }
                 }
