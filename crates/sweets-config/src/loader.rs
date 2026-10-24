@@ -1158,6 +1158,37 @@ mod tests {
     }
 
     #[test]
+    fn xwayland_primary_preference_inherits_and_can_be_cleared() {
+        let directory = test_directory();
+        let system = directory.join("system.lua");
+        let user = directory.join("user.lua");
+        std::fs::write(
+            &system,
+            r#"sweets.xwayland({enabled=true, primary_output="DP-2"})"#,
+        )
+        .expect("write installed XWayland policy");
+        for (fields, expected) in [
+            ("", Some("DP-2")),
+            ("primary_output=false", None),
+            (r#"primary_output="DP-1""#, Some("DP-1")),
+        ] {
+            std::fs::write(&user, format!("sweets.xwayland({{{fields}}})"))
+                .expect("write user XWayland policy");
+            let loaded = load_paths(user.clone(), Some(system.clone()))
+                .expect("load layered XWayland policy");
+            assert!(loaded.config().xwayland().enabled());
+            assert_eq!(
+                loaded
+                    .config()
+                    .xwayland()
+                    .primary_output()
+                    .and_then(crate::MonitorSelector::connector),
+                expected,
+            );
+        }
+    }
+
+    #[test]
     fn mode_unmatched_policy_inherits_until_a_later_layer_sets_it() {
         let directory = test_directory();
         let system = directory.join("system.lua");

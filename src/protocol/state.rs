@@ -368,6 +368,7 @@ impl State {
             }),
             xwayland_client,
             x11_client_scale: 1.0,
+            x11_primary_output: config.xwayland().primary_output().cloned(),
             xwm: None,
         })
     }

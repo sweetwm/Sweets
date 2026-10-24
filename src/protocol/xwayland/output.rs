@@ -40,8 +40,15 @@ impl State {
     }
 
     pub(in crate::protocol) fn sync_x11_output_policy(&mut self) {
-        let selected = self.shell.selected_output_name().map(str::to_owned);
-        let output = selected.as_deref().and_then(|name| {
+        let preferred = self
+            .x11_primary_output
+            .as_ref()
+            .and_then(|selector| self.shell.output_matching(selector));
+        if self.x11_primary_output.is_some() && preferred.is_none() {
+            debug!(preference = ?self.x11_primary_output, "XWayland primary target unavailable; using selected output");
+        }
+        let selected = preferred.or_else(|| self.shell.selected_output_name());
+        let output = selected.and_then(|name| {
             self.outputs
                 .iter()
                 .find(|output| output.output.name() == name)
@@ -52,7 +59,27 @@ impl State {
         };
         if let Err(error) = xwm.set_randr_primary_output(output.as_ref()) {
             debug!(%error, ?selected, "XWayland RandR primary output is not ready yet");
+            return;
         }
+        // Smithay queues the write; its getter flushes the same connection.
+        match xwm.get_randr_primary_output() {
+            Ok(actual) => debug!(
+                ?selected,
+                ?actual,
+                "published XWayland RandR primary output"
+            ),
+            Err(error) => {
+                debug!(%error, ?selected, "could not verify XWayland RandR primary output")
+            }
+        }
+    }
+
+    pub(crate) fn replace_x11_primary_output(
+        &mut self,
+        selector: Option<&sweets_config::MonitorSelector>,
+    ) {
+        self.x11_primary_output = selector.cloned();
+        self.sync_x11_output_policy();
     }
 
     pub(crate) fn reassert_x11_primary_output(&mut self) {

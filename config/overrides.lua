@@ -30,9 +30,10 @@
 
 
 -- Enable the private rootless XWayland server for X11 apps.
--- Requires Xwayland 24.1.0+; changing this setting needs a restart.
+-- Requires Xwayland 24.1.0+; changing enabled needs a restart.
 -- sweets.xwayland({
 --     enabled = false,
+--     primary_output = "DP-2", -- Reloads live; false clears the preference.
 -- })
 
 

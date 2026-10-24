@@ -234,6 +234,7 @@ impl State {
             environment_changed = report.environment_changed,
             startup_changed = report.startup_changed,
             xwayland_restart_required = report.xwayland_restart_required,
+            x11_primary_output_changed = report.x11_primary_output_changed,
             "config reload applied"
         );
     }
@@ -369,7 +370,10 @@ impl State {
         let layer_rules_changed = candidate.layer_rules() != previous.layer_rules();
         let environment_changed = candidate.environment() != previous.environment();
         let startup_changed = candidate.startup_commands() != previous.startup_commands();
-        let xwayland_restart_required = candidate.xwayland() != previous.xwayland();
+        let xwayland_restart_required =
+            candidate.xwayland().enabled() != previous.xwayland().enabled();
+        let x11_primary_output_changed =
+            candidate.xwayland().primary_output() != previous.xwayland().primary_output();
         if monitor_rules_changed {
             self.backend
                 .validate_monitor_rules(candidate.monitor_rules())?;
@@ -418,6 +422,9 @@ impl State {
         self.clear_stacking_overrides();
         self.clear_opacity_overrides();
         self.clear_gaps_overrides();
+        if x11_primary_output_changed {
+            self.replace_x11_primary_output(candidate.xwayland().primary_output());
+        }
         if input_changed {
             self.backend.replace_input_config(candidate.input());
         }
@@ -742,6 +749,7 @@ impl State {
             environment_changed,
             startup_changed,
             xwayland_restart_required,
+            x11_primary_output_changed,
         })
     }
 }
@@ -820,6 +828,7 @@ struct ConfigApplyReport {
     environment_changed: bool,
     startup_changed: bool,
     xwayland_restart_required: bool,
+    x11_primary_output_changed: bool,
 }
 
 impl ConfigApplyReport {
@@ -885,6 +894,7 @@ impl ConfigApplyReport {
             || self.environment_changed
             || self.startup_changed
             || self.xwayland_restart_required
+            || self.x11_primary_output_changed
     }
 
     fn visible_desktop_changed(&self) -> bool {
