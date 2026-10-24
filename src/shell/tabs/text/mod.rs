@@ -128,7 +128,12 @@ impl ShellState {
                     let title = crate::notify::bounded_text(title, 512, "…")
                         .chars()
                         .map(|c| if c.is_control() { ' ' } else { c })
-                        .collect();
+                        .collect::<String>();
+                    let title = if bar.locked && *member == bar.shown {
+                        format!("[locked] {title}")
+                    } else {
+                        title
+                    };
                     let icon = bar
                         .config
                         .icons()

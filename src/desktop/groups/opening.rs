@@ -42,6 +42,7 @@ impl DesktopState {
             || view.presentation != ViewPresentation::Normal
             || view.workspace != anchor.workspace
             || anchor.group != Some(placement.group)
+            || !self.group_accepts_member(placement.group)
             || !self.is_normal_tiled_participant(placement.after)
             || self.is_covering(placement.after)
         {

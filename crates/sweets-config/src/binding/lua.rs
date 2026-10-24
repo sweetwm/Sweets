@@ -781,6 +781,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::ToggleFullWidth
     } else if name.eq_ignore_ascii_case("group_toggle") {
         BindingAction::GroupToggle
+    } else if name.eq_ignore_ascii_case("group_lock_toggle") {
+        BindingAction::GroupLockToggle
     } else if name.eq_ignore_ascii_case("group_leave") {
         BindingAction::GroupLeave
     } else if let Some(direction) = named_direction(name, "group_join_") {

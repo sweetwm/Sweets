@@ -49,6 +49,9 @@ impl ShellState {
         self.sync_toplevel_configures();
         true
     }
+    pub(crate) fn group_lock_toggle(&mut self) -> bool {
+        self.change_group(DesktopState::group_lock_toggle)
+    }
     pub(crate) fn group_leave(&mut self) -> bool {
         self.change_group(DesktopState::group_leave)
     }

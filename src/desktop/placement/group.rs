@@ -35,7 +35,7 @@ impl DesktopState {
         member: crate::desktop::ViewId,
     ) -> Option<bool> {
         let source = self.workspace_for_view(id)?;
-        if !self.is_floating(id) || self.view(member)?.group.is_none() {
+        if !self.is_floating(id) || !self.group_accepts_member(self.view(member)?.group?) {
             return None;
         }
         if !self.set_view_floating(id, false, (1, 1)) {
@@ -60,6 +60,9 @@ impl DesktopState {
         let Some(group) = view.group else {
             return false;
         };
+        if !self.group_accepts_member(group) {
+            return false;
+        }
         let weights = view.slot_weights();
         let width = view.column_width;
         let Some(index) = self

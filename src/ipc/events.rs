@@ -331,21 +331,31 @@ mod tests {
         tracker.seed(state.clone());
         for group in [
             Some(sweets_ipc::WindowGroupSnapshot {
+                locked: false,
                 id: 1,
                 index: 0,
                 shown: true,
             }),
             Some(sweets_ipc::WindowGroupSnapshot {
+                locked: false,
                 id: 1,
                 index: 0,
                 shown: false,
             }),
             Some(sweets_ipc::WindowGroupSnapshot {
+                locked: false,
                 id: 1,
                 index: 1,
                 shown: false,
             }),
             Some(sweets_ipc::WindowGroupSnapshot {
+                locked: true,
+                id: 1,
+                index: 1,
+                shown: false,
+            }),
+            Some(sweets_ipc::WindowGroupSnapshot {
+                locked: false,
                 id: 2,
                 index: 1,
                 shown: false,

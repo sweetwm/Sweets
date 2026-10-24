@@ -257,6 +257,7 @@ impl DirectCommand {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BindingAction {
     GroupToggle,
+    GroupLockToggle,
     GroupJoin(Direction),
     GroupLeave,
     Tab(crate::TabSelection),

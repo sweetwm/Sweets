@@ -29,6 +29,7 @@ use crate::desktop::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Action {
     GroupToggle,
+    GroupLockToggle,
     GroupJoin(Direction),
     GroupLeave,
     Tab(crate::desktop::TabSelection),
@@ -153,6 +154,7 @@ impl Action {
             Self::SetFloatingGeometry(_) => "set-floating-geometry",
             Self::ConsumeOrExpel(_) => "consume-or-expel",
             Self::GroupToggle => "group-toggle",
+            Self::GroupLockToggle => "group-lock-toggle",
             Self::GroupJoin(_) => "group-join",
             Self::GroupLeave => "group-leave",
             Self::Tab(_) => "tab",
@@ -1452,6 +1454,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         }
         BindingAction::ToggleFullWidth => Action::ToggleFullWidth,
         BindingAction::GroupToggle => Action::GroupToggle,
+        BindingAction::GroupLockToggle => Action::GroupLockToggle,
         BindingAction::GroupJoin(direction) => Action::GroupJoin(runtime_direction(*direction)),
         BindingAction::GroupLeave => Action::GroupLeave,
         BindingAction::Tab(selection) => Action::Tab(match selection {

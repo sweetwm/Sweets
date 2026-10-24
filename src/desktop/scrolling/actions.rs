@@ -326,6 +326,9 @@ impl DesktopState {
             .first()
             .and_then(|id| self.view(*id))
             .and_then(|view| view.group);
+        if target_group.is_some_and(|group| !self.group_accepts_member(group)) {
+            return false;
+        }
         let weights = target
             .members
             .first()

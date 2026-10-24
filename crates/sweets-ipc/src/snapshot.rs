@@ -213,6 +213,8 @@ pub struct WindowGroupSnapshot {
     pub id: u64,
     pub index: usize,
     pub shown: bool,
+    /// Whether this group refuses incoming members.
+    pub locked: bool,
 }
 
 /// one window's committed `xdg-toplevel-icon-v1` state
