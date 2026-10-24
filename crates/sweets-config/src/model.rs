@@ -92,9 +92,9 @@ impl Config {
         self.native
     }
 
-    /// rootless XWayland startup policy
-    pub fn xwayland(&self) -> XWaylandConfig {
-        self.xwayland
+    /// rootless XWayland startup and output policy
+    pub fn xwayland(&self) -> &XWaylandConfig {
+        &self.xwayland
     }
 
     /// initial layout settings
@@ -588,20 +588,29 @@ impl NativeRenderConfig {
     }
 }
 
-/// rootless XWayland startup policy
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+/// rootless XWayland startup and output policy
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct XWaylandConfig {
     enabled: bool,
+    primary_output: Option<crate::MonitorSelector>,
 }
 
 impl XWaylandConfig {
     /// whether Sweets should start its private rootless XWayland server
-    pub fn enabled(self) -> bool {
+    pub fn enabled(&self) -> bool {
         self.enabled
     }
 
-    pub(crate) fn new(enabled: bool) -> Self {
-        Self { enabled }
+    /// Preferred RandR primary output, resolved against enabled monitors.
+    pub fn primary_output(&self) -> Option<&crate::MonitorSelector> {
+        self.primary_output.as_ref()
+    }
+
+    pub(crate) fn new(enabled: bool, primary_output: Option<crate::MonitorSelector>) -> Self {
+        Self {
+            enabled,
+            primary_output,
+        }
     }
 }
 

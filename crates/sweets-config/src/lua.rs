@@ -467,14 +467,22 @@ fn install_api(
 
 fn parse_xwayland(table: Table, config: &mut Config) -> mlua::Result<()> {
     let mut enabled = config.xwayland().enabled();
+    let mut primary_output = config.xwayland().primary_output().cloned();
     for_each_field(table, "xwayland", |key, value| match key.as_str() {
         "enabled" => {
             enabled = boolean_value(value, "xwayland.enabled")?;
             Ok(())
         }
+        "primary_output" => {
+            primary_output = match value {
+                Value::Boolean(false) => None,
+                value => Some(crate::output::lua::parse_selector(value)?),
+            };
+            Ok(())
+        }
         _ => Err(unknown_field("xwayland", &key)),
     })?;
-    config.set_xwayland(crate::XWaylandConfig::new(enabled));
+    config.set_xwayland(crate::XWaylandConfig::new(enabled, primary_output));
     Ok(())
 }
 

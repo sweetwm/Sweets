@@ -301,13 +301,40 @@ fn fallback_monitor_rule_accepts_per_output_fields_and_rejects_unsafe_fields()
 }
 
 #[test]
-fn xwayland_has_a_strict_startup_contract() -> Result<(), sweets_config::ConfigError> {
+fn xwayland_has_a_strict_startup_and_primary_output_contract()
+-> Result<(), sweets_config::ConfigError> {
     assert!(!Config::default().xwayland().enabled());
     let enabled = load_source(source(), br#"sweets.xwayland({ enabled = true })"#)?;
     assert!(enabled.xwayland().enabled());
+    assert!(enabled.xwayland().primary_output().is_none());
+    for (value, expected) in [(r#""DP-2""#, Some("DP-2")), ("false", None)] {
+        let source_text = format!("sweets.xwayland({{primary_output={value}}})");
+        let loaded = load_source(source(), source_text.as_bytes())?;
+        assert_eq!(
+            loaded
+                .xwayland()
+                .primary_output()
+                .and_then(MonitorSelector::connector),
+            expected
+        );
+    }
+    let described = load_source(
+        source(),
+        br#"sweets.xwayland({primary_output={make="DEL",serial="42"}})"#,
+    )?;
+    assert!(matches!(
+        described.xwayland().primary_output(),
+        Some(MonitorSelector::Description(_))
+    ));
 
     for invalid in [
         br#"sweets.xwayland({ enabled = "yes" })"#.as_slice(),
+        br#"sweets.xwayland({ primary_output = true })"#.as_slice(),
+        br#"sweets.xwayland({ primary_output = 3 })"#.as_slice(),
+        br#"sweets.xwayland({ primary_output = "" })"#.as_slice(),
+        br#"sweets.xwayland({ primary_output = {} })"#.as_slice(),
+        br#"sweets.xwayland({ primary_output = { modle = "panel" } })"#.as_slice(),
+        br#"sweets.xwayland({ primary_output = { serial = false } })"#.as_slice(),
         br#"sweets.xwayland({ executable = "Xwayland" })"#.as_slice(),
         br#"sweets.xwayland({}); sweets.xwayland({})"#.as_slice(),
     ] {

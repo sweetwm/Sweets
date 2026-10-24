@@ -25,6 +25,13 @@ local colors = {
     dim = "#000000A6",
 }
 
+-- === XWayland === --
+
+sweets.xwayland({
+    enabled = false,
+    primary_output = false, -- Connector or { make, model, serial }; false uses the selected output.
+})
+
 -- === General === --
 
 sweets.general({

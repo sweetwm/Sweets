@@ -208,6 +208,7 @@ pub(crate) struct State {
         Option<smithay::wayland::xwayland_keyboard_grab::XWaylandKeyboardGrabState>,
     xwayland_client: Option<Client>,
     x11_client_scale: f64,
+    x11_primary_output: Option<sweets_config::MonitorSelector>,
     xwm: Option<smithay::xwayland::X11Wm>,
 }
 
