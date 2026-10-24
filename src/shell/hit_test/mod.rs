@@ -754,7 +754,7 @@ impl ShellState {
             let blocked = purpose.blocks(appearance.block_out_from());
             let run_start = elements.len();
             let bar = self.presented_tab_bar(id);
-            let tab_placement = self.tab_placement(id, &frame);
+            let tab_placement = bar.as_ref().map(|bar| self.tab_placement(id, &frame, bar));
             let dim_around = self.view_dim_around(id, appearance, &output_name, special);
             // the dimmer is not part of the object, so it follows a
             // transition's progress rather than the alpha the object is drawn at
@@ -1304,7 +1304,7 @@ impl ShellState {
                 block_out.clip = slide_clip;
                 elements.push(SceneElement::Border(block_out));
             }
-            if let Some(bar) = bar {
+            if let Some((bar, tab_placement)) = bar.zip(tab_placement) {
                 let mut tabs = self.tab_elements(
                     &bar,
                     tab_placement.outer,

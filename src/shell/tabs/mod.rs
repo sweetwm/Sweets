@@ -68,7 +68,7 @@ impl ShellState {
         point: smithay::utils::Point<f64, Logical>,
     ) -> Option<ViewId> {
         let bar = self.presented_tab_bar(id)?;
-        let placement = self.tab_placement(id, frame);
+        let placement = self.tab_placement(id, frame, &bar);
         if placement
             .clip
             .is_some_and(|clip| !clip.to_f64().contains(point))
@@ -98,7 +98,7 @@ impl ShellState {
                 return None;
             }
             let frame = self.window_visual_frame(id)?;
-            let placement = self.tab_placement(id, &frame);
+            let placement = self.tab_placement(id, &frame, &bar);
             let mut rect = tab_rectangle(&bar, placement.outer, 0);
             rect.size.0 = placement.outer.size.0;
             if let Some((anchor, scale, offset, _)) = placement.transform {
@@ -119,6 +119,7 @@ impl ShellState {
         &self,
         id: ViewId,
         frame: &super::appearance::window::WindowVisualFrame<'_>,
+        bar: &TabBar,
     ) -> TabPlacement {
         let mut placement = TabPlacement {
             outer: frame.geometry().outer(),
@@ -141,7 +142,9 @@ impl ShellState {
                     .intersection(moved)
                     .unwrap_or_else(|| Rectangle::new(moved.loc, (0, 0).into()))
             });
-        } else if let Some(sample) = self.open_fade_scene_sample(id) {
+        } else if bar.members.len() == 1
+            && let Some(sample) = self.open_fade_scene_sample(id)
+        {
             placement.outer = sample.outer;
             placement.transform = Some((sample.outer, sample.scale, sample.offset, sample.fade));
         }
