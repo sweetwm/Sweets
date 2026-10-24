@@ -76,6 +76,7 @@ sweets.border({
 
 sweets.window({
     corner_radius = 0,
+    -- opacity = { focused = 0.95, unfocused = 0.85, fullscreen = 1.0 },
 })
 
 sweets.notify({

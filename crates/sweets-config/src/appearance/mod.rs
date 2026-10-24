@@ -141,38 +141,54 @@ pub struct OpacityStates {
     pub unfocused: Option<ViewOpacity>,
     /// opacity while a pointer move grab is carrying the view
     pub dragged: Option<ViewOpacity>,
+    /// opacity while the view covers its output in fullscreen
+    pub fullscreen: Option<ViewOpacity>,
 }
 
 impl OpacityStates {
     /// this field named no state at all
     pub const fn is_empty(self) -> bool {
-        self.focused.is_none() && self.unfocused.is_none() && self.dragged.is_none()
+        self.focused.is_none()
+            && self.unfocused.is_none()
+            && self.dragged.is_none()
+            && self.fullscreen.is_none()
     }
 }
 
-/// the focus and drag state one view's configured opacity resolves through
+/// focus, drag and covering fullscreen facts used to resolve opacity
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct OpacityState {
     focused: bool,
     dragged: bool,
+    fullscreen: bool,
 }
 
 impl OpacityState {
     pub const FOCUSED: Self = Self {
         focused: true,
         dragged: false,
+        fullscreen: false,
     };
     pub const UNFOCUSED: Self = Self {
         focused: false,
         dragged: false,
+        fullscreen: false,
     };
 
-    pub const fn new(focused: bool, dragged: bool) -> Self {
-        Self { focused, dragged }
+    pub const fn new(focused: bool, dragged: bool, fullscreen: bool) -> Self {
+        Self {
+            focused,
+            dragged,
+            fullscreen,
+        }
     }
 
     pub const fn focused(self) -> bool {
         self.focused
+    }
+
+    pub const fn fullscreen(self) -> bool {
+        self.fullscreen
     }
 }
 
@@ -379,6 +395,7 @@ pub struct ViewAppearance {
     opacity: ViewOpacity,
     unfocused_opacity: ViewOpacity,
     dragged_opacity: Option<ViewOpacity>,
+    fullscreen_opacity: Option<ViewOpacity>,
     dim_inactive: ViewDim,
     dim_around: DimAround,
     border: BorderOverride,
@@ -404,8 +421,18 @@ impl ViewAppearance {
         self.dragged_opacity
     }
 
-    /// the opacity this view is drawn with in one focus and drag state
+    /// optional opacity for covering fullscreen windows
+    pub fn fullscreen_opacity(self) -> Option<ViewOpacity> {
+        self.fullscreen_opacity
+    }
+
+    /// opacity for one state, with covering fullscreen taking precedence
     pub fn opacity_for(self, state: OpacityState) -> ViewOpacity {
+        if state.fullscreen
+            && let Some(opacity) = self.fullscreen_opacity
+        {
+            return opacity;
+        }
         let focus_state = if state.focused {
             self.opacity
         } else {
@@ -492,6 +519,7 @@ pub struct AppearancePolicy {
     opacity: Option<ViewOpacity>,
     unfocused_opacity: Option<ViewOpacity>,
     dragged_opacity: Option<ViewOpacity>,
+    fullscreen_opacity: Option<ViewOpacity>,
     dim_inactive: Option<ViewDim>,
     dim_around: Option<DimAround>,
     border: BorderOverride,
@@ -523,6 +551,7 @@ impl AppearancePolicy {
             opacity: opacity.focused,
             unfocused_opacity: opacity.unfocused,
             dragged_opacity: opacity.dragged,
+            fullscreen_opacity: opacity.fullscreen,
             dim_inactive,
             dim_around: None,
             border,
@@ -551,6 +580,11 @@ impl AppearancePolicy {
 
     pub fn dragged_opacity(self) -> Option<ViewOpacity> {
         self.dragged_opacity
+    }
+
+    /// opacity for covering fullscreen windows
+    pub fn fullscreen_opacity(self) -> Option<ViewOpacity> {
+        self.fullscreen_opacity
     }
 
     pub fn dim_inactive(self) -> Option<ViewDim> {
@@ -594,6 +628,7 @@ impl AppearancePolicy {
         self.opacity.is_none()
             && self.unfocused_opacity.is_none()
             && self.dragged_opacity.is_none()
+            && self.fullscreen_opacity.is_none()
             && self.dim_inactive.is_none()
             && self.dim_around.is_none()
             && self.border.is_empty()
@@ -615,6 +650,7 @@ pub fn resolve_view_appearance(
         opacity: window.opacity(),
         unfocused_opacity: window.unfocused_opacity(),
         dragged_opacity: window.dragged_opacity(),
+        fullscreen_opacity: window.fullscreen_opacity(),
         dim_inactive: window.dim_inactive(),
         ..ViewAppearance::default()
     };
@@ -629,6 +665,9 @@ pub fn resolve_view_appearance(
             }
             if let Some(opacity) = policy.dragged_opacity {
                 resolved.dragged_opacity = Some(opacity);
+            }
+            if let Some(opacity) = policy.fullscreen_opacity {
+                resolved.fullscreen_opacity = Some(opacity);
             }
             if let Some(dim) = policy.dim_inactive {
                 resolved.dim_inactive = dim;

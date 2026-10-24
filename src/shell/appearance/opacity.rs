@@ -105,10 +105,7 @@ impl OpacityFade {
             return false;
         };
         if self.live.as_ref().is_none_or(|live| live.to != target) {
-            // a reversal resumes from the opacity on screen rather than from a
-            // fresh endpoint, so focus moving away and back does not jump. The
-            // content and the backdrop share one timeline because they are two
-            // axes of one step, never two transitions.
+            // retarget from the drawn sample, keeping content and backdrop on one timeline
             self.live = (sample != target)
                 .then(|| Timeline::from_config(master_enabled, 0.0, 1.0, sampled_at, spec))
                 .transpose()
@@ -154,15 +151,19 @@ impl OpacityFade {
         *self = Self::default();
     }
 
-    fn opacity(&self, resolved: DrawnOpacity) -> DrawnOpacity {
-        self.sample.unwrap_or(resolved)
+    fn opacity(&self, resolved: impl FnOnce() -> DrawnOpacity) -> DrawnOpacity {
+        self.sample.unwrap_or_else(resolved)
     }
 }
 
 /// the opacity pair and dim one view resolves in a given state
 fn drawn_target(view: &View, state: OpacityState, dim: ViewDim) -> DrawnOpacity {
     let content = view.resolved_opacity_value(state);
-    let settled = view.resolved_opacity_value(OpacityState::new(state.focused(), false));
+    let settled = view.resolved_opacity_value(OpacityState::new(
+        state.focused(),
+        false,
+        state.fullscreen(),
+    ));
     let backdrop = if settled.value() > 0.0 {
         ViewOpacity::clamped(content.value() / settled.value())
     } else {
@@ -188,8 +189,10 @@ impl View {
         [
             OpacityState::FOCUSED,
             OpacityState::UNFOCUSED,
-            OpacityState::new(true, true),
-            OpacityState::new(false, true),
+            OpacityState::new(true, true, false),
+            OpacityState::new(false, true, false),
+            OpacityState::new(true, false, true),
+            OpacityState::new(false, false, true),
         ]
         .into_iter()
         .all(|state| self.appearance_decision().opacity_value(state) == ViewOpacity::OPAQUE)
@@ -263,7 +266,19 @@ impl ShellState {
         self.replace_presented_appearance_decision(id, decision, opacity, dim);
     }
 
-    /// the focus and drag state one view's configured opacity resolves through
+    /// whether the held scene, or the live desktop when settled, covers this view
+    pub(in crate::shell) fn visually_fullscreen(&self, view_id: ViewId) -> bool {
+        self.presented_cover_state().map_or_else(
+            || self.desktop.is_fullscreen(view_id),
+            |covers| {
+                covers.iter().any(|cover| {
+                    cover.view == view_id
+                        && cover.kind == crate::shell::transaction::CoverKind::Fullscreen
+                })
+            },
+        )
+    }
+
     pub(in crate::shell) fn opacity_state_for(
         &self,
         view_id: ViewId,
@@ -272,6 +287,7 @@ impl ShellState {
         OpacityState::new(
             visually_focused == Some(view_id),
             self.desktop.dragged_view() == Some(view_id),
+            self.visually_fullscreen(view_id),
         )
     }
 
@@ -287,17 +303,24 @@ impl ShellState {
         )
     }
 
-    /// the opacity this view resolves for its current focus and drag state,
-    /// including a runtime override, before any crossfade
+    /// resolved opacity before crossfading, including runtime overrides
     pub(in crate::shell) fn view_opacity_target(
         &self,
         view: &View,
         visually_focused: Option<ViewId>,
     ) -> ViewOpacity {
+        self.view_opacity_for(view, self.opacity_state_for(view.id(), visually_focused))
+    }
+
+    pub(in crate::shell) fn view_opacity_for(
+        &self,
+        view: &View,
+        state: OpacityState,
+    ) -> ViewOpacity {
         if self.gaming_mode {
             ViewOpacity::OPAQUE
         } else {
-            view.resolved_opacity_value(self.opacity_state_for(view.id(), visually_focused))
+            view.resolved_opacity_value(state)
         }
     }
 
@@ -332,9 +355,14 @@ impl ShellState {
         if self.gaming_mode {
             return DrawnOpacity::settled(ViewOpacity::OPAQUE);
         }
-        view.opacity_fade.opacity(DrawnOpacity::settled(
-            view.resolved_opacity_value(OpacityState::FOCUSED),
-        ))
+        view.opacity_fade.opacity(|| {
+            let focus = self.visually_focused_view();
+            drawn_target(
+                view,
+                self.opacity_state_for(view.id(), focus),
+                self.view_dim_target(view, focus),
+            )
+        })
     }
 
     /// advances every live opacity crossfade, once per compositor turn
@@ -344,12 +372,16 @@ impl ShellState {
         let master_enabled = self.animations.enabled();
         let gaming_mode = self.gaming_mode;
         let spec = self.animations.window_opacity();
-        // the desktop is borrowed for the fullscreen fact before the views are
-        // borrowed mutably, so the loop below asks nothing of it
         let fullscreen = self
             .views
             .iter()
             .filter(|view| self.desktop.is_fullscreen(view.id()))
+            .map(View::id)
+            .collect::<std::collections::HashSet<_>>();
+        let presented_fullscreen = self
+            .views
+            .iter()
+            .filter(|view| self.visually_fullscreen(view.id()))
             .map(View::id)
             .collect::<std::collections::HashSet<_>>();
         let modal_parents = if self.window.modal_parent().dim().is_none() {
@@ -367,6 +399,7 @@ impl ShellState {
             let state = OpacityState::new(
                 visually_focused == Some(view.id()),
                 dragged == Some(view.id()),
+                presented_fullscreen.contains(&view.id()),
             );
             let dim_state = DimState::new(
                 visually_focused == Some(view.id()),

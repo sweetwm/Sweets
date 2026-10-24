@@ -9,6 +9,7 @@ pub struct WindowConfig {
     opacity: ViewOpacity,
     unfocused_opacity: ViewOpacity,
     dragged_opacity: Option<ViewOpacity>,
+    fullscreen_opacity: Option<ViewOpacity>,
     dim_inactive: ViewDim,
     modal_parent: ModalParentConfig,
 }
@@ -125,6 +126,11 @@ impl WindowConfig {
         self.dragged_opacity
     }
 
+    /// whole-content opacity while covering an output in fullscreen
+    pub const fn fullscreen_opacity(self) -> Option<ViewOpacity> {
+        self.fullscreen_opacity
+    }
+
     /// darkening every managed window applies while another window holds
     /// focus, disabled until a configuration names one
     pub const fn dim_inactive(self) -> ViewDim {
@@ -146,6 +152,9 @@ impl WindowConfig {
         }
         if let Some(unfocused) = states.unfocused {
             self.unfocused_opacity = unfocused;
+        }
+        if let Some(fullscreen) = states.fullscreen {
+            self.fullscreen_opacity = Some(fullscreen);
         }
         if let Some(dragged) = states.dragged {
             self.dragged_opacity = Some(dragged);

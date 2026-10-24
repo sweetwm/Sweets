@@ -16,6 +16,7 @@ pub(crate) fn parse_opacity_states(value: Value, field: &str) -> mlua::Result<Op
             focused: Some(opacity),
             unfocused: Some(opacity),
             dragged: Some(opacity),
+            fullscreen: Some(opacity),
         });
     };
     let mut states = OpacityStates::default();
@@ -32,11 +33,15 @@ pub(crate) fn parse_opacity_states(value: Value, field: &str) -> mlua::Result<Op
             states.dragged = Some(parse_opacity(value, &format!("{field}.dragged"))?);
             Ok(())
         }
+        "fullscreen" => {
+            states.fullscreen = Some(parse_opacity(value, &format!("{field}.fullscreen"))?);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown {field} field `{key}`"))),
     })?;
     if states.is_empty() {
         return Err(schema_error(format!(
-            "{field} requires a focused, unfocused, or dragged field"
+            "{field} requires a focused, unfocused, dragged, or fullscreen field"
         )));
     }
     Ok(states)

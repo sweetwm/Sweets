@@ -1261,6 +1261,10 @@ impl ShellState {
             .into_iter()
     }
 
+    pub(super) fn presented_cover_state(&self) -> Option<&[PresentedCover]> {
+        self.presentation.presented.covers()
+    }
+
     pub(super) fn presented_focus(&self) -> Option<Option<ViewId>> {
         self.presentation.presented.focus()
     }
@@ -1650,8 +1654,13 @@ impl ShellState {
                 let source_visual = opening.map_or(source_visual, |opening| {
                     source_visual.during_opening(opening.fade, opening.scale)
                 });
-                let target_appearance =
-                    self.current_presented_appearance(*view_id, target.outer)?;
+                let target_appearance = self.target_appearance(
+                    *view_id,
+                    target.outer,
+                    target_covers
+                        .iter()
+                        .any(|cover| cover.view == *view_id && cover.kind == CoverKind::Fullscreen),
+                )?;
                 let mut candidate = ReadyRelayoutCandidate {
                     id: *view_id,
                     source_outer,
@@ -1747,7 +1756,8 @@ impl ShellState {
             .map(|(view_id, _)| *view_id)
             .collect::<Vec<_>>();
         for (view_id, target) in active.targets {
-            let appearance = self.current_presented_appearance(view_id, target.outer);
+            let appearance =
+                self.target_appearance(view_id, target.outer, self.visually_fullscreen(view_id));
             if self.views.iter().any(|view| view.id() == view_id) {
                 if let Some(appearance) = appearance {
                     self.presentation.presented.set_view(
