@@ -915,10 +915,17 @@ impl DesktopState {
     }
 
     pub(crate) fn is_visible(&self, id: ViewId) -> bool {
+        self.is_shown_in_workspace(id)
+            && self
+                .view(id)
+                .is_some_and(|view| self.drawn_output_for_workspace(view.workspace).is_some())
+    }
+
+    /// layout visibility without requiring the workspace to be displayed
+    pub(crate) fn is_shown_in_workspace(&self, id: ViewId) -> bool {
         self.view(id).is_some_and(|view| {
             view.lifecycle == ViewLifecycle::Mapped
                 && !view.minimized
-                && self.drawn_output_for_workspace(view.workspace).is_some()
                 && self
                     .cover_for_workspace(view.workspace)
                     .is_none_or(|cover| cover == id)
