@@ -570,6 +570,7 @@ pub(super) fn window_group_snapshot(
         id: group.id.number(),
         index: group.index,
         shown: group.shown,
+        locked: group.locked,
     }
 }
 

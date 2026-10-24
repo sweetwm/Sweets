@@ -9,6 +9,7 @@ pub(crate) struct GroupMembership {
     pub(crate) id: GroupId,
     pub(crate) index: usize,
     pub(crate) shown: bool,
+    pub(crate) locked: bool,
 }
 
 impl GroupId {
@@ -23,6 +24,7 @@ impl DesktopState {
         let run = self.group_order(id)?;
         Some(GroupMembership {
             id: group,
+            locked: self.group_locked(group),
             index: run.iter().position(|member| *member == id)?,
             shown: self.shown_in_group(run) == Some(id),
         })
@@ -56,6 +58,7 @@ impl DesktopState {
                         *member,
                         GroupMembership {
                             id: group,
+                            locked: self.group_locked(group),
                             index,
                             shown: shown == Some(*member),
                         },

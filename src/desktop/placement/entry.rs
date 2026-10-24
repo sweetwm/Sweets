@@ -85,6 +85,9 @@ impl DesktopState {
             .iter()
             .find(|memory| memory.workspace == workspace)?
             .group?;
+        if !self.group_accepts_member(group) {
+            return None;
+        }
         self.workspace(workspace)?
             .tiled_order
             .iter()

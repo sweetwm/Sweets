@@ -1,5 +1,7 @@
 //! membership lives on windows, runs and shown tabs are derived from window order
+mod admission;
 mod membership;
+mod normalization;
 mod opening;
 use super::{CycleDirection, DesktopState, Direction, ViewId, WorkspaceRef};
 pub(crate) use membership::GroupMembership;
@@ -18,6 +20,7 @@ pub(crate) enum TabSelection {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct TabBar {
     pub(crate) group: GroupId,
+    pub(crate) locked: bool,
     pub(crate) members: Vec<ViewId>,
     pub(crate) all_members: Vec<ViewId>,
     pub(crate) shown: ViewId,
@@ -119,6 +122,7 @@ impl DesktopState {
         }
         Some(TabBar {
             group,
+            locked: self.group_locked(group),
             members: slot.members.clone(),
             all_members: self.group_members(id),
             shown: id,
@@ -135,71 +139,6 @@ impl DesktopState {
         self.tabs = tabs;
         self.retile_all();
         true
-    }
-
-    pub(super) fn normalize_groups(&mut self, workspace: WorkspaceRef) {
-        let Some(order) = self
-            .workspace(workspace)
-            .map(|record| record.tiled_order.clone())
-        else {
-            return;
-        };
-        let mut closed = Vec::new();
-        let mut index = 0;
-        while index < order.len() {
-            let Some(old) = self.view(order[index]).and_then(|view| view.group) else {
-                index += 1;
-                continue;
-            };
-            let mut end = index;
-            while end + 1 < order.len()
-                && self.view(order[end + 1]).and_then(|view| view.group) == Some(old)
-            {
-                end += 1;
-            }
-            let group = if closed.contains(&old) {
-                self.next_group()
-            } else {
-                Some(old)
-            };
-            closed.push(old);
-            let first = order[index..=end]
-                .iter()
-                .copied()
-                .find(|id| self.participates_in_tiled_layout(*id))
-                .or(Some(order[index]));
-            let shape = first
-                .and_then(|id| self.view(id))
-                .map(|view| (view.slot_weights(), view.column_width));
-            // A group owns one strip column, even when the layout changes later.
-            let existing = first
-                .and_then(|id| self.view(id))
-                .and_then(|view| view.column);
-            let shared = existing.is_some_and(|column| {
-                order.iter().enumerate().any(|(i, id)| {
-                    (i < index || i > end)
-                        && self
-                            .view(*id)
-                            .is_some_and(|view| view.column == Some(column))
-                })
-            });
-            let column = if shared || existing.is_none() {
-                self.next_column()
-            } else {
-                existing.unwrap_or_else(|| self.next_column())
-            };
-            for id in &order[index..=end] {
-                if let Some(view) = self.views.iter_mut().find(|view| view.id == *id) {
-                    view.group = group;
-                    view.column = Some(column);
-                    if let Some((weights, width)) = shape {
-                        view.set_slot_weights(weights);
-                        view.column_width = width;
-                    }
-                }
-            }
-            index = end + 1;
-        }
     }
 
     fn group_action_view(&self, action: &str) -> Option<ViewId> {
@@ -316,6 +255,9 @@ impl DesktopState {
         else {
             return false;
         };
+        if !self.group_accepts_member(group) {
+            return false;
+        }
         self.detach_group(id);
         let Some((weights, column, width)) = self
             .view(target)

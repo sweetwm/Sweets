@@ -17,6 +17,7 @@ impl BindingAction {
         use ResizeDirection::{Grow, Shrink};
         match self {
             Self::GroupToggle => "group_toggle",
+            Self::GroupLockToggle => "group_lock_toggle",
             Self::GroupLeave => "group_leave",
             Self::GroupJoin(direction) => by_direction(
                 *direction,

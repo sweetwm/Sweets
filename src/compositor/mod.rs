@@ -505,6 +505,9 @@ impl State {
                 input::Action::GroupJoin(direction) => {
                     self.group_join(direction);
                 }
+                input::Action::GroupLockToggle => {
+                    self.group_lock_toggle();
+                }
                 input::Action::GroupLeave => {
                     self.group_leave();
                 }

@@ -84,6 +84,7 @@ fn logical_membership_preserves_raw_positions_and_has_no_shown_dormant_member() 
         assert_eq!(
             desktop.group_membership(*id),
             Some(GroupMembership {
+                locked: false,
                 id: identity,
                 index,
                 shown: index == 1,
@@ -100,6 +101,7 @@ fn logical_membership_preserves_raw_positions_and_has_no_shown_dormant_member() 
     let all = desktop.group_memberships();
     for (index, id) in views[..3].iter().enumerate() {
         let expected = GroupMembership {
+            locked: false,
             id: identity,
             index,
             shown: false,
@@ -441,6 +443,7 @@ fn lifted_group_is_one_visible_overlay_and_cancel_restores_one_slot() {
         let all = desktop.group_memberships();
         for (index, id) in views[..3].iter().enumerate() {
             let expected = GroupMembership {
+                locked: false,
                 id: original,
                 index,
                 shown: *id == views[2],
@@ -584,4 +587,173 @@ fn retained_group_placement_survives_remap_but_never_recreates_a_dissolved_group
     desktop.map_view(pending);
     assert!(desktop.group_members(pending).is_empty());
     assert_eq!(desktop.group_members(views[0]), [views[0]]);
+}
+
+#[test]
+fn locked_destination_refuses_join_and_revalidates_a_pending_opening() {
+    let (mut desktop, views, _) = desktop(3);
+    let original = group(&mut desktop, &views[..2]);
+    desktop.focus(views[0]);
+    let pending = desktop.create_view(false).expect("pending");
+    let placement = desktop.resolve_opening_group(pending).expect("placement");
+    desktop.stage_opening_group(pending, Some(placement));
+    assert!(desktop.group_lock_toggle());
+    desktop.focus(views[2]);
+    assert!(!desktop.group_join(Direction::Left));
+    assert!(desktop.map_view(pending));
+    assert!(desktop.group_membership(pending).is_none());
+    assert_eq!(desktop.group_members(views[0]), views[..2]);
+    desktop.focus(views[0]);
+    assert!(desktop.group_lock_toggle());
+    let next = desktop.create_view(false).expect("next");
+    let placement = desktop.resolve_opening_group(next);
+    desktop.stage_opening_group(next, placement);
+    assert!(desktop.map_view(next));
+    assert_eq!(desktop.group_membership(next).expect("joined").id, original);
+}
+
+#[test]
+fn locked_bar_refuses_tiled_and_floating_drops_before_mutation() {
+    let (mut desktop, views, _) = desktop(3);
+    let original = group(&mut desktop, &views[..2]);
+    desktop.focus(views[0]);
+    assert!(desktop.group_lock_toggle());
+    let grab = desktop
+        .begin_tiled_move(views[2], crate::desktop::TiledMoveAnchor::Preserve)
+        .expect("lift");
+    desktop.mark_move_overlay_moved(views[2]);
+    desktop.finish_tiled_move(&grab, (500.0, 10.0), Some(views[0]));
+    assert!(desktop.group_membership(views[2]).is_none());
+    assert!(desktop.set_view_floating(views[2], true, (300, 200)));
+    assert_eq!(desktop.join_floating_on_tab(views[2], views[0]), None);
+    assert!(desktop.is_floating(views[2]));
+    assert_eq!(
+        desktop.group_membership(views[0]).expect("group").id,
+        original
+    );
+    desktop.focus(views[0]);
+    assert!(desktop.group_lock_toggle());
+    assert!(desktop.join_floating_on_tab(views[2], views[0]).is_some());
+    assert_eq!(
+        desktop.group_membership(views[2]).expect("joined").id,
+        original
+    );
+}
+
+#[test]
+fn scrolling_consume_obeys_lock_while_expel_and_selection_remain_available() {
+    let (mut desktop, views, _) = desktop(3);
+    desktop.set_layout(LayoutKind::Scrolling);
+    let original = group(&mut desktop, &views[..2]);
+    desktop.focus(views[1]);
+    assert!(desktop.group_lock_toggle());
+    assert_eq!(
+        desktop.tab_step(views[1], CycleDirection::Next),
+        Some(views[0])
+    );
+    assert!(desktop.consume_or_expel(super::super::ColumnSide::Right));
+    assert!(desktop.group_membership(views[1]).is_none());
+    assert!(!desktop.consume_or_expel(super::super::ColumnSide::Left));
+    assert!(desktop.group_membership(views[0]).expect("survivor").locked);
+    desktop.focus(views[0]);
+    assert!(desktop.group_lock_toggle());
+    desktop.focus(views[1]);
+    assert!(desktop.consume_or_expel(super::super::ColumnSide::Left));
+    assert_eq!(
+        desktop.group_membership(views[1]).expect("returned").id,
+        original
+    );
+}
+
+#[test]
+fn split_runs_inherit_lock_and_dissolution_retires_only_the_dead_identity() {
+    let (mut desktop, views, workspace) = desktop(4);
+    let original = group(&mut desktop, &views[..3]);
+    desktop.focus(views[0]);
+    assert!(desktop.group_lock_toggle());
+    desktop
+        .workspace_mut(workspace)
+        .expect("workspace")
+        .tiled_order = vec![views[0], views[3], views[1], views[2]];
+    desktop.retile_workspace(workspace);
+    let split = desktop.group_membership(views[1]).expect("split");
+    assert_ne!(split.id, original);
+    assert!(split.locked);
+    assert!(desktop.group_membership(views[0]).expect("original").locked);
+    desktop.focus(views[1]);
+    assert!(desktop.group_toggle());
+    assert!(!desktop.locked_groups.contains(&split.id));
+    assert!(desktop.locked_groups.contains(&original));
+    desktop.focus(views[0]);
+    assert!(desktop.group_toggle());
+    assert!(desktop.locked_groups.is_empty());
+}
+
+#[test]
+fn lock_survives_dormancy_and_group_moves_but_refuses_remembered_returns() {
+    let (mut desktop, views, _) = desktop(3);
+    let original = group(&mut desktop, &views[..2]);
+    assert!(desktop.set_view_floating(views[1], true, (300, 200)));
+    desktop.focus(views[0]);
+    assert!(desktop.group_lock_toggle());
+    assert!(desktop.set_view_floating(views[1], false, (300, 200)));
+    assert!(desktop.group_membership(views[1]).is_none());
+    assert!(desktop.set_minimized(views[0], true));
+    let dormant = desktop.group_membership(views[0]).expect("dormant");
+    assert!(dormant.locked);
+    assert!(!dormant.shown);
+    assert!(desktop.set_minimized(views[0], false));
+    desktop.focus(views[0]);
+    assert!(desktop.move_focused_to_workspace(
+        super::super::WorkspaceId::from_number(2).expect("workspace"),
+        false
+    ));
+    let moved = desktop.group_membership(views[0]).expect("moved");
+    assert_eq!(moved.id, original);
+    assert!(moved.locked);
+    assert!(desktop.unmap_view(views[0]));
+    assert!(desktop.locked_groups.is_empty());
+}
+
+#[test]
+fn one_locked_group_does_not_lock_its_neighbor_or_lose_state_on_output_removal() {
+    let (mut desktop, views, _) = desktop(4);
+    let locked = group(&mut desktop, &views[..2]);
+    let open = group(&mut desktop, &views[2..]);
+    desktop.focus(views[0]);
+    assert!(desktop.group_lock_toggle());
+    desktop.focus(views[2]);
+    let pending = desktop.create_view(false).expect("pending");
+    let placement = desktop.resolve_opening_group(pending);
+    desktop.stage_opening_group(pending, placement);
+    assert!(desktop.map_view(pending));
+    assert_eq!(desktop.group_membership(pending).expect("joined").id, open);
+    desktop.sync_outputs(vec![
+        OutputDescriptor::test("test", LayoutRect::new((0, 0), (1000, 700))),
+        OutputDescriptor::test("right", LayoutRect::new((1000, 0), (900, 600))),
+    ]);
+    desktop.focus(views[2]);
+    assert!(desktop.move_focused_to_output(
+        Direction::Right,
+        crate::desktop::OutputMoveWorkspace::Visible,
+    ));
+    desktop.focus(views[0]);
+    assert!(desktop.move_focused_to_output(
+        Direction::Right,
+        crate::desktop::OutputMoveWorkspace::Visible,
+    ));
+    desktop.sync_outputs(vec![OutputDescriptor::test(
+        "test",
+        LayoutRect::new((0, 0), (1000, 700)),
+    )]);
+    for member in &views[..2] {
+        let group = desktop.group_membership(*member).expect("locked survivor");
+        assert_eq!(group.id, locked);
+        assert!(group.locked);
+    }
+    for member in [views[2], views[3], pending] {
+        let group = desktop.group_membership(member).expect("open survivor");
+        assert_eq!(group.id, open);
+        assert!(!group.locked);
+    }
 }

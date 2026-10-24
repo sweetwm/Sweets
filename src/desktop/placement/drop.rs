@@ -54,7 +54,10 @@ impl DesktopState {
             .is_some_and(|view| view.group.is_some());
         if travelled
             && let Some(member) = tab.filter(|id| !grab.members.contains(id))
-            && self.view(member).is_some_and(|view| view.group.is_some())
+            && self
+                .view(member)
+                .and_then(|view| view.group)
+                .is_some_and(|group| self.group_accepts_member(group))
         {
             return Some(TiledDrop::Join { member });
         }
