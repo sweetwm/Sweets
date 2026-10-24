@@ -47,8 +47,13 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             Ok(())
         }
         "column_widths" => {
-            let presets = column_widths_value(value)?;
+            let presets = presets_value(value, "scrolling.column_widths")?;
             config.scrolling_mut().set_column_widths(presets);
+            Ok(())
+        }
+        "member_sizes" => {
+            let presets = presets_value(value, "scrolling.member_sizes")?;
+            config.scrolling_mut().set_member_sizes(presets);
             Ok(())
         }
         "resize_step" => {
@@ -118,10 +123,10 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
     })
 }
 
-fn column_widths_value(value: Value) -> mlua::Result<ColumnWidthPresets> {
+fn presets_value(value: Value, field: &str) -> mlua::Result<ColumnWidthPresets> {
     let Value::Table(table) = value else {
         return Err(schema_error(format!(
-            "scrolling.column_widths must be an array of widths, got {}",
+            "{field} must be an array of lengths, got {}",
             value.type_name()
         )));
     };
@@ -129,9 +134,7 @@ fn column_widths_value(value: Value) -> mlua::Result<ColumnWidthPresets> {
     let mut count = 0usize;
     table.for_each::<Value, Value>(|key, value| {
         let Value::Integer(index) = key else {
-            return Err(schema_error(
-                "scrolling.column_widths must be an array of widths",
-            ));
+            return Err(schema_error(format!("{field} must be an array of lengths")));
         };
         let index = usize::try_from(index)
             .ok()
@@ -139,15 +142,13 @@ fn column_widths_value(value: Value) -> mlua::Result<ColumnWidthPresets> {
             .filter(|index| *index < entries.len())
             .ok_or_else(|| {
                 schema_error(format!(
-                    "scrolling.column_widths may contain at most {} widths",
+                    "{field} may contain at most {} lengths",
                     ColumnWidthPresets::MAX
                 ))
             })?;
-        let width = column_width_value(value, "scrolling.column_widths entry")?;
+        let width = column_width_value(value, field)?;
         if entries.contains(&Some(width)) {
-            return Err(schema_error(
-                "scrolling.column_widths must not repeat a width",
-            ));
+            return Err(schema_error(format!("{field} must not repeat a length")));
         }
         entries[index] = Some(width);
         count += 1;
@@ -157,9 +158,7 @@ fn column_widths_value(value: Value) -> mlua::Result<ColumnWidthPresets> {
         .into_iter()
         .take(count)
         .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| {
-            schema_error("scrolling.column_widths must be a contiguous array starting at 1")
-        })?;
+        .ok_or_else(|| schema_error(format!("{field} must be a contiguous array starting at 1")))?;
     ColumnWidthPresets::new(&widths)
-        .ok_or_else(|| schema_error("scrolling.column_widths must list at least one width"))
+        .ok_or_else(|| schema_error(format!("{field} must list at least one length")))
 }

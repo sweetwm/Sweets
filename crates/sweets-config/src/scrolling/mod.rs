@@ -197,6 +197,7 @@ impl StripDirection {
 pub struct ScrollingConfig {
     column_width: ColumnWidth,
     column_widths: ColumnWidthPresets,
+    member_sizes: ColumnWidthPresets,
     single_column: SingleColumn,
     narrow_strip: NarrowStrip,
     resize_step: u16,
@@ -231,6 +232,7 @@ impl ScrollingConfig {
         Self {
             column_width,
             column_widths: ColumnWidthPresets::default(),
+            member_sizes: ColumnWidthPresets::default(),
             single_column,
             narrow_strip,
             resize_step: Self::DEFAULT_RESIZE_STEP,
@@ -244,6 +246,11 @@ impl ScrollingConfig {
     /// widths `cycle_column_width` walks
     pub fn column_widths(&self) -> &[ColumnWidth] {
         self.column_widths.as_slice()
+    }
+
+    /// cross-axis slot sizes walked by `cycle_member_size`
+    pub fn member_sizes(&self) -> &[ColumnWidth] {
+        self.member_sizes.as_slice()
     }
 
     /// one keyboard width step, in basis points of the lane
@@ -311,6 +318,10 @@ impl ScrollingConfig {
         self.column_widths = presets;
     }
 
+    pub(crate) fn set_member_sizes(&mut self, presets: ColumnWidthPresets) {
+        self.member_sizes = presets;
+    }
+
     pub(crate) fn set_resize_step(&mut self, step: u16) {
         self.resize_step = step;
     }
@@ -342,6 +353,7 @@ mod tests {
                 sweets.scrolling({
                     column_width = 800,
                     column_widths = { 0.25, 1200, 1.0 },
+                    member_sizes = { 0.25, 360, 0.75 },
                     resize_step = 0.05,
                     focus = "center_on_overflow",
                     follow_min_visible = 0.4,
@@ -365,6 +377,14 @@ mod tests {
                 ColumnWidth::Proportion(2_500),
                 ColumnWidth::Fixed(1_200),
                 ColumnWidth::Proportion(10_000),
+            ]
+        );
+        assert_eq!(
+            scrolling.member_sizes(),
+            [
+                ColumnWidth::Proportion(2_500),
+                ColumnWidth::Fixed(360),
+                ColumnWidth::Proportion(7_500),
             ]
         );
         assert_eq!(scrolling.resize_step(), 500);
@@ -393,6 +413,12 @@ mod tests {
             "sweets.scrolling({ column_widths = {} })",
             "sweets.scrolling({ column_widths = { 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9 } })",
             "sweets.scrolling({ column_widths = { [1] = 0.5, [3] = 0.7 } })",
+            "sweets.scrolling({ member_sizes = {} })",
+            "sweets.scrolling({ member_sizes = { 0.5, 0.50004 } })",
+            "sweets.scrolling({ member_sizes = { [1] = 0.5, [3] = 0.7 } })",
+            "sweets.scrolling({ member_sizes = { 0.01 } })",
+            "sweets.scrolling({ member_sizes = { 16385 } })",
+            "sweets.scrolling({ member_sizes = { 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9 } })",
             "sweets.scrolling({ resize_step = 0.6 })",
             "sweets.scrolling({ focus = \"fit_on_overflow\" })",
             "sweets.scrolling({ focus = true })",

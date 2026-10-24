@@ -158,6 +158,7 @@ sweets.keyboard({
 sweets.scrolling({
     column_width = 0.5,
     column_widths = { 0.333, 0.5, 0.667, 1.0 },
+    member_sizes = { 0.3333, 0.5, 0.6667, 1.0 },
     resize_step = 0.1,
     focus = "fit",
     follow_min_visible = 0.0,

@@ -767,6 +767,12 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::FocusColumn(ColumnEdge::First)
     } else if name.eq_ignore_ascii_case("focus_column_last") {
         BindingAction::FocusColumn(ColumnEdge::Last)
+    } else if name.eq_ignore_ascii_case("cycle_member_size") {
+        BindingAction::CycleMemberSize(CycleDirection::Next)
+    } else if name.eq_ignore_ascii_case("cycle_member_size_reverse") {
+        BindingAction::CycleMemberSize(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("reset_member_size") {
+        BindingAction::ResetMemberSize
     } else if name.eq_ignore_ascii_case("cycle_column_width") {
         BindingAction::CycleColumnWidth(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_column_width_reverse") {
