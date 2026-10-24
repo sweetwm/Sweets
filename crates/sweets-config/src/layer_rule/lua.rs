@@ -152,14 +152,13 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     })?;
 
     let matcher = LayerRuleMatcher::new(require, exclude).map_err(schema_error)?;
-    // a layer surface has no focus state and no pointer move grab, so it contributes neither an
-    // unfocused nor a dragged opacity, and no unfocused darkening either, and it is not a managed
-    // window, so it contributes no idle-inhibition mode and no compositor border
+    // layer surfaces contribute only their own supported appearance fields
     let policy = AppearancePolicy::new(
         crate::OpacityStates {
             focused: opacity,
             unfocused: None,
             dragged: None,
+            fullscreen: None,
         },
         None,
         crate::BorderOverride::default(),

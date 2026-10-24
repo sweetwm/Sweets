@@ -246,6 +246,10 @@ impl AppearanceDecision {
         self.appearance.dragged_opacity()
     }
 
+    pub(super) fn fullscreen_opacity(self) -> Option<sweets_config::ViewOpacity> {
+        self.appearance.fullscreen_opacity()
+    }
+
     /// the configured darkening while another view holds focus
     pub(super) fn dim_inactive(self) -> ViewDim {
         self.appearance.dim_inactive()
@@ -404,14 +408,32 @@ impl ShellState {
         view_id: ViewId,
         outer: LayoutRect,
     ) -> Option<PresentedAppearance> {
+        self.target_appearance(view_id, outer, self.desktop.is_fullscreen(view_id))
+    }
+
+    /// Resolves a destination using its round's frozen fullscreen state.
+    pub(super) fn target_appearance(
+        &self,
+        view_id: ViewId,
+        outer: LayoutRect,
+        fullscreen: bool,
+    ) -> Option<PresentedAppearance> {
         let view = self.views.iter().find(|view| view.id() == view_id)?;
         let visually_focused = self.visually_focused_view();
+        let opacity = self.view_opacity_for(
+            view,
+            OpacityState::new(
+                visually_focused == Some(view_id),
+                self.desktop.dragged_view() == Some(view_id),
+                fullscreen,
+            ),
+        );
         Some(PresentedAppearance::new(
             view.appearance_decision(),
             self.blur,
             self.blur_epoch,
             self.effective_corner_radius(view_id, outer),
-            self.view_opacity_target(view, visually_focused),
+            opacity,
             self.view_dim_target(view, visually_focused),
             self.view_shadow(view_id, outer),
         ))
@@ -609,6 +631,7 @@ impl ShellState {
                     opacity = decision.opacity(),
                     unfocused_opacity = decision.opacity_value(OpacityState::UNFOCUSED).value(),
                     dragged_opacity = ?decision.dragged_opacity().map(ViewOpacity::value),
+                    fullscreen_opacity = ?decision.fullscreen_opacity().map(ViewOpacity::value),
                     dim_inactive = ?decision.dim_inactive(),
                     dim_around = ?decision.appearance.dim_around().color(),
                     border_width = ?decision.border_width(),
@@ -635,6 +658,7 @@ impl ShellState {
                     .opacity_value(OpacityState::UNFOCUSED)
                     != decision.opacity_value(OpacityState::UNFOCUSED)
                 || view.appearance_decision().dragged_opacity() != decision.dragged_opacity()
+                || view.appearance_decision().fullscreen_opacity() != decision.fullscreen_opacity()
                 || view.appearance_decision().dim_inactive() != decision.dim_inactive()
             {
                 view.opacity_fade.forget();
