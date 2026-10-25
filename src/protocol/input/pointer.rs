@@ -183,23 +183,27 @@ impl State {
         }
         let target = self.update_pointer_focus(time);
         if !self.pointer.is_grabbed()
-            && let Some(tab) = target.as_ref().and_then(|target| target.tab)
+            && let Some(hit) = target.as_ref().and_then(|target| target.tab)
         {
             if state == ButtonState::Pressed {
-                if button == super::grab::BTN_LEFT {
-                    self.layers.clear_on_demand_focus();
-                    let change = self.shell.focus_tab(tab);
-                    self.apply_keyboard_focus(change);
-                    if !target.as_ref().is_some_and(|target| {
-                        self.start_tab_grab(target, SERIAL_COUNTER.next_serial())
-                    }) {
+                if let Some(tab) = hit.member() {
+                    if button == super::grab::BTN_LEFT {
+                        self.layers.clear_on_demand_focus();
+                        let change = self.shell.focus_tab(tab);
+                        self.apply_keyboard_focus(change);
+                        if !target.as_ref().is_some_and(|target| {
+                            self.start_tab_grab(target, SERIAL_COUNTER.next_serial())
+                        }) {
+                            self.input.suppress_button(button);
+                        }
+                    } else {
                         self.input.suppress_button(button);
+                        if button == 0x112 {
+                            self.shell.close_toplevel_by_id(tab);
+                        }
                     }
                 } else {
                     self.input.suppress_button(button);
-                    if button == 0x112 {
-                        self.shell.close_toplevel_by_id(tab);
-                    }
                 }
                 self.request_redraw();
             }
@@ -359,8 +363,10 @@ impl State {
         self.reveal_cursor_after_pointer_activity(origin);
         self.note_bindings_overlay_input();
         let target = self.update_pointer_focus_inner(frame.time, false).target;
-        if let Some(tab) = target.as_ref().and_then(|target| target.tab) {
-            if let Some(direction) = self.input.tab_scroll_direction(&frame) {
+        if let Some(hit) = target.as_ref().and_then(|target| target.tab) {
+            if let Some(tab) = hit.member()
+                && let Some(direction) = self.input.tab_scroll_direction(&frame)
+            {
                 if let Some(next) = self.shell.wheel_tab(tab, direction) {
                     self.layers.clear_on_demand_focus();
                     let change = self.shell.focus_tab(next);

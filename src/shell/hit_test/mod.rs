@@ -521,7 +521,7 @@ pub(crate) struct PointerTarget {
     /// set only on compositor-owned window space `general.resize_on_border`
     /// lets a bare press resize; see [`border_resize`]
     pub(crate) resize_edge: Option<ResizeEdge>,
-    pub(crate) tab: Option<ViewId>,
+    pub(crate) tab: Option<super::tabs::TabHit>,
 }
 
 impl ShellState {
@@ -1529,7 +1529,7 @@ impl ShellState {
                     self.desktop.workspace_for_view(id) == Some(workspace.into())
                 })
         })
-        .and_then(|target| target.tab)
+        .and_then(|target| target.tab.map(super::tabs::TabHit::view))
     }
 
     pub(crate) fn special_surface_under(
@@ -1569,18 +1569,18 @@ impl ShellState {
             {
                 continue;
             }
-            if let Some(tab) = self.tab_under(id, &frame, point) {
+            if let Some(hit) = self.tab_under(id, &frame, point) {
                 return Some(PointerTarget {
                     surface: None,
                     location: point,
                     focus_surface: self
                         .views
                         .iter()
-                        .find(|view| view.id() == tab)?
+                        .find(|view| view.id() == hit.view())?
                         .root_surface()
                         .clone(),
                     resize_edge: None,
-                    tab: Some(tab),
+                    tab: Some(hit),
                 });
             }
             let resize_edge = border_resize
