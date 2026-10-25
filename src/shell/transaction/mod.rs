@@ -1684,6 +1684,10 @@ impl ShellState {
                     .then(|| self.presented_tab_bar(*view_id))
                     .flatten()
                     .filter(|_| target.tabs.is_none()),
+                    tab_source: target
+                        .tabs
+                        .as_ref()
+                        .and_then(|bar| self.tab_motion_source(*view_id, bar, &source_order)),
                     tab_visibility: None,
                 };
                 self.apply_column_tab_transition(
@@ -2199,6 +2203,113 @@ mod tests {
     use crate::desktop::{DesktopState, ViewId};
     use crate::layout::LayoutRect;
     use crate::shell::{LayoutRepositionPolicy, ShellState};
+
+    #[test]
+    fn a_returning_member_keeps_its_groups_source_across_an_interrupted_relayout() {
+        use crate::desktop::{
+            OutputDescriptor, OutputIdentity, TabDrop, TabDropSide, TiledMoveAnchor,
+        };
+        let mut shell = ShellState::default();
+        let bounds = LayoutRect::new((0, 0), (1280, 720));
+        shell.desktop.sync_outputs(vec![OutputDescriptor::new(
+            OutputIdentity::new("only", "", "", ""),
+            "only".to_owned(),
+            bounds,
+        )]);
+        let returning = shell.desktop.create_view(false).expect("workspace");
+        assert!(shell.desktop.map_view(returning));
+        assert!(shell.desktop.group_toggle());
+        let mut carrier = returning;
+        for _ in 0..2 {
+            carrier = shell.desktop.create_view(false).expect("workspace");
+            let group = shell.desktop.resolve_opening_group(carrier);
+            shell.desktop.stage_opening_group(carrier, group);
+            assert!(shell.desktop.map_view(carrier));
+        }
+        assert!(shell.desktop.leave_group_member(returning));
+        let source_bar = shell.desktop.tab_bar(carrier).expect("incumbent");
+        let grab = shell
+            .desktop
+            .begin_tiled_move(returning, TiledMoveAnchor::Preserve)
+            .expect("move");
+        shell.desktop.mark_move_overlay_moved(returning);
+        shell.desktop.finish_tiled_move(
+            &grab,
+            (800.0, 12.0),
+            Some(TabDrop {
+                member: carrier,
+                side: TabDropSide::Before,
+            }),
+        );
+        let target_bar = shell.desktop.tab_bar(returning).expect("joined");
+        let appearance = crate::shell::appearance::PresentedAppearance::new(
+            Default::default(),
+            Default::default(),
+            0,
+            Default::default(),
+            sweets_config::ViewOpacity::OPAQUE,
+            sweets_config::ViewDim::NONE,
+            None,
+        );
+        shell.presentation.presented.set_view(
+            carrier,
+            (bounds, bounds),
+            "only".to_owned(),
+            false,
+            appearance,
+            Some(source_bar),
+        );
+        let source = shell
+            .tab_motion_source(returning, &target_bar, &[returning, carrier])
+            .expect("source group");
+        assert_eq!(source.carrier, carrier);
+        assert!(
+            shell
+                .tab_motion_source(returning, &target_bar, &[returning])
+                .is_none()
+        );
+        shell.install_relayout_batch_for_test(vec![returning]);
+        shell
+            .visual_batch_mut()
+            .expect("batch")
+            .tab_sources
+            .push(source);
+        shell.presentation.presented.set_view(
+            carrier,
+            (bounds, bounds),
+            "only".to_owned(),
+            false,
+            appearance,
+            None,
+        );
+        shell.presentation.presented.set_view(
+            returning,
+            (bounds, bounds),
+            "only".to_owned(),
+            false,
+            appearance,
+            Some(target_bar.clone()),
+        );
+        assert_eq!(
+            shell.tab_motion_source(returning, &target_bar, &[returning]),
+            Some(source)
+        );
+        let mut foreign = target_bar.clone();
+        assert!(shell.desktop.group_toggle());
+        assert!(shell.desktop.group_toggle());
+        foreign.group = shell.desktop.tab_bar(returning).expect("new group").group;
+        assert_ne!(foreign.group, target_bar.group);
+        assert!(shell.tab_motion_source(returning, &foreign, &[]).is_none());
+        let _grab = shell
+            .desktop
+            .begin_tiled_move(returning, TiledMoveAnchor::Preserve)
+            .expect("body grab");
+        assert!(
+            shell
+                .tab_motion_source(returning, &target_bar, &[])
+                .is_none()
+        );
+    }
 
     #[test]
     fn move_overlay_owns_tab_chrome_without_rewriting_held_membership() {

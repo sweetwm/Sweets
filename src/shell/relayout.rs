@@ -139,6 +139,7 @@ pub(super) struct ReadyRelayoutCandidate {
     pub(super) residual: Option<super::transition::resize::ResizeResidual>,
     pub(super) recomposes: bool,
     pub(super) outgoing_tabs: Option<crate::desktop::TabBar>,
+    pub(super) tab_source: Option<super::tabs::TabMotionSource>,
     pub(super) tab_visibility: Option<super::transition::visibility::VisibilityDirection>,
 }
 
@@ -158,6 +159,7 @@ pub(super) struct RelayoutBatch {
     target_order: Vec<ViewId>,
     members: Vec<ViewId>,
     retained_background: Vec<RetainedBackground>,
+    pub(super) tab_sources: Vec<super::tabs::TabMotionSource>,
     clock: Option<MotionClock>,
     pending: Option<PendingRelayoutFrame>,
 }
@@ -349,6 +351,7 @@ impl ShellState {
             target_order,
             members: Vec::new(),
             retained_background,
+            tab_sources: Vec::new(),
             clock: None,
             pending: None,
         });
@@ -554,6 +557,10 @@ impl ShellState {
                 view.motion = None;
             }
         }
+        let tab_sources = changed
+            .iter()
+            .filter_map(|member| member.candidate.tab_source)
+            .collect();
         let mut members = Vec::with_capacity(changed.len());
         for RelayoutMember {
             candidate,
@@ -642,6 +649,7 @@ impl ShellState {
             target_order,
             members,
             retained_background,
+            tab_sources,
             clock: Some(MotionClock::new(generation, spec)),
             pending: None,
         };
@@ -835,6 +843,7 @@ impl ShellState {
             target_order: members.clone(),
             members,
             retained_background: Vec::new(),
+            tab_sources: Vec::new(),
             clock: Some(MotionClock::new(generation, self.animations.window_move())),
             pending: None,
         });
