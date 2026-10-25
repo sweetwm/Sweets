@@ -3847,7 +3847,7 @@ fn the_power_key_is_seen_wherever_it_is_bound() -> Result<(), sweets_config::Con
 #[test]
 fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(source(), br##"
-        sweets.tabs({ new_window = "group", height = 30, gap = 6, corner_radius = 8, hide_when_single = true,
+        sweets.tabs({ new_window = "group", height = 30, gap = 6, spacing = 8, corner_radius = 8, hide_when_single = true,
             colors = { focused = {"#FF000080", "#00FF0080", angle = 90}, active = "#aaaaaa", inactive = "#222222", urgent = "#ffff00" } })
         sweets.bind("MOD+G", "group_toggle")
         sweets.bind("MOD+Alt+G", "group_leave")
@@ -3862,6 +3862,8 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
     );
     assert_eq!(loaded.tabs().height(), 30);
     assert_eq!(loaded.tabs().gap(), 6);
+    assert_eq!(loaded.tabs().spacing(), 8);
+    assert_eq!(sweets_config::TabsConfig::default().spacing(), 0);
     assert_eq!(loaded.tabs().focused().stops().len(), 2);
     let actions = loaded
         .bindings()
@@ -3876,6 +3878,10 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
         "sweets.window_rule({app_id='app', group=1})",
         "sweets.tabs({height = 0})",
         "sweets.tabs({gap = 65})",
+        "sweets.tabs({spacing = -1})",
+        "sweets.tabs({spacing = 65})",
+        "sweets.tabs({spacing = 1.5})",
+        "sweets.tabs({spacing = true})",
         "sweets.tabs({corner_radius = -1})",
         "sweets.tabs({hide_when_single = 1})",
         "sweets.tabs({unknown = true})",

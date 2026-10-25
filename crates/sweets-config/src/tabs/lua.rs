@@ -71,6 +71,9 @@ pub(crate) fn install(
                     }
                     "height" => config.height = integer_value(value, "tabs.height", 1, 128)? as u16,
                     "gap" => config.gap = integer_value(value, "tabs.gap", 0, 64)? as u16,
+                    "spacing" => {
+                        config.spacing = integer_value(value, "tabs.spacing", 0, 64)? as u16
+                    }
                     "corner_radius" => {
                         config.corner_radius =
                             integer_value(value, "tabs.corner_radius", 0, 64)? as u16

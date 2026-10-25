@@ -13,6 +13,7 @@ pub struct TabsConfig {
     pub(crate) icons: bool,
     pub(crate) height: u16,
     pub(crate) gap: u16,
+    pub(crate) spacing: u16,
     pub(crate) corner_radius: u16,
     pub(crate) hide_when_single: bool,
     pub(crate) focused: BorderPaint,
@@ -65,7 +66,11 @@ impl TabsConfig {
     pub fn gap(&self) -> u16 {
         self.gap
     }
-    /// Indicator corner radius in logical pixels.
+    /// space between adjacent tab segments in logical pixels
+    pub fn spacing(&self) -> u16 {
+        self.spacing
+    }
+    /// indicator corner radius in logical pixels
     pub fn corner_radius(&self) -> u16 {
         self.corner_radius
     }
@@ -102,6 +107,7 @@ impl Default for TabsConfig {
             icons: true,
             height: 24,
             gap: 4,
+            spacing: 0,
             corner_radius: 4,
             hide_when_single: false,
             focused: border.focused(),

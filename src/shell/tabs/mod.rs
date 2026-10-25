@@ -1,4 +1,5 @@
 mod column;
+mod geometry;
 mod policy;
 pub(crate) mod text;
 use super::{KeyboardFocusChange, ShellState};
@@ -9,11 +10,36 @@ use crate::{
     desktop::{GroupId, TabBar, ViewId},
     layout::LayoutRect,
 };
+use geometry::{bar_rectangle, tab_rectangle};
 use smithay::{
     backend::renderer::{element::Id, utils::CommitCounter},
     utils::{Logical, Rectangle},
 };
 use std::collections::HashMap;
+
+/// tab button or the neutral space within its bar
+#[derive(Clone, Copy)]
+pub(crate) enum TabHit {
+    Member(ViewId),
+    Gap { owner: ViewId },
+}
+
+impl TabHit {
+    /// gaps consume bar input without selecting a member
+    pub(crate) fn member(self) -> Option<ViewId> {
+        match self {
+            Self::Member(member) => Some(member),
+            Self::Gap { .. } => None,
+        }
+    }
+
+    /// member or bar owner used by drop targeting
+    pub(crate) fn view(self) -> ViewId {
+        match self {
+            Self::Member(view) | Self::Gap { owner: view } => view,
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct TabVisuals(HashMap<(GroupId, ViewId), TabVisual>);
@@ -66,7 +92,7 @@ impl ShellState {
         id: ViewId,
         frame: &super::appearance::window::WindowVisualFrame<'_>,
         point: smithay::utils::Point<f64, Logical>,
-    ) -> Option<ViewId> {
+    ) -> Option<TabHit> {
         let bar = self.presented_tab_bar(id)?;
         let placement = self.tab_placement(id, frame, &bar);
         if placement
@@ -75,8 +101,7 @@ impl ShellState {
         {
             return None;
         }
-        bar.members.iter().enumerate().find_map(|(index, member)| {
-            let mut rect = tab_rectangle(&bar, placement.outer, index);
+        let project = |mut rect: LayoutRect| {
             if let Some((anchor, scale, offset, alpha)) = placement.transform {
                 if alpha <= 0.0 {
                     return None;
@@ -84,11 +109,23 @@ impl ShellState {
                 rect =
                     super::transition::motion::transform_layout_rect(rect, anchor, scale, offset)?;
             }
+            Some(rect)
+        };
+        let bounds = project(bar_rectangle(&bar, placement.outer))?;
+        if !Rectangle::<i32, Logical>::new(bounds.location.into(), bounds.size.into())
+            .to_f64()
+            .contains(point)
+        {
+            return None;
+        }
+        let member = bar.members.iter().enumerate().find_map(|(index, member)| {
+            let rect = project(tab_rectangle(&bar, placement.outer, index))?;
             Rectangle::<i32, Logical>::new(rect.location.into(), rect.size.into())
                 .to_f64()
                 .contains(point)
                 .then_some(*member)
-        })
+        });
+        Some(member.map_or(TabHit::Gap { owner: id }, TabHit::Member))
     }
 
     pub(in crate::shell) fn tab_press_region(&self, member: ViewId) -> Option<LayoutRect> {
@@ -99,8 +136,7 @@ impl ShellState {
             }
             let frame = self.window_visual_frame(id)?;
             let placement = self.tab_placement(id, &frame, &bar);
-            let mut rect = tab_rectangle(&bar, placement.outer, 0);
-            rect.size.0 = placement.outer.size.0;
+            let mut rect = bar_rectangle(&bar, placement.outer);
             if let Some((anchor, scale, offset, _)) = placement.transform {
                 rect =
                     super::transition::motion::transform_layout_rect(rect, anchor, scale, offset)?;
@@ -369,20 +405,4 @@ fn tab_state(bar: &TabBar, member: ViewId, focused: Option<ViewId>, urgent: bool
     } else {
         2
     }
-}
-
-fn tab_rectangle(bar: &TabBar, outer: LayoutRect, index: usize) -> LayoutRect {
-    // Each shared logical edge is identical on both adjacent segments, so the
-    // renderer rounds that one edge identically on every output scale.
-    let width = i64::from(outer.size.0.max(0));
-    let count = bar.members.len().max(1) as i64;
-    let left = (width * index as i64 / count) as i32;
-    let right = (width * (index + 1) as i64 / count) as i32;
-    LayoutRect::new(
-        (
-            outer.location.0 + left,
-            outer.location.1 - i32::from(bar.height) - i32::from(bar.gap),
-        ),
-        (right - left, i32::from(bar.height)),
-    )
 }

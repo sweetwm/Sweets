@@ -301,6 +301,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 --     new_window = "tile", -- "group" joins the focused tiled group
 --     height = 24,
 --     gap = 4,
+--     spacing = 0,
 --     corner_radius = 4,
 --     hide_when_single = false,
 --     font = "Sans 10",
