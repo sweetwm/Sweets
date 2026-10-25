@@ -14,7 +14,9 @@ mod floating;
 mod fullscreen;
 mod gaps;
 mod groups;
-pub(crate) use groups::{GroupId, GroupMembership, OpeningGroup, TabBar, TabSelection};
+pub(crate) use groups::{
+    GroupId, GroupMembership, OpeningGroup, TabBar, TabDrop, TabDropSide, TabSelection,
+};
 mod layout_config;
 mod lifecycle;
 mod master;

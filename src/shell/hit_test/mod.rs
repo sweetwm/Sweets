@@ -695,8 +695,7 @@ impl ShellState {
         // off in an ordinary session; see `audit::CoverageProbe`.
         let probing = self.drawn_coverage_probe_is_enabled();
         let mut drawn = Vec::new();
-        // below the window it is resolved for and above everything else
-        let mut insert_hint = self.insert_hint_element().zip(self.desktop.dragged_view());
+        let mut insert_hint = self.insert_hint_element();
         let mut elements = self
             .unmanaged_x11_scene_surfaces_for(purpose)
             .into_iter()
@@ -1318,9 +1317,21 @@ impl ShellState {
                     tabs.retain(|element| !matches!(element, SceneElement::Text(_)));
                 }
                 elements.splice(run_start..run_start, tabs);
+                if insert_hint.as_ref().is_some_and(|(_, placement)| {
+                    *placement == super::insert_hint::HintPlacement::AboveBar(id)
+                }) {
+                    elements.splice(
+                        run_start..run_start,
+                        insert_hint
+                            .take()
+                            .map(|(hint, _)| SceneElement::Border(hint)),
+                    );
+                }
             }
             self.project_view_run(overview.as_ref(), id, &mut elements, run_start, purpose);
-            if insert_hint.as_ref().is_some_and(|(_, owner)| *owner == id) {
+            if insert_hint.as_ref().is_some_and(|(_, placement)| {
+                *placement == super::insert_hint::HintPlacement::BelowWindow(id)
+            }) {
                 let hint_start = elements.len();
                 elements.extend(
                     insert_hint
@@ -1336,7 +1347,13 @@ impl ShellState {
                 );
             }
         }
-        elements.extend(insert_hint.map(|(hint, _)| SceneElement::Border(hint)));
+        elements.extend(
+            insert_hint
+                .filter(|(_, placement)| {
+                    matches!(placement, super::insert_hint::HintPlacement::BelowWindow(_))
+                })
+                .map(|(hint, _)| SceneElement::Border(hint)),
+        );
 
         for presentation in self.outgoing_of(super::OutgoingKind::is_vacated_slot) {
             let start = elements.len();
@@ -1516,20 +1533,20 @@ impl ShellState {
     pub(in crate::shell) fn drop_tab_under(
         &self,
         point: impl Into<crate::desktop::MovePoint>,
-        dragged: ViewId,
-    ) -> Option<ViewId> {
+        dragged: Option<ViewId>,
+    ) -> Option<super::tabs::TabInsertion> {
         let point = point.into();
         let location = Point::from(point.location);
         if point.projected_workspace().is_none() && self.unmanaged_x11_under(location).is_some() {
             return None;
         }
         self.managed_surface_under(location, |id| {
-            id != dragged
+            Some(id) != dragged
                 && point.projected_workspace().is_none_or(|workspace| {
                     self.desktop.workspace_for_view(id) == Some(workspace.into())
                 })
         })
-        .and_then(|target| target.tab.map(super::tabs::TabHit::view))
+        .and_then(|target| target.tab?.insertion)
     }
 
     pub(crate) fn special_surface_under(

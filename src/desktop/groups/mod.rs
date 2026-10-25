@@ -1,9 +1,11 @@
 //! membership lives on windows, runs and shown tabs are derived from window order
 mod admission;
+mod drop;
 mod membership;
 mod normalization;
 mod opening;
 use super::{CycleDirection, DesktopState, Direction, ViewId, WorkspaceRef};
+pub(crate) use drop::{TabDrop, TabDropSide};
 pub(crate) use membership::GroupMembership;
 pub(crate) use opening::OpeningGroup;
 

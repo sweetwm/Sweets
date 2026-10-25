@@ -1,5 +1,8 @@
 mod column;
 mod geometry;
+mod hit;
+pub(crate) use hit::TabHit;
+pub(in crate::shell) use hit::TabInsertion;
 mod policy;
 pub(crate) mod text;
 use super::{KeyboardFocusChange, ShellState};
@@ -10,36 +13,12 @@ use crate::{
     desktop::{GroupId, TabBar, ViewId},
     layout::LayoutRect,
 };
-use geometry::{bar_rectangle, tab_rectangle};
+use geometry::tab_rectangle;
 use smithay::{
     backend::renderer::{element::Id, utils::CommitCounter},
     utils::{Logical, Rectangle},
 };
 use std::collections::HashMap;
-
-/// tab button or the neutral space within its bar
-#[derive(Clone, Copy)]
-pub(crate) enum TabHit {
-    Member(ViewId),
-    Gap { owner: ViewId },
-}
-
-impl TabHit {
-    /// gaps consume bar input without selecting a member
-    pub(crate) fn member(self) -> Option<ViewId> {
-        match self {
-            Self::Member(member) => Some(member),
-            Self::Gap { .. } => None,
-        }
-    }
-
-    /// member or bar owner used by drop targeting
-    pub(crate) fn view(self) -> ViewId {
-        match self {
-            Self::Member(view) | Self::Gap { owner: view } => view,
-        }
-    }
-}
 
 #[derive(Default)]
 pub(super) struct TabVisuals(HashMap<(GroupId, ViewId), TabVisual>);
@@ -85,70 +64,6 @@ impl ShellState {
         self.desktop.replace_tabs(config.clone());
         self.replace_presented_tab_paints(config);
         self.forget_tab_fades();
-    }
-
-    pub(super) fn tab_under(
-        &self,
-        id: ViewId,
-        frame: &super::appearance::window::WindowVisualFrame<'_>,
-        point: smithay::utils::Point<f64, Logical>,
-    ) -> Option<TabHit> {
-        let bar = self.presented_tab_bar(id)?;
-        let placement = self.tab_placement(id, frame, &bar);
-        if placement
-            .clip
-            .is_some_and(|clip| !clip.to_f64().contains(point))
-        {
-            return None;
-        }
-        let project = |mut rect: LayoutRect| {
-            if let Some((anchor, scale, offset, alpha)) = placement.transform {
-                if alpha <= 0.0 {
-                    return None;
-                }
-                rect =
-                    super::transition::motion::transform_layout_rect(rect, anchor, scale, offset)?;
-            }
-            Some(rect)
-        };
-        let bounds = project(bar_rectangle(&bar, placement.outer))?;
-        if !Rectangle::<i32, Logical>::new(bounds.location.into(), bounds.size.into())
-            .to_f64()
-            .contains(point)
-        {
-            return None;
-        }
-        let member = bar.members.iter().enumerate().find_map(|(index, member)| {
-            let rect = project(tab_rectangle(&bar, placement.outer, index))?;
-            Rectangle::<i32, Logical>::new(rect.location.into(), rect.size.into())
-                .to_f64()
-                .contains(point)
-                .then_some(*member)
-        });
-        Some(member.map_or(TabHit::Gap { owner: id }, TabHit::Member))
-    }
-
-    pub(in crate::shell) fn tab_press_region(&self, member: ViewId) -> Option<LayoutRect> {
-        self.visual_presentation_order().into_iter().find_map(|id| {
-            let bar = self.presented_tab_bar(id)?;
-            if !bar.members.contains(&member) {
-                return None;
-            }
-            let frame = self.window_visual_frame(id)?;
-            let placement = self.tab_placement(id, &frame, &bar);
-            let mut rect = bar_rectangle(&bar, placement.outer);
-            if let Some((anchor, scale, offset, _)) = placement.transform {
-                rect =
-                    super::transition::motion::transform_layout_rect(rect, anchor, scale, offset)?;
-            }
-            if let Some(clip) = placement.clip {
-                let clipped =
-                    Rectangle::<i32, Logical>::new(rect.location.into(), rect.size.into())
-                        .intersection(clip)?;
-                rect = LayoutRect::new(clipped.loc.into(), clipped.size.into());
-            }
-            Some(rect)
-        })
     }
 
     pub(super) fn tab_placement(

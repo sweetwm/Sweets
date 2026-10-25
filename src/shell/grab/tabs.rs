@@ -1,8 +1,56 @@
-//! tab press stays a click until the pointer leaves the bar
+//! a bar press reorders inside the bar and detaches after leaving it
 use super::{ShellState, WindowGrabSource, WindowGrabStart};
-use crate::desktop::GrabKind;
+use crate::desktop::{GrabKind, MovePoint};
 
 impl ShellState {
+    fn pending_tab_drop(
+        &self,
+        grab: &WindowGrabStart,
+        point: MovePoint,
+    ) -> Option<super::super::tabs::TabInsertion> {
+        let WindowGrabStart::TabPending {
+            view_id, pointer, ..
+        } = grab
+        else {
+            return None;
+        };
+        if (point.location.0 - pointer.0).hypot(point.location.1 - pointer.1) < 8.0 {
+            return None;
+        }
+        self.drop_tab_under(point, None)
+            .filter(|hit| self.desktop.can_reorder_tab(*view_id, hit.target))
+    }
+
+    pub(super) fn update_pending_tab_drop(
+        &mut self,
+        grab: &WindowGrabStart,
+        point: MovePoint,
+    ) -> bool {
+        let target = self.pending_tab_drop(grab, point);
+        self.refresh_tab_insert_hint(grab.view_id(), target)
+    }
+
+    pub(super) fn finish_pending_tab_drop(
+        &mut self,
+        grab: &WindowGrabStart,
+        point: MovePoint,
+    ) -> super::super::WindowGrabFinish {
+        let target = self.pending_tab_drop(grab, point);
+        self.clear_insert_hint();
+        if let Some(target) = target {
+            self.capture_resize_presentation();
+            if self.desktop.reorder_tab(grab.view_id(), target.target) {
+                self.stage_resize_transaction();
+            } else {
+                self.finish_resize_transactions();
+            }
+        }
+        super::super::WindowGrabFinish {
+            focus: self.deliver_keyboard_focus(),
+            topology_changed: false,
+        }
+    }
+
     pub(super) fn start_detached_tab_move(
         &mut self,
         grab: &mut WindowGrabStart,

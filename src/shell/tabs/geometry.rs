@@ -1,4 +1,38 @@
-use crate::{desktop::TabBar, layout::LayoutRect};
+use crate::{
+    desktop::{TabBar, TabDrop, TabDropSide, ViewId},
+    layout::LayoutRect,
+};
+
+pub(super) fn drop_position(
+    bounds: LayoutRect,
+    x: f64,
+    live: &[ViewId],
+    members: impl Iterator<Item = (ViewId, LayoutRect)>,
+) -> Option<(TabDrop, i32)> {
+    let mut previous = None;
+    for (member, rect) in members.filter(|(member, _)| live.contains(member)) {
+        if x < f64::from(rect.location.0) + f64::from(rect.size.0) / 2.0 {
+            let previous_right = previous.map_or(bounds.location.0, |(_, right)| right);
+            return Some((
+                TabDrop {
+                    member,
+                    side: TabDropSide::Before,
+                },
+                previous_right + (rect.location.0 - previous_right) / 2,
+            ));
+        }
+        previous = Some((member, rect.location.0 + rect.size.0));
+    }
+    previous.map(|(member, right)| {
+        (
+            TabDrop {
+                member,
+                side: TabDropSide::After,
+            },
+            right,
+        )
+    })
+}
 
 pub(super) fn bar_rectangle(bar: &TabBar, outer: LayoutRect) -> LayoutRect {
     LayoutRect::new(
@@ -106,5 +140,46 @@ mod tests {
             tab_rectangle(&bar, outer, 2),
             LayoutRect::new((81, 0), (30, 24))
         );
+    }
+
+    #[test]
+    fn a_removed_tabs_retained_region_resolves_to_a_surviving_boundary() {
+        let bar = bar(3, 6);
+        let outer = LayoutRect::new((10, 28), (1280, 100));
+        let bounds = bar_rectangle(&bar, outer);
+        for removed in 0..3 {
+            let retained = tab_rectangle(&bar, outer, removed);
+            let x = f64::from(retained.location.0) + f64::from(retained.size.0) / 2.0 - 1.0;
+            let candidates = bar
+                .members
+                .iter()
+                .enumerate()
+                .map(|(index, member)| (*member, tab_rectangle(&bar, outer, index)));
+            let live = bar
+                .members
+                .iter()
+                .copied()
+                .enumerate()
+                .filter(|(index, _)| *index != removed)
+                .map(|(_, member)| member)
+                .collect::<Vec<_>>();
+            let (target, edge) =
+                drop_position(bounds, x, &live, candidates).expect("surviving group");
+            assert_ne!(target.member, bar.members[removed]);
+            let expected = if removed == 2 {
+                TabDrop {
+                    member: bar.members[1],
+                    side: TabDropSide::After,
+                }
+            } else {
+                TabDrop {
+                    member: bar.members[removed + 1],
+                    side: TabDropSide::Before,
+                }
+            };
+            assert_eq!(target, expected);
+            assert!((bounds.location.0..=bounds.location.0 + bounds.size.0).contains(&edge));
+        }
+        assert_eq!(drop_position(bounds, 100.0, &[], std::iter::empty()), None);
     }
 }

@@ -18,6 +18,13 @@ struct ShownHint {
     view_id: ViewId,
     output_name: String,
     rect: LayoutRect,
+    placement: HintPlacement,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum HintPlacement {
+    BelowWindow(ViewId),
+    AboveBar(ViewId),
 }
 
 pub(super) struct InsertHint {
@@ -46,14 +53,11 @@ impl InsertHint {
         true
     }
 
-    /// the fill below the dragged window, while dragged is the grab it
-    /// was resolved for
     fn element(&self, dragged: Option<ViewId>) -> Option<SceneBorder> {
         let paint = self.paint?;
-        let shown = self
-            .shown
-            .as_ref()
-            .filter(|shown| Some(shown.view_id) == dragged)?;
+        let shown = self.shown.as_ref().filter(|shown| {
+            matches!(shown.placement, HintPlacement::AboveBar(_)) || Some(shown.view_id) == dragged
+        })?;
         let rect = Rectangle::new(shown.rect.location.into(), shown.rect.size.into());
         Some(SceneBorder {
             clip: None,
@@ -96,14 +100,24 @@ impl ShellState {
         if self.insert_hint.paint.is_none() {
             return false;
         }
-        let tab = self.drop_tab_under(point, grab.view_id());
+        let tab = self.drop_tab_under(point, Some(grab.view_id()));
+        if point.projected_workspace().is_none()
+            && let Some(hit) =
+                tab.filter(|hit| self.desktop.accepts_tab_drop(grab.view_id(), hit.target))
+        {
+            return self.refresh_tab_insert_hint(grab.view_id(), Some(hit));
+        }
         let next = (self.desktop.dragged_view() == Some(grab.view_id()))
-            .then(|| self.desktop.tiled_drop_hint(grab, point, tab))
+            .then(|| {
+                self.desktop
+                    .tiled_drop_hint(grab, point, tab.map(|hit| hit.target))
+            })
             .flatten()
             .map(|(output_name, rect)| ShownHint {
                 view_id: grab.view_id(),
                 output_name,
                 rect,
+                placement: HintPlacement::BelowWindow(grab.view_id()),
             });
         let resolved = next.is_some();
         let changed = self.insert_hint.show(next);
@@ -123,11 +137,36 @@ impl ShellState {
         changed
     }
 
+    pub(super) fn refresh_tab_insert_hint(
+        &mut self,
+        view_id: ViewId,
+        hit: Option<super::tabs::TabInsertion>,
+    ) -> bool {
+        if self.insert_hint.paint.is_none() {
+            return self.insert_hint.show(None);
+        }
+        let next = hit.and_then(|hit| {
+            let output_name = self
+                .desktop
+                .output_name_for_view(hit.target.member)?
+                .to_owned();
+            Some(ShownHint {
+                view_id,
+                output_name,
+                rect: hit.marker,
+                placement: HintPlacement::AboveBar(hit.owner),
+            })
+        });
+        self.insert_hint.show(next)
+    }
+
     pub(super) fn clear_insert_hint(&mut self) -> bool {
         self.insert_hint.show(None)
     }
 
-    pub(super) fn insert_hint_element(&self) -> Option<SceneBorder> {
-        self.insert_hint.element(self.desktop.dragged_view())
+    pub(super) fn insert_hint_element(&self) -> Option<(SceneBorder, HintPlacement)> {
+        self.insert_hint
+            .element(self.desktop.dragged_view())
+            .zip(self.insert_hint.shown.as_ref().map(|shown| shown.placement))
     }
 }
