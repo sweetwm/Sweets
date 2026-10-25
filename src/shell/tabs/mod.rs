@@ -3,7 +3,9 @@ mod geometry;
 mod hit;
 pub(crate) use hit::TabHit;
 pub(in crate::shell) use hit::TabInsertion;
+mod placement;
 mod policy;
+pub(in crate::shell) use placement::TabMotionSource;
 pub(crate) mod text;
 use super::{KeyboardFocusChange, ShellState};
 use crate::desktop::CycleDirection;
@@ -41,13 +43,6 @@ struct TabParameters {
     special: bool,
 }
 
-/// One sampled placement shared by drawing and pointer hit testing.
-pub(super) struct TabPlacement {
-    pub(super) outer: LayoutRect,
-    pub(super) transform: Option<(LayoutRect, f64, (i32, i32), f32)>,
-    pub(super) clip: Option<Rectangle<i32, Logical>>,
-}
-
 impl Default for TabVisual {
     fn default() -> Self {
         Self {
@@ -64,42 +59,6 @@ impl ShellState {
         self.desktop.replace_tabs(config.clone());
         self.replace_presented_tab_paints(config);
         self.forget_tab_fades();
-    }
-
-    pub(super) fn tab_placement(
-        &self,
-        id: ViewId,
-        frame: &super::appearance::window::WindowVisualFrame<'_>,
-        bar: &TabBar,
-    ) -> TabPlacement {
-        let mut placement = TabPlacement {
-            outer: frame.geometry().outer(),
-            transform: None,
-            clip: frame.slide_clip(),
-        };
-        if let Some(sample) = self.resize_scene_sample(id) {
-            placement.outer = sample.drawn.outer;
-            placement.transform = Some((sample.drawn.outer, 1.0, (0, 0), sample.tab_alpha));
-        } else if let Some(sample) = self.special_workspace_scene_sample(id) {
-            placement.outer = sample.outer;
-            placement.transform =
-                Some((sample.outer, sample.scale, sample.offset, sample.visibility));
-            placement.clip = frame.output_clip().map(|output| {
-                let moved = Rectangle::new(
-                    output.loc + smithay::utils::Point::from(sample.offset),
-                    output.size,
-                );
-                output
-                    .intersection(moved)
-                    .unwrap_or_else(|| Rectangle::new(moved.loc, (0, 0).into()))
-            });
-        } else if bar.members.len() == 1
-            && let Some(sample) = self.open_fade_scene_sample(id)
-        {
-            placement.outer = sample.outer;
-            placement.transform = Some((sample.outer, sample.scale, sample.offset, sample.fade));
-        }
-        placement
     }
 
     pub(crate) fn focus_tab(&mut self, id: ViewId) -> Option<KeyboardFocusChange> {

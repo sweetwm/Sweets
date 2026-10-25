@@ -70,6 +70,7 @@ fn mixed_refresh_relayout_advances_every_ready_frame_without_accepting_deferred_
             target_order: Vec::new(),
             members: Vec::new(),
             retained_background: Vec::new(),
+            tab_sources: Vec::new(),
             clock: Some(MotionClock::new(
                 TransitionGeneration::FIRST,
                 config.animations().window_move(),

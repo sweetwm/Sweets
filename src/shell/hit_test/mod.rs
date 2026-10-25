@@ -1307,9 +1307,9 @@ impl ShellState {
                 let mut tabs = self.tab_elements(
                     &bar,
                     tab_placement.outer,
-                    &output_name,
-                    exclusive_output,
-                    special,
+                    &tab_placement.output_name,
+                    tab_placement.confined,
+                    tab_placement.special,
                     tab_placement.clip,
                     tab_placement.transform,
                 );
@@ -1580,12 +1580,6 @@ impl ShellState {
                 continue;
             };
             let geometry = frame.geometry();
-            if frame
-                .output_clip()
-                .is_some_and(|clip| !clip.to_f64().contains(point))
-            {
-                continue;
-            }
             if let Some(hit) = self.tab_under(id, &frame, point) {
                 return Some(PointerTarget {
                     surface: None,
@@ -1599,6 +1593,12 @@ impl ShellState {
                     resize_edge: None,
                     tab: Some(hit),
                 });
+            }
+            if frame
+                .output_clip()
+                .is_some_and(|clip| !clip.to_f64().contains(point))
+            {
+                continue;
             }
             let resize_edge = border_resize
                 .then(|| self.border_resize_edge(id, &frame, point))
