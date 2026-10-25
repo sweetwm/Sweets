@@ -75,6 +75,10 @@ impl ShellState {
         }
     }
     pub(super) fn presented_tab_bar(&self, id: ViewId) -> Option<crate::desktop::TabBar> {
+        // move overlay owns its live chrome as well as its geometry
+        if self.desktop.move_overlay() == Some(id) {
+            return self.desktop.tab_bar(id);
+        }
         self.presentation
             .presented
             .view(id)
@@ -2195,6 +2199,70 @@ mod tests {
     use crate::desktop::{DesktopState, ViewId};
     use crate::layout::LayoutRect;
     use crate::shell::{LayoutRepositionPolicy, ShellState};
+
+    #[test]
+    fn move_overlay_owns_tab_chrome_without_rewriting_held_membership() {
+        for detach in [false, true] {
+            let mut shell = ShellState::default();
+            let bounds = LayoutRect::new((0, 0), (1280, 720));
+            shell
+                .desktop
+                .sync_outputs(vec![crate::desktop::OutputDescriptor::new(
+                    crate::desktop::OutputIdentity::new("only", "", "", ""),
+                    "only".to_owned(),
+                    bounds,
+                )]);
+            let first = shell.desktop.create_view(false).expect("workspace");
+            assert!(shell.desktop.map_view(first));
+            assert!(shell.desktop.group_toggle());
+            let mut dragged = first;
+            for _ in 0..3 {
+                dragged = shell.desktop.create_view(false).expect("workspace");
+                let target = shell.desktop.resolve_opening_group(dragged);
+                assert!(target.is_some());
+                shell.desktop.stage_opening_group(dragged, target);
+                assert!(shell.desktop.map_view(dragged));
+            }
+            let bar = shell.desktop.tab_bar(dragged).expect("four tabs");
+            assert_eq!(bar.members.len(), 4);
+            shell.presentation.presented.set_view(
+                dragged,
+                (bounds, bounds),
+                "only".to_owned(),
+                false,
+                crate::shell::appearance::PresentedAppearance::new(
+                    Default::default(),
+                    Default::default(),
+                    0,
+                    Default::default(),
+                    sweets_config::ViewOpacity::OPAQUE,
+                    sweets_config::ViewDim::NONE,
+                    None,
+                ),
+                Some(bar.clone()),
+            );
+            if detach {
+                assert!(shell.desktop.leave_group_member(dragged));
+            }
+            assert_eq!(shell.presented_tab_bar(dragged), Some(bar.clone()));
+            let _grab = shell
+                .desktop
+                .begin_tiled_move(dragged, crate::desktop::TiledMoveAnchor::Preserve)
+                .expect("move");
+            assert_eq!(
+                shell.presented_tab_bar(dragged),
+                (!detach).then_some(bar.clone())
+            );
+            assert_eq!(
+                shell
+                    .presentation
+                    .presented
+                    .view(dragged)
+                    .and_then(scene::PresentedView::tabs),
+                Some(&bar)
+            );
+        }
+    }
 
     #[test]
     fn opening_acceptance_leaves_queued_work_for_geometry_materialization() {
