@@ -480,7 +480,14 @@ fn group_drop_carries_middle_focused_member_and_joins_target_bar() {
     desktop.mark_move_overlay_moved(views[1]);
     assert!(
         desktop
-            .finish_tiled_move(&grab, (500.0, 10.0), Some(views[3]))
+            .finish_tiled_move(
+                &grab,
+                (500.0, 10.0),
+                Some(TabDrop {
+                    member: views[3],
+                    side: TabDropSide::After
+                })
+            )
             .is_some()
     );
     assert_eq!(desktop.tiled_projection(workspace).len(), 1);
@@ -622,10 +629,26 @@ fn locked_bar_refuses_tiled_and_floating_drops_before_mutation() {
         .begin_tiled_move(views[2], crate::desktop::TiledMoveAnchor::Preserve)
         .expect("lift");
     desktop.mark_move_overlay_moved(views[2]);
-    desktop.finish_tiled_move(&grab, (500.0, 10.0), Some(views[0]));
+    desktop.finish_tiled_move(
+        &grab,
+        (500.0, 10.0),
+        Some(TabDrop {
+            member: views[0],
+            side: TabDropSide::After,
+        }),
+    );
     assert!(desktop.group_membership(views[2]).is_none());
     assert!(desktop.set_view_floating(views[2], true, (300, 200)));
-    assert_eq!(desktop.join_floating_on_tab(views[2], views[0]), None);
+    assert_eq!(
+        desktop.join_floating_on_tab(
+            views[2],
+            TabDrop {
+                member: views[0],
+                side: TabDropSide::After
+            }
+        ),
+        None
+    );
     assert!(desktop.is_floating(views[2]));
     assert_eq!(
         desktop.group_membership(views[0]).expect("group").id,
@@ -633,7 +656,17 @@ fn locked_bar_refuses_tiled_and_floating_drops_before_mutation() {
     );
     desktop.focus(views[0]);
     assert!(desktop.group_lock_toggle());
-    assert!(desktop.join_floating_on_tab(views[2], views[0]).is_some());
+    assert!(
+        desktop
+            .join_floating_on_tab(
+                views[2],
+                TabDrop {
+                    member: views[0],
+                    side: TabDropSide::After
+                }
+            )
+            .is_some()
+    );
     assert_eq!(
         desktop.group_membership(views[2]).expect("joined").id,
         original
@@ -756,4 +789,77 @@ fn one_locked_group_does_not_lock_its_neighbor_or_lose_state_on_output_removal()
         assert_eq!(group.id, open);
         assert!(!group.locked);
     }
+}
+
+#[test]
+fn tab_reorder_and_first_drag_return_use_the_same_member_boundaries() {
+    for from in 0..4 {
+        for to in 0..4 {
+            for side in [TabDropSide::Before, TabDropSide::After] {
+                for detached in [false, true] {
+                    if detached && from == to {
+                        continue;
+                    }
+                    let (mut desktop, views, workspace) = desktop(4);
+                    let original = group(&mut desktop, &views);
+                    let id = views[from];
+                    desktop.focus(id);
+                    let target = TabDrop {
+                        member: views[to],
+                        side,
+                    };
+                    let insertion = to + usize::from(side == TabDropSide::After);
+                    let mut expected = views.clone();
+                    expected.remove(from);
+                    expected.insert(insertion - usize::from(from < insertion), id);
+                    if detached {
+                        assert!(desktop.leave_group_member(id));
+                        let grab = desktop
+                            .begin_tiled_move(id, crate::desktop::TiledMoveAnchor::Preserve)
+                            .expect("lift");
+                        desktop.mark_move_overlay_moved(id);
+                        assert!(
+                            desktop
+                                .finish_tiled_move(&grab, (500.0, 10.0), Some(target))
+                                .is_some()
+                        );
+                    } else {
+                        assert!(desktop.group_lock_toggle());
+                        assert_eq!(desktop.reorder_tab(id, target), expected != views);
+                        assert!(desktop.group_membership(id).expect("member").locked);
+                    }
+                    assert_eq!(
+                        desktop.workspace(workspace).expect("record").tiled_order,
+                        expected
+                    );
+                    assert_eq!(desktop.focused(), Some(id));
+                    assert!(views.iter().all(|member| {
+                        desktop
+                            .group_membership(*member)
+                            .is_some_and(|membership| membership.id == original)
+                    }));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tab_reorder_preserves_dormant_members_and_refuses_a_stale_target() {
+    let (mut desktop, views, workspace) = desktop(4);
+    group(&mut desktop, &views);
+    desktop.focus(views[0]);
+    assert!(desktop.set_minimized(views[1], true));
+    let target = TabDrop {
+        member: views[3],
+        side: TabDropSide::After,
+    };
+    assert!(desktop.reorder_tab(views[0], target));
+    assert_eq!(
+        desktop.workspace(workspace).expect("record").tiled_order,
+        [views[1], views[2], views[3], views[0]]
+    );
+    assert!(desktop.view(views[1]).expect("dormant").minimized);
+    desktop.unmap_view(views[3]);
+    assert!(!desktop.reorder_tab(views[0], target));
 }

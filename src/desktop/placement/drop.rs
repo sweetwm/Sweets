@@ -18,7 +18,7 @@ pub(in crate::desktop) enum TiledDrop {
         entry: DropEntry,
     },
     Join {
-        member: crate::desktop::ViewId,
+        target: crate::desktop::TabDrop,
     },
     /// somewhere on its own strip, None when nothing else is on it
     OwnStrip(Option<StripTarget>),
@@ -40,7 +40,7 @@ impl DesktopState {
         &mut self,
         grab: &TiledMove,
         point: impl Into<MovePoint>,
-        tab: Option<crate::desktop::ViewId>,
+        tab: Option<crate::desktop::TabDrop>,
     ) -> Option<TiledDrop> {
         let point = point.into();
         let visual = self
@@ -53,13 +53,10 @@ impl DesktopState {
             .view(grab.view_id)
             .is_some_and(|view| view.group.is_some());
         if travelled
-            && let Some(member) = tab.filter(|id| !grab.members.contains(id))
-            && self
-                .view(member)
-                .and_then(|view| view.group)
-                .is_some_and(|group| self.group_accepts_member(group))
+            && let Some(target) = tab.filter(|target| !grab.members.contains(&target.member))
+            && self.accepts_tab_drop(grab.view_id, target)
         {
-            return Some(TiledDrop::Join { member });
+            return Some(TiledDrop::Join { target });
         }
         if let Some((output, workspace, _)) = self.move_destination(point)
             && WorkspaceRef::from(workspace) != grab.workspace
@@ -116,7 +113,7 @@ impl DesktopState {
         &mut self,
         grab: &TiledMove,
         point: impl Into<MovePoint>,
-        tab: Option<crate::desktop::ViewId>,
+        tab: Option<crate::desktop::TabDrop>,
     ) -> Option<TiledMoveFinish> {
         let visual_target = self
             .tiled_move_visual
@@ -132,8 +129,8 @@ impl DesktopState {
             released_outer: visual_target,
         };
         match drop {
-            Some(TiledDrop::Join { member }) => {
-                let changed = self.join_dropped_group(grab, member);
+            Some(TiledDrop::Join { target }) => {
+                let changed = self.join_dropped_group(grab, target);
                 return Some(finish(changed));
             }
             Some(TiledDrop::Enter {
@@ -250,16 +247,16 @@ impl DesktopState {
         &mut self,
         grab: &TiledMove,
         point: impl Into<MovePoint>,
-        tab: Option<crate::desktop::ViewId>,
+        tab: Option<crate::desktop::TabDrop>,
     ) -> Option<(String, LayoutRect)> {
         let point = point.into();
         let drop = self.resolve_tiled_drop(grab, point, tab)?;
         let (output, rect) = match &drop {
-            TiledDrop::Join { member } => {
-                let workspace = self.workspace_for_view(*member)?;
+            TiledDrop::Join { target } => {
+                let workspace = self.workspace_for_view(target.member)?;
                 (
                     self.output_id_for_workspace(workspace),
-                    self.target(*member)?,
+                    self.target(target.member)?,
                 )
             }
             TiledDrop::Enter {

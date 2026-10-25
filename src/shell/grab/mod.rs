@@ -197,7 +197,7 @@ impl ShellState {
     ) -> bool {
         let point = point.into();
         if !self.start_detached_tab_move(grab, point.location) {
-            return false;
+            return self.update_pending_tab_drop(grab, point);
         }
         let changed = match grab {
             WindowGrabStart::Tiled(grab) if kind == GrabKind::Move => {
@@ -260,20 +260,21 @@ impl ShellState {
         let point = point.into();
         let view_id = grab.view_id();
         if matches!(grab, WindowGrabStart::TabPending { .. }) {
-            return super::WindowGrabFinish {
-                focus: self.deliver_keyboard_focus(),
-                topology_changed: false,
-            };
+            return self.finish_pending_tab_drop(grab, point);
         }
         let mut topology_changed = false;
         if let WindowGrabStart::Tiled(grab) = grab {
+            // resolve against the visible bar before capture can settle its presentation
+            let tab = self.drop_tab_under(point, Some(view_id));
+            tracing::debug!(view = ?view_id, point = ?point.location, tab = ?tab.map(|hit| hit.target), "resolved window drop");
             self.clear_insert_hint();
             self.capture_resize_presentation();
             // a release lets go of what is on screen, which is the anchored
             // rectangle plus whatever centering residual is left.
             let drawn = self.end_drag_centering(view_id);
-            let tab = self.drop_tab_under(point, view_id);
-            let finish = self.desktop.finish_tiled_move(grab, point, tab);
+            let finish = self
+                .desktop
+                .finish_tiled_move(grab, point, tab.map(|hit| hit.target));
             let workspace_changed = finish.as_ref().map(|finish| finish.workspace_changed);
             topology_changed = workspace_changed.unwrap_or(false);
             let released_outer = finish
@@ -293,9 +294,9 @@ impl ShellState {
             self.finish_resize_transactions();
             self.reconfigure_popups_for_output();
         } else if kind == GrabKind::Move {
+            let tab = self.drop_tab_under(point, Some(view_id));
             self.capture_resize_presentation();
-            let tab = self.drop_tab_under(point, view_id);
-            let joined = tab.and_then(|member| self.desktop.join_floating_on_tab(view_id, member));
+            let joined = tab.and_then(|hit| self.desktop.join_floating_on_tab(view_id, hit.target));
             topology_changed =
                 joined.unwrap_or_else(|| self.desktop.finish_floating_move(view_id, point));
             if joined.is_some() {
@@ -336,8 +337,8 @@ impl ShellState {
 
     pub(crate) fn cancel_window_grab_state(&mut self, grab: &WindowGrabStart, kind: GrabKind) {
         let view_id = grab.view_id();
+        self.clear_insert_hint();
         if let WindowGrabStart::Tiled(grab) = grab {
-            self.clear_insert_hint();
             self.capture_resize_presentation();
             self.end_drag_centering(view_id);
             self.desktop.cancel_tiled_move(grab);

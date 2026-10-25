@@ -6,6 +6,7 @@ mod drop;
 mod entry;
 mod group;
 mod point;
+pub(in crate::desktop) use group::reorder_drop_members;
 pub(crate) use point::MovePoint;
 
 /// the window one pointer move grab is carrying, and whether that grab has

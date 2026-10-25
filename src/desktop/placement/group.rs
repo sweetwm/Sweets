@@ -24,18 +24,18 @@ impl DesktopState {
     pub(super) fn join_dropped_group(
         &mut self,
         grab: &TiledMove,
-        member: crate::desktop::ViewId,
+        target: crate::desktop::TabDrop,
     ) -> bool {
-        self.join_drop_members(grab.view_id, grab.workspace, &grab.members, member)
+        self.join_drop_members(grab.view_id, grab.workspace, &grab.members, target)
     }
 
     pub(crate) fn join_floating_on_tab(
         &mut self,
         id: crate::desktop::ViewId,
-        member: crate::desktop::ViewId,
+        target: crate::desktop::TabDrop,
     ) -> Option<bool> {
         let source = self.workspace_for_view(id)?;
-        if !self.is_floating(id) || !self.group_accepts_member(self.view(member)?.group?) {
+        if !self.is_floating(id) || !self.group_accepts_member(self.view(target.member)?.group?) {
             return None;
         }
         if !self.set_view_floating(id, false, (1, 1)) {
@@ -43,7 +43,7 @@ impl DesktopState {
         }
         self.detach_group(id);
         self.clear_move_overlay(id);
-        Some(self.join_drop_members(id, source, &[id], member))
+        Some(self.join_drop_members(id, source, &[id], target))
     }
 
     fn join_drop_members(
@@ -51,9 +51,9 @@ impl DesktopState {
         id: crate::desktop::ViewId,
         source: crate::desktop::WorkspaceRef,
         members: &[crate::desktop::ViewId],
-        member: crate::desktop::ViewId,
+        target: crate::desktop::TabDrop,
     ) -> bool {
-        let Some(view) = self.view(member) else {
+        let Some(view) = self.view(target.member) else {
             return false;
         };
         let workspace = view.workspace;
@@ -65,17 +65,13 @@ impl DesktopState {
         }
         let weights = view.slot_weights();
         let width = view.column_width;
-        let Some(index) = self
-            .workspace(workspace)
-            .and_then(|record| record.tiled_order.iter().position(|id| *id == member))
-            .map(|index| index + 1)
-        else {
+        let Some(index) = self.tab_drop_index(target) else {
             return false;
         };
         let changed = workspace != source;
         if changed {
             let output = self.output_id_for_workspace(workspace);
-            // nn ungrouped tab drag carries one, a body drag carries its entire run
+            // an ungrouped tab drag carries one, a body drag carries its entire run
             let moved = if self.view(id).and_then(|view| view.group).is_some() {
                 self.move_view_between_workspaces_at(
                     id,
@@ -96,7 +92,7 @@ impl DesktopState {
             if !moved {
                 tracing::debug!(
                     ?id,
-                    ?member,
+                    member = ?target.member,
                     "group drop refused: workspace move was unavailable"
                 );
                 self.retile_workspace(source);
@@ -121,7 +117,7 @@ impl DesktopState {
 }
 
 /// apply raw insertion before removal, omitting members no longer in the order
-pub(super) fn reorder_drop_members(
+pub(in crate::desktop) fn reorder_drop_members(
     order: &mut Vec<crate::desktop::ViewId>,
     members: &[crate::desktop::ViewId],
     insertion: usize,
