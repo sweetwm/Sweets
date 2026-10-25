@@ -185,6 +185,7 @@ fn border(
         shape: geometry,
         content,
         content_radius: sweets_config::CornerRadius::uniform(radius as u16),
+        outer_radius: None,
         width,
         primary: true,
         snapshot_owner: None,

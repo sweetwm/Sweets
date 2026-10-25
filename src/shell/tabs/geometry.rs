@@ -64,6 +64,10 @@ pub(super) fn tab_rectangle(bar: &TabBar, outer: LayoutRect, index: usize) -> La
     )
 }
 
+pub(super) fn tab_content_rectangle(bar: &TabBar, outer: LayoutRect, index: usize) -> LayoutRect {
+    tab_rectangle(bar, outer, index).inset(i32::from(bar.config.border_width()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,6 +144,45 @@ mod tests {
             tab_rectangle(&bar, outer, 2),
             LayoutRect::new((81, 0), (30, 24))
         );
+    }
+
+    #[test]
+    fn outlines_leave_tab_edges_unchanged_and_keep_a_label_interior() {
+        let mut bar = bar(4, 6);
+        for width in [0, 1, 6, 64] {
+            bar.config = sweets_config::load_source(
+                std::path::Path::new("/test/tabs.lua"),
+                format!("sweets.tabs({{spacing=6,border={{width={width}}}}})").as_bytes(),
+            )
+            .expect("config")
+            .tabs();
+            for height in [1, 2, 24] {
+                bar.height = height;
+                for available in [0, 1, 4, 9, 1280] {
+                    let outer = LayoutRect::new((10, 40), (available, 100));
+                    for index in 0..bar.members.len() {
+                        let button = tab_rectangle(&bar, outer, index);
+                        let content = tab_content_rectangle(&bar, outer, index);
+                        assert!(content.location.0 >= button.location.0);
+                        assert!(content.location.1 >= button.location.1);
+                        assert!(
+                            content.location.0 + content.size.0
+                                <= button.location.0 + button.size.0
+                        );
+                        assert!(
+                            content.location.1 + content.size.1
+                                <= button.location.1 + button.size.1
+                        );
+                        if button.size.0 > 0 {
+                            assert!(content.size.0 > 0 && content.size.1 > 0);
+                        }
+                        if width == 0 {
+                            assert_eq!(content, button);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

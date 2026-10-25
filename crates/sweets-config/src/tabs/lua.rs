@@ -81,6 +81,36 @@ pub(crate) fn install(
                     "hide_when_single" => {
                         config.hide_when_single = boolean_value(value, "tabs.hide_when_single")?
                     }
+                    "border" => {
+                        let Value::Table(border) = value else {
+                            return Err(schema_error("tabs.border must be a table"));
+                        };
+                        for_each_field(border, "tabs.border", |field, value| {
+                            match field.as_str() {
+                                "width" => {
+                                    config.border_width = integer_value(
+                                        value,
+                                        "tabs.border.width",
+                                        0,
+                                        i32::from(crate::BorderConfig::MAX_WIDTH),
+                                    )?
+                                        as u16;
+                                }
+                                "color" => {
+                                    config.border_color = crate::border::lua::parse_paint(
+                                        value,
+                                        "tabs.border.color",
+                                    )?;
+                                }
+                                _ => {
+                                    return Err(schema_error(format!(
+                                        "unknown tabs.border field `{field}`"
+                                    )));
+                                }
+                            }
+                            Ok(())
+                        })?;
+                    }
                     "colors" => {
                         let Value::Table(colors) = value else {
                             return Err(schema_error("tabs.colors must be a table"));

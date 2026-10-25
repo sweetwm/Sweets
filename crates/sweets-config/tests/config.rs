@@ -3848,6 +3848,7 @@ fn the_power_key_is_seen_wherever_it_is_bound() -> Result<(), sweets_config::Con
 fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(source(), br##"
         sweets.tabs({ new_window = "group", height = 30, gap = 6, spacing = 8, corner_radius = 8, hide_when_single = true,
+            border = { width = 3, color = {"#00FFFF80", "#FF00FF80", angle = 45} },
             colors = { focused = {"#FF000080", "#00FF0080", angle = 90}, active = "#aaaaaa", inactive = "#222222", urgent = "#ffff00" } })
         sweets.bind("MOD+G", "group_toggle")
         sweets.bind("MOD+Alt+G", "group_leave")
@@ -3865,6 +3866,10 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
     assert_eq!(loaded.tabs().spacing(), 8);
     assert_eq!(sweets_config::TabsConfig::default().spacing(), 0);
     assert_eq!(loaded.tabs().focused().stops().len(), 2);
+    assert_eq!(loaded.tabs().border_width(), 3);
+    assert_eq!(loaded.tabs().border_color().stops().len(), 2);
+    assert_eq!(loaded.tabs().border_color().angle(), 45);
+    assert_eq!(sweets_config::TabsConfig::default().border_width(), 0);
     let actions = loaded
         .bindings()
         .iter()
@@ -3883,6 +3888,14 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
         "sweets.tabs({spacing = 1.5})",
         "sweets.tabs({spacing = true})",
         "sweets.tabs({corner_radius = -1})",
+        "sweets.tabs({border = true})",
+        "sweets.tabs({border = {width = -1}})",
+        "sweets.tabs({border = {width = 65}})",
+        "sweets.tabs({border = {width = 1.5}})",
+        "sweets.tabs({border = {width = true}})",
+        "sweets.tabs({border = {color = 'invalid'}})",
+        "sweets.tabs({border = {color = false}})",
+        "sweets.tabs({border = {colors = '#ffffff'}})",
         "sweets.tabs({hide_when_single = 1})",
         "sweets.tabs({unknown = true})",
         "sweets.tabs({colors = {foo = '#ffffff'}})",

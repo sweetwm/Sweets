@@ -217,7 +217,10 @@ fn prepare_border_element(
     );
     let content_size = border.content.size.to_f64();
     let radius = fitted_radius(border.content_radius, content_size);
-    let outer_radius = expanded_radius(radius, border.width as f32, shape.size);
+    let outer_radius = border.outer_radius.map_or_else(
+        || expanded_radius(radius, border.width as f32, shape.size),
+        |radius| fitted_radius(radius, shape.size),
+    );
     let inner_shape = Rectangle::new(
         (border.content.loc - output.geometry.loc).to_f64(),
         content_size,

@@ -15,6 +15,8 @@ pub struct TabsConfig {
     pub(crate) gap: u16,
     pub(crate) spacing: u16,
     pub(crate) corner_radius: u16,
+    pub(crate) border_width: u16,
+    pub(crate) border_color: BorderPaint,
     pub(crate) hide_when_single: bool,
     pub(crate) focused: BorderPaint,
     pub(crate) active: BorderPaint,
@@ -74,7 +76,15 @@ impl TabsConfig {
     pub fn corner_radius(&self) -> u16 {
         self.corner_radius
     }
-    /// Hide the indicator and its reservation for one participating tab.
+    /// outline width inside each tab, in logical pixels, zero disables it
+    pub fn border_width(&self) -> u16 {
+        self.border_width
+    }
+    /// outline paint shared by every tab state
+    pub fn border_color(&self) -> BorderPaint {
+        self.border_color
+    }
+    /// hide the indicator and its reservation for one participating tab
     pub fn hide_when_single(&self) -> bool {
         self.hide_when_single
     }
@@ -109,6 +119,8 @@ impl Default for TabsConfig {
             gap: 4,
             spacing: 0,
             corner_radius: 4,
+            border_width: 0,
+            border_color: border.unfocused(),
             hide_when_single: false,
             focused: border.focused(),
             active: border.unfocused(),

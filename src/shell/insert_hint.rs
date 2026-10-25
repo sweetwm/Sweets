@@ -69,6 +69,7 @@ impl InsertHint {
             shape: rect,
             content: rect,
             content_radius: sweets_config::CornerRadius::default(),
+            outer_radius: None,
             width: 0,
             primary: true,
             output_name: shown.output_name.clone(),

@@ -166,6 +166,7 @@ mod tests {
             shape: geometry,
             content: geometry,
             content_radius: sweets_config::CornerRadius::uniform(8),
+            outer_radius: None,
             width: 0,
             primary: true,
             output_name: "test".to_owned(),

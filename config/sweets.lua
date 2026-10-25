@@ -303,6 +303,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 --     gap = 4,
 --     spacing = 0,
 --     corner_radius = 4,
+--     border = { width = 0, color = "#333338" },
 --     hide_when_single = false,
 --     font = "Sans 10",
 --     align = "left",

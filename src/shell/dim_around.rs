@@ -200,6 +200,7 @@ impl DimAroundFills {
             shape: request.bounds,
             content: request.bounds,
             content_radius: sweets_config::CornerRadius::default(),
+            outer_radius: None,
             width: 0,
             primary: true,
             output_name: request.output_name,
