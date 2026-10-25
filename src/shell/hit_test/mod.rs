@@ -261,6 +261,8 @@ pub(crate) struct SceneBorder {
     pub(crate) shape: Rectangle<i32, Logical>,
     pub(crate) content: Rectangle<i32, Logical>,
     pub(crate) content_radius: sweets_config::CornerRadius,
+    /// none expands the content corners by width; Some fixes the outer corners
+    pub(crate) outer_radius: Option<sweets_config::CornerRadius>,
     pub(crate) width: i32,
     pub(crate) primary: bool,
     pub(crate) output_name: String,
@@ -1826,6 +1828,9 @@ pub(super) fn project_window_shadow(
         }
     }
     shadow.content_radius = scaled_corner_radius(shadow.content_radius, scale);
+    shadow.outer_radius = shadow
+        .outer_radius
+        .map(|radius| scaled_corner_radius(radius, scale));
     shadow.width = ((f64::from(shadow.width) * scale).round() as i32).max(0);
     if let SceneFillKind::Shadow {
         reach,
@@ -1877,6 +1882,7 @@ fn resize_fallback_borders(
             shape: Rectangle::new(outer.location.into(), outer.size.into()),
             content: Rectangle::new(content.location.into(), content.size.into()),
             content_radius: radius,
+            outer_radius: None,
             width,
             primary: index == 0,
             output_name: output_name.to_owned(),
@@ -1931,6 +1937,7 @@ fn fallback_dim_element(
         shape: rectangle,
         content: rectangle,
         content_radius: radius,
+        outer_radius: None,
         width: 0,
         primary: true,
         output_name: output_name.to_owned(),
@@ -2020,6 +2027,7 @@ mod tests {
                 shape: geometry,
                 content: geometry,
                 content_radius: sweets_config::CornerRadius::default(),
+                outer_radius: None,
                 width: 2,
                 primary: true,
                 output_name: "left".to_owned(),

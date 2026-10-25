@@ -110,7 +110,7 @@ impl ShellState {
                     let Some(view) = self.views.iter().find(|view| view.id() == *member) else {
                         continue;
                     };
-                    let rectangle = super::tab_rectangle(&bar, outer, index);
+                    let rectangle = super::geometry::tab_content_rectangle(&bar, outer, index);
                     let width = rectangle.size.0.clamp(1, 16_384 / scale);
                     let height = rectangle.size.1.clamp(1, 128);
                     let cost = (width * height * scale * scale * 4) as usize;
@@ -251,7 +251,7 @@ impl ShellState {
                     return None;
                 }
                 let index = bar.members.iter().position(|member| *member == id.member)?;
-                let rect = super::tab_rectangle(bar, outer, index);
+                let rect = super::geometry::tab_content_rectangle(bar, outer, index);
                 let mut text = SceneText {
                     buffer: entry.buffer.clone()?,
                     location: rect.location.into(),
