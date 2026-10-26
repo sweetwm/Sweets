@@ -11,7 +11,12 @@ use sweets_ipc::{
 
 use super::{Error, connect, server_error, validate_response};
 
-pub(super) fn run(path: &PathBuf, request: Request, json: bool) -> Result<(), Error> {
+pub(super) fn run(
+    path: &PathBuf,
+    request: Request,
+    json: bool,
+    identify: bool,
+) -> Result<(), Error> {
     let mut stream = connect(path)?;
     let expected_id = request.id;
     let encoded = encode_request(&request).map_err(Error::Frame)?;
@@ -36,6 +41,9 @@ pub(super) fn run(path: &PathBuf, request: Request, json: bool) -> Result<(), Er
             serde_json::to_string(&response).map_err(Error::Serialize)?
         )
         .map_err(Error::Io)?;
+    } else if identify {
+        writeln!(output, "Use a physical input device; press Ctrl+C to stop.")
+            .map_err(Error::Io)?;
     } else if let Outcome::Success(value) = &response.outcome {
         writeln!(
             output,
@@ -65,7 +73,9 @@ pub(super) fn run(path: &PathBuf, request: Request, json: bool) -> Result<(), Er
         }
         sequence = event.sequence;
         let shutdown = matches!(&event.event, EventKind::Shutdown);
-        if json {
+        if identify && matches!(event.event, EventKind::InputActivity(_)) {
+            super::identify::print_current(path, json, &mut output)?;
+        } else if json {
             writeln!(
                 output,
                 "{}",

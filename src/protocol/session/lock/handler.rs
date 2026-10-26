@@ -201,6 +201,7 @@ impl State {
         if !self.session_lock.begin_locking() {
             return;
         }
+        self.ipc.pause_input_activity();
         self.shell.close_overview_for_lock();
         self.cancel_overview_click();
         info!("entering secure session-lock presentation");

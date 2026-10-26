@@ -9,6 +9,7 @@ use super::{State, bounded_count};
 
 impl State {
     pub(crate) fn publish_ipc_events(&mut self, handle: &calloop::LoopHandle<'static, State>) {
+        self.update_input_activity(handle);
         if !self.ipc.has_subscribers() {
             return;
         }
@@ -26,6 +27,7 @@ impl State {
         &mut self,
         handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<u64, sweets_ipc::IpcError> {
+        self.update_input_activity(handle);
         if self.ipc.has_subscribers() {
             let observed = self.try_ipc_observed_state()?;
             self.publish_observed_ipc_state(observed, handle);

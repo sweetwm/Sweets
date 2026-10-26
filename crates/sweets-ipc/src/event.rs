@@ -17,6 +17,8 @@ pub enum EventFilter {
     Workspace,
     Output,
     Input,
+    /// Opt-in physical device changes, excluding input contents.
+    InputActivity,
     Keyboard,
     Status,
     Config,
@@ -25,13 +27,14 @@ pub enum EventFilter {
 }
 
 impl EventFilter {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Focus,
         Self::Window,
         Self::WindowMetadata,
         Self::Workspace,
         Self::Output,
         Self::Input,
+        Self::InputActivity,
         Self::Keyboard,
         Self::Status,
         Self::Config,
@@ -47,6 +50,7 @@ impl EventFilter {
             Self::Workspace => "workspace",
             Self::Output => "output",
             Self::Input => "input",
+            Self::InputActivity => "input_activity",
             Self::Keyboard => "keyboard",
             Self::Status => "status",
             Self::Config => "config",
@@ -117,6 +121,8 @@ pub enum EventKind {
     Workspace(WorkspaceEvent),
     Output(OutputEvent),
     Input(InputEvent),
+    /// refetch input_activity; null means the previous device was removed
+    InputActivity(crate::InputActivitySnapshot),
     /// the seat's keyboard snapshot changed, refetch keyboard query
     Keyboard,
     /// runtime modes or effective shortcut inhibition changed, refetch status query
@@ -135,6 +141,7 @@ impl EventKind {
             Self::Workspace(_) => EventFilter::Workspace,
             Self::Output(_) => EventFilter::Output,
             Self::Input(_) => EventFilter::Input,
+            Self::InputActivity(_) => EventFilter::InputActivity,
             Self::Keyboard => EventFilter::Keyboard,
             Self::Status => EventFilter::Status,
             Self::Config(_) => EventFilter::Config,

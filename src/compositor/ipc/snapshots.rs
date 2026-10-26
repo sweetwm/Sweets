@@ -436,6 +436,7 @@ pub(super) fn capabilities() -> Capabilities {
             "window_rule",
             "window_appearance",
             "window_icon",
+            "input_activity",
             "inputs",
             "input",
             "frames",

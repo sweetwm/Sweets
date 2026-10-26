@@ -55,16 +55,24 @@ Print the version and exit.
 .Sh IPC
 .Nm sweets Cm msg
 reads state from the running Sweets and runs actions.
-Output is JSON.
+Most commands print JSON.
 .Fl -json
 prints compact output with the full response.
 .Pp
 .Dl $ sweets msg windows
 .Dl $ sweets msg switch-workspace 3
 .Dl $ sweets msg subscribe workspace window
+.Dl $ sweets msg identify-input
 .Pp
 .Nm sweets Cm msg Fl -help
 lists every command.
+.Pp
+.Cm identify-input
+prints a physical device's ID and name when it is used.
+Press Ctrl+C to stop.
+It requires the native backend and pauses while the screen is locked.
+.Cm input-activity
+queries the last published device ID in the active observation session.
 .Sh CONFIGURATION
 Sweets loads the installed defaults first, then the personal file on top.
 Put only the values you want to change in the personal file.

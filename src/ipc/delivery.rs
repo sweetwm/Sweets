@@ -92,14 +92,12 @@ impl IpcServer {
         for event in self.events.observe(observed) {
             self.broadcast(&event, handle);
         }
-        if had_subscribers && !self.has_subscribers() {
-            self.events.break_observation();
-            self.replay.end();
-        }
+        self.finish_event_delivery(had_subscribers);
         self.refresh_interests(handle);
     }
 
     pub(crate) fn replay_events(&self, query: EventReplayQuery) -> Result<EventReplay, IpcError> {
+        self.validate_activity_replay(&query)?;
         self.replay.replay(query, self.events.sequence())
     }
 
@@ -107,6 +105,18 @@ impl IpcServer {
         &self,
         query: EventReplayQuery,
     ) -> Result<EventResumeAck, IpcError> {
+        if let Err(error) = self.validate_activity_replay(&query) {
+            if error.code != sweets_ipc::ErrorCode::TooOld {
+                return Err(error);
+            }
+            return Ok(EventResumeAck {
+                after: query.after,
+                sequence: self.sequence(),
+                filters: query.filters,
+                status: sweets_ipc::EventResumeStatus::TooOld,
+                events: Vec::new(),
+            });
+        }
         self.replay.resume(query, self.events.sequence())
     }
 
@@ -133,10 +143,14 @@ impl IpcServer {
             debug!(client_id = id, "closed IPC client during shutdown");
         }
         self.subscribers.clear();
+        self.activity_subscribers.clear();
+        if let Some(token) = self.activity_timer.take() {
+            handle.remove(token);
+        }
         self.socket.take();
     }
 
-    fn broadcast(&mut self, event: &Event, handle: &LoopHandle<'static, State>) {
+    pub(super) fn broadcast(&mut self, event: &Event, handle: &LoopHandle<'static, State>) {
         let frame: Arc<[u8]> = match encode_event(event) {
             Ok(frame) => Arc::from(frame),
             Err(error) => {
@@ -162,12 +176,21 @@ impl IpcServer {
         }
         for id in evicted {
             self.subscribers.remove(&id);
+            self.activity_subscribers.remove(&id);
             if let Some(client) = self.clients.remove(&id) {
                 if let Some(deadline) = client.take_deadline() {
                     handle.remove(deadline);
                 }
                 handle.remove(client.token);
             }
+        }
+    }
+
+    pub(super) fn finish_event_delivery(&mut self, had_subscribers: bool) {
+        self.refresh_activity_interest();
+        if had_subscribers && !self.has_subscribers() {
+            self.events.break_observation();
+            self.replay.end();
         }
     }
 }
