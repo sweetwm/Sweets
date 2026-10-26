@@ -297,6 +297,7 @@ impl ShellState {
         ));
         desktop.replace_workspace_count(config.general().workspace_count());
         desktop.replace_special_names(&config.special_names());
+        desktop.replace_special_config(config.special());
         desktop.set_workspace_rules(config.workspace_rules());
         desktop.replace_workspace_overrides(crate::desktop::WorkspaceOverrides::from_rules(
             config.workspace_rules(),
@@ -386,6 +387,7 @@ impl ShellState {
     }
 
     pub(crate) fn replace_special_config(&mut self, config: sweets_config::SpecialConfig) {
+        self.desktop.replace_special_config(config);
         self.special_dim = config.dim();
         self.special_blur = config.blur();
     }
@@ -1575,8 +1577,10 @@ impl ShellState {
         }
         self.prepare_workspace_switch_intent();
         self.capture_workspace_switch_presentation();
+        let special_was_visible = self.desktop.special_workspace_visible();
         let switched = self.desktop.switch_workspace(workspace);
         if switched {
+            self.finish_special_workspace_change(special_was_visible);
             self.settle_window_close_fades();
             self.finish_workspace_switch_intent();
             self.stage_resize_transaction();
@@ -1586,8 +1590,7 @@ impl ShellState {
             }
             info!(workspace = workspace.number(), "switched workspace");
         } else {
-            // desktop rejected the action, so it says nothing about a
-            // slide already running: only the armed intents are dropped
+            // refused action leaves the existing slide running
             self.discard_workspace_switch_intents();
             self.finish_resize_transactions();
         }
@@ -1619,9 +1622,15 @@ impl ShellState {
         if self.workspace_is_driven() {
             self.settle_visual_presentation();
         }
-        self.capture_resize_presentation();
+        let special_was_visible = self.desktop.special_workspace_visible();
+        if special_was_visible && self.desktop.special_hides_on_workspace_change() {
+            self.capture_special_workspace_presentation();
+        } else {
+            self.capture_resize_presentation();
+        }
         let switched = action(&mut self.desktop);
         if switched {
+            self.finish_special_workspace_change(special_was_visible);
             self.settle_window_close_fades();
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
@@ -1750,6 +1759,7 @@ impl ShellState {
         } else {
             self.capture_resize_presentation();
         }
+        let special_was_visible = self.desktop.special_workspace_visible();
         if !self
             .desktop
             .move_focused_to_workspace(workspace, self.workspace_move_follow)
@@ -1763,6 +1773,7 @@ impl ShellState {
         }
         if self.workspace_move_follow {
             self.settle_window_close_fades();
+            self.finish_special_workspace_change(special_was_visible);
             self.finish_workspace_switch_intent();
         }
         self.stage_resize_transaction();

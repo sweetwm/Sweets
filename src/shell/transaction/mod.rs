@@ -213,9 +213,16 @@ impl ShellState {
     }
 
     pub(super) fn capture_workspace_switch_presentation(&mut self) {
-        self.settle_superseded_transitions(
-            super::transition::ownership::CaptureSource::NumberedWorkspace,
-        );
+        use super::transition::ownership::CaptureSource;
+
+        let source = if self.desktop.special_hides_on_workspace_change()
+            && self.desktop.special_workspace_visible()
+        {
+            CaptureSource::Workspaces
+        } else {
+            CaptureSource::NumberedWorkspace
+        };
+        self.settle_superseded_transitions(source);
         self.capture_resize_presentation_inner();
     }
 

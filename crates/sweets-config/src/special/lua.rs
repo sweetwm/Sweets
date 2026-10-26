@@ -39,6 +39,15 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
                 .set_blur(boolean_value(value, "special.blur")?);
             Ok(())
         }
+        "hide_on_workspace_change" => {
+            config
+                .special_mut()
+                .set_hide_on_workspace_change(boolean_value(
+                    value,
+                    "special.hide_on_workspace_change",
+                )?);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown special field `{key}`"))),
     })
 }

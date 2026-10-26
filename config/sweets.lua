@@ -93,6 +93,7 @@ sweets.notify({
 sweets.special({
     dim = colors.dim,
     blur = false,
+    hide_on_workspace_change = false,
 })
 
 sweets.overview({

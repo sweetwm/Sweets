@@ -7,6 +7,24 @@ use super::{
 use crate::layout::LayoutRect;
 
 impl DesktopState {
+    pub(crate) fn replace_special_config(&mut self, config: sweets_config::SpecialConfig) {
+        self.hide_special_on_workspace_change = config.hide_on_workspace_change();
+    }
+
+    pub(crate) fn special_hides_on_workspace_change(&self) -> bool {
+        self.hide_special_on_workspace_change
+    }
+
+    pub(super) fn hide_special_on_changed_outputs(&mut self, outputs: &[OutputId]) {
+        if self.hide_special_on_workspace_change
+            && self
+                .special_output()
+                .is_some_and(|host| outputs.contains(&host))
+        {
+            self.hide_special_workspace();
+        }
+    }
+
     /// the output hosting the special workspace that is currently shown
     pub(super) fn special_output(&self) -> Option<OutputId> {
         self.visible_special.map(|visible| visible.output)
@@ -599,6 +617,58 @@ mod tests {
             let name = named(&format!("s{index}"));
             desktop.replace_special_names(std::slice::from_ref(&name));
             assert!(desktop.special_workspaces().len() <= MAX_SPECIAL_WORKSPACES);
+        }
+    }
+
+    #[test]
+    fn workspace_change_hides_only_on_a_changed_host_and_preserves_members() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/special-navigation.lua"),
+            b"sweets.special({ hide_on_workspace_change = true })",
+        )
+        .expect("special navigation config");
+        for mode in [
+            sweets_config::WorkspaceMode::Shared,
+            sweets_config::WorkspaceMode::PerMonitor,
+        ] {
+            let mut desktop = desktop();
+            desktop.replace_workspace_mode(mode);
+            desktop.replace_workspace_count(4);
+            desktop.replace_special_config(config.special());
+            let name = SpecialName::default();
+            let numbered = desktop.create_view(false).expect("numbered view");
+            assert!(desktop.map_view(numbered));
+            assert!(desktop.toggle_special_workspace(&name));
+            let member = desktop.create_view(false).expect("special view");
+            assert!(desktop.map_view(member));
+            let current = desktop.workspace_on_output("left").expect("host workspace");
+            assert!(!desktop.switch_workspace(current));
+            assert!(desktop.special_workspace_visible());
+            assert!(
+                !desktop.switch_workspace(
+                    super::super::WorkspaceId::from_number(5).expect("workspace")
+                )
+            );
+            assert!(desktop.special_workspace_visible());
+            assert!(desktop.select_output_at((900.0, 100.0)));
+            assert!(
+                desktop.switch_workspace(
+                    super::super::WorkspaceId::from_number(3).expect("workspace")
+                )
+            );
+            assert!(desktop.special_workspace_visible());
+            assert!(desktop.select_output_at((100.0, 100.0)));
+            assert!(!desktop.swap_workspace_with_adjacent_output(Direction::Right));
+            assert!(desktop.special_workspace_visible());
+            let target = desktop
+                .relative_workspace(super::super::CycleDirection::Next, true, false)
+                .expect("next workspace");
+            assert!(desktop.switch_workspace(target));
+            assert!(!desktop.special_workspace_visible());
+            assert!(desktop.toggle_special_workspace(&name));
+            assert!(desktop.is_visible(member));
+            assert_eq!(desktop.focused(), Some(member));
+            assert_eq!(desktop.special_workspaces()[0].2, vec![member]);
         }
     }
 

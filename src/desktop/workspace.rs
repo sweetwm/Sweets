@@ -104,7 +104,7 @@ impl DesktopState {
         wrap: bool,
         skip_empty: bool,
     ) -> Option<WorkspaceId> {
-        if self.special_workspace_active() {
+        if self.special_workspace_active() && !self.hide_special_on_workspace_change {
             return None;
         }
         let current = self.selected_output_record()?.workspace?;
@@ -152,7 +152,7 @@ impl DesktopState {
 
     /// Lowest numbered empty workspace that can open on the selected output.
     pub(crate) fn first_empty_workspace(&self) -> Option<WorkspaceId> {
-        if self.special_workspace_active() {
+        if self.special_workspace_active() && !self.hide_special_on_workspace_change {
             return None;
         }
         let selected = self.selected_output_record()?;
@@ -264,6 +264,7 @@ impl DesktopState {
         }
         self.retile_workspace(workspace.into());
         self.carry_pinned_views();
+        self.hide_special_on_changed_outputs(&[target]);
         self.repair_workspace_focus(workspace.into());
         self.remember_output_assignments_from_active();
         true
@@ -363,6 +364,7 @@ impl DesktopState {
         self.carry_pinned_views();
         self.retile_workspace(source_workspace.into());
         self.retile_workspace(target_workspace.into());
+        self.hide_special_on_changed_outputs(&[source, target]);
         self.repair_workspace_focus(source_workspace.into());
         self.repair_workspace_focus(target_workspace.into());
         self.remember_output_assignments_from_active();
