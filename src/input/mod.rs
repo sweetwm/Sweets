@@ -751,6 +751,7 @@ fn handle_keyboard_event<I: InputBackend>(
                 return FilterResult::Intercept(Some(action));
             }
             let overview_keysym = keysym.modified_sym().raw();
+            let hint_key = state.overview_hint_key(overview_keysym, &keysym, modifiers);
             let locked = state.is_session_locked();
             let decision = state.input_state().filter_shortcut(
                 keycode,
@@ -767,6 +768,7 @@ fn handle_keyboard_event<I: InputBackend>(
                     key_state,
                     overview_keysym,
                     can_close,
+                    hint_key,
                 );
             }
             if matches!(decision, FilterResult::Forward)

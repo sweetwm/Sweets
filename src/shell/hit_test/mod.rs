@@ -1386,6 +1386,7 @@ impl ShellState {
             _ => true,
         });
         if let Some(tiles) = &overview {
+            elements.splice(0..0, self.overview_hint_elements(tiles, purpose));
             elements.splice(
                 0..0,
                 self.overview_number_elements(tiles, !purpose.may_block()),

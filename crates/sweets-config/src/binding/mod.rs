@@ -292,6 +292,8 @@ pub enum BindingAction {
     ToggleStacking(StackingToggle),
     ToggleOpacity,
     ToggleOverview,
+    /// toggles direct window selection in an open Overview
+    ToggleOverviewHints,
     ToggleGamingMode,
     MonitorPower(MonitorPower),
     TogglePin,

@@ -105,6 +105,7 @@ sweets.overview({
     backdrop = colors.dim,
     tile = colors.background, -- Or "wallpaper" for the output background.
     numbers = false,
+    hint_keys = "asdfghjklqwertyuiopzxcvbnm",
     shadow = false, -- Uses sweets.shadow styling independently of window shadows.
     corner_radius = 8,
     selected = colors.magenta,
@@ -249,6 +250,7 @@ sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
 
 -- Cycle through the configured layouts.
 sweets.bind("MOD+O", "toggle_overview")
+-- sweets.bind("MOD+J", "toggle_overview_hints")
 
 sweets.bind("MOD+W", "cycle_layout")
 sweets.bind("MOD+Shift+W", "cycle_layout_reverse")
