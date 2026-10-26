@@ -38,6 +38,9 @@ pub(crate) struct IpcServer {
     pub(super) subscribers: HashSet<u64>,
     pub(super) events: EventTracker,
     pub(super) replay: ReplayLog,
+    pub(crate) activity: super::activity::InputActivity,
+    pub(super) activity_subscribers: HashSet<u64>,
+    pub(crate) activity_timer: Option<RegistrationToken>,
     next_client_id: u64,
 }
 
@@ -79,6 +82,9 @@ impl IpcServer {
             subscribers: HashSet::new(),
             events: EventTracker::default(),
             replay: ReplayLog::default(),
+            activity: super::activity::InputActivity::default(),
+            activity_subscribers: HashSet::new(),
+            activity_timer: None,
             next_client_id: 1,
         })
     }
@@ -91,6 +97,9 @@ impl IpcServer {
             subscribers: HashSet::new(),
             events: EventTracker::default(),
             replay: ReplayLog::default(),
+            activity: super::activity::InputActivity::default(),
+            activity_subscribers: HashSet::new(),
+            activity_timer: None,
             next_client_id: 1,
         }
     }
@@ -101,6 +110,8 @@ impl IpcServer {
 
     pub(crate) fn close_client(&mut self, id: u64) {
         self.clients.remove(&id);
+        self.activity_subscribers.remove(&id);
+        self.refresh_activity_interest();
         let was_subscriber = self.subscribers.remove(&id);
         if was_subscriber && self.subscribers.is_empty() {
             self.events.break_observation();
@@ -108,8 +119,16 @@ impl IpcServer {
         }
     }
 
-    pub(crate) fn mark_subscribed(&mut self, id: u64) {
+    pub(crate) fn mark_subscribed(&mut self, id: u64, activity: bool, unlocked: bool) {
         self.subscribers.insert(id);
+        if activity {
+            self.activity_subscribers.insert(id);
+            if unlocked {
+                self.resume_input_activity();
+            } else {
+                self.pause_input_activity();
+            }
+        }
     }
 
     fn accept_ready(&mut self, listener: &UnixListener, handle: &LoopHandle<'static, State>) {

@@ -866,6 +866,14 @@ pub enum BindingEdge {
     Release,
 }
 
+/// last published physical device, or none outside an unlocked observation interval
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputActivitySnapshot {
+    /// exact live input ID; descriptive state is fetched with the singular input query
+    pub input: Option<InputId>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

@@ -178,6 +178,7 @@ impl State {
 
 impl State {
     fn handle_native_input_event(&mut self, event: InputEvent<LibinputInputBackend>) {
+        self.observe_native_input_activity(&event);
         match event {
             event @ (InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) => {
                 if matches!(&event, InputEvent::DeviceRemoved { .. }) {
@@ -225,6 +226,7 @@ impl State {
     ) {
         let activated = matches!(event, SessionEvent::ActivateSession);
         if !activated {
+            self.ipc.pause_input_activity();
             self.cancel_native_queue_retry(loop_handle);
             self.cancel_native_recovery(loop_handle);
             self.suspend_native_session_policy();

@@ -84,6 +84,11 @@ impl EventTracker {
         self.sequence = self.sequence.wrapping_add(1).max(1);
     }
 
+    pub(super) fn reserve_gap(&mut self) -> u64 {
+        self.sequence = self.sequence.wrapping_add(1).max(1);
+        self.sequence
+    }
+
     pub(super) fn seed(&mut self, current: ObservedState) {
         self.previous = Some(current);
         self.failed_observations = None;
@@ -188,7 +193,7 @@ impl EventTracker {
         Some(self.next(EventKind::Shutdown))
     }
 
-    fn next(&mut self, event: EventKind) -> Event {
+    pub(super) fn next(&mut self, event: EventKind) -> Event {
         self.sequence = self.sequence.wrapping_add(1).max(1);
         Event {
             version: PROTOCOL_VERSION,

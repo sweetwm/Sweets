@@ -1,4 +1,5 @@
 mod binds;
+mod identify;
 mod parse;
 mod stream;
 
@@ -36,7 +37,12 @@ fn execute(arguments: Vec<OsString>) -> Result<(), Error> {
     }
     let socket = socket_path()?;
     if command.streaming {
-        return stream::run(&socket, command.request, command.json);
+        return stream::run(
+            &socket,
+            command.request,
+            command.json,
+            command.identify_input,
+        );
     }
     let response = transact(&socket, command.request)?;
     if command.json {

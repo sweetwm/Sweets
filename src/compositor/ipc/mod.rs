@@ -1,4 +1,5 @@
 mod actions;
+mod activity;
 mod binds;
 mod events;
 mod snapshots;
@@ -165,12 +166,24 @@ impl State {
         &mut self,
         connection: &IpcConnection,
         filters: Vec<EventFilter>,
-        response: Response,
+        mut response: Response,
         resumed: bool,
         handle: &LoopHandle<'static, State>,
     ) -> io::Result<PostAction> {
+        let activity = filters.contains(&EventFilter::InputActivity);
         connection.subscribe(filters);
-        self.ipc.mark_subscribed(connection.id());
+        let unlocked = !self.is_session_locked();
+        self.ipc
+            .mark_subscribed(connection.id(), activity, unlocked);
+        match &mut response.outcome {
+            sweets_ipc::Outcome::Success(ResponseData::Subscribed(ack)) => {
+                ack.sequence = self.ipc.sequence();
+            }
+            sweets_ipc::Outcome::Success(ResponseData::Resumed(ack)) => {
+                ack.sequence = self.ipc.sequence();
+            }
+            _ => {}
+        }
         if let Err(error) = connection.send_response(&response) {
             debug!(client_id = connection.id(), %error, resumed, "closed unreadable IPC subscriber");
             return Ok(self.remove_ipc_connection(connection, handle));
@@ -250,6 +263,10 @@ impl State {
                 .ipc_window_appearance(window)
                 .map(Box::new)
                 .map(ResponseData::WindowAppearance),
+            RequestKind::InputActivity => {
+                self.update_input_activity(handle);
+                Ok(ResponseData::InputActivity(self.ipc.activity.snapshot()))
+            }
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),
             RequestKind::Input(input) => self
                 .ipc_input(input)

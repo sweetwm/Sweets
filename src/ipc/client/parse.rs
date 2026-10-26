@@ -15,6 +15,7 @@ pub(super) struct Command {
     pub(super) json: bool,
     pub(super) help: bool,
     pub(super) streaming: bool,
+    pub(super) identify_input: bool,
 }
 
 pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command, Error> {
@@ -34,6 +35,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             json,
             help: true,
             streaming: false,
+            identify_input: false,
         });
     }
     let words = arguments
@@ -84,6 +86,10 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             size: Some(parse_icon_dimension(size, "icon size")?),
             scale: Some(parse_icon_dimension(scale, "icon scale")?),
         }),
+        ["identify-input"] => RequestKind::Subscribe(Subscription {
+            filters: vec![EventFilter::InputActivity, EventFilter::Shutdown],
+        }),
+        ["input-activity"] => RequestKind::InputActivity,
         ["inputs"] => RequestKind::Inputs,
         ["input", input] => RequestKind::Input(InputId(bounded(input, "input ID")?)),
         ["frames"] => RequestKind::Frames,
@@ -203,6 +209,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         json,
         help: false,
         streaming,
+        identify_input: words.as_slice() == ["identify-input"],
     })
 }
 
@@ -456,10 +463,11 @@ pub(super) fn help() -> &'static str {
         "        [--workspace NUMBER]\n",
         "        [--workspace-at NUMBER OUTPUT_ID] ...\n",
         "  replay-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n",
-        "  inputs | input INPUT_ID | frames | frame OUTPUT_ID\n",
+        "  inputs | input INPUT_ID | input-activity | frames | frame OUTPUT_ID\n",
         "  config | status | xwayland | binds [MODE]\n",
         "\n",
         "Events:\n",
+        "  identify-input\n",
         "  subscribe all\n",
         "  subscribe FILTER [FILTER ...]\n",
         "  resume-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n",

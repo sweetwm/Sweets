@@ -1,3 +1,4 @@
+mod activity;
 pub(crate) mod client;
 mod connection;
 mod delivery;

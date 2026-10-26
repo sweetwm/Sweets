@@ -123,6 +123,7 @@ sweets.overview({
 -- })
 
 -- === Input ===
+-- Run `sweets msg identify-input` to find the device name for a selector.
 
 -- Custom curves require libinput 1.23; accel_speed does not affect them.
 -- sweets.input("mouse", {
