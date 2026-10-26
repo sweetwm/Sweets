@@ -115,6 +115,8 @@ pub(crate) enum Action {
     ToggleStacking(sweets_config::StackingToggle),
     ToggleOpacity,
     ToggleOverview,
+    ToggleOverviewHints,
+    OverviewHintKey(u32),
     ToggleGamingMode,
     MonitorPower(sweets_config::MonitorPower),
     TogglePin,
@@ -214,6 +216,8 @@ impl Action {
             Self::ToggleStacking(_) => "toggle-stacking",
             Self::ToggleOpacity => "toggle-opacity",
             Self::ToggleOverview => "toggle-overview",
+            Self::ToggleOverviewHints => "toggle-overview-hints",
+            Self::OverviewHintKey(_) => "overview-hint-key",
             Self::ToggleGamingMode => "toggle-gaming-mode",
             Self::MonitorPower(_) => "monitor-power",
             Self::TogglePin => "toggle-pin",
@@ -550,9 +554,15 @@ impl ShortcutState {
         state: KeyState,
         keysym: u32,
         can_close: bool,
+        hint_key: Option<u32>,
     ) -> FilterResult<Option<DispatchedAction>> {
         if state == KeyState::Pressed {
             self.suppressed_keys.insert(keycode, SuppressedKey::Binding);
+            if let Some(key) = hint_key {
+                return FilterResult::Intercept(Some(DispatchedAction::denied(
+                    Action::OverviewHintKey(key),
+                )));
+            }
             if can_close {
                 let action = match keysym {
                     keysyms::KEY_Escape | keysyms::KEY_Return => Action::ToggleOverview,
@@ -1477,6 +1487,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::ToggleStacking(stacking) => Action::ToggleStacking(*stacking),
         BindingAction::ToggleOpacity => Action::ToggleOpacity,
         BindingAction::ToggleOverview => Action::ToggleOverview,
+        BindingAction::ToggleOverviewHints => Action::ToggleOverviewHints,
         BindingAction::ToggleGamingMode => Action::ToggleGamingMode,
         BindingAction::MonitorPower(power) => Action::MonitorPower(*power),
         BindingAction::TogglePin => Action::TogglePin,

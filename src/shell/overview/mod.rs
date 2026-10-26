@@ -3,6 +3,8 @@
 mod axis;
 mod blur;
 mod chrome;
+mod hints;
+pub(super) use hints::{HintRasters, OverviewHints};
 mod join;
 mod navigation;
 mod numbers;
@@ -88,6 +90,7 @@ impl ShellState {
     }
 
     pub(crate) fn replace_overview_config(&mut self, config: sweets_config::OverviewConfig) {
+        self.cancel_overview_hints();
         let style_changed = self.overview.style() != config.style();
         self.settle_overview_transition();
         self.capture_resize_presentation();
@@ -120,6 +123,7 @@ impl ShellState {
             tracing::debug!("overview toggle refused during direct manipulation");
             return false;
         }
+        self.cancel_overview_hints();
         let source = self.presented_overview();
         self.capture_resize_presentation();
         let open = !self.overview_open();
@@ -141,6 +145,7 @@ impl ShellState {
     }
 
     pub(crate) fn close_overview_for_lock(&mut self) {
+        self.cancel_overview_hints();
         self.forget_overview_scroll();
         self.settle_overview_transition();
         self.clear_settled_overview();

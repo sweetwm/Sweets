@@ -679,6 +679,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::ToggleStacking(StackingToggle::Below)
     } else if name.eq_ignore_ascii_case("toggle_overview") {
         BindingAction::ToggleOverview
+    } else if name.eq_ignore_ascii_case("toggle_overview_hints") {
+        BindingAction::ToggleOverviewHints
     } else if name.eq_ignore_ascii_case("toggle_opacity") {
         BindingAction::ToggleOpacity
     } else if name.eq_ignore_ascii_case("toggle_gaming_mode") {

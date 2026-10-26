@@ -2,6 +2,7 @@ mod bindings;
 mod diagnostic;
 mod icons;
 pub(crate) use icons::IconLookup;
+pub(crate) mod hints;
 mod mode;
 pub(crate) mod overview;
 mod render;

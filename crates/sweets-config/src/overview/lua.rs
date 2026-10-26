@@ -75,6 +75,22 @@ pub(crate) fn install(
                         };
                     }
                     "numbers" => config.numbers = boolean_value(value, &field)?,
+                    "hint_keys" => {
+                        let keys = string_value(value, &field)?;
+                        let mut seen = [false; 26];
+                        if !(2..=26).contains(&keys.len())
+                            || !keys.bytes().all(|key| {
+                                key.is_ascii_lowercase()
+                                    && !std::mem::replace(&mut seen[usize::from(key - b'a')], true)
+                            })
+                        {
+                            return Err(schema_error(
+                                "overview.hint_keys must contain 2 to 26 unique lowercase Latin letters",
+                            ));
+                        }
+                        config.hint_keys = [0; 26];
+                        config.hint_keys[..keys.len()].copy_from_slice(keys.as_bytes());
+                    }
                     "shadow" => config.shadow = boolean_value(value, &field)?,
                     "corner_radius" => {
                         config.corner_radius = integer_value(value, &field, 0, 64)? as u8

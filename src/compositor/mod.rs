@@ -683,6 +683,8 @@ impl State {
                 input::Action::ToggleOverview => {
                     self.toggle_overview();
                 }
+                input::Action::ToggleOverviewHints => self.toggle_overview_hints(),
+                input::Action::OverviewHintKey(key) => self.type_overview_hint(key),
                 input::Action::ToggleOpacity => {
                     self.toggle_focused_opacity();
                 }
@@ -1512,6 +1514,14 @@ impl State {
     }
 
     fn request_notify_overlay_renders(&mut self) {
+        self.refresh_overview_hints();
+        if let Some(request) = self.take_overview_hints_request()
+            && !self
+                .notify_loader
+                .request(NotifyRequest::OverviewHints(request))
+        {
+            self.retry_overview_hints();
+        }
         if let Some(request) = self.take_overview_numbers_request()
             && !self.notify_loader.request(NotifyRequest::Overview(request))
         {

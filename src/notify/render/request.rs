@@ -11,6 +11,9 @@ use crate::notify::{
 impl NotifyRequest {
     pub(in crate::notify) fn render(self, icons: &mut IconResolver) -> NotifyResult {
         match self {
+            Self::OverviewHints(request) => {
+                NotifyResult::OverviewHints(crate::notify::hints::render(request))
+            }
             Self::Overview(request) => {
                 NotifyResult::Overview(crate::notify::overview::render(request))
             }

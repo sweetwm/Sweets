@@ -16,6 +16,13 @@ fn overview_rejects_invalid_geometry_and_unknown_declarations() {
         "sweets.overview({ empty = 'shown' })",
         "sweets.overview({ tile = 'wallpapre' })",
         "sweets.overview({ numbers = 1 })",
+        "sweets.overview({ hint_keys = '' })",
+        "sweets.overview({ hint_keys = 'a' })",
+        "sweets.overview({ hint_keys = 'aa' })",
+        "sweets.overview({ hint_keys = 'aB' })",
+        "sweets.overview({ hint_keys = 'a1' })",
+        "sweets.overview({ hint_keys = 'āb' })",
+        "sweets.overview({ hint_keys = true })",
         "sweets.overview({ shadow = 'yes' })",
         "sweets.overview({ selected_width = 17 })",
         "sweets.overview({ corner_radius = 65 })",
@@ -36,7 +43,8 @@ fn overview_is_available_through_every_binding_boundary() -> Result<(), sweets_c
     let config = load_source(
         Path::new("overview.lua"),
         br##"
-        sweets.overview({ style = "scrolling", empty = "one", max_scale = 0.456789 })
+        sweets.overview({ style = "scrolling", empty = "one", max_scale = 0.456789, hint_keys = "ab" })
+        sweets.bind("MOD+J", "toggle_overview_hints")
         sweets.bind("MOD+O", "toggle_overview")
         sweets.bind_mouse("BTN_MIDDLE", "toggle_overview")
         sweets.bind_scroll("ScrollUp", "toggle_overview")
@@ -55,6 +63,13 @@ fn overview_is_available_through_every_binding_boundary() -> Result<(), sweets_c
     );
     assert_eq!(config.overview().empty(), OverviewEmpty::One);
     assert_eq!(config.overview().max_scale(), 0.456789);
+    assert_eq!(config.overview().hint_keys(), "ab");
+    assert!(
+        config
+            .bindings()
+            .iter()
+            .any(|binding| binding.action() == &BindingAction::ToggleOverviewHints)
+    );
     assert!(
         config
             .bindings()

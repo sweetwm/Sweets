@@ -1,3 +1,5 @@
+mod hints;
+
 use smithay::{
     backend::input::InputTime,
     utils::{Logical, Point},
@@ -39,6 +41,7 @@ impl State {
     }
 
     pub(crate) fn settle_overview_for_reload(&mut self) {
+        self.shell.cancel_overview_hints();
         self.shell.forget_overview_scroll();
         if self.shell.overview_is_driven() {
             self.cancel_compositor_swipe();
@@ -74,6 +77,7 @@ impl State {
     }
 
     pub(in crate::protocol) fn begin_overview_click(&mut self) {
+        self.redraw_requested |= self.shell.cancel_overview_hints();
         self.overview_press = Some(OverviewPress {
             origin: self.input.pointer_location,
             hit: self.shell.overview_hit(self.input.pointer_location),
