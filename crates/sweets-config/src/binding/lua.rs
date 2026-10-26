@@ -46,6 +46,7 @@ enum BindEntry {
 #[derive(Default)]
 struct ParsedBindingOptions {
     common: BindingOptions,
+    hold: Option<Box<super::hold::DeclaredHold>>,
     spawn: Option<DirectCommand>,
     all_modes_declared: bool,
 }
@@ -195,6 +196,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
                 BindOptions {
                     action,
                     options: options.common,
+                    hold: options.hold,
                     all_modes_declared: options.all_modes_declared,
                 },
             ));
@@ -247,6 +249,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
         BindOptions {
             action,
             options: options.common,
+            hold: options.hold,
             all_modes_declared: options.all_modes_declared,
         },
     ))
@@ -380,6 +383,15 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
                 BindingCooldown::MAX_MILLIS,
             )?;
             options.common.cooldown = BindingCooldown::from_millis(millis as u16);
+            Ok(())
+        }
+        "hold" => {
+            if entry != BindEntry::Key {
+                return Err(schema_error(
+                    "binding option hold is accepted only by sweets.bind",
+                ));
+            }
+            options.hold = Some(Box::new(super::hold::parse(value)?));
             Ok(())
         }
         "repeating" => {

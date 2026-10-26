@@ -33,6 +33,7 @@ pub(crate) use bindings::{
 };
 use bindings::{ShortcutState, binding_modifiers};
 
+pub(crate) use bindings::HoldTimerUpdate;
 pub(crate) use bindings::TapCandidate;
 pub(crate) use bindings::binding_modifiers_for;
 use cursor::{CursorHidePolicies, CursorInactivity, CursorVisibility};
@@ -174,6 +175,7 @@ impl InputState {
 
     pub(crate) fn record_pointer_button(&mut self, button: u32, state: ButtonState) {
         self.shortcuts.cancel_tap_candidate();
+        self.cancel_binding_hold();
         match state {
             ButtonState::Pressed if !self.pressed_pointer_buttons.contains(&button) => {
                 self.pressed_pointer_buttons.push(button);
@@ -248,6 +250,27 @@ impl InputState {
 
     pub(crate) fn cancel_binding_repeat(&mut self, reason: BindingRepeatCancel) -> bool {
         self.shortcuts.cancel_repeat(reason)
+    }
+
+    pub(crate) fn cancel_binding_hold(&mut self) {
+        self.shortcuts.hold.cancel();
+    }
+
+    pub(crate) fn hold_candidate(
+        &self,
+    ) -> Option<(TapCandidate, Option<sweets_config::BindingModifiers>)> {
+        self.shortcuts
+            .hold
+            .pending()
+            .map(|hold| (hold.context, hold.modifiers))
+    }
+
+    pub(crate) fn take_hold_timer_update(&mut self) -> HoldTimerUpdate {
+        self.shortcuts.hold.take_update()
+    }
+
+    pub(crate) fn binding_hold_tick(&mut self, revision: u64) -> Option<DispatchedAction> {
+        self.shortcuts.hold_tick(revision, Instant::now())
     }
 
     pub(crate) fn tap_candidate(&self) -> Option<TapCandidate> {
@@ -639,6 +662,7 @@ fn handle_event_with_transform<I: InputBackend>(
             None
         }
         InputEvent::DeviceRemoved { .. } => {
+            state.input_state().cancel_binding_hold();
             state.pointer_device_removed();
             None
         }
@@ -708,6 +732,7 @@ fn handle_keyboard_event<I: InputBackend>(
     if keyboard.is_grabbed() && state.recent_windows_is_open() {
         state.cancel_recent_windows(crate::switcher::SwitcherCancel::KeyboardGrab);
     }
+    state.refresh_binding_hold(true);
     let previous_modifiers = keyboard.modifier_state();
     let outcome = keyboard.input(
         state,

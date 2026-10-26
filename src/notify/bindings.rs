@@ -53,10 +53,18 @@ impl BindingsContent {
 
 /// the action as `sweets.bind` spells it, followed by its argument
 fn action_text(binding: &Binding, modes: &[BindingModeSet]) -> String {
-    let action = binding.action();
-    match action.argument_text(modes) {
+    let describe = |action: &sweets_config::BindingAction| match action.argument_text(modes) {
         Some(argument) => format!("{} {argument}", action.name()),
         None => action.name().to_owned(),
+    };
+    let short = describe(binding.action());
+    match binding.hold() {
+        Some(hold) => format!(
+            "{short} / hold {} ms: {}",
+            hold.after().as_millis(),
+            describe(hold.action())
+        ),
+        None => short,
     }
 }
 

@@ -37,6 +37,7 @@ impl State {
             debug!("window rule refused keyboard-shortcut inhibition for the focused surface");
         } else {
             self.input.cancel_pending_shortcut_sequence();
+            self.input.cancel_binding_hold();
             inhibitor.activate();
             debug!("enabled keyboard-shortcut inhibition for the focused surface");
         }
@@ -63,6 +64,7 @@ impl KeyboardShortcutsInhibitHandler for State {
             .is_some_and(|focus| focus == *inhibitor.wl_surface())
         {
             self.input.cancel_pending_shortcut_sequence();
+            self.input.cancel_binding_hold();
         }
         inhibitor.activate();
         debug!("activated a keyboard-shortcut inhibitor");

@@ -277,6 +277,9 @@ impl Config {
         };
         for binding in sets.flatten() {
             collect_names(binding.action());
+            if let Some(hold) = binding.hold() {
+                collect_names(hold.action());
+            }
         }
         for gesture in self.gestures.bindings() {
             if let crate::GestureAction::Discrete(action) = gesture.action() {

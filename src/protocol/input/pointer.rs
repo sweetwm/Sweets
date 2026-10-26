@@ -359,6 +359,7 @@ impl State {
         native_scroll: bool,
     ) -> Option<DispatchedAction> {
         self.input.cancel_tap_candidate();
+        self.input.cancel_binding_hold();
         self.input.record_pointer_time(frame.time);
         self.reveal_cursor_after_pointer_activity(origin);
         self.note_bindings_overlay_input();

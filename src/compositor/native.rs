@@ -182,6 +182,7 @@ impl State {
         match event {
             event @ (InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) => {
                 if matches!(&event, InputEvent::DeviceRemoved { .. }) {
+                    self.input_state().cancel_binding_hold();
                     self.pointer_device_removed();
                 }
                 let leds = self.keyboard_led_state();
@@ -226,6 +227,7 @@ impl State {
     ) {
         let activated = matches!(event, SessionEvent::ActivateSession);
         if !activated {
+            self.input_state().cancel_binding_hold();
             self.ipc.pause_input_activity();
             self.cancel_native_queue_retry(loop_handle);
             self.cancel_native_recovery(loop_handle);

@@ -272,6 +272,11 @@ sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 
 -- Commands and media
 
+-- Tap for play/pause; hold for the next track.
+-- sweets.bind("F10", "spawn", { "playerctl", "play-pause" }, {
+--     hold = { after = 500, action = "spawn", argument = { "playerctl", "next" } },
+-- })
+
 sweets.bind("XF86AudioRaiseVolume", "spawn", { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+", },
     { all_modes = true, allow_when_locked = true, repeating = true })
 sweets.bind("XF86AudioLowerVolume", "spawn", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-", },
