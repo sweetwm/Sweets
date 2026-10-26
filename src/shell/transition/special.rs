@@ -20,6 +20,12 @@ pub(in crate::shell) struct SpecialWorkspaceIntent {
 }
 
 impl ShellState {
+    pub(in crate::shell) fn finish_special_workspace_change(&mut self, was_visible: bool) {
+        if was_visible && !self.desktop.special_workspace_visible() {
+            self.queue_special_workspace_transition(false);
+        }
+    }
+
     pub(in crate::shell) fn queue_special_workspace_transition(&mut self, showing: bool) {
         let spec = self.animations.special_workspace();
         if !self.animations.enabled() || !spec.enabled() || spec.duration().is_zero() {
@@ -612,6 +618,41 @@ mod tests {
         );
         assert!(
             matches!(shell.special_blur_element(), Some(SceneElement::Blur(blur)) if blur.alpha == 0.5)
+        );
+    }
+
+    #[test]
+    fn workspace_change_reverses_special_from_its_accepted_visibility() {
+        let mut shell = shell(
+            "sweets.animations({ enabled = true, special_workspace = { type = 'fade', duration = 100, curve = { 0, 0, 1, 1 } } })\n\
+             sweets.special({ hide_on_workspace_change = true })",
+        );
+        assert!(
+            shell
+                .toggle_special_workspace(&sweets_config::SpecialName::default())
+                .switched
+        );
+        assert!(shell.prepare_workspace_transition_frame("test", Duration::ZERO));
+        assert!(shell.accept_workspace_transition_frame("test"));
+        assert!(shell.prepare_workspace_transition_frame("test", Duration::from_millis(50)));
+        assert!(shell.accept_workspace_transition_frame("test"));
+        let target = crate::desktop::WorkspaceId::from_number(2).expect("workspace");
+
+        assert!(
+            shell
+                .switch_workspace(target, sweets_config::WorkspaceShownElsewhere::Select)
+                .switched
+        );
+
+        assert!(!shell.special_workspace_visible());
+        assert_eq!(
+            shell.special_workspace_transition_visibility(false),
+            Some(0.5)
+        );
+        assert!(shell.prepare_workspace_transition_frame("test", Duration::from_millis(50)));
+        assert_eq!(
+            shell.special_workspace_transition_visibility(true),
+            Some(0.5)
         );
     }
 

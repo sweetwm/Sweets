@@ -4,11 +4,12 @@ pub(crate) mod lua;
 
 use crate::Rgba;
 
-/// visual policy for the private special workspace overlay.
+/// appearance and navigation policy for the special workspace overlay
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SpecialConfig {
     dim: Rgba,
     blur: bool,
+    hide_on_workspace_change: bool,
 }
 
 impl SpecialConfig {
@@ -22,12 +23,21 @@ impl SpecialConfig {
         self.blur
     }
 
+    /// hide the overlay when its host changes numbered workspaces
+    pub const fn hide_on_workspace_change(self) -> bool {
+        self.hide_on_workspace_change
+    }
+
     pub(crate) fn set_dim(&mut self, dim: Rgba) {
         self.dim = dim;
     }
 
     pub(crate) fn set_blur(&mut self, blur: bool) {
         self.blur = blur;
+    }
+
+    pub(crate) fn set_hide_on_workspace_change(&mut self, hide: bool) {
+        self.hide_on_workspace_change = hide;
     }
 }
 
@@ -36,6 +46,7 @@ impl Default for SpecialConfig {
         Self {
             dim: Rgba::new(0x00, 0x00, 0x00, 0xa6),
             blur: false,
+            hide_on_workspace_change: false,
         }
     }
 }

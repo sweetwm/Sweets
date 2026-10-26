@@ -35,7 +35,8 @@ impl ShellState {
         if !self.window_animations_enabled()
             || !spec.enabled()
             || spec.duration().is_zero()
-            || self.desktop.special_workspace_active()
+            || (self.desktop.special_workspace_active()
+                && !self.desktop.special_hides_on_workspace_change())
         {
             debug!("workspace switch will not animate: disabled or the special workspace is up");
             self.settle_numbered_workspace_transitions();

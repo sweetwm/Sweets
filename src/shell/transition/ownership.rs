@@ -10,6 +10,7 @@ pub(in crate::shell) enum CaptureSource {
     Topology,
     NumberedWorkspace,
     SpecialWorkspace,
+    Workspaces,
 }
 
 /// which workspace transition a handoff started, if any.
@@ -196,7 +197,10 @@ impl ShellState {
         source: CaptureSource,
     ) -> bool {
         let mut changed = false;
-        if source != CaptureSource::NumberedWorkspace {
+        if !matches!(
+            source,
+            CaptureSource::NumberedWorkspace | CaptureSource::Workspaces
+        ) {
             if !self.presentation.workspaces.is_empty() {
                 tracing::debug!(
                     ?source,
@@ -206,7 +210,10 @@ impl ShellState {
             }
             changed |= self.settle_numbered_workspace_transitions();
         }
-        if source != CaptureSource::SpecialWorkspace {
+        if !matches!(
+            source,
+            CaptureSource::SpecialWorkspace | CaptureSource::Workspaces
+        ) {
             changed |= self.settle_special_workspace_transition();
         }
         changed

@@ -579,6 +579,7 @@ pub(crate) struct DesktopState {
     /// consumed by the first selection, so a later hotplug never re-applies it
     startup_focus_output: Option<String>,
     visible_special: Option<VisibleSpecial>,
+    hide_special_on_workspace_change: bool,
     minimized_order: Vec<ViewId>,
     tiled_move_visual: Option<placement::TiledMoveVisual>,
     move_overlay: Option<placement::MoveOverlay>,
@@ -674,6 +675,8 @@ impl DesktopState {
             overview_open: false,
             startup_focus_output: None,
             visible_special: None,
+            hide_special_on_workspace_change: sweets_config::SpecialConfig::default()
+                .hide_on_workspace_change(),
             minimized_order: Vec::new(),
             tiled_move_visual: None,
             move_overlay: None,
