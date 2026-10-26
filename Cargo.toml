@@ -1,6 +1,6 @@
 [package]
 name = "sweets"
-version = "0.10.0-beta.1"
+version = "0.11.0-beta.2"
 edition = "2024"
 rust-version = "1.87"
 authors = ["Nauris Steins"]
@@ -10,11 +10,7 @@ publish = false
 
 [workspace]
 resolver = "3"
-members = [
-    "crates/sweets-config",
-    "crates/sweets-ipc",
-    "crates/sweets-session",
-]
+members = ["crates/sweets-config", "crates/sweets-ipc", "crates/sweets-session"]
 
 [profile.release]
 panic = "unwind"
@@ -27,7 +23,10 @@ debug = "line-tables-only"
 
 [workspace.dependencies]
 calloop = { version = "0.14.4", features = ["signals"] }
-mlua = { version = "=0.11.6", default-features = false, features = ["lua54", "vendored"] }
+mlua = { version = "=0.11.6", default-features = false, features = [
+    "lua54",
+    "vendored",
+] }
 nix = { version = "0.31.3", default-features = false, features = [
     "fs",
     "inotify",
@@ -68,8 +67,10 @@ workspace = true
 [dependencies]
 calloop.workspace = true
 glam = "0.33.3"
-# Smithay shares this dependency; enable custom acceleration and earlier device settings.
-input = { version = "0.10.0", default-features = false, features = ["libinput_1_23"] }
+# Smithay shares this dependency, enable custom acceleration and earlier device settings
+input = { version = "0.10.0", default-features = false, features = [
+    "libinput_1_23",
+] }
 nix.workspace = true
 pangocairo = "0.21.5"
 resvg = { version = "0.47.0", default-features = false }
