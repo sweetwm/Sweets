@@ -73,6 +73,18 @@ impl PointerGrab<State> for WindowGrab {
             handle.button(data, event);
         } else if event.button != self.start_data.button && event.state == ButtonState::Pressed {
             data.input.suppress_button(event.button);
+            if self.kind == crate::desktop::GrabKind::Move
+                && event.button == super::BTN_RIGHT
+                && matches!(self.point_map, super::WindowPointMap::Desktop)
+            {
+                let point = data.input.pointer_location;
+                if data
+                    .shell
+                    .toggle_window_move_placement(&mut self.target, (point.x, point.y).into())
+                {
+                    data.redraw_requested = true;
+                }
+            }
         }
         if event.button == self.start_data.button && event.state == ButtonState::Released {
             handle.unset_grab(self, data, event.serial, event.time, true);

@@ -21,6 +21,9 @@ use super::pointer_extensions::PointerSuspension;
 mod pointer;
 mod x11;
 
+#[cfg(test)]
+mod tests;
+
 pub(in crate::protocol) use x11::resize_edge_from_x11;
 
 pub(in crate::protocol) const BTN_LEFT: u32 = 0x110;

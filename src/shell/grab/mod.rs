@@ -8,7 +8,9 @@ use crate::{
 use super::ShellState;
 
 mod centering;
+mod finish;
 pub(in crate::shell) mod overview;
+mod placement;
 mod tabs;
 
 pub(crate) enum WindowGrabStart {
@@ -16,6 +18,7 @@ pub(crate) enum WindowGrabStart {
         view_id: ViewId,
         origin: LayoutRect,
         aspect: Option<AspectRatio>,
+        drop: Option<TiledMove>,
     },
     TabPending {
         view_id: ViewId,
@@ -126,16 +129,22 @@ impl ShellState {
                         | WindowGrabSource::TabPress { .. }
                         | WindowGrabSource::TabDetach => TiledMoveAnchor::Preserve,
                     };
-                    let Some(grab) =
+                    let Some(mut grab) =
                         self.desktop
                             .begin_tiled_move_from_presentation(id, anchor, visual_origin)
                     else {
                         self.finish_resize_transactions();
                         return None;
                     };
-                    // the anchor may have moved the window under the pointer in
-                    // one step. `visual_origin` is where it was actually drawn,
-                    // so the grab travels from there; see `centering`.
+                    if self.drag_toggle_floating
+                        && matches!(
+                            source,
+                            WindowGrabSource::Compositor { .. } | WindowGrabSource::TabDetach
+                        )
+                    {
+                        self.desktop.enable_move_placement(&mut grab);
+                    }
+                    // Centering travels from the last drawn rectangle.
                     self.begin_drag_centering(id, visual_origin);
                     if cover_vacated_slot {
                         self.begin_vacated_slot_presentation(id);
@@ -181,10 +190,16 @@ impl ShellState {
         }
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
+        let drop = (self.drag_toggle_floating
+            && kind == GrabKind::Move
+            && matches!(source, WindowGrabSource::Compositor { .. }))
+        .then(|| self.desktop.floating_move_drop(id, origin))
+        .flatten();
         Some(WindowGrabStart::Floating {
             view_id: id,
             origin,
             aspect,
+            drop,
         })
     }
 
@@ -222,6 +237,7 @@ impl ShellState {
                 view_id,
                 aspect,
                 origin,
+                ..
             } => {
                 let changed = self
                     .desktop
@@ -236,103 +252,24 @@ impl ShellState {
             | WindowGrabStart::TabPending { .. } => false,
         };
         if !changed && self.overview_drag.is_none() {
-            return false;
+            return kind == GrabKind::Move
+                && grab
+                    .tiled_drop()
+                    .is_some_and(|drop| self.refresh_insert_hint(drop, point));
         }
         if kind == GrabKind::Move {
             // a move grab admits its dragged appearance only once it has
             // travelled, so a client titlebar press that never moves cannot
             // start a crossfade it immediately reverses
             self.desktop.mark_move_overlay_moved(grab.view_id());
-            if let WindowGrabStart::Tiled(grab) = grab {
-                self.refresh_insert_hint(grab, point);
+            if let Some(drop) = grab.tiled_drop() {
+                self.refresh_insert_hint(drop, point);
+            } else {
+                self.clear_insert_hint();
             }
         }
         self.reconfigure_popups_for_output();
         true
-    }
-
-    pub(crate) fn finish_window_grab(
-        &mut self,
-        grab: &WindowGrabStart,
-        kind: GrabKind,
-        point: impl Into<crate::desktop::MovePoint>,
-    ) -> super::WindowGrabFinish {
-        let point = point.into();
-        let view_id = grab.view_id();
-        if matches!(grab, WindowGrabStart::TabPending { .. }) {
-            return self.finish_pending_tab_drop(grab, point);
-        }
-        let mut topology_changed = false;
-        if let WindowGrabStart::Tiled(grab) = grab {
-            // resolve against the visible bar before capture can settle its presentation
-            let tab = self.drop_tab_under(point, Some(view_id));
-            tracing::debug!(view = ?view_id, point = ?point.location, tab = ?tab.map(|hit| hit.target), "resolved window drop");
-            self.clear_insert_hint();
-            self.capture_resize_presentation();
-            // a release lets go of what is on screen, which is the anchored
-            // rectangle plus whatever centering residual is left.
-            let drawn = self.end_drag_centering(view_id);
-            let finish = self
-                .desktop
-                .finish_tiled_move(grab, point, tab.map(|hit| hit.target));
-            let workspace_changed = finish.as_ref().map(|finish| finish.workspace_changed);
-            topology_changed = workspace_changed.unwrap_or(false);
-            let released_outer = finish
-                .as_ref()
-                .map(|finish| drawn.unwrap_or(finish.released_outer));
-            if let Some(released_outer) = released_outer {
-                self.retain_tiled_drop_release_presentation(view_id, released_outer);
-            }
-            // a successful drop starts from the pointer-controlled overlay,
-            // not the last tiled slot. Hand it off as complete final-size
-            // movement so the general resize snapshot path remains untouched.
-            self.pending_layout_reposition =
-                tiled_drop_reposition(view_id, workspace_changed, released_outer);
-            self.stage_resize_transaction();
-        } else if matches!(grab, WindowGrabStart::TiledResize(_)) {
-            self.tiled_resize = None;
-            self.finish_resize_transactions();
-            self.reconfigure_popups_for_output();
-        } else if kind == GrabKind::Move {
-            let tab = self.drop_tab_under(point, Some(view_id));
-            self.capture_resize_presentation();
-            let joined = tab.and_then(|hit| self.desktop.join_floating_on_tab(view_id, hit.target));
-            topology_changed =
-                joined.unwrap_or_else(|| self.desktop.finish_floating_move(view_id, point));
-            if joined.is_some() {
-                self.pending_layout_reposition = super::relayout::LayoutRepositionPolicy::Fallback;
-            }
-            let committed_size = self
-                .views
-                .iter()
-                .find(|view| view.id() == view_id)
-                .and_then(|view| view.committed_size());
-            let committed_size_changed = committed_size
-                .is_some_and(|size| self.accept_floating_committed_size(view_id, size));
-            if topology_changed || joined.is_some() {
-                self.stage_resize_transaction();
-            } else {
-                self.finish_resize_transactions();
-                if committed_size_changed {
-                    self.reconfigure_popups_for_output();
-                }
-            }
-        }
-        let resizing = self
-            .floating_resize
-            .as_ref()
-            .is_some_and(|resize| resize.view_id == view_id);
-        if resizing {
-            self.floating_resize = None;
-            self.finish_resize_transactions();
-            self.sync_toplevel_configure(view_id);
-            self.reconfigure_popups_for_output();
-        }
-        self.desktop.clear_floating_snap();
-        super::WindowGrabFinish {
-            focus: self.deliver_keyboard_focus(),
-            topology_changed,
-        }
     }
 
     pub(crate) fn cancel_window_grab_state(&mut self, grab: &WindowGrabStart, kind: GrabKind) {
@@ -397,54 +334,5 @@ impl ShellState {
             return false;
         }
         self.desktop.sync_floating_committed_size(view_id, size)
-    }
-}
-
-fn tiled_drop_reposition(
-    view_id: crate::desktop::ViewId,
-    workspace_changed: Option<bool>,
-    released_outer: Option<crate::layout::LayoutRect>,
-) -> super::relayout::LayoutRepositionPolicy {
-    match (workspace_changed, released_outer) {
-        (Some(_), Some(released_outer)) => {
-            super::relayout::LayoutRepositionPolicy::ForceMouseDrop {
-                view_id,
-                source_location: released_outer.location,
-                cross_output: workspace_changed == Some(true),
-            }
-        }
-        (Some(_), None) | (None, _) => super::relayout::LayoutRepositionPolicy::Disabled,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{super::relayout::LayoutRepositionPolicy, tiled_drop_reposition};
-    use crate::layout::LayoutRect;
-
-    #[test]
-    fn every_successful_tiled_drop_forces_position_handoff() {
-        let view_id = crate::desktop::ViewId::for_test(1);
-        let released_outer = LayoutRect::new((640, 180), (480, 720));
-        assert_eq!(
-            tiled_drop_reposition(view_id, Some(false), Some(released_outer)),
-            LayoutRepositionPolicy::ForceMouseDrop {
-                view_id,
-                source_location: released_outer.location,
-                cross_output: false,
-            }
-        );
-        assert_eq!(
-            tiled_drop_reposition(view_id, Some(true), Some(released_outer)),
-            LayoutRepositionPolicy::ForceMouseDrop {
-                view_id,
-                source_location: released_outer.location,
-                cross_output: true,
-            }
-        );
-        assert_eq!(
-            tiled_drop_reposition(view_id, None, None),
-            LayoutRepositionPolicy::Disabled
-        );
     }
 }

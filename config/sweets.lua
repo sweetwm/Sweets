@@ -43,6 +43,7 @@ sweets.general({
     focus_cross_monitor = true,
     move_cross_monitor = true,
     drag_center_cursor = true,
+    drag_toggle_floating = false,
     spawn_origin_placement = true,
     spawn_origin_timeout = 30,
 })

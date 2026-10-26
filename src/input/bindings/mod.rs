@@ -1018,6 +1018,10 @@ impl ShortcutState {
         self.suppressed_buttons.insert(button);
     }
 
+    pub(super) fn button_is_suppressed(&self, button: u32) -> bool {
+        self.suppressed_buttons.contains(&button)
+    }
+
     pub(super) fn release_suppressed_button(&mut self, button: u32) -> bool {
         self.suppressed_buttons.remove(&button)
     }

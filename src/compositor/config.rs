@@ -220,6 +220,7 @@ impl State {
             focus_cross_monitor_changed = report.focus_cross_monitor_changed,
             move_cross_monitor_changed = report.move_cross_monitor_changed,
             drag_center_cursor_changed = report.drag_center_cursor_changed,
+            drag_toggle_floating_changed = report.drag_toggle_floating_changed,
             snap_changed = report.snap_changed,
             border_resize_changed = report.border_resize_changed,
             insert_hint_changed = report.insert_hint_changed,
@@ -352,6 +353,8 @@ impl State {
             candidate.general().focus_cross_monitor() != previous.general().focus_cross_monitor();
         let move_cross_monitor_changed =
             candidate.general().move_cross_monitor() != previous.general().move_cross_monitor();
+        let drag_toggle_floating_changed =
+            candidate.general().drag_toggle_floating() != previous.general().drag_toggle_floating();
         let drag_center_cursor_changed =
             candidate.general().drag_center_cursor() != previous.general().drag_center_cursor();
         let snap_changed = candidate.general().snap() != previous.general().snap();
@@ -527,6 +530,9 @@ impl State {
         }
         if move_cross_monitor_changed {
             self.replace_move_cross_monitor(candidate.general().move_cross_monitor());
+        }
+        if drag_toggle_floating_changed {
+            self.replace_drag_toggle_floating(candidate.general().drag_toggle_floating());
         }
         if drag_center_cursor_changed {
             self.replace_drag_center_cursor(candidate.general().drag_center_cursor());
@@ -729,6 +735,7 @@ impl State {
             focus_cross_monitor_changed,
             move_cross_monitor_changed,
             drag_center_cursor_changed,
+            drag_toggle_floating_changed,
             snap_changed,
             border_resize_changed,
             insert_hint_changed,
@@ -808,6 +815,7 @@ struct ConfigApplyReport {
     focus_cross_monitor_changed: bool,
     move_cross_monitor_changed: bool,
     drag_center_cursor_changed: bool,
+    drag_toggle_floating_changed: bool,
     snap_changed: bool,
     border_resize_changed: bool,
     insert_hint_changed: bool,
@@ -883,6 +891,7 @@ impl ConfigApplyReport {
             || self.focus_cross_monitor_changed
             || self.move_cross_monitor_changed
             || self.drag_center_cursor_changed
+            || self.drag_toggle_floating_changed
             || self.snap_changed
             || self.border_resize_changed
             || self.insert_hint_changed

@@ -5,8 +5,10 @@ mod candidate;
 mod drop;
 mod entry;
 mod group;
+mod intent;
 mod point;
 pub(in crate::desktop) use group::reorder_drop_members;
+pub(crate) use intent::MoveDropIntent;
 pub(crate) use point::MovePoint;
 
 /// the window one pointer move grab is carrying, and whether that grab has
@@ -34,6 +36,7 @@ pub(crate) struct TiledMove {
     slots: Vec<(ViewId, LayoutRect)>,
     layout: crate::layout::LayoutKind,
     reorder_ratio: sweets_config::ReorderRatio,
+    intent: Option<MoveDropIntent>,
 }
 
 #[derive(Clone, Copy)]
@@ -175,6 +178,7 @@ impl DesktopState {
             slots,
             layout,
             reorder_ratio: self.reorder_ratio,
+            intent: None,
         };
         self.tiled_move_visual = Some(TiledMoveVisual {
             view_id: id,

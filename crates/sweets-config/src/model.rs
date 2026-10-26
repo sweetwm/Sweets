@@ -635,6 +635,7 @@ pub struct GeneralConfig {
     focus_cross_monitor: bool,
     move_cross_monitor: bool,
     drag_center_cursor: bool,
+    drag_toggle_floating: bool,
     snap: SnapConfig,
     border_resize: crate::BorderResize,
     render_unfocused_fps: RenderUnfocusedFps,
@@ -733,6 +734,11 @@ impl GeneralConfig {
         self.drag_center_cursor
     }
 
+    /// whether right-click changes placement during a compositor move
+    pub fn drag_toggle_floating(&self) -> bool {
+        self.drag_toggle_floating
+    }
+
     /// edge snapping applied to a floating window's pointer grab
     pub fn snap(&self) -> SnapConfig {
         self.snap
@@ -826,6 +832,10 @@ impl GeneralConfig {
         self.move_cross_monitor = enabled;
     }
 
+    pub(crate) fn set_drag_toggle_floating(&mut self, enabled: bool) {
+        self.drag_toggle_floating = enabled;
+    }
+
     pub(crate) fn set_drag_center_cursor(&mut self, enabled: bool) {
         self.drag_center_cursor = enabled;
     }
@@ -881,6 +891,7 @@ impl Default for GeneralConfig {
             focus_cross_monitor: true,
             move_cross_monitor: true,
             drag_center_cursor: true,
+            drag_toggle_floating: false,
             snap: SnapConfig::default(),
             border_resize: crate::BorderResize::default(),
             render_unfocused_fps: RenderUnfocusedFps::default(),
