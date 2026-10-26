@@ -53,7 +53,7 @@ pub(crate) use output::{
     OutputMoveWorkspace, OutputPlacement, OutputPlacementError, OutputPlacementInput,
     resolve_output_placements,
 };
-pub(crate) use placement::{MovePoint, TiledMove, TiledMoveAnchor};
+pub(crate) use placement::{MoveDropIntent, MovePoint, TiledMove, TiledMoveAnchor};
 pub(crate) use remembered_geometry::ClosingGeometry;
 pub(crate) use reset::LayoutResetScope;
 pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};

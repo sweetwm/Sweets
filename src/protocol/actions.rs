@@ -1168,6 +1168,10 @@ impl State {
         self.shell.replace_move_cross_monitor(enabled);
     }
 
+    pub(crate) fn replace_drag_toggle_floating(&mut self, enabled: bool) {
+        self.shell.replace_drag_toggle_floating(enabled);
+    }
+
     pub(crate) fn replace_drag_center_cursor(&mut self, enabled: bool) {
         self.shell.replace_drag_center_cursor(enabled);
     }

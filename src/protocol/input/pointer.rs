@@ -170,7 +170,15 @@ impl State {
             self.input.pending_pointer_focus = None;
             self.note_bindings_overlay_input();
         }
-        if state == ButtonState::Released && self.input.release_suppressed_button(button) {
+        if state == ButtonState::Released && self.input.button_is_suppressed(button) {
+            // Smithay must retire the press even when its recipient cannot see the release
+            self.dispatch_pointer_button(&ButtonEvent {
+                button,
+                state,
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            });
+            self.input.release_suppressed_button(button);
             trace!(button, "consumed the release of a bound pointer button");
             return None;
         }
@@ -272,19 +280,12 @@ impl State {
                 .is_some_and(|target| !self.layers.is_layer_root(&target.focus_surface));
             self.input.arm_click_reveal(managed.then_some(button));
         }
-        let pointer = self.pointer();
-        pointer.button(
-            self,
-            &ButtonEvent {
-                button,
-                state,
-                serial,
-                time,
-            },
-        );
-        pointer.frame(self);
-        self.finish_window_grab_pointer_repair(time);
-        self.finish_dnd_pointer_repair(time);
+        self.dispatch_pointer_button(&ButtonEvent {
+            button,
+            state,
+            serial,
+            time,
+        });
         if !self.is_session_locked()
             && state == ButtonState::Released
             && !self.pointer().is_grabbed()
@@ -304,6 +305,14 @@ impl State {
         }
         trace!(button, ?state, "pointer button");
         None
+    }
+
+    fn dispatch_pointer_button(&mut self, event: &ButtonEvent) {
+        let pointer = self.pointer();
+        pointer.button(self, event);
+        pointer.frame(self);
+        self.finish_window_grab_pointer_repair(event.time);
+        self.finish_dnd_pointer_repair(event.time);
     }
 
     /// resolves mouse button against the configured bindings

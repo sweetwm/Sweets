@@ -182,6 +182,9 @@ impl PointerTarget<State> for KeyboardFocusTarget {
     }
 
     fn button(&self, seat: &Seat<State>, state: &mut State, event: &ButtonEvent) {
+        if state.input.button_is_suppressed(event.button) {
+            return;
+        }
         delegate_pointer!(self, button(seat, state, event));
     }
 

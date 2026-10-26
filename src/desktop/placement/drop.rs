@@ -22,6 +22,9 @@ pub(in crate::desktop) enum TiledDrop {
     },
     /// somewhere on its own strip, None when nothing else is on it
     OwnStrip(Option<StripTarget>),
+    Insert {
+        index: usize,
+    },
     Reorder {
         from: usize,
         insertion: usize,
@@ -43,10 +46,7 @@ impl DesktopState {
         tab: Option<crate::desktop::TabDrop>,
     ) -> Option<TiledDrop> {
         let point = point.into();
-        let visual = self
-            .tiled_move_visual
-            .filter(|visual| visual.view_id == grab.view_id)?
-            .target;
+        let visual = self.move_drop_visual(grab)?;
         // a press that never moved is a click, which must not re-place or reveal
         let travelled = self.dragged_view() == Some(grab.view_id);
         let grouped = self
@@ -98,6 +98,13 @@ impl DesktopState {
                     }),
             ));
         }
+        if self.is_floating(grab.view_id) {
+            return Some(TiledDrop::Insert {
+                index: self
+                    .prospective_index_at(grab.workspace, grab.view_id, point.location, 0)
+                    .unwrap_or(0),
+            });
+        }
         let from = self
             .workspace(grab.workspace)?
             .tiled_order
@@ -115,12 +122,21 @@ impl DesktopState {
         point: impl Into<MovePoint>,
         tab: Option<crate::desktop::TabDrop>,
     ) -> Option<TiledMoveFinish> {
-        let visual_target = self
-            .tiled_move_visual
-            .filter(|visual| visual.view_id == grab.view_id)
-            .map(|visual| visual.target)?;
+        let visual_target = self.move_drop_visual(grab)?;
+        if !self.is_focusable(grab.view_id) {
+            return None;
+        }
+        let was_floating = self.is_floating(grab.view_id);
         let drop = self.resolve_tiled_drop(grab, point, tab);
-        if !self.clear_tiled_move_visual(grab.view_id) {
+        if was_floating {
+            let view = self.views.iter_mut().find(|view| view.id == grab.view_id)?;
+            view.floating_geometry = view.target;
+            view.mode = crate::desktop::ViewMode::Tiled;
+            view.group = None;
+            let workspace = self.workspace_mut(grab.workspace)?;
+            workspace.floating_stack.retain(|id| *id != grab.view_id);
+            workspace.tiled_order.push(grab.view_id);
+        } else if !self.clear_tiled_move_visual(grab.view_id) {
             return None;
         }
         self.clear_move_overlay(grab.view_id);
@@ -194,6 +210,10 @@ impl DesktopState {
                 } else {
                     self.retile_workspace(grab.workspace);
                 }
+            }
+            Some(TiledDrop::Insert { index }) => {
+                self.reorder_lifted_span(grab, index);
+                self.retile_workspace(grab.workspace);
             }
             Some(TiledDrop::Reorder { from, insertion }) => {
                 if from != insertion {
@@ -281,6 +301,10 @@ impl DesktopState {
                     Some(target) => target.shape(),
                     None => self.workspace(grab.workspace)?.last_bounds?,
                 },
+            ),
+            TiledDrop::Insert { index } => (
+                self.drawn_output_for_workspace(grab.workspace),
+                self.prospective_slot(grab.workspace, grab.view_id, *index, None)?,
             ),
             TiledDrop::Reorder { from, insertion } => {
                 let record = self.workspace(grab.workspace)?;

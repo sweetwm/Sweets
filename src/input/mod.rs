@@ -434,6 +434,9 @@ impl InputState {
     pub(crate) fn suppress_button(&mut self, button: u32) {
         self.shortcuts.suppress_button(button);
     }
+    pub(crate) fn button_is_suppressed(&self, button: u32) -> bool {
+        self.shortcuts.button_is_suppressed(button)
+    }
     pub(crate) fn release_suppressed_button(&mut self, button: u32) -> bool {
         self.shortcuts.release_suppressed_button(button)
     }

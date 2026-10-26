@@ -342,6 +342,7 @@ impl DesktopState {
         let assignments = projection.assignments(targets, &self.tabs);
 
         let lifted = self.tiled_move_visual;
+        let moving = self.move_overlay();
         for view in self
             .views
             .iter_mut()
@@ -355,7 +356,7 @@ impl DesktopState {
                 continue;
             }
             let previous_target = view.target;
-            view.target = target_for_view(view, &assignments, &floating, bounds);
+            view.target = target_for_view(view, &assignments, &floating, bounds, moving);
             view.tab_reservation = assignments
                 .iter()
                 .find(|assignment| assignment.view == view.id)
@@ -390,6 +391,7 @@ fn target_for_view(
     tiled: &[super::slots::TiledAssignment],
     floating: &[ViewId],
     bounds: Option<LayoutRect>,
+    moving: Option<ViewId>,
 ) -> Option<LayoutRect> {
     if view.lifecycle != ViewLifecycle::Mapped || view.minimized {
         return None;
@@ -405,6 +407,10 @@ fn target_for_view(
     }
     if !floating.contains(&view.id) {
         return None;
+    }
+    if moving == Some(view.id) {
+        // grab owns global geometry until the drop resolves its destination
+        return view.floating_geometry.or(view.target);
     }
     bounds
         .map(|bounds| {

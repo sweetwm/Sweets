@@ -743,3 +743,125 @@ fn insert_hint_names_the_slot_the_drop_lands_in() {
         assert_eq!(hint, landed, "the hint at {point:?} is where it landed");
     }
 }
+
+#[test]
+fn move_placement_toggles_preserve_geometry_and_cancel_without_changing_mode() {
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![OutputDescriptor::test(
+        "test",
+        LayoutRect::new((0, 0), (1000, 600)),
+    )]);
+    let id = desktop.create_view(false).expect("view");
+    desktop.map_view(id);
+    let mut grab = desktop
+        .begin_tiled_move(id, TiledMoveAnchor::Preserve)
+        .expect("move");
+    desktop.enable_move_placement(&mut grab);
+    desktop.update_tiled_move(&grab, (120, 50));
+    let carried = desktop.target(id);
+    for _ in 0..5 {
+        assert!(grab.toggle_drop_intent());
+        assert_eq!(desktop.target(id), carried);
+        assert!(!desktop.is_floating(id));
+    }
+    desktop.cancel_tiled_move(&grab);
+    assert!(!desktop.is_floating(id));
+    assert!(desktop.move_overlay().is_none());
+    assert!(desktop.move_drop_visual(&grab).is_none());
+}
+
+#[test]
+fn floating_move_tiles_at_its_hint_instead_of_its_remembered_slot() {
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![OutputDescriptor::test(
+        "test",
+        LayoutRect::new((0, 0), (1000, 600)),
+    )]);
+    let first = desktop.create_view(false).expect("first");
+    desktop.map_view(first);
+    let second = desktop.create_view(false).expect("second");
+    desktop.map_view(second);
+    desktop.set_view_floating(first, true, (400, 300));
+    let origin = desktop.begin_floating_grab(first).expect("floating move");
+    desktop.begin_move_overlay(first);
+    let mut grab = desktop
+        .floating_move_drop(first, origin)
+        .expect("drop context");
+    assert!(grab.toggle_drop_intent());
+    desktop.mark_move_overlay_moved(first);
+    let point = (900.0, 300.0);
+    let hint = desktop.tiled_drop_hint(&grab, point, None).expect("hint").1;
+    desktop.finish_tiled_move(&grab, point, None).expect("drop");
+    assert!(!desktop.is_floating(first));
+    assert_eq!(desktop.target(first), Some(hint));
+    assert!(
+        desktop.target(first).expect("target").location.0
+            > desktop.target(second).expect("peer").location.0
+    );
+    assert!(desktop.move_overlay().is_none());
+}
+
+#[test]
+fn tiled_move_floats_on_destination_and_retired_context_cannot_drop_again() {
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![
+        OutputDescriptor::test("left", LayoutRect::new((0, 0), (1000, 600))),
+        OutputDescriptor::test("right", LayoutRect::new((1000, 0), (800, 600))),
+    ]);
+    let id = desktop.create_view(false).expect("view");
+    desktop.map_view(id);
+    let mut grab = desktop
+        .begin_tiled_move(id, TiledMoveAnchor::Preserve)
+        .expect("move");
+    desktop.enable_move_placement(&mut grab);
+    desktop.update_tiled_move(&grab, (1000, 0));
+    assert!(grab.toggle_drop_intent());
+    let released = desktop.target(id).expect("carried target");
+    let finish = desktop
+        .finish_move_as_floating(&grab, (1400.0, 300.0).into(), None)
+        .expect("drop");
+    assert!(finish.workspace_changed);
+    assert!(desktop.is_floating(id));
+    assert_eq!(desktop.output_name_for_view(id), Some("right"));
+    assert_eq!(desktop.target(id), Some(released));
+    assert!(desktop.move_overlay().is_none());
+    assert!(
+        desktop
+            .finish_move_as_floating(&grab, (100.0, 100.0).into(), Some(finish.released_outer))
+            .is_none()
+    );
+}
+
+#[test]
+fn floating_drop_constrains_size_and_stays_reachable_on_its_source_output() {
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![OutputDescriptor::test(
+        "test",
+        LayoutRect::new((0, 0), (1000, 600)),
+    )]);
+    let id = desktop.create_view(false).expect("view");
+    desktop.map_view(id);
+    desktop.set_size_hints(
+        id,
+        crate::desktop::WindowSizeHints {
+            maximum: Some((320, 240)),
+            ..Default::default()
+        },
+    );
+    let mut grab = desktop
+        .begin_tiled_move(id, TiledMoveAnchor::CenterAt((10.0, 10.0)))
+        .expect("move");
+    desktop.enable_move_placement(&mut grab);
+    grab.toggle_drop_intent();
+    let finish = desktop
+        .finish_move_as_floating(&grab, (10.0, 10.0).into(), None)
+        .expect("drop");
+    assert!(!finish.workspace_changed);
+    assert!(desktop.is_floating(id));
+    let border = desktop.border_width(id).saturating_mul(2);
+    let outer = (320 + border, 240 + border);
+    assert_eq!(
+        desktop.target(id),
+        Some(LayoutRect::new((32 - outer.0, 32 - outer.1), outer))
+    );
+}

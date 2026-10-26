@@ -478,13 +478,17 @@ impl DesktopState {
         let Some((output, workspace, _)) = self.move_destination(point) else {
             return false;
         };
-        self.move_view_between_workspaces_at(
+        let changed = self.move_view_between_workspaces_at(
             id,
             workspace.into(),
             Some(output),
             super::workspace::TiledEntry::Default,
             super::workspace::FloatingMigration::Preserve,
-        )
+        );
+        if !changed {
+            self.retile_workspace(workspace.into());
+        }
+        changed
     }
 
     pub(crate) fn cancel_floating_move(&mut self, id: ViewId, origin: LayoutRect) -> bool {
@@ -539,7 +543,11 @@ impl DesktopState {
         true
     }
 
-    fn set_floating(&mut self, id: ViewId, geometry: Option<LayoutRect>) -> bool {
+    pub(in crate::desktop) fn set_floating(
+        &mut self,
+        id: ViewId,
+        geometry: Option<LayoutRect>,
+    ) -> bool {
         self.clear_tiled_move_visual(id);
         let Some(index) = self.views.iter().position(|view| view.id == id) else {
             return false;
@@ -1386,6 +1394,8 @@ mod tests {
         ));
         let dropped = desktop.target(view);
         assert_eq!(dropped, Some(LayoutRect::new((980, 60), (640, 480))));
+        desktop.retile_all();
+        assert_eq!(desktop.target(view), dropped);
         let border = desktop.border_width(view).saturating_mul(2);
         let committed_size = dropped
             .map(|geometry| {

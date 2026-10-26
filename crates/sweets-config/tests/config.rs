@@ -1167,6 +1167,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert!(!loaded.general().workspace_wrap());
     assert!(!loaded.general().workspace_skip_empty());
     assert!(loaded.general().drag_center_cursor());
+    assert!(!loaded.general().drag_toggle_floating());
     assert!(!loaded.general().snap().enabled());
     assert_eq!(loaded.general().snap().monitor_gap(), 10);
     assert_eq!(loaded.general().snap().window_gap(), 10);
@@ -1520,6 +1521,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 workspace_count = 5,
                 workspace_move_follow = true,
                 drag_center_cursor = false,
+                drag_toggle_floating = true,
                 workspace_back_and_forth = true,
                 workspace_wrap = true,
                 workspace_skip_empty = true,
@@ -1665,6 +1667,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.general().workspace_count(), 5);
     assert!(loaded.general().workspace_move_follow());
     assert!(!loaded.general().drag_center_cursor());
+    assert!(loaded.general().drag_toggle_floating());
     assert!(loaded.general().workspace_back_and_forth());
     assert!(loaded.general().workspace_wrap());
     assert!(loaded.general().workspace_skip_empty());
@@ -2001,6 +2004,8 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ workspace_count = 5.5 })"#,
         br#"sweets.general({ workspace_move_follow = 1 })"#,
         br#"sweets.general({ drag_center_cursor = 1 })"#,
+        br#"sweets.general({ drag_toggle_floating = 1 })"#,
+        br#"sweets.general({ drag_toggle_floating = "true" })"#,
         br#"sweets.general({ snap = true })"#,
         br#"sweets.general({ snap = { enabled = 1 } })"#,
         br#"sweets.general({ snap = { monitor_gap = -1 } })"#,

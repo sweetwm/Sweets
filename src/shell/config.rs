@@ -78,6 +78,10 @@ impl ShellState {
         self.move_cross_monitor = enabled;
     }
 
+    pub(crate) fn replace_drag_toggle_floating(&mut self, enabled: bool) {
+        self.drag_toggle_floating = enabled;
+    }
+
     pub(crate) fn replace_drag_center_cursor(&mut self, enabled: bool) {
         self.drag_center_cursor = enabled;
     }

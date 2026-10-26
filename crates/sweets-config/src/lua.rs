@@ -610,6 +610,11 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_move_cross_monitor(enabled);
             Ok(())
         }
+        "drag_toggle_floating" => {
+            let enabled = boolean_value(value, "general.drag_toggle_floating")?;
+            config.general_mut().set_drag_toggle_floating(enabled);
+            Ok(())
+        }
         "drag_center_cursor" => {
             let enabled = boolean_value(value, "general.drag_center_cursor")?;
             config.general_mut().set_drag_center_cursor(enabled);
