@@ -252,6 +252,7 @@ impl State {
             debug_assert!(!appearance_update.effective_changed);
             self.cancel_pending_shortcut_sequence();
             self.input_state().cancel_tap_candidate();
+            self.input_state().cancel_binding_hold();
             self.settle_overview_for_reload();
             self.reset_binding_mode(BindingModeReset::ConfigReload);
             self.backend.clear_input_overrides();
@@ -418,6 +419,7 @@ impl State {
         // the input configuration itself changed, so this runs before the
         // replacement rather than behind its flag
         self.input_state().cancel_tap_candidate();
+        self.input_state().cancel_binding_hold();
         self.backend.clear_input_overrides();
         self.clear_stacking_overrides();
         self.clear_opacity_overrides();

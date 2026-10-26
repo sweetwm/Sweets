@@ -206,6 +206,7 @@ pub(crate) struct RuntimeData {
     cursor_timer: Option<RegistrationToken>,
     cursor_inactivity_timer: Option<RegistrationToken>,
     binding_repeat_timer: Option<RegistrationToken>,
+    binding_hold_timer: Option<RegistrationToken>,
     render_unfocused_timer: Option<RegistrationToken>,
     resize_transaction_timer: Option<RegistrationToken>,
     frame_timers: HashMap<String, RegistrationToken>,
@@ -1386,6 +1387,7 @@ impl State {
         self.refresh_render_unfocused_pacing(self.backend.rendering_active());
         self.refresh_recent_windows(self.backend.rendering_active());
         self.refresh_bindings_overlay(self.backend.rendering_active());
+        self.refresh_binding_hold(self.backend.rendering_active());
         self.refresh_binding_repeat(self.backend.rendering_active());
         self.refresh_tap_candidate(self.backend.rendering_active());
         self.process_output_power_requests();
@@ -1396,6 +1398,7 @@ impl State {
         self.update_idle_timer(loop_handle)?;
         self.update_cursor_timer(loop_handle)?;
         self.update_cursor_inactivity_timer(loop_handle)?;
+        self.update_binding_hold_timer(loop_handle)?;
         self.update_binding_repeat_timer(loop_handle)?;
         self.update_render_unfocused_timer(loop_handle)?;
         self.update_resize_transaction_timer(loop_handle)?;
@@ -1788,6 +1791,32 @@ impl State {
                 self.cursor_inactivity_timer = Some(token);
             }
         }
+        Ok(())
+    }
+
+    fn update_binding_hold_timer(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, State>,
+    ) -> Result<(), RuntimeError> {
+        let update = self.input_state().take_hold_timer_update();
+        if matches!(update, input::HoldTimerUpdate::Unchanged) {
+            return Ok(());
+        }
+        if let Some(token) = self.binding_hold_timer.take() {
+            loop_handle.remove(token);
+        }
+        let input::HoldTimerUpdate::Schedule { revision, deadline } = update else {
+            return Ok(());
+        };
+        let token = loop_handle
+            .insert_source(Timer::from_deadline(deadline), move |_, _, state| {
+                state.binding_hold_timer = None;
+                state.handle_binding_hold_timeout(revision, state.backend.rendering_active());
+                TimeoutAction::Drop
+            })
+            .map_err(calloop::Error::from)
+            .context("registering binding hold deadline")?;
+        self.binding_hold_timer = Some(token);
         Ok(())
     }
 

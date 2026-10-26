@@ -206,6 +206,7 @@ impl State {
         self.cancel_overview_click();
         info!("entering secure session-lock presentation");
         self.input.cancel_pending_shortcut_sequence();
+        self.input.cancel_binding_hold();
         self.clear_quit_confirmation();
         self.reset_binding_mode(BindingModeReset::SessionLock);
         self.window_cycle = None;

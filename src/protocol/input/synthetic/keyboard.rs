@@ -403,6 +403,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
                 match load_keymap(format, fd, size) {
                     Ok(keymap) => {
                         state.input_state().cancel_tap_candidate();
+                        state.input_state().cancel_binding_hold();
                         if state
                             .virtual_keyboard
                             .activation
@@ -447,6 +448,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
                     return;
                 };
                 state.input_state().cancel_tap_candidate();
+                state.input_state().cancel_binding_hold();
                 state.notify_user_activity(InputOrigin::VirtualKeyboard);
                 let backend_state = if key_state == 1 {
                     BackendKeyState::Pressed
@@ -550,6 +552,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
                     return;
                 };
                 state.input_state().cancel_tap_candidate();
+                state.input_state().cancel_binding_hold();
                 *keymap
                     .modifiers
                     .lock()

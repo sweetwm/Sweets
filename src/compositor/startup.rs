@@ -453,6 +453,7 @@ impl Runtime {
             cursor_timer: None,
             cursor_inactivity_timer: None,
             binding_repeat_timer: None,
+            binding_hold_timer: None,
             render_unfocused_timer: None,
             resize_transaction_timer: None,
             frame_timers: HashMap::new(),

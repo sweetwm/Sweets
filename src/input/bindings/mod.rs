@@ -18,6 +18,8 @@ use sweets_config::{
 };
 use tracing::{debug, error, trace};
 
+mod hold;
+
 use super::repeat::{
     BindingRepeat, BindingRepeatCancel, BindingRepeatTimerUpdate, HeldBinding, KeyRepeat,
 };
@@ -25,6 +27,8 @@ use crate::desktop::{
     ColumnEdge, ColumnSide, CycleDirection, Direction, LayoutResetScope, ResizeAxis,
     ResizeDirection, WorkspaceId,
 };
+pub(crate) use hold::HoldTimerUpdate;
+use hold::{BindingHoldState, PendingHold};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Action {
@@ -350,13 +354,20 @@ struct ModeTrie {
     release_keycodes: HashSet<u32>,
 }
 
+#[derive(Clone, Copy)]
+enum SuppressedKey {
+    Binding,
+    Hold,
+}
+
 pub(super) struct ShortcutState {
     modes: Vec<ModeTrie>,
     current: usize,
     pending: Option<PendingSequence>,
-    suppressed_keys: HashSet<Keycode>,
+    suppressed_keys: HashMap<Keycode, SuppressedKey>,
     suppressed_buttons: HashSet<u32>,
     repeat: BindingRepeat,
+    pub(super) hold: BindingHoldState,
     tap_candidate: Option<TapCandidate>,
     release_action: Option<DispatchedAction>,
 }
@@ -427,6 +438,7 @@ struct ShortcutNode {
     last_run: Option<Instant>,
     repeats: bool,
     on_release: bool,
+    hold: Option<(Duration, Arc<[Action]>)>,
 }
 
 impl ShortcutNode {
@@ -540,7 +552,7 @@ impl ShortcutState {
         can_close: bool,
     ) -> FilterResult<Option<DispatchedAction>> {
         if state == KeyState::Pressed {
-            self.suppressed_keys.insert(keycode);
+            self.suppressed_keys.insert(keycode, SuppressedKey::Binding);
             if can_close {
                 let action = match keysym {
                     keysyms::KEY_Escape | keysyms::KEY_Return => Action::ToggleOverview,
@@ -572,8 +584,9 @@ impl ShortcutState {
             _ => return None,
         };
         self.pending = None;
+        self.hold.cancel();
         self.repeat.cancel(BindingRepeatCancel::OtherKeyPressed);
-        self.suppressed_keys.insert(keycode);
+        self.suppressed_keys.insert(keycode, SuppressedKey::Binding);
         Some(DispatchedAction::denied(action))
     }
 
@@ -582,9 +595,10 @@ impl ShortcutState {
             modes: Vec::new(),
             current: DEFAULT_MODE,
             pending: None,
-            suppressed_keys: HashSet::new(),
+            suppressed_keys: HashMap::new(),
             suppressed_buttons: HashSet::new(),
             repeat: BindingRepeat::new(KeyRepeat::from_config(config.keyboard())),
+            hold: BindingHoldState::default(),
             tap_candidate: None,
             release_action: None,
         };
@@ -597,6 +611,7 @@ impl ShortcutState {
     pub(super) fn replace_bindings(&mut self, config: &sweets_config::Config) {
         self.pending = None;
         self.cancel_tap_candidate();
+        self.hold.cancel();
         // a held node index means nothing in the rebuilt tries
         self.repeat.cancel(BindingRepeatCancel::BindingsReplaced);
         self.current = DEFAULT_MODE;
@@ -642,6 +657,7 @@ impl ShortcutState {
         self.current = selected;
         self.pending = None;
         self.cancel_tap_candidate();
+        self.hold.cancel();
         self.repeat.cancel(BindingRepeatCancel::ModeChanged);
         true
     }
@@ -740,6 +756,22 @@ fn build_trie(
         trie.nodes[node].cooldown = binding.cooldown().interval();
         trie.nodes[node].repeats = binding.repeats();
         trie.nodes[node].on_release = binding.on_release();
+        trie.nodes[node].hold = binding
+            .hold()
+            .and_then(|hold| match bound_action(hold.action()) {
+                Some(BoundAction::Queued(mut actions)) => {
+                    if let Some(Action::Quit { trigger, .. }) =
+                        Arc::make_mut(&mut actions).last_mut()
+                    {
+                        *trigger = Some(binding.display_trigger_text());
+                    }
+                    Some((hold.after(), actions))
+                }
+                _ => {
+                    error!("discarding an invalid hold action");
+                    None
+                }
+            });
         if binding.on_release() {
             match binding.sequence() {
                 [BindingTrigger::Key(key)] => {
@@ -987,6 +1019,7 @@ impl ShortcutState {
     pub(super) fn clear_suppressed_input(&mut self) {
         self.pending = None;
         self.cancel_tap_candidate();
+        self.hold.cancel();
         self.repeat.cancel(BindingRepeatCancel::InputCleared);
         self.suppressed_keys.clear();
         self.suppressed_buttons.clear();
@@ -1132,6 +1165,22 @@ impl ShortcutState {
         inhibited: bool,
         now: Instant,
     ) -> FilterResult<Option<DispatchedAction>> {
+        let hold_action = self.hold.key(
+            event.keycode,
+            event.state,
+            event.modifiers,
+            event.locked,
+            inhibited,
+            now,
+        );
+        if event.state == KeyState::Pressed
+            && matches!(
+                self.suppressed_keys.get(&event.keycode),
+                Some(SuppressedKey::Hold)
+            )
+        {
+            return FilterResult::Intercept(None);
+        }
         if event.state == KeyState::Released {
             if self
                 .repeat
@@ -1140,14 +1189,17 @@ impl ShortcutState {
             {
                 self.repeat.cancel(BindingRepeatCancel::Released);
             }
-            if self.suppressed_keys.remove(&event.keycode) {
+            if self.suppressed_keys.remove(&event.keycode).is_some() {
                 if self
                     .tap_candidate
                     .is_some_and(|tap| tap.keycode == event.keycode)
                 {
                     self.cancel_tap_candidate();
+                    self.hold.cancel();
                 }
-                return FilterResult::Intercept(None);
+                return FilterResult::Intercept(
+                    hold_action.and_then(|dispatch| self.dispatch_hold(dispatch, now)),
+                );
             }
             if let Some(tap) = self
                 .tap_candidate
@@ -1166,7 +1218,8 @@ impl ShortcutState {
         self.repeat.cancel(BindingRepeatCancel::OtherKeyPressed);
         if let Some(virtual_terminal) = event.virtual_terminal {
             self.pending = None;
-            self.suppressed_keys.insert(event.keycode);
+            self.suppressed_keys
+                .insert(event.keycode, SuppressedKey::Binding);
             return FilterResult::Intercept(Some(DispatchedAction::allowed(Action::ChangeVt(
                 virtual_terminal,
             ))));
@@ -1217,7 +1270,7 @@ impl ShortcutState {
                 self.pending = None;
                 return FilterResult::Forward;
             }
-            return self.run_key_binding(&event, mode, child, now);
+            return self.run_key_binding(&event, mode, child, inhibited, now);
         }
         if child_node.children.is_empty() {
             error!("discarding an internally incomplete configured key sequence");
@@ -1228,7 +1281,8 @@ impl ShortcutState {
             node: child,
             deadline: now + KEY_SEQUENCE_TIMEOUT,
         });
-        self.suppressed_keys.insert(event.keycode);
+        self.suppressed_keys
+            .insert(event.keycode, SuppressedKey::Binding);
         FilterResult::Intercept(None)
     }
 
@@ -1265,10 +1319,12 @@ impl ShortcutState {
         event: &ShortcutEvent,
         mode: usize,
         node_index: usize,
+        inhibited: bool,
         now: Instant,
     ) -> FilterResult<Option<DispatchedAction>> {
         self.pending = None;
-        self.suppressed_keys.insert(event.keycode);
+        self.suppressed_keys
+            .insert(event.keycode, SuppressedKey::Binding);
         let Some(node) = self
             .modes
             .get_mut(mode)
@@ -1282,6 +1338,24 @@ impl ShortcutState {
             error!("discarding an internally invalid configured key binding");
             return FilterResult::Intercept(None);
         };
+        if let Some((after, long)) = &node.hold {
+            self.suppressed_keys
+                .insert(event.keycode, SuppressedKey::Hold);
+            self.hold.start(PendingHold {
+                mode,
+                node: node_index,
+                context: TapCandidate {
+                    keycode: event.keycode,
+                    locked: false,
+                    inhibited,
+                },
+                modifiers: event.modifiers,
+                deadline: now + *after,
+                short: actions,
+                long: long.clone(),
+            });
+            return FilterResult::Intercept(None);
+        }
         let runs = node.try_run(now);
         let held = node.repeats.then_some(HeldBinding {
             keycode: event.keycode,
@@ -1308,7 +1382,8 @@ impl ShortcutState {
     ) -> FilterResult<Option<DispatchedAction>> {
         self.pending = None;
         if starting_node != 0 {
-            self.suppressed_keys.insert(event.keycode);
+            self.suppressed_keys
+                .insert(event.keycode, SuppressedKey::Binding);
             return FilterResult::Intercept(None);
         }
         if inhibited
@@ -1326,7 +1401,8 @@ impl ShortcutState {
         if policy == BindingModeUnmatched::Forward {
             return FilterResult::Forward;
         }
-        self.suppressed_keys.insert(event.keycode);
+        self.suppressed_keys
+            .insert(event.keycode, SuppressedKey::Binding);
         debug!(mode = self.mode_name(), ?policy, keycode = ?event.keycode, "consumed unmatched binding-mode key");
         FilterResult::Intercept(
             (policy == BindingModeUnmatched::Exit).then(|| {

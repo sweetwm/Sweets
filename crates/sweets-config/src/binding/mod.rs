@@ -1,5 +1,6 @@
 pub(crate) mod emergency;
 mod geometry;
+mod hold;
 pub(crate) mod indicator;
 mod key;
 pub(crate) mod lua;
@@ -18,6 +19,7 @@ use crate::{InputSelector, LayoutKind, SpecialName};
 
 pub use self::{
     geometry::FloatingGeometryPreset,
+    hold::BindingHold,
     indicator::{ModeIndicatorConfig, ModeIndicatorPosition},
     mode::{
         BINDING_MODE_LIMIT, BindingModeIndex, BindingModeName, BindingModeSet,
@@ -470,6 +472,7 @@ pub(crate) struct BindingOptions {
     pub(crate) allow_extra_modifiers: bool,
     pub(crate) cooldown: BindingCooldown,
     pub(crate) repeat: bool,
+    pub(crate) hold: Option<Arc<BindingHold>>,
     pub(crate) on_release: bool,
     pub(crate) show_in_overlay: bool,
     pub(crate) description: Option<BindingDescription>,
@@ -484,6 +487,7 @@ impl Default for BindingOptions {
             allow_extra_modifiers: false,
             cooldown: BindingCooldown::default(),
             repeat: false,
+            hold: None,
             on_release: false,
             show_in_overlay: true,
             description: None,
@@ -550,6 +554,11 @@ impl Binding {
         self.options.repeat
     }
 
+    /// optional alternate action selected by holding this key
+    pub fn hold(&self) -> Option<&BindingHold> {
+        self.options.hold.as_deref()
+    }
+
     pub fn on_release(&self) -> bool {
         self.options.on_release
     }
@@ -612,6 +621,7 @@ impl DeclaredAction {
 
 pub(crate) struct BindOptions {
     pub(crate) action: DeclaredAction,
+    hold: Option<Box<hold::DeclaredHold>>,
     pub(crate) options: BindingOptions,
     pub(crate) all_modes_declared: bool,
 }
@@ -870,11 +880,21 @@ fn build_set(
 
         let resolved = match pending.kind {
             PendingKind::Unbind => None,
-            PendingKind::Bind(bind) => {
+            PendingKind::Bind(mut bind) => {
+                if let Some(hold) = bind.hold {
+                    let action = resolve_action(&declaration, hold.action, names, owner)
+                        .map_err(|error| (pending.layer, error))?;
+                    bind.options.hold = Some(Arc::new(BindingHold {
+                        after: hold.after,
+                        action,
+                    }));
+                }
                 let action = resolve_action(&declaration, bind.action, names, owner)
                     .map_err(|error| (pending.layer, error))?;
                 if bind.options.all_modes
-                    && action.members().iter().any(|action| {
+                    && std::iter::once(&action)
+                        .chain(bind.options.hold.iter().map(|hold| hold.action()))
+                        .flat_map(BindingAction::members).any(|action| {
                         matches!(action, BindingAction::SetMode(index) if !index.is_default())
                     })
                 {
@@ -883,9 +903,13 @@ fn build_set(
                         format!("{declaration} may not use all_modes to enter a named mode"),
                     ));
                 }
-                leaves_mode |= action
-                    .members()
-                    .contains(&BindingAction::SetMode(BindingModeIndex::DEFAULT));
+                leaves_mode |= std::iter::once(&action)
+                    .chain(bind.options.hold.iter().map(|hold| hold.action()))
+                    .any(|action| {
+                        action
+                            .members()
+                            .contains(&BindingAction::SetMode(BindingModeIndex::DEFAULT))
+                    });
                 let resolved = ResolvedBind {
                     action,
                     options: bind.options,
@@ -959,10 +983,13 @@ fn build_set(
     if let Some(mode) = owner
         && !(leaves_mode
             && bindings.iter().any(|binding| {
-                binding
-                    .action()
-                    .members()
-                    .contains(&BindingAction::SetMode(BindingModeIndex::DEFAULT))
+                std::iter::once(binding.action())
+                    .chain(binding.hold().map(BindingHold::action))
+                    .any(|action| {
+                        action
+                            .members()
+                            .contains(&BindingAction::SetMode(BindingModeIndex::DEFAULT))
+                    })
             }))
     {
         return Err((
@@ -1046,6 +1073,24 @@ fn validate(
         ));
     }
     let options = &bind.options;
+    if let Some(hold) = &options.hold {
+        if !matches!(
+            sequence,
+            [BindingTrigger::Key(_) | BindingTrigger::KeyCode(_)]
+        ) || options.repeat
+            || options.on_release
+            || options.allow_when_locked
+        {
+            return Err(format!(
+                "{declaration}: hold requires a single keyboard press binding without repeating, on = \"release\", or allow_when_locked"
+            ));
+        }
+        if hold.action.requires_button() {
+            return Err(format!(
+                "{declaration}: hold cannot start an interactive pointer action"
+            ));
+        }
+    }
     if options.allow_extra_modifiers {
         if !matches!(
             sequence,

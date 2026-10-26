@@ -57,7 +57,7 @@ pub use appearance::{
 };
 pub use binding::{
     BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingCooldown, BindingDescription,
-    BindingKey, BindingKeyCode, BindingModeIndex, BindingModeName, BindingModeSet,
+    BindingHold, BindingKey, BindingKeyCode, BindingModeIndex, BindingModeName, BindingModeSet,
     BindingModeUnmatched, BindingModifiers, BindingScroll, BindingTrigger, BindingsOverlayConfig,
     ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, DirectCommand, Direction,
     FloatingGeometryPreset, GapsTarget, KeyboardLayoutTarget, LayoutResetScope, MasterCountChange,
