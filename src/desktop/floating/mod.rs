@@ -134,6 +134,9 @@ impl DesktopState {
                 .unwrap_or(DEFAULT_SIZE);
             changed += usize::from(self.set_view_floating(id, floating, preferred_size));
         }
+        if !floating && let Some(id) = self.focused() {
+            self.reveal_view(id);
+        }
         Some((floating, changed))
     }
 
@@ -177,6 +180,9 @@ impl DesktopState {
                 workspace.tiled_order.insert(index, id);
             }
             self.retile_workspace(workspace_id);
+            if self.focused() == Some(id) {
+                self.reveal_view(id);
+            }
             return true;
         }
 
