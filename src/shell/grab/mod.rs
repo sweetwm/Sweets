@@ -11,6 +11,7 @@ mod centering;
 mod finish;
 pub(in crate::shell) mod overview;
 mod placement;
+mod scroll;
 mod tabs;
 
 pub(crate) enum WindowGrabStart {
@@ -273,6 +274,7 @@ impl ShellState {
     }
 
     pub(crate) fn cancel_window_grab_state(&mut self, grab: &WindowGrabStart, kind: GrabKind) {
+        self.restore_presented_drag_strip();
         let view_id = grab.view_id();
         self.clear_insert_hint();
         if let WindowGrabStart::Tiled(grab) = grab {

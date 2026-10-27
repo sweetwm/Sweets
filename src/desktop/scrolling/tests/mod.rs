@@ -9,6 +9,7 @@ use crate::layout::{LayoutGaps, LayoutRect};
 mod direction;
 mod member;
 mod outputs;
+mod pan;
 mod tabs;
 
 const OUTPUT: LayoutRect = LayoutRect {

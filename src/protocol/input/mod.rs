@@ -5,6 +5,7 @@ mod binding_hold;
 mod binding_repeat;
 mod cursor_visibility;
 pub(in crate::protocol) mod dnd;
+pub(in crate::protocol) mod drag_scroll;
 pub(in crate::protocol) mod extensions;
 mod focus;
 mod follow;

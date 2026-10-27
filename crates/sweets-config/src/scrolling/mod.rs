@@ -204,6 +204,7 @@ pub struct ScrollingConfig {
     focus: ScrollingFocus,
     follow_min_visible: u16,
     wrap_focus: bool,
+    drag_edge_scroll: bool,
     direction: StripDirection,
 }
 
@@ -239,6 +240,7 @@ impl ScrollingConfig {
             focus: ScrollingFocus::default(),
             follow_min_visible: 0,
             wrap_focus: false,
+            drag_edge_scroll: false,
             direction: StripDirection::Right,
         }
     }
@@ -268,6 +270,15 @@ impl ScrollingConfig {
 
     pub fn wrap_focus(self) -> bool {
         self.wrap_focus
+    }
+
+    /// Pan the strip while a window move or pointer data drag dwells at an outer edge.
+    pub fn drag_edge_scroll(self) -> bool {
+        self.drag_edge_scroll
+    }
+
+    pub(crate) fn set_drag_edge_scroll(&mut self, enabled: bool) {
+        self.drag_edge_scroll = enabled;
     }
 
     pub fn direction(self) -> StripDirection {
@@ -358,6 +369,7 @@ mod tests {
                     focus = "center_on_overflow",
                     follow_min_visible = 0.4,
                     wrap_focus = true,
+                    drag_edge_scroll = true,
                     single_column = "center",
                     narrow_strip = "start",
                     direction = "up",
@@ -391,6 +403,7 @@ mod tests {
         assert_eq!(scrolling.focus(), ScrollingFocus::CenterOnOverflow);
         assert_eq!(scrolling.follow_min_visible(), 4_000);
         assert!(scrolling.wrap_focus());
+        assert!(scrolling.drag_edge_scroll());
         assert_eq!(scrolling.direction(), StripDirection::Up);
         let defaults = super::ScrollingConfig::default();
         assert_eq!(defaults.focus(), ScrollingFocus::Fit);
@@ -426,6 +439,8 @@ mod tests {
             "sweets.scrolling({ follow_min_visible = -0.1 })",
             "sweets.scrolling({ wrap_focus = \"yes\" })",
             "sweets.scrolling({ resize_step = 0 })",
+            r#"sweets.scrolling({ drag_edge_scroll = 1 })"#,
+            r#"sweets.scrolling({ drag_edge_scroll = "yes" })"#,
             "sweets.window_rule({ app_id = \"a\", column_width = 1.5 })",
             "sweets.appearance_rule({ app_id = \"a\", column_width = 0.5 })",
         ] {

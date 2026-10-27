@@ -83,6 +83,12 @@ struct DndIcon {
 }
 
 impl State {
+    pub(in crate::protocol) fn strip_dnd_grab(&self) -> Option<Serial> {
+        self.dnd
+            .serial
+            .filter(|serial| self.dnd.active && self.pointer.has_grab(*serial))
+    }
+
     pub(crate) fn cancel_x11_dnd_interaction(&mut self) {
         let x11_focused = self
             .pointer
@@ -170,6 +176,7 @@ impl State {
             return;
         }
 
+        self.clear_drag_scroll();
         let serial = self.dnd.serial;
         let action = self.dnd.chosen_action;
         self.clear_dnd_icon_outputs();

@@ -46,6 +46,20 @@ enum WindowPointMap {
 }
 
 impl State {
+    pub(in crate::protocol) fn strip_move_grab(&self) -> Option<smithay::utils::Serial> {
+        self.pointer
+            .with_grab(|serial, grab| {
+                let grab = grab.as_any().downcast_ref::<WindowGrab>()?;
+                (grab.kind == GrabKind::Move
+                    && matches!(grab.point_map, WindowPointMap::Desktop)
+                    && !matches!(grab.target, WindowGrabStart::TabPending { .. })
+                    && grab.surface.is_alive()
+                    && self.shell.window_is_dragged(grab.target.view_id()))
+                .then_some(serial)
+            })
+            .flatten()
+    }
+
     /// starts the interactive grab a mouse binding asked for
     pub(in crate::protocol) fn try_compositor_window_grab(
         &mut self,

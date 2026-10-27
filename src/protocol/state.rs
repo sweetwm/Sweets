@@ -321,6 +321,7 @@ impl State {
             popup_grab: None,
             active_x11_keyboard_grab: None,
             dnd: dnd::DndState::default(),
+            drag_scroll: Default::default(),
             selection_bridge: super::input::selection::SelectionBridgeState::default(),
             input_method: input_method::InputMethodState::new(display),
             virtual_keyboard,

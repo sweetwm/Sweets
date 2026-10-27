@@ -28,6 +28,7 @@ struct RelayoutMember {
 pub(super) enum LayoutRepositionPolicy {
     #[default]
     Disabled,
+    DirectManipulation,
     Fallback,
     TabbedColumn {
         view_id: ViewId,
@@ -52,6 +53,7 @@ impl LayoutRepositionPolicy {
                 ..
             } if *owner == view_id => Some(*source_location),
             Self::Disabled
+            | Self::DirectManipulation
             | Self::Fallback
             | Self::TabbedColumn { .. }
             | Self::ForceMouseDrop { .. }
@@ -67,6 +69,7 @@ impl LayoutRepositionPolicy {
                 source_output,
             } if *owner == view_id => Some(source_output),
             Self::Disabled
+            | Self::DirectManipulation
             | Self::Fallback
             | Self::TabbedColumn { .. }
             | Self::ForceMouseDrop { .. }
@@ -89,6 +92,7 @@ impl LayoutRepositionPolicy {
         match self {
             Self::ForceMouseDrop { view_id, .. } => Some(*view_id),
             Self::Disabled
+            | Self::DirectManipulation
             | Self::Fallback
             | Self::TabbedColumn { .. }
             | Self::KeyboardOutputMove { .. } => None,

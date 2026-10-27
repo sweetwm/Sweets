@@ -181,6 +181,7 @@ impl PointerGrab<State> for WindowGrab {
     }
 
     fn unset(&mut self, data: &mut State) {
+        data.clear_drag_scroll();
         if data.window_grab_cancelled && !self.forward_buttons {
             data.input.suppress_button(self.start_data.button);
         }
