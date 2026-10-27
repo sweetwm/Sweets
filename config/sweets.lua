@@ -114,6 +114,8 @@ sweets.overview({
 })
 
 -- sweets.gesture({ fingers = 3, direction = "vertical", action = "overview" })
+-- Open Overview during a file drag, then hold over a workspace to enter it.
+-- sweets.hot_corner("top-left", "toggle_overview")
 
 -- Animations are off by default. Windows can open and close with your own
 -- GLSL: copy share/sweets/shaders/reveal.glsl or dissolve.glsl into a

@@ -707,6 +707,7 @@ impl State {
             relocation,
             PointerRelocation::Input(crate::input::InputOrigin::Physical)
         ));
+        self.refresh_dnd_overview();
         self.redraw_requested = true;
         trace!(
             old_x = previous.x,

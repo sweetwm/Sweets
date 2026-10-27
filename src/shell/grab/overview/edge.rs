@@ -12,7 +12,8 @@ pub(in crate::shell) struct EdgeScroll {
 
 impl ShellState {
     pub(super) fn overview_edge(&self, output: &str) -> Option<(i32, f64, f64)> {
-        if !self.overview_scrolling() || self.overview_drag.is_none() {
+        if !self.overview_scrolling() || (self.overview_drag.is_none() && !self.overview_data_drag)
+        {
             return None;
         }
         let point = self.overview_pointer?;
@@ -59,10 +60,8 @@ impl ShellState {
                 self.overview_edge(name)
                     .map(|(direction, _, _)| (name.to_owned(), direction))
             });
-        if let Some(drag) = &mut self.overview_drag
-            && drag.edge.band != band
-        {
-            drag.edge = EdgeScroll::default();
+        if self.overview_edge.band != band {
+            self.overview_edge = EdgeScroll::default();
         }
     }
 
@@ -77,23 +76,20 @@ impl ShellState {
             .iter()
             .find(|(name, _)| name == output)
             .map_or(1.0, |(_, scale)| *scale);
-        let Some(drag) = &mut self.overview_drag else {
-            return;
-        };
         let Some((direction, depth, pitch)) = candidate else {
-            if drag
-                .edge
+            if self
+                .overview_edge
                 .band
                 .as_ref()
                 .is_some_and(|(name, _)| name == output)
             {
-                drag.edge = EdgeScroll::default();
+                self.overview_edge = EdgeScroll::default();
             }
             return;
         };
         let band = (output.to_owned(), direction);
-        if drag.edge.band.as_ref() != Some(&band) {
-            drag.edge = EdgeScroll {
+        if self.overview_edge.band.as_ref() != Some(&band) {
+            self.overview_edge = EdgeScroll {
                 band: Some(band),
                 entered: Some(at),
                 sampled: Some(at),
@@ -101,15 +97,16 @@ impl ShellState {
             };
             return;
         }
-        let elapsed = at.saturating_sub(drag.edge.sampled.unwrap_or(at));
-        drag.edge.sampled = Some(at);
-        if at.saturating_sub(drag.edge.entered.unwrap_or(at)) < Duration::from_millis(200) {
+        let elapsed = at.saturating_sub(self.overview_edge.sampled.unwrap_or(at));
+        self.overview_edge.sampled = Some(at);
+        if at.saturating_sub(self.overview_edge.entered.unwrap_or(at)) < Duration::from_millis(200)
+        {
             return;
         }
-        let pixels =
-            f64::from(direction) * depth * pitch * 2.0 * elapsed.as_secs_f64() + drag.edge.residual;
+        let pixels = f64::from(direction) * depth * pitch * 2.0 * elapsed.as_secs_f64()
+            + self.overview_edge.residual;
         let whole = (pixels * scale).trunc() / scale;
-        drag.edge.residual = pixels - whole;
+        self.overview_edge.residual = pixels - whole;
         if whole == 0.0 {
             return;
         }

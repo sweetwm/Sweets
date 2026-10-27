@@ -1,6 +1,7 @@
 mod bindings;
 mod capture;
 mod config;
+mod dnd;
 mod gaming;
 mod ipc;
 mod lid;
@@ -207,6 +208,7 @@ pub(crate) struct RuntimeData {
     cursor_inactivity_timer: Option<RegistrationToken>,
     binding_repeat_timer: Option<RegistrationToken>,
     binding_hold_timer: Option<RegistrationToken>,
+    dnd_overview_timer: Option<(RegistrationToken, (smithay::utils::Serial, u64))>,
     render_unfocused_timer: Option<RegistrationToken>,
     resize_transaction_timer: Option<RegistrationToken>,
     frame_timers: HashMap<String, RegistrationToken>,
@@ -1410,6 +1412,7 @@ impl State {
         self.update_cursor_timer(loop_handle)?;
         self.update_cursor_inactivity_timer(loop_handle)?;
         self.update_binding_hold_timer(loop_handle)?;
+        self.update_dnd_overview_timer(loop_handle)?;
         self.update_binding_repeat_timer(loop_handle)?;
         self.update_render_unfocused_timer(loop_handle)?;
         self.update_resize_transaction_timer(loop_handle)?;
