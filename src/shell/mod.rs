@@ -77,6 +77,12 @@ pub(crate) struct WorkspaceActionOutcome {
     pub(crate) switched: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum WorkspaceMove {
+    Window,
+    Column,
+}
+
 pub(crate) struct DirectionalFocusOutcome {
     pub(crate) focus: Option<KeyboardFocusChange>,
     pub(crate) moved: bool,
@@ -1759,6 +1765,31 @@ impl ShellState {
         &mut self,
         workspace: WorkspaceId,
     ) -> WorkspaceActionOutcome {
+        self.move_to_workspace(workspace, WorkspaceMove::Window)
+    }
+
+    pub(crate) fn can_move_focused_column_to_workspace(&self, workspace: WorkspaceId) -> bool {
+        self.desktop.column_workspace_target(workspace).is_some()
+    }
+
+    pub(crate) fn move_focused_column_to_workspace(
+        &mut self,
+        workspace: WorkspaceId,
+    ) -> WorkspaceActionOutcome {
+        if !self.can_move_focused_column_to_workspace(workspace) {
+            return WorkspaceActionOutcome {
+                focus: None,
+                switched: false,
+            };
+        }
+        self.move_to_workspace(workspace, WorkspaceMove::Column)
+    }
+
+    fn move_to_workspace(
+        &mut self,
+        workspace: WorkspaceId,
+        scope: WorkspaceMove,
+    ) -> WorkspaceActionOutcome {
         if self.workspace_move_follow {
             self.prepare_workspace_switch_intent();
             self.capture_workspace_switch_presentation();
@@ -1766,10 +1797,15 @@ impl ShellState {
             self.capture_resize_presentation();
         }
         let special_was_visible = self.desktop.special_workspace_visible();
-        if !self
-            .desktop
-            .move_focused_to_workspace(workspace, self.workspace_move_follow)
-        {
+        let moved = match scope {
+            WorkspaceMove::Window => self
+                .desktop
+                .move_focused_to_workspace(workspace, self.workspace_move_follow),
+            WorkspaceMove::Column => self
+                .desktop
+                .move_focused_column_to_workspace(workspace, self.workspace_move_follow),
+        };
+        if !moved {
             self.discard_workspace_switch_intents();
             self.finish_resize_transactions();
             return WorkspaceActionOutcome {
@@ -1785,7 +1821,8 @@ impl ShellState {
         self.stage_resize_transaction();
         info!(
             workspace = workspace.number(),
-            "moved focused XDG toplevel to workspace"
+            ?scope,
+            "moved focused workspace unit"
         );
         WorkspaceActionOutcome {
             focus: self.deliver_keyboard_focus(),

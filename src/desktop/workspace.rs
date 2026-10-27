@@ -24,6 +24,8 @@ pub(super) enum TiledEntry {
     GroupRestored(usize, super::GroupId),
     /// one raw group run, inserted atomically before either workspace retiles
     Group(Option<usize>, super::GroupId),
+    /// a complete raw scrolling column, retaining each member's group and sizing
+    Column(ColumnId),
     /// an index inside this scrolling column which the view joins
     Joined(usize, ColumnId),
 }
@@ -527,6 +529,7 @@ impl DesktopState {
             return entry;
         };
         let index = match entry {
+            TiledEntry::Column(_) => return entry,
             TiledEntry::Default => None,
             TiledEntry::Group(index, _) => index,
             TiledEntry::At(index)
@@ -605,11 +608,36 @@ impl DesktopState {
         }
         let members = match tiled_entry {
             TiledEntry::Group(_, _) => self.group_members(view_id),
+            TiledEntry::Column(column) => {
+                let Some(run) = self
+                    .column_runs(source)
+                    .into_iter()
+                    .find(|run| run.column == column)
+                else {
+                    return false;
+                };
+                self.workspace(source)
+                    .and_then(|workspace| workspace.tiled_order.get(run.start..=run.end))
+                    .unwrap_or_default()
+                    .to_vec()
+            }
             _ => vec![view_id],
         };
         if members.is_empty() || self.workspace(target).is_none() {
             return false;
         }
+        // floating former members retain their source column's size policy
+        let tiled_entry = match tiled_entry {
+            TiledEntry::Column(column)
+                if self
+                    .views
+                    .iter()
+                    .any(|view| view.column == Some(column) && !members.contains(&view.id)) =>
+            {
+                TiledEntry::Column(self.next_column())
+            }
+            entry => entry,
+        };
         let target_retains_home = target
             .numbered()
             .is_some_and(|workspace| self.workspace_retains_home(workspace));
@@ -646,7 +674,7 @@ impl DesktopState {
             | TiledEntry::GroupRestored(index, _)
             | TiledEntry::Joined(index, _) => Some(index),
             TiledEntry::Group(index, _) => index.or_else(|| self.scrolling_insertion_index(target)),
-            TiledEntry::Default => self.scrolling_insertion_index(target),
+            TiledEntry::Default | TiledEntry::Column(_) => self.scrolling_insertion_index(target),
         };
         for (offset, member) in members.iter().copied().enumerate() {
             let Some(index) = self.views.iter().position(|view| view.id == member) else {
@@ -658,12 +686,13 @@ impl DesktopState {
             self.views[index].workspace = target;
             self.views[index].group = match tiled_entry {
                 TiledEntry::GroupRestored(_, group) | TiledEntry::Group(_, group) => Some(group),
+                TiledEntry::Column(_) => self.views[index].group,
                 _ => None,
             };
-            // an arriving window is a column of its own, even beside a window
-            // that came from its old column
+            // only a restored slot or a whole column retains its column identity
             match tiled_entry {
                 TiledEntry::Restored(_) | TiledEntry::GroupRestored(_, _) => {}
+                TiledEntry::Column(column) => self.views[index].column = Some(column),
                 TiledEntry::Joined(_, column) => self.join_column(member, column),
                 TiledEntry::Default | TiledEntry::At(_) | TiledEntry::Group(_, _) => {
                     self.views[index].column = None

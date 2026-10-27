@@ -9,6 +9,7 @@ use crate::layout::{LayoutGaps, LayoutRect};
 mod direction;
 mod floating;
 mod member;
+mod migration;
 mod outputs;
 mod pan;
 mod tabs;

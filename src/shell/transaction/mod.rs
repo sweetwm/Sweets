@@ -521,9 +521,56 @@ impl ShellState {
             .is_some_and(|view| !view.is_x11());
         let barrier = self.begin_close_presentation(surface, block_commit);
         if block_commit {
+            if let Some(id) = self
+                .views
+                .iter()
+                .find(|view| view.root_surface() == surface)
+                .map(super::View::id)
+            {
+                self.retire_closing_resize_view(id);
+            }
             barrier.map_or(ResizeCommitAction::None, ResizeCommitAction::Block)
         } else {
             ResizeCommitAction::None
+        }
+    }
+
+    fn retire_closing_resize_view(&mut self, view_id: ViewId) {
+        let presented_order = self.presentation.presented.order().map(<[ViewId]>::to_vec);
+        let Some(active) = self
+            .presentation
+            .active
+            .as_mut()
+            .and_then(Transition::as_protocol_mut)
+        else {
+            return;
+        };
+        // a null-buffer commit ends this member's resize participation
+        active.forget(view_id, self.desktop.focused());
+        let ready_membership = active
+            .target
+            .order()
+            .iter()
+            .copied()
+            .filter(|id| !self.desktop.is_closing(*id))
+            .collect::<Vec<_>>();
+        active.topology_changed =
+            presentation_membership_changed(presented_order.as_deref(), &ready_membership);
+        if let Some(blocked) = active.stage() {
+            self.presentation.release_clients(blocked);
+        }
+    }
+
+    pub(crate) fn finish_ready_resize_transaction(&mut self) {
+        let generation = self
+            .presentation
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+            .filter(|active| active.is_ready_for_handoff())
+            .map(|active| active.generation);
+        if let Some(generation) = generation {
+            self.complete_resize_transaction(generation, false);
         }
     }
 
@@ -829,6 +876,9 @@ impl ShellState {
         };
         let view_id = self.views[view_index].id();
         let is_x11 = self.views[view_index].is_x11();
+        if has_pending_buffer_removal(surface) {
+            return ResizeCommitAction::None;
+        }
         let Some(evidence) = self.views[view_index].pending_commit_evidence() else {
             return ResizeCommitAction::None;
         };
@@ -1397,6 +1447,9 @@ impl ShellState {
             .iter()
             .filter_map(|view| {
                 let id = view.id();
+                if self.desktop.is_closing(id) {
+                    return None;
+                }
                 let preview = self.workspace_preview_target(id);
                 let (outer, content, output) = preview.or_else(|| {
                     Some((

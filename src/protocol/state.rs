@@ -750,6 +750,7 @@ impl State {
     pub(crate) fn release_resize_transaction_blockers(&mut self) {
         let display = self.display_handle.clone();
         loop {
+            self.shell.finish_ready_resize_transaction();
             let clients = self.shell.take_released_resize_clients();
             if clients.is_empty() {
                 break;

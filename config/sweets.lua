@@ -228,6 +228,9 @@ end
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
 
+-- Move a whole scrolling column, including minimized windows and hidden tabs.
+-- sweets.bind("MOD+Alt+Shift+2", "workspace_move_column", 2)
+
 sweets.bind("MOD+S", "special_toggle")
 
 -- Focus a matching app, or launch it when none is open.

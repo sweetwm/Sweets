@@ -538,6 +538,11 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
             workspace(argument)?,
         )));
     }
+    if name.eq_ignore_ascii_case("workspace_move_column") {
+        return Ok(DeclaredAction::Action(
+            BindingAction::MoveColumnToWorkspace(workspace(argument)?),
+        ));
+    }
     if name.eq_ignore_ascii_case("special_toggle") {
         return Ok(DeclaredAction::Action(
             BindingAction::ToggleSpecialWorkspace {

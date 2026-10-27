@@ -91,6 +91,7 @@ pub(crate) enum Action {
     MoveToOutputKeepNumber(Direction),
     MoveToOutputCycleKeepNumber(CycleDirection),
     MoveToWorkspace(WorkspaceId),
+    MoveColumnToWorkspace(WorkspaceId),
     MoveToRelativeWorkspace(CycleDirection),
     Quit {
         confirm: bool,
@@ -198,6 +199,7 @@ impl Action {
             Self::MoveToOutputKeepNumber(_) => "move-to-output-keep-number",
             Self::MoveToOutputCycleKeepNumber(_) => "move-to-output-cycle-keep-number",
             Self::MoveToWorkspace(_) => "move-to-workspace",
+            Self::MoveColumnToWorkspace(_) => "move-column-to-workspace",
             Self::MoveToRelativeWorkspace(_) => "move-to-relative-workspace",
             Self::Quit { .. } => "quit",
             Self::ReloadConfig => "reload-config",
@@ -1612,6 +1614,9 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         },
         BindingAction::SwitchToEmptyWorkspace => Action::SwitchToEmptyWorkspace,
         BindingAction::MoveToEmptyWorkspace => Action::MoveToEmptyWorkspace,
+        BindingAction::MoveColumnToWorkspace(number) => {
+            Action::MoveColumnToWorkspace(WorkspaceId::from_number(*number)?)
+        }
         BindingAction::MoveToWorkspace(number) => {
             Action::MoveToWorkspace(WorkspaceId::from_number(*number)?)
         }
