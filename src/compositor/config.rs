@@ -135,6 +135,7 @@ impl State {
             report.visible_desktop_changed(),
         );
         self.sync_surface_output_membership();
+        self.clear_drag_scroll();
         self.clear_quit_confirmation();
         // An accepted reload re-arms only after leaving the currently occupied zone.
         self.seed_hot_corners();

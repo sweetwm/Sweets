@@ -216,6 +216,7 @@ impl State {
     }
 
     pub(crate) fn suspend_native_pointer_interactions(&mut self) {
+        self.clear_drag_scroll();
         self.suspend_pointer_interactions(PointerSuspension::NativeSession, InputTime::now());
     }
 

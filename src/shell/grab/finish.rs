@@ -9,6 +9,7 @@ impl ShellState {
         kind: GrabKind,
         point: impl Into<crate::desktop::MovePoint>,
     ) -> super::super::WindowGrabFinish {
+        self.restore_presented_drag_strip();
         let point = point.into();
         let view_id = grab.view_id();
         if matches!(grab, WindowGrabStart::TabPending { .. }) {

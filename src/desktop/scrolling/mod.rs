@@ -17,11 +17,12 @@ pub(crate) struct ColumnWidthState {
 }
 
 /// immutable start point of direct strip manipulation
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct StripGesture {
     workspace: WorkspaceRef,
     bounds: LayoutRect,
     viewport: i32,
+    direction: sweets_config::StripDirection,
 }
 
 impl ColumnWidthState {
@@ -59,6 +60,7 @@ impl DesktopState {
             workspace,
             bounds,
             viewport: self.current_viewport(workspace, &resolved),
+            direction: self.strip_direction(workspace),
         })
     }
 
@@ -73,7 +75,10 @@ impl DesktopState {
         let Some(record) = self.workspace(gesture.workspace) else {
             return false;
         };
-        if record.layout != LayoutKind::Scrolling || record.last_bounds != Some(gesture.bounds) {
+        if record.layout != LayoutKind::Scrolling
+            || record.last_bounds != Some(gesture.bounds)
+            || self.strip_direction(gesture.workspace) != gesture.direction
+        {
             return false;
         }
         let Some(resolved) = self.resolve_strip(gesture.workspace, gesture.bounds) else {
@@ -277,6 +282,7 @@ mod columns;
 mod drop;
 mod entry;
 mod member;
+mod pan;
 mod resize;
 mod sizing;
 mod tabs;

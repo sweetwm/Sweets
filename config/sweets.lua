@@ -167,6 +167,7 @@ sweets.scrolling({
     focus = "fit",
     follow_min_visible = 0.0,
     wrap_focus = false,
+    drag_edge_scroll = false,
     single_column = "fill",
     narrow_strip = "center",
     direction = "right",

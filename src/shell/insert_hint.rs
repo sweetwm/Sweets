@@ -98,7 +98,7 @@ impl ShellState {
         grab: &TiledMove,
         point: crate::desktop::MovePoint,
     ) -> bool {
-        if self.insert_hint.paint.is_none() {
+        if self.insert_hint.paint.is_none() || self.drag_strip_holds_hint() {
             return false;
         }
         let tab = self.drop_tab_under(point, Some(grab.view_id()));

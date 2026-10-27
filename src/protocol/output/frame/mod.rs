@@ -236,12 +236,16 @@ impl State {
         at: Duration,
         sequence: Option<u64>,
     ) {
+        let drag_paces = self.drag_scroll_paces_output(&output.name());
         if let Some(registered) = self
             .outputs
             .iter_mut()
             .find(|registered| registered.output == *output)
         {
             registered.frame.presented(&output.name(), at, sequence);
+            if drag_paces {
+                registered.frame.schedule_no_damage(&output.name(), at);
+            }
             self.frame_diagnostics
                 .record_output_presentation(&output.name());
         }
@@ -257,6 +261,7 @@ impl State {
         }
         if !self.output_has_pending_callbacks(output)
             && !self.has_fifo_barrier_for_output(output)
+            && !self.drag_scroll_paces_output(&output.name())
             && !self.shell.resize_transaction_paces_output(&output.name())
             && !self.shell.window_move_paces_output(&output.name())
             && !self.shell.window_resize_paces_output(&output.name())

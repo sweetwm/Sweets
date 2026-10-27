@@ -697,6 +697,7 @@ impl State {
                 .remember_toplevel_pointer_position(&target.focus_surface, location);
         }
         self.finish_window_grab_pointer_repair(time);
+        self.observe_drag_scroll();
         self.sync_cursor_surface_state();
         self.sync_dnd_icon_state();
         if relocation.is_automatic_follow() {

@@ -869,6 +869,7 @@ impl State {
             .iter()
             .map(smithay::output::Output::name)
             .collect::<Vec<_>>();
+        self.advance_drag_scroll(sampled_at, &ready_outputs);
         self.prepare_window_relayout_frame(sampled_at, &ready_outputs);
         self.prepare_border_frame(sampled_at);
         self.prepare_opacity_frame(sampled_at);
@@ -1006,6 +1007,7 @@ impl State {
         let now = crate::frame::monotonic_now();
         let target = self.output_frame_target(&output, now);
         self.refresh_geometry_motion_pacing();
+        self.advance_drag_scroll(now, &[output.name()]);
         self.prepare_window_relayout_frame(now, &[output.name()]);
         self.prepare_border_frame(now);
         self.prepare_opacity_frame(now);
@@ -1161,6 +1163,7 @@ impl State {
         let ready_outputs = output_targets.iter().filter(|(output, _)| {
             matches!(&self.backend, Backend::Native(backend) if backend.output_render_ready(output))
         }).map(|(output, _)| output.name()).collect::<Vec<_>>();
+        self.advance_drag_scroll(now, &ready_outputs);
         self.prepare_window_relayout_frame(now, &ready_outputs);
         self.prepare_border_frame(now);
         self.prepare_opacity_frame(now);

@@ -172,6 +172,7 @@ pub(crate) struct State {
     popup_grab: Option<ActivePopupGrab>,
     active_x11_keyboard_grab: Option<WlSurface>,
     dnd: dnd::DndState,
+    drag_scroll: input::drag_scroll::DragScroll,
     selection_bridge: input::selection::SelectionBridgeState,
     input_method: input_method::InputMethodState,
     virtual_keyboard: virtual_keyboard::VirtualKeyboardState,

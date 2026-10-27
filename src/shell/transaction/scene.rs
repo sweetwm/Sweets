@@ -130,6 +130,7 @@ impl TargetMembership {
 /// the global half of the sample, present only while a chain holds the desktop.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct HeldSample {
+    drag_strip: Option<crate::desktop::StripGesture>,
     overview_ghost: Option<(ViewId, crate::desktop::overview::TileProjection)>,
     order: Vec<ViewId>,
     focus: Option<ViewId>,
@@ -159,6 +160,7 @@ impl PresentedScene {
         overview: Option<crate::shell::overview::OverviewPresentation>,
     ) {
         self.held = Some(HeldSample {
+            drag_strip: None,
             overview_ghost: None,
             order,
             focus,
@@ -167,6 +169,16 @@ impl PresentedScene {
             special_overlay,
             overview,
         });
+    }
+
+    pub(in crate::shell) fn retain_drag_strip(&mut self, gesture: crate::desktop::StripGesture) {
+        if let Some(held) = &mut self.held {
+            held.drag_strip = Some(gesture);
+        }
+    }
+
+    pub(in crate::shell) fn drag_strip(&self) -> Option<crate::desktop::StripGesture> {
+        self.held.as_ref()?.drag_strip
     }
 
     #[cfg(test)]

@@ -23,6 +23,25 @@ pub(in crate::desktop) struct ScrollCamera {
     viewport: i32,
     bounds: LayoutRect,
     direction: sweets_config::StripDirection,
+    limits: (i32, i32),
+}
+
+impl ScrollCamera {
+    pub(super) fn drag_gesture(self, workspace: WorkspaceRef) -> super::StripGesture {
+        super::StripGesture {
+            workspace,
+            bounds: self.bounds,
+            viewport: self.viewport,
+            direction: self.direction,
+        }
+    }
+
+    pub(super) fn can_pan(self, delta: i32) -> bool {
+        self.viewport
+            .saturating_add(delta)
+            .clamp(self.limits.0, self.limits.1)
+            != self.viewport
+    }
 }
 
 impl DesktopState {
@@ -232,6 +251,10 @@ impl DesktopState {
                 viewport,
                 bounds,
                 direction,
+                limits: (
+                    resolved.strip.place(i32::MIN),
+                    resolved.strip.place(i32::MAX),
+                ),
             });
         }
     }

@@ -18,6 +18,7 @@ use super::{
 mod readiness;
 mod scene;
 mod state;
+mod strip;
 
 use readiness::{
     ConfigureParticipant, configure_is_stale, paces_output, requires_configure_resend,
@@ -1612,7 +1613,9 @@ impl ShellState {
         );
         let direct_manipulation = direct_manipulation_completion(
             interactive_resize,
-            self.desktop.move_overlay().is_some(),
+            self.desktop.move_overlay().is_some()
+                || active.layout_reposition
+                    == super::relayout::LayoutRepositionPolicy::DirectManipulation,
         );
         if timed_out {
             self.log_resize_transaction_timeout(&active);
@@ -1805,7 +1808,10 @@ impl ShellState {
                 &active.barrier,
             ),
         };
-        if should_begin_relayout(workspace_animation, interactive_resize) {
+        if should_begin_relayout(workspace_animation, interactive_resize)
+            && active.layout_reposition
+                != super::relayout::LayoutRepositionPolicy::DirectManipulation
+        {
             let (changed, uncovered): (Vec<_>, Vec<_>) = candidates
                 .iter()
                 .filter(|candidate| {

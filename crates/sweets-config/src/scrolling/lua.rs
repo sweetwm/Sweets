@@ -90,6 +90,11 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             config.scrolling_mut().set_follow_min_visible(basis as u16);
             Ok(())
         }
+        "drag_edge_scroll" => {
+            let enabled = boolean_value(value, "scrolling.drag_edge_scroll")?;
+            config.scrolling_mut().set_drag_edge_scroll(enabled);
+            Ok(())
+        }
         "wrap_focus" => {
             let wrap = boolean_value(value, "scrolling.wrap_focus")?;
             config.scrolling_mut().set_wrap_focus(wrap);
