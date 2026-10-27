@@ -226,16 +226,17 @@ impl State {
             return;
         }
         let point = self.input.pointer_location;
-        // DnD owns a Smithay pointer grab; the explicit active guard also
-        // covers a drag transitioning between grab implementations.
         let eligible = physical
             && !self.is_session_locked()
-            && !self.pointer().is_grabbed()
-            && !self.dnd.active
+            && ((!self.pointer().is_grabbed() && !self.dnd.active) || self.overview_dnd_allowed())
             && self.capture_authorized();
         let Some((action, allow_fullscreen)) = self.hot_corners.enter(point, eligible) else {
             return;
         };
+        if self.dnd.active && action != BindingAction::ToggleOverview {
+            tracing::debug!("hot corner action refused during data drag");
+            return;
+        }
         if !allow_fullscreen && self.shell.fullscreen_at(point) {
             return;
         }

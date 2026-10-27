@@ -27,7 +27,10 @@ impl State {
     }
 
     pub(crate) fn toggle_overview(&mut self) {
-        if self.is_session_locked() || self.pointer().is_grabbed() || self.keyboard.is_grabbed() {
+        if self.is_session_locked()
+            || (self.pointer().is_grabbed() && !self.overview_dnd_allowed())
+            || self.keyboard.is_grabbed()
+        {
             tracing::debug!("overview toggle refused while locked or grabbed");
             return;
         }
@@ -41,6 +44,7 @@ impl State {
     }
 
     pub(crate) fn settle_overview_for_reload(&mut self) {
+        self.cancel_dnd_overview();
         self.shell.cancel_overview_hints();
         self.shell.forget_overview_scroll();
         if self.shell.overview_is_driven() {

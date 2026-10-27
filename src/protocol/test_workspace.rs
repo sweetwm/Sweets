@@ -58,6 +58,10 @@ fn apply(state: &mut State, generation: &mut Option<TransitionGeneration>, comma
     }
     let fields = command.split_whitespace().collect::<Vec<_>>();
     match fields.as_slice() {
+        ["overview-toggle"] => {
+            state.toggle_overview();
+            true
+        }
         ["swipe-begin", fingers, time] => {
             let (Ok(fingers), Ok(time)) = (fingers.parse::<u32>(), time.parse::<u32>()) else {
                 return false;

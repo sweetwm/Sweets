@@ -1,4 +1,5 @@
 mod edge;
+pub(in crate::shell) use edge::EdgeScroll;
 
 use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
@@ -17,7 +18,6 @@ pub(in crate::shell) struct OverviewDrag {
     anchor: Point<f64, Logical>,
     pointer: Point<f64, Logical>,
     pub(in crate::shell) tiles: OverviewPresentation,
-    pub(in crate::shell) edge: edge::EdgeScroll,
 }
 
 impl ShellState {
@@ -75,7 +75,6 @@ impl ShellState {
                 .overview_pointer
                 .unwrap_or_else(|| tile.projection.forward(anchor)),
             tiles: grid,
-            edge: Default::default(),
         });
         self.desktop.mark_move_overlay_moved(id);
         Some((start, root))
@@ -103,6 +102,7 @@ impl ShellState {
     /// transfers pointer-owned membership into the general held sample before releasing it
     pub(crate) fn end_overview_move(&mut self) {
         if let Some(drag) = self.overview_drag.take() {
+            self.overview_edge = EdgeScroll::default();
             self.retain_overview_drag_sample(drag.view, &drag.output_name, drag.workspace);
             self.resume_overview_camera_after_move();
         }
@@ -220,7 +220,6 @@ mod tests {
                     anchor,
                     pointer,
                     tiles,
-                    edge: Default::default(),
                 });
                 let ghost = shell
                     .overview_ghost_projection(view)

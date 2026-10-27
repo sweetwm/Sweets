@@ -3,6 +3,7 @@
 mod axis;
 mod blur;
 mod chrome;
+mod dnd;
 mod hints;
 pub(super) use hints::{HintRasters, OverviewHints};
 mod join;

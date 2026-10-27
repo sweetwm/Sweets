@@ -23,6 +23,7 @@ use super::State;
 use super::pointer_extensions::PointerSuspension;
 
 mod icon;
+mod overview;
 
 pub(in crate::protocol) struct DndState {
     pub(in crate::protocol) active: bool,
@@ -31,6 +32,7 @@ pub(in crate::protocol) struct DndState {
     serial: Option<Serial>,
     chosen_action: WlDndAction,
     pointer_repair_pending: bool,
+    overview: overview::DndOverview,
 }
 
 impl Default for DndState {
@@ -42,6 +44,7 @@ impl Default for DndState {
             serial: None,
             chosen_action: WlDndAction::None,
             pointer_repair_pending: false,
+            overview: Default::default(),
         }
     }
 }
@@ -149,6 +152,7 @@ impl State {
             serial: Some(serial),
             chosen_action: WlDndAction::None,
             pointer_repair_pending: false,
+            overview: Default::default(),
         };
         self.sync_dnd_icon_state();
         self.redraw_requested = true;
@@ -177,6 +181,7 @@ impl State {
         }
 
         self.clear_drag_scroll();
+        self.cancel_dnd_overview();
         let serial = self.dnd.serial;
         let action = self.dnd.chosen_action;
         self.clear_dnd_icon_outputs();
