@@ -7,6 +7,7 @@ use crate::desktop::{
 use crate::layout::{LayoutGaps, LayoutRect};
 
 mod direction;
+mod floating;
 mod member;
 mod outputs;
 mod pan;
