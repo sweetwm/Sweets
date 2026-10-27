@@ -34,11 +34,12 @@ impl ShellState {
         self.desktop.spawn_origin_workspace()
     }
 
-    /// places a pending XDG window at its spawn origin
+    /// redeem origin and explicit opening values for a never-mapped XDG window
     pub(crate) fn claim_spawn_origin(
         &mut self,
         surface: &WlSurface,
-        origin: WorkspaceRef,
+        origin: Option<WorkspaceRef>,
+        launch: Option<sweets_config::LaunchOverride>,
         pointer: Option<(f64, f64)>,
     ) -> Option<SpawnPlacement> {
         let index = self
@@ -46,12 +47,24 @@ impl ShellState {
             .iter()
             .position(|view| view.root_surface() == surface)?;
         if self.views[index].has_mapped() {
+            debug!(view = ?self.views[index].id(), "refused launch placement for a previously mapped view");
             return None;
         }
-        self.views[index].spawn_origin = Some(origin);
+        if self.views[index].pending_launch.is_some()
+            || self.views[index]
+                .opening_decision()
+                .is_some_and(|decision| decision.launch.is_some())
+        {
+            debug!(view = ?self.views[index].id(), "refused a second launch contribution");
+            return Some(SpawnPlacement::AlreadyThere);
+        }
+        self.views[index].spawn_origin = origin;
         let placement = self.apply_held_spawn_origin(index, pointer);
-        if placement == SpawnPlacement::Moved {
-            // the client may already hold a configure sized for the old slot
+        if let Some(launch) = launch {
+            self.views[index].pending_launch = Some(launch);
+            self.apply_held_launch(index, pointer);
+        }
+        if placement == SpawnPlacement::Moved || launch.is_some() {
             self.sync_toplevel_configure(self.views[index].id());
         }
         debug!(
@@ -62,6 +75,41 @@ impl ShellState {
             "redeemed a spawn activation token"
         );
         Some(placement)
+    }
+
+    fn apply_held_launch(&mut self, index: usize, pointer: Option<(f64, f64)>) {
+        if self.views[index].opening_decision().is_none() {
+            return;
+        }
+        let Some(launch) = self.views[index].pending_launch.take() else {
+            return;
+        };
+        let id = self.views[index].id();
+        let Some(decision) = self.views[index].opening_decision_mut() else {
+            return;
+        };
+        decision.launch = Some(launch);
+        let policy = decision.effective_policy();
+        decision.geometry_restored &= policy.floating() != Some(false)
+            && policy.size().is_none()
+            && policy.position().is_none();
+        decision.workspace_floating_default = None;
+        let deferred = self.desktop.apply_opening_geometry(id, &policy, pointer);
+        let Some(decision) = self.views[index].opening_decision() else {
+            return;
+        };
+        let group = self.resolve_tab_opening(id, decision);
+        if let Some(decision) = self.views[index].opening_decision_mut() {
+            decision.group_target = group;
+        }
+        debug!(
+            ?id,
+            ?launch,
+            ?policy,
+            deferred,
+            target = ?self.desktop.initial_content_target(id),
+            "retained launch opening contribution"
+        );
     }
 
     /// applies an origin held from before the opening rules resolved
@@ -79,12 +127,18 @@ impl ShellState {
             return SpawnPlacement::AlreadyThere;
         };
         let refusal = spawn_origin_refusal(decision);
-        let position = decision.policy().position();
+        let position = decision.effective_policy().position();
         let previous_floating_default = decision.workspace_floating_default;
         let floating_defaults = decision.workspace_floating_defaults;
         self.views[index].spawn_origin = None;
         let placement = refusal.unwrap_or_else(|| self.place_at_spawn_origin(id, origin));
         if placement == SpawnPlacement::Moved {
+            if let Some(decision) = self.views[index].opening_decision()
+                && decision.launch.is_some()
+            {
+                self.desktop
+                    .apply_opening_geometry(id, &decision.effective_policy(), pointer);
+            }
             // the move dropped the floating rectangle, so look again on the new output
             let restored = self.views[index]
                 .opening_decision()

@@ -119,13 +119,7 @@ impl DesktopState {
         if let Some(width) = policy.column_width() {
             self.set_opening_column_width(id, width);
         }
-        if let Some(floating) = policy.floating() {
-            self.set_unmapped_floating(id, floating);
-        }
-        if policy.size().is_some() || policy.position().is_some() {
-            report.geometry_deferred =
-                !self.set_opening_floating_geometry(id, policy.size(), policy.position(), pointer);
-        }
+        report.geometry_deferred = self.apply_opening_geometry(id, policy, pointer);
         if policy.pinned() == Some(true) {
             let outcome = self.set_view_pinned(id, true);
             if !outcome.changed() {
@@ -149,6 +143,24 @@ impl DesktopState {
             self.set_fullscreen(id, None, fullscreen);
         }
         report
+    }
+
+    /// apply pending floating geometry; return true when no work area can resolve it
+    pub(crate) fn apply_opening_geometry(
+        &mut self,
+        id: ViewId,
+        policy: &OpeningPolicy,
+        pointer: Option<(f64, f64)>,
+    ) -> bool {
+        if let Some(floating) = policy.floating() {
+            self.set_unmapped_floating(id, floating);
+        }
+        let deferred = (policy.size().is_some() || policy.position().is_some())
+            && !self.set_opening_floating_geometry(id, policy.size(), policy.position(), pointer);
+        if self.is_pinned(id) {
+            self.set_unmapped_floating(id, true);
+        }
+        deferred
     }
 
     pub(crate) fn apply_size_hint_opening_policy(

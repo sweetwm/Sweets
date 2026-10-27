@@ -418,12 +418,15 @@ impl State {
                     }
                 }
                 input::Action::Spawn(command) => {
-                    let token = self.mint_spawn_token();
-                    self.processes.launch(
+                    let token = self.mint_spawn_token(command.opening());
+                    let launched = self.processes.launch(
                         &command,
                         token.as_ref().map(|token| token.as_str()),
                         queued.requested_at.elapsed(),
                     );
+                    if !launched && let Some(token) = token {
+                        self.cancel_spawn_token(&token);
+                    }
                 }
                 input::Action::Close => {
                     self.close_focused_window();
@@ -447,7 +450,7 @@ impl State {
                 input::Action::FocusWindow { matcher, spawn } => {
                     if !self.focus_matching_window(matcher) {
                         if let Some(command) = spawn {
-                            let token = self.mint_spawn_token();
+                            let token = self.mint_spawn_token(None);
                             self.processes.launch(
                                 &command,
                                 token.as_ref().map(|token| token.as_str()),
@@ -645,7 +648,7 @@ impl State {
                         if !self.is_session_locked()
                             && self.selected_output_shows_empty_workspace(workspace)
                         {
-                            let token = self.mint_spawn_token();
+                            let token = self.mint_spawn_token(None);
                             self.processes.launch(
                                 &command,
                                 token.as_ref().map(|token| token.as_str()),
@@ -735,7 +738,7 @@ impl State {
                         let visible = self.special_workspace_named_visible(&name)
                             || self.toggle_special_workspace(&name);
                         if visible {
-                            let token = self.mint_spawn_token();
+                            let token = self.mint_spawn_token(None);
                             self.processes.launch(
                                 &command,
                                 token.as_ref().map(|token| token.as_str()),

@@ -518,7 +518,7 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
     }
     if name.eq_ignore_ascii_case("spawn") {
         return Ok(DeclaredAction::Action(BindingAction::Spawn(
-            parse_direct_command(argument, "spawn")?,
+            super::launch::parse_spawn(argument)?,
         )));
     }
     if name.eq_ignore_ascii_case("focus_window") {

@@ -76,6 +76,7 @@ pub(super) struct OpeningDecision {
     generation: u64,
     identity: ViewIdentity,
     policy: OpeningPolicy,
+    pub(super) launch: Option<sweets_config::LaunchOverride>,
     rules: Arc<[WindowRule]>,
     allow_transient_reassignment: bool,
     resolution_error: Option<RuleResolutionError>,
@@ -113,7 +114,7 @@ impl OpeningDecision {
     pub(super) fn allows_cascade(&self) -> bool {
         !self.identity.is_dialog()
             && !self.identity.is_transient()
-            && self.policy.position().is_none()
+            && self.effective_policy().position().is_none()
             && !self.geometry_restored
     }
 
@@ -141,6 +142,7 @@ impl OpeningDecision {
                     generation,
                     identity,
                     policy,
+                    launch: None,
                     rules,
                     allow_transient_reassignment,
                     resolution_error: None,
@@ -160,6 +162,7 @@ impl OpeningDecision {
                     generation,
                     identity,
                     policy: OpeningPolicy::default(),
+                    launch: None,
                     rules,
                     allow_transient_reassignment,
                     resolution_error: Some(error),
@@ -194,9 +197,14 @@ impl OpeningDecision {
         &self.policy
     }
 
-    /// the rule's floating choice, or floating when a remembered rectangle placed it
+    pub(super) fn effective_policy(&self) -> OpeningPolicy {
+        self.launch
+            .map_or_else(|| self.policy.clone(), |launch| launch.apply(&self.policy))
+    }
+
+    /// effective floating choice, including restored geometry
     pub(super) fn explicit_floating(&self) -> Option<bool> {
-        self.policy
+        self.effective_policy()
             .floating()
             .or(self.geometry_restored.then_some(true))
     }
@@ -411,7 +419,7 @@ impl ShellState {
         }
         let report = self.desktop.apply_opening_policy(
             view,
-            decision.policy(),
+            &decision.effective_policy(),
             decision.allows_workspace_reassignment(),
             pointer,
         );
@@ -470,6 +478,8 @@ impl ShellState {
             transient = identity.is_transient(),
             at_startup = identity.is_at_startup(),
             policy = ?decision.policy(),
+            launch = ?decision.launch,
+            effective = ?decision.launch.map(|launch| launch.apply(decision.policy())),
             workspace_floating_default = decision.workspace_floating_default,
             "resolved immutable opening policy"
         );

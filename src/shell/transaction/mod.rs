@@ -1486,12 +1486,13 @@ impl ShellState {
                 let presented_output = held
                     .map(scene::PresentedView::output_name)
                     .unwrap_or(target.output_name.as_str());
-                let stale_configure = (preview.is_some() || self.view_is_drawn(id, true))
-                    && configure_is_stale(
-                        entering_presentation,
-                        view.configured_content_size(),
-                        protocol_target_size(view.is_x11(), presented.1, target.content),
-                    );
+                let stale_configure = view.opening_configure_pending()
+                    || ((preview.is_some() || self.view_is_drawn(id, true))
+                        && configure_is_stale(
+                            entering_presentation,
+                            view.configured_content_size(),
+                            protocol_target_size(view.is_x11(), presented.1, target.content),
+                        ));
                 (presented != (target.outer, target.content)
                     || presented_output != target.output_name
                     || entering_presentation
@@ -1540,6 +1541,12 @@ impl ShellState {
             let x11_protocol_target = view
                 .filter(|view| view.is_x11())
                 .map(|_| x11_covering_target(presented.1, target.content));
+            let opening_configure_pending = self
+                .views
+                .iter_mut()
+                .find(|view| view.id() == *view_id)
+                .and_then(|view| view.take_opening_configure())
+                .is_some();
             let required_size = x11_protocol_target
                 .map(|target| target.size)
                 .unwrap_or(target.content.size);
@@ -1552,12 +1559,13 @@ impl ShellState {
                 x11_protocol_target,
             );
             if emission.is_none()
-                && requires_configure_resend(
-                    *entering_presentation,
-                    size_changed,
-                    target.content.size,
-                    committed_size,
-                )
+                && (opening_configure_pending
+                    || requires_configure_resend(
+                        *entering_presentation,
+                        size_changed,
+                        target.content.size,
+                        committed_size,
+                    ))
             {
                 emission = self
                     .views
