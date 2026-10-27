@@ -1322,6 +1322,11 @@ impl SpawnOrigin {
             .then(|| std::time::Duration::from_secs(u64::from(self.timeout_seconds)))
     }
 
+    /// token lifetime, including when implicit origin placement is disabled
+    pub fn token_lifetime(self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.timeout_seconds))
+    }
+
     pub(crate) fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
     }

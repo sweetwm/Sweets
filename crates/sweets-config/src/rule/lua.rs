@@ -695,7 +695,7 @@ fn table_field_count(table: &Table) -> mlua::Result<usize> {
     Ok(fields)
 }
 
-fn parse_size(value: Value, context: &str) -> mlua::Result<RuleSize> {
+pub(crate) fn parse_size(value: Value, context: &str) -> mlua::Result<RuleSize> {
     let table = table_value(value, context)?;
     validate_pair_shape(&table, context)?;
     Ok(RuleSize::new(

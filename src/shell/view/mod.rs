@@ -48,6 +48,9 @@ pub(super) struct View {
     committed_geometry: Option<Rectangle<i32, Logical>>,
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     mapped_once: bool,
+    // Late pre-map configures use the ordinary transaction fence at first map.
+    opening_configure: Option<ConfigureFence>,
+    pub(super) pending_launch: Option<sweets_config::LaunchOverride>,
     close_protected_until: Option<Instant>,
     pub(super) pending_open_fade: bool,
     pub(super) pending_restore_fade: bool,
@@ -78,6 +81,8 @@ impl View {
             committed_geometry: None,
             pointer_position: None,
             mapped_once: false,
+            opening_configure: None,
+            pending_launch: None,
             close_protected_until: None,
             pending_open_fade: false,
             pending_restore_fade: false,
@@ -114,6 +119,8 @@ impl View {
             committed_geometry: None,
             pointer_position: None,
             mapped_once: false,
+            opening_configure: None,
+            pending_launch: None,
             close_protected_until: None,
             pending_open_fade: false,
             pending_restore_fade: false,
@@ -330,7 +337,23 @@ impl View {
         }
         self.committed_geometry =
             mapped.then(|| self.backend.committed_window_geometry(&self.root_surface));
+        if (!mapped && self.has_mapped())
+            || self.opening_configure.is_some_and(|fence| {
+                self.applied_commit_evidence()
+                    .is_some_and(|evidence| fence.is_ready(evidence))
+            })
+        {
+            self.opening_configure = None;
+        }
         mapped
+    }
+
+    pub(super) fn opening_configure_pending(&self) -> bool {
+        self.opening_configure.is_some()
+    }
+
+    pub(super) fn take_opening_configure(&mut self) -> Option<ConfigureFence> {
+        self.opening_configure.take()
     }
 
     pub(super) fn sync_configure(
@@ -338,8 +361,15 @@ impl View {
         configuration: ViewConfiguration,
         x11_protocol_target: Option<LayoutRect>,
     ) -> Option<ConfigureEmission> {
-        self.backend
-            .sync_configure(configuration, x11_protocol_target)
+        let emission = self
+            .backend
+            .sync_configure(configuration, x11_protocol_target)?;
+        if !self.has_mapped()
+            && let Some(target) = configuration.target
+        {
+            self.opening_configure = Some(emission.fence(target.size));
+        }
+        Some(emission)
     }
 
     pub(super) fn flush_deferred_x11_configure(&mut self) -> Option<ConfigureEmission> {

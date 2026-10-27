@@ -77,23 +77,25 @@ impl ShellState {
         let id = self.views[index].id();
         let resolve_group = self.views[index].opening_decision().is_none();
         let was_mapped = self.desktop.is_mapped(id);
+        let mut opening_geometry_changed = false;
         if !was_mapped {
-            self.desktop
+            opening_geometry_changed = self
+                .desktop
                 .set_size_hints(id, self.views[index].opening_size_hints());
         }
         if self.views[index].opening_decision().is_none()
             && let Some(identity) = self.views[index].opening_identity()
         {
             let (mut decision, error) = self.opening_rules.resolve(identity);
+            decision.launch = self.views[index].pending_launch.take();
             self.apply_opening_decision(id, &mut decision, error, pointer);
             self.views[index].set_opening_decision(decision);
         }
         if let Some(identity) = self.views[index].refresh_initial_appearance_identity() {
             let appearance = self.appearance_rules.resolve(identity);
             self.views[index].set_appearance_decision(appearance);
-            // the ring width is geometry, so it has to reach the desktop
-            // before the initial content target below is derived
-            self.desktop
+            opening_geometry_changed |= self
+                .desktop
                 .set_rule_border_width(id, appearance.border_width());
             let visually_focused = self.visually_focused_view();
             let dim_state = self.dim_state_for(id, visually_focused);
@@ -103,6 +105,15 @@ impl ShellState {
                 self.view_opacity_target(&self.views[index], visually_focused),
                 self.modal_dim_target(id, appearance.dim_value(dim_state)),
             );
+        }
+        if opening_geometry_changed
+            && !self.views[index].has_mapped()
+            && let Some(decision) = self.views[index].opening_decision()
+        {
+            self.desktop
+                .apply_opening_geometry(id, &decision.effective_policy(), pointer);
+            debug!(?id, target = ?self.desktop.initial_content_target(id),
+                "reconciled opening geometry with current hints and borders");
         }
         if !was_mapped && self.views[index].spawn_origin.is_some() {
             // redeemed before the rules resolved, the configure below follows it
@@ -154,6 +165,13 @@ impl ShellState {
         {
             self.desktop.place_opening_floating(id);
         }
+        if !was_mapped
+            && self.views[index]
+                .opening_decision()
+                .is_some_and(|decision| decision.launch.is_some())
+        {
+            self.sync_toplevel_configure(id);
+        }
         let initial_target = self.desktop.initial_content_target(id);
         let active = self.desktop.focused() == Some(id);
         let maximized = self.desktop.is_maximized(id);
@@ -185,7 +203,12 @@ impl ShellState {
                 if kind == ToplevelMapKind::Initial {
                     self.mark_initial_open_fade(id);
                 }
-                self.sync_floating_committed_size(id, committed_size);
+                let explicit_size = self.views[index]
+                    .opening_decision()
+                    .is_some_and(|decision| decision.effective_policy().size().is_some());
+                if kind != ToplevelMapKind::Initial || !explicit_size {
+                    self.sync_floating_committed_size(id, committed_size);
+                }
                 if let (Some(outer), Some(content), Some(output_name)) = (
                     self.desktop.target(id),
                     self.desktop.content_target(id),

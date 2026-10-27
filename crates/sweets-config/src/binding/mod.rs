@@ -3,6 +3,7 @@ mod geometry;
 mod hold;
 pub(crate) mod indicator;
 mod key;
+mod launch;
 pub(crate) mod lua;
 mod mode;
 mod modifier;
@@ -21,6 +22,7 @@ pub use self::{
     geometry::FloatingGeometryPreset,
     hold::BindingHold,
     indicator::{ModeIndicatorConfig, ModeIndicatorPosition},
+    launch::LaunchOverride,
     mode::{
         BINDING_MODE_LIMIT, BindingModeIndex, BindingModeName, BindingModeSet,
         BindingModeUnmatched, DEFAULT_BINDING_MODE,
@@ -230,11 +232,20 @@ pub enum MasterCountChange {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DirectCommand {
     argv: Arc<[String]>,
+    opening: Option<LaunchOverride>,
 }
 
 impl DirectCommand {
     pub(crate) fn new(argv: Vec<String>) -> Self {
-        Self { argv: argv.into() }
+        Self {
+            argv: argv.into(),
+            opening: None,
+        }
+    }
+
+    /// one-shot opening values for a token-aware window launched by this command
+    pub fn opening(&self) -> Option<LaunchOverride> {
+        self.opening
     }
 
     /// complete argv, including the executable at index zero

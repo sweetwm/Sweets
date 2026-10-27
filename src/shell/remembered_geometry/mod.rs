@@ -60,7 +60,7 @@ impl ShellState {
         decision: &OpeningDecision,
     ) -> Result<LayoutRect, &'static str> {
         let identity = decision.identity();
-        let policy = decision.policy();
+        let policy = decision.effective_policy();
         if identity.is_dialog() || identity.is_transient() {
             return Err("dialog or transient");
         }

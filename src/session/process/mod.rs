@@ -118,7 +118,7 @@ impl ProcessLauncher {
         direct: &sweets_config::DirectCommand,
         activation_token: Option<&str>,
         queued_for: Duration,
-    ) {
+    ) -> bool {
         let mut command = Command::new(direct.program());
         command.args(direct.arguments());
         self.configure(&mut command, false);
@@ -139,6 +139,9 @@ impl ProcessLauncher {
                 "launched configured command"
             );
             self.children.push(process);
+            true
+        } else {
+            false
         }
     }
 

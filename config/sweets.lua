@@ -278,6 +278,12 @@ sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 -- end, { unmatched = "exit" })
 -- sweets.bind("MOD+Alt+R", "mode", "launch")
 
+-- Open just this terminal as a floating window.
+-- sweets.bind("MOD+Alt+Return", "spawn", {
+--     command = { "foot" }, floating = true,
+--     size = { 900, 600 }, position = "center",
+-- })
+
 -- Commands and media
 
 -- Tap for play/pause; hold for the next track.

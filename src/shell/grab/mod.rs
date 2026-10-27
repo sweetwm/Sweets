@@ -326,7 +326,11 @@ impl ShellState {
     }
 
     fn accept_floating_committed_size(&mut self, view_id: ViewId, size: (i32, i32)) -> bool {
-        if !self.desktop.is_floating(view_id)
+        if self
+            .views
+            .iter()
+            .any(|view| view.id() == view_id && view.opening_configure_pending())
+            || !self.desktop.is_floating(view_id)
             || self
                 .floating_resize
                 .as_ref()

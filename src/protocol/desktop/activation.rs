@@ -7,7 +7,7 @@ use smithay::{
         XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
     },
 };
-use sweets_config::OnActivate;
+use sweets_config::{LaunchOverride, OnActivate};
 use tracing::debug;
 
 use super::State;
@@ -20,10 +20,11 @@ const SPAWN_TOKEN_LIMIT: usize = 16;
 
 struct UrgentOnlyMarker;
 
-/// the workspace a spawn binding ran on, carried by the token it exported
+/// Immutable origin and opening values attached to one bounded spawn token.
 #[derive(Clone, Copy, Debug)]
 struct SpawnOrigin {
-    workspace: WorkspaceRef,
+    workspace: Option<WorkspaceRef>,
+    opening: Option<LaunchOverride>,
     lifetime: Duration,
 }
 
@@ -67,8 +68,15 @@ impl ActivationOutcome {
 
 impl State {
     /// mints the token a spawn binding exports, recording where it ran
-    pub(crate) fn mint_spawn_token(&mut self) -> Option<XdgActivationToken> {
-        let lifetime = self.spawn_origin.timeout()?;
+    pub(crate) fn mint_spawn_token(
+        &mut self,
+        opening: Option<LaunchOverride>,
+    ) -> Option<XdgActivationToken> {
+        let origin_enabled = self.spawn_origin.timeout().is_some();
+        if !origin_enabled && opening.is_none() {
+            return None;
+        }
+        let lifetime = self.spawn_origin.token_lifetime();
         if self.is_session_locked() {
             debug!("minted no spawn token while the session is locked");
             return None;
@@ -86,11 +94,12 @@ impl State {
             );
             return None;
         }
-        let workspace = self.shell.spawn_origin_workspace();
+        let workspace = origin_enabled.then(|| self.shell.spawn_origin_workspace());
         let data = XdgActivationTokenData::default();
         data.user_data.insert_if_missing(|| UrgentOnlyMarker);
         data.user_data.insert_if_missing(|| SpawnOrigin {
             workspace,
+            opening,
             lifetime,
         });
         let (token, _) = self.activation.create_external_token(data);
@@ -100,6 +109,10 @@ impl State {
             "minted a spawn activation token"
         );
         Some(token.clone())
+    }
+
+    pub(crate) fn cancel_spawn_token(&mut self, token: &XdgActivationToken) {
+        self.activation.remove_token(token);
     }
 
     pub(in crate::protocol) fn consume_x11_startup_activation(
@@ -175,7 +188,12 @@ impl XdgActivationHandler for State {
         if let Some(origin) = token_data.user_data.get::<SpawnOrigin>()
             && self
                 .shell
-                .claim_spawn_origin(&surface, origin.workspace, self.opening_pointer())
+                .claim_spawn_origin(
+                    &surface,
+                    origin.workspace,
+                    origin.opening,
+                    self.opening_pointer(),
+                )
                 .is_some()
         {
             // a pending window: the token places it and does nothing else
