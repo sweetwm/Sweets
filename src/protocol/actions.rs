@@ -1030,14 +1030,14 @@ impl State {
     }
 
     pub(crate) fn swap_workspace_with_adjacent_output(&mut self, direction: Direction) {
-        self.run_workspace_swap(|shell| shell.swap_workspace_with_adjacent_output(direction));
+        self.run_workspace_action(|shell| shell.swap_workspace_with_adjacent_output(direction));
     }
 
     pub(crate) fn swap_workspace_with_cycled_output(&mut self, direction: CycleDirection) {
-        self.run_workspace_swap(|shell| shell.swap_workspace_with_cycled_output(direction));
+        self.run_workspace_action(|shell| shell.swap_workspace_with_cycled_output(direction));
     }
 
-    fn run_workspace_swap(
+    fn run_workspace_action(
         &mut self,
         action: impl FnOnce(&mut crate::shell::ShellState) -> crate::shell::WorkspaceActionOutcome,
     ) {
@@ -1061,23 +1061,21 @@ impl State {
     }
 
     pub(crate) fn move_focused_to_workspace(&mut self, workspace: WorkspaceId) {
-        if self.is_session_locked() || !self.shell.workspace_enabled(workspace) {
+        if self.shell.workspace_enabled(workspace) {
+            self.run_workspace_action(|shell| shell.move_focused_to_workspace(workspace));
+        }
+    }
+
+    pub(crate) fn move_focused_column_to_workspace(&mut self, workspace: WorkspaceId) {
+        if self.window_grab_active() {
+            debug!("workspace column move refused an active window grab");
             return;
         }
-        let time = InputTime::now();
-        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
-        self.cancel_window_grab();
-        self.layers.clear_on_demand_focus();
-        let outcome = self.shell.move_focused_to_workspace(workspace);
-        self.apply_keyboard_focus(outcome.focus);
-        self.sync_workspace_protocol();
-        self.sync_surface_output_membership();
-        self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, time);
-        if outcome.switched {
-            self.follow_workspace();
+        if self.shell.workspace_enabled(workspace)
+            && self.shell.can_move_focused_column_to_workspace(workspace)
+        {
+            self.run_workspace_action(|shell| shell.move_focused_column_to_workspace(workspace));
         }
-        self.redraw_requested = true;
     }
 
     pub(crate) fn move_view_to_workspace(&mut self, id: ViewId, workspace: WorkspaceId) -> bool {

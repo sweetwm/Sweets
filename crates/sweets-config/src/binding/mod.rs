@@ -366,6 +366,7 @@ pub enum BindingAction {
     },
     SwitchToEmptyWorkspace,
     MoveToWorkspace(u8),
+    MoveColumnToWorkspace(u8),
     MoveToEmptyWorkspace,
     ResizeFocused {
         axis: ResizeAxis,

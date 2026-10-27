@@ -191,6 +191,7 @@ impl BindingAction {
             Self::SwitchWorkspace { .. } => "workspace",
             Self::SwitchToEmptyWorkspace => "workspace_empty",
             Self::MoveToWorkspace(_) => "workspace_move",
+            Self::MoveColumnToWorkspace(_) => "workspace_move_column",
             Self::MoveToEmptyWorkspace => "workspace_move_empty",
             Self::ResizeFocused { axis, direction } => match (axis, direction) {
                 (Horizontal, Grow) => "resize_grow",
@@ -253,9 +254,9 @@ impl BindingAction {
             Self::Quit { confirm: false } => Some("now".to_owned()),
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
             Self::FocusWindow { matcher, .. } => Some(without_control(&matcher_text(matcher))),
-            Self::SwitchWorkspace { number, .. } | Self::MoveToWorkspace(number) => {
-                Some(number.to_string())
-            }
+            Self::SwitchWorkspace { number, .. }
+            | Self::MoveToWorkspace(number)
+            | Self::MoveColumnToWorkspace(number) => Some(number.to_string()),
             Self::Tab(crate::TabSelection::Index(index)) => Some(index.to_string()),
             Self::Tab(crate::TabSelection::Cycle(direction)) | Self::TabMove(direction) => Some(
                 match direction {

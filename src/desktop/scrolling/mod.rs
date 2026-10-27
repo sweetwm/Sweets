@@ -282,6 +282,7 @@ mod columns;
 mod drop;
 mod entry;
 mod member;
+mod migration;
 mod pan;
 mod resize;
 mod sizing;

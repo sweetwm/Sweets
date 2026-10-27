@@ -602,6 +602,9 @@ impl State {
                         crate::desktop::OutputMoveWorkspace::KeepNumber,
                     );
                 }
+                input::Action::MoveColumnToWorkspace(workspace) => {
+                    self.move_focused_column_to_workspace(workspace);
+                }
                 input::Action::MoveToWorkspace(workspace) => {
                     self.move_focused_to_workspace(workspace);
                 }
