@@ -245,7 +245,7 @@ impl DesktopState {
             .outputs
             .iter()
             .find(|output| output.id == target)
-            .map(|output| output.bounds);
+            .map(|output| output.work_area);
         let Some(output) = self.outputs.iter_mut().find(|output| output.id == target) else {
             return false;
         };
@@ -807,6 +807,42 @@ mod tests {
             OutputDescriptor::test("right", LayoutRect::new((800, 0), (1000, 700))),
         ]);
         desktop
+    }
+
+    #[test]
+    fn workspace_round_trip_preserves_panel_reservations_and_floating_positions() {
+        for mut desktop in [two_output_desktop(), per_monitor_desktop()] {
+            assert!(desktop.focus_output(Direction::Right));
+            assert!(desktop.switch_workspace(workspace(3)));
+            let first = desktop.create_view(false).expect("first tiled view");
+            let second = desktop.create_view(false).expect("second tiled view");
+            let floating = desktop.create_view(true).expect("floating view");
+            assert!(desktop.map_view(first));
+            assert!(desktop.map_view(second));
+            assert!(desktop.map_view(floating));
+            let area = LayoutRect::new((800, 40), (1000, 660));
+            assert!(desktop.set_output_work_areas(&[("right".to_owned(), area)]));
+            let targets = [first, second, floating].map(|id| desktop.target(id));
+            let peer = desktop.workspace_on_output("left");
+
+            for _ in 0..3 {
+                assert!(desktop.switch_workspace(workspace(10)));
+                assert!(desktop.switch_workspace(workspace(3)));
+                assert_eq!(
+                    [first, second, floating].map(|id| desktop.target(id)),
+                    targets,
+                );
+                assert_eq!(desktop.output_work_area("right"), Some(area));
+                assert_eq!(desktop.workspace_on_output("left"), peer);
+            }
+
+            assert!(desktop.set_fullscreen(first, None, true));
+            assert!(desktop.switch_workspace(workspace(10)));
+            assert!(desktop.switch_workspace(workspace(3)));
+            assert_eq!(desktop.target(first), desktop.output_bounds("right"));
+            assert!(desktop.set_fullscreen(first, None, false));
+            assert_eq!(desktop.target(first), targets[0]);
+        }
     }
 
     #[test]
