@@ -14,7 +14,7 @@ use smithay::{
     },
 };
 
-use super::{LayerRecord, LayerScene, lifecycle::surface_is_mapped};
+use super::{LayerRecord, LayerScene, LayerScenePart, lifecycle::surface_is_mapped};
 use crate::{
     capture::ScenePurpose,
     layout::LayoutRect,
@@ -81,6 +81,7 @@ impl LayerScene {
         &self,
         layers: &[Layer],
         global_blur: Option<SceneProtocolBlur>,
+        part: LayerScenePart,
     ) -> Vec<SceneSurface> {
         let mut surfaces = Vec::new();
         for placed in self.placed_roots(layers) {
@@ -93,14 +94,19 @@ impl LayerScene {
             } = placed;
             let surface = &record.surface;
             let close_image = self.close_image(record);
-            surfaces.extend(layer_popup_surfaces(
-                record,
-                root_location,
-                output_bounds,
-                &output.name(),
-                global_blur,
-                close_image,
-            ));
+            if part.includes_popups() {
+                surfaces.extend(layer_popup_surfaces(
+                    record,
+                    root_location,
+                    output_bounds,
+                    &output.name(),
+                    global_blur,
+                    close_image,
+                ));
+            }
+            if !part.includes_roots() {
+                continue;
+            }
             let protocol_blur = layer_protocol_blur(record, global_blur);
             let consumes_blur = (protocol_blur.is_some()
                 && crate::protocol::surface_tree_has_blur(surface.wl_surface()))
@@ -132,8 +138,9 @@ impl LayerScene {
         global_blur: Option<SceneProtocolBlur>,
         shadow: sweets_config::ShadowConfig,
         purpose: ScenePurpose,
+        part: LayerScenePart,
     ) -> Vec<SceneElement> {
-        let surfaces = self.scene_surfaces(layers, global_blur);
+        let surfaces = self.scene_surfaces(layers, global_blur, part);
         let mut elements = Vec::with_capacity(surfaces.len());
         let mut animating = Vec::new();
         for mut surface in surfaces {
@@ -255,8 +262,10 @@ impl LayerScene {
             self.open_damage(index)
                 .map(|damage| (record.layer, record.map_order, SceneElement::Damage(damage)))
         }));
-        elements.extend(self.close_scene_elements_for(layers, purpose));
-        // stable sorting keeps each root, its popups and its effects in one run
+        if part.includes_roots() {
+            elements.extend(self.close_scene_elements_for(layers, purpose));
+        }
+        // each selected part keeps its owner's map order and effect order
         elements.sort_by_key(|(layer, order, _)| {
             (
                 layers.iter().position(|candidate| candidate == layer),
@@ -274,15 +283,24 @@ impl LayerScene {
         &self,
         point: Point<f64, Logical>,
         layers: &[Layer],
+        part: LayerScenePart,
     ) -> Option<PointerTarget> {
         self.placed_roots(layers).into_iter().find_map(|placed| {
             if !placed.output_bounds.to_f64().contains(point) {
                 return None;
             }
             let root = placed.record.surface.wl_surface();
-            let hit = layer_popup_placements(placed.record, placed.root_location)
+            let popups = if part.includes_popups() {
+                layer_popup_placements(placed.record, placed.root_location)
+            } else {
+                Vec::new()
+            };
+            let hit = popups
                 .into_iter()
-                .chain(std::iter::once((root.clone(), placed.root_location)))
+                .chain(
+                    part.includes_roots()
+                        .then(|| (root.clone(), placed.root_location)),
+                )
                 .find_map(|(surface, location)| {
                     under_from_surface_tree(&surface, point, location, WindowSurfaceType::ALL)
                 });

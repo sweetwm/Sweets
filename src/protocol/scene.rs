@@ -8,7 +8,8 @@ use tracing::debug;
 use super::input::KeyboardFocusTarget;
 use crate::capture::ScenePurpose;
 use crate::shell::{
-    KeyboardFocusChange, PointerTarget, SceneElement, SceneSurface, SurfaceOutputAssignment,
+    KeyboardFocusChange, LayerScenePart, PointerTarget, SceneElement, SceneSurface,
+    SurfaceOutputAssignment,
 };
 
 use super::State;
@@ -111,15 +112,35 @@ impl State {
                 .into_iter()
                 .filter(|element| !on_fullscreen_output(element)),
         );
+        let popups = self
+            .layer_scene_elements_part(
+                &[Layer::Bottom, Layer::Background],
+                purpose,
+                LayerScenePart::Popups,
+            )
+            .into_iter()
+            .filter(|element| !on_fullscreen_output(element))
+            .collect::<Vec<_>>();
+        let (foreground, backdrop) = if self.overview_presented() {
+            (Vec::new(), popups)
+        } else {
+            (popups, Vec::new())
+        };
+        elements.extend(foreground);
         elements.extend(
             shell
                 .into_iter()
                 .filter(|element| !on_fullscreen_output(element)),
         );
+        elements.extend(backdrop);
         elements.extend(
-            self.layer_scene_elements(&[Layer::Bottom, Layer::Background], purpose)
-                .into_iter()
-                .filter(|element| !on_fullscreen_output(element)),
+            self.layer_scene_elements_part(
+                &[Layer::Bottom, Layer::Background],
+                purpose,
+                LayerScenePart::Roots,
+            )
+            .into_iter()
+            .filter(|element| !on_fullscreen_output(element)),
         );
         self.shell.resolve_dim_around(&mut elements);
         elements
@@ -158,22 +179,45 @@ impl State {
                 .into_iter()
                 .filter(|surface| !on_fullscreen_output(surface)),
         );
+        let popups = self
+            .layer_scene_surfaces_part(&[Layer::Bottom, Layer::Background], LayerScenePart::Popups)
+            .into_iter()
+            .filter(|surface| !on_fullscreen_output(surface))
+            .collect::<Vec<_>>();
+        let (foreground, backdrop) = if self.overview_presented() {
+            (Vec::new(), popups)
+        } else {
+            (popups, Vec::new())
+        };
+        surfaces.extend(foreground);
         surfaces.extend(
             shell
                 .into_iter()
                 .filter(|surface| !on_fullscreen_output(surface)),
         );
+        surfaces.extend(backdrop);
         surfaces.extend(
-            self.layer_scene_surfaces(&[Layer::Bottom, Layer::Background])
-                .into_iter()
-                .filter(|surface| !on_fullscreen_output(surface)),
+            self.layer_scene_surfaces_part(
+                &[Layer::Bottom, Layer::Background],
+                LayerScenePart::Roots,
+            )
+            .into_iter()
+            .filter(|surface| !on_fullscreen_output(surface)),
         );
         surfaces
     }
 
     fn layer_scene_surfaces(&self, layers: &[Layer]) -> Vec<SceneSurface> {
+        self.layer_scene_surfaces_part(layers, LayerScenePart::All)
+    }
+
+    fn layer_scene_surfaces_part(
+        &self,
+        layers: &[Layer],
+        part: LayerScenePart,
+    ) -> Vec<SceneSurface> {
         let blur = self.shell.global_protocol_blur();
-        self.layers.scene_surfaces(layers, blur)
+        self.layers.scene_surfaces(layers, blur, part)
     }
 
     fn layer_scene_elements(
@@ -181,9 +225,20 @@ impl State {
         layers: &[Layer],
         purpose: ScenePurpose,
     ) -> Vec<SceneElement> {
+        self.layer_scene_elements_part(layers, purpose, LayerScenePart::All)
+    }
+
+    fn layer_scene_elements_part(
+        &mut self,
+        layers: &[Layer],
+        purpose: ScenePurpose,
+        part: LayerScenePart,
+    ) -> Vec<SceneElement> {
         let blur = self.shell.global_protocol_blur();
         let shadow = self.shell.global_shadow();
-        let mut elements = self.layers.scene_elements(layers, blur, shadow, purpose);
+        let mut elements = self
+            .layers
+            .scene_elements(layers, blur, shadow, purpose, part);
         if !self.overview_presented() {
             return elements;
         }
@@ -275,11 +330,14 @@ impl State {
         }
         self.input_method_surface_under(point).or_else(|| {
             self.layers
-                .surface_under(point, &[Layer::Overlay])
+                .surface_under(point, &[Layer::Overlay], LayerScenePart::All)
                 .or_else(|| {
                     if self.overview_owns_input() {
                         return (self.overview_presented() || !self.shell.fullscreen_at(point))
-                            .then(|| self.layers.surface_under(point, &[Layer::Top]))
+                            .then(|| {
+                                self.layers
+                                    .surface_under(point, &[Layer::Top], LayerScenePart::All)
+                            })
                             .flatten();
                     }
                     if self.shell.special_workspace_presented_at(point) {
@@ -289,11 +347,21 @@ impl State {
                         self.shell.surface_under(point)
                     } else {
                         self.layers
-                            .surface_under(point, &[Layer::Top])
+                            .surface_under(point, &[Layer::Top], LayerScenePart::All)
+                            .or_else(|| {
+                                self.layers.surface_under(
+                                    point,
+                                    &[Layer::Bottom, Layer::Background],
+                                    LayerScenePart::Popups,
+                                )
+                            })
                             .or_else(|| self.shell.surface_under(point))
                             .or_else(|| {
-                                self.layers
-                                    .surface_under(point, &[Layer::Bottom, Layer::Background])
+                                self.layers.surface_under(
+                                    point,
+                                    &[Layer::Bottom, Layer::Background],
+                                    LayerScenePart::Roots,
+                                )
                             })
                     }
                 })

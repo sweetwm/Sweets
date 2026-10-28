@@ -110,7 +110,7 @@ pub(crate) enum CoverPolicy {
 
 use appearance::AppearanceRuleSet;
 pub(crate) use layer::{
-    LayerAnimationRefusal, LayerAppearanceUpdate, LayerScene, LayerShellSnapshot,
+    LayerAnimationRefusal, LayerAppearanceUpdate, LayerScene, LayerScenePart, LayerShellSnapshot,
 };
 pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
 pub(crate) use opening::{ClientStateRequest, OpeningRuleSnapshot};

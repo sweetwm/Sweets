@@ -21,6 +21,24 @@ mod transition;
 
 pub(crate) use transition::LayerAnimationRefusal;
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum LayerScenePart {
+    #[default]
+    All,
+    Roots,
+    Popups,
+}
+
+impl LayerScenePart {
+    pub(crate) const fn includes_roots(self) -> bool {
+        !matches!(self, Self::Popups)
+    }
+
+    pub(crate) const fn includes_popups(self) -> bool {
+        !matches!(self, Self::Roots)
+    }
+}
+
 use crate::shell::{PopupConstraint, SceneBlur};
 use sweets_config::{
     LayerAppearance, LayerIdentity, LayerKind, LayerRule, resolve_layer_appearance,
