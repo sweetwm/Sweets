@@ -127,6 +127,10 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             }))
         }
         ["switch-workspace", number] => action(Action::SwitchWorkspace(parse_workspace(number)?)),
+        ["cycle-workspace"] => action(Action::CycleWorkspace(CycleDirection::Next)),
+        ["cycle-workspace", direction] => {
+            action(Action::CycleWorkspace(parse_cycle_direction(direction)?))
+        }
         ["workspace-previous"] => action(Action::SwitchToPreviousWorkspace),
         ["move-to-workspace", number] => action(Action::MoveToWorkspace(parse_workspace(number)?)),
         ["move-window-to-workspace", window, number] => {
@@ -482,6 +486,7 @@ pub(super) fn help() -> &'static str {
         "  move-window-to-output WINDOW_ID DIRECTION\n",
         "  move-window-to-output-id WINDOW_ID OUTPUT_ID\n",
         "  switch-workspace NUMBER | workspace-previous\n",
+        "  cycle-workspace [next|previous]\n",
         "  move-to-workspace NUMBER\n",
         "  move-window-to-workspace WINDOW_ID NUMBER\n",
         "  special-toggle [NAME] | special-move [NAME]\n",
@@ -516,6 +521,33 @@ mod tests {
         WindowFullscreen, WindowId, WindowMaximized, WindowMinimized, WindowOutput,
         WindowWorkspace, WorkspaceId, WorkspaceSelector,
     };
+
+    #[test]
+    fn workspace_cycle_accepts_directions_and_rejects_invalid_arguments() {
+        for (arguments, expected) in [
+            (vec!["cycle-workspace"], CycleDirection::Next),
+            (vec!["cycle-workspace", "next"], CycleDirection::Next),
+            (
+                vec!["cycle-workspace", "previous"],
+                CycleDirection::Previous,
+            ),
+            (vec!["cycle-workspace", "prev"], CycleDirection::Previous),
+        ] {
+            let command = parse(arguments.into_iter().map(OsString::from))
+                .expect("workspace cycle should parse");
+            assert_eq!(
+                command.request.request,
+                RequestKind::Action(Action::CycleWorkspace(expected))
+            );
+        }
+        for arguments in [
+            vec!["cycle-workspace", "3"],
+            vec!["cycle-workspace", "r+1"],
+            vec!["cycle-workspace", "next", "previous"],
+        ] {
+            assert!(parse(arguments.into_iter().map(OsString::from)).is_err());
+        }
+    }
 
     #[test]
     fn gaming_mode_accepts_explicit_states_and_toggle() {

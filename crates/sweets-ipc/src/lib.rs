@@ -40,7 +40,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 62;
+pub const PROTOCOL_VERSION: u16 = 63;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
@@ -189,6 +189,8 @@ pub enum Action {
     MoveWindowToOutput(WindowDirection),
     MoveWindowToOutputId(WindowOutput),
     SwitchWorkspace(WorkspaceId),
+    /// switches to the next or previous workspace through configured navigation policy
+    CycleWorkspace(CycleDirection),
     SwitchToPreviousWorkspace,
     MoveToWorkspace(WorkspaceId),
     MoveWindowToWorkspace(WindowWorkspace),

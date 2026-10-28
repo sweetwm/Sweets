@@ -105,6 +105,10 @@ impl State {
                 self.switch_workspace(workspace_id(workspace)?);
                 None
             }
+            Action::CycleWorkspace(direction) => {
+                self.switch_relative_workspace(cycle_direction(direction));
+                None
+            }
             Action::SwitchToPreviousWorkspace => {
                 self.switch_to_previous_workspace();
                 None
