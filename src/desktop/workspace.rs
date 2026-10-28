@@ -656,11 +656,11 @@ impl DesktopState {
             .or_else(|| (!target_retains_home).then_some(source_output).flatten());
         self.exit_cover(target);
         let source_bounds = self.bounds_for_workspace(source);
-        let target_output_bounds = target_output.and_then(|target| {
+        let target_output_bounds = target_output.and_then(|output_id| {
             self.outputs
                 .iter()
-                .find(|output| output.id == target)
-                .map(|output| (output.work_area, output.bounds))
+                .find(|output| output.id == output_id)
+                .map(|output| (output.bounds_for_workspace(target), output.bounds))
         });
         let target_bounds = target_output_bounds
             .map(|(work_area, _)| work_area)

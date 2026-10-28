@@ -313,7 +313,7 @@ impl DesktopState {
             .outputs
             .iter()
             .find(|candidate| candidate.id == output)
-            .map(|output| output.work_area)
+            .map(|output| output.bounds_for_workspace(WorkspaceRef::Special(id)))
         else {
             return false;
         };
@@ -425,6 +425,66 @@ mod tests {
             OutputDescriptor::test("right", LayoutRect::new((800, 0), (1000, 700))),
         ]);
         desktop
+    }
+
+    #[test]
+    fn special_layout_ignores_panel_reservations_through_rehosting_and_output_resize() {
+        let mut desktop = desktop();
+        let base = desktop.create_view(false).expect("numbered view");
+        assert!(desktop.map_view(base));
+        let panel = LayoutRect::new((0, 40), (800, 560));
+        assert!(desktop.set_output_work_areas(&[("left".to_owned(), panel)]));
+        assert_eq!(desktop.target(base), Some(panel));
+        assert!(desktop.toggle_special_workspace(&SpecialName::default()));
+        let special = desktop.create_view(false).expect("special view");
+        assert!(desktop.map_view(special));
+        assert_eq!(desktop.target(special), desktop.output_bounds("left"));
+
+        for area in [LayoutRect::new((0, 80), (800, 520)), panel] {
+            assert!(desktop.set_output_work_areas(&[("left".to_owned(), area)]));
+            assert_eq!(desktop.target(base), Some(area));
+            assert_eq!(desktop.target(special), desktop.output_bounds("left"));
+        }
+        desktop.hide_special_workspace();
+        let incoming = desktop.create_view(false).expect("incoming view");
+        assert!(desktop.map_view(incoming));
+        assert!(desktop.move_focused_to_special_workspace(&SpecialName::default()));
+        assert_eq!(desktop.target(incoming).expect("hidden tile").location.1, 0);
+        assert!(desktop.toggle_special_workspace(&SpecialName::default()));
+        for id in [special, incoming] {
+            let target = desktop.target(id).expect("special tile");
+            assert_eq!(target.location.1, 0);
+            assert_eq!(target.size.1, 600);
+        }
+        assert!(desktop.focus_output(Direction::Right));
+        for id in [special, incoming] {
+            assert_eq!(desktop.target(id).expect("rehosted tile").size.1, 700);
+        }
+        desktop.sync_outputs(vec![
+            OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 600))),
+            OutputDescriptor::test("right", LayoutRect::new((800, 0), (1200, 900))),
+        ]);
+        for id in [special, incoming] {
+            assert_eq!(desktop.target(id).expect("resized tile").size.1, 900);
+        }
+    }
+
+    #[test]
+    fn floating_special_windows_open_and_maximize_against_the_full_output() {
+        let mut desktop = desktop();
+        let panel = LayoutRect::new((0, 40), (800, 560));
+        assert!(desktop.set_output_work_areas(&[("left".to_owned(), panel)]));
+        assert!(desktop.toggle_special_workspace(&SpecialName::default()));
+        let floating = desktop.create_view(true).expect("floating special view");
+        assert!(desktop.map_view(floating));
+        assert_eq!(
+            desktop.target(floating),
+            Some(LayoutRect::new((80, 60), (640, 480))),
+        );
+        assert!(desktop.set_maximized(floating, true));
+        assert_eq!(desktop.target(floating), desktop.output_bounds("left"));
+        assert!(desktop.set_output_work_areas(&[]));
+        assert_eq!(desktop.target(floating), desktop.output_bounds("left"));
     }
 
     #[test]
