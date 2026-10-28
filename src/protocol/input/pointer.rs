@@ -463,6 +463,14 @@ impl State {
     }
 
     pub(in crate::protocol) fn repair_pointer(&mut self) {
+        // client teardown can leave pointer resources alive until dispatch finishes
+        if self
+            .disconnect_pending
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            debug!("deferred pointer repair until disconnected clients are pruned");
+            return;
+        }
         self.repair_cursor_image();
         if let Some(location) = clamp_to_outputs(
             self.input.pointer_location,
