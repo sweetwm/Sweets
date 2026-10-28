@@ -185,6 +185,11 @@ impl NativeOutput {
                     .export()
                     .ok()
                     .map(|buffer| DisplayFrameCapture {
+                        contains_preview: surfaces.iter().any(|element| {
+                            matches!(element, SceneElement::Projected(run)
+                                if run.output_name == output_name
+                                    && run.role.is_preview())
+                        }),
                         buffer,
                         sync: primary.sync.clone(),
                     })
@@ -272,6 +277,7 @@ impl NativeOutput {
         if reuse_display_frame
             && self.hdr.is_none()
             && let Some(display_frame) = &mut self.display_frame_capture
+            && !display_frame.contains_preview
             && let Some(outcome) = capture_display_frame(
                 renderer,
                 &mut display_frame.buffer,

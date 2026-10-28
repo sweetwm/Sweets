@@ -385,7 +385,7 @@ pub(crate) struct SceneOpenFade {
 #[derive(Clone)]
 pub(crate) enum SceneElement {
     Surface(SceneSurface),
-    Projected(Box<super::overview::SceneProjectedRun>),
+    Projected(Box<crate::shell::SceneProjectedRun>),
     Blur(SceneBlur),
     Border(SceneBorder),
     Wallpaper(SceneBorder),

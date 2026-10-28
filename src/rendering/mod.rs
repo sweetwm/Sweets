@@ -51,6 +51,7 @@ mod geometry;
 mod opening;
 mod optimized_source;
 mod projection;
+mod representation;
 mod resize;
 mod rounding;
 mod shadow;
@@ -118,6 +119,7 @@ render_elements! {
     HdrOutput=color::HdrEncodeElement,
     HdrCursor=color::HdrCursorElement,
     Projected=projection::ProjectedRenderElement,
+    Preview=smithay::backend::renderer::element::NamespacedElement<projection::ProjectedRenderElement>,
 }
 
 render_elements! {

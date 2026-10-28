@@ -47,6 +47,8 @@ type ScanoutCompositor = DrmCompositor<
 const SUPPORTED_COLOR_FORMATS: [Fourcc; 2] = [Fourcc::Argb8888, Fourcc::Abgr8888];
 
 struct DisplayFrameCapture {
+    // a preview's source can disappear before the cached frame is replaced
+    contains_preview: bool,
     buffer: Dmabuf,
     sync: SyncPoint,
 }

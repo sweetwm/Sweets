@@ -1,3 +1,5 @@
+mod preview;
+
 use std::time::{Duration, Instant};
 
 use tracing::debug;
@@ -63,6 +65,10 @@ impl State {
 
     /// whether the desktop is in a state a switcher may be opened over
     fn recent_windows_may_open(&self) -> bool {
+        if self.overview_owns_input() {
+            debug!("declined to open the recent-windows switcher during Overview");
+            return false;
+        }
         if self.pointer.is_grabbed() {
             debug!("declined to open the recent-windows switcher under a pointer grab");
             return false;
@@ -220,6 +226,11 @@ impl State {
         };
         let mut content =
             SwitcherContent::new(entries, selected, self.switcher.config().icon_size());
+        if self.switcher.config().previews() {
+            content.preview = entries
+                .get(selected)
+                .map(crate::switcher::SwitcherEntry::id);
+        }
         content.theme = self.shell.icon_theme().map(str::to_owned);
         content.theme_revision = self.shell.icon_theme_revision();
         let Some(output) = self.shell.selected_output_name().map(str::to_owned) else {

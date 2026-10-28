@@ -78,20 +78,21 @@ impl NotifyRequest {
                         );
                     }
                 }
-                NotifyResult::Switcher(SwitcherResult {
-                    revision: request.revision,
-                    panel: match super::render_switcher(
-                        &request.content,
-                        &request.style,
-                        request.output,
-                    ) {
-                        Ok(panel) => Some(panel),
-                        Err(error) => {
-                            warn!(revision = request.revision, %error, "could not render the switcher");
-                            None
-                        }
-                    },
-                })
+                match super::render_switcher(&request.content, &request.style, request.output) {
+                    Ok((panel, preview)) => NotifyResult::Switcher(SwitcherResult {
+                        revision: request.revision,
+                        panel: Some(panel),
+                        preview,
+                    }),
+                    Err(error) => {
+                        warn!(revision = request.revision, %error, "could not render the switcher");
+                        NotifyResult::Switcher(SwitcherResult {
+                            revision: request.revision,
+                            panel: None,
+                            preview: None,
+                        })
+                    }
+                }
             }
             Self::Bindings(request) => NotifyResult::Bindings(BindingsResult {
                 revision: request.revision,

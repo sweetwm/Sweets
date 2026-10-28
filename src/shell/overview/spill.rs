@@ -9,7 +9,7 @@ use crate::{
     shell::{SceneElement, SceneSurface, SceneViewImage},
 };
 
-use super::SceneProjectedRun;
+use crate::shell::SceneProjectedRun;
 
 pub(super) struct Spill {
     pub(super) output_name: String,
@@ -139,6 +139,7 @@ pub(super) fn elements(
                 _ => {}
             }
             SceneElement::Projected(Box::new(SceneProjectedRun {
+                role: crate::shell::ProjectionRole::Workspace,
                 output_name: spill.output_name,
                 projection: spill.projection,
                 elements: vec![element],

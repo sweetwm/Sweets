@@ -2,7 +2,7 @@ use pangocairo::{
     cairo::{Context, Format, ImageSurface, Operator},
     pango::{EllipsizeMode, Layout, Weight},
 };
-use smithay::utils::{Logical, Point, Size};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 use sweets_config::RecentWindowsConfig;
 
 use super::{
@@ -16,6 +16,9 @@ use crate::notify::{
 };
 
 pub(super) mod icon;
+mod layout;
+mod preview;
+use layout::{maximum_panel_height, panel_width, visible_rows};
 
 const PANEL_PADDING: i32 = 12;
 const ROW_PADDING_X: i32 = 10;
@@ -23,9 +26,6 @@ const ROW_PADDING_Y: i32 = 7;
 const ICON_GAP: i32 = 12;
 const ROW_GAP: i32 = 2;
 pub(super) const MAX_RASTER_SCALE: i32 = 4;
-const MAX_WIDTH_SHARE: f64 = 0.6;
-const MAX_HEIGHT_SHARE: f64 = 0.8;
-const PREFERRED_WIDTH: i32 = 560;
 const SELECTED_SECONDARY_ALPHA: f64 = 0.78;
 
 /// rasterizes the switcher panel for one output and centers it there
@@ -33,7 +33,7 @@ pub(crate) fn render_switcher(
     content: &SwitcherContent,
     style: &RecentWindowsConfig,
     output: OutputSpec,
-) -> Result<RenderedOverlay, String> {
+) -> Result<(RenderedOverlay, Option<Rectangle<i32, Logical>>), String> {
     validate_output(&output)?;
     if content.rows.is_empty() {
         return Err(format!("output {} switcher has no rows", output.name));
@@ -57,13 +57,23 @@ pub(crate) fn render_switcher(
         logical_extent(panel.width, panel.scale),
         logical_extent(panel.height, panel.scale),
     ));
-    Ok(RenderedOverlay {
-        output_name: output.name,
-        location: center(output.location, output.size, logical),
-        pixel_size: Size::from((panel.width, panel.height)),
-        buffer_scale: panel.scale,
-        pixels,
-    })
+    let location = center(output.location, output.size, logical);
+    let preview = panel.preview.map(|area| {
+        Rectangle::new(
+            location + area.loc.downscale(panel.scale),
+            area.size.downscale(panel.scale),
+        )
+    });
+    Ok((
+        RenderedOverlay {
+            output_name: output.name,
+            location,
+            pixel_size: Size::from((panel.width, panel.height)),
+            buffer_scale: panel.scale,
+            pixels,
+        },
+        preview,
+    ))
 }
 
 /// the panel's physical extent, its rows laid out, and the contiguous run of
@@ -71,6 +81,8 @@ pub(crate) fn render_switcher(
 struct MeasuredPanel {
     scale: i32,
     width: i32,
+    list_width: i32,
+    preview: Option<Rectangle<i32, Logical>>,
     height: i32,
     row_height: i32,
     icon_edge: i32,
@@ -99,7 +111,12 @@ fn measure(
     output: &OutputSpec,
 ) -> Result<MeasuredPanel, String> {
     let scale = output.scale.ceil().clamp(1.0, f64::from(MAX_RASTER_SCALE)) as i32;
-    let width = panel_width(output.size.w, scale);
+    let (width, list_width, preview_size) = preview::measure(
+        content.preview.is_some(),
+        output.size,
+        panel_width(output.size.w, scale),
+        scale,
+    );
     // the column is reserved for the whole panel so the titles line up, but
     // only when some window actually has an icon: a session of terminals would
     // otherwise pay for an empty column on every row
@@ -113,7 +130,8 @@ fn measure(
     } else {
         0
     };
-    let text_width = (width - (PANEL_PADDING + ROW_PADDING_X) * 2 * scale - icon_column).max(scale);
+    let text_width =
+        (list_width - (PANEL_PADDING + ROW_PADDING_X) * 2 * scale - icon_column).max(scale);
 
     let surface = ImageSurface::create(Format::ARgb32, 1, 1)
         .map_err(|error| format!("creating switcher measurement surface: {error}"))?;
@@ -149,9 +167,14 @@ fn measure(
     let height = PANEL_PADDING * 2 * scale
         + (row_height * visible.len() as i32)
         + (ROW_GAP * scale * visible.len().saturating_sub(1) as i32);
+    let height = height.max(preview_size.map_or(0, |size| size.h + PANEL_PADDING * 2 * scale));
+    let preview =
+        preview_size.map(|size| Rectangle::new((list_width, (height - size.h) / 2).into(), size));
     Ok(MeasuredPanel {
         scale,
         width,
+        list_width,
+        preview,
         height,
         row_height,
         icon_edge,
@@ -182,7 +205,7 @@ fn paint(
             &panel.rows[index],
             RowGeometry {
                 y,
-                width: panel.width - PANEL_PADDING * 2 * panel.scale,
+                width: panel.list_width - PANEL_PADDING * 2 * panel.scale,
                 height: panel.row_height,
                 icon_edge: panel.icon_edge,
                 scale: panel.scale,
@@ -190,6 +213,9 @@ fn paint(
             index == content.selected,
         )?;
         y += panel.row_height + ROW_GAP * panel.scale;
+    }
+    if let Some(area) = panel.preview {
+        preview::paint(context, content.rows.get(content.selected), area, style)?;
     }
     Ok(())
 }
@@ -264,37 +290,6 @@ fn paint_row(
     Ok(())
 }
 
-/// the contiguous run of rows the panel shows, always containing the selection
-fn visible_rows(
-    rows: usize,
-    selected: usize,
-    row_pitch: i32,
-    available: i32,
-) -> std::ops::Range<usize> {
-    let capacity = if row_pitch <= 0 {
-        rows
-    } else {
-        (available / row_pitch).max(1) as usize
-    }
-    .min(rows)
-    .max(1);
-    let start = selected
-        .saturating_sub(capacity / 2)
-        .min(rows.saturating_sub(capacity));
-    start..start + capacity
-}
-
-fn panel_width(output_width: i32, scale: i32) -> i32 {
-    let maximum = ((f64::from(output_width) * MAX_WIDTH_SHARE) as i32).max(1);
-    PREFERRED_WIDTH.min(maximum).max(1).saturating_mul(scale)
-}
-
-fn maximum_panel_height(output_height: i32, scale: i32) -> i32 {
-    ((f64::from(output_height) * MAX_HEIGHT_SHARE) as i32)
-        .max(1)
-        .saturating_mul(scale)
-}
-
 fn center(
     origin: Point<i32, Logical>,
     output: Size<i32, Logical>,
@@ -305,20 +300,4 @@ fn center(
             ((output.w - panel.w) / 2).max(0),
             ((output.h - panel.h) / 2).max(0),
         ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::visible_rows;
-
-    #[test]
-    fn the_visible_run_always_contains_the_selection() {
-        // four rows fit, so a selection past them scrolls the run
-        assert_eq!(visible_rows(10, 0, 10, 40), 0..4);
-        assert_eq!(visible_rows(10, 5, 10, 40), 3..7);
-        assert_eq!(visible_rows(10, 9, 10, 40), 6..10);
-        // a panel with room for less than one row still draws the selection
-        assert_eq!(visible_rows(10, 7, 10, 0), 7..8);
-        assert_eq!(visible_rows(3, 2, 10, 400), 0..3);
-    }
 }
