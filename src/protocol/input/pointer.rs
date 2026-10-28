@@ -279,6 +279,14 @@ impl State {
                 .as_ref()
                 .is_some_and(|target| !self.layers.is_layer_root(&target.focus_surface));
             self.input.arm_click_reveal(managed.then_some(button));
+            if !self.is_session_locked() && !self.pointer().is_grabbed() {
+                let location = self.input.pointer_location;
+                let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
+                self.apply_keyboard_focus(change);
+                if output_changed {
+                    self.sync_workspace_protocol();
+                }
+            }
         }
         self.dispatch_pointer_button(&ButtonEvent {
             button,
@@ -289,16 +297,9 @@ impl State {
         if !self.is_session_locked()
             && state == ButtonState::Released
             && !self.pointer().is_grabbed()
+            && self.input.take_click_reveal(button)
         {
-            let location = self.input.pointer_location;
-            let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
-            self.apply_keyboard_focus(change);
-            if output_changed {
-                self.sync_workspace_protocol();
-            }
-            if self.input.take_click_reveal(button) {
-                self.reveal_clicked_window();
-            }
+            self.reveal_clicked_window();
         }
         if state == ButtonState::Pressed {
             self.focus_toplevel_under_pointer(target.as_ref());
