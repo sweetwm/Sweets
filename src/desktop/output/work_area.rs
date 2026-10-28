@@ -5,6 +5,16 @@ use crate::{
     layout::{LayoutEdges, LayoutRect},
 };
 
+impl OutputRecord {
+    pub(in crate::desktop) fn bounds_for_workspace(&self, workspace: WorkspaceRef) -> LayoutRect {
+        if workspace.is_special() {
+            self.bounds
+        } else {
+            self.work_area
+        }
+    }
+}
+
 impl DesktopState {
     pub(crate) fn set_output_work_areas(&mut self, work_areas: &[(String, LayoutRect)]) -> bool {
         let sources = self
@@ -75,13 +85,13 @@ impl DesktopState {
                 );
             }
             output.work_area = area;
-            changes.push((output_id, output.workspace, area));
+            changes.push((output.workspace, area));
         }
         if changes.is_empty() {
             return false;
         }
 
-        for (output_id, workspace, area) in changes {
+        for (workspace, area) in changes {
             let Some(workspace) = workspace else {
                 continue;
             };
@@ -99,14 +109,6 @@ impl DesktopState {
                 record.last_bounds = Some(area);
             }
             self.retile_workspace(workspace.into());
-            if self.special_output() == Some(output_id)
-                && let Some(special) = self.visible_special_ref()
-            {
-                if let Some(workspace) = self.workspace_mut(special) {
-                    workspace.last_bounds = Some(area);
-                }
-                self.retile_workspace(special);
-            }
         }
         true
     }

@@ -1403,7 +1403,7 @@ impl DesktopState {
     fn bounds_for_workspace(&self, id: WorkspaceRef) -> Option<LayoutRect> {
         self.output_id_for_workspace(id)
             .and_then(|output| self.outputs.iter().find(|record| record.id == output))
-            .map(|output| output.work_area)
+            .map(|output| output.bounds_for_workspace(id))
             .or_else(|| {
                 self.workspace(id)
                     .and_then(|workspace| workspace.last_bounds)
