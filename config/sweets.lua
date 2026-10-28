@@ -188,6 +188,9 @@ sweets.bind("MOD+Shift+M", "restore_minimized")
 
 -- Focus and movement
 
+-- Show the selected window beside the recent-windows list.
+-- sweets.recent_windows({ previews = true })
+
 -- MOD+J/K are emergency next/previous bindings.
 sweets.bind("MOD+H", "focus_left")
 sweets.bind("MOD+L", "focus_right")

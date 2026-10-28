@@ -35,6 +35,11 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             config.recent_windows_mut().set_enabled(enabled);
             Ok(())
         }
+        "previews" => {
+            let previews = boolean_value(value, "recent_windows.previews")?;
+            config.recent_windows_mut().set_previews(previews);
+            Ok(())
+        }
         "debounce" => {
             let millis = integer_value(value, "recent_windows.debounce", 0, DEBOUNCE_MAX_MILLIS)?;
             config.recent_windows_mut().set_debounce(millis as u16);

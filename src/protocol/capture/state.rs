@@ -145,7 +145,8 @@ impl State {
     ) -> bool {
         purpose.may_block()
             && (self.shell.output_has_block_out(output_name, purpose)
-                || self.layers.output_has_block_out(output_name, purpose))
+                || self.layers.output_has_block_out(output_name, purpose)
+                || self.switcher_preview_is_blocked(output_name, purpose))
     }
 
     pub(crate) fn capture_target_available(&self, target: &CaptureTarget) -> bool {

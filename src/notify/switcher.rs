@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
-    utils::{Logical, Point, Transform},
+    utils::{Logical, Point, Rectangle, Transform},
 };
 
 use super::worker;
@@ -13,6 +13,7 @@ use crate::{
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct SwitcherContent {
+    pub(crate) preview: Option<crate::desktop::ViewId>,
     pub(crate) rows: Vec<SwitcherRow>,
     pub(crate) selected: usize,
     pub(crate) theme: Option<String>,
@@ -38,6 +39,7 @@ impl SwitcherContent {
     /// builds panel rows with retained pixels and worker lookup identities
     pub(crate) fn new(entries: &[SwitcherEntry], selected: usize, icon_size: i32) -> Self {
         Self {
+            preview: None,
             rows: entries
                 .iter()
                 .map(|entry| SwitcherRow {
@@ -90,6 +92,8 @@ pub(crate) struct SwitcherOverlay {
 }
 
 struct Panel {
+    preview_background: smithay::backend::renderer::element::Id,
+    preview: Option<(crate::desktop::ViewId, Rectangle<i32, Logical>)>,
     output_name: String,
     location: Point<i32, Logical>,
     buffer: MemoryRenderBuffer,
@@ -193,6 +197,12 @@ impl SwitcherOverlay {
             return false;
         }
         self.panel = result.panel.map(|panel| Panel {
+            preview_background: smithay::backend::renderer::element::Id::new(),
+            preview: self
+                .content
+                .as_ref()
+                .and_then(|content| content.preview)
+                .zip(result.preview),
             output_name: panel.output_name,
             location: panel.location,
             buffer: MemoryRenderBuffer::from_slice(
@@ -204,7 +214,29 @@ impl SwitcherOverlay {
                 None,
             ),
         });
+        if let Some((id, output, bounds, _)) = self.preview() {
+            tracing::debug!(
+                window = id.number(),
+                output,
+                ?bounds,
+                "accepted switcher preview placement"
+            );
+        }
         self.panel.is_some()
+    }
+
+    pub(crate) fn preview(
+        &self,
+    ) -> Option<(
+        crate::desktop::ViewId,
+        &str,
+        Rectangle<i32, Logical>,
+        &smithay::backend::renderer::element::Id,
+    )> {
+        let panel = self.panel.as_ref()?;
+        let (id, bounds) = panel.preview?;
+        self.content.as_ref()?;
+        Some((id, &panel.output_name, bounds, &panel.preview_background))
     }
 
     pub(crate) fn scene_elements(&self) -> Vec<SceneElement> {
@@ -274,6 +306,7 @@ mod tests {
         assert!(overlay.apply(worker::SwitcherResult {
             revision: request.revision,
             panel: Some(rendered()),
+            preview: None,
         }));
     }
 
@@ -306,6 +339,7 @@ mod tests {
         assert!(!overlay.apply(worker::SwitcherResult {
             revision: first.revision,
             panel: Some(rendered()),
+            preview: None,
         }));
 
         let second = overlay

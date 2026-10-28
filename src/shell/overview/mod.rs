@@ -26,19 +26,9 @@ pub(crate) use viewport::OverviewScroll;
 use smithay::utils::{Logical, Point};
 
 use super::{SceneElement, ShellState};
-use crate::desktop::{
-    ViewId, WorkspaceId,
-    overview::{OverviewTile, TileProjection},
-};
+use crate::desktop::{ViewId, WorkspaceId, overview::OverviewTile};
 
 pub(in crate::shell) type OverviewPresentation = Vec<OverviewTile>;
-
-#[derive(Clone)]
-pub(crate) struct SceneProjectedRun {
-    pub(crate) output_name: String,
-    pub(crate) projection: TileProjection,
-    pub(crate) elements: Vec<SceneElement>,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct OverviewHit {

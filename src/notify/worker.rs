@@ -134,6 +134,7 @@ pub(crate) struct BindingsResult {
 }
 
 pub(crate) struct SwitcherResult {
+    pub(crate) preview: Option<smithay::utils::Rectangle<i32, Logical>>,
     pub(crate) revision: u64,
     pub(crate) panel: Option<RenderedOverlay>,
 }

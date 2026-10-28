@@ -69,6 +69,7 @@ impl State {
     }
 
     pub(in crate::protocol) fn finish_overview_change(&mut self) {
+        self.cancel_recent_windows(crate::switcher::SwitcherCancel::Overview);
         self.cancel_overview_click();
         self.deactivate_pointer_constraint(InputTime::now(), false);
         self.clear_text_input_focus();

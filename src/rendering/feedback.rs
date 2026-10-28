@@ -23,7 +23,11 @@ pub(crate) fn take_presentation_feedback(
     let mut feedback = OutputPresentationFeedback::new(output);
     let output_name = output.name();
     for run in elements.iter().filter_map(|element| match element {
-        SceneElement::Projected(run) if run.output_name == output_name => Some(run),
+        SceneElement::Projected(run)
+            if !run.role.is_preview() && run.output_name == output_name =>
+        {
+            Some(run)
+        }
         _ => None,
     }) {
         for surface in run.elements.iter().filter_map(|element| match element {

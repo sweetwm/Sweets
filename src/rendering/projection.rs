@@ -1,6 +1,7 @@
 use smithay::{
     backend::renderer::{
         element::{
+            Id, Kind,
             memory::MemoryRenderBufferRenderElement,
             render_elements,
             solid::SolidColorRenderElement,
@@ -93,7 +94,7 @@ impl OutputSceneRenderer {
         &self,
         renderer: &mut GlesRenderer,
         views: &ViewImageCache,
-        run: &crate::shell::overview::SceneProjectedRun,
+        run: &crate::shell::SceneProjectedRun,
         cursor: &CursorSnapshot,
         output: SceneOutput<'_>,
         refresh: &mut SnapshotRefresh,
@@ -126,8 +127,26 @@ impl OutputSceneRenderer {
                 self.animation_snapshot_stats(views),
             )
         });
-        let elements = self
-            .prepare_scene_elements(renderer, views, &run.elements, cursor, derived, refresh)
+        let backdrop = match &run.role {
+            crate::shell::ProjectionRole::Preview {
+                purpose,
+                background,
+                blocked,
+            } => {
+                let backdrop = preview_backdrop(background, clip, *purpose);
+                if *blocked {
+                    return vec![backdrop];
+                }
+                Some(backdrop)
+            }
+            crate::shell::ProjectionRole::Workspace => None,
+        };
+        let prepared =
+            self.prepare_scene_elements(renderer, views, &run.elements, cursor, derived, refresh);
+        if run.role.is_preview() && prepared.is_empty() {
+            return Vec::new();
+        }
+        let elements = prepared
             .into_iter()
             .filter_map(|element| {
                 let element = match element {
@@ -188,9 +207,21 @@ impl OutputSceneRenderer {
                 let element =
                     RelocateRenderElement::from_element(element, offset, Relocate::Relative);
                 CropRenderElement::from_element(element, output.scale, clip)
-                    .map(SceneRenderElement::from)
             })
             .collect::<Vec<_>>();
+        let mut elements = if let crate::shell::ProjectionRole::Preview { purpose, .. } = &run.role
+        {
+            elements
+                .into_iter()
+                .map(|element| super::representation::preview(element, *purpose).into())
+                .collect::<Vec<_>>()
+        } else {
+            elements
+                .into_iter()
+                .map(SceneRenderElement::from)
+                .collect::<Vec<_>>()
+        };
+        elements.extend(backdrop);
         if let Some((started, blur, snapshots)) = profile {
             tracing::debug!(
                 output = output.name,
@@ -203,4 +234,19 @@ impl OutputSceneRenderer {
         }
         elements
     }
+}
+
+fn preview_backdrop(
+    id: &Id,
+    geometry: Rectangle<i32, smithay::utils::Physical>,
+    purpose: crate::capture::ScenePurpose,
+) -> SceneRenderElement {
+    SolidColorRenderElement::new(
+        id.namespaced(super::representation::namespace(purpose)),
+        geometry,
+        smithay::backend::renderer::utils::CommitCounter::default(),
+        smithay::backend::renderer::Color32F::BLACK,
+        Kind::Unspecified,
+    )
+    .into()
 }

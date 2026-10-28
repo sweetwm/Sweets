@@ -17,6 +17,7 @@ const DEFAULT_FONT: &str = "Sans 11";
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecentWindowsConfig {
     enabled: bool,
+    previews: bool,
     debounce: u16,
     open_delay: u16,
     max_windows: u8,
@@ -32,6 +33,7 @@ impl Default for RecentWindowsConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            previews: false,
             debounce: 750,
             open_delay: 150,
             max_windows: 12,
@@ -49,6 +51,15 @@ impl RecentWindowsConfig {
     /// whether the switcher actions do anything at all
     pub fn enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// show the selected window's content beside the switcher rows
+    pub fn previews(&self) -> bool {
+        self.previews
+    }
+
+    pub(crate) fn set_previews(&mut self, previews: bool) {
+        self.previews = previews;
     }
 
     /// how long a focus must be held before it counts as recently used. A

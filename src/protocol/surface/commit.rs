@@ -68,7 +68,8 @@ impl CompositorHandler for State {
         let lock_commit = self.handle_session_lock_commit(surface);
         let cursor_changed = self.handle_cursor_surface_commit(surface);
         let dnd_icon_changed = self.handle_dnd_icon_commit(surface);
-        let was_visible = self.surface_is_visible(surface);
+        let was_visible =
+            self.surface_is_visible(surface) || self.switcher_preview_contains_surface(surface);
         self.popup_manager.commit(surface);
         let input_method_mapping_changed = self.handle_input_method_popup_commit(surface);
         let layer_commit = self.layers.handle_commit(surface);
@@ -151,7 +152,8 @@ impl CompositorHandler for State {
             || input_method_mapping_changed
             || layer_commit.redraw
             || was_visible
-            || self.surface_is_visible(surface);
+            || self.surface_is_visible(surface)
+            || self.switcher_preview_contains_surface(surface);
         self.redraw_requested |= redraw;
         let callback_requests = with_states(surface, |states| {
             states
@@ -169,7 +171,8 @@ impl CompositorHandler for State {
         let repair_pointer = self.surface_owns_pointer_target(surface);
         self.cancel_explicit_sync_surface(surface);
         self.forget_timing_surface(surface);
-        let was_visible = self.surface_is_visible(surface);
+        let was_visible =
+            self.surface_is_visible(surface) || self.switcher_preview_contains_surface(surface);
         self.xdg_foreign_surface_destroyed(surface);
         let input_method_popup_removed = self.remove_input_method_popup_surface(surface);
         self.pointer_surface_destroyed(surface);

@@ -1,4 +1,4 @@
-use crate::shell::{SceneElement, overview::SceneProjectedRun};
+use crate::shell::{SceneElement, SceneProjectedRun};
 use crate::{desktop::overview::OverviewTile, layout::LayoutRect};
 
 pub(super) fn append(
@@ -79,6 +79,7 @@ fn flush(
         .flat_map(|element| super::spill::elements(tile, element, strength, outputs))
         .collect::<Vec<_>>();
     elements.push(SceneElement::Projected(Box::new(SceneProjectedRun {
+        role: crate::shell::ProjectionRole::Workspace,
         output_name: tile.output_name.clone(),
         projection: tile.projection,
         elements: std::mem::take(run),

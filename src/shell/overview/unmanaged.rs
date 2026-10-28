@@ -55,7 +55,8 @@ impl ShellState {
             .unmanaged_x11_owner(&surface.surface)
             .and_then(|id| self.overview_ghost_projection(id))
             .unwrap_or(tile.projection);
-        SceneElement::Projected(Box::new(super::SceneProjectedRun {
+        SceneElement::Projected(Box::new(crate::shell::SceneProjectedRun {
+            role: crate::shell::ProjectionRole::Workspace,
             output_name: tile.output_name.clone(),
             projection,
             elements: vec![SceneElement::Surface(surface)],
