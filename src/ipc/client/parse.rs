@@ -2,10 +2,11 @@ use std::{collections::HashSet, ffi::OsString};
 
 use sweets_ipc::{
     Action, BatchQuery, BatchQueryItem, BindsQuery, CycleDirection, Direction, EventFilter,
-    EventReplayQuery, FocusedResize, InputId, LayoutKind, LayoutResetScope, OutputId, OutputPower,
-    PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection, Subscription,
-    WindowDirection, WindowFloating, WindowFullscreen, WindowIconQuery, WindowId, WindowMaximized,
-    WindowMinimized, WindowOutput, WindowWorkspace, WorkspaceId, WorkspaceSelector,
+    EventReplayQuery, FocusedResize, InputId, KeyboardLayoutTarget, LayoutKind, LayoutResetScope,
+    OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
+    Subscription, WindowDirection, WindowFloating, WindowFullscreen, WindowIconQuery, WindowId,
+    WindowMaximized, WindowMinimized, WindowOutput, WindowWorkspace, WorkspaceId,
+    WorkspaceSelector,
 };
 
 use super::Error;
@@ -58,6 +59,13 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         }),
         ["pointer"] => RequestKind::Pointer,
         ["keyboard"] => RequestKind::Keyboard,
+        ["keyboard-layout", target] => action(Action::SetKeyboardLayout(match *target {
+            "next" => KeyboardLayoutTarget::Cycle(CycleDirection::Next),
+            "previous" | "prev" => KeyboardLayoutTarget::Cycle(CycleDirection::Previous),
+            value => KeyboardLayoutTarget::Index(value.parse().map_err(|_| {
+                usage("keyboard layout must be a zero-based index, next or previous")
+            })?),
+        })),
         ["batch", items @ ..] => RequestKind::Batch(parse_batch(items)?),
         ["replay-events", after, filters @ ..] => {
             RequestKind::ReplayEvents(parse_event_cursor(after, filters, "event replay")?)
@@ -485,6 +493,7 @@ pub(super) fn help() -> &'static str {
         "  force-close | force-close-window WINDOW_ID\n",
         "  focus DIRECTION | focus-output DIRECTION\n",
         "  focus-output-id OUTPUT_ID\n",
+        "  keyboard-layout INDEX|next|previous\n",
         "  focus-window WINDOW_ID\n",
         "  move DIRECTION | move-to-output DIRECTION\n",
         "  move-to-output-keep-number DIRECTION\n",
@@ -526,6 +535,36 @@ mod tests {
         WindowFullscreen, WindowId, WindowMaximized, WindowMinimized, WindowOutput,
         WindowWorkspace, WorkspaceId, WorkspaceSelector,
     };
+
+    #[test]
+    fn keyboard_layout_preserves_zero_based_indices_and_rejects_bad_targets() {
+        use sweets_ipc::KeyboardLayoutTarget::{Cycle, Index};
+        for (word, target) in [
+            ("0", Index(0)),
+            ("3", Index(3)),
+            ("4294967295", Index(u32::MAX)),
+            ("next", Cycle(CycleDirection::Next)),
+            ("previous", Cycle(CycleDirection::Previous)),
+            ("prev", Cycle(CycleDirection::Previous)),
+        ] {
+            let command = parse(["keyboard-layout", word].into_iter().map(OsString::from))
+                .expect("layout target should parse");
+            assert_eq!(
+                command.request.request,
+                RequestKind::Action(Action::SetKeyboardLayout(target))
+            );
+        }
+        for arguments in [
+            vec!["keyboard-layout"],
+            vec!["keyboard-layout", "-1"],
+            vec!["keyboard-layout", "4294967296"],
+            vec!["keyboard-layout", "1.5"],
+            vec!["keyboard-layout", "next", "0"],
+            vec!["keyboard-layout", "unknown"],
+        ] {
+            assert!(parse(arguments.into_iter().map(OsString::from)).is_err());
+        }
+    }
 
     #[test]
     fn workspace_cycle_accepts_directions_and_rejects_invalid_arguments() {

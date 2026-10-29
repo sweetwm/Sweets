@@ -1,4 +1,4 @@
-.Dd October 12, 2026
+.Dd October 29, 2026
 .Dt SWEETS 1
 .Os
 .Sh NAME
@@ -73,6 +73,15 @@ Press Ctrl+C to stop.
 It requires the native backend and pauses while the screen is locked.
 .Cm input-activity
 queries the last published device ID in the active observation session.
+.Pp
+.Cm keyboard-layout
+.Ar INDEX|next|previous
+selects a compiled seat keyboard layout.
+Indices start at zero, as in the
+.Cm keyboard
+query.
+Selecting the active layout reports no change.
+IPC layout changes are refused while the screen is locked.
 .Sh CONFIGURATION
 Sweets loads the installed defaults first, then the personal file on top.
 Put only the values you want to change in the personal file.

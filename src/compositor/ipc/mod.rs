@@ -2,6 +2,7 @@ mod actions;
 mod activity;
 mod binds;
 mod events;
+mod keyboard;
 mod snapshots;
 
 use std::{collections::HashSet, io};

@@ -205,6 +205,24 @@ mod tests {
 
     #[test]
     fn keyboard_frames_reject_unknown_state_fields_and_retain_tracking_and_group() {
+        for target in [
+            crate::KeyboardLayoutTarget::Index(0),
+            crate::KeyboardLayoutTarget::Index(u32::MAX),
+            crate::KeyboardLayoutTarget::Cycle(crate::CycleDirection::Previous),
+        ] {
+            let request = Request {
+                version: PROTOCOL_VERSION,
+                id: 2,
+                request: RequestKind::Action(crate::Action::SetKeyboardLayout(target)),
+            };
+            let encoded = encode_request(&request).expect("layout action should encode");
+            assert_eq!(
+                FrameDecoder::new()
+                    .push(&encoded)
+                    .expect("layout action should decode"),
+                Some(request)
+            );
+        }
         let response = Response::success(
             1,
             crate::ResponseData::Keyboard(crate::KeyboardSnapshot {

@@ -65,6 +65,11 @@ impl State {
             return Ok(action_result(changed, action_message(changed)));
         }
 
+        if let Action::SetKeyboardLayout(target) = action {
+            let changed = self.ipc_set_keyboard_layout(target)?;
+            return Ok(action_result(changed, action_message(changed)));
+        }
+
         let before = self.action_fingerprint();
         let special = match action {
             Action::Close => {
@@ -278,10 +283,10 @@ impl State {
                 self.shutdown_requested = true;
                 Some((true, "clean shutdown requested"))
             }
-            Action::OutputPower(_) | Action::FocusOutputId(_) => {
+            Action::OutputPower(_) | Action::FocusOutputId(_) | Action::SetKeyboardLayout(_) => {
                 return Err(IpcError::new(
                     ErrorCode::Internal,
-                    "direct output action reached the general dispatcher",
+                    "direct action reached the general dispatcher",
                 ));
             }
         };
