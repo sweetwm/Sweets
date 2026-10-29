@@ -336,6 +336,7 @@ mod tests {
                 52,
                 ResponseData::Status(crate::StatusSnapshot {
                     gaming_mode: false,
+                    selected_output: inhibited.then(|| crate::OutputId("DP-2".to_owned())),
                     binding_mode: None,
                     shortcuts_inhibited: inhibited,
                     locked: crate::LockSnapshot { active: false },
@@ -362,6 +363,14 @@ mod tests {
             );
             let mut missing: serde_json::Value =
                 serde_json::from_slice(&encoded).expect("encoded response must be JSON");
+            assert_eq!(
+                missing["outcome"]["value"]["data"].get("selected_output"),
+                Some(&if inhibited {
+                    serde_json::json!("DP-2")
+                } else {
+                    serde_json::Value::Null
+                })
+            );
             missing["outcome"]["value"]["data"]
                 .as_object_mut()
                 .expect("status data must be an object")

@@ -27,6 +27,7 @@ pub(crate) struct ObservedState {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ObservedStatus {
     pub(crate) gaming_mode: bool,
+    pub(crate) selected_output: Option<OutputId>,
     pub(crate) binding_mode: Option<String>,
     pub(crate) shortcuts_inhibited: bool,
 }
@@ -229,7 +230,7 @@ fn config_event(config: &ConfigEvent) -> EventKind {
 #[cfg(test)]
 mod tests {
     use sweets_ipc::{
-        ConfigEvent, EventKind, LayoutKind, MasterPosition, WindowId, WorkspaceId,
+        ConfigEvent, EventKind, LayoutKind, MasterPosition, OutputId, WindowId, WorkspaceId,
         WorkspaceLocation, WorkspaceSnapshot,
     };
 
@@ -266,21 +267,40 @@ mod tests {
         for status in [
             super::ObservedStatus {
                 gaming_mode: true,
+                selected_output: None,
                 binding_mode: None,
                 shortcuts_inhibited: false,
             },
             super::ObservedStatus {
                 gaming_mode: true,
+                selected_output: None,
                 binding_mode: Some("resize".to_owned()),
                 shortcuts_inhibited: false,
             },
             super::ObservedStatus {
                 gaming_mode: true,
+                selected_output: None,
                 binding_mode: Some("resize".to_owned()),
                 shortcuts_inhibited: true,
             },
         ] {
             state.status = status;
+            let events = tracker.observe(state.clone());
+            assert!(matches!(events.as_slice(), [event] if event.event == EventKind::Status));
+            assert!(tracker.observe(state.clone()).is_empty());
+        }
+    }
+
+    #[test]
+    fn empty_output_selection_invalidates_status_without_changing_window_focus() {
+        let mut tracker = EventTracker::default();
+        let mut state = observed();
+        state.focus = None;
+        state.windows.clear();
+        state.metadata.clear();
+        tracker.seed(state.clone());
+        for selected in [Some("left"), Some("right"), None] {
+            state.status.selected_output = selected.map(|name| OutputId(name.to_owned()));
             let events = tracker.observe(state.clone());
             assert!(matches!(events.as_slice(), [event] if event.event == EventKind::Status));
             assert!(tracker.observe(state.clone()).is_empty());
@@ -575,6 +595,7 @@ mod tests {
             },
             status: super::ObservedStatus {
                 gaming_mode: false,
+                selected_output: None,
                 binding_mode: None,
                 shortcuts_inhibited: false,
             },

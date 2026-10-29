@@ -72,6 +72,9 @@ impl State {
     pub(super) fn ipc_runtime_status(&self) -> crate::ipc::ObservedStatus {
         crate::ipc::ObservedStatus {
             gaming_mode: self.gaming_mode,
+            selected_output: self
+                .selected_output_name()
+                .map(|name| OutputId(bounded(name))),
             binding_mode: self.binding_mode().map(bounded),
             shortcuts_inhibited: self.shortcuts_inhibited_for_keyboard_focus(),
         }

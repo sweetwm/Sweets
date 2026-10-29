@@ -283,6 +283,7 @@ impl State {
                 let runtime = self.ipc_runtime_status();
                 Ok(ResponseData::Status(StatusSnapshot {
                     gaming_mode: runtime.gaming_mode,
+                    selected_output: runtime.selected_output,
                     shortcuts_inhibited: runtime.shortcuts_inhibited,
                     locked: LockSnapshot {
                         active: self.is_session_locked(),

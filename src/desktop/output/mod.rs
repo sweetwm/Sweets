@@ -623,6 +623,11 @@ mod tests {
                 .and_then(|output| output.workspace),
             Some(workspace(1))
         );
+
+        desktop.sync_outputs(Vec::new());
+        assert_eq!(desktop.selected_output_name(), None);
+        desktop.sync_outputs(vec![output("right", 1_600)]);
+        assert_eq!(desktop.selected_output_name(), Some("right"));
     }
 
     #[test]
