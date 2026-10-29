@@ -40,7 +40,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 63;
+pub const PROTOCOL_VERSION: u16 = 64;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
@@ -469,6 +469,8 @@ pub struct StatusSnapshot {
     pub backend: BackendSnapshot,
     pub explicit_sync: ExplicitSyncSnapshot,
     pub gaming_mode: bool,
+    /// enabled output selected for actions, even when empty or powered off
+    pub selected_output: Option<OutputId>,
     /// whether the focused surface currently inhibits ordinary keyboard shortcuts
     pub shortcuts_inhibited: bool,
     /// active binding mode, absent while the default set is active
