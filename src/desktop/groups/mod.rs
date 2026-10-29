@@ -143,6 +143,10 @@ impl DesktopState {
         true
     }
 
+    pub(crate) fn tab_middle_click_close(&self) -> bool {
+        self.tabs.middle_click_close()
+    }
+
     fn group_action_view(&self, action: &str) -> Option<ViewId> {
         let focused = self.focused();
         let reason = match focused {

@@ -13,6 +13,14 @@ use crate::desktop::{CycleDirection, TabBar, ViewId};
 pub(super) use visual::TabVisuals;
 
 impl ShellState {
+    pub(crate) fn close_tab_on_middle_click(&mut self, id: ViewId) {
+        if !self.desktop.tab_middle_click_close() {
+            tracing::debug!(?id, "tab middle-click closing is disabled");
+            return;
+        }
+        self.close_toplevel_by_id(id);
+    }
+
     pub(crate) fn replace_tabs_paints(&mut self, config: sweets_config::TabsConfig) {
         self.desktop.replace_tabs(config.clone());
         self.replace_presented_tab_paints(config);
