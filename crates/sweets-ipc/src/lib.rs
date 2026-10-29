@@ -40,7 +40,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 66;
+pub const PROTOCOL_VERSION: u16 = 67;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
@@ -223,6 +223,8 @@ pub enum Action {
     Reload,
     SetGamingMode(bool),
     ToggleGamingMode,
+    /// selects an exact mode name from the accepted configuration, or `default`.
+    SetBindingMode(String),
     ResetBindingMode,
     OutputPower(OutputPower),
     Quit,

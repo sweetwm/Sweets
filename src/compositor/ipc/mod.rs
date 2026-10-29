@@ -1,5 +1,6 @@
 mod actions;
 mod activity;
+mod binding_mode;
 mod binds;
 mod events;
 mod keyboard;

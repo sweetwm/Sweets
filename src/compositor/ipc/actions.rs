@@ -20,6 +20,7 @@ use super::{State, bounded, validate_output_id};
 impl State {
     pub(super) fn ipc_action(&mut self, action: Action) -> Result<ActionResult, IpcError> {
         if self.is_session_locked() && !matches!(action, Action::Quit) {
+            tracing::debug!("IPC action refused while the secure session lock is active");
             return Err(IpcError::new(
                 ErrorCode::Locked,
                 "action is suppressed while the secure session lock is active",
@@ -67,6 +68,11 @@ impl State {
 
         if let Action::SetKeyboardLayout(target) = action {
             let changed = self.ipc_set_keyboard_layout(target)?;
+            return Ok(action_result(changed, action_message(changed)));
+        }
+
+        if let Action::SetBindingMode(name) = &action {
+            let changed = self.ipc_set_binding_mode(name)?;
             return Ok(action_result(changed, action_message(changed)));
         }
 
@@ -283,7 +289,10 @@ impl State {
                 self.shutdown_requested = true;
                 Some((true, "clean shutdown requested"))
             }
-            Action::OutputPower(_) | Action::FocusOutputId(_) | Action::SetKeyboardLayout(_) => {
+            Action::OutputPower(_)
+            | Action::FocusOutputId(_)
+            | Action::SetKeyboardLayout(_)
+            | Action::SetBindingMode(_) => {
                 return Err(IpcError::new(
                     ErrorCode::Internal,
                     "direct action reached the general dispatcher",

@@ -208,6 +208,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["gaming-mode", "on"] => action(Action::SetGamingMode(true)),
         ["gaming-mode", "off"] => action(Action::SetGamingMode(false)),
         ["gaming-mode", "toggle"] => action(Action::ToggleGamingMode),
+        ["set-binding-mode", name] => action(Action::SetBindingMode((*name).to_owned())),
         ["reset-binding-mode"] => action(Action::ResetBindingMode),
         ["output-power", output, power] => action(Action::OutputPower(OutputPower {
             output: OutputId(bounded(output, "output name")?),
@@ -511,6 +512,7 @@ pub(super) fn help() -> &'static str {
         "  toggle-fullscreen | toggle-windowed-fullscreen | toggle-maximize\n",
         "  minimize | restore-minimized | reload | quit\n",
         "  gaming-mode on|off|toggle\n",
+        "  set-binding-mode NAME\n",
         "  reset-binding-mode\n",
         "  layout LAYOUT | cycle-layout [next|previous]\n",
         "  reset-layout [current|all]\n",

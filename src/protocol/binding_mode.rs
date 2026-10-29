@@ -3,8 +3,7 @@ use tracing::{debug, info};
 use super::State;
 use crate::notify::{IndicatorOutputSpec, ModeIndicatorRequest, ModeIndicatorResult, output_spec};
 
-/// why the active binding set changed, so a mode a user cannot leave by hand
-/// can be traced to whichever escape hatch rescued them
+/// identifies the escape hatch that reset the binding mode.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum BindingModeReset {
     SessionLock,
@@ -28,21 +27,19 @@ impl State {
         self.input.binding_mode()
     }
 
-    /// selects one binding set from a matched `mode` action
-    pub(crate) fn set_binding_mode(&mut self, index: sweets_config::BindingModeIndex) {
+    /// selects one binding set and reports whether it changed.
+    pub(crate) fn set_binding_mode(&mut self, index: sweets_config::BindingModeIndex) -> bool {
         if !self.input.set_binding_mode(index) {
-            return;
+            return false;
         }
         self.announce_binding_mode();
+        true
     }
 
-    /// returns to the default set. This is the escape hatch a mode whose own
-    /// exit binding is wrong is left by, so every path into it is recorded
+    /// returns to the default set and records the escape hatch.
     pub(crate) fn reset_binding_mode(&mut self, reset: BindingModeReset) -> bool {
         self.window_cycle = None;
         let Some(left) = self.input.binding_mode().map(str::to_owned) else {
-            // already the default set, so a reset is silent rather than noise
-            // on every lock and reload
             return false;
         };
         if !self.input.reset_binding_mode() {

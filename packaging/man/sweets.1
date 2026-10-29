@@ -82,6 +82,18 @@ Indices start at zero, as in the
 query.
 Selecting the active layout reports no change.
 IPC layout changes are refused while the screen is locked.
+.Pp
+.Cm set-binding-mode
+.Ar NAME
+enters an existing mode from the configuration.
+Names match exactly.
+Use
+.Cm set-binding-mode default
+or
+.Cm reset-binding-mode
+to return to normal bindings.
+Selecting the active mode reports no change.
+Mode changes are refused while the screen is locked.
 .Sh CONFIGURATION
 Sweets loads the installed defaults first, then the personal file on top.
 Put only the values you want to change in the personal file.
