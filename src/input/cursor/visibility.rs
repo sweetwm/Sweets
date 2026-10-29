@@ -8,6 +8,8 @@ pub(in crate::input) enum CursorHiddenBy {
     KeyPress,
     /// the pointer rested for `cursor.inactive_timeout`
     Inactivity,
+    /// an explicit hide action owns visibility until show or physical pointer input
+    Manual,
 }
 
 /// which hide policies the accepted configuration currently enables
@@ -24,6 +26,7 @@ impl CursorHidePolicies {
             CursorHiddenBy::Follow => self.follow,
             CursorHiddenBy::KeyPress => self.key_press,
             CursorHiddenBy::Inactivity => self.inactivity,
+            CursorHiddenBy::Manual => true,
         }
     }
 }
@@ -47,22 +50,25 @@ impl CursorVisibility {
             Self::Hidden(CursorHiddenBy::Follow) => "hidden_after_follow",
             Self::Hidden(CursorHiddenBy::KeyPress) => "hidden_after_key_press",
             Self::Hidden(CursorHiddenBy::Inactivity) => "hidden_after_inactivity",
+            Self::Hidden(CursorHiddenBy::Manual) => "hidden_manually",
         }
     }
 
+    pub(in crate::input) fn manually_hidden() -> Self {
+        Self::Hidden(CursorHiddenBy::Manual)
+    }
+
     pub(in crate::input) fn after_follow(self, hide_when_following: bool) -> Self {
-        if hide_when_following {
+        if hide_when_following && self != Self::manually_hidden() {
             Self::Hidden(CursorHiddenBy::Follow)
         } else {
-            // a follow that does not hide still ends its own hide, but must
-            // leave another cause alone: the key press that requested the
-            // follow is exactly what asked for that one
+            // A non-hiding follow clears only the hide it owns.
             self.revealed_from(CursorHiddenBy::Follow)
         }
     }
 
     pub(in crate::input) fn after_key_press(self, hide_on_key_press: bool) -> Self {
-        if hide_on_key_press {
+        if hide_on_key_press && self != Self::manually_hidden() {
             Self::Hidden(CursorHiddenBy::KeyPress)
         } else {
             // typing never reveals. Only physical pointer input does
@@ -71,7 +77,7 @@ impl CursorVisibility {
     }
 
     pub(in crate::input) fn after_inactivity(self, inactivity_enabled: bool) -> Self {
-        if inactivity_enabled {
+        if inactivity_enabled && self != Self::manually_hidden() {
             Self::Hidden(CursorHiddenBy::Inactivity)
         } else {
             // a deadline the policy no longer owns must not act
@@ -197,6 +203,27 @@ mod tests {
         assert_eq!(KEY_PRESS.after_follow(false), KEY_PRESS);
         assert_eq!(INACTIVITY.after_follow(false), INACTIVITY);
         assert_eq!(FOLLOW.after_follow(false), CursorVisibility::Visible);
+    }
+
+    #[test]
+    fn manual_hiding_survives_automatic_causes_and_policy_removal() {
+        let manual = CursorVisibility::manually_hidden();
+        let hidden = manual
+            .after_follow(true)
+            .after_key_press(true)
+            .after_inactivity(true)
+            .after_follow(false)
+            .after_pointer_activity(InputOrigin::VirtualPointer)
+            .after_policy_change(CursorHidePolicies {
+                follow: false,
+                key_press: false,
+                inactivity: false,
+            });
+        assert_eq!(hidden, manual);
+        assert_eq!(
+            hidden.after_pointer_activity(InputOrigin::Physical),
+            CursorVisibility::Visible
+        );
     }
 
     #[test]

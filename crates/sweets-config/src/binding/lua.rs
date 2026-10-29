@@ -666,6 +666,10 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::ReloadConfig
     } else if name.eq_ignore_ascii_case("dismiss_error") {
         BindingAction::DismissError
+    } else if name.eq_ignore_ascii_case("hide_cursor") {
+        BindingAction::HideCursor
+    } else if name.eq_ignore_ascii_case("show_cursor") {
+        BindingAction::ShowCursor
     } else if name.eq_ignore_ascii_case("show_bindings") {
         BindingAction::ShowBindings
     } else if name.eq_ignore_ascii_case("toggle_shortcuts_inhibit") {
