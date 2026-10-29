@@ -6,12 +6,23 @@ use tracing::debug;
 
 use super::State;
 
-/// what one keyboard_layout binding did to the seat's XKB group
+/// Result of selecting a seat XKB group.
 enum Outcome {
-    Selected { index: u32, name: String },
+    Selected {
+        index: u32,
+        name: String,
+        changed: bool,
+    },
     SingleLayout,
-    OutOfRange { requested: u8, layouts: usize },
+    OutOfRange {
+        requested: u8,
+        layouts: usize,
+    },
 }
+
+/// The requested position is absent from the compiled seat keymap.
+#[derive(Debug)]
+pub(crate) struct InvalidKeyboardLayout;
 
 impl State {
     pub(in crate::protocol) fn remember_current_keyboard_layout(&mut self) {
@@ -46,12 +57,21 @@ impl State {
         });
     }
 
-    /// selects the active XKB group. The keymap is untouched, so this is not a
-    /// keyboard reload: it moves the group later key presses are looked up in
-    pub(crate) fn set_keyboard_layout(&mut self, target: KeyboardLayoutTarget) {
+    /// Selects the seat group without recompiling its keymap; returns whether it changed.
+    pub(crate) fn set_keyboard_layout(
+        &mut self,
+        target: KeyboardLayoutTarget,
+    ) -> Result<bool, InvalidKeyboardLayout> {
         let keyboard = self.keyboard.clone();
         let outcome = keyboard.with_xkb_state(self, |mut context| {
-            let layouts = with_xkb(context.xkb(), |xkb| xkb.layouts().count());
+            let (before, layouts) = with_xkb(context.xkb(), |xkb| {
+                (xkb.active_layout(), xkb.layouts().count())
+            });
+            if let KeyboardLayoutTarget::Index(requested) = target {
+                if requested == 0 || usize::from(requested) > layouts {
+                    return Outcome::OutOfRange { requested, layouts };
+                }
+            }
             if layouts < 2 {
                 return Outcome::SingleLayout;
             }
@@ -61,41 +81,47 @@ impl State {
                     context.cycle_prev_layout();
                 }
                 KeyboardLayoutTarget::Index(requested) => {
-                    let index = usize::from(requested);
-                    if index > layouts {
-                        return Outcome::OutOfRange { requested, layouts };
+                    // Lua indices are one-based; the seat's XKB group is zero-based.
+                    let selected = Layout(u32::from(requested) - 1);
+                    if selected != before {
+                        context.set_layout(selected);
                     }
-                    // the configured index is one-based, the XKB group is not
-                    context.set_layout(Layout(u32::from(requested) - 1));
                 }
             }
             with_xkb(context.xkb(), |xkb| {
                 let active = xkb.active_layout();
                 Outcome::Selected {
                     index: active.0 + 1,
+                    changed: active != before,
                     name: xkb.layout_name(active).to_owned(),
                 }
             })
         });
         match outcome {
-            Outcome::Selected { index, name } => {
-                debug!(index, layout = %name, "selected a keyboard layout");
+            Outcome::Selected {
+                index,
+                name,
+                changed,
+            } => {
+                debug!(index, layout = %name, changed, "selected a keyboard layout");
+                Ok(changed)
             }
             Outcome::SingleLayout => {
                 debug!("keyboard_layout did nothing: the keymap holds one layout");
+                Ok(false)
             }
             Outcome::OutOfRange { requested, layouts } => {
                 debug!(
                     requested,
                     layouts, "keyboard_layout did nothing: no layout at that index"
                 );
+                Err(InvalidKeyboardLayout)
             }
         }
     }
 }
 
-/// XkbContext::set_layout takes the same lock, so every read here has to
-/// release it before the caller can select anything
+// Selecting a layout takes this same non-reentrant lock.
 fn with_xkb<T>(xkb: &Mutex<Xkb>, read: impl FnOnce(&Xkb) -> T) -> T {
     match xkb.lock() {
         Ok(xkb) => read(&xkb),

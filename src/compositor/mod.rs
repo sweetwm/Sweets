@@ -776,7 +776,7 @@ impl State {
                     self.backend.toggle_input(&selector);
                 }
                 input::Action::SetKeyboardLayout(target) => {
-                    self.set_keyboard_layout(target);
+                    let _ = self.set_keyboard_layout(target);
                 }
             }
         }

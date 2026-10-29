@@ -40,7 +40,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 65;
+pub const PROTOCOL_VERSION: u16 = 66;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
@@ -183,8 +183,10 @@ pub enum Action {
     Focus(Direction),
     FocusWindow(WindowId),
     FocusOutput(Direction),
-    /// Selects the exact live output ID returned by `outputs`.
+    /// selects the exact live output ID returned by `outputs`
     FocusOutputId(OutputId),
+    /// selects a compiled seat layout using a zero-based index or cycle direction
+    SetKeyboardLayout(KeyboardLayoutTarget),
     Move(Direction),
     MoveToOutput(Direction),
     MoveToOutputKeepNumber(Direction),
@@ -310,6 +312,16 @@ pub enum MasterPosition {
 pub enum CycleDirection {
     Next,
     Previous,
+}
+
+/// a compiled seat layout, indexed like `KeyboardSnapshot::active_layout`
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyboardLayoutTarget {
+    /// zero-based position in the compiled seat keymap
+    Index(u32),
+    /// selects the next or previous layout, wrapping at either end
+    Cycle(CycleDirection),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
