@@ -192,6 +192,8 @@ pub struct WindowSnapshot {
     pub output: Option<OutputId>,
     pub active: bool,
     pub floating: bool,
+    /// global logical outer target, including borders but excluding tab chrome and gaps
+    pub target_geometry: Option<WindowGeometrySnapshot>,
     /// logical raw-run membership, including minimized members, not a render sample
     pub group: Option<WindowGroupSnapshot>,
     pub pinned: bool,
@@ -204,6 +206,16 @@ pub struct WindowSnapshot {
     pub unresponsive: bool,
     pub idle_inhibit: bool,
     pub icon: Option<WindowIconSnapshot>,
+}
+
+/// a logical target, independent of animation progress and committed client size
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowGeometrySnapshot {
+    /// global logical coordinates, including the scrolling camera offset
+    pub position: (i32, i32),
+    /// outer logical dimensions, including compositor borders
+    pub size: (i32, i32),
 }
 
 /// one window's place in its logical tab group
