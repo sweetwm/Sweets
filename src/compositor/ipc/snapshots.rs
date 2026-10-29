@@ -462,6 +462,8 @@ pub(super) fn capabilities() -> Capabilities {
             "focus_output",
             "focus_output_id",
             "set_keyboard_layout",
+            "set_binding_mode",
+            "reset_binding_mode",
             "move",
             "move_to_output",
             "move_to_output_keep_number",

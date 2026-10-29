@@ -204,6 +204,35 @@ mod tests {
     }
 
     #[test]
+    fn binding_mode_actions_preserve_exact_names_and_require_string_targets() {
+        for name in ["resize", "Resize", "default", ""] {
+            let request = Request {
+                version: PROTOCOL_VERSION,
+                id: 9,
+                request: RequestKind::Action(Action::SetBindingMode(name.to_owned())),
+            };
+            let encoded = encode_request(&request).expect("mode action should encode");
+            assert_eq!(
+                FrameDecoder::new()
+                    .push(&encoded)
+                    .expect("mode action should decode"),
+                Some(request)
+            );
+        }
+        for target in ["null", "3", "{}", "[]"] {
+            let frame = serde_json::json!({
+                "version": PROTOCOL_VERSION,
+                "id": 9,
+                "request": {"action": {"set_binding_mode":
+                    serde_json::from_str::<serde_json::Value>(target).expect("valid JSON")}},
+            })
+            .to_string()
+                + "\n";
+            assert!(FrameDecoder::new().push(frame.as_bytes()).is_err());
+        }
+    }
+
+    #[test]
     fn keyboard_frames_reject_unknown_state_fields_and_retain_tracking_and_group() {
         for target in [
             crate::KeyboardLayoutTarget::Index(0),
