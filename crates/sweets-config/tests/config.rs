@@ -666,6 +666,8 @@ fn named_output_binding_keeps_description_arguments_and_rejects_invalid_selector
 fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_config::ConfigError>
 {
     for (name, expected) in [
+        ("hide_cursor", BindingAction::HideCursor),
+        ("show_cursor", BindingAction::ShowCursor),
         ("focus_last", BindingAction::FocusLast),
         (
             "focus_prev",
@@ -788,6 +790,8 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
     for invalid in [
         br#"sweets.bind("MOD+Tab", "focus_latest")"#.as_slice(),
         br#"sweets.bind("MOD+Tab", "focus_last", 1)"#.as_slice(),
+        br#"sweets.bind("F6", "hide_cursor", true)"#.as_slice(),
+        br#"sweets.bind("F7", "show_cursor", "yes")"#.as_slice(),
         br#"sweets.bind("MOD+Tab", "center_window", "yes")"#.as_slice(),
         // Floating action names must not fall through to the tiled direction prefix.
         br#"sweets.bind("MOD+Tab", "move_floating_out")"#.as_slice(),

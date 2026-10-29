@@ -328,6 +328,15 @@ impl InputState {
         self.cursor_visibility.log_name()
     }
 
+    pub(crate) fn hide_cursor(&mut self) -> bool {
+        self.replace_cursor_visibility(CursorVisibility::manually_hidden())
+    }
+
+    pub(crate) fn show_cursor(&mut self) -> bool {
+        self.inactivity.restart();
+        self.replace_cursor_visibility(CursorVisibility::Visible)
+    }
+
     pub(crate) fn apply_follow_cursor_visibility(&mut self) -> bool {
         let visibility = self
             .cursor_visibility

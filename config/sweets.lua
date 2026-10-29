@@ -143,6 +143,9 @@ sweets.cursor({
     inactive_timeout = 0,
 })
 
+-- sweets.bind("MOD+Ctrl+F6", "hide_cursor")
+-- sweets.bind("MOD+Ctrl+F7", "show_cursor")
+
 sweets.pointer({
     focus_follows_mouse = true,
     follow_focus = true,

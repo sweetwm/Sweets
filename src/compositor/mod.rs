@@ -386,6 +386,8 @@ impl State {
             }
             match queued.action {
                 input::Action::Noop => {}
+                input::Action::HideCursor => self.hide_cursor(),
+                input::Action::ShowCursor => self.show_cursor(),
                 input::Action::ChangeVt(vt) => {
                     if self.backend.native_mut().is_none() {
                         debug!(

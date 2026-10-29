@@ -290,6 +290,10 @@ pub enum BindingAction {
     DismissError,
     /// opens the overlay listing the active binding set
     ShowBindings,
+    /// hides the cursor until physical pointer activity or an explicit show
+    HideCursor,
+    /// shows the cursor and restarts its inactivity deadline
+    ShowCursor,
     SetMode(BindingModeIndex),
     ToggleShortcutsInhibit,
     /// flips whether the devices a selector matches deliver input

@@ -39,6 +39,8 @@ impl BindingAction {
             Self::ReloadConfig => "reload",
             Self::DismissError => "dismiss_error",
             Self::ShowBindings => "show_bindings",
+            Self::HideCursor => "hide_cursor",
+            Self::ShowCursor => "show_cursor",
             Self::SetMode(_) => "mode",
             Self::ToggleShortcutsInhibit => "toggle_shortcuts_inhibit",
             Self::ToggleInput(_) => "toggle_input",

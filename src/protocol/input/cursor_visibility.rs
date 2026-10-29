@@ -5,6 +5,16 @@ use crate::input::{CursorInactivityDeadline, CursorInactivityTimerUpdate, InputO
 use super::State;
 
 impl State {
+    pub(crate) fn hide_cursor(&mut self) {
+        let changed = self.input.hide_cursor();
+        self.finish_cursor_visibility_change(changed);
+    }
+
+    pub(crate) fn show_cursor(&mut self) {
+        let changed = self.input.show_cursor();
+        self.finish_cursor_visibility_change(changed);
+    }
+
     pub(super) fn reveal_cursor_after_pointer_activity(&mut self, origin: InputOrigin) {
         let changed = self.input.reveal_cursor_after_pointer_activity(origin);
         self.finish_cursor_visibility_change(changed);

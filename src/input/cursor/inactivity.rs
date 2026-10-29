@@ -69,6 +69,12 @@ impl CursorInactivity {
         }
     }
 
+    /// restart the deadline after an explicit show without recording seat activity
+    pub(in crate::input) fn restart(&mut self) {
+        self.disarm();
+        self.refresh(true);
+    }
+
     pub(in crate::input) fn handle_timeout(
         &mut self,
         revision: u64,
@@ -198,6 +204,24 @@ mod tests {
         assert!(matches!(
             inactivity.handle_timeout(revision, Instant::now() + TIMEOUT),
             CursorInactivityDeadline::Stale
+        ));
+    }
+
+    #[test]
+    fn explicit_show_retires_an_armed_deadline_and_grants_the_full_timeout() {
+        let (mut inactivity, old_revision) = armed();
+        inactivity.record_activity(Instant::now() - TIMEOUT);
+        let before_show = Instant::now();
+        inactivity.restart();
+        let (revision, delay) = scheduled(inactivity.take_update());
+        assert_eq!(delay, TIMEOUT);
+        assert!(matches!(
+            inactivity.handle_timeout(old_revision, before_show + TIMEOUT),
+            CursorInactivityDeadline::Stale
+        ));
+        assert!(matches!(
+            inactivity.handle_timeout(revision, before_show + Duration::from_secs(1)),
+            CursorInactivityDeadline::Pending(remaining) if remaining >= Duration::from_secs(4)
         ));
     }
 
