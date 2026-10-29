@@ -534,27 +534,32 @@ impl State {
             );
             return;
         };
+        let name = name.to_owned();
+        debug!(?selector, output = name, "output focus selector resolved");
+        self.focus_output_named(&name);
+    }
+
+    pub(crate) fn focus_output_named(&mut self, name: &str) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
         if !self.output_is_powered(name) {
             debug!(
-                ?selector,
                 output = name,
                 "output focus ignored: monitor is powered off"
             );
-            return;
+            return false;
         }
         if self.selected_output_name() == Some(name) {
             debug!(
-                ?selector,
                 output = name,
                 "output focus ignored: monitor is already selected"
             );
-            return;
+            return false;
         }
-        let name = name.to_owned();
-        debug!(?selector, output = name, "output focus selector resolved");
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
-        let change = self.shell.focus_output_named(&name);
+        let change = self.shell.focus_output_named(name);
         let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
         self.sync_workspace_protocol();
@@ -564,6 +569,7 @@ impl State {
             self.follow_focused_toplevel();
         }
         self.redraw_requested = true;
+        self.selected_output_name() == Some(name) || focus_changed
     }
 
     pub(crate) fn focus_output(&mut self, direction: Direction) {

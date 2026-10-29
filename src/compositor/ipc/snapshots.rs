@@ -460,6 +460,7 @@ pub(super) fn capabilities() -> Capabilities {
             "focus",
             "focus_window",
             "focus_output",
+            "focus_output_id",
             "move",
             "move_to_output",
             "move_to_output_keep_number",

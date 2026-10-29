@@ -40,7 +40,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 64;
+pub const PROTOCOL_VERSION: u16 = 65;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
@@ -183,6 +183,8 @@ pub enum Action {
     Focus(Direction),
     FocusWindow(WindowId),
     FocusOutput(Direction),
+    /// Selects the exact live output ID returned by `outputs`.
+    FocusOutputId(OutputId),
     Move(Direction),
     MoveToOutput(Direction),
     MoveToOutputKeepNumber(Direction),

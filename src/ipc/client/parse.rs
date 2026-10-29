@@ -109,6 +109,10 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["focus", direction] => action(Action::Focus(parse_direction(direction)?)),
         ["focus-window", window] => action(Action::FocusWindow(parse_window(window)?)),
         ["focus-output", direction] => action(Action::FocusOutput(parse_direction(direction)?)),
+        ["focus-output-id", output] => action(Action::FocusOutputId(OutputId(bounded(
+            output,
+            "output ID",
+        )?))),
         ["move", direction] => action(Action::Move(parse_direction(direction)?)),
         ["move-to-output", direction] => action(Action::MoveToOutput(parse_direction(direction)?)),
         ["move-to-output-keep-number", direction] => {
@@ -480,6 +484,7 @@ pub(super) fn help() -> &'static str {
         "  close | close-window WINDOW_ID\n",
         "  force-close | force-close-window WINDOW_ID\n",
         "  focus DIRECTION | focus-output DIRECTION\n",
+        "  focus-output-id OUTPUT_ID\n",
         "  focus-window WINDOW_ID\n",
         "  move DIRECTION | move-to-output DIRECTION\n",
         "  move-to-output-keep-number DIRECTION\n",
