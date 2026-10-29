@@ -207,7 +207,7 @@ impl State {
                     } else {
                         self.input.suppress_button(button);
                         if button == 0x112 {
-                            self.shell.close_toplevel_by_id(tab);
+                            self.shell.close_tab_on_middle_click(tab);
                         }
                     }
                 } else {

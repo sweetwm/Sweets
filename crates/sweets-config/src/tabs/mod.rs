@@ -3,10 +3,11 @@ pub(crate) mod lua;
 use crate::{BorderConfig, BorderPaint, Rgba};
 use std::sync::Arc;
 
-/// Geometry, paints and labels of the compositor-owned tab bar.
+/// appearance and interaction settings for the compositor-owned tab bar
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TabsConfig {
     pub(crate) new_window: TabNewWindow,
+    pub(crate) middle_click_close: bool,
     pub(crate) font: Arc<str>,
     pub(crate) text: [Rgba; 4],
     pub(crate) align: TabAlign,
@@ -44,6 +45,10 @@ impl TabsConfig {
     /// Whether a new tiled window may join the destination's focused group.
     pub fn new_window(&self) -> TabNewWindow {
         self.new_window
+    }
+
+    pub fn middle_click_close(&self) -> bool {
+        self.middle_click_close
     }
 
     pub fn font(&self) -> &str {
@@ -111,6 +116,7 @@ impl Default for TabsConfig {
         let border = BorderConfig::default();
         Self {
             new_window: TabNewWindow::Tile,
+            middle_click_close: true,
             font: Arc::from("Sans 10"),
             text: [Rgba::new(255, 255, 255, 255); 4],
             align: TabAlign::Left,

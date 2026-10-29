@@ -36,6 +36,9 @@ pub(crate) fn install(
                         config.font = font.into();
                     }
                     "icons" => config.icons = boolean_value(value, "tabs.icons")?,
+                    "middle_click_close" => {
+                        config.middle_click_close = boolean_value(value, "tabs.middle_click_close")?
+                    }
                     "align" => {
                         config.align = match string_value(value, "tabs.align")?.as_str() {
                             "left" => super::TabAlign::Left,
