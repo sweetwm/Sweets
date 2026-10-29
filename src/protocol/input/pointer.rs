@@ -375,6 +375,11 @@ impl State {
         self.note_bindings_overlay_input();
         let target = self.update_pointer_focus_inner(frame.time, false).target;
         if let Some(hit) = target.as_ref().and_then(|target| target.tab) {
+            if !self.shell.tab_scroll_to_switch() {
+                self.input.forget_tab_scroll();
+                debug!("tab wheel switching is disabled");
+                return None;
+            }
             if let Some(tab) = hit.member()
                 && let Some(direction) = self.input.tab_scroll_direction(&frame)
             {
@@ -762,7 +767,11 @@ impl State {
             self.set_cursor_image(CursorImageStatus::default_named());
         }
         let tab = target.as_ref().is_some_and(|target| target.tab.is_some());
-        let tab_changed = self.input.set_tab_cursor(tab);
+        let member = target
+            .as_ref()
+            .and_then(|target| target.tab)
+            .and_then(|hit| hit.member());
+        let tab_changed = self.input.set_tab_cursor(tab, member);
         self.sync_border_resize_cursor_for(target.as_ref().and_then(|target| target.resize_edge));
         if tab && tab_changed {
             self.set_cursor_image(CursorImageStatus::default_named());

@@ -39,6 +39,9 @@ pub(crate) fn install(
                     "middle_click_close" => {
                         config.middle_click_close = boolean_value(value, "tabs.middle_click_close")?
                     }
+                    "scroll_to_switch" => {
+                        config.scroll_to_switch = boolean_value(value, "tabs.scroll_to_switch")?
+                    }
                     "align" => {
                         config.align = match string_value(value, "tabs.align")?.as_str() {
                             "left" => super::TabAlign::Left,
