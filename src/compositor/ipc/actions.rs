@@ -38,6 +38,32 @@ impl State {
                 })?;
             return Ok(action_result(changed, "output power request applied"));
         }
+        if let Action::FocusOutputId(output) = &action {
+            validate_output_id(&output.0)?;
+            let target = self
+                .output_management_snapshot()
+                .iter()
+                .find(|target| target.name == output.0)
+                .ok_or_else(|| {
+                    tracing::debug!(
+                        output = output.0,
+                        "output focus refused: output ID was not found"
+                    );
+                    IpcError::new(ErrorCode::NotFound, "output ID was not found")
+                })?;
+            if !target.enabled || !self.output_is_powered(&output.0) {
+                tracing::debug!(
+                    output = output.0,
+                    "output focus refused: monitor is disabled or powered off"
+                );
+                return Err(IpcError::new(
+                    ErrorCode::Unavailable,
+                    "output is disabled or powered off",
+                ));
+            }
+            let changed = self.focus_output_named(&output.0);
+            return Ok(action_result(changed, action_message(changed)));
+        }
 
         let before = self.action_fingerprint();
         let special = match action {
@@ -252,10 +278,10 @@ impl State {
                 self.shutdown_requested = true;
                 Some((true, "clean shutdown requested"))
             }
-            Action::OutputPower(_) => {
+            Action::OutputPower(_) | Action::FocusOutputId(_) => {
                 return Err(IpcError::new(
                     ErrorCode::Internal,
-                    "output power action reached the general dispatcher",
+                    "direct output action reached the general dispatcher",
                 ));
             }
         };
