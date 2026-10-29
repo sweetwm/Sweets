@@ -606,6 +606,12 @@ fn window_snapshot(
         output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
         active: snapshot.active,
         floating: snapshot.floating,
+        target_geometry: snapshot
+            .target
+            .map(|target| sweets_ipc::WindowGeometrySnapshot {
+                position: target.location,
+                size: target.size,
+            }),
         group: group.map(window_group_snapshot),
         pinned: snapshot.pinned,
         maximized: snapshot.maximized,

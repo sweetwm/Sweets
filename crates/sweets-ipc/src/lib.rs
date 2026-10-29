@@ -28,10 +28,10 @@ pub use snapshot::{
     RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking,
     RuleStringPredicate, ScrollFactor, ScrollMethod, SpecialWorkspaceSnapshot, StringMatchSnapshot,
     SwitchKind, SwitchSnapshot, SwitchState, TapButtonMap, Transform, WindowAppearanceSnapshot,
-    WindowBlurMode, WindowBlurSnapshot, WindowBorderSnapshot, WindowGroupSnapshot,
-    WindowIconBufferSnapshot, WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot,
-    WindowKind, WindowOpacitySnapshot, WindowRuleSnapshot, WindowShadowSnapshot, WindowSnapshot,
-    WorkspaceSnapshot,
+    WindowBlurMode, WindowBlurSnapshot, WindowBorderSnapshot, WindowGeometrySnapshot,
+    WindowGroupSnapshot, WindowIconBufferSnapshot, WindowIconPixelFormat, WindowIconPixelsSnapshot,
+    WindowIconSnapshot, WindowKind, WindowOpacitySnapshot, WindowRuleSnapshot,
+    WindowShadowSnapshot, WindowSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -40,7 +40,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 67;
+pub const PROTOCOL_VERSION: u16 = 68;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping

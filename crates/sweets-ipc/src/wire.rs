@@ -1009,15 +1009,24 @@ mod tests {
             kind: crate::WindowKind::Xdg,
             title: Some(escaped.clone()),
             app_id: Some(escaped.clone()),
-            class: None,
-            instance: None,
+            class: Some(escaped.clone()),
+            instance: Some(escaped.clone()),
             sandbox_engine: Some(escaped.clone()),
             sandbox_app_id: Some(escaped.clone()),
             workspace: crate::WorkspaceLocation::Special(escaped.clone()),
             output: Some(OutputId(escaped.clone())),
             active: true,
             floating: true,
-            group: None,
+            target_geometry: Some(crate::WindowGeometrySnapshot {
+                position: (i32::MIN, i32::MIN),
+                size: (i32::MAX, i32::MAX),
+            }),
+            group: Some(crate::WindowGroupSnapshot {
+                id: u64::MAX,
+                index: usize::MAX,
+                shown: true,
+                locked: true,
+            }),
             pinned: true,
             maximized: true,
             minimized: true,
@@ -1057,6 +1066,32 @@ mod tests {
         assert_eq!(
             decode_response(&encoded).expect("sandbox metadata must round trip"),
             window_response
+        );
+
+        let oversized = Response::success(
+            20,
+            ResponseData::Windows(vec![window.clone(); crate::MAX_WINDOWS]),
+        );
+        assert!(matches!(
+            encode_response(&oversized),
+            Err(FrameError::TooLarge)
+        ));
+        let mut compact = window;
+        compact.title = None;
+        compact.app_id = None;
+        compact.class = None;
+        compact.instance = None;
+        compact.sandbox_engine = None;
+        compact.sandbox_app_id = None;
+        compact.workspace = crate::WorkspaceLocation::Numbered(crate::WorkspaceId(1));
+        compact.output = None;
+        compact.icon = None;
+        let plural =
+            Response::success(21, ResponseData::Windows(vec![compact; crate::MAX_WINDOWS]));
+        let encoded = encode_response(&plural).expect("maximum compact window list must fit");
+        assert_eq!(
+            decode_response(&encoded).expect("geometry must round trip"),
+            plural
         );
 
         let output = OutputSnapshot {
