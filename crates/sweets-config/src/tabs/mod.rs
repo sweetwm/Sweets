@@ -8,6 +8,7 @@ use std::sync::Arc;
 pub struct TabsConfig {
     pub(crate) new_window: TabNewWindow,
     pub(crate) middle_click_close: bool,
+    pub(crate) scroll_to_switch: bool,
     pub(crate) font: Arc<str>,
     pub(crate) text: [Rgba; 4],
     pub(crate) align: TabAlign,
@@ -49,6 +50,11 @@ impl TabsConfig {
 
     pub fn middle_click_close(&self) -> bool {
         self.middle_click_close
+    }
+
+    /// wheel detents over a tab select another member
+    pub fn scroll_to_switch(&self) -> bool {
+        self.scroll_to_switch
     }
 
     pub fn font(&self) -> &str {
@@ -117,6 +123,7 @@ impl Default for TabsConfig {
         Self {
             new_window: TabNewWindow::Tile,
             middle_click_close: true,
+            scroll_to_switch: true,
             font: Arc::from("Sans 10"),
             text: [Rgba::new(255, 255, 255, 255); 4],
             align: TabAlign::Left,

@@ -40,6 +40,10 @@ impl ShellState {
         self.focus_toplevel(&root)
     }
 
+    pub(crate) fn tab_scroll_to_switch(&self) -> bool {
+        self.desktop.tab_scroll_to_switch()
+    }
+
     pub(crate) fn wheel_tab(&self, member: ViewId, direction: CycleDirection) -> Option<ViewId> {
         self.desktop.tab_step(member, direction)
     }

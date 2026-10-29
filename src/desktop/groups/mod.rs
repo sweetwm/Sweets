@@ -143,6 +143,10 @@ impl DesktopState {
         true
     }
 
+    pub(crate) fn tab_scroll_to_switch(&self) -> bool {
+        self.tabs.scroll_to_switch()
+    }
+
     pub(crate) fn tab_middle_click_close(&self) -> bool {
         self.tabs.middle_click_close()
     }

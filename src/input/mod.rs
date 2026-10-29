@@ -70,6 +70,7 @@ pub(crate) struct InputState {
     pub(crate) cursor_image: CursorImageStatus,
     tab_cursor: bool,
     tab_scroll: scroll::ScrollTicks,
+    tab_scroll_target: Option<crate::desktop::ViewId>,
     border_resize_cursor: Option<crate::desktop::ResizeEdge>,
     cursor_visibility: CursorVisibility,
     hide_on_key_press: bool,
@@ -102,6 +103,7 @@ impl InputState {
             cursor_image: CursorImageStatus::default_named(),
             tab_cursor: false,
             tab_scroll: Default::default(),
+            tab_scroll_target: None,
             border_resize_cursor: None,
             cursor_visibility: CursorVisibility::Visible,
             hide_on_key_press: config.cursor().hide_on_key_press(),
@@ -408,14 +410,23 @@ impl InputState {
             .match_button(button, binding_modifiers(modifiers), locked, Instant::now())
     }
 
-    pub(crate) fn set_tab_cursor(&mut self, hovered: bool) -> bool {
+    pub(crate) fn set_tab_cursor(
+        &mut self,
+        hovered: bool,
+        member: Option<crate::desktop::ViewId>,
+    ) -> bool {
         let changed = self.tab_cursor != hovered;
         self.tab_cursor = hovered;
-        if !hovered {
-            self.tab_scroll.reset();
+        if self.tab_scroll_target != member {
+            self.forget_tab_scroll();
+            self.tab_scroll_target = member;
         }
         changed
     }
+    pub(crate) fn forget_tab_scroll(&mut self) {
+        self.tab_scroll.reset();
+    }
+
     pub(crate) fn tab_scroll_direction(
         &mut self,
         frame: &smithay::input::pointer::AxisFrame,

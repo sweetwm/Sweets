@@ -325,6 +325,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 -- sweets.tabs({
 --     new_window = "tile", -- "group" joins the focused tiled group
 --     middle_click_close = true,
+--     scroll_to_switch = true,
 --     height = 24,
 --     gap = 4,
 --     spacing = 0,

@@ -247,6 +247,9 @@ impl State {
         candidate: &sweets_config::Config,
     ) -> Result<ConfigApplyReport, ConfigApplyError> {
         let previous = self.active_config.current().clone();
+        if candidate.tabs().scroll_to_switch() != previous.tabs().scroll_to_switch() {
+            self.input_state().forget_tab_scroll();
+        }
         let runtime_output_override = self.backend.has_runtime_monitor_override();
         if candidate == &previous && !runtime_output_override {
             let appearance_update =
