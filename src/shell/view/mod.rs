@@ -68,6 +68,7 @@ pub(super) struct View {
     pub(super) open: Option<super::transition::open::OpeningPresentation>,
     content_revision: u64,
     pub(super) unresponsive: bool,
+    pub(super) keep_awake: bool,
     pub(super) spawn_origin: Option<crate::desktop::WorkspaceRef>,
 }
 
@@ -100,6 +101,7 @@ impl View {
             open: None,
             content_revision: 0,
             unresponsive: false,
+            keep_awake: false,
             spawn_origin: None,
         }
     }
@@ -138,6 +140,7 @@ impl View {
             open: None,
             content_revision: 0,
             unresponsive: false,
+            keep_awake: false,
             spawn_origin: None,
         }
     }

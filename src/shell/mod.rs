@@ -146,6 +146,8 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) urgent: bool,
     pub(crate) unresponsive: bool,
     pub(crate) idle_inhibit: bool,
+    /// the temporary user choice, independent of current visibility and other inhibitors
+    pub(crate) keep_awake: bool,
     pub(crate) workspace: crate::desktop::WorkspaceRef,
     pub(crate) special_name: Option<sweets_config::SpecialName>,
     pub(crate) output_name: Option<String>,
@@ -892,6 +894,7 @@ impl ShellState {
             urgent: self.desktop.is_urgent(view.id()),
             unresponsive: view.unresponsive,
             idle_inhibit: self.view_inhibits_idle(view),
+            keep_awake: view.keep_awake,
             workspace,
             special_name: self.desktop.special_name_for_view(view.id()).cloned(),
             output_name: (!self.desktop.is_minimized(view.id()))

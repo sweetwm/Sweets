@@ -479,6 +479,7 @@ pub(super) fn capabilities() -> Capabilities {
             "toggle_floating",
             "set_window_floating",
             "set_window_pinned",
+            "window_keep_awake",
             "set_window_minimized",
             "set_window_maximized",
             "set_window_fullscreen",
@@ -622,6 +623,7 @@ fn window_snapshot(
         urgent: snapshot.urgent,
         unresponsive: snapshot.unresponsive,
         idle_inhibit: snapshot.idle_inhibit,
+        keep_awake: snapshot.keep_awake,
         icon: snapshot.icon.as_ref().map(window_icon_snapshot),
     }
 }

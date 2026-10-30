@@ -205,6 +205,8 @@ pub struct WindowSnapshot {
     /// the client missed its ping deadline and has not answered since
     pub unresponsive: bool,
     pub idle_inhibit: bool,
+    /// temporary user choice, independent of current visibility and other inhibitors
+    pub keep_awake: bool,
     pub icon: Option<WindowIconSnapshot>,
 }
 

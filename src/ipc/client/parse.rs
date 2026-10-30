@@ -2,11 +2,11 @@ use std::{collections::HashSet, ffi::OsString};
 
 use sweets_ipc::{
     Action, BatchQuery, BatchQueryItem, BindsQuery, CycleDirection, Direction, EventFilter,
-    EventReplayQuery, FocusedResize, InputId, KeyboardLayoutTarget, LayoutKind, LayoutResetScope,
-    OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
-    Subscription, WindowDirection, WindowFloating, WindowFullscreen, WindowIconQuery, WindowId,
-    WindowMaximized, WindowMinimized, WindowOutput, WindowPinned, WindowWorkspace, WorkspaceId,
-    WorkspaceSelector,
+    EventReplayQuery, FocusedResize, InputId, KeepAwakeMode, KeyboardLayoutTarget, LayoutKind,
+    LayoutResetScope, OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis,
+    ResizeDirection, Subscription, WindowDirection, WindowFloating, WindowFullscreen,
+    WindowIconQuery, WindowId, WindowKeepAwake, WindowMaximized, WindowMinimized, WindowOutput,
+    WindowPinned, WindowWorkspace, WorkspaceId, WorkspaceSelector,
 };
 
 use super::Error;
@@ -166,6 +166,18 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
                 floating: parse_on_off(floating, "floating state")?,
             }))
         }
+        ["window-keep-awake", window, mode] => action(Action::WindowKeepAwake(WindowKeepAwake {
+            window: parse_window(window)?,
+            mode: match *mode {
+                "on" => KeepAwakeMode::On,
+                "reset" => KeepAwakeMode::Reset,
+                _ => {
+                    return Err(Error::Usage(
+                        "keep-awake mode must be on or reset".to_owned(),
+                    ));
+                }
+            },
+        })),
         ["set-window-pinned", window, pinned] => action(Action::SetWindowPinned(WindowPinned {
             window: parse_window(window)?,
             pinned: parse_on_off(pinned, "pinned state")?,
@@ -511,6 +523,7 @@ pub(super) fn help() -> &'static str {
         "  special-toggle [NAME] | special-move [NAME]\n",
         "  toggle-floating | set-window-floating WINDOW_ID on|off\n",
         "  set-window-pinned WINDOW_ID on|off\n",
+        "  window-keep-awake WINDOW_ID on|reset\n",
         "  set-window-minimized WINDOW_ID on|off\n",
         "  set-window-maximized WINDOW_ID on|off\n",
         "  set-window-fullscreen WINDOW_ID on|off\n",

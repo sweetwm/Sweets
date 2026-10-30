@@ -84,6 +84,13 @@ impl State {
             return pin_result(outcome);
         }
 
+        if let Action::WindowKeepAwake(request) = action {
+            let view = self.mapped_view_id(request.window)?;
+            let changed =
+                self.set_window_keep_awake(view, request.mode == sweets_ipc::KeepAwakeMode::On);
+            return Ok(action_result(changed, action_message(changed)));
+        }
+
         let before = self.action_fingerprint();
         let special = match action {
             Action::Close => {
@@ -301,7 +308,8 @@ impl State {
             | Action::FocusOutputId(_)
             | Action::SetKeyboardLayout(_)
             | Action::SetBindingMode(_)
-            | Action::SetWindowPinned(_) => {
+            | Action::SetWindowPinned(_)
+            | Action::WindowKeepAwake(_) => {
                 return Err(IpcError::new(
                     ErrorCode::Internal,
                     "direct action reached the general dispatcher",
