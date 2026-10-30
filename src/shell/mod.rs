@@ -305,6 +305,8 @@ impl ShellState {
         desktop.replace_scrolling(config.scrolling());
         desktop.replace_tabs(config.tabs());
         desktop.replace_focus_debounce(config.recent_windows().debounce());
+        desktop
+            .replace_focus_direction_only_overlap(config.general().focus_direction_only_overlap());
         desktop.replace_layout_cycle(config.layout().cycle());
         desktop.replace_layout_styles(crate::layout::LayoutStyleOverrides::from_config(
             config.layout_styles(),

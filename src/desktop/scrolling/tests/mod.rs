@@ -534,6 +534,7 @@ fn pointer_entry_scrolls_only_once_enough_of_the_column_is_already_shown() {
 #[test]
 fn wrapping_ranks_below_the_adjacent_monitor_and_is_off_by_default() {
     let mut desktop = strip_desktop();
+    desktop.replace_focus_direction_only_overlap(true);
     let first = open(&mut desktop);
     let _second = open(&mut desktop);
     let third = open(&mut desktop);

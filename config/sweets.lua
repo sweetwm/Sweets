@@ -41,6 +41,7 @@ sweets.general({
     workspace_mode = "shared",
     workspace_count = 10,
     focus_cross_monitor = true,
+    focus_direction_only_overlap = false,
     move_cross_monitor = true,
     drag_center_cursor = true,
     drag_toggle_floating = false,

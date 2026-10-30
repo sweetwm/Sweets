@@ -126,6 +126,10 @@ impl DesktopState {
         })
     }
 
+    pub(crate) fn replace_focus_direction_only_overlap(&mut self, enabled: bool) {
+        self.focus_direction_only_overlap = enabled;
+    }
+
     pub(crate) fn focus_direction(
         &mut self,
         direction: Direction,
@@ -169,7 +173,14 @@ impl DesktopState {
         if focus_cross_monitor && self.focus_across_output(direction, geometry) {
             return true;
         }
-        // no monitor that way: an off-axis window is better than nothing
+        if self.focus_direction_only_overlap && neighbor.is_some() {
+            tracing::debug!(
+                ?direction,
+                ?current,
+                "directional focus refused off-axis fallback"
+            );
+            return false;
+        }
         neighbor.is_some_and(|(next, _)| self.focus_and_reveal(next))
     }
 
@@ -844,6 +855,56 @@ mod tests {
     }
 
     #[test]
+    fn overlap_only_focus_refuses_edge_contacts_without_changing_recency() {
+        for (direction, location, overlapping) in [
+            (Direction::Right, (300, 200), (300, 199)),
+            (Direction::Left, (-100, 200), (-100, 199)),
+            (Direction::Down, (200, 300), (199, 300)),
+            (Direction::Up, (200, -100), (199, -100)),
+        ] {
+            let (mut desktop, [candidate, _, _, current]) = four_view_desktop();
+            let geometry = [
+                (current, LayoutRect::new((100, 100), (100, 100))),
+                (candidate, LayoutRect::new(location, (100, 100))),
+            ];
+            assert!(desktop.focus_direction(direction, &geometry, false));
+            assert_eq!(desktop.focused(), Some(candidate));
+            assert!(desktop.focus(current));
+            let recent = desktop.recent_views();
+            let mark = desktop.next_focus_mark;
+            desktop.replace_focus_direction_only_overlap(true);
+            assert!(!desktop.focus_direction(direction, &geometry, false));
+            assert_eq!(desktop.focused(), Some(current));
+            assert_eq!(desktop.recent_views(), recent);
+            assert_eq!(desktop.next_focus_mark, mark);
+            let inline = [
+                geometry[0],
+                (candidate, LayoutRect::new(overlapping, (100, 100))),
+            ];
+            assert!(desktop.focus_direction(direction, &inline, false));
+            assert_eq!(desktop.focused(), Some(candidate));
+            assert!(desktop.focus(current));
+            desktop.replace_focus_direction_only_overlap(false);
+            assert!(desktop.focus_direction(direction, &geometry, false));
+            assert_eq!(desktop.focused(), Some(candidate));
+        }
+    }
+
+    #[test]
+    fn overlap_only_focus_keeps_off_axis_movement_and_group_admission() {
+        let (mut desktop, views) = four_view_desktop();
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        desktop.replace_focus_direction_only_overlap(true);
+        let geometry = target_geometry(&desktop, views);
+        assert!(!desktop.focus_direction(Direction::Left, &geometry, false));
+        let mut grouped = desktop.clone();
+        assert!(grouped.group_join(Direction::Left));
+        assert_eq!(grouped.group_members(views[3]).len(), 2);
+        assert_eq!(grouped.focused(), Some(views[3]));
+        assert!(desktop.move_focused(Direction::Left, &geometry, false));
+    }
+
+    #[test]
     fn a_full_width_master_crosses_the_monitor_instead_of_swapping_off_axis() {
         let (mut desktop, views) = two_output_desktop();
         let [_, _, _, master] = views;
@@ -857,6 +918,7 @@ mod tests {
 
         // directional focus takes the same gate
         let (mut desktop, views) = two_output_desktop();
+        desktop.replace_focus_direction_only_overlap(true);
         let [_, _, _, master] = views;
         assert!(desktop.cycle_master_position(CycleDirection::Next));
         assert_eq!(desktop.focused(), Some(master));
