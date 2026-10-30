@@ -96,6 +96,7 @@ struct Panel {
     preview: Option<(crate::desktop::ViewId, Rectangle<i32, Logical>)>,
     output_name: String,
     location: Point<i32, Logical>,
+    size: smithay::utils::Size<i32, Logical>,
     buffer: MemoryRenderBuffer,
 }
 
@@ -205,6 +206,9 @@ impl SwitcherOverlay {
                 .zip(result.preview),
             output_name: panel.output_name,
             location: panel.location,
+            size: panel
+                .pixel_size
+                .to_logical(panel.buffer_scale, Transform::Normal),
             buffer: MemoryRenderBuffer::from_slice(
                 &panel.pixels,
                 Fourcc::Argb8888,
@@ -237,6 +241,15 @@ impl SwitcherOverlay {
         let (id, bounds) = panel.preview?;
         self.content.as_ref()?;
         Some((id, &panel.output_name, bounds, &panel.preview_background))
+    }
+
+    pub(crate) fn contains_point(&self, point: Point<f64, Logical>) -> bool {
+        self.content.is_some()
+            && self.panel.iter().any(|panel| {
+                smithay::utils::Rectangle::new(panel.location, panel.size)
+                    .to_f64()
+                    .contains(point)
+            })
     }
 
     pub(crate) fn scene_elements(&self) -> Vec<SceneElement> {

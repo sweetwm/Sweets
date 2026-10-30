@@ -742,6 +742,7 @@ mod tests {
         let escaped = |bytes: usize| "\"".repeat(bytes);
         let mode = "m".repeat(32);
         let binding = BindingSnapshot {
+            context: crate::BindingContext::Desktop,
             trigger: "T".repeat(crate::MAX_BINDING_TRIGGER_BYTES),
             action: "cycle_master_position_reverse".to_owned(),
             argument: Some(escaped(crate::MAX_BINDING_ARGUMENT_BYTES)),

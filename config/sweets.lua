@@ -375,3 +375,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 -- === Process environment ===
 -- sweets.env("MOZ_ENABLE_WAYLAND", "1")
 -- sweets.unset_env("QT_QPA_PLATFORMTHEME")
+
+-- Run these only over exposed desktop space.
+-- sweets.bind_mouse("BTN_RIGHT", "spawn", { "fuzzel" }, { context = "desktop" })
+-- sweets.bind_scroll("ScrollDown", "workspace_relative_next", { context = "desktop", cooldown = 200 })

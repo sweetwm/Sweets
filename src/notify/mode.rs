@@ -49,6 +49,7 @@ pub(crate) struct ModeIndicator {
 struct Indicator {
     output_name: String,
     location: Point<i32, Logical>,
+    size: smithay::utils::Size<i32, Logical>,
     buffer: MemoryRenderBuffer,
 }
 
@@ -181,6 +182,9 @@ impl ModeIndicator {
             .map(|indicator| Indicator {
                 output_name: indicator.output_name,
                 location: indicator.location,
+                size: indicator
+                    .pixel_size
+                    .to_logical(indicator.buffer_scale, Transform::Normal),
                 buffer: MemoryRenderBuffer::from_slice(
                     &indicator.pixels,
                     Fourcc::Argb8888,
@@ -192,6 +196,15 @@ impl ModeIndicator {
             })
             .collect();
         !self.indicators.is_empty()
+    }
+
+    pub(crate) fn contains_point(&self, point: Point<f64, Logical>) -> bool {
+        self.content.is_some()
+            && self.indicators.iter().any(|indicator| {
+                smithay::utils::Rectangle::new(indicator.location, indicator.size)
+                    .to_f64()
+                    .contains(point)
+            })
     }
 
     pub(crate) fn scene_elements(&self) -> Vec<SceneElement> {

@@ -56,14 +56,15 @@ pub use appearance::{
     ViewAppearance, ViewDim, ViewOpacity, resolve_view_appearance,
 };
 pub use binding::{
-    BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingCooldown, BindingDescription,
-    BindingHold, BindingKey, BindingKeyCode, BindingModeIndex, BindingModeName, BindingModeSet,
-    BindingModeUnmatched, BindingModifiers, BindingScroll, BindingTrigger, BindingsOverlayConfig,
-    ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, DirectCommand, Direction,
-    FloatingGeometryPreset, GapsTarget, KeyboardLayoutTarget, LaunchOverride, LayoutResetScope,
-    MasterCountChange, ModKey, ModeIndicatorConfig, ModeIndicatorPosition, MonitorPower,
-    RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis, ResizeCorner,
-    ResizeDirection, ResizeMode, ScrollDirection, StackingToggle,
+    BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingContext, BindingCooldown,
+    BindingDescription, BindingHold, BindingKey, BindingKeyCode, BindingModeIndex, BindingModeName,
+    BindingModeSet, BindingModeUnmatched, BindingModifiers, BindingScroll, BindingTrigger,
+    BindingsOverlayConfig, ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE,
+    DirectCommand, Direction, FloatingGeometryPreset, GapsTarget, KeyboardLayoutTarget,
+    LaunchOverride, LayoutResetScope, MasterCountChange, ModKey, ModeIndicatorConfig,
+    ModeIndicatorPosition, MonitorPower, RecentWindowsFilter, RecentWindowsScope,
+    RecentWindowsSelection, ResizeAxis, ResizeCorner, ResizeDirection, ResizeMode, ScrollDirection,
+    StackingToggle,
 };
 pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
 pub use border::{

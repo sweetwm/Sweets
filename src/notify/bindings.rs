@@ -81,6 +81,7 @@ pub(crate) struct BindingsOverlay {
 struct Panel {
     output_name: String,
     location: Point<i32, Logical>,
+    size: smithay::utils::Size<i32, Logical>,
     buffer: MemoryRenderBuffer,
 }
 
@@ -201,6 +202,9 @@ impl BindingsOverlay {
         self.panel = Some(Panel {
             output_name: panel.output_name,
             location: panel.location,
+            size: panel
+                .pixel_size
+                .to_logical(panel.buffer_scale, Transform::Normal),
             buffer: MemoryRenderBuffer::from_slice(
                 &panel.pixels,
                 Fourcc::Argb8888,
@@ -211,6 +215,15 @@ impl BindingsOverlay {
             ),
         });
         true
+    }
+
+    pub(crate) fn contains_point(&self, point: Point<f64, Logical>) -> bool {
+        self.content.is_some()
+            && self.panel.iter().any(|panel| {
+                smithay::utils::Rectangle::new(panel.location, panel.size)
+                    .to_f64()
+                    .contains(point)
+            })
     }
 
     pub(crate) fn scene_elements(&self) -> Vec<SceneElement> {

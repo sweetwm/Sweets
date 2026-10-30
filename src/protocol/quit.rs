@@ -81,6 +81,13 @@ impl QuitConfirmation {
     pub(super) fn outputs_changed(&mut self) {
         self.notice.outputs_changed();
     }
+    pub(super) fn contains_point(
+        &self,
+        point: smithay::utils::Point<f64, smithay::utils::Logical>,
+    ) -> bool {
+        self.notice.contains_point(point)
+    }
+
     pub(super) fn scene_elements(&self) -> Vec<SceneElement> {
         self.notice.scene_elements()
     }

@@ -9,7 +9,7 @@ use smithay::{
     input::keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState, keysyms},
 };
 use sweets_config::{
-    BindingAction, BindingButton, BindingKey, BindingKeyCode, BindingModeIndex,
+    BindingAction, BindingButton, BindingContext, BindingKey, BindingKeyCode, BindingModeIndex,
     BindingModeUnmatched, BindingModifiers, BindingScroll, BindingTrigger,
     ColumnEdge as ConfigColumnEdge, ColumnSide as ConfigColumnSide,
     CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
@@ -18,6 +18,7 @@ use sweets_config::{
 };
 use tracing::{debug, error, trace};
 
+mod context;
 mod hold;
 
 use super::repeat::{
@@ -362,6 +363,7 @@ struct ModeTrie {
     extra_keysyms: HashMap<u32, (BindingModifiers, usize)>,
     extra_keycodes: HashMap<u32, (BindingModifiers, usize)>,
     scroll_modifiers: Vec<ScrollModifiers>,
+    desktop_root: usize,
     release_keysyms: HashSet<u32>,
     release_keycodes: HashSet<u32>,
 }
@@ -436,6 +438,7 @@ pub(crate) enum RepeatTick {
 /// while the session is locked
 #[derive(Clone, Copy)]
 struct ScrollModifiers {
+    context: BindingContext,
     modifiers: BindingModifiers,
     allows_when_locked: bool,
 }
@@ -713,7 +716,8 @@ fn build_trie(
     let mut trie = ModeTrie {
         name,
         unmatched,
-        nodes: vec![ShortcutNode::default()],
+        nodes: vec![ShortcutNode::default(), ShortcutNode::default()],
+        desktop_root: 1,
         extra_keysyms: HashMap::new(),
         extra_keycodes: HashMap::new(),
         scroll_modifiers: Vec::new(),
@@ -734,8 +738,12 @@ fn build_trie(
             || matches!(&action, BoundAction::Queued(actions)
                 if matches!(actions.as_ref(), [Action::ToggleShortcutsInhibit]));
         let allows_when_locked = binding.allows_when_locked();
-        let mut node = 0;
-        let mut path = vec![0];
+        let mut node = if binding.context() == BindingContext::Desktop {
+            trie.desktop_root
+        } else {
+            0
+        };
+        let mut path = vec![node];
         for trigger in binding.sequence() {
             let child = if let Some(child) = trie.nodes[node].children.get(trigger) {
                 *child
@@ -802,7 +810,7 @@ fn build_trie(
             }
         }
         if let [BindingTrigger::Scroll(scroll)] = binding.sequence() {
-            trie.record_scroll_modifiers(scroll.modifiers(), allows_when_locked);
+            trie.record_scroll_modifiers(scroll.modifiers(), allows_when_locked, binding.context());
         }
     }
     trie
@@ -811,16 +819,22 @@ fn build_trie(
 impl ModeTrie {
     /// records that one modifier set owns a scroll binding, so an axis frame
     /// held under it is consumed whichever direction it turns
-    fn record_scroll_modifiers(&mut self, modifiers: BindingModifiers, allows_when_locked: bool) {
+    fn record_scroll_modifiers(
+        &mut self,
+        modifiers: BindingModifiers,
+        allows_when_locked: bool,
+        context: BindingContext,
+    ) {
         if let Some(existing) = self
             .scroll_modifiers
             .iter_mut()
-            .find(|existing| existing.modifiers == modifiers)
+            .find(|existing| existing.modifiers == modifiers && existing.context == context)
         {
             existing.allows_when_locked |= allows_when_locked;
             return;
         }
         self.scroll_modifiers.push(ScrollModifiers {
+            context,
             modifiers,
             allows_when_locked,
         });
@@ -950,6 +964,7 @@ impl ShortcutState {
         &self,
         modifiers: Option<BindingModifiers>,
         locked: bool,
+        context: BindingContext,
     ) -> bool {
         let Some(modifiers) = modifiers else {
             return false;
@@ -958,7 +973,14 @@ impl ShortcutState {
             return false;
         };
         trie.scroll_modifiers.iter().any(|candidate| {
-            candidate.modifiers == modifiers && (!locked || candidate.allows_when_locked)
+            if candidate.modifiers != modifiers || locked && !candidate.allows_when_locked {
+                return false;
+            }
+            if candidate.context == BindingContext::Desktop && context != BindingContext::Desktop {
+                debug!("declined a desktop scroll binding outside desktop space");
+                return false;
+            }
+            true
         })
     }
 
@@ -967,13 +989,14 @@ impl ShortcutState {
         direction: ScrollDirection,
         modifiers: Option<BindingModifiers>,
         locked: bool,
+        context: BindingContext,
         now: Instant,
     ) -> Option<DispatchedAction> {
         let modifiers = modifiers?;
         let mode = self.resolving_mode(locked);
         let trigger = BindingTrigger::Scroll(BindingScroll::new(modifiers, direction));
         let trie = self.modes.get_mut(mode)?;
-        let node = *trie.nodes.first()?.children.get(&trigger)?;
+        let node = trie.pointer_child(trigger, context)?;
         let node = trie.nodes.get_mut(node)?;
         if locked && !node.allows_when_locked {
             return None;
@@ -997,13 +1020,14 @@ impl ShortcutState {
         button: u32,
         modifiers: Option<BindingModifiers>,
         locked: bool,
+        context: BindingContext,
         now: Instant,
     ) -> Option<ButtonMatch> {
         let modifiers = modifiers?;
         let mode = self.resolving_mode(locked);
         let trigger = BindingTrigger::Button(BindingButton::new(modifiers, button));
         let trie = self.modes.get_mut(mode)?;
-        let node = *trie.nodes.first()?.children.get(&trigger)?;
+        let node = trie.pointer_child(trigger, context)?;
         let node = trie.nodes.get_mut(node)?;
         if locked && !node.allows_when_locked {
             return None;
@@ -2749,7 +2773,7 @@ mod tests {
         assert_eq!(dispatched.log_name(), "actions");
 
         let Some(ButtonMatch::Action(dispatched)) =
-            shortcuts.match_button(0x112, SUPER, false, now)
+            shortcuts.match_button(0x112, SUPER, false, sweets_config::BindingContext::All, now)
         else {
             panic!("mouse list did not dispatch");
         };
@@ -2758,7 +2782,13 @@ mod tests {
         assert!(shortcuts.release_suppressed_button(0x112));
 
         let dispatched = shortcuts
-            .match_scroll(ScrollDirection::Down, SUPER, false, now)
+            .match_scroll(
+                ScrollDirection::Down,
+                SUPER,
+                false,
+                sweets_config::BindingContext::All,
+                now,
+            )
             .expect("scroll list");
         assert_eq!(dispatched.action, Action::ToggleFloating);
         assert_eq!(dispatched.remaining(), [Action::CenterWindow]);
@@ -2805,19 +2835,37 @@ mod tests {
     fn a_mouse_binding_shares_the_trie_with_the_built_in_grabs() {
         let mut shortcuts = ShortcutState::new(&pointer_config());
         assert_eq!(
-            shortcuts.match_button(0x110, SUPER, false, Instant::now()),
+            shortcuts.match_button(
+                0x110,
+                SUPER,
+                false,
+                sweets_config::BindingContext::All,
+                Instant::now()
+            ),
             Some(ButtonMatch::Grab(GrabRequest::Move)),
             "the built-in move grab survives an unrelated mouse declaration"
         );
         assert_eq!(
-            shortcuts.match_button(0x111, SUPER, false, Instant::now()),
+            shortcuts.match_button(
+                0x111,
+                SUPER,
+                false,
+                sweets_config::BindingContext::All,
+                Instant::now()
+            ),
             Some(ButtonMatch::Grab(GrabRequest::Resize {
                 keep_aspect: false,
                 mode: sweets_config::ResizeMode::default(),
             }))
         );
         assert_eq!(
-            shortcuts.match_button(0x112, SUPER, false, Instant::now()),
+            shortcuts.match_button(
+                0x112,
+                SUPER,
+                false,
+                sweets_config::BindingContext::All,
+                Instant::now()
+            ),
             Some(ButtonMatch::Action(DispatchedAction::denied(Action::Close)))
         );
         assert!(
@@ -2830,7 +2878,13 @@ mod tests {
             "a grab consumes its own release rather than the suppression table"
         );
         assert_eq!(
-            shortcuts.match_button(0x112, None, false, Instant::now()),
+            shortcuts.match_button(
+                0x112,
+                None,
+                false,
+                sweets_config::BindingContext::All,
+                Instant::now()
+            ),
             None
         );
         assert_eq!(
@@ -2838,6 +2892,7 @@ mod tests {
                 0x112,
                 Some(BindingModifiers::new(true, false, false, false)),
                 false,
+                sweets_config::BindingContext::All,
                 Instant::now()
             ),
             None
@@ -2849,17 +2904,33 @@ mod tests {
     fn only_an_authorized_mouse_binding_runs_while_locked() {
         let mut shortcuts = ShortcutState::new(&pointer_config());
         assert_eq!(
-            shortcuts.match_button(0x112, SUPER, true, Instant::now()),
+            shortcuts.match_button(
+                0x112,
+                SUPER,
+                true,
+                sweets_config::BindingContext::All,
+                Instant::now()
+            ),
             None
         );
         assert_eq!(
-            shortcuts.match_button(0x110, SUPER, true, Instant::now()),
+            shortcuts.match_button(
+                0x110,
+                SUPER,
+                true,
+                sweets_config::BindingContext::All,
+                Instant::now()
+            ),
             None,
             "a grab is never authorized because only a spawn may be"
         );
-        let Some(ButtonMatch::Action(dispatched)) =
-            shortcuts.match_button(0x113, SUPER, true, Instant::now())
-        else {
+        let Some(ButtonMatch::Action(dispatched)) = shortcuts.match_button(
+            0x113,
+            SUPER,
+            true,
+            sweets_config::BindingContext::All,
+            Instant::now(),
+        ) else {
             panic!("an authorized mouse spawn should match while locked");
         };
         assert_eq!(dispatched.lock_authority, LockAuthority::Allow);
@@ -2871,7 +2942,13 @@ mod tests {
         let mut shortcuts = ShortcutState::new(&pointer_config());
         let start = Instant::now();
         let fire = |shortcuts: &mut ShortcutState, at| {
-            shortcuts.match_scroll(ScrollDirection::Down, SUPER, false, at)
+            shortcuts.match_scroll(
+                ScrollDirection::Down,
+                SUPER,
+                false,
+                sweets_config::BindingContext::All,
+                at,
+            )
         };
         assert!(fire(&mut shortcuts, start).is_some());
         assert!(
@@ -2881,13 +2958,25 @@ mod tests {
         assert!(fire(&mut shortcuts, start + Duration::from_millis(200)).is_some());
         assert!(
             shortcuts
-                .match_scroll(ScrollDirection::Up, SUPER, false, start)
+                .match_scroll(
+                    ScrollDirection::Up,
+                    SUPER,
+                    false,
+                    sweets_config::BindingContext::All,
+                    start
+                )
                 .is_some(),
             "the cooldown belongs to one binding rather than to scrolling"
         );
         assert!(
             shortcuts
-                .match_scroll(ScrollDirection::Left, SUPER, false, start)
+                .match_scroll(
+                    ScrollDirection::Left,
+                    SUPER,
+                    false,
+                    sweets_config::BindingContext::All,
+                    start
+                )
                 .is_none()
         );
     }
@@ -2897,20 +2986,21 @@ mod tests {
     #[test]
     fn a_bound_modifier_consumes_every_scroll_direction() {
         let shortcuts = ShortcutState::new(&pointer_config());
-        assert!(shortcuts.scroll_is_bound(SUPER, false));
+        assert!(shortcuts.scroll_is_bound(SUPER, false, sweets_config::BindingContext::All));
         assert!(
-            !shortcuts.scroll_is_bound(SUPER, true),
+            !shortcuts.scroll_is_bound(SUPER, true, sweets_config::BindingContext::All),
             "no scroll binding here is authorized while locked"
         );
-        assert!(!shortcuts.scroll_is_bound(None, false));
-        assert!(
-            !shortcuts
-                .scroll_is_bound(Some(BindingModifiers::new(false, true, false, true)), false)
-        );
+        assert!(!shortcuts.scroll_is_bound(None, false, sweets_config::BindingContext::All));
+        assert!(!shortcuts.scroll_is_bound(
+            Some(BindingModifiers::new(false, true, false, true)),
+            false,
+            sweets_config::BindingContext::All
+        ));
 
         let unbound = ShortcutState::new(&chord_config());
         assert!(
-            !unbound.scroll_is_bound(SUPER, false),
+            !unbound.scroll_is_bound(SUPER, false, sweets_config::BindingContext::All),
             "a session that binds no scroll never consumes one"
         );
     }
@@ -2942,7 +3032,13 @@ mod tests {
         );
         assert!(shortcuts.pending.is_some());
         assert_eq!(
-            shortcuts.match_button(0x112, SUPER, false, Instant::now()),
+            shortcuts.match_button(
+                0x112,
+                SUPER,
+                false,
+                sweets_config::BindingContext::All,
+                Instant::now()
+            ),
             Some(ButtonMatch::Action(DispatchedAction::denied(Action::Close)))
         );
         assert!(shortcuts.pending.is_some());
@@ -3746,17 +3842,35 @@ mod repeat_tests {
         );
 
         assert!(matches!(
-            shortcuts.match_button(0x112, SUPER, false, start),
+            shortcuts.match_button(
+                0x112,
+                SUPER,
+                false,
+                sweets_config::BindingContext::All,
+                start
+            ),
             Some(ButtonMatch::Action(_))
         ));
         assert!(shortcuts.release_suppressed_button(0x112));
         assert_eq!(
-            shortcuts.match_button(0x112, SUPER, false, soon),
+            shortcuts.match_button(
+                0x112,
+                SUPER,
+                false,
+                sweets_config::BindingContext::All,
+                soon
+            ),
             Some(ButtonMatch::CoolingDown)
         );
         assert!(shortcuts.release_suppressed_button(0x112));
         assert!(matches!(
-            shortcuts.match_button(0x112, SUPER, false, start + Duration::from_millis(300)),
+            shortcuts.match_button(
+                0x112,
+                SUPER,
+                false,
+                sweets_config::BindingContext::All,
+                start + Duration::from_millis(300)
+            ),
             Some(ButtonMatch::Action(_))
         ));
     }

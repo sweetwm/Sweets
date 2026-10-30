@@ -29,6 +29,14 @@ fn write_binds(out: &mut impl Write, snapshot: &BindsSnapshot) -> io::Result<()>
             BindingEdge::Press => binding.trigger.clone(),
             BindingEdge::Release => format!("{} (release)", binding.trigger),
         })
+        .zip(&snapshot.bindings)
+        .map(|(trigger, binding)| {
+            if binding.context == sweets_ipc::BindingContext::Desktop {
+                format!("{trigger} (desktop)")
+            } else {
+                trigger
+            }
+        })
         .collect::<Vec<_>>();
     let width = triggers
         .iter()
@@ -76,6 +84,7 @@ mod tests {
             active_mode: None,
             modes: Vec::new(),
             bindings: vec![BindingSnapshot {
+                context: sweets_ipc::BindingContext::All,
                 trigger: "Super_L".to_owned(),
                 action: "spawn".to_owned(),
                 argument: Some("fuzzel".to_owned()),
