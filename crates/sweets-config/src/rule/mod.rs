@@ -1,7 +1,9 @@
 mod identity;
 pub(crate) mod lua;
 mod matcher;
+mod pinch;
 mod policy;
+pub use pinch::PinchFactor;
 
 use std::sync::Arc;
 

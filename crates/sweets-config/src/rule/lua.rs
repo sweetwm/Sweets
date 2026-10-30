@@ -121,6 +121,7 @@ fn parse_rule(
     let mut on_activate = None;
     let mut column_width = None;
     let mut scroll_factor = None;
+    let mut pinch_factor = None;
     let mut keep_aspect_ratio = None;
     let mut remember_geometry = None;
     let mut close_protection_ms = None;
@@ -263,6 +264,19 @@ fn parse_rule(
                     value,
                     "window rule scroll_factor",
                 )?);
+                Ok(())
+            }
+            "pinch_factor" if api.accepts_opening() => {
+                opening_property = true;
+                let field = "window rule pinch_factor";
+                let value = crate::lua::number_value(value, field)?;
+                pinch_factor = Some(crate::PinchFactor::new(value).ok_or_else(|| {
+                    schema_error(format!(
+                        "{field} must be finite and between {} and {}",
+                        crate::PinchFactor::MIN,
+                        crate::PinchFactor::MAX
+                    ))
+                })?);
                 Ok(())
             }
             "keep_aspect_ratio" if api.accepts_opening() => {
@@ -470,6 +484,7 @@ fn parse_rule(
         on_activate,
         column_width,
         scroll_factor,
+        pinch_factor,
         keep_aspect_ratio,
         remember_geometry,
         close_protection_ms,
