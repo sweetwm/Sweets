@@ -368,6 +368,39 @@ impl State {
         })
     }
 
+    pub(in crate::protocol) fn pointer_binding_context(
+        &self,
+        target: Option<&PointerTarget>,
+        on_output: bool,
+    ) -> sweets_config::BindingContext {
+        let point = self.input.pointer_location;
+        if on_output
+            && target.is_none()
+            && !self.is_session_locked()
+            && !self.pointer.is_grabbed()
+            && !self.overview_owns_input()
+            && !self.shell.special_workspace_presented_at(point)
+            && !self.shell.fullscreen_at(point)
+            && !self.config_error_bars.contains_point(point)
+            && !self.bindings_overlay.contains_point(point)
+            && !self.mode_indicator.contains_point(point)
+            && !self.quit_confirmation.contains_point(point)
+            && !self.switcher_overlay.contains_point(point)
+            && self.outputs.iter().any(|output| {
+                output.size.w > 0
+                    && output.size.h > 0
+                    && smithay::utils::Rectangle::new(output.output.current_location(), output.size)
+                        .to_f64()
+                        .contains(point)
+                    && self.output_is_powered(&output.output.name())
+            })
+        {
+            sweets_config::BindingContext::Desktop
+        } else {
+            sweets_config::BindingContext::All
+        }
+    }
+
     /// whether the composited scene contains `surface` anywhere in a tree
     pub(in crate::protocol) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
         if self.is_session_locked() {

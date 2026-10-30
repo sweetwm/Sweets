@@ -48,6 +48,10 @@ impl State {
 fn binding_snapshot(binding: &Binding, modes: &[BindingModeSet]) -> BindingSnapshot {
     let action = binding.action();
     BindingSnapshot {
+        context: match binding.context() {
+            sweets_config::BindingContext::All => sweets_ipc::BindingContext::All,
+            sweets_config::BindingContext::Desktop => sweets_ipc::BindingContext::Desktop,
+        },
         trigger: clipped(&binding.trigger_text(), MAX_BINDING_TRIGGER_BYTES),
         action: action.name().to_owned(),
         argument: action

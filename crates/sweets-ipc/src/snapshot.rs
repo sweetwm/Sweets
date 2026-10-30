@@ -857,6 +857,7 @@ pub struct BindsSnapshot {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BindingSnapshot {
+    pub context: BindingContext,
     /// the trigger with MOD resolved, for example SUPER+SHIFT+q
     pub trigger: String,
     pub action: String,
@@ -869,6 +870,14 @@ pub struct BindingSnapshot {
     pub repeating: bool,
     pub on: BindingEdge,
     pub cooldown_ms: u16,
+}
+
+/// pointer binding eligibility; keyboard bindings always use all
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BindingContext {
+    All,
+    Desktop,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

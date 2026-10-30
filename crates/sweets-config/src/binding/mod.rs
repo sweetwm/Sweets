@@ -1,3 +1,6 @@
+mod context;
+pub use context::BindingContext;
+
 pub(crate) mod emergency;
 mod geometry;
 mod hold;
@@ -486,6 +489,7 @@ impl BindingDescription {
 /// it together with the action
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct BindingOptions {
+    pub(crate) context: BindingContext,
     pub(crate) allow_when_locked: bool,
     pub(crate) all_modes: bool,
     pub(crate) allow_inhibiting: bool,
@@ -501,6 +505,7 @@ pub(crate) struct BindingOptions {
 impl Default for BindingOptions {
     fn default() -> Self {
         Self {
+            context: BindingContext::All,
             allow_when_locked: false,
             all_modes: false,
             allow_inhibiting: true,
@@ -547,6 +552,10 @@ impl Binding {
 
     pub fn action(&self) -> &BindingAction {
         &self.action
+    }
+
+    pub fn context(&self) -> BindingContext {
+        self.options.context
     }
 
     pub fn allows_when_locked(&self) -> bool {
@@ -648,7 +657,7 @@ pub(crate) struct BindOptions {
 
 enum PendingKind {
     Bind(BindOptions),
-    Unbind,
+    Unbind(BindingContext),
 }
 
 /// one declaration after its action has been resolved and validated
@@ -726,13 +735,16 @@ impl BindingBuilder {
     }
 
     /// removes an active binding of any trigger kind
-    pub(crate) fn unbind(&mut self, spec: String) -> Result<(), String> {
+    pub(crate) fn unbind(&mut self, spec: String, context: BindingContext) -> Result<(), String> {
         let trigger = match classify(&spec) {
             TriggerKind::Key => parse_key_spec(&spec)?,
             TriggerKind::Button => PendingTrigger::Pointer(parse_button(&spec)?),
             TriggerKind::Scroll => PendingTrigger::Pointer(parse_scroll(&spec)?),
         };
-        self.push(spec, trigger, PendingKind::Unbind)
+        if context == BindingContext::Desktop && matches!(trigger, PendingTrigger::Keys(_)) {
+            return Err("unbind context is accepted only for pointer triggers".to_owned());
+        }
+        self.push(spec, trigger, PendingKind::Unbind(context))
     }
 
     /// opens one mode body
@@ -864,10 +876,9 @@ fn build_set(
 ) -> Result<Vec<Binding>, (usize, String)> {
     let mut bindings = emergency_bindings(mod_key);
     for binding in shared {
-        if let Some(index) = bindings
-            .iter()
-            .position(|existing| existing.sequence() == binding.sequence())
-        {
+        if let Some(index) = bindings.iter().position(|existing| {
+            existing.sequence() == binding.sequence() && existing.context() == binding.context()
+        }) {
             bindings[index] = binding.clone();
         } else {
             bindings.push(binding.clone());
@@ -894,12 +905,16 @@ fn build_set(
             .trigger
             .resolve(mod_key)
             .map_err(|error| (pending.layer, format!("{declaration}: {error}")))?;
-        if !mentioned.insert(sequence.clone()) {
+        let context = match &pending.kind {
+            PendingKind::Bind(bind) => bind.options.context,
+            PendingKind::Unbind(context) => *context,
+        };
+        if !mentioned.insert((sequence.clone(), context)) {
             return Err((pending.layer, format!("{declaration} is a duplicate")));
         }
 
         let resolved = match pending.kind {
-            PendingKind::Unbind => None,
+            PendingKind::Unbind(_) => None,
             PendingKind::Bind(mut bind) => {
                 if let Some(hold) = bind.hold {
                     let action = resolve_action(&declaration, hold.action, names, owner)
@@ -942,7 +957,7 @@ fn build_set(
 
         let existing = bindings
             .iter()
-            .position(|binding| binding.sequence() == sequence);
+            .position(|binding| binding.sequence() == sequence && binding.context() == context);
         match (resolved, existing) {
             (Some(bind), Some(existing)) => {
                 bindings[existing] = Binding::from_sequence(sequence, bind);

@@ -53,6 +53,7 @@ pub(crate) enum InputOrigin {
 pub(crate) struct InputState {
     shortcuts: ShortcutState,
     scroll_ticks: ScrollTicks,
+    pointer_context: sweets_config::BindingContext,
     scroll_scaler: ScrollScaler,
     scroll_focus: Option<ObjectId>,
     window_scroll_factor: sweets_config::ScrollFactor,
@@ -86,6 +87,7 @@ impl InputState {
         let mut state = Self {
             shortcuts: ShortcutState::new(config),
             scroll_ticks: ScrollTicks::default(),
+            pointer_context: sweets_config::BindingContext::All,
             scroll_scaler: ScrollScaler::default(),
             scroll_focus: None,
             window_scroll_factor: sweets_config::ScrollFactor::DEFAULT,
@@ -204,6 +206,7 @@ impl InputState {
 
     pub(crate) fn replace_bindings(&mut self, config: &sweets_config::Config) {
         self.shortcuts.replace_bindings(config);
+        self.forget_scroll_ticks();
     }
 
     pub(crate) fn replace_gestures(&mut self, config: &sweets_config::GestureConfig) {
@@ -238,11 +241,19 @@ impl InputState {
     }
 
     pub(crate) fn set_binding_mode(&mut self, index: sweets_config::BindingModeIndex) -> bool {
-        self.shortcuts.set_mode(index)
+        let changed = self.shortcuts.set_mode(index);
+        if changed {
+            self.forget_scroll_ticks();
+        }
+        changed
     }
 
     pub(crate) fn reset_binding_mode(&mut self) -> bool {
-        self.shortcuts.reset_mode()
+        let changed = self.shortcuts.reset_mode();
+        if changed {
+            self.forget_scroll_ticks();
+        }
+        changed
     }
 
     /// the binding a held key is repeating, if any
@@ -415,8 +426,13 @@ impl InputState {
         modifiers: &smithay::input::keyboard::ModifiersState,
         locked: bool,
     ) -> Option<ButtonMatch> {
-        self.shortcuts
-            .match_button(button, binding_modifiers(modifiers), locked, Instant::now())
+        self.shortcuts.match_button(
+            button,
+            binding_modifiers(modifiers),
+            locked,
+            self.pointer_context,
+            Instant::now(),
+        )
     }
 
     pub(crate) fn set_tab_cursor(
@@ -468,7 +484,7 @@ impl InputState {
         locked: bool,
     ) -> bool {
         self.shortcuts
-            .scroll_is_bound(binding_modifiers(modifiers), locked)
+            .scroll_is_bound(binding_modifiers(modifiers), locked, self.pointer_context)
     }
 
     /// resolves the detent, if any, that a consumed axis frame completed
@@ -483,6 +499,7 @@ impl InputState {
             direction,
             binding_modifiers(modifiers),
             locked,
+            self.pointer_context,
             Instant::now(),
         )
     }
@@ -518,6 +535,17 @@ impl InputState {
         };
         self.scroll_scaler
             .scale(frame, device_factor, window_factor)
+    }
+
+    pub(crate) fn uses_desktop_pointer_context(&self) -> bool {
+        self.shortcuts.uses_desktop_pointer_context()
+    }
+
+    pub(crate) fn set_pointer_context(&mut self, context: sweets_config::BindingContext) {
+        if self.pointer_context != context {
+            self.scroll_ticks.reset();
+            self.pointer_context = context;
+        }
     }
 
     pub(crate) fn forget_scroll_ticks(&mut self) {

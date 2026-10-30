@@ -756,6 +756,12 @@ impl State {
             .iter()
             .any(|geometry| geometry.to_f64().contains(location));
         let target = on_output.then(|| self.surface_under(location)).flatten();
+        let context = if self.input.uses_desktop_pointer_context() {
+            self.pointer_binding_context(target.as_ref(), on_output)
+        } else {
+            sweets_config::BindingContext::All
+        };
+        self.input.set_pointer_context(context);
         let hover = (target.is_none() && self.overview_owns_input() && !self.is_session_locked())
             .then_some(location);
         self.shell.update_overview_pointer(hover);

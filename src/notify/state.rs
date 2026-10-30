@@ -19,6 +19,7 @@ struct Bar {
     output_name: String,
     location: Point<i32, Logical>,
     logical_height: i32,
+    size: smithay::utils::Size<i32, Logical>,
     buffer: MemoryRenderBuffer,
 }
 
@@ -114,6 +115,9 @@ impl ConfigErrorBars {
                     bar.pixel_size.h,
                     bar.buffer_scale,
                 ),
+                size: bar
+                    .pixel_size
+                    .to_logical(bar.buffer_scale, Transform::Normal),
                 buffer: MemoryRenderBuffer::from_slice(
                     &bar.pixels,
                     Fourcc::Argb8888,
@@ -141,6 +145,16 @@ impl ConfigErrorBars {
             sweets_config::NotifyPosition::Top => (height, 0),
             sweets_config::NotifyPosition::Bottom => (0, height),
         }
+    }
+
+    pub(crate) fn contains_point(&self, point: Point<f64, Logical>) -> bool {
+        !self.dismissed
+            && self.content.is_some()
+            && self.bars.iter().any(|bar| {
+                smithay::utils::Rectangle::new(bar.location, bar.size)
+                    .to_f64()
+                    .contains(point)
+            })
     }
 
     pub(crate) fn scene_elements(&self) -> Vec<SceneElement> {

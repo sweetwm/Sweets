@@ -8,8 +8,8 @@ use crate::{
     MonitorPower, RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis,
     ResizeCorner, ResizeDirection, ResizeMode, SpecialName, StackingToggle,
     binding::{
-        BINDING_ACTION_LIMIT, BindOptions, BindingCooldown, BindingDescription, BindingOptions,
-        DeclaredAction,
+        BINDING_ACTION_LIMIT, BindOptions, BindingContext, BindingCooldown, BindingDescription,
+        BindingOptions, DeclaredAction,
     },
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -123,20 +123,47 @@ pub(crate) fn install(
     sweets.set(
         "unbind",
         lua.create_function(move |_, mut arguments: MultiValue| {
-            if arguments.len() != 1 {
-                return Err(schema_error("sweets.unbind expects exactly one argument"));
+            if !(1..=2).contains(&arguments.len()) {
+                return Err(schema_error(
+                    "sweets.unbind expects a trigger and optional context table",
+                ));
             }
             let Some(spec) = arguments.pop_front() else {
                 return Err(schema_error("sweets.unbind requires a key specification"));
             };
             let spec = string_value(spec, "unbind key specification")?;
+            let context = parse_unbind_context(arguments.pop_front())?;
             candidate
                 .borrow_mut()
                 .binding_builder_mut()
-                .unbind(spec)
+                .unbind(spec, context)
                 .map_err(schema_error)
         })?,
     )
+}
+
+fn parse_context(value: Value) -> mlua::Result<BindingContext> {
+    let name = string_value(value, "binding option context")?;
+    BindingContext::parse(&name)
+        .ok_or_else(|| schema_error("binding option context must be all or desktop"))
+}
+
+fn parse_unbind_context(value: Option<Value>) -> mlua::Result<BindingContext> {
+    let Some(value) = value else {
+        return Ok(BindingContext::All);
+    };
+    let Value::Table(table) = value else {
+        return Err(schema_error("unbind options must be a context table"));
+    };
+    let mut context = BindingContext::All;
+    for_each_field(table, "unbind options", |key, value| {
+        if key != "context" {
+            return Err(schema_error(format!("unknown unbind option `{key}`")));
+        }
+        context = parse_context(value)?;
+        Ok(())
+    })?;
+    Ok(context)
 }
 
 fn parse_mode_options(value: Option<Value>) -> mlua::Result<Option<super::BindingModeUnmatched>> {
@@ -339,6 +366,15 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
     };
     let mut options = ParsedBindingOptions::default();
     for_each_field(table, "binding options", |key, value| match key.as_str() {
+        "context" => {
+            if entry == BindEntry::Key {
+                return Err(schema_error(
+                    "binding option context is accepted only by pointer bindings",
+                ));
+            }
+            options.common.context = parse_context(value)?;
+            Ok(())
+        }
         "allow_extra_modifiers" => {
             if entry != BindEntry::Key {
                 return Err(schema_error(

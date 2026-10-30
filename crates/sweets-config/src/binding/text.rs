@@ -323,6 +323,11 @@ impl Binding {
     /// trigger label displayed to the user, including a release gesture
     pub fn display_trigger_text(&self) -> String {
         let trigger = self.trigger_text();
+        let trigger = if self.context() == super::BindingContext::Desktop {
+            format!("{trigger} (desktop)")
+        } else {
+            trigger
+        };
         if self.on_release() {
             format!("{trigger} (release)")
         } else {
