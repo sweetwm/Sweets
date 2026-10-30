@@ -1036,6 +1036,7 @@ mod tests {
             urgent: true,
             unresponsive: true,
             idle_inhibit: true,
+            keep_awake: false,
             icon: Some(crate::WindowIconSnapshot {
                 name: Some(escaped.clone()),
                 buffers: vec![

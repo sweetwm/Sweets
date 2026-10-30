@@ -95,6 +95,13 @@ to return to normal bindings.
 Selecting the active mode reports no change.
 Mode changes are refused while the screen is locked.
 .Pp
+.Cm window-keep-awake
+.Ar WINDOW_ID on|reset
+keeps the session awake while the window is visible.
+Reset removes only this temporary choice.
+Hiding the window or locking the session pauses its effect.
+The choice survives configuration reloads and clears when the window unmaps.
+.Pp
 .Cm set-window-pinned
 .Ar WINDOW_ID on|off
 pins or unpins a floating window without focusing it.

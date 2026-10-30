@@ -40,7 +40,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 70;
+pub const PROTOCOL_VERSION: u16 = 71;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
@@ -208,6 +208,8 @@ pub enum Action {
     SetWindowFloating(WindowFloating),
     /// sets one mapped window's pin without focusing or revealing it
     SetWindowPinned(WindowPinned),
+    /// Adds or resets one mapped window's temporary idle inhibitor.
+    WindowKeepAwake(WindowKeepAwake),
     SetWindowMinimized(WindowMinimized),
     SetWindowMaximized(WindowMaximized),
     SetWindowFullscreen(WindowFullscreen),
@@ -252,6 +254,20 @@ pub struct WindowWorkspace {
 pub struct WindowFloating {
     pub window: WindowId,
     pub floating: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowKeepAwake {
+    pub window: WindowId,
+    pub mode: KeepAwakeMode,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeepAwakeMode {
+    On,
+    Reset,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

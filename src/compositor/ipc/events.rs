@@ -141,6 +141,7 @@ fn observed_window(
         windowed_fullscreen: view.windowed_fullscreen,
         urgent: view.urgent,
         unresponsive: view.unresponsive,
+        keep_awake: view.keep_awake,
         target: view.target,
     }
 }

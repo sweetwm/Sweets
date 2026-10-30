@@ -230,6 +230,7 @@ impl ShellState {
             }
             (true, false) => {
                 self.cancel_floating_resize(id);
+                self.views[index].keep_awake = false;
                 self.views[index].pending_open_fade = false;
                 self.views[index].pending_restore_fade = false;
                 self.views[index].pending_restore_barrier = None;

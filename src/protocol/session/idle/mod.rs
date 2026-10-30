@@ -46,11 +46,12 @@ struct IdleInhibitSources {
     clients: bool,
     /// a mapped view whose `idle_inhibit` window rule is satisfied
     rules: bool,
+    users: bool,
 }
 
 impl IdleInhibitSources {
     fn inhibited(self) -> bool {
-        self.clients || self.rules
+        self.clients || self.rules || self.users
     }
 }
 
@@ -131,6 +132,7 @@ impl IdleState {
             debug!(
                 clients = sources.clients,
                 rules = sources.rules,
+                users = sources.users,
                 "idle inhibition sources changed"
             );
             self.sources = sources;
@@ -207,24 +209,38 @@ impl IdleState {
 }
 
 impl State {
+    pub(crate) fn set_window_keep_awake(
+        &mut self,
+        id: crate::desktop::ViewId,
+        enabled: bool,
+    ) -> bool {
+        let changed = self.shell.set_window_keep_awake(id, enabled);
+        self.refresh_idle_inhibition();
+        changed
+    }
+
     pub(crate) fn notify_user_activity(&mut self, _origin: InputOrigin) {
         self.idle.notify_activity(Instant::now());
     }
 
-    /// recomputes idle inhibition from live state. Both sources are folds, so
-    /// every path that can end inhibition - a client crash, an unmap, a
-    /// workspace switch, a focus change, a session lock, a reload - converges
-    /// here without a cleanup path of its own
+    /// recomputes every inhibitor source from live state
     pub(crate) fn refresh_idle_inhibition(&mut self) {
         self.idle.inhibitors.retain(Resource::is_alive);
         let inhibitors = self.idle.inhibitors.clone();
         let clients = inhibitors.iter().any(|surface| {
             inhibitor_is_effective(surface.is_alive(), self.surface_is_visible(surface))
         });
-        // a locked session shows no window, so no window rule may keep it awake.
+        // Window contributions are suppressed while the secure lock hides the desktop.
         let rules = !self.is_session_locked() && self.shell.rule_idle_inhibition();
-        self.idle
-            .set_sources(IdleInhibitSources { clients, rules }, Instant::now());
+        let users = !self.is_session_locked() && self.shell.user_idle_inhibition();
+        self.idle.set_sources(
+            IdleInhibitSources {
+                clients,
+                rules,
+                users,
+            },
+            Instant::now(),
+        );
     }
 
     pub(crate) fn take_idle_timer_update(&mut self) -> IdleTimerUpdate {
@@ -262,6 +278,7 @@ mod tests {
             IdleInhibitSources {
                 clients: true,
                 rules: false,
+                users: false,
             }
             .inhibited()
         );
@@ -269,6 +286,7 @@ mod tests {
             IdleInhibitSources {
                 clients: false,
                 rules: true,
+                users: false,
             }
             .inhibited()
         );
