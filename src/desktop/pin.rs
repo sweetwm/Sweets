@@ -72,11 +72,6 @@ impl DesktopState {
         PinOutcome::Pinned
     }
 
-    /// toggles one view's pin
-    pub(crate) fn toggle_view_pinned(&mut self, id: ViewId) -> PinOutcome {
-        self.set_view_pinned(id, !self.is_pinned(id))
-    }
-
     /// drops one view's pin without reporting an outcome
     pub(crate) fn clear_pin(&mut self, id: ViewId) {
         if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
@@ -312,6 +307,29 @@ mod tests {
             PinOutcome::Covering
         );
         assert!(!desktop.is_pinned(covering));
+
+        assert!(desktop.set_maximized(covering, false));
+        let special = floating_view(&mut desktop);
+        desktop.focus(special);
+        assert_eq!(desktop.focused(), Some(special));
+        assert!(desktop.move_focused_to_special_workspace(&sweets_config::SpecialName::default()));
+        assert_eq!(desktop.set_view_pinned(special, true), PinOutcome::Special);
+
+        let outputless = floating_view(&mut desktop);
+        desktop.sync_outputs(Vec::new());
+        assert_eq!(
+            desktop.set_view_pinned(outputless, true),
+            PinOutcome::NoOutput
+        );
+        assert_eq!(
+            desktop.set_view_pinned(outputless, false),
+            PinOutcome::Unchanged
+        );
+        assert!(desktop.remove_view(outputless));
+        assert_eq!(
+            desktop.set_view_pinned(outputless, true),
+            PinOutcome::Unknown
+        );
     }
 
     #[test]

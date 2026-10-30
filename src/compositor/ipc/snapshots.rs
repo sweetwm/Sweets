@@ -478,6 +478,7 @@ pub(super) fn capabilities() -> Capabilities {
             "move_to_special_workspace",
             "toggle_floating",
             "set_window_floating",
+            "set_window_pinned",
             "set_window_minimized",
             "set_window_maximized",
             "set_window_fullscreen",

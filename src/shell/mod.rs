@@ -1454,19 +1454,29 @@ impl ShellState {
         true
     }
 
-    /// toggles the focused views pin, naming every refusal in the log
+    /// toggles the focused window's pin through the targeted setter
     pub(crate) fn toggle_focused_pin(&mut self) -> bool {
         let Some(focused) = self.desktop.focused() else {
             debug!("toggle pin: nothing is focused");
             return false;
         };
-        let outcome = self.desktop.toggle_view_pinned(focused);
+        self.set_view_pinned(focused, !self.desktop.is_pinned(focused))
+            .changed()
+    }
+
+    /// changes only the pin anchor, leaving focus and visible membership alone
+    pub(crate) fn set_view_pinned(
+        &mut self,
+        id: ViewId,
+        pinned: bool,
+    ) -> crate::desktop::PinOutcome {
+        let outcome = self.desktop.set_view_pinned(id, pinned);
         if outcome.changed() {
-            info!(?focused, outcome = outcome.as_str(), "toggled window pin");
+            info!(?id, outcome = outcome.as_str(), "set window pin");
         } else {
-            debug!(?focused, reason = outcome.as_str(), "window pin unchanged");
+            debug!(?id, reason = outcome.as_str(), "window pin unchanged");
         }
-        outcome.changed()
+        outcome
     }
 
     pub(crate) fn toggle_focused_floating(&mut self) -> bool {

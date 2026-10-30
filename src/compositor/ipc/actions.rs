@@ -8,7 +8,7 @@ use sweets_ipc::{
 use crate::{
     backend::BackendOutputPowerError,
     desktop::{
-        CycleDirection, Direction as DesktopDirection, LayoutResetScope, ResizeAxis,
+        CycleDirection, Direction as DesktopDirection, LayoutResetScope, PinOutcome, ResizeAxis,
         ResizeDirection, WorkspaceId as DesktopWorkspaceId, WorkspaceRef,
     },
     protocol::ForceCloseOutcome,
@@ -74,6 +74,14 @@ impl State {
         if let Action::SetBindingMode(name) = &action {
             let changed = self.ipc_set_binding_mode(name)?;
             return Ok(action_result(changed, action_message(changed)));
+        }
+
+        if let Action::SetWindowPinned(request) = action {
+            let view = self.mapped_view_id(request.window)?;
+            let outcome = self.set_view_pinned(view, request.pinned).ok_or_else(|| {
+                IpcError::new(ErrorCode::Locked, "window pin is suppressed by secure lock")
+            })?;
+            return pin_result(outcome);
         }
 
         let before = self.action_fingerprint();
@@ -292,7 +300,8 @@ impl State {
             Action::OutputPower(_)
             | Action::FocusOutputId(_)
             | Action::SetKeyboardLayout(_)
-            | Action::SetBindingMode(_) => {
+            | Action::SetBindingMode(_)
+            | Action::SetWindowPinned(_) => {
                 return Err(IpcError::new(
                     ErrorCode::Internal,
                     "direct action reached the general dispatcher",
@@ -353,8 +362,13 @@ impl State {
     }
 
     fn mapped_view_id(&self, window: WindowId) -> Result<crate::desktop::ViewId, IpcError> {
-        self.ipc_mapped_view_id(window.0)
-            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))
+        self.ipc_mapped_view_id(window.0).ok_or_else(|| {
+            tracing::debug!(
+                window = window.0,
+                "IPC action refused: mapped window ID was not found"
+            );
+            IpcError::new(ErrorCode::NotFound, "mapped window ID was not found")
+        })
     }
 }
 
@@ -510,4 +524,18 @@ fn action_message(changed: bool) -> &'static str {
     } else {
         "action was a no-op"
     }
+}
+
+fn pin_result(outcome: PinOutcome) -> Result<ActionResult, IpcError> {
+    let code = match outcome {
+        PinOutcome::Pinned | PinOutcome::Unpinned | PinOutcome::Unchanged => {
+            return Ok(action_result(outcome.changed(), outcome.as_str()));
+        }
+        PinOutcome::Unknown => ErrorCode::NotFound,
+        PinOutcome::NotFloating
+        | PinOutcome::Covering
+        | PinOutcome::Special
+        | PinOutcome::NoOutput => ErrorCode::Unavailable,
+    };
+    Err(IpcError::new(code, outcome.as_str()))
 }

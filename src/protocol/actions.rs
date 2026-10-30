@@ -711,7 +711,21 @@ impl State {
         if self.is_session_locked() {
             return;
         }
-        self.shell.toggle_focused_pin();
+        self.redraw_requested |= self.shell.toggle_focused_pin();
+    }
+
+    /// returns no outcome while secure lock suppresses the request
+    pub(crate) fn set_view_pinned(
+        &mut self,
+        id: ViewId,
+        pinned: bool,
+    ) -> Option<crate::desktop::PinOutcome> {
+        if self.is_session_locked() {
+            return None;
+        }
+        let outcome = self.shell.set_view_pinned(id, pinned);
+        self.redraw_requested |= outcome.changed();
+        Some(outcome)
     }
 
     pub(crate) fn set_view_floating(&mut self, id: ViewId, floating: bool) -> bool {
