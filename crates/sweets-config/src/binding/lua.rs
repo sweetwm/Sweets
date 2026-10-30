@@ -660,6 +660,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::Noop
     } else if name.eq_ignore_ascii_case("close") {
         BindingAction::Close
+    } else if name.eq_ignore_ascii_case("close_recent_selection") {
+        BindingAction::CloseRecentSelection
     } else if name.eq_ignore_ascii_case("force_close") {
         BindingAction::ForceClose
     } else if name.eq_ignore_ascii_case("reload") {

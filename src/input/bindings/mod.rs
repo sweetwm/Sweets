@@ -43,6 +43,7 @@ pub(crate) enum Action {
     Spawn(sweets_config::DirectCommand),
     Close,
     ForceClose,
+    CloseRecentSelection,
     FocusCycle(CycleDirection),
     FocusLast,
     RecentWindows(CycleDirection, RecentWindowsSelection),
@@ -147,6 +148,7 @@ impl Action {
             Self::Spawn(_) => "spawn",
             Self::Close => "close",
             Self::ForceClose => "force-close",
+            Self::CloseRecentSelection => "close-recent-selection",
             Self::FocusCycle(_) => "focus-cycle",
             Self::FocusLast => "focus-last",
             Self::RecentWindows(CycleDirection::Next, _) => "recent-next",
@@ -1478,6 +1480,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::Noop => Action::Noop,
         BindingAction::Spawn(command) => Action::Spawn(command.clone()),
         BindingAction::Close => Action::Close,
+        BindingAction::CloseRecentSelection => Action::CloseRecentSelection,
         BindingAction::ForceClose => Action::ForceClose,
         BindingAction::Quit { confirm } => Action::Quit {
             confirm: *confirm,

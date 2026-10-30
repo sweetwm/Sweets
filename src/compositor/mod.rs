@@ -435,6 +435,7 @@ impl State {
                 input::Action::Close => {
                     self.close_focused_window();
                 }
+                input::Action::CloseRecentSelection => self.close_recent_selection(),
                 input::Action::ForceClose => {
                     self.force_close_focused_window();
                 }

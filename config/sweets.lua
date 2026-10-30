@@ -194,6 +194,8 @@ sweets.bind("MOD+Shift+M", "restore_minimized")
 
 -- Show the selected window beside the recent-windows list.
 -- sweets.recent_windows({ previews = true })
+-- Close the highlighted entry while holding Alt in the switcher.
+-- sweets.bind("Alt+Delete", "close_recent_selection")
 
 -- MOD+J/K are emergency next/previous bindings.
 sweets.bind("MOD+H", "focus_left")

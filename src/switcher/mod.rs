@@ -80,6 +80,12 @@ impl RecentSwitcher {
         self.open.is_some()
     }
 
+    /// held selection, including before the panel's reveal delay expires
+    pub(crate) fn selected(&self) -> Option<ViewId> {
+        let open = self.open.as_ref()?;
+        open.entries.get(open.index).map(SwitcherEntry::id)
+    }
+
     /// the rows the overlay draws, and which of them is selected
     pub(crate) fn content(&self) -> Option<(&[SwitcherEntry], usize)> {
         let open = self.open.as_ref()?;
@@ -328,6 +334,7 @@ mod tests {
         switcher.advance(CycleDirection::Next, entries(3), ALT, now);
 
         assert!(switcher.content().is_none());
+        assert_eq!(switcher.selected(), Some(view(1)));
         assert!(!switcher.reveal(now + Duration::from_millis(100)));
         assert!(switcher.content().is_none());
         // a commit before the delay reports that it was never drawn, which is
@@ -354,6 +361,7 @@ mod tests {
         // the window ahead of the selection goes, so the index follows it back
         // and the selection stays on the same window
         assert!(switcher.forget_view(view(0)));
+        assert_eq!(switcher.selected(), Some(view(2)));
         assert_eq!(switcher.commit(), Some((Some(view(2)), false)));
 
         switcher.advance(CycleDirection::Next, entries(2), ALT, now);
@@ -361,6 +369,7 @@ mod tests {
         assert!(!switcher.is_exhausted());
         assert!(switcher.forget_view(view(0)));
         assert!(switcher.is_exhausted());
+        assert_eq!(switcher.selected(), None);
         assert!(!switcher.cancel(SwitcherCancel::Empty));
         assert!(!switcher.is_open());
     }

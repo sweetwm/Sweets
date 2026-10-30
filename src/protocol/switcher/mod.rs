@@ -16,6 +16,30 @@ impl State {
         self.switcher.is_open()
     }
 
+    pub(crate) fn close_recent_selection(&mut self) {
+        if self.is_session_locked() {
+            debug!("recent selection close refused while locked");
+            return;
+        }
+        let Some(id) = self.switcher.selected() else {
+            debug!("recent selection close refused without an open selection");
+            return;
+        };
+        if !self.shell.can_focus(id) {
+            debug!(
+                window = id.number(),
+                "recent selection close refused a stale entry"
+            );
+            return;
+        }
+        let outcome = self.close_view(id);
+        debug!(
+            window = id.number(),
+            ?outcome,
+            "recent selection close requested"
+        );
+    }
+
     /// one recent_next or recent_previous
     pub(crate) fn advance_recent_windows(
         &mut self,
