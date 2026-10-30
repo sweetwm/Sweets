@@ -202,6 +202,7 @@ pub struct OpeningPolicy {
     pub(crate) on_activate: Option<OnActivate>,
     pub(crate) column_width: Option<crate::ColumnWidth>,
     pub(crate) scroll_factor: Option<crate::ScrollFactor>,
+    pub(crate) pinch_factor: Option<crate::PinchFactor>,
     pub(crate) keep_aspect_ratio: Option<bool>,
     pub(crate) remember_geometry: Option<bool>,
     pub(crate) close_protection_ms: Option<u16>,
@@ -318,6 +319,11 @@ impl OpeningPolicy {
     /// scroll multiplier retained for this window and its popups
     pub fn scroll_factor(&self) -> Option<crate::ScrollFactor> {
         self.scroll_factor
+    }
+
+    /// sensitivity retained for client pinch gestures on this window and its popups
+    pub fn pinch_factor(&self) -> Option<crate::PinchFactor> {
+        self.pinch_factor
     }
 
     /// preserve the starting ratio during an interactive floating resize
@@ -442,6 +448,9 @@ impl OpeningPolicy {
         }
         if later.scroll_factor.is_some() {
             self.scroll_factor = later.scroll_factor;
+        }
+        if later.pinch_factor.is_some() {
+            self.pinch_factor = later.pinch_factor;
         }
         if later.keep_aspect_ratio.is_some() {
             self.keep_aspect_ratio = later.keep_aspect_ratio;

@@ -13,7 +13,7 @@ mod swipe;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum GestureKind {
     Swipe,
-    Pinch,
+    Pinch(sweets_config::PinchFactor),
     Hold,
 }
 

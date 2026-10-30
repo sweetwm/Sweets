@@ -261,12 +261,26 @@ impl ShellState {
         })
     }
 
-    /// retained scroll policy for the view owning a focused surface, including
-    /// subsurfaces and XDG popups. Called only when protocol pointer focus changes.
+    /// retained scroll policy for a pointer recipient, including its popups
     pub(crate) fn scroll_factor_for_surface(
         &self,
         surface: &WlSurface,
     ) -> sweets_config::ScrollFactor {
+        self.opening_policy_for_surface(surface)
+            .and_then(OpeningPolicy::scroll_factor)
+            .unwrap_or(sweets_config::ScrollFactor::DEFAULT)
+    }
+
+    pub(crate) fn pinch_factor_for_surface(
+        &self,
+        surface: &WlSurface,
+    ) -> sweets_config::PinchFactor {
+        self.opening_policy_for_surface(surface)
+            .and_then(OpeningPolicy::pinch_factor)
+            .unwrap_or(sweets_config::PinchFactor::DEFAULT)
+    }
+
+    fn opening_policy_for_surface(&self, surface: &WlSurface) -> Option<&OpeningPolicy> {
         let mut root = surface.clone();
         while let Some(parent) = get_parent(&root) {
             root = parent;
@@ -280,8 +294,7 @@ impl ShellState {
         view_id
             .and_then(|id| self.views.iter().find(|view| view.id() == id))
             .and_then(|view| view.opening_decision())
-            .and_then(|decision| decision.policy().scroll_factor())
-            .unwrap_or(sweets_config::ScrollFactor::DEFAULT)
+            .map(|decision| decision.policy())
     }
 
     /// retained hover policy for the owning root supplied by hit testing

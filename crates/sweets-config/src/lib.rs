@@ -129,6 +129,7 @@ pub use permission::{
 };
 pub use pointer::{FollowFocusBehavior, PointerConfig};
 pub use recent_windows::RecentWindowsConfig;
+pub use rule::PinchFactor;
 pub use rule::{
     CLOSE_PROTECTION_MAX_MS, DecorationPreference, OnActivate, OpeningPolicy, RuleLength,
     RuleMatcher, RulePosition, RulePredicates, RuleResolutionError, RuleSize, SandboxIdentity,

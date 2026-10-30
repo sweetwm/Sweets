@@ -12,16 +12,25 @@ use crate::protocol::State;
 
 impl State {
     pub(crate) fn pointer_gesture_pinch_begin(&mut self, fingers: u32, time: InputTime) {
-        self.begin_pointer_gesture(GestureKind::Pinch, time, |state, pointer| {
-            pointer.gesture_pinch_begin(
-                state,
-                &GesturePinchBeginEvent {
-                    serial: SERIAL_COUNTER.next_serial(),
-                    time,
-                    fingers,
-                },
-            );
-        });
+        if !self.prepare_pointer_gesture(time) {
+            return;
+        }
+        let factor = self
+            .pointer()
+            .current_focus()
+            .and_then(|focus| focus.wl_surface_owned())
+            .map(|surface| self.shell.pinch_factor_for_surface(&surface))
+            .unwrap_or(sweets_config::PinchFactor::DEFAULT);
+        self.pointer_extensions.gesture = Some(GestureKind::Pinch(factor));
+        let pointer = self.pointer();
+        pointer.gesture_pinch_begin(
+            self,
+            &GesturePinchBeginEvent {
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+                fingers,
+            },
+        );
     }
 
     pub(crate) fn pointer_gesture_pinch_update(
@@ -31,7 +40,11 @@ impl State {
         rotation: f64,
         time: InputTime,
     ) {
-        if self.pointer_extensions.gesture == Some(GestureKind::Pinch) {
+        if let Some(GestureKind::Pinch(factor)) = self.pointer_extensions.gesture {
+            let Some(scale) = pinch_scale(scale, factor) else {
+                self.cancel_pointer_gesture(time);
+                return;
+            };
             let pointer = self.pointer();
             pointer.gesture_pinch_update(
                 self,
@@ -46,7 +59,8 @@ impl State {
     }
 
     pub(crate) fn pointer_gesture_pinch_end(&mut self, cancelled: bool, time: InputTime) {
-        if self.take_pointer_gesture(GestureKind::Pinch) {
+        if matches!(self.pointer_extensions.gesture, Some(GestureKind::Pinch(_))) {
+            self.pointer_extensions.gesture = None;
             let pointer = self.pointer();
             pointer.gesture_pinch_end(
                 self,
@@ -86,21 +100,22 @@ impl State {
         }
     }
 
+    fn prepare_pointer_gesture(&mut self, time: InputTime) -> bool {
+        self.update_pointer_focus(time);
+        self.cancel_pointer_gesture(time);
+        self.pointer_extensions.suspensions.is_active() && self.pointer().current_focus().is_some()
+    }
+
     pub(super) fn begin_pointer_gesture(
         &mut self,
         kind: GestureKind,
         time: InputTime,
         send: impl FnOnce(&mut Self, PointerHandle<Self>),
     ) {
-        self.update_pointer_focus(time);
-        self.cancel_pointer_gesture(time);
-        if !self.pointer_extensions.suspensions.is_active()
-            || self.pointer().current_focus().is_none()
-        {
-            return;
+        if self.prepare_pointer_gesture(time) {
+            self.pointer_extensions.gesture = Some(kind);
+            send(self, self.pointer());
         }
-        self.pointer_extensions.gesture = Some(kind);
-        send(self, self.pointer());
     }
 
     pub(super) fn take_pointer_gesture(&mut self, kind: GestureKind) -> bool {
@@ -127,7 +142,7 @@ impl State {
                     cancelled: true,
                 },
             ),
-            GestureKind::Pinch => pointer.gesture_pinch_end(
+            GestureKind::Pinch(_) => pointer.gesture_pinch_end(
                 self,
                 &GesturePinchEndEvent {
                     serial,
@@ -145,4 +160,18 @@ impl State {
             ),
         }
     }
+}
+
+fn pinch_scale(scale: f64, factor: sweets_config::PinchFactor) -> Option<f64> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+    let scaled = if factor == sweets_config::PinchFactor::DEFAULT {
+        scale
+    } else {
+        scale.powf(factor.as_f64())
+    };
+    // Wayland encodes scale in signed 24.8 fixed point
+    (scaled.is_finite() && scaled >= 1.0 / 256.0 && scaled <= f64::from(i32::MAX) / 256.0)
+        .then_some(scaled)
 }

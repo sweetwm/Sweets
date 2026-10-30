@@ -1,4 +1,4 @@
-//! opt-in input for exercising workspace previews and swipe routing without a touchpad
+//! opt-in input for exercising workspace previews and client gestures without a touchpad
 
 use super::State;
 use crate::{animation::TransitionGeneration, desktop::WorkspaceId};
@@ -89,6 +89,50 @@ fn apply(state: &mut State, generation: &mut Option<TransitionGeneration>, comma
                 return false;
             };
             state.pointer_gesture_swipe_end(*outcome == "cancel", InputTime::from_millis(time));
+            true
+        }
+        ["pinch-begin", fingers, time] => {
+            let (Ok(fingers), Ok(time)) = (fingers.parse::<u32>(), time.parse::<u32>()) else {
+                return false;
+            };
+            if !(2..=5).contains(&fingers) {
+                return false;
+            }
+            state.pointer_gesture_pinch_begin(fingers, InputTime::from_millis(time));
+            true
+        }
+        ["pinch-update", x, y, scale, rotation, time] => {
+            let (Ok(x), Ok(y), Ok(scale), Ok(rotation), Ok(time)) = (
+                x.parse::<f64>(),
+                y.parse::<f64>(),
+                scale.parse::<f64>(),
+                rotation.parse::<f64>(),
+                time.parse::<u32>(),
+            ) else {
+                return false;
+            };
+            if !x.is_finite()
+                || !y.is_finite()
+                || !rotation.is_finite()
+                || x.abs() > 10_000.0
+                || y.abs() > 10_000.0
+                || rotation.abs() > 360.0
+            {
+                return false;
+            }
+            state.pointer_gesture_pinch_update(
+                (x, y).into(),
+                scale,
+                rotation,
+                InputTime::from_millis(time),
+            );
+            true
+        }
+        ["pinch-end", outcome @ ("release" | "cancel"), time] => {
+            let Ok(time) = time.parse::<u32>() else {
+                return false;
+            };
+            state.pointer_gesture_pinch_end(*outcome == "cancel", InputTime::from_millis(time));
             true
         }
         ["begin", number] => {
