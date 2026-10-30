@@ -109,6 +109,7 @@ impl State {
             focus,
             windows,
             metadata,
+            layers: self.ipc_layers()?,
             workspaces: self.ipc_workspaces()?,
             outputs: self.ipc_outputs()?,
             inputs: self.ipc_inputs()?,

@@ -1,9 +1,9 @@
-use std::num::NonZeroU64;
+use std::{collections::BTreeMap, num::NonZeroU64};
 
 use sweets_ipc::{
-    ConfigEvent, Event, EventKind, FocusEvent, InputEvent, InputId, InputSnapshot, LockEvent,
-    OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, WindowEvent, WindowId,
-    WindowMetadataEvent, WorkspaceEvent, WorkspaceLocation, WorkspaceSnapshot,
+    ConfigEvent, Event, EventKind, FocusEvent, InputEvent, InputId, InputSnapshot, LayerEvent,
+    LayerSnapshot, LockEvent, OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, WindowEvent,
+    WindowId, WindowMetadataEvent, WorkspaceEvent, WorkspaceLocation, WorkspaceSnapshot,
 };
 
 use crate::layout::LayoutRect;
@@ -13,6 +13,7 @@ pub(crate) struct ObservedState {
     pub(crate) focus: Option<WindowId>,
     pub(crate) windows: Vec<ObservedWindow>,
     pub(crate) metadata: Vec<ObservedWindowMetadata>,
+    pub(crate) layers: Vec<LayerSnapshot>,
     pub(crate) workspaces: Vec<WorkspaceSnapshot>,
     pub(crate) outputs: Vec<OutputSnapshot>,
     pub(crate) inputs: Vec<InputSnapshot>,
@@ -138,6 +139,10 @@ impl EventTracker {
                 kinds.push(EventKind::WindowMetadata(WindowMetadataEvent { windows }));
             }
         }
+        let layers = changed_layers(&previous.layers, &current.layers);
+        if !layers.is_empty() {
+            kinds.push(EventKind::Layer(LayerEvent { layers }));
+        }
         if previous.workspaces != current.workspaces {
             kinds.push(EventKind::Workspace(WorkspaceEvent {
                 active: current
@@ -221,6 +226,27 @@ fn changed_metadata(
                 .is_some_and(|earlier| earlier != *window)
         })
         .map(|window| window.id)
+        .collect()
+}
+
+fn changed_layers(
+    previous: &[LayerSnapshot],
+    current: &[LayerSnapshot],
+) -> Vec<sweets_ipc::LayerId> {
+    if previous == current {
+        return Vec::new();
+    }
+    let mut layers = BTreeMap::new();
+    for layer in previous {
+        layers.insert(layer.id.0, (Some(layer), None));
+    }
+    for layer in current {
+        layers.entry(layer.id.0).or_default().1 = Some(layer);
+    }
+    layers
+        .into_iter()
+        .filter(|(_, (before, after))| before != after)
+        .map(|(id, _)| sweets_ipc::LayerId(id))
         .collect()
 }
 
@@ -539,6 +565,52 @@ mod tests {
         assert!(matches!(events[0].event, EventKind::Window(_)));
     }
 
+    #[test]
+    fn layer_events_coalesce_changes_and_include_departed_ids() {
+        let layer = serde_json::from_value::<sweets_ipc::LayerSnapshot>(serde_json::json!({
+            "id": 1, "namespace": "panel", "layer": "top", "mapped": true,
+            "requested_output": "HL-1", "explicit_output": false, "output": "HL-1",
+            "geometry": {"position": [0, 0], "size": [400, 30]},
+            "keyboard_interactivity": "none",
+            "appearance": {"opacity": 1.0, "blur_policy": "inherit", "blur_mode": "scene",
+                "blur_mode_overridden": false, "blur_ignore_alpha": null,
+                "global_blur_enabled": false, "client_blur_requested": false,
+                "blur_effect_requested": false}
+        }))
+        .expect("valid public layer snapshot");
+        let mut before = observed();
+        before.layers = vec![
+            layer.clone(),
+            sweets_ipc::LayerSnapshot {
+                id: sweets_ipc::LayerId(2),
+                ..layer.clone()
+            },
+        ];
+        let mut tracker = EventTracker::default();
+        tracker.seed(before.clone());
+        assert!(tracker.observe(before.clone()).is_empty());
+        let mut after = before;
+        after.layers = vec![
+            sweets_ipc::LayerSnapshot {
+                id: sweets_ipc::LayerId(3),
+                ..layer
+            },
+            after.layers.remove(0),
+        ];
+        after.layers[1].keyboard_interactivity = sweets_ipc::LayerKeyboardInteractivity::OnDemand;
+        let events = tracker.observe(after.clone());
+        assert!(
+            matches!(events.as_slice(), [event] if event.event == EventKind::Layer(
+                sweets_ipc::LayerEvent { layers: vec![sweets_ipc::LayerId(1), sweets_ipc::LayerId(2), sweets_ipc::LayerId(3)] }
+            ))
+        );
+        after.layers.reverse();
+        assert!(
+            tracker.observe(after).is_empty(),
+            "enumeration order is not layer state"
+        );
+    }
+
     fn observed() -> ObservedState {
         ObservedState {
             focus: Some(WindowId(1)),
@@ -588,6 +660,7 @@ mod tests {
                     windows: Vec::new(),
                 },
             ],
+            layers: Vec::new(),
             outputs: Vec::new(),
             inputs: Vec::new(),
             keyboard: sweets_ipc::KeyboardSnapshot {

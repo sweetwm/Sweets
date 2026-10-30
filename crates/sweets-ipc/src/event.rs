@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{InputId, OutputId, WindowId, WorkspaceId};
+use crate::{InputId, LayerId, OutputId, WindowId, WorkspaceId};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -14,6 +14,7 @@ pub enum EventFilter {
     Focus,
     Window,
     WindowMetadata,
+    Layer,
     Workspace,
     Output,
     Input,
@@ -27,10 +28,11 @@ pub enum EventFilter {
 }
 
 impl EventFilter {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Focus,
         Self::Window,
         Self::WindowMetadata,
+        Self::Layer,
         Self::Workspace,
         Self::Output,
         Self::Input,
@@ -47,6 +49,7 @@ impl EventFilter {
             Self::Focus => "focus",
             Self::Window => "window",
             Self::WindowMetadata => "window_metadata",
+            Self::Layer => "layer",
             Self::Workspace => "workspace",
             Self::Output => "output",
             Self::Input => "input",
@@ -118,6 +121,7 @@ pub enum EventKind {
     Focus(FocusEvent),
     Window(WindowEvent),
     WindowMetadata(WindowMetadataEvent),
+    Layer(LayerEvent),
     Workspace(WorkspaceEvent),
     Output(OutputEvent),
     Input(InputEvent),
@@ -138,6 +142,7 @@ impl EventKind {
             Self::Focus(_) => EventFilter::Focus,
             Self::Window(_) => EventFilter::Window,
             Self::WindowMetadata(_) => EventFilter::WindowMetadata,
+            Self::Layer(_) => EventFilter::Layer,
             Self::Workspace(_) => EventFilter::Workspace,
             Self::Output(_) => EventFilter::Output,
             Self::Input(_) => EventFilter::Input,
@@ -203,4 +208,11 @@ pub struct ConfigEvent {
 #[serde(deny_unknown_fields)]
 pub struct LockEvent {
     pub active: bool,
+}
+
+/// refetch `layers` for these added, changed or removed live-root IDs
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayerEvent {
+    pub layers: Vec<LayerId>,
 }
