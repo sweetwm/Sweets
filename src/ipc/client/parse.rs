@@ -5,7 +5,7 @@ use sweets_ipc::{
     EventReplayQuery, FocusedResize, InputId, KeyboardLayoutTarget, LayoutKind, LayoutResetScope,
     OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
     Subscription, WindowDirection, WindowFloating, WindowFullscreen, WindowIconQuery, WindowId,
-    WindowMaximized, WindowMinimized, WindowOutput, WindowWorkspace, WorkspaceId,
+    WindowMaximized, WindowMinimized, WindowOutput, WindowPinned, WindowWorkspace, WorkspaceId,
     WorkspaceSelector,
 };
 
@@ -166,6 +166,10 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
                 floating: parse_on_off(floating, "floating state")?,
             }))
         }
+        ["set-window-pinned", window, pinned] => action(Action::SetWindowPinned(WindowPinned {
+            window: parse_window(window)?,
+            pinned: parse_on_off(pinned, "pinned state")?,
+        })),
         ["set-window-minimized", window, minimized] => {
             action(Action::SetWindowMinimized(WindowMinimized {
                 window: parse_window(window)?,
@@ -506,6 +510,7 @@ pub(super) fn help() -> &'static str {
         "  move-window-to-workspace WINDOW_ID NUMBER\n",
         "  special-toggle [NAME] | special-move [NAME]\n",
         "  toggle-floating | set-window-floating WINDOW_ID on|off\n",
+        "  set-window-pinned WINDOW_ID on|off\n",
         "  set-window-minimized WINDOW_ID on|off\n",
         "  set-window-maximized WINDOW_ID on|off\n",
         "  set-window-fullscreen WINDOW_ID on|off\n",

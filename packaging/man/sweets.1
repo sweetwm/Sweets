@@ -1,4 +1,4 @@
-.Dd October 29, 2026
+.Dd October 30, 2026
 .Dt SWEETS 1
 .Os
 .Sh NAME
@@ -94,6 +94,16 @@ or
 to return to normal bindings.
 Selecting the active mode reports no change.
 Mode changes are refused while the screen is locked.
+.Pp
+.Cm set-window-pinned
+.Ar WINDOW_ID on|off
+pins or unpins a floating window without focusing it.
+Find IDs with
+.Cm windows .
+Hidden windows stay hidden.
+Repeating the current state reports no change.
+Tiled, maximized, fullscreen and special-workspace windows cannot gain a pin.
+Pin changes are refused while the screen is locked.
 .Sh CONFIGURATION
 Sweets loads the installed defaults first, then the personal file on top.
 Put only the values you want to change in the personal file.

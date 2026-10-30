@@ -29,6 +29,7 @@ mod order;
 mod output;
 pub(crate) mod overview;
 mod pin;
+pub(crate) use pin::PinOutcome;
 mod placement;
 mod presentation;
 mod recency;
