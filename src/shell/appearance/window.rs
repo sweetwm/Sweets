@@ -221,8 +221,9 @@ impl ShellState {
                 let (outer, content) = self.presented_target(id)?;
                 (outer, content, self.presented_output_name(id)?, None)
             };
-        // A live motion is authoritative over the retained settled sample
-        let confined = self.view_presentation_is_output_confined(id);
+        // the Overview drag projection clips the complete window at its destination
+        let confined = self.overview_ghost_projection(id).is_none()
+            && self.view_presentation_is_output_confined(id);
         let clips = managed_output_clips(
             workspace_output_clip,
             confined,
