@@ -605,6 +605,13 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_focus_cross_monitor(enabled);
             Ok(())
         }
+        "focus_direction_only_overlap" => {
+            let enabled = boolean_value(value, "general.focus_direction_only_overlap")?;
+            config
+                .general_mut()
+                .set_focus_direction_only_overlap(enabled);
+            Ok(())
+        }
         "move_cross_monitor" => {
             let enabled = boolean_value(value, "general.move_cross_monitor")?;
             config.general_mut().set_move_cross_monitor(enabled);

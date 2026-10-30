@@ -219,6 +219,7 @@ impl State {
             workspace_skip_empty_changed = report.workspace_skip_empty_changed,
             primary_selection_changed = report.primary_selection_changed,
             focus_cross_monitor_changed = report.focus_cross_monitor_changed,
+            focus_direction_only_overlap_changed = report.focus_direction_only_overlap_changed,
             move_cross_monitor_changed = report.move_cross_monitor_changed,
             drag_center_cursor_changed = report.drag_center_cursor_changed,
             drag_toggle_floating_changed = report.drag_toggle_floating_changed,
@@ -355,6 +356,9 @@ impl State {
             candidate.general().primary_selection() != previous.general().primary_selection();
         let focus_cross_monitor_changed =
             candidate.general().focus_cross_monitor() != previous.general().focus_cross_monitor();
+        let focus_direction_only_overlap_changed =
+            candidate.general().focus_direction_only_overlap()
+                != previous.general().focus_direction_only_overlap();
         let move_cross_monitor_changed =
             candidate.general().move_cross_monitor() != previous.general().move_cross_monitor();
         let drag_toggle_floating_changed =
@@ -531,6 +535,11 @@ impl State {
         }
         if focus_cross_monitor_changed {
             self.replace_focus_cross_monitor(candidate.general().focus_cross_monitor());
+        }
+        if focus_direction_only_overlap_changed {
+            self.replace_focus_direction_only_overlap(
+                candidate.general().focus_direction_only_overlap(),
+            );
         }
         if move_cross_monitor_changed {
             self.replace_move_cross_monitor(candidate.general().move_cross_monitor());
@@ -737,6 +746,7 @@ impl State {
             workspace_skip_empty_changed,
             primary_selection_changed,
             focus_cross_monitor_changed,
+            focus_direction_only_overlap_changed,
             move_cross_monitor_changed,
             drag_center_cursor_changed,
             drag_toggle_floating_changed,
@@ -817,6 +827,7 @@ struct ConfigApplyReport {
     workspace_skip_empty_changed: bool,
     primary_selection_changed: bool,
     focus_cross_monitor_changed: bool,
+    focus_direction_only_overlap_changed: bool,
     move_cross_monitor_changed: bool,
     drag_center_cursor_changed: bool,
     drag_toggle_floating_changed: bool,
@@ -893,6 +904,7 @@ impl ConfigApplyReport {
             || self.workspace_skip_empty_changed
             || self.primary_selection_changed
             || self.focus_cross_monitor_changed
+            || self.focus_direction_only_overlap_changed
             || self.move_cross_monitor_changed
             || self.drag_center_cursor_changed
             || self.drag_toggle_floating_changed

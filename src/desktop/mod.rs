@@ -597,6 +597,7 @@ pub(crate) struct DesktopState {
     /// focus whose debounce has not resolved yet
     pending_focus: Option<recency::PendingFocus>,
     focus_debounce: std::time::Duration,
+    focus_direction_only_overlap: bool,
 }
 
 impl Default for DesktopState {
@@ -686,6 +687,8 @@ impl DesktopState {
             next_focus_mark: 1,
             pending_focus: None,
             focus_debounce: std::time::Duration::ZERO,
+            focus_direction_only_overlap: sweets_config::GeneralConfig::default()
+                .focus_direction_only_overlap(),
         }
     }
 

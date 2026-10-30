@@ -1170,6 +1170,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert!(!loaded.general().workspace_back_and_forth());
     assert!(!loaded.general().workspace_wrap());
     assert!(!loaded.general().workspace_skip_empty());
+    assert!(!loaded.general().focus_direction_only_overlap());
     assert!(loaded.general().drag_center_cursor());
     assert!(!loaded.general().drag_toggle_floating());
     assert!(!loaded.general().snap().enabled());
@@ -1529,6 +1530,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 workspace_back_and_forth = true,
                 workspace_wrap = true,
                 workspace_skip_empty = true,
+                focus_direction_only_overlap = true,
                 snap = { enabled = true, monitor_gap = 24, respect_gaps = true },
                 resize_on_border = true,
                 resize_border_grab = 12,
@@ -1675,6 +1677,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.general().workspace_back_and_forth());
     assert!(loaded.general().workspace_wrap());
     assert!(loaded.general().workspace_skip_empty());
+    assert!(loaded.general().focus_direction_only_overlap());
     assert!(loaded.general().snap().enabled());
     assert_eq!(loaded.general().snap().monitor_gap(), 24);
     assert!(loaded.general().border_resize().enabled());
@@ -2020,6 +2023,8 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ workspace_back_and_forth = 1 })"#,
         br#"sweets.general({ workspace_wrap = 1 })"#,
         br#"sweets.general({ workspace_skip_empty = 1 })"#,
+        br#"sweets.general({ focus_direction_only_overlap = 1 })"#,
+        br#"sweets.general({ focus_direction_only_overlap = "true" })"#,
         br#"sweets.general({ resize_on_border = 1 })"#,
         br#"sweets.general({ resize_border_grab = -1 })"#,
         br#"sweets.general({ resize_border_grab = 65 })"#,

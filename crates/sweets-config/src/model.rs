@@ -633,6 +633,7 @@ pub struct GeneralConfig {
     workspace_skip_empty: bool,
     primary_selection: bool,
     focus_cross_monitor: bool,
+    focus_direction_only_overlap: bool,
     move_cross_monitor: bool,
     drag_center_cursor: bool,
     drag_toggle_floating: bool,
@@ -722,6 +723,11 @@ impl GeneralConfig {
     /// whether directional focus may continue onto an adjacent monitor
     pub fn focus_cross_monitor(&self) -> bool {
         self.focus_cross_monitor
+    }
+
+    /// whether ordinary directional focus refuses local off-axis fallback
+    pub fn focus_direction_only_overlap(&self) -> bool {
+        self.focus_direction_only_overlap
     }
 
     /// whether directional movement may carry a window onto an adjacent monitor
@@ -828,6 +834,10 @@ impl GeneralConfig {
         self.focus_cross_monitor = enabled;
     }
 
+    pub(crate) fn set_focus_direction_only_overlap(&mut self, enabled: bool) {
+        self.focus_direction_only_overlap = enabled;
+    }
+
     pub(crate) fn set_move_cross_monitor(&mut self, enabled: bool) {
         self.move_cross_monitor = enabled;
     }
@@ -889,6 +899,7 @@ impl Default for GeneralConfig {
             workspace_skip_empty: false,
             primary_selection: true,
             focus_cross_monitor: true,
+            focus_direction_only_overlap: false,
             move_cross_monitor: true,
             drag_center_cursor: true,
             drag_toggle_floating: false,

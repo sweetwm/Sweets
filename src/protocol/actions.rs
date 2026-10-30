@@ -1168,6 +1168,10 @@ impl State {
         self.shell.replace_focus_cross_monitor(enabled);
     }
 
+    pub(crate) fn replace_focus_direction_only_overlap(&mut self, enabled: bool) {
+        self.shell.replace_focus_direction_only_overlap(enabled);
+    }
+
     pub(crate) fn replace_move_cross_monitor(&mut self, enabled: bool) {
         self.shell.replace_move_cross_monitor(enabled);
     }
