@@ -281,6 +281,8 @@ pub enum BindingAction {
     Noop,
     Spawn(DirectCommand),
     Close,
+    /// requests a polite close of the held recent-switcher selection without focusing it
+    CloseRecentSelection,
     /// ends the focused window's process: SIGTERM, then SIGKILL
     ForceClose,
     Quit {

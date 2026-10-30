@@ -34,6 +34,7 @@ impl BindingAction {
             Self::Noop => "noop",
             Self::Spawn(_) => "spawn",
             Self::Close => "close",
+            Self::CloseRecentSelection => "close_recent_selection",
             Self::ForceClose => "force_close",
             Self::Quit { .. } => "quit",
             Self::ReloadConfig => "reload",
