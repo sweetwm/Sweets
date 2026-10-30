@@ -737,6 +737,24 @@ mod tests {
     }
 
     #[test]
+    fn disjoint_maximum_layer_sets_fit_one_event() {
+        let event = Event {
+            version: crate::PROTOCOL_VERSION,
+            sequence: u64::MAX,
+            event: EventKind::Layer(crate::LayerEvent {
+                layers: (0..2 * crate::MAX_LAYERS)
+                    .map(|index| LayerId(u64::MAX - index as u64))
+                    .collect(),
+            }),
+        };
+        let encoded = crate::encode_event(&event).expect("bounded layer invalidation");
+        assert_eq!(
+            crate::decode_event(&encoded).expect("layer event roundtrip"),
+            event
+        );
+    }
+
+    #[test]
     fn maximum_binding_set_stays_inside_response_limit() {
         // every quote escapes to two bytes, the worst a sanitized field can do
         let escaped = |bytes: usize| "\"".repeat(bytes);

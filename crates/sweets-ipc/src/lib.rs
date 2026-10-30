@@ -11,7 +11,7 @@ pub use base64::encode_base64;
 
 pub use event::{
     ConfigEvent, Event, EventFilter, EventKind, EventReplay, EventReplayQuery, EventResumeAck,
-    EventResumeStatus, FocusEvent, InputEvent, LockEvent, OutputEvent, Subscription,
+    EventResumeStatus, FocusEvent, InputEvent, LayerEvent, LockEvent, OutputEvent, Subscription,
     SubscriptionAck, WindowEvent, WindowMetadataEvent, WorkspaceEvent,
 };
 pub use snapshot::{
@@ -40,7 +40,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 71;
+pub const PROTOCOL_VERSION: u16 = 72;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
