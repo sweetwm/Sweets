@@ -48,7 +48,7 @@ mod style_tests;
 mod workspace;
 pub(crate) use workspace::{WorkspaceMoveError, WorkspaceMoveTarget, WorkspacePreview};
 
-pub(crate) use floating::{AspectRatio, FloatingMove, GrabKind, ResizeEdge};
+pub(crate) use floating::{AspectRatio, FloatingMove, FloatingPresetError, GrabKind, ResizeEdge};
 pub(crate) use navigation::{CycleDirection, Direction};
 pub(crate) use output::{
     OutputMoveWorkspace, OutputPlacement, OutputPlacementError, OutputPlacementInput,

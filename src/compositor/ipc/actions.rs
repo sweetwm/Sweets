@@ -96,6 +96,15 @@ impl State {
             return pin_result(outcome);
         }
 
+        if let Action::SetWindowFloatingGeometry(request) = &action {
+            let preset = super::geometry::preset(request)?;
+            let view = self.mapped_view_id(request.window)?;
+            let changed = self
+                .set_view_floating_geometry(view, &preset)
+                .map_err(|reason| IpcError::new(ErrorCode::Unavailable, reason.as_str()))?;
+            return Ok(action_result(changed, action_message(changed)));
+        }
+
         if let Action::WindowKeepAwake(request) = action {
             let view = self.mapped_view_id(request.window)?;
             let changed =
@@ -351,6 +360,7 @@ impl State {
             | Action::SetKeyboardLayout(_)
             | Action::SetBindingMode(_)
             | Action::SetOverview(_)
+            | Action::SetWindowFloatingGeometry(_)
             | Action::SetWindowPinned(_)
             | Action::WindowKeepAwake(_) => {
                 return Err(IpcError::new(

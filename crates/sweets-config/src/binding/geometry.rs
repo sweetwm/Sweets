@@ -15,6 +15,32 @@ pub struct FloatingGeometryPreset {
 }
 
 impl FloatingGeometryPreset {
+    /// validates content dimensions and optional inward offsets from a work-area anchor
+    pub fn anchored(
+        width: Option<f64>,
+        height: Option<f64>,
+        position: Option<(WindowAnchor, f64, f64)>,
+    ) -> Option<Self> {
+        fn length(value: Option<f64>) -> Option<Option<RuleLength>> {
+            value.map_or(Some(None), |value| RuleLength::new(value).map(Some))
+        }
+        let position = match position {
+            Some((anchor, x, y)) => Some(RulePosition::AnchoredOffset(
+                anchor,
+                RuleLength::offset(x)?,
+                RuleLength::offset(y)?,
+            )),
+            None => None,
+        };
+        let preset = Self {
+            width: length(width)?,
+            height: length(height)?,
+            position,
+        };
+        (preset.width.is_some() || preset.height.is_some() || preset.position.is_some())
+            .then_some(preset)
+    }
+
     pub fn width(&self) -> Option<RuleLength> {
         self.width
     }

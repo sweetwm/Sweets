@@ -3,6 +3,7 @@ mod activity;
 mod binding_mode;
 mod binds;
 mod events;
+mod geometry;
 mod keyboard;
 mod snapshots;
 
