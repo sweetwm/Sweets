@@ -245,7 +245,7 @@ impl NativeBackend {
         Ok(snapshots)
     }
 
-    fn effective_monitor_rules(&self) -> Vec<sweets_config::MonitorRule> {
+    pub(crate) fn effective_monitor_rules(&self) -> Vec<sweets_config::MonitorRule> {
         self.recovery_monitor_rules
             .clone()
             .unwrap_or_else(|| self.requested_monitor_rules())

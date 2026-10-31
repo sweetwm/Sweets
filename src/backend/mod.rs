@@ -39,6 +39,7 @@ pub(crate) enum BackendOutputConfigError {
     Native(NativeBackendError),
     Placement(OutputPlacementError),
     Policy(OutputConfigError),
+    Unsupported(&'static str),
 }
 
 impl fmt::Display for BackendOutputConfigError {
@@ -47,6 +48,7 @@ impl fmt::Display for BackendOutputConfigError {
             Self::Native(error) => error.fmt(formatter),
             Self::Placement(error) => error.fmt(formatter),
             Self::Policy(error) => error.fmt(formatter),
+            Self::Unsupported(message) => formatter.write_str(message),
         }
     }
 }
@@ -57,6 +59,7 @@ impl Error for BackendOutputConfigError {
             Self::Native(error) => Some(error),
             Self::Placement(error) => Some(error),
             Self::Policy(error) => Some(error),
+            Self::Unsupported(_) => None,
         }
     }
 }
@@ -312,7 +315,7 @@ impl Backend {
     ) -> Result<Vec<OutputPlacement>, OutputPlacementError> {
         let inputs = match self {
             Self::Nested(backend) => backend.placement_inputs(),
-            Self::Headless(backend) => backend.placement_inputs(),
+            Self::Headless(backend) => return backend.monitor_placements(rules),
             Self::Native(backend) => backend.placement_inputs(),
         };
         resolve_output_placements(inputs, rules)
@@ -331,10 +334,7 @@ impl Backend {
         rules: &[sweets_config::MonitorRule],
     ) -> Result<bool, BackendOutputConfigError> {
         match self {
-            Self::Headless(backend) => {
-                backend.apply_sdr_brightness(rules);
-                Ok(false)
-            }
+            Self::Headless(backend) => backend.apply_monitor_transforms(rules, false),
             Self::Nested(backend) => {
                 let changed = apply_nested_monitor_rules(backend, rules)?;
                 backend.set_runtime_monitor_override(false);
@@ -346,15 +346,32 @@ impl Backend {
         }
     }
 
+    pub(crate) fn validate_runtime_monitor_rules(
+        &self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Result<(), BackendOutputConfigError> {
+        if let Self::Headless(backend) = self {
+            backend.validate_runtime_rules(rules)?;
+        }
+        self.validate_monitor_rules(rules)
+    }
+
+    pub(crate) fn current_monitor_rules(
+        &self,
+        configured: &[sweets_config::MonitorRule],
+    ) -> Vec<sweets_config::MonitorRule> {
+        match self {
+            Self::Native(backend) => backend.effective_monitor_rules(),
+            _ => configured.to_vec(),
+        }
+    }
+
     pub(crate) fn apply_runtime_monitor_rules(
         &mut self,
         rules: &[sweets_config::MonitorRule],
     ) -> Result<bool, BackendOutputConfigError> {
         match self {
-            Self::Headless(backend) => {
-                backend.apply_sdr_brightness(rules);
-                Ok(false)
-            }
+            Self::Headless(backend) => backend.apply_monitor_transforms(rules, true),
             Self::Nested(backend) => {
                 let changed = apply_nested_monitor_rules(backend, rules)?;
                 backend.set_runtime_monitor_override(true);
@@ -420,7 +437,10 @@ impl Backend {
         rules: &[sweets_config::MonitorRule],
     ) -> Result<(), BackendOutputConfigError> {
         match self {
-            Self::Headless(_) => Ok(()),
+            Self::Headless(backend) => backend
+                .monitor_placements(rules)
+                .map(|_| ())
+                .map_err(BackendOutputConfigError::Placement),
             Self::Nested(backend) => nested_monitor_candidate(backend, rules).map(|_| ()),
             Self::Native(backend) => backend
                 .validate_monitor_rules(rules)

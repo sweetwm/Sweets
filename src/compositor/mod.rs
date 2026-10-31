@@ -7,6 +7,7 @@ mod ipc;
 mod lid;
 mod native;
 mod native_recovery;
+mod outputs;
 mod remembered_geometry;
 mod render_deadline;
 mod startup;
@@ -1630,55 +1631,6 @@ impl State {
         self.output_power_applied(output_name, powered);
         self.sync_output_administration();
         Ok(changed)
-    }
-
-    fn process_output_management_requests(&mut self) {
-        for request in self.take_output_management_requests() {
-            if !self.output_management_request_is_current(&request) {
-                request.cancelled();
-                continue;
-            }
-            if !request.apply {
-                match self.backend.validate_monitor_rules(&request.rules) {
-                    Ok(()) => request.succeeded(),
-                    Err(error) => {
-                        warn!(%error, "rejected output-management test");
-                        request.failed();
-                    }
-                }
-                continue;
-            }
-
-            if let Err(error) = self.backend.validate_monitor_rules(&request.rules) {
-                warn!(%error, "rejected output-management apply before mutation");
-                request.failed();
-                continue;
-            }
-            match self.backend.apply_runtime_monitor_rules(&request.rules) {
-                Ok(changed) => {
-                    if changed {
-                        let workspace_rules =
-                            self.active_config.current().workspace_rules().to_vec();
-                        let display = self.display_handle.clone();
-                        let outputs = self.backend.outputs();
-                        let power_states = self.backend.output_power_states();
-                        let dma_configs = self.backend.capture_dma_configs();
-                        self.sync_outputs_with_workspace_rules(&display, outputs, &workspace_rules);
-                        self.sync_output_power_modes(&power_states);
-                        self.update_capture_dma_configs(dma_configs);
-                        self.capture_engine.invalidate();
-                    }
-                    self.sync_output_administration();
-                    request.succeeded();
-                    info!(changed, "applied runtime output-management override");
-                }
-                Err(error) => {
-                    warn!(%error, "rejected output-management apply");
-                    self.sync_output_administration();
-                    request.failed();
-                }
-            }
-        }
     }
 
     fn process_gamma_requests(&mut self) {

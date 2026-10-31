@@ -95,6 +95,15 @@ to return to normal bindings.
 Selecting the active mode reports no change.
 Mode changes are refused while the screen is locked.
 .Pp
+.Cm output-transform
+.Ar OUTPUT TRANSFORM
+sets a temporary transform for an exact output ID.
+Use normal, rotate90, rotate180, rotate270, flipped, flipped90, flipped180 or flipped270.
+Other output settings stay in place.
+An accepted configuration reload restores configured settings.
+Disabled, powered-off and inactive-session outputs are unavailable.
+Changes are refused while the screen is locked.
+.Pp
 .Cm window-keep-awake
 .Ar WINDOW_ID on|reset
 keeps the session awake while the window is visible.
