@@ -113,6 +113,15 @@ An accepted configuration reload restores configured settings.
 Disabled, powered-off and inactive-session outputs are unavailable.
 Changes are refused while the screen is locked.
 .Pp
+.Cm move-window-to-workspace
+.Ar WINDOW_ID NUMBER
+.Op Ar OUTPUT_ID
+moves one window without following it or replacing the destination's focus.
+Use exact output IDs from
+.Cm outputs .
+With shared workspaces, the output must already own that workspace.
+Without an output ID, the destination follows the window's source output and workspace monitor rules.
+.Pp
 .Cm window-keep-awake
 .Ar WINDOW_ID on|reset
 keeps the session awake while the window is visible.

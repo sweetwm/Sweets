@@ -46,7 +46,7 @@ mod style;
 #[cfg(test)]
 mod style_tests;
 mod workspace;
-pub(crate) use workspace::WorkspacePreview;
+pub(crate) use workspace::{WorkspaceMoveError, WorkspaceMoveTarget, WorkspacePreview};
 
 pub(crate) use floating::{AspectRatio, FloatingMove, GrabKind, ResizeEdge};
 pub(crate) use navigation::{CycleDirection, Direction};
@@ -1052,6 +1052,23 @@ impl DesktopState {
         number: u8,
         output_name: Option<&str>,
     ) -> Result<Option<WorkspaceSnapshot>, WorkspaceSnapshotError> {
+        let Some(workspace) = self.workspace_identity(number, output_name)? else {
+            return Ok(None);
+        };
+        let Some(record) = self.workspace(workspace.into()) else {
+            return Ok(None);
+        };
+        let (windows, urgent) = self.workspace_windows(workspace);
+        Ok(Some(self.workspace_snapshot_for(
+            record, workspace, windows, urgent,
+        )))
+    }
+
+    pub(crate) fn workspace_identity(
+        &self,
+        number: u8,
+        output_name: Option<&str>,
+    ) -> Result<Option<WorkspaceId>, WorkspaceSnapshotError> {
         if let Some(output_name) = output_name {
             let output = self
                 .outputs
@@ -1063,34 +1080,26 @@ impl DesktopState {
             } else {
                 WorkspaceId::shared(number)
             };
-            let Some(record) = self
+            return Ok(self
                 .workspace(workspace.into())
                 .filter(|_| self.workspace_enabled(workspace))
-            else {
-                return Ok(None);
-            };
-            let (windows, urgent) = self.workspace_windows(workspace);
-            let snapshot = self.workspace_snapshot_for(record, workspace, windows, urgent);
-            return Ok((snapshot.output_name.as_deref() == Some(output_name)).then_some(snapshot));
+                .filter(|_| {
+                    self.workspace_group_output_name(workspace).as_deref() == Some(output_name)
+                })
+                .map(|_| workspace));
         }
-
         let mut matches = self
             .workspaces
             .iter()
-            .filter_map(|record| Some((record, record.id.numbered()?)))
-            .filter(|(_, workspace)| {
-                workspace.number() == number && self.workspace_enabled(*workspace)
-            });
-        let Some((record, workspace)) = matches.next() else {
+            .filter_map(|record| record.id.numbered())
+            .filter(|workspace| workspace.number() == number && self.workspace_enabled(*workspace));
+        let Some(workspace) = matches.next() else {
             return Ok(None);
         };
         if matches.next().is_some() {
             return Err(WorkspaceSnapshotError::Ambiguous);
         }
-        let (windows, urgent) = self.workspace_windows(workspace);
-        Ok(Some(self.workspace_snapshot_for(
-            record, workspace, windows, urgent,
-        )))
+        Ok(Some(workspace))
     }
 
     fn workspace_windows(&self, workspace: WorkspaceId) -> (Vec<ViewId>, bool) {

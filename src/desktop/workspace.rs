@@ -12,6 +12,34 @@ pub(super) enum FloatingMigration {
     Preserve,
 }
 
+/// a numbered destination resolved before input or presentation changes
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WorkspaceMoveTarget {
+    pub(crate) workspace: WorkspaceId,
+    output: Option<OutputId>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WorkspaceMoveError {
+    OutputNotFound,
+    WorkspaceNotFound,
+    MonitorPin,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum WorkspaceOutput {
+    Follow(OutputId),
+    PreserveSelection(OutputId),
+}
+
+impl WorkspaceOutput {
+    fn id(self) -> OutputId {
+        match self {
+            Self::Follow(output) | Self::PreserveSelection(output) => output,
+        }
+    }
+}
+
 /// where a tiled view moved to another workspace enters its order
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum TiledEntry {
@@ -434,9 +462,30 @@ impl DesktopState {
         true
     }
 
-    pub(crate) fn move_view_to_workspace(&mut self, view: ViewId, target: WorkspaceId) -> bool {
-        if !self.is_mapped(view) {
-            return false;
+    pub(crate) fn resolve_view_workspace_move(
+        &self,
+        view: ViewId,
+        target: WorkspaceId,
+        output_name: Option<&str>,
+    ) -> Result<WorkspaceMoveTarget, WorkspaceMoveError> {
+        if let Some(name) = output_name {
+            let workspace = self
+                .workspace_identity(target.number(), Some(name))
+                .map_err(|_| WorkspaceMoveError::OutputNotFound)?
+                .ok_or(WorkspaceMoveError::WorkspaceNotFound)?;
+            let output = self
+                .outputs
+                .iter()
+                .find(|output| output.name == name)
+                .map(|output| output.id)
+                .ok_or(WorkspaceMoveError::OutputNotFound)?;
+            if self.resolve_workspace_request(target, Some(output)) != Some(workspace) {
+                return Err(WorkspaceMoveError::MonitorPin);
+            }
+            return Ok(WorkspaceMoveTarget {
+                workspace,
+                output: Some(output),
+            });
         }
         let preferred_output = self
             .workspace_for_view(view)
@@ -445,10 +494,27 @@ impl DesktopState {
                     .or_else(|| workspace.numbered().and_then(WorkspaceId::output))
             })
             .or(self.selected_output);
-        let Some(target) = self.resolve_workspace_request(target, preferred_output) else {
-            return false;
-        };
-        self.move_view_preserving_destination_focus(view, target.into(), None)
+        let workspace = self
+            .resolve_workspace_request(target, preferred_output)
+            .filter(|workspace| self.workspace_enabled(*workspace))
+            .ok_or(WorkspaceMoveError::WorkspaceNotFound)?;
+        Ok(WorkspaceMoveTarget {
+            workspace,
+            output: None,
+        })
+    }
+
+    pub(crate) fn move_view_to_workspace(
+        &mut self,
+        view: ViewId,
+        target: WorkspaceMoveTarget,
+    ) -> bool {
+        self.move_view_preserving_destination_focus(
+            view,
+            target.workspace.into(),
+            None,
+            target.output,
+        )
     }
 
     pub(super) fn move_view_preserving_destination_focus(
@@ -456,6 +522,7 @@ impl DesktopState {
         view: ViewId,
         target: WorkspaceRef,
         entering: Option<Direction>,
+        output: Option<OutputId>,
     ) -> bool {
         if !self.is_mapped(view) {
             return false;
@@ -467,7 +534,7 @@ impl DesktopState {
         if !self.move_view_between_workspaces_at(
             view,
             target,
-            None,
+            output.map(WorkspaceOutput::PreserveSelection),
             entry,
             FloatingMigration::Translate,
         ) {
@@ -561,7 +628,7 @@ impl DesktopState {
         let moved = self.move_view_between_workspaces_at(
             view_id,
             target,
-            follow_output,
+            follow_output.map(WorkspaceOutput::Follow),
             self.carry_group_entry(view_id, entry),
             FloatingMigration::Translate,
         );
@@ -580,7 +647,7 @@ impl DesktopState {
         self.move_view_between_workspaces_at(
             view_id,
             target,
-            follow_output,
+            follow_output.map(WorkspaceOutput::Follow),
             TiledEntry::Default,
             FloatingMigration::Translate,
         )
@@ -590,7 +657,7 @@ impl DesktopState {
         &mut self,
         view_id: super::ViewId,
         target: WorkspaceRef,
-        follow_output: Option<OutputId>,
+        output: Option<WorkspaceOutput>,
         tiled_entry: TiledEntry,
         floating_migration: FloatingMigration,
     ) -> bool {
@@ -645,7 +712,8 @@ impl DesktopState {
             .output_id_for_workspace(source)
             .or_else(|| source.numbered().and_then(WorkspaceId::output))
             .or(self.selected_output);
-        let target_output = follow_output
+        let target_output = output
+            .map(WorkspaceOutput::id)
             .or_else(|| self.output_id_for_workspace(target))
             .or_else(|| {
                 target
@@ -744,7 +812,7 @@ impl DesktopState {
             }
             self.rehome_pin(member, target, target_output);
         }
-        if let Some(output) = follow_output {
+        if let Some(WorkspaceOutput::Follow(output)) = output {
             self.selected_output = Some(output);
         }
         self.repair_workspace_focus(source);
@@ -1155,13 +1223,107 @@ mod tests {
         assert!(desktop.map_view(source_focus));
         assert_eq!(desktop.focused(), Some(source_focus));
 
-        assert!(desktop.move_view_to_workspace(moved, workspace(2)));
+        assert!(
+            desktop.move_view_to_workspace(
+                moved,
+                desktop
+                    .resolve_view_workspace_move(moved, workspace(2), None)
+                    .expect("destination")
+            )
+        );
         assert_eq!(desktop.selected_output_name(), Some("left"));
         assert_eq!(desktop.focused(), Some(source_focus));
         assert_eq!(desktop.workspace_number_for_view(moved), Some(2));
 
         assert!(desktop.focus_output(Direction::Right));
         assert_eq!(desktop.focused(), Some(destination_focus));
+    }
+
+    #[test]
+    fn qualified_move_uses_the_queried_identity_without_following_or_stealing_focus() {
+        let mut desktop = per_monitor_desktop();
+        let moved = desktop.create_view(false).expect("source");
+        desktop.map_view(moved);
+        let left_focus = desktop.create_view(false).expect("source peer");
+        desktop.map_view(left_focus);
+        desktop.focus_output(Direction::Right);
+        let right_focus = desktop.create_view(false).expect("destination peer");
+        desktop.map_view(right_focus);
+        desktop.focus_output(Direction::Left);
+        let target = desktop
+            .resolve_view_workspace_move(moved, workspace(1), Some("right"))
+            .expect("qualified destination");
+        assert_eq!(
+            Some(target.workspace),
+            desktop.workspace_identity(1, Some("right")).expect("query")
+        );
+        assert!(desktop.move_view_to_workspace(moved, target));
+        assert_eq!(desktop.selected_output_name(), Some("left"));
+        assert_eq!(desktop.focused(), Some(left_focus));
+        assert_eq!(desktop.output_name_for_view(moved), Some("right"));
+        assert!(!desktop.move_view_to_workspace(moved, target));
+        desktop.focus_output(Direction::Right);
+        assert_eq!(desktop.focused(), Some(right_focus));
+    }
+
+    #[test]
+    fn qualified_shared_empty_destination_keeps_its_published_owner_and_translates_memory() {
+        let mut desktop = two_output_desktop();
+        let moved = desktop.create_view(false).expect("source");
+        desktop.map_view(moved);
+        desktop.toggle_focused_floating((200, 150));
+        let before = desktop.target(moved).expect("floating bounds");
+        desktop.focus_output(Direction::Right);
+        let before_workspaces = desktop.workspace_snapshots();
+        assert!(
+            desktop
+                .resolve_view_workspace_move(moved, workspace(2), Some("left"))
+                .is_err()
+        );
+        assert!(
+            desktop
+                .resolve_view_workspace_move(moved, workspace(3), Some("missing"))
+                .is_err()
+        );
+        assert_eq!(desktop.workspace_snapshots(), before_workspaces);
+        let target = desktop
+            .resolve_view_workspace_move(moved, workspace(3), Some("right"))
+            .expect("empty workspace owner");
+        assert!(desktop.move_view_to_workspace(moved, target));
+        assert_eq!(
+            desktop.workspace_group_output_name(workspace(3)).as_deref(),
+            Some("right")
+        );
+        assert_eq!(desktop.selected_output_name(), Some("right"));
+        desktop.switch_workspace(workspace(3));
+        let after = desktop.target(moved).expect("translated bounds");
+        assert_eq!(after.size, before.size);
+        assert_eq!(after.location, (before.location.0 + 800, before.location.1));
+    }
+
+    #[test]
+    fn qualified_destination_cannot_bypass_a_workspace_monitor_pin() {
+        let mut desktop = per_monitor_desktop();
+        let config = sweets_config::load_source(
+            std::path::Path::new("pin.lua"),
+            br#"sweets.workspace(2, { monitor = "right" })"#,
+        )
+        .expect("pin config");
+        desktop.set_workspace_rules(config.workspace_rules());
+        let moved = desktop.create_view(false).expect("source");
+        desktop.map_view(moved);
+        let before = desktop.workspace_snapshots();
+        assert_eq!(
+            desktop
+                .resolve_view_workspace_move(moved, workspace(2), Some("left"))
+                .expect_err("conflicting pin"),
+            WorkspaceMoveError::MonitorPin
+        );
+        assert_eq!(desktop.workspace_snapshots(), before);
+        let target = desktop
+            .resolve_view_workspace_move(moved, workspace(2), Some("right"))
+            .expect("pin owner");
+        assert!(desktop.move_view_to_workspace(moved, target));
     }
 
     #[test]

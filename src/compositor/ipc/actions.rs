@@ -181,9 +181,38 @@ impl State {
                 self.move_focused_to_workspace(workspace_id(workspace)?);
                 None
             }
-            Action::MoveWindowToWorkspace(WindowWorkspace { window, workspace }) => {
+            Action::MoveWindowToWorkspace(WindowWorkspace {
+                window,
+                workspace,
+                output,
+            }) => {
                 let view = self.mapped_view_id(window)?;
-                let changed = self.move_view_to_workspace(view, workspace_id(workspace)?);
+                if let Some(output) = &output {
+                    validate_output_id(&output.0)?;
+                }
+                let changed = self
+                    .move_view_to_workspace(
+                        view,
+                        workspace_id(workspace)?,
+                        output.as_ref().map(|output| output.0.as_str()),
+                    )
+                    .map_err(|reason| {
+                        tracing::debug!(?reason, "targeted workspace move refused");
+                        use crate::desktop::WorkspaceMoveError;
+                        let (code, message) = match reason {
+                            WorkspaceMoveError::OutputNotFound => {
+                                (ErrorCode::NotFound, "output ID was not found")
+                            }
+                            WorkspaceMoveError::WorkspaceNotFound => {
+                                (ErrorCode::NotFound, "workspace target was not found")
+                            }
+                            WorkspaceMoveError::MonitorPin => (
+                                ErrorCode::Unavailable,
+                                "workspace is pinned to another output",
+                            ),
+                        };
+                        IpcError::new(code, message)
+                    })?;
                 Some((changed, action_message(changed)))
             }
             Action::ToggleSpecialWorkspace(name) => {

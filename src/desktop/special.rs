@@ -284,7 +284,7 @@ impl DesktopState {
         if !self.move_view_between_workspaces_at(
             view,
             target,
-            host,
+            host.map(super::workspace::WorkspaceOutput::Follow),
             self.carry_group_entry(view, super::workspace::TiledEntry::Default),
             super::workspace::FloatingMigration::Translate,
         ) {

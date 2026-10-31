@@ -1101,22 +1101,33 @@ impl State {
         }
     }
 
-    pub(crate) fn move_view_to_workspace(&mut self, id: ViewId, workspace: WorkspaceId) -> bool {
-        if self.is_session_locked() || !self.shell.workspace_enabled(workspace) {
-            return false;
+    pub(crate) fn move_view_to_workspace(
+        &mut self,
+        id: ViewId,
+        workspace: WorkspaceId,
+        output: Option<&str>,
+    ) -> Result<bool, crate::desktop::WorkspaceMoveError> {
+        if self.is_session_locked() {
+            return Ok(false);
         }
+        let Some(target) = self
+            .shell
+            .resolve_toplevel_workspace_move(id, workspace, output)?
+        else {
+            return Ok(false);
+        };
         let time = InputTime::now();
         self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
-        let (changed, focus) = self.shell.move_toplevel_to_workspace(id, workspace);
+        let (changed, focus) = self.shell.move_toplevel_to_workspace(id, target);
         self.apply_keyboard_focus(focus);
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
         self.resume_pointer_interactions(PointerSuspension::Topology, time);
         self.redraw_requested |= changed;
-        changed
+        Ok(changed)
     }
 
     pub(crate) fn toggle_special_workspace(&mut self, name: &sweets_config::SpecialName) -> bool {

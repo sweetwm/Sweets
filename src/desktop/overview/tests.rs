@@ -320,10 +320,18 @@ fn one_empty_tile_respects_output_ownership_and_selected_empty_priority() {
                 spare
             ]
         );
-        assert!(desktop.move_view_to_workspace(
-            first,
-            super::super::WorkspaceId::from_number(spare).expect("spare workspace"),
-        ));
+        assert!(
+            desktop.move_view_to_workspace(
+                first,
+                desktop
+                    .resolve_view_workspace_move(
+                        first,
+                        super::super::WorkspaceId::from_number(spare).expect("spare workspace"),
+                        None
+                    )
+                    .expect("destination"),
+            )
+        );
         assert_eq!(numbers(&desktop, "left"), [1, spare]);
         let fill = desktop
             .create_view(false)

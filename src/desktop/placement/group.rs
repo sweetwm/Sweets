@@ -76,7 +76,7 @@ impl DesktopState {
                 self.move_view_between_workspaces_at(
                     id,
                     workspace,
-                    output,
+                    output.map(crate::desktop::workspace::WorkspaceOutput::Follow),
                     TiledEntry::Group(Some(index), group),
                     FloatingMigration::Translate,
                 )
@@ -84,7 +84,7 @@ impl DesktopState {
                 self.move_view_between_workspaces_at(
                     id,
                     workspace,
-                    output,
+                    output.map(crate::desktop::workspace::WorkspaceOutput::Follow),
                     TiledEntry::GroupRestored(index, group),
                     FloatingMigration::Translate,
                 )
