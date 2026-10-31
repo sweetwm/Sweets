@@ -3,6 +3,15 @@ pub(crate) mod lua;
 use crate::{BorderConfig, BorderPaint, Rgba};
 use std::sync::Arc;
 
+/// runtime visibility choice for the focused group's tab bar
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TabBarAction {
+    Show,
+    Hide,
+    Toggle,
+    Reset,
+}
+
 /// appearance and interaction settings for the compositor-owned tab bar
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TabsConfig {

@@ -4,6 +4,7 @@ mod drop;
 mod membership;
 mod normalization;
 mod opening;
+mod visibility;
 use super::{CycleDirection, DesktopState, Direction, ViewId, WorkspaceRef};
 pub(crate) use drop::{TabDrop, TabDropSide};
 pub(crate) use membership::GroupMembership;
@@ -119,7 +120,7 @@ impl DesktopState {
             .map(|record| self.project_tiled_order(&record.tiled_order, include, None))?;
         let slot = projection.slots.iter().find(|slot| slot.view == id)?;
         let group = slot.group?;
-        if self.tabs.hide_when_single() && slot.members.len() == 1 {
+        if !self.group_tab_bar_visible(group, slot.members.len()) {
             return None;
         }
         Some(TabBar {

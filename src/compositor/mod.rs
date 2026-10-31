@@ -518,6 +518,9 @@ impl State {
                 input::Action::GroupLockToggle => {
                     self.group_lock_toggle();
                 }
+                input::Action::TabBar(action) => {
+                    self.set_group_tab_bar(action);
+                }
                 input::Action::GroupLeave => {
                     self.group_leave();
                 }

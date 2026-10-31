@@ -865,6 +865,14 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::GroupToggle
     } else if name.eq_ignore_ascii_case("group_lock_toggle") {
         BindingAction::GroupLockToggle
+    } else if name.eq_ignore_ascii_case("tab_bar_show") {
+        BindingAction::TabBar(crate::TabBarAction::Show)
+    } else if name.eq_ignore_ascii_case("tab_bar_hide") {
+        BindingAction::TabBar(crate::TabBarAction::Hide)
+    } else if name.eq_ignore_ascii_case("tab_bar_toggle") {
+        BindingAction::TabBar(crate::TabBarAction::Toggle)
+    } else if name.eq_ignore_ascii_case("tab_bar_reset") {
+        BindingAction::TabBar(crate::TabBarAction::Reset)
     } else if name.eq_ignore_ascii_case("group_leave") {
         BindingAction::GroupLeave
     } else if let Some(direction) = named_direction(name, "group_join_") {

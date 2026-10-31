@@ -139,6 +139,91 @@ fn dormant_foreign_entry_splits_a_reappearing_group_identity() {
 }
 
 #[test]
+fn tab_bar_choice_reclaims_space_and_reset_uses_reloaded_singleton_policy() {
+    use sweets_config::TabBarAction::{Hide, Reset, Show, Toggle};
+    let (mut desktop, views, _) = desktop(4);
+    let original = group(&mut desktop, &views[..2]);
+    group(&mut desktop, &views[2..]);
+    desktop.focus(views[0]);
+    let shown = desktop.target(views[0]).expect("shown target");
+    let neighbor = desktop.target(views[2]);
+    assert!(desktop.set_group_tab_bar(Hide));
+    let hidden = desktop.target(views[0]).expect("hidden target");
+    assert_eq!(hidden.location.1 + 28, shown.location.1);
+    assert_eq!(hidden.size.1, shown.size.1 + 28);
+    assert_eq!(desktop.target(views[1]), Some(hidden));
+    assert_eq!(desktop.target(views[2]), neighbor);
+    assert!(desktop.tab_bar(views[0]).is_none());
+    let next = desktop
+        .tab_target(TabSelection::Cycle(CycleDirection::Next))
+        .expect("next tab");
+    assert_eq!(next, views[1]);
+    desktop.focus(next);
+    assert_eq!(desktop.group_members(next), views[..2]);
+    let config =
+        sweets_config::load_source("tabs.lua", b"sweets.tabs({hide_when_single=true, gap=8})")
+            .expect("valid config");
+    assert!(desktop.replace_tabs(config.tabs()));
+    assert!(desktop.tab_bar(next).is_none());
+    assert!(desktop.set_minimized(views[0], true));
+    assert!(desktop.set_group_tab_bar(Show));
+    assert!(desktop.tab_bar(next).is_some());
+    assert!(desktop.set_group_tab_bar(Reset));
+    assert!(desktop.tab_bar(next).is_none());
+    assert!(desktop.set_group_tab_bar(Toggle));
+    assert!(desktop.tab_bar(next).is_some());
+    assert!(desktop.set_minimized(views[0], false));
+    assert_eq!(
+        desktop.group_membership(next).expect("membership").id,
+        original
+    );
+    assert!(desktop.set_group_tab_bar(Toggle));
+    assert!(desktop.tab_bar(next).is_none());
+}
+
+#[test]
+fn tab_bar_choice_follows_split_move_join_and_group_retirement() {
+    use sweets_config::TabBarAction::Hide;
+    let (mut desktop, views, workspace) = desktop(4);
+    desktop.set_layout(LayoutKind::Columns);
+    let original = group(&mut desktop, &views[..3]);
+    desktop.focus(views[0]);
+    assert!(desktop.set_group_tab_bar(Hide));
+    desktop
+        .views
+        .iter_mut()
+        .find(|view| view.id == views[1])
+        .expect("view")
+        .group = None;
+    desktop.retile_workspace(workspace);
+    let split = desktop.group_membership(views[2]).expect("split").id;
+    assert_ne!(split, original);
+    assert!(desktop.tab_bar(views[2]).is_none());
+    assert!(!desktop.group_tab_bar_visible(split, 1));
+    assert!(desktop.move_focused_to_workspace(
+        super::super::WorkspaceId::from_number(2).expect("workspace"),
+        false,
+    ));
+    assert_eq!(
+        desktop.group_membership(views[0]).expect("moved").id,
+        original
+    );
+    assert!(!desktop.group_tab_bar_visible(original, 1));
+    desktop.focus(views[2]);
+    assert!(desktop.group_join(Direction::Right));
+    let destination = desktop.group_membership(views[2]).expect("joined").id;
+    assert_ne!(destination, split);
+    assert!(desktop.group_tab_bar_visible(destination, 2));
+    assert!(!desktop.group_tab_bars.contains_key(&split));
+    assert!(desktop.unmap_view(views[0]));
+    assert!(desktop.group_tab_bars.is_empty());
+    desktop.focus(views[2]);
+    assert!(desktop.set_group_tab_bar(Hide));
+    assert!(desktop.group_toggle());
+    assert!(desktop.group_tab_bars.is_empty());
+}
+
+#[test]
 fn focus_selects_one_member_and_every_layout_fans_out_its_target() {
     let (mut desktop, views, workspace) = desktop(3);
     group(&mut desktop, &views[..2]);
@@ -259,7 +344,7 @@ fn bar_reservation_preserves_content_and_stays_inside_a_tiny_slot() {
     let projection = desktop.tiled_projection(workspace);
     for (height, expected) in [(1, (0, 0)), (10, (9, 0)), (26, (24, 1)), (700, (24, 4))] {
         let slot = LayoutRect::new((12, 15), (500, height));
-        let assignments = projection.assignments(vec![slot], &desktop.tabs);
+        let assignments = projection.assignments(vec![slot], &desktop);
         assert_eq!(assignments.len(), 2);
         for assignment in assignments {
             assert_eq!(assignment.tab_reservation, expected);

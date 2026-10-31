@@ -18,6 +18,10 @@ impl BindingAction {
         match self {
             Self::GroupToggle => "group_toggle",
             Self::GroupLockToggle => "group_lock_toggle",
+            Self::TabBar(crate::TabBarAction::Show) => "tab_bar_show",
+            Self::TabBar(crate::TabBarAction::Hide) => "tab_bar_hide",
+            Self::TabBar(crate::TabBarAction::Toggle) => "tab_bar_toggle",
+            Self::TabBar(crate::TabBarAction::Reset) => "tab_bar_reset",
             Self::GroupLeave => "group_leave",
             Self::GroupJoin(direction) => by_direction(
                 *direction,

@@ -73,7 +73,7 @@ impl DesktopState {
         slot.members.push(id);
         let projection = crate::desktop::slots::TiledProjection::from_slot(slot);
         projection
-            .assignments(vec![rect], &self.tabs)
+            .assignments(vec![rect], self)
             .into_iter()
             .find(|assignment| assignment.view == id)
             .map(|assignment| assignment.target)

@@ -274,6 +274,8 @@ impl DirectCommand {
 pub enum BindingAction {
     GroupToggle,
     GroupLockToggle,
+    /// Change only the focused group's tab-bar visibility.
+    TabBar(crate::TabBarAction),
     GroupJoin(Direction),
     GroupLeave,
     Tab(crate::TabSelection),

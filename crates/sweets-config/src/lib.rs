@@ -31,7 +31,7 @@ pub use overview::{OverviewConfig, OverviewEmpty, OverviewStyle, OverviewTile};
 mod rule;
 mod scrolling;
 mod tabs;
-pub use tabs::{TabAlign, TabNewWindow, TabSelection, TabsConfig};
+pub use tabs::{TabAlign, TabBarAction, TabNewWindow, TabSelection, TabsConfig};
 mod session;
 mod shadow;
 mod snap;
