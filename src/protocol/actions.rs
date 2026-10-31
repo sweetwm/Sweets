@@ -348,6 +348,23 @@ impl State {
         changed
     }
 
+    pub(crate) fn set_view_floating_geometry(
+        &mut self,
+        id: crate::desktop::ViewId,
+        preset: &sweets_config::FloatingGeometryPreset,
+    ) -> Result<bool, crate::desktop::FloatingPresetError> {
+        let result = if self.is_session_locked() || self.pointer.is_grabbed() {
+            Err(crate::desktop::FloatingPresetError::InputOwned)
+        } else {
+            self.shell.set_view_floating_geometry(id, preset)
+        };
+        if result == Ok(true) {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        result.inspect_err(|reason| debug!(?id, reason = %reason, "floating geometry IPC refused"))
+    }
+
     pub(crate) fn grow_focused_floating_to_edge(&mut self, direction: Direction) -> bool {
         if self.is_session_locked() {
             debug!(

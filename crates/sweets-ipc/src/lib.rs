@@ -4,10 +4,12 @@
 
 mod base64;
 mod event;
+mod geometry;
 mod snapshot;
 mod wire;
 
 pub use base64::encode_base64;
+pub use geometry::{FloatingPosition, WindowFloatingGeometry};
 
 pub use event::{
     ConfigEvent, Event, EventFilter, EventKind, EventReplay, EventReplayQuery, EventResumeAck,
@@ -40,7 +42,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 76;
+pub const PROTOCOL_VERSION: u16 = 77;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
@@ -172,7 +174,7 @@ impl BatchQueryItem {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     Close,
@@ -208,7 +210,9 @@ pub enum Action {
     SetWindowFloating(WindowFloating),
     /// sets one mapped window's pin without focusing or revealing it
     SetWindowPinned(WindowPinned),
-    /// Adds or resets one mapped window's temporary idle inhibitor.
+    /// applies a partial floating preset without changing focus or stacking
+    SetWindowFloatingGeometry(WindowFloatingGeometry),
+    /// adds or resets one mapped window's temporary idle inhibitor
     WindowKeepAwake(WindowKeepAwake),
     SetWindowMinimized(WindowMinimized),
     SetWindowMaximized(WindowMaximized),

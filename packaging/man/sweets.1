@@ -138,6 +138,21 @@ Hidden windows stay hidden.
 Repeating the current state reports no change.
 Tiled, maximized, fullscreen and special-workspace windows cannot gain a pin.
 Pin changes are refused while the screen is locked.
+.Pp
+.Cm set-window-floating-geometry
+.Ar WINDOW_ID
+.Op Ar width=N
+.Op Ar height=N
+.Op Ar anchor=NAME
+.Op Ar x=N
+.Op Ar y=N
+resizes or places a visible floating window without focusing or raising it.
+Sizes in (0, 1] are work-area fractions; larger values are logical content pixels, up to 16384.
+Anchors are center, top-left, top, top-right, left, right, bottom-left, bottom and bottom-right.
+Offsets require an anchor and move inward in the same units; zero is allowed.
+Omitted fields retain current geometry, subject to client size limits.
+Hidden, minimized, tiled, maximized and fullscreen windows are unavailable.
+Changes are refused during a pointer grab or screen lock.
 .Sh CONFIGURATION
 Sweets loads the installed defaults first, then the personal file on top.
 Put only the values you want to change in the personal file.

@@ -188,6 +188,12 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
                 }
             },
         })),
+        ["set-window-floating-geometry", window, fields @ ..] => {
+            action(Action::SetWindowFloatingGeometry(super::geometry::parse(
+                parse_window(window)?,
+                fields,
+            )?))
+        }
         ["set-window-pinned", window, pinned] => action(Action::SetWindowPinned(WindowPinned {
             window: parse_window(window)?,
             pinned: parse_on_off(pinned, "pinned state")?,
@@ -553,6 +559,7 @@ pub(super) fn help() -> &'static str {
         "  special-toggle [NAME] | special-move [NAME]\n",
         "  toggle-floating | set-window-floating WINDOW_ID on|off\n",
         "  set-window-pinned WINDOW_ID on|off\n",
+        "  set-window-floating-geometry WINDOW_ID [width=N] [height=N] [anchor=NAME [x=N] [y=N]]\n",
         "  window-keep-awake WINDOW_ID on|reset\n",
         "  set-window-minimized WINDOW_ID on|off\n",
         "  set-window-maximized WINDOW_ID on|off\n",

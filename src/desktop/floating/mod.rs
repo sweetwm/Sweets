@@ -2,6 +2,8 @@ mod edge;
 pub(super) mod geometry;
 mod preset;
 
+pub(crate) use preset::FloatingPresetError;
+
 use super::{
     DesktopState, Direction, ResizeAxis, ResizeDirection, ViewId, ViewLifecycle, ViewMode,
     snap::SnapEdges,
@@ -268,16 +270,23 @@ impl DesktopState {
         self.commit_floating_geometry(index, target, clamp_recoverable(geometry, bounds))
     }
 
-    /// the focused floating window's record index, rectangle, and work area
     fn focused_floating_target(&self) -> Option<(usize, LayoutRect, LayoutRect)> {
-        let id = self.focused()?;
-        // a move grab owns global transient geometry until it is released, so
-        // the drag is authoritative for as long as it holds the window
-        if !self.is_floating(id) || self.is_covering(id) || self.move_overlay() == Some(id) {
+        self.floating_target(self.focused()?)
+    }
+
+    fn floating_target(&self, id: ViewId) -> Option<(usize, LayoutRect, LayoutRect)> {
+        if !self.is_visible(id)
+            || !self.is_floating(id)
+            || self.is_covering(id)
+            || self.move_overlay() == Some(id)
+        {
             return None;
         }
+        let index = self
+            .views
+            .iter()
+            .position(|view| view.id == id && !view.closing)?;
         let bounds = self.bounds_for_view(id)?;
-        let index = self.views.iter().position(|view| view.id == id)?;
         let target = self.views[index].target?;
         Some((index, target, bounds))
     }

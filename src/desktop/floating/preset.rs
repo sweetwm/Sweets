@@ -7,17 +7,58 @@ use crate::{
     layout::LayoutRect,
 };
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum FloatingPresetError {
+    IneligibleTarget,
+    ActiveResize,
+    InputOwned,
+}
+
+impl FloatingPresetError {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::IneligibleTarget => {
+                "window must be visible, floating, non-covering and free of a move grab"
+            }
+            Self::ActiveResize => "floating geometry is unavailable during an active resize",
+            Self::InputOwned => {
+                "floating geometry is unavailable during secure lock or a pointer grab"
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for FloatingPresetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::error::Error for FloatingPresetError {}
+
 impl DesktopState {
     pub(crate) fn focused_floating_preset(
         &self,
         preset: &FloatingGeometryPreset,
         pointer: Option<(f64, f64)>,
     ) -> Option<(ViewId, LayoutRect)> {
-        let Some((index, target, bounds)) = self.focused_floating_target() else {
-            tracing::debug!("floating geometry preset has no eligible focused window");
-            return None;
-        };
-        let id = self.views[index].id;
+        let id = self.focused()?;
+        self.floating_preset(id, preset, pointer)
+            .inspect_err(|reason| tracing::debug!(?id, reason = %reason, "floating preset refused"))
+            .ok()
+            .flatten()
+            .map(|geometry| (id, geometry))
+    }
+
+    pub(crate) fn floating_preset(
+        &self,
+        id: ViewId,
+        preset: &FloatingGeometryPreset,
+        pointer: Option<(f64, f64)>,
+    ) -> Result<Option<LayoutRect>, FloatingPresetError> {
+        let (index, target, bounds) = self
+            .floating_target(id)
+            .ok_or(FloatingPresetError::IneligibleTarget)?;
         let border = self.border_width(id).saturating_mul(2);
         let size = (
             preset.width().map_or(target.size.0, |width| {
@@ -43,16 +84,13 @@ impl DesktopState {
             position_geometry(bounds, output, geometry.size, position, pointer)
         });
         let geometry = clamp_recoverable(geometry, bounds);
-        (target != geometry).then_some((id, geometry))
+        Ok((target != geometry).then_some(geometry))
     }
 
     pub(crate) fn apply_floating_preset(&mut self, id: ViewId, geometry: LayoutRect) -> bool {
-        let Some((index, target, _)) = self.focused_floating_target() else {
+        let Some((index, target, _)) = self.floating_target(id) else {
             return false;
         };
-        if self.views[index].id != id {
-            return false;
-        }
         self.commit_floating_geometry(index, target, geometry)
     }
 }
@@ -143,6 +181,24 @@ mod tests {
             .expect("partial resize");
         assert_eq!(smaller, LayoutRect::new(rect.location, (704, 254)));
         assert!(desktop.apply_floating_preset(id, smaller));
+        let background = desktop.create_view(true).expect("background window");
+        assert!(desktop.map_view(background));
+        let focus = desktop.focused();
+        let order: Vec<_> = desktop.stacking_top_to_bottom().collect();
+        let selected = desktop.selected_output_name().map(str::to_owned);
+        let rectangle = desktop
+            .floating_preset(id, first, None)
+            .expect("eligible unfocused target")
+            .expect("changed background preset");
+        assert!(desktop.apply_floating_preset(id, rectangle));
+        assert_eq!(desktop.focused(), focus);
+        assert_eq!(desktop.stacking_top_to_bottom().collect::<Vec<_>>(), order);
+        assert_eq!(desktop.selected_output_name(), selected.as_deref());
+        assert_eq!(desktop.floating_preset(id, first, None), Ok(None));
+        assert!(desktop.set_minimized(id, true));
+        assert!(desktop.floating_preset(id, first, None).is_err());
+        assert!(desktop.set_minimized(id, false));
+        assert!(desktop.focus(id));
         assert!(desktop.set_fullscreen(id, None, true));
         assert!(desktop.focused_floating_preset(first, None).is_none());
     }

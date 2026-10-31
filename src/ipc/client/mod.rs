@@ -1,4 +1,5 @@
 mod binds;
+mod geometry;
 mod identify;
 mod parse;
 mod stream;
