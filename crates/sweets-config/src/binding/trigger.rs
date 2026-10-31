@@ -50,17 +50,40 @@ impl BindingModifiers {
     }
 }
 
+/// the keymap group used to resolve a keysym binding
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum BindingLayout {
+    #[default]
+    LatinFallback,
+    Current,
+}
+
 /// canonical typed combination used for keyboard binding lookup
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct BindingKey {
     modifiers: BindingModifiers,
     keysym: u32,
+    layout: BindingLayout,
 }
 
 impl BindingKey {
     /// builds a lookup key from active modifiers and a raw XKB keysym
     pub const fn new(modifiers: BindingModifiers, keysym: u32) -> Self {
-        Self { modifiers, keysym }
+        Self::with_layout(modifiers, keysym, BindingLayout::LatinFallback)
+    }
+    pub const fn with_layout(
+        modifiers: BindingModifiers,
+        keysym: u32,
+        layout: BindingLayout,
+    ) -> Self {
+        Self {
+            modifiers,
+            keysym,
+            layout,
+        }
+    }
+    pub const fn layout(self) -> BindingLayout {
+        self.layout
     }
     pub const fn keysym(self) -> u32 {
         self.keysym

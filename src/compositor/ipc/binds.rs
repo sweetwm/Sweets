@@ -63,6 +63,7 @@ fn binding_snapshot(binding: &Binding, modes: &[BindingModeSet]) -> BindingSnaps
         allow_when_locked: binding.allows_when_locked(),
         allow_inhibiting: binding.allows_inhibiting(),
         allow_extra_modifiers: binding.allows_extra_modifiers(),
+        layout_dependent: binding.layout_dependent(),
         all_modes: binding.applies_in_all_modes(),
         repeating: binding.repeats(),
         on: if binding.on_release() {

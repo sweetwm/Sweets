@@ -9,7 +9,7 @@ use smithay::{
     input::keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState, keysyms},
 };
 use sweets_config::{
-    BindingAction, BindingButton, BindingContext, BindingKey, BindingKeyCode, BindingModeIndex,
+    BindingAction, BindingButton, BindingContext, BindingLayout, BindingModeIndex,
     BindingModeUnmatched, BindingModifiers, BindingScroll, BindingTrigger,
     ColumnEdge as ConfigColumnEdge, ColumnSide as ConfigColumnSide,
     CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
@@ -20,6 +20,11 @@ use tracing::{debug, error, trace};
 
 mod context;
 mod hold;
+#[cfg(test)]
+mod layout_tests;
+mod matching;
+
+use matching::{current_keysym, exact_key_child, key_child};
 
 use super::repeat::{
     BindingRepeat, BindingRepeatCancel, BindingRepeatTimerUpdate, HeldBinding, KeyRepeat,
@@ -360,12 +365,13 @@ struct ModeTrie {
     name: Option<Arc<str>>,
     unmatched: BindingModeUnmatched,
     nodes: Vec<ShortcutNode>,
-    extra_keysyms: HashMap<u32, (BindingModifiers, usize)>,
+    extra_keysyms: HashMap<(BindingLayout, u32), (BindingModifiers, usize)>,
     extra_keycodes: HashMap<u32, (BindingModifiers, usize)>,
     scroll_modifiers: Vec<ScrollModifiers>,
     desktop_root: usize,
-    release_keysyms: HashSet<u32>,
+    release_keysyms: HashSet<(BindingLayout, u32)>,
     release_keycodes: HashSet<u32>,
+    uses_current_layout: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -391,6 +397,8 @@ pub(crate) struct TapCandidate {
     pub(crate) keycode: Keycode,
     pub(crate) locked: bool,
     pub(crate) inhibited: bool,
+    keysym: Option<u32>,
+    current_keysym: Option<u32>,
 }
 
 impl TapCandidate {
@@ -481,6 +489,7 @@ struct ShortcutEvent {
     state: KeyState,
     modifiers: Option<BindingModifiers>,
     keysym: Option<u32>,
+    current_keysym: Option<u32>,
     virtual_terminal: Option<VirtualTerminal>,
     locked: bool,
 }
@@ -505,57 +514,6 @@ pub(crate) fn binding_modifiers_for(modifiers: &ModifiersState) -> BindingModifi
 
 pub(super) fn binding_modifiers(modifiers: &ModifiersState) -> Option<BindingModifiers> {
     Some(binding_modifiers_for(modifiers))
-}
-
-/// physical key edge wins over a symbol edge with the same modifiers
-fn exact_key_child(
-    nodes: &[ShortcutNode],
-    starting_node: usize,
-    modifiers: Option<BindingModifiers>,
-    keycode: Keycode,
-    keysym: Option<u32>,
-) -> Option<usize> {
-    let modifiers = modifiers?;
-    let children = &nodes.get(starting_node)?.children;
-    children
-        .get(&BindingTrigger::KeyCode(BindingKeyCode::new(
-            modifiers,
-            keycode.raw(),
-        )))
-        .copied()
-        .or_else(|| {
-            keysym.and_then(|keysym| {
-                children
-                    .get(&BindingTrigger::Key(BindingKey::new(modifiers, keysym)))
-                    .copied()
-            })
-        })
-}
-
-/// exact chords win over permissive chords, physical keys win within each tier
-fn key_child(
-    trie: &ModeTrie,
-    starting_node: usize,
-    modifiers: Option<BindingModifiers>,
-    keycode: Keycode,
-    keysym: Option<u32>,
-) -> Option<usize> {
-    let active = modifiers?;
-    exact_key_child(&trie.nodes, starting_node, modifiers, keycode, keysym).or_else(|| {
-        if starting_node != 0 {
-            return None;
-        }
-        let matches = |(required, _): &(BindingModifiers, usize)| active.contains(*required);
-        trie.extra_keycodes
-            .get(&keycode.raw())
-            .filter(|candidate| matches(candidate))
-            .or_else(|| {
-                keysym
-                    .and_then(|keysym| trie.extra_keysyms.get(&keysym))
-                    .filter(|candidate| matches(candidate))
-            })
-            .map(|(_, node)| *node)
-    })
 }
 
 impl ShortcutState {
@@ -723,8 +681,10 @@ fn build_trie(
         scroll_modifiers: Vec::new(),
         release_keysyms: HashSet::new(),
         release_keycodes: HashSet::new(),
+        uses_current_layout: false,
     };
     for binding in bindings {
+        trie.uses_current_layout |= binding.layout_dependent();
         let Some(mut action) = bound_action(binding.action()) else {
             error!("discarding an internally invalid configured action");
             continue;
@@ -763,7 +723,7 @@ fn build_trie(
             match binding.sequence() {
                 [BindingTrigger::Key(key)] => {
                     trie.extra_keysyms
-                        .insert(key.keysym(), (key.modifiers(), node));
+                        .insert((key.layout(), key.keysym()), (key.modifiers(), node));
                 }
                 [BindingTrigger::KeyCode(key)] => {
                     trie.extra_keycodes
@@ -801,7 +761,7 @@ fn build_trie(
         if binding.on_release() {
             match binding.sequence() {
                 [BindingTrigger::Key(key)] => {
-                    trie.release_keysyms.insert(key.keysym());
+                    trie.release_keysyms.insert((key.layout(), key.keysym()));
                 }
                 [BindingTrigger::KeyCode(key)] => {
                     trie.release_keycodes.insert(key.code());
@@ -871,6 +831,7 @@ mod extra_modifier_tests {
                 state: KeyState::Pressed,
                 modifiers: Some(modifiers),
                 keysym: Some(symbol),
+                current_keysym: Some(symbol),
                 virtual_terminal: None,
                 locked,
             },
@@ -1132,6 +1093,11 @@ impl ShortcutState {
     ) -> FilterResult<Option<DispatchedAction>> {
         let virtual_terminal = VirtualTerminal::from_keysym(keysym.modified_sym().raw());
         let active_modifiers = binding_modifiers(modifiers);
+        let current_keysym = self
+            .modes
+            .get(self.resolving_mode(false))
+            .filter(|trie| trie.uses_current_layout)
+            .and_then(|_| current_keysym(&keysym));
         let raw_keysym = keysym
             .raw_latin_sym_or_raw_current_sym()
             .map(|keysym| keysym.raw());
@@ -1141,6 +1107,7 @@ impl ShortcutState {
                 state: key_state,
                 modifiers: active_modifiers,
                 keysym: raw_keysym,
+                current_keysym,
                 virtual_terminal,
                 locked: false,
             },
@@ -1159,6 +1126,11 @@ impl ShortcutState {
     ) -> FilterResult<Option<DispatchedAction>> {
         self.pending = None;
         let active_modifiers = binding_modifiers(modifiers);
+        let current_keysym = self
+            .modes
+            .get(DEFAULT_MODE)
+            .filter(|trie| trie.uses_current_layout)
+            .and_then(|_| current_keysym(&keysym));
         let raw_keysym = keysym
             .raw_latin_sym_or_raw_current_sym()
             .map(|keysym| keysym.raw());
@@ -1168,6 +1140,7 @@ impl ShortcutState {
                 state: key_state,
                 modifiers: active_modifiers,
                 keysym: raw_keysym,
+                current_keysym,
                 virtual_terminal: VirtualTerminal::from_keysym(keysym.modified_sym().raw()),
                 locked: true,
             },
@@ -1185,6 +1158,7 @@ impl ShortcutState {
         let keycode = event.keycode;
         let locked = event.locked;
         let keysym = event.keysym;
+        let current_keysym = event.current_keysym;
         let pressed = event.state == KeyState::Pressed;
         let result = self.filter_key(event, inhibited, now);
         if pressed {
@@ -1194,12 +1168,21 @@ impl ShortcutState {
                     .get(self.resolving_mode(locked))
                     .is_some_and(|mode| {
                         mode.release_keycodes.contains(&keycode.raw())
-                            || keysym.is_some_and(|sym| mode.release_keysyms.contains(&sym))
+                            || keysym.is_some_and(|sym| {
+                                mode.release_keysyms
+                                    .contains(&(BindingLayout::LatinFallback, sym))
+                            })
+                            || current_keysym.is_some_and(|sym| {
+                                mode.release_keysyms
+                                    .contains(&(BindingLayout::Current, sym))
+                            })
                     }))
             .then_some(TapCandidate {
                 keycode,
                 locked,
                 inhibited,
+                keysym,
+                current_keysym,
             });
         }
         result
@@ -1207,7 +1190,7 @@ impl ShortcutState {
 
     fn filter_key(
         &mut self,
-        event: ShortcutEvent,
+        mut event: ShortcutEvent,
         inhibited: bool,
         now: Instant,
     ) -> FilterResult<Option<DispatchedAction>> {
@@ -1253,6 +1236,8 @@ impl ShortcutState {
             {
                 self.tap_candidate = None;
                 if tap.locked == event.locked && tap.inhibited == inhibited {
+                    event.keysym = tap.keysym;
+                    event.current_keysym = tap.current_keysym;
                     self.run_release_binding(&event, inhibited, now);
                 }
             }
@@ -1298,6 +1283,7 @@ impl ShortcutState {
             event.modifiers,
             event.keycode,
             event.keysym,
+            event.current_keysym,
         ) else {
             return self.consume_mismatch(&event, starting_node, inhibited);
         };
@@ -1336,8 +1322,14 @@ impl ShortcutState {
     fn run_release_binding(&mut self, event: &ShortcutEvent, inhibited: bool, now: Instant) {
         let mode = self.resolving_mode(event.locked);
         let Some(node) = self.modes.get_mut(mode).and_then(|trie| {
-            let child =
-                exact_key_child(&trie.nodes, 0, event.modifiers, event.keycode, event.keysym)?;
+            let child = exact_key_child(
+                &trie.nodes,
+                0,
+                event.modifiers,
+                event.keycode,
+                event.keysym,
+                event.current_keysym,
+            )?;
             trie.nodes.get_mut(child)
         }) else {
             return;
@@ -1394,6 +1386,8 @@ impl ShortcutState {
                     keycode: event.keycode,
                     locked: false,
                     inhibited,
+                    keysym: event.keysym,
+                    current_keysym: event.current_keysym,
                 },
                 modifiers: event.modifiers,
                 deadline: now + *after,
@@ -1826,6 +1820,7 @@ mod tests {
                         state,
                         modifiers: Some(BindingModifiers::new(false, false, false, false)),
                         keysym: Some(key::KEY_h),
+                        current_keysym: Some(key::KEY_h),
                         virtual_terminal: None,
                         locked: false,
                     },
@@ -1937,6 +1932,7 @@ mod tests {
                 state: key_state,
                 modifiers,
                 keysym,
+                current_keysym: keysym,
                 virtual_terminal,
                 locked,
             },
@@ -2759,6 +2755,7 @@ mod tests {
                 state: KeyState::Pressed,
                 modifiers: ctrl,
                 keysym: Some(key::KEY_F1),
+                current_keysym: Some(key::KEY_F1),
                 virtual_terminal: None,
                 locked: false,
             },
@@ -2812,6 +2809,7 @@ mod tests {
                     state,
                     modifiers: ctrl,
                     keysym: Some(key::KEY_F2),
+                    current_keysym: Some(key::KEY_F2),
                     virtual_terminal: None,
                     locked: false,
                 },
@@ -3098,6 +3096,7 @@ mod release_tests {
                 state,
                 modifiers: Some(BindingModifiers::new(false, false, false, logo)),
                 keysym: Some(keysym),
+                current_keysym: Some(keysym),
                 virtual_terminal: None,
                 locked,
             },
@@ -3214,6 +3213,8 @@ mod release_tests {
             keycode: MOD,
             locked: false,
             inhibited: false,
+            keysym: None,
+            current_keysym: None,
         };
         assert_eq!(
             candidate.cancel_reason(true, false, false, false, true),
@@ -3341,6 +3342,7 @@ mod mode_tests {
                 state,
                 modifiers,
                 keysym: Some(keysym),
+                current_keysym: Some(keysym),
                 virtual_terminal: None,
                 locked,
             },
@@ -3433,6 +3435,7 @@ mod mode_tests {
                     state: KeyState::Pressed,
                     modifiers: none(),
                     keysym: Some(keysym),
+                    current_keysym: Some(keysym),
                     virtual_terminal: None,
                     locked,
                 },
@@ -3622,6 +3625,7 @@ mod mode_tests {
                 state: KeyState::Pressed,
                 modifiers: none(),
                 keysym: Some(key::KEY_XF86Switch_VT_3),
+                current_keysym: Some(key::KEY_XF86Switch_VT_3),
                 virtual_terminal: VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_3),
                 locked: false,
             },
@@ -3699,6 +3703,7 @@ mod repeat_tests {
             state,
             modifiers,
             keysym: Some(keysym),
+            current_keysym: Some(keysym),
             virtual_terminal: None,
             locked: false,
         };

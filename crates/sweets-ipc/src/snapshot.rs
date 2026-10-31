@@ -868,6 +868,8 @@ pub struct BindingSnapshot {
     pub allow_when_locked: bool,
     pub allow_inhibiting: bool,
     pub allow_extra_modifiers: bool,
+    /// resolve keysym triggers in the active group instead of using the Latin fallback
+    pub layout_dependent: bool,
     pub all_modes: bool,
     pub repeating: bool,
     pub on: BindingEdge,

@@ -768,6 +768,7 @@ mod tests {
             allow_when_locked: false,
             allow_inhibiting: true,
             allow_extra_modifiers: false,
+            layout_dependent: false,
             all_modes: false,
             repeating: false,
             on: crate::BindingEdge::Press,

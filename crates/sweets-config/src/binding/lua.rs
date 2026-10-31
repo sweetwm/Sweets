@@ -9,7 +9,7 @@ use crate::{
     ResizeCorner, ResizeDirection, ResizeMode, SpecialName, StackingToggle,
     binding::{
         BINDING_ACTION_LIMIT, BindOptions, BindingContext, BindingCooldown, BindingDescription,
-        BindingOptions, DeclaredAction,
+        BindingLayout, BindingOptions, DeclaredAction,
     },
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -125,18 +125,18 @@ pub(crate) fn install(
         lua.create_function(move |_, mut arguments: MultiValue| {
             if !(1..=2).contains(&arguments.len()) {
                 return Err(schema_error(
-                    "sweets.unbind expects a trigger and optional context table",
+                    "sweets.unbind expects a trigger and optional options table",
                 ));
             }
             let Some(spec) = arguments.pop_front() else {
                 return Err(schema_error("sweets.unbind requires a key specification"));
             };
             let spec = string_value(spec, "unbind key specification")?;
-            let context = parse_unbind_context(arguments.pop_front())?;
+            let (context, layout) = parse_unbind_options(arguments.pop_front())?;
             candidate
                 .borrow_mut()
                 .binding_builder_mut()
-                .unbind(spec, context)
+                .unbind(spec, context, layout)
                 .map_err(schema_error)
         })?,
     )
@@ -148,22 +148,34 @@ fn parse_context(value: Value) -> mlua::Result<BindingContext> {
         .ok_or_else(|| schema_error("binding option context must be all or desktop"))
 }
 
-fn parse_unbind_context(value: Option<Value>) -> mlua::Result<BindingContext> {
+fn parse_layout(value: Value) -> mlua::Result<BindingLayout> {
+    Ok(
+        if boolean_value(value, "binding option layout_dependent")? {
+            BindingLayout::Current
+        } else {
+            BindingLayout::LatinFallback
+        },
+    )
+}
+
+fn parse_unbind_options(value: Option<Value>) -> mlua::Result<(BindingContext, BindingLayout)> {
+    let mut context = BindingContext::All;
+    let mut layout = BindingLayout::default();
     let Some(value) = value else {
-        return Ok(BindingContext::All);
+        return Ok((context, layout));
     };
     let Value::Table(table) = value else {
-        return Err(schema_error("unbind options must be a context table"));
+        return Err(schema_error("unbind options must be a table"));
     };
-    let mut context = BindingContext::All;
     for_each_field(table, "unbind options", |key, value| {
-        if key != "context" {
-            return Err(schema_error(format!("unknown unbind option `{key}`")));
+        match key.as_str() {
+            "context" => context = parse_context(value)?,
+            "layout_dependent" => layout = parse_layout(value)?,
+            _ => return Err(schema_error(format!("unknown unbind option `{key}`"))),
         }
-        context = parse_context(value)?;
         Ok(())
     })?;
-    Ok(context)
+    Ok((context, layout))
 }
 
 fn parse_mode_options(value: Option<Value>) -> mlua::Result<Option<super::BindingModeUnmatched>> {
@@ -373,6 +385,15 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
                 ));
             }
             options.common.context = parse_context(value)?;
+            Ok(())
+        }
+        "layout_dependent" => {
+            if entry != BindEntry::Key {
+                return Err(schema_error(
+                    "binding option layout_dependent is accepted only by sweets.bind",
+                ));
+            }
+            options.common.layout = parse_layout(value)?;
             Ok(())
         }
         "allow_extra_modifiers" => {
