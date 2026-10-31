@@ -71,6 +71,10 @@ impl State {
 
     pub(super) fn ipc_runtime_status(&self) -> crate::ipc::ObservedStatus {
         crate::ipc::ObservedStatus {
+            overview: sweets_ipc::OverviewSnapshot {
+                open: self.overview_open(),
+                owns_input: self.overview_owns_input(),
+            },
             gaming_mode: self.gaming_mode,
             selected_output: self
                 .selected_output_name()
@@ -464,6 +468,7 @@ pub(super) fn capabilities() -> Capabilities {
             "set_keyboard_layout",
             "set_binding_mode",
             "reset_binding_mode",
+            "set_overview",
             "move",
             "move_to_output",
             "move_to_output_keep_number",

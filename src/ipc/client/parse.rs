@@ -104,6 +104,8 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["frame", output] => RequestKind::Frame(OutputId(bounded(output, "output ID")?)),
         ["config"] => RequestKind::Config,
         ["status"] => RequestKind::Status,
+        ["overview", "open"] => action(Action::SetOverview(true)),
+        ["overview", "close"] => action(Action::SetOverview(false)),
         ["xwayland"] => RequestKind::Xwayland,
         ["binds"] => RequestKind::Binds(BindsQuery::default()),
         ["binds", mode] => RequestKind::Binds(BindsQuery {
@@ -552,6 +554,7 @@ pub(super) fn help() -> &'static str {
         "  gaming-mode on|off|toggle\n",
         "  set-binding-mode NAME\n",
         "  reset-binding-mode\n",
+        "  overview open|close\n",
         "  layout LAYOUT | cycle-layout [next|previous]\n",
         "  reset-layout [current|all]\n",
         "  cycle-master-position [next|previous]\n",

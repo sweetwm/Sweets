@@ -81,6 +81,13 @@ impl State {
             return Ok(action_result(changed, action_message(changed)));
         }
 
+        if let Action::SetOverview(open) = action {
+            let changed = self
+                .set_overview_open(open)
+                .map_err(|reason| IpcError::new(ErrorCode::Unavailable, reason))?;
+            return Ok(action_result(changed, action_message(changed)));
+        }
+
         if let Action::SetWindowPinned(request) = action {
             let view = self.mapped_view_id(request.window)?;
             let outcome = self.set_view_pinned(view, request.pinned).ok_or_else(|| {
@@ -314,6 +321,7 @@ impl State {
             | Action::FocusOutputId(_)
             | Action::SetKeyboardLayout(_)
             | Action::SetBindingMode(_)
+            | Action::SetOverview(_)
             | Action::SetWindowPinned(_)
             | Action::WindowKeepAwake(_) => {
                 return Err(IpcError::new(

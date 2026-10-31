@@ -40,7 +40,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 74;
+pub const PROTOCOL_VERSION: u16 = 75;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
@@ -230,8 +230,10 @@ pub enum Action {
     /// selects an exact mode name from the accepted configuration, or `default`.
     SetBindingMode(String),
     ResetBindingMode,
+    /// requests Overview's open state without toggling or taking over a swipe
+    SetOverview(bool),
     OutputPower(OutputPower),
-    /// Applies a temporary transform to an exact output without selecting it.
+    /// applies a temporary transform to an exact output without selecting it
     OutputTransform(OutputTransform),
     Quit,
 }
@@ -520,6 +522,7 @@ pub struct StatusSnapshot {
     pub backend: BackendSnapshot,
     pub explicit_sync: ExplicitSyncSnapshot,
     pub gaming_mode: bool,
+    pub overview: OverviewSnapshot,
     /// enabled output selected for actions, even when empty or powered off
     pub selected_output: Option<OutputId>,
     /// whether the focused surface currently inhibits ordinary keyboard shortcuts
@@ -527,6 +530,15 @@ pub struct StatusSnapshot {
     /// active binding mode, absent while the default set is active
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding_mode: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OverviewSnapshot {
+    /// requested state, which can differ from the closing presentation
+    pub open: bool,
+    /// whether Overview still withholds ordinary client input
+    pub owns_input: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

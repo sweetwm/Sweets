@@ -3018,7 +3018,7 @@ mod overview_tests {
             LayoutRect::new((0, 0), (800, 600)),
         )]);
         shell.set_overview_output_scales(vec![("A".to_owned(), 1.0)]);
-        shell.toggle_overview();
+        shell.set_overview_open(!shell.overview_open());
         shell.prepare_overview_frame("A", Duration::ZERO);
         shell.accept_overview_frame("A");
         let accepted = shell.presented_overview().expect("accepted source");
@@ -3063,7 +3063,7 @@ mod overview_tests {
         };
         shell.sync_output_topology(vec![output(800)]);
         shell.set_overview_output_scales(vec![("A".to_owned(), 1.0)]);
-        shell.toggle_overview();
+        shell.set_overview_open(!shell.overview_open());
         assert!(shell.presentation.overview.is_some());
         shell.begin_output_sync();
         assert!(shell.presentation.overview.is_none());
