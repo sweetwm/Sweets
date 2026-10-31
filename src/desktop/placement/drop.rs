@@ -169,7 +169,7 @@ impl DesktopState {
                 let changed = self.move_view_between_workspaces_at(
                     grab.view_id,
                     workspace.into(),
-                    Some(output),
+                    Some(crate::desktop::workspace::WorkspaceOutput::Follow(output)),
                     self.carry_group_entry(grab.view_id, entry),
                     FloatingMigration::Translate,
                 );

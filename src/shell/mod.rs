@@ -1852,20 +1852,43 @@ impl ShellState {
         }
     }
 
+    pub(crate) fn resolve_toplevel_workspace_move(
+        &self,
+        id: ViewId,
+        workspace: WorkspaceId,
+        output: Option<&str>,
+    ) -> Result<Option<crate::desktop::WorkspaceMoveTarget>, crate::desktop::WorkspaceMoveError>
+    {
+        let target = match self
+            .desktop
+            .resolve_view_workspace_move(id, workspace, output)
+        {
+            Ok(target) => target,
+            Err(crate::desktop::WorkspaceMoveError::WorkspaceNotFound) if output.is_none() => {
+                return Ok(None);
+            }
+            Err(reason) => return Err(reason),
+        };
+        Ok(
+            (self.desktop.workspace_for_view(id) != Some(target.workspace.into()))
+                .then_some(target),
+        )
+    }
+
     pub(crate) fn move_toplevel_to_workspace(
         &mut self,
         id: ViewId,
-        workspace: WorkspaceId,
+        target: crate::desktop::WorkspaceMoveTarget,
     ) -> (bool, Option<KeyboardFocusChange>) {
         self.capture_resize_presentation();
-        if !self.desktop.move_view_to_workspace(id, workspace) {
+        if !self.desktop.move_view_to_workspace(id, target) {
             self.finish_resize_transactions();
             return (false, self.deliver_keyboard_focus());
         }
         self.stage_resize_transaction();
         info!(
             view = id.number(),
-            workspace = workspace.number(),
+            workspace = target.workspace.number(),
             "moved targeted toplevel to workspace"
         );
         (true, self.deliver_keyboard_focus())

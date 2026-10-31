@@ -151,6 +151,14 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             action(Action::MoveWindowToWorkspace(WindowWorkspace {
                 window: parse_window(window)?,
                 workspace: parse_workspace(number)?,
+                output: None,
+            }))
+        }
+        ["move-window-to-workspace", window, number, output] => {
+            action(Action::MoveWindowToWorkspace(WindowWorkspace {
+                window: parse_window(window)?,
+                workspace: parse_workspace(number)?,
+                output: Some(OutputId(bounded(output, "output ID")?)),
             }))
         }
         ["special-toggle"] => action(Action::ToggleSpecialWorkspace(None)),
@@ -541,7 +549,7 @@ pub(super) fn help() -> &'static str {
         "  switch-workspace NUMBER | workspace-previous\n",
         "  cycle-workspace [next|previous]\n",
         "  move-to-workspace NUMBER\n",
-        "  move-window-to-workspace WINDOW_ID NUMBER\n",
+        "  move-window-to-workspace WINDOW_ID NUMBER [OUTPUT_ID]\n",
         "  special-toggle [NAME] | special-move [NAME]\n",
         "  toggle-floating | set-window-floating WINDOW_ID on|off\n",
         "  set-window-pinned WINDOW_ID on|off\n",
@@ -942,8 +950,20 @@ mod tests {
             RequestKind::Action(Action::MoveWindowToWorkspace(WindowWorkspace {
                 window: WindowId(42),
                 workspace: WorkspaceId(3),
+                output: None,
             }))
         ));
+
+        let qualified = parse(
+            ["move-window-to-workspace", "42", "3", "DP-2"]
+                .map(OsString::from)
+                .into_iter(),
+        )
+        .expect("qualified workspace move");
+        assert!(matches!(qualified.request.request,
+            RequestKind::Action(Action::MoveWindowToWorkspace(WindowWorkspace {
+                window: WindowId(42), workspace: WorkspaceId(3), output: Some(sweets_ipc::OutputId(ref output)),
+            })) if output == "DP-2"));
 
         let moved_exact = parse(
             [

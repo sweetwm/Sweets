@@ -315,7 +315,7 @@ impl DesktopState {
         else {
             return false;
         };
-        self.move_view_preserving_destination_focus(view, workspace.into(), Some(direction))
+        self.move_view_preserving_destination_focus(view, workspace.into(), Some(direction), None)
     }
 
     pub(crate) fn move_view_to_output_name(
@@ -331,7 +331,7 @@ impl DesktopState {
         if self.output_name_for_view(view) == Some(output_name) {
             return Some(false);
         }
-        Some(self.move_view_preserving_destination_focus(view, workspace.into(), None))
+        Some(self.move_view_preserving_destination_focus(view, workspace.into(), None, None))
     }
 
     pub(crate) fn output_name_available(&self, output_name: &str) -> bool {
@@ -359,7 +359,7 @@ impl DesktopState {
         let moved = self.move_view_between_workspaces_at(
             view_id,
             workspace.into(),
-            Some(output_id),
+            Some(super::workspace::WorkspaceOutput::Follow(output_id)),
             self.carry_group_entry(view_id, entry),
             FloatingMigration::Translate,
         );

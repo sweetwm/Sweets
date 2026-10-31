@@ -487,7 +487,7 @@ impl DesktopState {
         let changed = self.move_view_between_workspaces_at(
             id,
             workspace.into(),
-            Some(output),
+            Some(super::workspace::WorkspaceOutput::Follow(output)),
             super::workspace::TiledEntry::Default,
             super::workspace::FloatingMigration::Preserve,
         );
@@ -1075,7 +1075,14 @@ mod tests {
         // the slot belongs to the workspace it was recorded in, so a view that
         // floated away from one workspace enters another at the front
         assert!(desktop.set_view_floating(travelling, true, (400, 300)));
-        assert!(desktop.move_view_to_workspace(travelling, workspace(2)));
+        assert!(
+            desktop.move_view_to_workspace(
+                travelling,
+                desktop
+                    .resolve_view_workspace_move(travelling, workspace(2), None)
+                    .expect("destination")
+            )
+        );
         assert!(desktop.set_view_floating(travelling, false, (400, 300)));
         assert!(desktop.switch_workspace(workspace(2)));
         assert_eq!(desktop.tiled_order(), vec![travelling, elsewhere]);
