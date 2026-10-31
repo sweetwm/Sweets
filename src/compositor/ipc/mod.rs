@@ -284,6 +284,7 @@ impl State {
             RequestKind::Status => {
                 let runtime = self.ipc_runtime_status();
                 Ok(ResponseData::Status(StatusSnapshot {
+                    overview: runtime.overview,
                     gaming_mode: runtime.gaming_mode,
                     selected_output: runtime.selected_output,
                     shortcuts_inhibited: runtime.shortcuts_inhibited,

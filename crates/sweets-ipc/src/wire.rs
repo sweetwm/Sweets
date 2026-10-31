@@ -382,6 +382,10 @@ mod tests {
             let response = Response::success(
                 52,
                 ResponseData::Status(crate::StatusSnapshot {
+                    overview: crate::OverviewSnapshot {
+                        open: false,
+                        owns_input: false,
+                    },
                     gaming_mode: false,
                     selected_output: inhibited.then(|| crate::OutputId("DP-2".to_owned())),
                     binding_mode: None,

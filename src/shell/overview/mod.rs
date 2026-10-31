@@ -106,7 +106,10 @@ impl ShellState {
         self.presented_overview_is_open()
     }
 
-    pub(crate) fn toggle_overview(&mut self) -> bool {
+    pub(crate) fn set_overview_open(&mut self, open: bool) -> bool {
+        if open == self.overview_open() {
+            return false;
+        }
         if self.floating_resize.is_some()
             || self.tiled_resize.is_some()
             || self.desktop.dragged_view().is_some()
@@ -117,7 +120,6 @@ impl ShellState {
         self.cancel_overview_hints();
         let source = self.presented_overview();
         self.capture_resize_presentation();
-        let open = !self.overview_open();
         if open && self.desktop.special_workspace_visible() {
             self.desktop.hide_special_workspace();
         }

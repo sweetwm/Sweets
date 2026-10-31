@@ -27,20 +27,41 @@ impl State {
     }
 
     pub(crate) fn toggle_overview(&mut self) {
-        if self.is_session_locked()
-            || (self.pointer().is_grabbed() && !self.overview_dnd_allowed())
-            || self.keyboard.is_grabbed()
-        {
-            tracing::debug!("overview toggle refused while locked or grabbed");
+        if self.overview_request_available().is_err() {
             return;
         }
         if self.shell.overview_is_driven() {
             self.cancel_compositor_swipe();
             return;
         }
-        if self.shell.toggle_overview() {
-            self.finish_overview_change();
+        let _ = self.set_overview_open(!self.overview_open());
+    }
+
+    pub(crate) fn set_overview_open(&mut self, open: bool) -> Result<bool, &'static str> {
+        self.overview_request_available()?;
+        if self.shell.overview_is_driven() {
+            tracing::debug!(open, "overview request refused during a driven swipe");
+            return Err("Overview is controlled by an active swipe");
         }
+        if open == self.overview_open() {
+            return Ok(false);
+        }
+        if !self.shell.set_overview_open(open) {
+            return Err("Overview is unavailable during direct manipulation");
+        }
+        self.finish_overview_change();
+        Ok(true)
+    }
+
+    fn overview_request_available(&self) -> Result<(), &'static str> {
+        if self.is_session_locked()
+            || (self.pointer().is_grabbed() && !self.overview_dnd_allowed())
+            || self.keyboard.is_grabbed()
+        {
+            tracing::debug!("overview request refused while locked or grabbed");
+            return Err("Overview is unavailable while locked or grabbed");
+        }
+        Ok(())
     }
 
     pub(crate) fn settle_overview_for_reload(&mut self) {

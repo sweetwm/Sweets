@@ -27,6 +27,7 @@ pub(crate) struct ObservedState {
 /// the fetchable runtime fields that invalidate status, excluding diagnostics
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ObservedStatus {
+    pub(crate) overview: sweets_ipc::OverviewSnapshot,
     pub(crate) gaming_mode: bool,
     pub(crate) selected_output: Option<OutputId>,
     pub(crate) binding_mode: Option<String>,
@@ -293,18 +294,30 @@ mod tests {
         tracker.seed(state.clone());
         for status in [
             super::ObservedStatus {
+                overview: sweets_ipc::OverviewSnapshot {
+                    open: false,
+                    owns_input: false,
+                },
                 gaming_mode: true,
                 selected_output: None,
                 binding_mode: None,
                 shortcuts_inhibited: false,
             },
             super::ObservedStatus {
+                overview: sweets_ipc::OverviewSnapshot {
+                    open: false,
+                    owns_input: false,
+                },
                 gaming_mode: true,
                 selected_output: None,
                 binding_mode: Some("resize".to_owned()),
                 shortcuts_inhibited: false,
             },
             super::ObservedStatus {
+                overview: sweets_ipc::OverviewSnapshot {
+                    open: false,
+                    owns_input: false,
+                },
                 gaming_mode: true,
                 selected_output: None,
                 binding_mode: Some("resize".to_owned()),
@@ -312,6 +325,12 @@ mod tests {
             },
         ] {
             state.status = status;
+            let events = tracker.observe(state.clone());
+            assert!(matches!(events.as_slice(), [event] if event.event == EventKind::Status));
+            assert!(tracker.observe(state.clone()).is_empty());
+        }
+        for (open, owns_input) in [(true, true), (false, true), (false, false)] {
+            state.status.overview = sweets_ipc::OverviewSnapshot { open, owns_input };
             let events = tracker.observe(state.clone());
             assert!(matches!(events.as_slice(), [event] if event.event == EventKind::Status));
             assert!(tracker.observe(state.clone()).is_empty());
@@ -669,6 +688,10 @@ mod tests {
                 track_layout: sweets_ipc::KeyboardTrackLayout::Global,
             },
             status: super::ObservedStatus {
+                overview: sweets_ipc::OverviewSnapshot {
+                    open: false,
+                    owns_input: false,
+                },
                 gaming_mode: false,
                 selected_output: None,
                 binding_mode: None,

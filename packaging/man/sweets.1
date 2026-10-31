@@ -95,6 +95,15 @@ to return to normal bindings.
 Selecting the active mode reports no change.
 Mode changes are refused while the screen is locked.
 .Pp
+.Cm overview
+.Ar open|close
+requests an explicit Overview state.
+Repeating that state reports no change.
+The
+.Cm status
+query reports its open state and whether it still owns input.
+Changes are refused during a swipe, a foreign grab or secure lock.
+.Pp
 .Cm output-transform
 .Ar OUTPUT TRANSFORM
 sets a temporary transform for an exact output ID.

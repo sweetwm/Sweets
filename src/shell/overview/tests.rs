@@ -220,7 +220,7 @@ fn wheel_carry_and_retargeting_keep_requested_and_accepted_viewports_distinct() 
         bounds,
     )]);
     shell.set_overview_output_scales(vec![("A".to_owned(), 1.0)]);
-    shell.toggle_overview();
+    shell.set_overview_open(!shell.overview_open());
     let source = shell.presented_overview().expect("open");
     for delta in [40, 40] {
         let frame = AxisFrame::new(InputTime::from_millis(0))
