@@ -85,9 +85,9 @@ fn render_internal(
     retain_buffers: bool,
 ) -> SnapshotSurfaceTree {
     let logical = scene.location - output_geometry.loc;
-    let physical: Point<i32, Physical> = logical.to_physical_precise_round(output_scale);
+    // Keep the root's fractional phase until Smithay rounds the surface endpoints.
     let initial = TreeLocation {
-        physical: physical.to_f64(),
+        physical: logical.to_f64().to_physical(output_scale),
         logical,
     };
     let scale = Scale::from(output_scale);

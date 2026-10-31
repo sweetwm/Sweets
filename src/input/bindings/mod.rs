@@ -40,6 +40,7 @@ use hold::{BindingHoldState, PendingHold};
 pub(crate) enum Action {
     GroupToggle,
     GroupLockToggle,
+    TabBar(sweets_config::TabBarAction),
     GroupJoin(Direction),
     GroupLeave,
     Tab(crate::desktop::TabSelection),
@@ -172,6 +173,7 @@ impl Action {
             Self::ConsumeOrExpel(_) => "consume-or-expel",
             Self::GroupToggle => "group-toggle",
             Self::GroupLockToggle => "group-lock-toggle",
+            Self::TabBar(_) => "tab-bar",
             Self::GroupJoin(_) => "group-join",
             Self::GroupLeave => "group-leave",
             Self::Tab(_) => "tab",
@@ -1575,6 +1577,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::ToggleFullWidth => Action::ToggleFullWidth,
         BindingAction::GroupToggle => Action::GroupToggle,
         BindingAction::GroupLockToggle => Action::GroupLockToggle,
+        BindingAction::TabBar(action) => Action::TabBar(*action),
         BindingAction::GroupJoin(direction) => Action::GroupJoin(runtime_direction(*direction)),
         BindingAction::GroupLeave => Action::GroupLeave,
         BindingAction::Tab(selection) => Action::Tab(match selection {

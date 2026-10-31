@@ -71,14 +71,18 @@ impl TiledProjection {
     pub(super) fn assignments(
         &self,
         targets: Vec<crate::layout::LayoutRect>,
-        tabs: &sweets_config::TabsConfig,
+        desktop: &DesktopState,
     ) -> Vec<TiledAssignment> {
         self.slots
             .iter()
             .zip(targets)
             .flat_map(|(slot, mut rect)| {
                 let mut reservation = (0, 0);
-                if slot.group.is_some() && !(tabs.hide_when_single() && slot.members.len() == 1) {
+                if slot
+                    .group
+                    .is_some_and(|group| desktop.group_tab_bar_visible(group, slot.members.len()))
+                {
+                    let tabs = &desktop.tabs;
                     let available = rect.size.1.saturating_sub(1).max(0);
                     let height = i32::from(tabs.height()).min(available);
                     let gap = i32::from(tabs.gap()).min(available - height);

@@ -359,6 +359,8 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop", }, { all_modes = tr
 -- On scrolling layout this toggles the complete column.
 -- sweets.bind("MOD+G", "group_toggle")
 -- sweets.bind("MOD+Ctrl+G", "group_lock_toggle")
+-- sweets.bind("MOD+Ctrl+Alt+T", "tab_bar_toggle")
+-- sweets.bind("MOD+Ctrl+Shift+T", "tab_bar_reset")
 -- sweets.bind("MOD+Comma", "consume_or_expel_left")
 -- sweets.bind("MOD+Period", "consume_or_expel_right")
 -- sweets.bind("MOD+Tab", "tab", "next")

@@ -185,6 +185,9 @@ impl State {
     pub(crate) fn group_lock_toggle(&mut self) -> bool {
         self.change_group(crate::shell::ShellState::group_lock_toggle)
     }
+    pub(crate) fn set_group_tab_bar(&mut self, action: sweets_config::TabBarAction) -> bool {
+        self.change_group(|shell| shell.set_group_tab_bar(action))
+    }
     pub(crate) fn group_leave(&mut self) -> bool {
         self.change_group(crate::shell::ShellState::group_leave)
     }

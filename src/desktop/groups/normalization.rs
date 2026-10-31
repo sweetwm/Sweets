@@ -33,6 +33,12 @@ impl DesktopState {
                 self.locked_groups.insert(group);
             }
             closed.push(old);
+            if group != Some(old)
+                && let Some(group) = group
+                && let Some(visible) = self.group_tab_bars.get(&old).copied()
+            {
+                self.group_tab_bars.insert(group, visible);
+            }
             let first = order[index..=end]
                 .iter()
                 .copied()
@@ -72,5 +78,7 @@ impl DesktopState {
         }
         self.locked_groups
             .retain(|group| self.views.iter().any(|view| view.group == Some(*group)));
+        self.group_tab_bars
+            .retain(|group, _| self.views.iter().any(|view| view.group == Some(*group)));
     }
 }
