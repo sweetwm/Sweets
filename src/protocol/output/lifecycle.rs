@@ -60,6 +60,11 @@ impl State {
         self.sync_outputs(display, vec![(output, size)]);
     }
 
+    /// retains the desktop before backend output geometry changes
+    pub(crate) fn capture_output_presentation(&mut self) {
+        self.shell.begin_output_sync();
+    }
+
     /// opens an output topology change
     fn begin_output_change(&mut self) {
         self.suspend_pointer_interactions(PointerSuspension::Topology, InputTime::now());

@@ -398,6 +398,7 @@ impl State {
         )?;
 
         let output_positions_changed = if monitor_rules_changed {
+            self.capture_output_presentation();
             let result = self.backend.apply_monitor_rules(candidate.monitor_rules());
             self.sync_retired_gamma_controls();
             match result {

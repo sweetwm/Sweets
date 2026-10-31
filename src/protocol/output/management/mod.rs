@@ -20,6 +20,7 @@ use crate::{
 mod candidate;
 mod publication;
 
+pub(crate) use candidate::rules_from_heads;
 use candidate::{protocol_scale, protocol_transform, rules_for_configuration};
 use publication::{finish_heads, send_head};
 

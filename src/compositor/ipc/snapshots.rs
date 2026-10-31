@@ -495,6 +495,7 @@ pub(super) fn capabilities() -> Capabilities {
             "resize_focused",
             "reload",
             "output_power",
+            "output_transform",
             "quit",
         ]
         .into_iter()

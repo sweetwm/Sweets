@@ -386,7 +386,7 @@ fn bounded_count(count: usize, limit: usize, kind: &str) -> Result<(), IpcError>
     Ok(())
 }
 
-fn bounded(value: &str) -> String {
+pub(super) fn bounded(value: &str) -> String {
     clipped(value, sweets_ipc::MAX_STRING_BYTES)
 }
 

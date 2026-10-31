@@ -26,6 +26,11 @@ impl State {
                 "action is suppressed while the secure session lock is active",
             ));
         }
+        if let Action::OutputTransform(request) = &action {
+            validate_output_id(&request.output.0)?;
+            let changed = self.ipc_output_transform(request)?;
+            return Ok(action_result(changed, "output transform request applied"));
+        }
         if let Action::OutputPower(request) = &action {
             validate_output_id(&request.output.0)?;
             let changed = self
@@ -304,7 +309,8 @@ impl State {
                 self.shutdown_requested = true;
                 Some((true, "clean shutdown requested"))
             }
-            Action::OutputPower(_)
+            Action::OutputTransform(_)
+            | Action::OutputPower(_)
             | Action::FocusOutputId(_)
             | Action::SetKeyboardLayout(_)
             | Action::SetBindingMode(_)

@@ -40,7 +40,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 72;
+pub const PROTOCOL_VERSION: u16 = 73;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
@@ -231,6 +231,8 @@ pub enum Action {
     SetBindingMode(String),
     ResetBindingMode,
     OutputPower(OutputPower),
+    /// Applies a temporary transform to an exact output without selecting it.
+    OutputTransform(OutputTransform),
     Quit,
 }
 
@@ -386,6 +388,14 @@ pub enum Direction {
     Right,
     Up,
     Down,
+}
+
+/// runtime transform cleared by the next accepted configuration reload
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputTransform {
+    pub output: OutputId,
+    pub transform: Transform,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

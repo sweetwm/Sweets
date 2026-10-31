@@ -45,6 +45,29 @@ pub(in crate::protocol) fn rules_for_configuration(
     Some(rules)
 }
 
+pub(crate) fn rules_from_heads(
+    snapshot: &[OutputHeadSnapshot],
+) -> Option<Vec<sweets_config::MonitorRule>> {
+    let pending = snapshot
+        .iter()
+        .map(|head| {
+            (
+                head.name.clone(),
+                PendingHead {
+                    enabled: head.enabled,
+                    position: head.position,
+                    mode: head.current_mode,
+                    scale: head.scale,
+                    transform: head.transform,
+                    adaptive_sync: head.adaptive_sync_mode,
+                    invalid: false,
+                },
+            )
+        })
+        .collect();
+    rules_for_configuration(snapshot, pending)
+}
+
 pub(in crate::protocol) fn protocol_scale(scale: f64) -> Option<sweets_config::MonitorScale> {
     if !scale.is_finite() {
         return None;

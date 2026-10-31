@@ -226,6 +226,26 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["gaming-mode", "toggle"] => action(Action::ToggleGamingMode),
         ["set-binding-mode", name] => action(Action::SetBindingMode((*name).to_owned())),
         ["reset-binding-mode"] => action(Action::ResetBindingMode),
+        ["output-transform", output, transform] => {
+            action(Action::OutputTransform(sweets_ipc::OutputTransform {
+                output: OutputId(bounded(output, "output name")?),
+                transform: match *transform {
+                    "normal" => sweets_ipc::Transform::Normal,
+                    "rotate90" => sweets_ipc::Transform::Rotate90,
+                    "rotate180" => sweets_ipc::Transform::Rotate180,
+                    "rotate270" => sweets_ipc::Transform::Rotate270,
+                    "flipped" => sweets_ipc::Transform::Flipped,
+                    "flipped90" => sweets_ipc::Transform::Flipped90,
+                    "flipped180" => sweets_ipc::Transform::Flipped180,
+                    "flipped270" => sweets_ipc::Transform::Flipped270,
+                    _ => {
+                        return Err(usage(
+                            "invalid output transform; use normal, rotate90, rotate180, rotate270, flipped, flipped90, flipped180 or flipped270",
+                        ));
+                    }
+                },
+            }))
+        }
         ["output-power", output, power] => action(Action::OutputPower(OutputPower {
             output: OutputId(bounded(output, "output name")?),
             powered: parse_on_off(power, "output power")?,
@@ -536,6 +556,7 @@ pub(super) fn help() -> &'static str {
         "  reset-layout [current|all]\n",
         "  cycle-master-position [next|previous]\n",
         "  resize horizontal|vertical grow|shrink\n",
+        "  output-transform OUTPUT TRANSFORM\n",
         "  output-power OUTPUT on|off\n",
         "\n",
         "DIRECTION is left, right, up, or down.\n",

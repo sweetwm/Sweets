@@ -1,4 +1,4 @@
-//! offscreen multi-output backend for automated presentation testing.
+//! offscreen multi-output backend for automated presentation testing
 
 use crate::color::description::ColorTarget;
 use std::{error::Error as StdError, fmt, time::Instant};
@@ -25,7 +25,7 @@ use tracing::{debug, info, trace, warn};
 
 use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
-    desktop::{OutputPlacement, OutputPlacementInput},
+    desktop::OutputPlacement,
     rendering::{
         CaptureRenderContext, CaptureRenderError, CursorSnapshot, OutputSceneRenderer,
         RenderTarget, SceneOutput, ViewImageCache,
@@ -35,9 +35,11 @@ use crate::{
     shell::SceneElement,
 };
 
+mod config;
+
 const REFRESH_MILLIHZ: i32 = 60_000;
 
-/// one configured offscreen output.
+/// one configured offscreen output
 pub(crate) struct HeadlessOutputSpec {
     pub(crate) name: String,
     pub(crate) size: Size<i32, Physical>,
@@ -91,7 +93,7 @@ impl HeadlessBackend {
             .ok_or_else(|| Error::new("no EGL device is available for the headless backend"))?;
         let display = {
             // sAFETY: the device comes from Smithay's own enumeration and is
-            // moved into the display, which owns it for its whole lifetime.
+            // moved into the display, which owns it for its whole lifetime!
             #[expect(
                 unsafe_code,
                 reason = "Smithay's headless EGL entry point is unsafe; the invariant is stated above"
@@ -104,7 +106,7 @@ impl HeadlessBackend {
         let context = EGLContext::new(&display).context("creating the EGL context")?;
         let mut renderer = {
             // sAFETY: the context is created here, is never made current on
-            // another thread, and is owned by the renderer from this point on.
+            // another thread and is owned by the renderer from this point on!
             #[expect(
                 unsafe_code,
                 reason = "GlesRenderer::new is unsafe; the invariant is stated above"
@@ -284,19 +286,6 @@ impl HeadlessBackend {
     /// whether the lid kept a panel on because nothing else was left
     pub(crate) fn panels_kept_as_last_output(&self) -> bool {
         self.panel_outcome == crate::backend::output_config::PanelOutcome::KeptAsLastOutput
-    }
-
-    pub(crate) fn placement_inputs(&self) -> Vec<OutputPlacementInput> {
-        self.outputs
-            .iter()
-            .filter(|output| output.enabled)
-            .map(|output| {
-                OutputPlacementInput::new(
-                    output.output.name(),
-                    (output.logical_size.w, output.logical_size.h),
-                )
-            })
-            .collect()
     }
 
     pub(crate) fn apply_output_placements(&mut self, placements: &[OutputPlacement]) -> bool {
@@ -488,7 +477,7 @@ impl HeadlessBackend {
         finish_capture_readback(&mut self.renderer, target, buffer, mapping)
     }
 
-    /// renders one output into its offscreen target.
+    /// renders one output into its offscreen target
     pub(crate) fn render(
         &mut self,
         output_name: &str,
