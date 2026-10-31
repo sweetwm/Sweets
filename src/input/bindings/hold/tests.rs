@@ -38,6 +38,7 @@ fn key_with_modifiers(
         state,
         modifiers,
         keysym: Some(keysym),
+        current_keysym: Some(keysym),
         virtual_terminal: None,
         locked: false,
     };

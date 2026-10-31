@@ -1,7 +1,7 @@
 use xkbcommon::xkb::{self, keysyms as key};
 
 use crate::binding::{
-    BindingKey, BindingKeyCode, BindingTrigger, ModKey, modifier::ModifierTemplate,
+    BindingKey, BindingKeyCode, BindingLayout, BindingTrigger, ModKey, modifier::ModifierTemplate,
 };
 
 const KEY_SPEC_LIMIT_BYTES: usize = 128;
@@ -20,10 +20,21 @@ enum KeyTarget {
 }
 
 impl KeyTemplate {
-    pub(crate) fn resolve(self, mod_key: ModKey) -> Result<BindingTrigger, String> {
+    pub(crate) fn resolve(
+        self,
+        mod_key: ModKey,
+        layout: BindingLayout,
+    ) -> Result<BindingTrigger, String> {
         let modifiers = self.modifiers.resolve(mod_key)?;
         Ok(match self.target {
-            KeyTarget::Keysym(keysym) => BindingTrigger::Key(BindingKey::new(modifiers, keysym)),
+            KeyTarget::Keysym(keysym) => {
+                BindingTrigger::Key(BindingKey::with_layout(modifiers, keysym, layout))
+            }
+            KeyTarget::Code(_) if layout == BindingLayout::Current => {
+                return Err(
+                    "layout_dependent requires keysym triggers, not code: triggers".to_owned(),
+                );
+            }
             KeyTarget::Code(code) => BindingTrigger::KeyCode(BindingKeyCode::new(modifiers, code)),
         })
     }

@@ -299,6 +299,9 @@ sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 
 -- Commands and media
 
+-- Match the active layout's base symbol instead of the Latin fallback.
+-- sweets.bind("MOD+Cyrillic_ef", "spawn", { "foot" }, { layout_dependent = true })
+
 -- Tap for play/pause; hold for the next track.
 -- sweets.bind("F10", "spawn", { "playerctl", "play-pause" }, {
 --     hold = { after = 500, action = "spawn", argument = { "playerctl", "next" } },

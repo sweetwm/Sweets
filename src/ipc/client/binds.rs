@@ -25,17 +25,18 @@ fn write_binds(out: &mut impl Write, snapshot: &BindsSnapshot) -> io::Result<()>
     let triggers = snapshot
         .bindings
         .iter()
-        .map(|binding| match binding.on {
-            BindingEdge::Press => binding.trigger.clone(),
-            BindingEdge::Release => format!("{} (release)", binding.trigger),
-        })
-        .zip(&snapshot.bindings)
-        .map(|(trigger, binding)| {
+        .map(|binding| {
+            let mut trigger = binding.trigger.clone();
             if binding.context == sweets_ipc::BindingContext::Desktop {
-                format!("{trigger} (desktop)")
-            } else {
-                trigger
+                trigger.push_str(" (desktop)");
             }
+            if binding.layout_dependent {
+                trigger.push_str(" (active layout)");
+            }
+            if binding.on == BindingEdge::Release {
+                trigger.push_str(" (release)");
+            }
+            trigger
         })
         .collect::<Vec<_>>();
     let width = triggers
@@ -92,6 +93,7 @@ mod tests {
                 allow_when_locked: false,
                 allow_inhibiting: true,
                 allow_extra_modifiers: false,
+                layout_dependent: true,
                 all_modes: false,
                 repeating: false,
                 on: BindingEdge::Release,
@@ -103,7 +105,7 @@ mod tests {
         assert!(
             String::from_utf8(output)
                 .expect("utf8 listing")
-                .contains("Super_L (release)")
+                .contains("Super_L (active layout) (release)")
         );
     }
 }

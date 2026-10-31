@@ -32,8 +32,8 @@ pub use self::{
     },
     overlay::BindingsOverlayConfig,
     trigger::{
-        BindingButton, BindingKey, BindingKeyCode, BindingModifiers, BindingScroll, BindingTrigger,
-        ScrollDirection,
+        BindingButton, BindingKey, BindingKeyCode, BindingLayout, BindingModifiers, BindingScroll,
+        BindingTrigger, ScrollDirection,
     },
 };
 
@@ -490,6 +490,7 @@ impl BindingDescription {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct BindingOptions {
     pub(crate) context: BindingContext,
+    pub(crate) layout: BindingLayout,
     pub(crate) allow_when_locked: bool,
     pub(crate) all_modes: bool,
     pub(crate) allow_inhibiting: bool,
@@ -506,6 +507,7 @@ impl Default for BindingOptions {
     fn default() -> Self {
         Self {
             context: BindingContext::All,
+            layout: BindingLayout::default(),
             allow_when_locked: false,
             all_modes: false,
             allow_inhibiting: true,
@@ -556,6 +558,10 @@ impl Binding {
 
     pub fn context(&self) -> BindingContext {
         self.options.context
+    }
+
+    pub fn layout_dependent(&self) -> bool {
+        self.options.layout == BindingLayout::Current
     }
 
     pub fn allows_when_locked(&self) -> bool {
@@ -657,7 +663,7 @@ pub(crate) struct BindOptions {
 
 enum PendingKind {
     Bind(BindOptions),
-    Unbind(BindingContext),
+    Unbind(BindingContext, BindingLayout),
 }
 
 /// one declaration after its action has been resolved and validated
@@ -672,13 +678,20 @@ enum PendingTrigger {
 }
 
 impl PendingTrigger {
-    fn resolve(self, mod_key: ModKey) -> Result<Vec<BindingTrigger>, String> {
+    fn resolve(
+        self,
+        mod_key: ModKey,
+        layout: BindingLayout,
+    ) -> Result<Vec<BindingTrigger>, String> {
         match self {
             Self::Keys(keys) => keys
                 .into_iter()
-                .map(|key| key.resolve(mod_key))
+                .map(|key| key.resolve(mod_key, layout))
                 .collect::<Result<Vec<_>, _>>(),
-            Self::Pointer(pointer) => Ok(vec![pointer.resolve(mod_key)?]),
+            Self::Pointer(pointer) if layout == BindingLayout::LatinFallback => {
+                Ok(vec![pointer.resolve(mod_key)?])
+            }
+            Self::Pointer(_) => Err("layout_dependent requires keysym triggers".to_owned()),
         }
     }
 }
@@ -735,7 +748,12 @@ impl BindingBuilder {
     }
 
     /// removes an active binding of any trigger kind
-    pub(crate) fn unbind(&mut self, spec: String, context: BindingContext) -> Result<(), String> {
+    pub(crate) fn unbind(
+        &mut self,
+        spec: String,
+        context: BindingContext,
+        layout: BindingLayout,
+    ) -> Result<(), String> {
         let trigger = match classify(&spec) {
             TriggerKind::Key => parse_key_spec(&spec)?,
             TriggerKind::Button => PendingTrigger::Pointer(parse_button(&spec)?),
@@ -744,7 +762,7 @@ impl BindingBuilder {
         if context == BindingContext::Desktop && matches!(trigger, PendingTrigger::Keys(_)) {
             return Err("unbind context is accepted only for pointer triggers".to_owned());
         }
-        self.push(spec, trigger, PendingKind::Unbind(context))
+        self.push(spec, trigger, PendingKind::Unbind(context, layout))
     }
 
     /// opens one mode body
@@ -901,20 +919,24 @@ fn build_set(
             ),
             None => format!("binding declaration {} `{}`", index + 1, pending.spec),
         };
+        let layout = match &pending.kind {
+            PendingKind::Bind(bind) => bind.options.layout,
+            PendingKind::Unbind(_, layout) => *layout,
+        };
         let sequence = pending
             .trigger
-            .resolve(mod_key)
+            .resolve(mod_key, layout)
             .map_err(|error| (pending.layer, format!("{declaration}: {error}")))?;
         let context = match &pending.kind {
             PendingKind::Bind(bind) => bind.options.context,
-            PendingKind::Unbind(context) => *context,
+            PendingKind::Unbind(context, _) => *context,
         };
         if !mentioned.insert((sequence.clone(), context)) {
             return Err((pending.layer, format!("{declaration} is a duplicate")));
         }
 
         let resolved = match pending.kind {
-            PendingKind::Unbind(_) => None,
+            PendingKind::Unbind(..) => None,
             PendingKind::Bind(mut bind) => {
                 if let Some(hold) = bind.hold {
                     let action = resolve_action(&declaration, hold.action, names, owner)
@@ -1044,7 +1066,7 @@ fn build_set(
             other.allows_extra_modifiers()
                 && match (binding.sequence(), other.sequence()) {
                     ([BindingTrigger::Key(left)], [BindingTrigger::Key(right)]) => {
-                        left.keysym() == right.keysym()
+                        left.keysym() == right.keysym() && left.layout() == right.layout()
                     }
                     ([BindingTrigger::KeyCode(left)], [BindingTrigger::KeyCode(right)]) => {
                         left.code() == right.code()

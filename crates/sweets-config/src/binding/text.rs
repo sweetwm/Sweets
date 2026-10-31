@@ -328,6 +328,11 @@ impl Binding {
         } else {
             trigger
         };
+        let trigger = if self.layout_dependent() {
+            format!("{trigger} (active layout)")
+        } else {
+            trigger
+        };
         if self.on_release() {
             format!("{trigger} (release)")
         } else {
