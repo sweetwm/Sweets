@@ -796,6 +796,15 @@ fn handle_keyboard_event<I: InputBackend>(
         serial,
         time,
         move |state, modifiers, keysym| {
+            if state.ipc_pick_active()
+                && !state.is_session_locked()
+                && key_state == KeyState::Pressed
+                && keysym.modified_sym().raw() == xkbcommon::xkb::keysyms::KEY_Escape
+            {
+                state.input_state().shortcuts.suppress_modal_key(keycode);
+                state.cancel_ipc_pick();
+                return FilterResult::Intercept(None);
+            }
             let switcher_open = state.recent_windows_is_open();
             if let Some(action) = state.input_state().intercept_switcher_key(
                 keycode,
@@ -816,6 +825,15 @@ fn handle_keyboard_event<I: InputBackend>(
                 locked,
                 shortcuts_inhibited,
             );
+            if state.ipc_pick_active() && !state.is_session_locked() {
+                if matches!(decision, FilterResult::Forward) && key_state == KeyState::Pressed {
+                    state.input_state().shortcuts.suppress_modal_key(keycode);
+                    return FilterResult::Intercept(None);
+                }
+                if matches!(decision, FilterResult::Intercept(Some(_))) {
+                    state.cancel_ipc_pick();
+                }
+            }
             if matches!(decision, FilterResult::Forward) && state.overview_withholds_keyboard() {
                 let can_close = state.overview_open();
                 return state.input_state().shortcuts.intercept_overview_key(

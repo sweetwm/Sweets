@@ -524,6 +524,13 @@ pub(super) fn binding_modifiers(modifiers: &ModifiersState) -> Option<BindingMod
 }
 
 impl ShortcutState {
+    pub(super) fn suppress_modal_key(&mut self, keycode: Keycode) {
+        self.pending = None;
+        self.hold.cancel();
+        self.repeat.cancel(BindingRepeatCancel::OtherKeyPressed);
+        self.suppressed_keys.insert(keycode, SuppressedKey::Binding);
+    }
+
     pub(super) fn intercept_overview_key(
         &mut self,
         keycode: Keycode,

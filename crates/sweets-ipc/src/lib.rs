@@ -42,7 +42,10 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 77;
+pub const PROTOCOL_VERSION: u16 = 78;
+
+/// maximum time an interactive window selection may own input
+pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
 /// bounds both successful and failed configuration-source collections
 pub const MAX_CONFIG_SOURCES: usize = 33;
 /// leaves room for both source graphs even with worst-case JSON escaping
@@ -103,6 +106,8 @@ pub enum RequestKind {
     ResumeEvents(EventReplayQuery),
     SpecialWorkspace,
     Windows,
+    /// Select a managed window without activating it.
+    PickWindow,
     Layers,
     Window(WindowId),
     WindowRule(WindowId),
@@ -463,6 +468,7 @@ pub enum ResponseData {
     Resumed(EventResumeAck),
     SpecialWorkspace(Vec<SpecialWorkspaceSnapshot>),
     Windows(Vec<WindowSnapshot>),
+    PickedWindow(PickedWindow),
     Layers(Vec<LayerSnapshot>),
     Window(Box<WindowSnapshot>),
     WindowRule(Box<WindowRuleSnapshot>),
@@ -479,6 +485,23 @@ pub enum ResponseData {
     Binds(BindsSnapshot),
     Subscribed(SubscriptionAck),
     Action(ActionResult),
+}
+
+/// result of one bounded interactive window selection
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(
+    deny_unknown_fields,
+    tag = "result",
+    content = "window",
+    rename_all = "snake_case"
+)]
+pub enum PickedWindow {
+    /// exact mapped window clicked by the user
+    Selected(WindowId),
+    /// selection ended without a target
+    Cancelled,
+    /// interactive deadline elapsed
+    TimedOut,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

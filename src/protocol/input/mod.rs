@@ -14,6 +14,7 @@ pub(in crate::protocol) mod grab;
 pub(in crate::protocol) mod hot_corner;
 mod keyboard_layout;
 pub(in crate::protocol) mod method;
+mod picker;
 pub(in crate::protocol) mod pointer;
 mod pointer_warp;
 pub(in crate::protocol) mod seat;

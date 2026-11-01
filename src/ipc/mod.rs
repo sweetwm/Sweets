@@ -3,6 +3,7 @@ pub(crate) mod client;
 mod connection;
 mod delivery;
 mod events;
+pub(crate) mod picker;
 mod replay;
 mod server;
 

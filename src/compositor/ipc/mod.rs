@@ -46,6 +46,15 @@ impl State {
         connection: &IpcConnection,
         handle: &LoopHandle<'static, State>,
     ) -> io::Result<PostAction> {
+        if connection.is_interactive() {
+            if readiness.error
+                || (readiness.readable
+                    && !matches!(connection.read_request(), ConnectionRead::Pending))
+            {
+                return Ok(self.remove_ipc_connection(connection, handle));
+            }
+            return Ok(PostAction::Continue);
+        }
         if connection.is_subscribed() {
             if readiness.error
                 || (readiness.writable && connection.flush_output().is_err())
@@ -64,6 +73,27 @@ impl State {
             ConnectionRead::Request(request) => {
                 if request.version == PROTOCOL_VERSION {
                     match &request.request {
+                        RequestKind::PickWindow => {
+                            match self.begin_ipc_pick(
+                                connection.id(),
+                                request.id,
+                                self.backend.rendering_active(),
+                                handle,
+                            ) {
+                                Ok(()) => {
+                                    Self::cancel_ipc_idle_deadline(connection, handle);
+                                    connection.begin_interactive();
+                                    return Ok(PostAction::Continue);
+                                }
+                                Err(error) => {
+                                    debug!(?error, "refused interactive window selection");
+                                    let response = Response::error(request.id, error);
+                                    let action = self.remove_ipc_connection(connection, handle);
+                                    let _ = connection.send_response(&response);
+                                    return Ok(action);
+                                }
+                            }
+                        }
                         RequestKind::Subscribe(subscription) => {
                             return self.subscribe(
                                 connection,
@@ -229,6 +259,10 @@ impl State {
             );
         }
         let result = match request.request {
+            RequestKind::PickWindow => Err(IpcError::new(
+                ErrorCode::InvalidRequest,
+                "interactive request could not be established",
+            )),
             RequestKind::Version => Ok(ResponseData::Version(capabilities())),
             RequestKind::Outputs => self.ipc_outputs().map(ResponseData::Outputs),
             RequestKind::Output(output) => self.ipc_output(output).map(ResponseData::Output),
