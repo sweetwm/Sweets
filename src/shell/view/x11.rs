@@ -44,7 +44,7 @@ pub(super) struct X11View {
     surface: X11Surface,
     coordinates: X11CoordinateSpace,
     desired: Option<X11Configuration>,
-    configured_target: Option<Option<LayoutRect>>,
+    configured_target: Option<LayoutRect>,
     configure_generation: u64,
     commit_epoch: u64,
     icon: Option<super::icon::ViewIcon>,
@@ -52,16 +52,13 @@ pub(super) struct X11View {
 
 impl X11View {
     pub(super) fn new(surface: X11Surface, coordinates: X11CoordinateSpace) -> Self {
-        // map admission already configured the X11 window before the Wayland root could
-        // be published. Seed that protocol geometry so the first root commit is not
-        // followed by a redundant configure and an impossible second-commit fence for
-        // quiet clients such as xeyes.
+        // map admission already sent this geometry, quiet clients may not commit twice
         let configured = coordinates.to_sweets(surface.last_configure());
         let configured_target = (configured.size.w > 0 && configured.size.h > 0).then(|| {
-            Some(LayoutRect::new(
+            LayoutRect::new(
                 (configured.loc.x, configured.loc.y),
                 (configured.size.w, configured.size.h),
-            ))
+            )
         });
         Self {
             surface,
@@ -100,11 +97,12 @@ impl X11View {
     ) -> Option<ConfigureEmission> {
         let next = X11Configuration::from(configuration);
         let protocol_target = protocol_target.or(next.target);
-        if self.desired == Some(next) && self.configured_target == Some(protocol_target) {
+        let geometry_changed =
+            protocol_target.is_some_and(|target| self.configured_target != Some(target));
+        if self.desired == Some(next) && !geometry_changed {
             return None;
         }
 
-        let geometry_changed = self.configured_target != Some(protocol_target);
         if geometry_changed {
             let rectangle = protocol_target.map(layout_rectangle);
             if let Err(error) =
@@ -148,7 +146,10 @@ impl X11View {
             debug!(%error, window = self.window_id(), "failed to update X11 attention state");
         }
         self.desired = Some(next);
-        self.configured_target = Some(protocol_target);
+        // hiding sends no new geometry and must retain the last configure baseline
+        if geometry_changed {
+            self.configured_target = protocol_target;
+        }
         geometry_changed.then_some(ConfigureEmission::X11 {
             configure_generation: self.configure_generation,
             required_commit_epoch: self.next_commit_epoch(),
@@ -156,12 +157,12 @@ impl X11View {
     }
 
     pub(super) fn flush_deferred_configure(&mut self) -> Option<ConfigureEmission> {
-        let target = self.desired?.target;
+        let target = self.desired?.target?;
         if self.configured_target == Some(target) {
             return None;
         }
-        let rectangle = target.map(layout_rectangle);
-        if let Err(error) = configure_x11_surface(&self.surface, target, self.coordinates) {
+        let rectangle = layout_rectangle(target);
+        if let Err(error) = configure_x11_surface(&self.surface, Some(target), self.coordinates) {
             warn!(
                 error = %error,
                 window = self.window_id(),
@@ -178,12 +179,9 @@ impl X11View {
         })
     }
 
-    /// size carried by the last geometry configure this view actually sent.
-    /// the held presentation cannot answer this question: a superseded
-    /// transaction can emit a configure whose round never reaches the
-    /// renderer.
+    /// size of the last geometry configure, including one whose round was superseded
     pub(super) fn configured_content_size(&self) -> Option<(i32, i32)> {
-        self.configured_target.flatten().map(|target| target.size)
+        self.configured_target.map(|target| target.size)
     }
 
     pub(super) fn send_configure(&self) {

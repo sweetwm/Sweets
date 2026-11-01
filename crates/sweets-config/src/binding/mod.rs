@@ -324,6 +324,10 @@ pub enum BindingAction {
         spawn: Option<DirectCommand>,
     },
     MoveToSpecialWorkspace(SpecialName),
+    SelectSpecialWorkspace {
+        name: SpecialName,
+        action: crate::SpecialViewAction,
+    },
     SwitchToPreviousWorkspace,
     SwitchRelativeWorkspace(CycleDirection),
     MoveToRelativeWorkspace(CycleDirection),

@@ -58,7 +58,7 @@ sweets.layout({
     center_when_single_stack = false,
     master_position = "left",
     new_window = "after_focused",
-    reorder_ratio = 0.3, -- 0.1 through 0.9
+    reorder_ratio = 0.3,           -- 0.1 through 0.9
     floating_placement = "center", -- center | cascade
     floating_step = 50,
     gaps_step = 5,
@@ -103,7 +103,7 @@ sweets.overview({
     columns = 0,
     gap = 32,
     max_scale = 0.5,
-    empty = "show", -- "show", "hide" or "one"
+    empty = "show",           -- "show", "hide" or "one"
     backdrop = colors.dim,
     tile = colors.background, -- Or "wallpaper" for the output background.
     numbers = false,
@@ -252,6 +252,11 @@ sweets.bind("MOD+S", "special_toggle")
 --     spawn = { "firefox" }, cooldown = 1000,
 -- })
 sweets.bind("MOD+Shift+S", "special_move")
+
+-- Show one utility and its dialogs from a shared scratchpad.
+-- sweets.bind("MOD+Ctrl+F9", "special_next", "tools")
+-- sweets.bind("MOD+Ctrl+F10", "special_prev", "tools")
+-- sweets.bind("MOD+Ctrl+F11", "special_all", "tools")
 
 -- Layout
 

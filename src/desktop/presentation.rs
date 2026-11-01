@@ -118,6 +118,8 @@ impl DesktopState {
                     && view.lifecycle == ViewLifecycle::Mapped
                     && !view.closing
                     && !view.minimized
+                    && self.special_allows_view(view.id)
+                    && self.special_parent_is_shown(view.id)
             })
             .find(|view| view.presentation == ViewPresentation::Fullscreen)
             .or_else(|| {
@@ -126,6 +128,8 @@ impl DesktopState {
                         && view.lifecycle == ViewLifecycle::Mapped
                         && !view.closing
                         && !view.minimized
+                        && self.special_allows_view(view.id)
+                        && self.special_parent_is_shown(view.id)
                         && view.presentation == ViewPresentation::Maximized
                 })
             })
@@ -160,6 +164,9 @@ impl DesktopState {
     }
 
     pub(super) fn normalize_other_covers(&mut self, workspace: WorkspaceRef, id: ViewId) {
+        if !self.special_allows_view(id) || !self.special_parent_is_shown(id) {
+            return;
+        }
         for view in self.views.iter_mut().filter(|view| {
             view.workspace == workspace
                 && view.id != id

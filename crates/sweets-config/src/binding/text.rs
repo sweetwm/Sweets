@@ -64,6 +64,11 @@ impl BindingAction {
             Self::TogglePin => "toggle_pin",
             Self::ToggleSpecialWorkspace { .. } => "special_toggle",
             Self::MoveToSpecialWorkspace(_) => "special_move",
+            Self::SelectSpecialWorkspace { action, .. } => match action {
+                crate::SpecialViewAction::Next => "special_next",
+                crate::SpecialViewAction::Previous => "special_prev",
+                crate::SpecialViewAction::All => "special_all",
+            },
             Self::SwitchToPreviousWorkspace => "workspace_previous",
             Self::SwitchRelativeWorkspace(CycleDirection::Next) => "workspace_relative_next",
             Self::SwitchRelativeWorkspace(CycleDirection::Previous) => "workspace_relative_prev",
@@ -308,9 +313,9 @@ impl BindingAction {
                 }
                 .to_owned(),
             ),
-            Self::ToggleSpecialWorkspace { name, .. } | Self::MoveToSpecialWorkspace(name) => {
-                Some(name.as_str().to_owned())
-            }
+            Self::ToggleSpecialWorkspace { name, .. }
+            | Self::SelectSpecialWorkspace { name, .. }
+            | Self::MoveToSpecialWorkspace(name) => Some(name.as_str().to_owned()),
             Self::SetMode(index) => Some(
                 index
                     .named_position()

@@ -15,6 +15,40 @@ struct FocusSnapshot {
 }
 
 impl DesktopState {
+    /// retains a managed parent for policy, rejecting cycles and overly deep chains
+    pub(crate) fn set_view_parent(&mut self, id: ViewId, parent: Option<ViewId>) -> bool {
+        let mut ancestor = parent;
+        for _ in 0..16 {
+            if ancestor == Some(id) {
+                tracing::debug!(?id, ?parent, "refused a cyclic view parent");
+                return false;
+            }
+            let Some(next) = ancestor
+                .and_then(|id| self.view(id))
+                .and_then(|view| view.parent)
+            else {
+                ancestor = None;
+                break;
+            };
+            ancestor = Some(next);
+        }
+        if ancestor.is_some() {
+            tracing::debug!(?id, ?parent, "refused a view parent beyond the depth bound");
+            return false;
+        }
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.parent == parent {
+            return false;
+        }
+        view.parent = parent;
+        let workspace = view.workspace;
+        self.retile_workspace(workspace);
+        self.repair_workspace_focus(workspace);
+        true
+    }
+
     pub(crate) fn set_dialog_parent(&mut self, id: ViewId, parent: ViewId) -> bool {
         if id == parent || self.is_covering(id) {
             return false;

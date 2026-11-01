@@ -622,7 +622,7 @@ impl ShellState {
         let switched = if let Some(workspace) = workspace.numbered() {
             self.desktop.switch_workspace(workspace)
         } else {
-            self.desktop.reveal_special_workspace(workspace)
+            self.desktop.reveal_special_view(id)
         };
         let exited_special = cover == CoverPolicy::Exit && self.desktop.exit_special_over(id);
         if switched || exited_special {
@@ -1930,6 +1930,46 @@ impl ShellState {
         name: &sweets_config::SpecialName,
     ) -> bool {
         self.desktop.special_workspace_named_visible(name)
+    }
+
+    pub(crate) fn plan_special_workspace_selection(
+        &self,
+        name: &sweets_config::SpecialName,
+        action: sweets_config::SpecialViewAction,
+    ) -> Option<crate::desktop::SpecialSelection> {
+        self.desktop.plan_special_selection(name, action)
+    }
+
+    pub(crate) fn select_special_workspace(
+        &mut self,
+        selection: crate::desktop::SpecialSelection,
+    ) -> WorkspaceActionOutcome {
+        let was_visible = self.desktop.special_workspace_visible();
+        let previous_output = self
+            .desktop
+            .special_workspace_output_name()
+            .map(str::to_owned);
+        self.capture_special_workspace_presentation();
+        let switched = self.desktop.apply_special_selection(selection);
+        if switched {
+            if !was_visible
+                || previous_output.as_deref() != self.desktop.special_workspace_output_name()
+            {
+                self.queue_special_workspace_transition(true);
+            }
+            self.settle_window_close_fades();
+            self.stage_resize_transaction();
+            self.sync_toplevel_configures();
+            if !self.presentation.is_active() {
+                self.reconfigure_popups_for_output();
+            }
+        } else {
+            self.finish_resize_transactions();
+        }
+        WorkspaceActionOutcome {
+            focus: self.deliver_explicit_modal_focus(),
+            switched,
+        }
     }
 
     pub(crate) fn special_workspace_is_empty(&self, name: &sweets_config::SpecialName) -> bool {

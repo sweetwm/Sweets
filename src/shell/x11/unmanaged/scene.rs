@@ -103,11 +103,32 @@ impl ShellState {
     }
 
     pub(crate) fn unmanaged_x11_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
+        self.unmanaged_x11_under_matching(point, |_| true)
+    }
+
+    pub(in crate::shell) fn special_unmanaged_x11_under(
+        &self,
+        point: Point<f64, Logical>,
+    ) -> Option<PointerTarget> {
+        self.unmanaged_x11_under_matching(point, |root| {
+            self.unmanaged_x11_owner(root)
+                .is_some_and(|id| self.presented_is_special(id))
+        })
+    }
+
+    fn unmanaged_x11_under_matching(
+        &self,
+        point: Point<f64, Logical>,
+        include: impl Fn(&WlSurface) -> bool,
+    ) -> Option<PointerTarget> {
         self.unmanaged_x11
             .iter()
             .filter(|window| self.unmanaged_x11_visible(window.id, 0))
             .find_map(|window| {
                 let root = window.root.as_ref()?;
+                if !include(root) {
+                    return None;
+                }
                 let geometry = window.geometry;
                 if !geometry.to_f64().contains(point) {
                     return None;
@@ -168,7 +189,9 @@ impl ShellState {
             protocol_blur: None,
             optimized_blur_source: false,
             exclusive_output: false,
-            special: false,
+            special: self
+                .unmanaged_x11_owner(&root)
+                .is_some_and(|id| self.presented_is_special(id)),
         })
     }
 
@@ -228,7 +251,7 @@ impl ShellState {
             .iter()
             .find(|view| view.x11_window_id() == Some(parent.raw()))
         {
-            return self.desktop.is_visible(view.id());
+            return self.presentation_order().any(|id| id == view.id());
         }
         self.unmanaged_x11_visible(parent, depth + 1)
     }

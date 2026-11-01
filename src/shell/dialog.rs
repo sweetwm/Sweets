@@ -205,7 +205,23 @@ impl ShellState {
             .find(|view| view.root_surface() == surface)
             .and_then(View::parent_surface)
         else {
-            return false;
+            let Some(id) = self.view_id(surface) else {
+                return false;
+            };
+            let mapped = self.desktop.is_mapped(id);
+            if mapped {
+                self.capture_resize_presentation();
+            }
+            let changed = self.desktop.set_view_parent(id, None);
+            if mapped {
+                if changed {
+                    self.stage_resize_transaction();
+                } else {
+                    self.finish_resize_transactions();
+                }
+            }
+            self.finish_dialog_update();
+            return changed;
         };
         self.set_dialog_parent(surface, &parent)
     }
@@ -236,14 +252,25 @@ impl ShellState {
         let Some(parent) = self.view_id(parent) else {
             return self.set_dialog_floating(surface);
         };
-        if !self.desktop.set_dialog_parent(id, parent) {
+        let mapped = self.desktop.is_mapped(id);
+        if mapped {
+            self.capture_resize_presentation();
+        }
+        let changed = self.desktop.set_view_parent(id, Some(parent));
+        if !self.desktop.set_dialog_parent(id, parent) && !changed {
+            if mapped {
+                self.finish_resize_transactions();
+            }
             return false;
+        }
+        if mapped {
+            self.stage_resize_transaction();
         }
         self.finish_dialog_update();
         true
     }
 
-    fn view_id(&self, surface: &WlSurface) -> Option<crate::desktop::ViewId> {
+    pub(super) fn view_id(&self, surface: &WlSurface) -> Option<crate::desktop::ViewId> {
         self.views
             .iter()
             .find(|view| view.root_surface() == surface)

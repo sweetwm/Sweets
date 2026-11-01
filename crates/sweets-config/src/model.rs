@@ -267,6 +267,7 @@ impl Config {
             for member in action.members() {
                 let name = match member {
                     BindingAction::ToggleSpecialWorkspace { name, .. }
+                    | BindingAction::SelectSpecialWorkspace { name, .. }
                     | BindingAction::MoveToSpecialWorkspace(name) => name,
                     _ => continue,
                 };

@@ -613,6 +613,25 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
             BindingAction::MoveToSpecialWorkspace(special_name(argument, "special_move")?),
         ));
     }
+    let special_action = match name.to_ascii_lowercase().as_str() {
+        "special_next" => Some(crate::SpecialViewAction::Next),
+        "special_prev" => Some(crate::SpecialViewAction::Previous),
+        "special_all" => Some(crate::SpecialViewAction::All),
+        _ => None,
+    };
+    if let Some(action) = special_action {
+        let label = match action {
+            crate::SpecialViewAction::Next => "special_next",
+            crate::SpecialViewAction::Previous => "special_prev",
+            crate::SpecialViewAction::All => "special_all",
+        };
+        return Ok(DeclaredAction::Action(
+            BindingAction::SelectSpecialWorkspace {
+                name: special_name(argument, label)?,
+                action,
+            },
+        ));
+    }
     if name.eq_ignore_ascii_case("toggle_input") {
         let selector = string_value(argument, "toggle_input binding argument")?;
         let selector = InputSelector::parse(&selector).ok_or_else(|| {

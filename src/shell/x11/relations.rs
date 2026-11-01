@@ -212,9 +212,8 @@ impl ShellState {
         id: crate::desktop::ViewId,
         surface: &X11Surface,
     ) {
-        if let Some(parent) = surface.is_transient_for()
-            && let Some(parent) = self
-                .views
+        let parent = surface.is_transient_for().and_then(|parent| {
+            self.views
                 .iter()
                 .find(|view| view.x11_window_id() == Some(parent))
                 .map(View::id)
@@ -224,6 +223,9 @@ impl ShellState {
                         .find(|pending| pending.surface.window_id() == parent)
                         .map(|pending| pending.id)
                 })
+        });
+        self.desktop.set_view_parent(id, parent);
+        if let Some(parent) = parent
             && self.desktop.set_dialog_parent(id, parent)
         {
             return;

@@ -136,6 +136,10 @@ pub(crate) enum Action {
         spawn: Option<sweets_config::DirectCommand>,
     },
     MoveToSpecialWorkspace(sweets_config::SpecialName),
+    SelectSpecialWorkspace {
+        name: sweets_config::SpecialName,
+        action: sweets_config::SpecialViewAction,
+    },
     SwitchToPreviousWorkspace,
     ToggleFullscreen,
     ToggleWindowedFullscreen,
@@ -240,6 +244,7 @@ impl Action {
             Self::ToggleSpecialWorkspace { .. } => "special-toggle",
             Self::SwitchToPreviousWorkspace => "workspace-previous",
             Self::MoveToSpecialWorkspace(_) => "special-move",
+            Self::SelectSpecialWorkspace { .. } => "special-select",
             Self::ToggleFullscreen => "toggle-fullscreen",
             Self::ToggleWindowedFullscreen => "toggle-windowed-fullscreen",
             Self::ToggleMaximize => "toggle-maximize",
@@ -1538,6 +1543,10 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
             Action::MoveToRelativeWorkspace(runtime_cycle(*direction))
         }
         BindingAction::MoveToSpecialWorkspace(name) => Action::MoveToSpecialWorkspace(name.clone()),
+        BindingAction::SelectSpecialWorkspace { name, action } => Action::SelectSpecialWorkspace {
+            name: name.clone(),
+            action: *action,
+        },
         BindingAction::ToggleFullscreen => Action::ToggleFullscreen,
         BindingAction::ToggleWindowedFullscreen => Action::ToggleWindowedFullscreen,
         BindingAction::ToggleMaximize => Action::ToggleMaximize,

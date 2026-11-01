@@ -41,6 +41,7 @@ impl DesktopState {
             .flatten();
         self.views.push(ViewRecord {
             id,
+            parent: None,
             keyboard_layout: 0,
             workspace,
             lifecycle: ViewLifecycle::Unmapped,
@@ -81,6 +82,11 @@ impl DesktopState {
             return false;
         };
         let view = self.views.remove(index);
+        for child in &mut self.views {
+            if child.parent == Some(id) {
+                child.parent = None;
+            }
+        }
         self.forget_pending_focus(id);
         self.minimized_order.retain(|candidate| *candidate != id);
         self.remove_from_workspace(view.workspace, id);
@@ -115,10 +121,6 @@ impl DesktopState {
             ViewPresentation::Maximized | ViewPresentation::Fullscreen
         );
 
-        if covering && !minimized {
-            self.normalize_other_covers(workspace, id);
-        }
-
         let scrolling_index = group_index.or_else(|| self.scrolling_insertion_index(workspace));
         let insertion_index = group_index.or_else(|| self.new_tiled_insertion_index(workspace));
         if let Some(record) = self.workspace_mut(workspace) {
@@ -134,8 +136,14 @@ impl DesktopState {
                 ViewMode::Floating => record.floating_stack.push(id),
             }
         }
+        self.refresh_special_selection(workspace);
+        if covering && !minimized && self.special_allows_view(id) {
+            self.normalize_other_covers(workspace, id);
+        }
         if focus_new
             && !minimized
+            && self.special_allows_view(id)
+            && self.special_parent_is_shown(id)
             && self
                 .cover_for_workspace(workspace)
                 .is_none_or(|cover| cover == id)
@@ -263,6 +271,7 @@ impl DesktopState {
     }
 
     pub(super) fn repair_workspace_focus(&mut self, workspace_id: WorkspaceRef) {
+        self.refresh_special_selection(workspace_id);
         if let Some(cover) = self.cover_for_workspace(workspace_id) {
             if let Some(workspace) = self.workspace_mut(workspace_id) {
                 workspace.focused = Some(cover);
@@ -321,6 +330,7 @@ impl DesktopState {
             workspace.last_full_bounds = Some(full_bounds);
         }
         self.normalize_groups(workspace_id);
+        self.refresh_special_selection(workspace_id);
         let Some(workspace) = self.workspace(workspace_id) else {
             return;
         };
