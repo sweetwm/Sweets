@@ -162,6 +162,8 @@ impl State {
     ) -> Option<DispatchedAction> {
         self.input.record_pointer_time(time);
         self.reveal_cursor_after_pointer_activity(origin);
+        let first_press =
+            state == ButtonState::Pressed && !self.input.pointer_buttons_are_pressed();
         self.input.record_pointer_button(button, state);
         if state == ButtonState::Pressed && self.shell.overview_is_driven() {
             self.cancel_compositor_swipe();
@@ -179,7 +181,8 @@ impl State {
                 time,
             });
             self.input.release_suppressed_button(button);
-            trace!(button, "consumed the release of a bound pointer button");
+            self.finish_pointer_click_reveal(button);
+            trace!(button, "consumed the release of a pointer button");
             return None;
         }
         let settled_transform =
@@ -272,13 +275,36 @@ impl State {
             trace!(button, "consumed pointer button for a border resize");
             return None;
         }
-        if state == ButtonState::Pressed {
-            // a click reveals on release. a press that becomes a window grab
-            // disarms this from the grab itself
-            let managed = target
-                .as_ref()
-                .is_some_and(|target| !self.layers.is_layer_root(&target.focus_surface));
-            self.input.arm_click_reveal(managed.then_some(button));
+        self.dispatch_ordinary_pointer_button(
+            target.as_ref(),
+            first_press,
+            &ButtonEvent {
+                button,
+                state,
+                serial,
+                time,
+            },
+        );
+        trace!(button, ?state, "pointer button");
+        None
+    }
+
+    fn dispatch_ordinary_pointer_button(
+        &mut self,
+        target: Option<&PointerTarget>,
+        first_press: bool,
+        event: &ButtonEvent,
+    ) {
+        let focus_target = self.focus_click_target(target, first_press);
+        let focus_before_delivery = focus_target.is_some();
+        let previous_focus = focus_before_delivery
+            .then(|| self.keyboard.current_focus())
+            .flatten();
+        if event.state == ButtonState::Pressed {
+            // A window grab disarms click-to-reveal before reaching this path.
+            let managed =
+                target.is_some_and(|target| !self.layers.is_layer_root(&target.focus_surface));
+            self.input.arm_click_reveal(managed.then_some(event.button));
             if !self.is_session_locked() && !self.pointer().is_grabbed() {
                 let location = self.input.pointer_location;
                 let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
@@ -288,24 +314,54 @@ impl State {
                 }
             }
         }
-        self.dispatch_pointer_button(&ButtonEvent {
-            button,
-            state,
-            serial,
-            time,
-        });
+        if focus_before_delivery {
+            self.focus_toplevel_under_pointer(target);
+            let focused = self.keyboard.current_focus();
+            let focused_view = focused
+                .as_ref()
+                .and_then(|focus| focus.wl_surface_owned())
+                .and_then(|surface| self.shell.keyboard_focus_view(&surface));
+            if focused_view == focus_target && focused != previous_focus {
+                self.input.suppress_button(event.button);
+                debug!(
+                    button = event.button,
+                    "consumed a click that changed keyboard focus"
+                );
+                return;
+            }
+        }
+        self.dispatch_pointer_button(event);
+        if event.state == ButtonState::Released {
+            self.finish_pointer_click_reveal(event.button);
+        } else if !focus_before_delivery {
+            self.focus_toplevel_under_pointer(target);
+        }
+    }
+
+    fn focus_click_target(
+        &self,
+        target: Option<&PointerTarget>,
+        first_press: bool,
+    ) -> Option<crate::desktop::ViewId> {
+        if !first_press
+            || !self.input.pointer_config().swallow_focus_click()
+            || self.is_session_locked()
+            || self.pointer.is_grabbed()
+        {
+            return None;
+        }
+        let target = target.filter(|target| target.surface.is_some())?;
+        let id = self.shell.keyboard_focus_view(&target.focus_surface)?;
+        Some(self.shell.explicit_modal_focus_target(id))
+    }
+
+    fn finish_pointer_click_reveal(&mut self, button: u32) {
         if !self.is_session_locked()
-            && state == ButtonState::Released
-            && !self.pointer().is_grabbed()
+            && !self.pointer.is_grabbed()
             && self.input.take_click_reveal(button)
         {
             self.reveal_clicked_window();
         }
-        if state == ButtonState::Pressed {
-            self.focus_toplevel_under_pointer(target.as_ref());
-        }
-        trace!(button, ?state, "pointer button");
-        None
     }
 
     fn dispatch_pointer_button(&mut self, event: &ButtonEvent) {

@@ -13,6 +13,7 @@ pub enum FollowFocusBehavior {
 pub struct PointerConfig {
     focus_follows_mouse: bool,
     focus_follows_mouse_threshold: u16,
+    swallow_focus_click: bool,
     follow_focus: bool,
     follow_focus_behavior: FollowFocusBehavior,
     follow_workspace: bool,
@@ -26,6 +27,7 @@ impl Default for PointerConfig {
         Self {
             focus_follows_mouse: true,
             focus_follows_mouse_threshold: 0,
+            swallow_focus_click: false,
             follow_focus: false,
             follow_focus_behavior: FollowFocusBehavior::Center,
             follow_workspace: false,
@@ -45,6 +47,11 @@ impl PointerConfig {
     /// logical pixels the pointer must move within a newly entered window before focus follows
     pub fn focus_follows_mouse_threshold(self) -> u16 {
         self.focus_follows_mouse_threshold
+    }
+
+    /// consume an ordinary click that changes keyboard focus, including its release
+    pub fn swallow_focus_click(self) -> bool {
+        self.swallow_focus_click
     }
 
     /// successful explicit focus actions move the pointer onto the focused window
@@ -83,6 +90,10 @@ impl PointerConfig {
 
     pub(crate) fn set_focus_follows_mouse_threshold(&mut self, threshold: u16) {
         self.focus_follows_mouse_threshold = threshold;
+    }
+
+    pub(crate) fn set_swallow_focus_click(&mut self, swallow: bool) {
+        self.swallow_focus_click = swallow;
     }
 
     pub(crate) fn set_follow_focus(&mut self, follow: bool) {

@@ -196,6 +196,10 @@ impl InputState {
         self.pressed_pointer_buttons.contains(&button)
     }
 
+    pub(crate) fn pointer_buttons_are_pressed(&self) -> bool {
+        !self.pressed_pointer_buttons.is_empty()
+    }
+
     pub(crate) fn record_pointer_time(&mut self, time: InputTime) {
         self.pointer_time = time;
     }
