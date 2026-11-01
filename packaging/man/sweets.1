@@ -153,6 +153,15 @@ Offsets require an anchor and move inward in the same units; zero is allowed.
 Omitted fields retain current geometry, subject to client size limits.
 Hidden, minimized, tiled, maximized and fullscreen windows are unavailable.
 Changes are refused during a pointer grab or screen lock.
+.Pp
+.Cm pick-window
+waits up to 30 seconds for a left-click on a window and prints its ID.
+Escape, right-click or a background click prints
+.Cm cancelled ;
+the deadline prints
+.Cm timed out .
+Selection keeps keyboard focus and the selected monitor unchanged.
+It is unavailable during screen lock or another input grab.
 .Sh CONFIGURATION
 Sweets loads the installed defaults first, then the personal file on top.
 Put only the values you want to change in the personal file.

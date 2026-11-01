@@ -1,5 +1,5 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::VecDeque,
     io::{self, Read},
     os::{
@@ -23,6 +23,7 @@ use sweets_ipc::{
 const READ_BYTES_PER_WAKE: usize = 16 * 1024;
 
 pub(crate) struct IpcConnection {
+    interactive: Cell<bool>,
     stream: UnixStream,
     decoder: RefCell<FrameDecoder>,
     id: u64,
@@ -38,6 +39,7 @@ impl IpcConnection {
         deadline: Rc<RefCell<Option<RegistrationToken>>>,
     ) -> Self {
         Self {
+            interactive: Cell::new(false),
             stream,
             decoder: RefCell::new(FrameDecoder::new()),
             id,
@@ -45,6 +47,14 @@ impl IpcConnection {
             subscription: RefCell::new(None),
             output: RefCell::new(OutputQueue::default()),
         }
+    }
+
+    pub(crate) fn begin_interactive(&self) {
+        self.interactive.set(true);
+    }
+
+    pub(crate) fn is_interactive(&self) -> bool {
+        self.interactive.get()
     }
 
     pub(crate) fn id(&self) -> u64 {

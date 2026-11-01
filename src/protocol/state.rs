@@ -437,6 +437,7 @@ impl State {
     }
 
     pub(crate) fn cancel_active_grabs(&mut self) {
+        self.cancel_ipc_pick_grab();
         self.cancel_x11_keyboard_grab();
         self.cancel_window_grab();
         self.cancel_dnd_grab();

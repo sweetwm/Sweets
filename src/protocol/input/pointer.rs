@@ -75,7 +75,11 @@ impl State {
     pub(crate) fn cursor_snapshot(&self) -> CursorSnapshot {
         CursorSnapshot {
             location: self.input.pointer_location,
-            image: if self.is_session_locked() || self.input.cursor_hidden() {
+            image: if self.is_session_locked() {
+                CursorImageStatus::Hidden
+            } else if self.ipc_pick_active() {
+                CursorImageStatus::Named(CursorIcon::Crosshair)
+            } else if self.input.cursor_hidden() {
                 CursorImageStatus::Hidden
             } else {
                 self.input.cursor_image.clone()
@@ -183,6 +187,15 @@ impl State {
             self.input.release_suppressed_button(button);
             self.finish_pointer_click_reveal(button);
             trace!(button, "consumed the release of a pointer button");
+            return None;
+        }
+        if self.ipc_pick_active() && !self.is_session_locked() {
+            self.dispatch_pointer_button(&ButtonEvent {
+                button,
+                state,
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            });
             return None;
         }
         let settled_transform =
@@ -705,6 +718,9 @@ impl State {
         time: InputTime,
         relocation: PointerRelocation,
     ) -> bool {
+        if self.ipc_pick_active() && !matches!(relocation, PointerRelocation::Input(_)) {
+            return false;
+        }
         if self.overview_owns_input() && relocation.is_automatic_follow() {
             return false;
         }
@@ -773,10 +789,12 @@ impl State {
         if relocation.is_automatic_follow() {
             self.apply_follow_cursor_visibility();
         }
-        self.handle_hot_corner_motion(matches!(
-            relocation,
-            PointerRelocation::Input(crate::input::InputOrigin::Physical)
-        ));
+        if !self.ipc_pick_active() {
+            self.handle_hot_corner_motion(matches!(
+                relocation,
+                PointerRelocation::Input(crate::input::InputOrigin::Physical)
+            ));
+        }
         self.refresh_dnd_overview();
         self.redraw_requested = true;
         trace!(
@@ -811,7 +829,9 @@ impl State {
             .output_geometries()
             .iter()
             .any(|geometry| geometry.to_f64().contains(location));
-        let target = on_output.then(|| self.surface_under(location)).flatten();
+        let target = (on_output && (!self.ipc_pick_active() || self.is_session_locked()))
+            .then(|| self.surface_under(location))
+            .flatten();
         let context = if self.input.uses_desktop_pointer_context() {
             self.pointer_binding_context(target.as_ref(), on_output)
         } else {
@@ -1062,11 +1082,19 @@ impl State {
     }
 
     fn active_named_cursor(&self) -> Option<(smithay::input::pointer::CursorIcon, i32)> {
-        if self.is_session_locked() || self.input.cursor_hidden() {
+        if self.is_session_locked() {
             return None;
         }
-        let CursorImageStatus::Named(icon) = self.input.cursor_image else {
-            return None;
+        let icon = if self.ipc_pick_active() {
+            CursorIcon::Crosshair
+        } else {
+            if self.input.cursor_hidden() {
+                return None;
+            }
+            let CursorImageStatus::Named(icon) = self.input.cursor_image else {
+                return None;
+            };
+            icon
         };
         self.outputs
             .iter()

@@ -41,6 +41,7 @@ pub(crate) struct IpcServer {
     pub(crate) activity: super::activity::InputActivity,
     pub(super) activity_subscribers: HashSet<u64>,
     pub(crate) activity_timer: Option<RegistrationToken>,
+    pub(crate) picker: Option<super::picker::PendingPick>,
     next_client_id: u64,
 }
 
@@ -85,6 +86,7 @@ impl IpcServer {
             activity: super::activity::InputActivity::default(),
             activity_subscribers: HashSet::new(),
             activity_timer: None,
+            picker: None,
             next_client_id: 1,
         })
     }
@@ -100,12 +102,17 @@ impl IpcServer {
             activity: super::activity::InputActivity::default(),
             activity_subscribers: HashSet::new(),
             activity_timer: None,
+            picker: None,
             next_client_id: 1,
         }
     }
 
     pub(crate) fn socket_path(&self) -> Option<&Path> {
         self.socket.as_ref().map(|socket| socket.path.as_path())
+    }
+
+    pub(crate) fn has_client(&self, id: u64) -> bool {
+        self.clients.contains_key(&id)
     }
 
     pub(crate) fn close_client(&mut self, id: u64) {

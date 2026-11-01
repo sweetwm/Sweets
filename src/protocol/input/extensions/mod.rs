@@ -37,6 +37,7 @@ pub(in crate::protocol) enum PointerSuspension {
     NativeSession = 1 << 1,
     SessionLock = 1 << 2,
     Topology = 1 << 3,
+    Picker = 1 << 4,
 }
 
 #[derive(Default)]
@@ -170,6 +171,11 @@ impl State {
         }
     }
 
+    pub(in crate::protocol::input) fn pointer_gesture_owns_input(&self) -> bool {
+        self.pointer_extensions.gesture.is_some()
+            || self.pointer_extensions.compositor_swipe.is_some()
+    }
+
     pub(in crate::protocol) fn pointer_interactions_suspended(&self) -> bool {
         !self.pointer_extensions.suspensions.is_active()
     }
@@ -248,6 +254,12 @@ mod tests {
         assert!(!suspensions.is_active());
         assert!(suspensions.resume(PointerSuspension::SessionLock));
         assert!(suspensions.is_active());
+
+        assert!(suspensions.suspend(PointerSuspension::Picker));
+        assert!(!suspensions.suspend(PointerSuspension::Grab));
+        assert!(!suspensions.resume(PointerSuspension::Picker));
+        assert!(!suspensions.is_active());
+        assert!(suspensions.resume(PointerSuspension::Grab));
     }
 
     #[test]

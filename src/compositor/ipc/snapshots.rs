@@ -438,6 +438,7 @@ pub(super) fn capabilities() -> Capabilities {
             "replay_events",
             "special_workspace",
             "windows",
+            "pick_window",
             "layers",
             "window",
             "window_rule",

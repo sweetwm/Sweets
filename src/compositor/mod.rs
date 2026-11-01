@@ -120,6 +120,8 @@ impl Runtime {
         let state = self.state.as_mut().expect("runtime state is present");
         // outputs still exist here, so open windows resolve their monitor
         state.remember_open_geometry();
+        state.cancel_ipc_pick();
+        state.service_ipc_pick(false, &loop_handle);
         state.ipc.shutdown(&loop_handle);
         state.release_all_timing();
         state.shutdown_input_method();
@@ -1413,6 +1415,7 @@ impl State {
         self.refresh_binding_hold(self.backend.rendering_active());
         self.refresh_binding_repeat(self.backend.rendering_active());
         self.refresh_tap_candidate(self.backend.rendering_active());
+        self.service_ipc_pick(self.backend.rendering_active(), loop_handle);
         self.process_output_power_requests();
         self.process_output_management_requests();
         self.process_gamma_requests();

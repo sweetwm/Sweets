@@ -45,6 +45,13 @@ impl Client {
             .has_pending_output()
     }
 
+    pub(super) fn respond(&self, response: &sweets_ipc::Response) -> io::Result<()> {
+        self.dispatcher
+            .as_source_ref()
+            .get_ref()
+            .send_response(response)
+    }
+
     fn take_deadline(&self) -> Option<RegistrationToken> {
         self.dispatcher.as_source_ref().get_ref().take_deadline()
     }
@@ -66,6 +73,20 @@ impl Client {
 }
 
 impl IpcServer {
+    pub(crate) fn finish_interactive(
+        &mut self,
+        id: u64,
+        response: &sweets_ipc::Response,
+        handle: &LoopHandle<'static, State>,
+    ) {
+        if let Some(client) = self.clients.remove(&id) {
+            if let Err(error) = client.respond(response) {
+                debug!(client_id = id, %error, "closed unreadable interactive IPC client");
+            }
+            handle.remove(client.token);
+        }
+    }
+
     pub(crate) fn has_subscribers(&self) -> bool {
         !self.subscribers.is_empty()
     }

@@ -65,7 +65,15 @@ fn transact(path: &PathBuf, request: Request) -> Result<Response, Error> {
     let expected_id = request.id;
     let encoded = encode_request(&request).map_err(Error::Frame)?;
     stream.write_all(&encoded).map_err(Error::Io)?;
-    stream.shutdown(Shutdown::Write).map_err(Error::Io)?;
+    if matches!(request.request, sweets_ipc::RequestKind::PickWindow) {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(
+                sweets_ipc::PICK_WINDOW_TIMEOUT_SECS + 2,
+            )))
+            .map_err(Error::Io)?;
+    } else {
+        stream.shutdown(Shutdown::Write).map_err(Error::Io)?;
+    }
 
     let mut response = Vec::with_capacity(4096);
     stream
@@ -114,6 +122,14 @@ fn print_human(response: Response) -> Result<(), Error> {
                 "output: {}",
                 snapshot.output.as_ref().map_or("none", |output| &output.0)
             );
+            Ok(())
+        }
+        Outcome::Success(ResponseData::PickedWindow(result)) => {
+            match result {
+                sweets_ipc::PickedWindow::Selected(window) => println!("{}", window.0),
+                sweets_ipc::PickedWindow::Cancelled => println!("cancelled"),
+                sweets_ipc::PickedWindow::TimedOut => println!("timed out"),
+            }
             Ok(())
         }
         Outcome::Success(ResponseData::Xwayland(snapshot)) => print_xwayland(snapshot),

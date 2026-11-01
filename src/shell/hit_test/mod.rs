@@ -1526,6 +1526,18 @@ impl ShellState {
         })
     }
 
+    /// whether ordinary pointer targeting first needs to settle a transform
+    pub(crate) fn pointer_hit_needs_settle(&self) -> bool {
+        self.workspace_is_driven()
+            || self.views.iter().any(|view| {
+                self.resize_is_transformed(view.id())
+                    || view
+                        .open
+                        .as_ref()
+                        .is_some_and(super::transition::open::OpeningPresentation::is_transformed)
+            })
+    }
+
     pub(crate) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
         if let Some(target) = self.unmanaged_x11_under(point) {
             return Some(target);
