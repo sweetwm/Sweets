@@ -449,11 +449,39 @@ fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config
                 cooldown = 750,
             })
             sweets.bind("MOD+F12", "special_toggle", { spawn = { "foot" } })
+            sweets.bind("MOD+F6", "special_next", "tools")
+            sweets.bind("MOD+F7", "special_prev", "tools")
+            sweets.bind("MOD+F8", "special_all")
         "##,
     )?;
     assert_eq!(loaded.special().dim().channels(), [0x12, 0x34, 0x56, 0x78]);
     assert!(loaded.special().blur());
     assert!(loaded.special().hide_on_workspace_change());
+    assert!(
+        loaded
+            .special_names()
+            .iter()
+            .any(|name| name.as_str() == "tools")
+    );
+    for (trigger, action, argument) in [
+        ("SUPER+F6", "special_next", "tools"),
+        ("SUPER+F7", "special_prev", "tools"),
+        ("SUPER+F8", "special_all", "default"),
+    ] {
+        let binding = loaded
+            .bindings()
+            .iter()
+            .find(|binding| binding.trigger_text() == trigger)
+            .expect("family binding");
+        assert_eq!(binding.action().name(), action);
+        assert_eq!(
+            binding
+                .action()
+                .argument_text(loaded.binding_modes())
+                .as_deref(),
+            Some(argument)
+        );
+    }
     assert!(loaded.bindings().iter().any(|binding| {
         binding.action()
             == &BindingAction::ToggleSpecialWorkspace {
@@ -498,6 +526,9 @@ fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config
         br#"sweets.bind("MOD+x", "close", { spawn = { "foot" } })"#.as_slice(),
         br#"sweets.bind("MOD+x", "special_toggle", { spawn = {} })"#.as_slice(),
         br#"sweets.bind("MOD+x", "special_toggle", { spawn = "foot" })"#.as_slice(),
+        br#"sweets.bind("MOD+x", "special_next", "invalid name")"#.as_slice(),
+        br#"sweets.bind("MOD+x", "special_prev", 2)"#.as_slice(),
+        br#"sweets.bind("MOD+x", "special_all", { spawn = { "foot" } })"#.as_slice(),
     ] {
         let error = load_source(source(), invalid)
             .expect_err("invalid special workspace configuration must be rejected");

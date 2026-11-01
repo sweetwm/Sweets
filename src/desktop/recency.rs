@@ -29,6 +29,13 @@ impl DesktopState {
         }
     }
 
+    /// retains an explicit ancestor-tab choice when focus immediately passes to its dialog
+    pub(super) fn retain_focus_choice(&mut self, id: ViewId) {
+        if self.pending_focus.is_some_and(|pending| pending.view == id) {
+            self.pending_focus = None;
+        }
+    }
+
     /// replaces the delay a focus must survive to be recorded
     pub(crate) fn replace_focus_debounce(&mut self, debounce: Duration) -> bool {
         if self.focus_debounce == debounce {

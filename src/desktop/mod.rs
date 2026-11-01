@@ -60,13 +60,14 @@ pub(crate) use reset::LayoutResetScope;
 pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};
 pub(crate) use scrolling::{ColumnEdge, ColumnSide, ColumnSizing, RevealIntent, StripGesture};
 pub(crate) use spawn_origin::OriginPlacement;
+pub(crate) use special::SpecialSelection;
 pub(crate) use stacking::{FloatingStackDirection, FloatingStackRefusal};
 pub(crate) use style::{OutputOverrides, WorkspaceOverrides};
 
 const WORKSPACE_COUNT: u8 = sweets_config::WORKSPACE_COUNT_MAX;
 const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId::shared(1);
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct ViewId(u64);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -96,6 +97,8 @@ struct SpecialWorkspace {
     id: SpecialId,
     name: SpecialName,
     workspace: WorkspaceRecord,
+    remembered_family: Option<ViewId>,
+    selected_members: Vec<ViewId>,
 }
 
 /// special workspace currently shown and the output hosting it
@@ -103,6 +106,7 @@ struct SpecialWorkspace {
 struct VisibleSpecial {
     id: SpecialId,
     output: OutputId,
+    selected_root: Option<ViewId>,
 }
 
 impl ViewId {
@@ -409,6 +413,7 @@ fn constrain_aspect(mut size: (i32, i32), aspect: Option<((i32, i32), (i32, i32)
 #[derive(Clone)]
 struct ViewRecord {
     id: ViewId,
+    parent: Option<ViewId>,
     keyboard_layout: u32,
     workspace: WorkspaceRef,
     lifecycle: ViewLifecycle,
@@ -775,6 +780,8 @@ impl DesktopState {
                 && view.lifecycle == ViewLifecycle::Mapped
                 && !view.closing
                 && !view.minimized
+                && self.special_allows_view(view.id)
+                && self.special_parent_is_shown(view.id)
         }) else {
             return false;
         };
@@ -913,6 +920,8 @@ impl DesktopState {
             view.lifecycle == ViewLifecycle::Mapped
                 && !view.closing
                 && !view.minimized
+                && self.special_allows_view(id)
+                && self.special_parent_is_shown(id)
                 && self.drawn_output_for_workspace(view.workspace).is_some()
         })
     }
@@ -937,6 +946,8 @@ impl DesktopState {
         self.view(id).is_some_and(|view| {
             view.lifecycle == ViewLifecycle::Mapped
                 && !view.minimized
+                && self.special_allows_view(id)
+                && self.special_parent_is_shown(id)
                 && self
                     .cover_for_workspace(view.workspace)
                     .is_none_or(|cover| cover == id)
@@ -1438,6 +1449,8 @@ impl DesktopState {
     fn is_focusable(&self, id: ViewId) -> bool {
         self.view(id)
             .is_some_and(|view| view.lifecycle == ViewLifecycle::Mapped && !view.minimized)
+            && self.special_allows_view(id)
+            && self.special_parent_is_shown(id)
     }
 
     fn participates_in_layout(&self, id: ViewId) -> bool {

@@ -55,14 +55,42 @@ impl ShellState {
         target_order: &[ViewId],
     ) -> bool {
         let Some(intent) = self.presentation.pending_special.take() else {
-            return false;
+            let Some(output) = self.desktop.special_workspace_output_name() else {
+                return false;
+            };
+            if !self
+                .presentation
+                .special
+                .as_ref()
+                .is_some_and(|active| active.output_name() == output)
+            {
+                return false;
+            }
+            let visuals = self.special_workspace_visuals(target_order);
+            if let Some(active) = self.presentation.special.as_mut() {
+                active.visuals = visuals;
+                tracing::debug!(
+                    members = active.visuals.len(),
+                    "rebased special transition membership at handoff"
+                );
+            }
+            return true;
         };
         let order = if intent.showing {
             target_order
         } else {
             source_order
         };
-        let visuals = order
+        let visuals = self.special_workspace_visuals(order);
+        let previous = self.presentation.special.take();
+        let generation = self.next_generation();
+        self.presentation.special =
+            SpecialWorkspaceTransition::new(generation, intent, visuals, previous.as_ref());
+        self.presentation.special.is_some()
+    }
+
+    fn special_workspace_visuals(&self, order: &[ViewId]) -> Vec<SpecialWorkspaceVisual> {
+        order
             .iter()
             .copied()
             .filter(|id| self.desktop.special_workspace_contains(*id))
@@ -70,12 +98,7 @@ impl ShellState {
                 let (outer, content) = self.presented_target(id)?;
                 Some(SpecialWorkspaceVisual { id, outer, content })
             })
-            .collect::<Vec<_>>();
-        let previous = self.presentation.special.take();
-        let generation = self.next_generation();
-        self.presentation.special =
-            SpecialWorkspaceTransition::new(generation, intent, visuals, previous.as_ref());
-        self.presentation.special.is_some()
+            .collect()
     }
 
     pub(crate) fn settle_special_workspace_transition(&mut self) -> bool {

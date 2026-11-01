@@ -80,7 +80,11 @@ impl XdgView {
     }
 
     fn configuration(&self, configuration: ViewConfiguration) -> XdgConfiguration {
-        xdg_configuration(self.windowed_fullscreen, configuration)
+        xdg_configuration(
+            self.windowed_fullscreen,
+            configuration,
+            self.configured.and_then(|configured| configured.size),
+        )
     }
 
     /// the icon protocol is double-buffered, so the committed value is only
@@ -304,7 +308,11 @@ fn set_state(
 
 /// the desktop's own fullscreen state wins over the windowed one, so the two can
 /// never be sent together whatever order the requests arrive in
-fn xdg_configuration(windowed: bool, configuration: ViewConfiguration) -> XdgConfiguration {
+fn xdg_configuration(
+    windowed: bool,
+    configuration: ViewConfiguration,
+    configured_size: Option<Size<i32, Logical>>,
+) -> XdgConfiguration {
     let fullscreen = if configuration.fullscreen {
         FullscreenConfigure::Output
     } else if windowed {
@@ -313,7 +321,8 @@ fn xdg_configuration(windowed: bool, configuration: ViewConfiguration) -> XdgCon
         FullscreenConfigure::None
     };
     XdgConfiguration {
-        size: protocol_size(configuration.target),
+        // Losing a layout slot hides a window without releasing its size constraint.
+        size: protocol_size(configuration.target).or(configured_size),
         active: configuration.active,
         maximized: configuration.maximized && !fullscreen.sent(),
         fullscreen,
@@ -350,7 +359,7 @@ mod tests {
     }
 
     fn sent(windowed: bool, configuration: ViewConfiguration) -> XdgConfiguration {
-        xdg_configuration(windowed, configuration)
+        xdg_configuration(windowed, configuration, None)
     }
 
     #[test]
@@ -373,6 +382,16 @@ mod tests {
         assert_ne!(sent(false, moved), sent(false, activated));
         assert_ne!(sent(false, moved), sent(false, resized));
         assert_ne!(sent(false, moved), sent(true, moved));
+
+        let hidden = ViewConfiguration {
+            target: None,
+            ..base
+        };
+        assert_eq!(
+            xdg_configuration(false, hidden, Some((800, 600).into())),
+            sent(false, base)
+        );
+        assert_eq!(sent(false, hidden).size, None);
     }
 
     #[test]

@@ -761,6 +761,9 @@ impl State {
                 input::Action::MoveToSpecialWorkspace(name) => {
                     self.move_focused_to_special_workspace(&name);
                 }
+                input::Action::SelectSpecialWorkspace { name, action } => {
+                    self.select_special_workspace(&name, action);
+                }
                 input::Action::ToggleFullscreen => {
                     self.toggle_focused_fullscreen();
                 }

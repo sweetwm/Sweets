@@ -148,7 +148,7 @@ pub use source::{
     CONFIG_INCLUDE_DEPTH_LIMIT, CONFIG_SOURCE_AGGREGATE_BYTES, CONFIG_SOURCE_FILE_LIMIT,
     ConfigSource, ConfigSourceGraph,
 };
-pub use special::{MAX_SPECIAL_WORKSPACES, SpecialConfig, SpecialName};
+pub use special::{MAX_SPECIAL_WORKSPACES, SpecialConfig, SpecialName, SpecialViewAction};
 pub use string_match::{StringMatch, StringPredicate};
 pub use style::{BorderStyleOverride, GapsStyleOverride, StyleOverride, WindowStyleOverride};
 pub use switch::{SwitchBinding, SwitchTrigger};

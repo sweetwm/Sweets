@@ -91,6 +91,7 @@ impl XdgShellHandler for State {
         if changed {
             self.sync_surface_output_membership();
             self.sync_foreign_toplevel_protocol();
+            self.repair_keyboard_focus();
             self.repair_pointer();
             self.redraw_requested = true;
         }

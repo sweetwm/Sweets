@@ -1556,6 +1556,9 @@ impl ShellState {
         &self,
         point: Point<f64, Logical>,
     ) -> Option<PointerTarget> {
+        if let Some(target) = self.special_unmanaged_x11_under(point) {
+            return Some(target);
+        }
         self.managed_surface_under(point, |id| self.presented_is_special(id))
     }
 

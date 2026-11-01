@@ -50,6 +50,9 @@ impl ShellState {
             "created XDG toplevel"
         );
         self.views.push(view);
+        if let Some(parent) = parent.and_then(|surface| self.view_id(&surface)) {
+            self.desktop.set_view_parent(id, Some(parent));
+        }
     }
 
     pub(crate) fn handle_commit(

@@ -4,6 +4,14 @@ pub(crate) mod lua;
 
 use crate::Rgba;
 
+/// selects one utility family or restores the complete special workspace
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SpecialViewAction {
+    Next,
+    Previous,
+    All,
+}
+
 /// appearance and navigation policy for the special workspace overlay
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SpecialConfig {

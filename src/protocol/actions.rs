@@ -1172,6 +1172,35 @@ impl State {
         self.shell.special_workspace_named_visible(name)
     }
 
+    pub(crate) fn select_special_workspace(
+        &mut self,
+        name: &sweets_config::SpecialName,
+        action: sweets_config::SpecialViewAction,
+    ) -> bool {
+        if self.is_session_locked() {
+            tracing::debug!(%name, ?action, "special selection refused while locked");
+            return false;
+        }
+        let Some(selection) = self.shell.plan_special_workspace_selection(name, action) else {
+            return false;
+        };
+        let time = InputTime::now();
+        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let outcome = self.shell.select_special_workspace(selection);
+        if outcome.switched {
+            tracing::info!(%name, ?action, "selected special workspace view");
+        }
+        self.apply_keyboard_focus(outcome.focus);
+        self.sync_foreign_toplevel_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, time);
+        self.redraw_requested |= outcome.switched;
+        outcome.switched
+    }
+
     pub(crate) fn special_workspace_is_empty(&self, name: &sweets_config::SpecialName) -> bool {
         self.shell.special_workspace_is_empty(name)
     }
