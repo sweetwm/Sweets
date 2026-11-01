@@ -149,6 +149,7 @@ sweets.cursor({
 
 sweets.pointer({
     focus_follows_mouse = true,
+    swallow_focus_click = false,
     follow_focus = true,
     follow_focus_restore = true,
     follow_workspace = true,

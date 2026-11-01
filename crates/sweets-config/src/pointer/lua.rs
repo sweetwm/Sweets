@@ -41,6 +41,11 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             config.pointer_mut().set_follow_focus(follow);
             Ok(())
         }
+        "swallow_focus_click" => {
+            let swallow = boolean_value(value, "pointer.swallow_focus_click")?;
+            config.pointer_mut().set_swallow_focus_click(swallow);
+            Ok(())
+        }
         "follow_focus_restore" => {
             let restore = boolean_value(value, "pointer.follow_focus_restore")?;
             config.pointer_mut().set_follow_focus_restore(restore);
