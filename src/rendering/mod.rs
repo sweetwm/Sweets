@@ -37,6 +37,7 @@ use crate::{
 
 pub(crate) mod animation_shader;
 mod animation_snapshot;
+pub(crate) use animation_snapshot::RetainedCopyFence;
 mod blur;
 mod capture;
 mod closing;
@@ -555,6 +556,13 @@ pub(crate) fn profile_render() -> bool {
 }
 
 impl OutputSceneRenderer {
+    /// hands pending copy fences to the event loop so idle clients can reuse buffers
+    pub(crate) fn take_retained_copy_fences(&self) -> Vec<RetainedCopyFence> {
+        self.animation_snapshots
+            .borrow_mut()
+            .take_retained_copy_fences()
+    }
+
     pub(crate) fn new() -> Self {
         let profile_animations = profile_render();
         Self {
@@ -601,6 +609,7 @@ impl OutputSceneRenderer {
     ) -> Vec<SceneRenderElement> {
         let owns_frame = output.target == RenderTarget::Display;
         if owns_frame {
+            views.freeze_retained(renderer, &mut self.animation_snapshots.borrow_mut(), scene);
             self.wallpaper.borrow_mut().retain(scene);
             views.maintain_resize_sources(scene);
             self.alpha_masks.borrow_mut().begin_frame();

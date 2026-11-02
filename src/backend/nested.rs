@@ -59,6 +59,11 @@ pub(crate) struct NestedBackend {
 }
 
 impl NestedBackend {
+    /// collects pending client-buffer copy completions
+    pub(crate) fn take_retained_copy_fences(&self) -> Vec<crate::rendering::RetainedCopyFence> {
+        self.scene_renderer.take_retained_copy_fences()
+    }
+
     pub(crate) fn new(
         display: &DisplayHandle,
         clear_color: [f32; 4],

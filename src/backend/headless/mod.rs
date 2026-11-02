@@ -83,6 +83,14 @@ pub(crate) struct HeadlessBackend {
 }
 
 impl HeadlessBackend {
+    /// collects pending client-buffer copy completions
+    pub(crate) fn take_retained_copy_fences(&self) -> Vec<crate::rendering::RetainedCopyFence> {
+        self.outputs
+            .iter()
+            .flat_map(|output| output.scene_renderer.take_retained_copy_fences())
+            .collect()
+    }
+
     pub(crate) fn new(specs: &[HeadlessOutputSpec], clear_color: [f32; 4]) -> Result<Self, Error> {
         if specs.is_empty() {
             return Err(Error::new("at least one headless output is required"));

@@ -224,6 +224,7 @@ mod tests {
                 image,
                 CachedSnapshot {
                     elements: vec![CachedRenderElement::Texture {
+                        client_buffer: None,
                         buffer: TextureBuffer::from_texture(
                             &renderer,
                             texture.clone(),

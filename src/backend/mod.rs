@@ -132,6 +132,15 @@ pub(crate) enum Backend {
 }
 
 impl Backend {
+    /// collects pending client-buffer copy completions
+    pub(crate) fn take_retained_copy_fences(&self) -> Vec<crate::rendering::RetainedCopyFence> {
+        match self {
+            Self::Nested(backend) => backend.take_retained_copy_fences(),
+            Self::Headless(backend) => backend.take_retained_copy_fences(),
+            Self::Native(backend) => backend.take_retained_copy_fences(),
+        }
+    }
+
     pub(crate) fn name(&self) -> &'static str {
         match self {
             Self::Nested(_) => "nested",

@@ -10,6 +10,7 @@ mod native_recovery;
 mod outputs;
 mod remembered_geometry;
 mod render_deadline;
+mod snapshot;
 mod startup;
 pub(crate) mod xwayland;
 
@@ -191,6 +192,7 @@ pub(crate) struct RuntimeData {
     // keep submitted capture jobs after the backend so Rust's declaration-order
     // field drop releases the renderer before any timed-out client buffer.
     capture_fences: capture::CaptureFenceJobs,
+    snapshot_fences: Vec<snapshot::SnapshotFenceJob>,
     capture_engine: CaptureEngine,
     _cursor_worker: CursorWorker,
     _notify_worker: NotifyWorker,
@@ -990,6 +992,7 @@ impl State {
         }
         if status.submitted {
             if let Some(states) = status.states.as_ref() {
+                self.update_output_primary_state(output, states);
                 self.record_output_render_submission(output, states);
             }
             self.output_frame_submitted(output, now);
@@ -1101,6 +1104,7 @@ impl State {
                 self.request_redraw();
             }
             if let Some(states) = status.states.as_ref() {
+                self.update_output_primary_state(&output, states);
                 self.record_output_render_submission(&output, states);
             }
             self.output_frame_submitted(&output, now);
@@ -1256,17 +1260,6 @@ impl State {
                 self.request_redraw();
             }
         }
-        for frame in &status.frame_states {
-            let submitted = status.queued_outputs.contains(&frame.output);
-            self.apply_output_render_state(
-                &frame.output,
-                &frame.states,
-                &frame.dmabuf_feedback.render,
-                &frame.dmabuf_feedback.scanout,
-                submitted,
-            );
-        }
-        self.refresh_on_demand_adaptive_sync();
         let mut animation_fallbacks = animation_fallback_count(
             status.resize_failed,
             status.opening_failed,
@@ -1290,6 +1283,19 @@ impl State {
             }
             if self.accept_layer_frame(&output.name()) {
                 self.request_redraw();
+            }
+            if let Some(frame) = status
+                .frame_states
+                .iter()
+                .find(|frame| frame.output == *output)
+            {
+                self.apply_output_render_state(
+                    output,
+                    &frame.states,
+                    &frame.dmabuf_feedback.render,
+                    &frame.dmabuf_feedback.scanout,
+                    true,
+                );
             }
             self.output_frame_submitted(output, now);
             self.send_frame_callbacks(output, callback_time);
@@ -1323,6 +1329,19 @@ impl State {
             if self.accept_layer_frame(&output.name()) {
                 self.request_redraw();
             }
+            if let Some(frame) = status
+                .frame_states
+                .iter()
+                .find(|frame| frame.output == *output)
+            {
+                self.apply_output_render_state(
+                    output,
+                    &frame.states,
+                    &frame.dmabuf_feedback.render,
+                    &frame.dmabuf_feedback.scanout,
+                    false,
+                );
+            }
             self.output_frame_no_damage(output, now);
             let resources = status
                 .animation_resources
@@ -1335,6 +1354,7 @@ impl State {
                 resources,
             );
         }
+        self.refresh_on_demand_adaptive_sync();
         // Release a queued retarget only after every submitted participant's
         // geometry has caught up with its renderer's retained image.
         if !status.resize_failed {
@@ -1534,6 +1554,7 @@ impl State {
         self.update_render_timers(loop_handle);
         self.update_commit_timing_timer(loop_handle);
         self.process_pending_captures(loop_handle)?;
+        self.watch_snapshot_fences(loop_handle)?;
         self.publish_ipc_events(loop_handle);
         display.flush_clients().context("flushing Wayland clients")
     }

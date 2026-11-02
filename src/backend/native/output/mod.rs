@@ -182,6 +182,11 @@ pub(super) struct NativeOutput {
 }
 
 impl NativeOutput {
+    /// collects pending client-buffer copy completions
+    pub(super) fn take_retained_copy_fences(&self) -> Vec<crate::rendering::RetainedCopyFence> {
+        self.scene_renderer.take_retained_copy_fences()
+    }
+
     pub(super) fn new(
         device: &mut DrmDevice,
         gpu: &mut NativeGpu,

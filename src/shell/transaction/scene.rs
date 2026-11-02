@@ -181,7 +181,6 @@ impl PresentedScene {
         self.held.as_ref()?.drag_strip
     }
 
-    #[cfg(test)]
     pub(super) fn is_held(&self) -> bool {
         self.held.is_some()
     }

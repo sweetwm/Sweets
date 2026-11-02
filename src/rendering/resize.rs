@@ -153,19 +153,6 @@ impl ResizeRenderCache {
             return Err(ResizeRenderError::Shader);
         }
         let entry_index = self.entries.iter().position(|entry| entry.key == *key);
-        let destination = match prepare_destination(renderer, snapshots, resize, output) {
-            Ok(texture) => Some(texture),
-            Err(error) => {
-                debug!(
-                    view = ?resize.view_id,
-                    generation = resize.generation.get(),
-                    output = output.name,
-                    %error,
-                    "resize destination frame is not committed yet"
-                );
-                None
-            }
-        };
         let index = if let Some(index) = entry_index {
             index
         } else {
@@ -213,6 +200,21 @@ impl ResizeRenderCache {
                 pending: None,
             });
             self.entries.len() - 1
+        };
+
+        // SHM imports can overwrite the source texture even while its buffer is leased
+        let destination = match prepare_destination(renderer, snapshots, resize, output) {
+            Ok(texture) => Some(texture),
+            Err(error) => {
+                debug!(
+                    view = ?resize.view_id,
+                    generation = resize.generation.get(),
+                    output = output.name,
+                    %error,
+                    "resize destination frame is not committed yet"
+                );
+                None
+            }
         };
 
         let frozen = match resize.frozen_content {
