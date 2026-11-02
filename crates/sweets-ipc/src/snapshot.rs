@@ -181,6 +181,8 @@ pub struct SpecialWorkspaceSnapshot {
 #[serde(deny_unknown_fields)]
 pub struct WindowSnapshot {
     pub id: WindowId,
+    /// Opaque ext foreign-toplevel identifier, or null while unavailable.
+    pub toplevel_identifier: Option<String>,
     pub kind: WindowKind,
     pub title: Option<String>,
     pub app_id: Option<String>,

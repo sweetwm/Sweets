@@ -1029,6 +1029,7 @@ mod tests {
             preferred: true,
         };
         let window = crate::WindowSnapshot {
+            toplevel_identifier: Some("abcdefghijklmnop0000000000000001".to_owned()),
             id: WindowId(u64::MAX),
             kind: crate::WindowKind::Xdg,
             title: Some(escaped.clone()),
