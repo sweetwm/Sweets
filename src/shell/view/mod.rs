@@ -336,7 +336,7 @@ impl View {
                 .unwrap_or(false);
         if mapped {
             self.backend.committed();
-            self.content_revision = self.content_revision.saturating_add(1);
+            self.mark_content_changed();
         }
         self.committed_geometry =
             mapped.then(|| self.backend.committed_window_geometry(&self.root_surface));
@@ -436,6 +436,11 @@ impl View {
 
     pub(super) const fn content_revision(&self) -> u64 {
         self.content_revision
+    }
+
+    /// desynchronized children can repaint without another root commit
+    pub(super) fn mark_content_changed(&mut self) {
+        self.content_revision = self.content_revision.saturating_add(1);
     }
 
     pub(super) fn applied_commit_evidence(&self) -> Option<CommitEvidence> {

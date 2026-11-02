@@ -1,6 +1,9 @@
 use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    wayland::shell::xdg::{PopupSurface, ToplevelSurface},
+    wayland::{
+        compositor::{get_parent, is_sync_subsurface},
+        shell::xdg::{PopupSurface, ToplevelSurface},
+    },
 };
 use tracing::{debug, error, info, trace};
 
@@ -65,6 +68,7 @@ impl ShellState {
             .iter()
             .position(|view| view.root_surface() == surface)
         else {
+            self.refresh_subsurface_content(surface);
             return self
                 .handle_popup_commit(surface)
                 .map(|mapped| {
@@ -255,6 +259,25 @@ impl ShellState {
                 trace!(?id, surface = ?surface.id(), mapped, "committed managed toplevel");
                 SurfaceTransition::None
             }
+        }
+    }
+
+    fn refresh_subsurface_content(&mut self, surface: &WlSurface) {
+        if is_sync_subsurface(surface) {
+            return;
+        }
+        let Some(mut root) = get_parent(surface) else {
+            return;
+        };
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        if let Some(view) = self
+            .views
+            .iter_mut()
+            .find(|view| view.root_surface() == &root)
+        {
+            view.mark_content_changed();
         }
     }
 

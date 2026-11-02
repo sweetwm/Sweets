@@ -100,6 +100,14 @@ fn return_to_seat(
 }
 
 impl NativeDrmDevice {
+    /// collects pending client-buffer copy completions
+    pub(super) fn take_retained_copy_fences(&self) -> Vec<crate::rendering::RetainedCopyFence> {
+        self.outputs
+            .iter()
+            .flat_map(|output| output.take_retained_copy_fences())
+            .collect()
+    }
+
     fn initialize(
         path: &Path,
         device_fd: DrmDeviceFd,

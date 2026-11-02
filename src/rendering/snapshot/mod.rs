@@ -14,7 +14,7 @@ use smithay::{
             utils::CropRenderElement,
         },
         gles::{GlesRenderer, GlesTexture},
-        utils::CommitCounter,
+        utils::{Buffer as RendererBuffer, CommitCounter},
     },
     utils::{Logical, Physical, Point, Rectangle, Scale, Size},
 };
@@ -26,6 +26,7 @@ use crate::{
 
 mod blur;
 mod frozen;
+mod retained;
 mod space;
 
 use blur::CachedBlur;
@@ -76,6 +77,8 @@ pub(super) struct SnapshotSurfacePresentation {
 /// source.
 #[derive(Default)]
 pub(super) struct CachedContentImage {
+    /// keeps imported pixels valid until the consumer's copy fence completes
+    pub(super) buffers: Vec<RendererBuffer>,
     pub(super) elements: Vec<SceneRenderElement>,
     pub(super) content: Option<Rectangle<i32, Physical>>,
 }
@@ -139,6 +142,7 @@ impl CachedSnapshot {
 enum CachedRenderElement {
     Blur(Box<CachedBlur>),
     Texture {
+        client_buffer: Option<RendererBuffer>,
         buffer: TextureBuffer<GlesTexture>,
         location: Point<f64, Physical>,
         alpha: f32,
@@ -298,6 +302,13 @@ impl ViewImageCache {
         let held = snapshot.relocation_from(target);
         let (cached, content) = snapshot.resize_source_image();
         CachedContentImage {
+            buffers: cached
+                .iter()
+                .filter_map(|element| match element {
+                    CachedRenderElement::Texture { client_buffer, .. } => client_buffer.clone(),
+                    _ => None,
+                })
+                .collect(),
             elements: cached
                 .iter()
                 .filter_map(|element| {
@@ -438,6 +449,7 @@ impl ViewImageCache {
             Vec::new()
         };
         let mut elements = vec![CachedRenderElement::Texture {
+            client_buffer: None,
             buffer,
             location: clip.loc.to_f64(),
             alpha: opacity.clamp(0.0, 1.0),
@@ -460,6 +472,7 @@ impl ViewImageCache {
             );
             resize_source_content = Some(clip);
             vec![CachedRenderElement::Texture {
+                client_buffer: None,
                 buffer: TextureBuffer::from_texture(
                     renderer,
                     replacement.texture,
@@ -669,6 +682,7 @@ impl CachedRenderElement {
             // Backdrops keep global geometry while client textures use output-local pixels.
             Self::Blur(effect) => Self::Blur(effect.clone()),
             Self::Texture {
+                client_buffer,
                 buffer,
                 location,
                 alpha,
@@ -677,6 +691,7 @@ impl CachedRenderElement {
                 clip,
                 rounding,
             } => Self::Texture {
+                client_buffer: client_buffer.clone(),
                 buffer: buffer.clone(),
                 location: source.relocate_point(target, *location),
                 alpha: *alpha,
@@ -787,6 +802,8 @@ impl CachedRenderElement {
         let alpha = alpha.unwrap_or_else(|| element.alpha());
         match element.texture() {
             WaylandSurfaceTexture::Texture(texture) => Some(Self::Texture {
+                // The imported texture alone cannot prevent client buffer reuse
+                client_buffer: Some(element.buffer().clone()),
                 buffer: TextureBuffer::from_texture(
                     renderer,
                     texture.clone(),
@@ -834,6 +851,7 @@ impl CachedRenderElement {
                 size,
                 clip,
                 rounding,
+                ..
             } => {
                 let element = TextureRenderElement::from_texture_buffer(
                     *location,

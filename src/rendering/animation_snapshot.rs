@@ -1,4 +1,4 @@
-use std::{error::Error, fmt};
+use std::{cell::RefCell, error::Error, fmt, os::fd::OwnedFd, rc::Rc};
 
 use smithay::{
     backend::{
@@ -101,8 +101,7 @@ fn destination_commit_policy(
     }
 }
 
-/// what a live-surface snapshot borrowed to build its texture, held until the
-/// copy fence
+/// imported pixels and buffer releases held until their copy fence completes
 struct SurfaceSourceLease {
     elements: Vec<CropRenderElement<super::color::ColorSurfaceElement>>,
     #[expect(
@@ -122,15 +121,6 @@ impl<L> SnapshotCopyCompletion<L> {
         Self {
             sync,
             source_lease: Some(source_lease),
-        }
-    }
-
-    /// a copy whose inputs hold no client buffer, so nothing needs to outlive
-    /// it. The fence still decides when a retired entry's own texture is freed.
-    const fn unleased(sync: SyncPoint) -> Self {
-        Self {
-            sync,
-            source_lease: None,
         }
     }
 
@@ -363,12 +353,84 @@ fn snapshot_pixels(extent: Size<i32, Physical>) -> Result<u64, SnapshotFailureRe
         .ok_or(SnapshotFailureReason::PixelLimit)
 }
 
+/// keeps client buffers alive until their retained-image copy completes
+#[derive(Clone)]
+pub(crate) struct RetainedCopyFence(Rc<RefCell<SnapshotCopyCompletion<CachedContentImage>>>);
+
+impl RetainedCopyFence {
+    /// exports the copy's completion without releasing its source buffers
+    pub(crate) fn export(&self) -> Option<OwnedFd> {
+        self.0.borrow().sync.export()
+    }
+
+    /// releases source buffers only after the GPU has finished reading them
+    pub(crate) fn poll_ready(&self) -> bool {
+        self.0.borrow_mut().poll_ready()
+    }
+}
+
+struct RetainedCopy {
+    pixels: u64,
+    watched: bool,
+    completion: RetainedCopyFence,
+}
+
 #[derive(Default)]
 pub(crate) struct AnimationSnapshotCache {
+    retained_copies: Vec<RetainedCopy>,
     snapshots: SnapshotStore<PreparedAnimationSnapshot>,
 }
 
 impl AnimationSnapshotCache {
+    /// copies a retained plane before waiting for another client buffer
+    pub(super) fn copy_retained_plane(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        image: CachedContentImage,
+        bounds: Rectangle<i32, Physical>,
+        scale: f64,
+    ) -> Result<GlesTexture, AnimationSnapshotError> {
+        self.maintain();
+        let pixels = snapshot_pixels(bounds.size).map_err(AnimationSnapshotError::Rejected)?;
+        if self.snapshots.total_pixels.saturating_add(pixels) > MAX_TOTAL_SNAPSHOT_PIXELS {
+            return Err(AnimationSnapshotError::Rejected(
+                SnapshotFailureReason::PixelLimit,
+            ));
+        }
+        if self.retained_copies.len() >= MAX_SNAPSHOT_ENTRIES {
+            return Err(AnimationSnapshotError::Rejected(
+                SnapshotFailureReason::EntryLimit,
+            ));
+        }
+        let (texture, sync) = render_snapshot_elements(renderer, bounds, scale, &image.elements)
+            .map_err(AnimationSnapshotError::Render)?;
+        self.retained_copies.push(RetainedCopy {
+            pixels,
+            watched: false,
+            completion: RetainedCopyFence(Rc::new(RefCell::new(SnapshotCopyCompletion::new(
+                sync, image,
+            )))),
+        });
+        self.snapshots.total_pixels = self.snapshots.total_pixels.saturating_add(pixels);
+        self.snapshots.stats.created = self.snapshots.stats.created.saturating_add(1);
+        Ok(texture)
+    }
+
+    /// returns each unfinished copy once for event-loop registration
+    pub(super) fn take_retained_copy_fences(&mut self) -> Vec<RetainedCopyFence> {
+        self.maintain();
+        self.retained_copies
+            .iter_mut()
+            .filter_map(|copy| {
+                if copy.watched {
+                    return None;
+                }
+                copy.watched = true;
+                Some(copy.completion.clone())
+            })
+            .collect()
+    }
+
     pub(crate) fn prepare_cached(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -376,6 +438,7 @@ impl AnimationSnapshotCache {
         image: CachedContentImage,
     ) -> Result<&mut PreparedAnimationSnapshot, AnimationSnapshotError> {
         let CachedContentImage {
+            buffers,
             elements,
             content: cached_content,
         } = image;
@@ -446,7 +509,13 @@ impl AnimationSnapshotCache {
                 )?;
                 Ok(PreparedAnimationSnapshot {
                     texture,
-                    completion: SnapshotCopyCompletion::unleased(sync),
+                    completion: SnapshotCopyCompletion::new(
+                        sync,
+                        SurfaceSourceLease {
+                            elements: Vec::new(),
+                            buffers,
+                        },
+                    ),
                 })
             })
             .map_err(AnimationSnapshotError::from_prepare)
@@ -593,8 +662,10 @@ impl AnimationSnapshotCache {
 
     /// polls fences only; it never waits on the compositor event loop
     pub(crate) fn maintain(&mut self) {
-        let before = self.snapshots.entries.len();
-        let mut retained_pixels = 0;
+        let before = self.snapshots.entries.len() + self.retained_copies.len();
+        self.retained_copies
+            .retain_mut(|copy| !copy.completion.poll_ready());
+        let mut retained_pixels = self.retained_copies.iter().map(|copy| copy.pixels).sum();
         self.snapshots.entries.retain_mut(|entry| {
             let copy_complete = entry.value.poll_ready();
             let retain = entry.active || !copy_complete;
@@ -604,13 +675,17 @@ impl AnimationSnapshotCache {
             retain
         });
         self.snapshots.total_pixels = retained_pixels;
-        let released = before.saturating_sub(self.snapshots.entries.len());
+        let released =
+            before.saturating_sub(self.snapshots.entries.len() + self.retained_copies.len());
         self.snapshots.stats.released = self
             .snapshots
             .stats
             .released
             .saturating_add(released as u64);
         self.snapshots.refresh_live_stats();
+        let stats = &mut self.snapshots.stats;
+        stats.live_entries += self.retained_copies.len();
+        stats.max_live_entries = stats.max_live_entries.max(stats.live_entries);
     }
 
     pub(crate) fn stats(&self) -> AnimationSnapshotStats {

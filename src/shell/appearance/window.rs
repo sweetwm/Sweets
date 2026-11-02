@@ -260,8 +260,8 @@ impl ShellState {
             } else {
                 self.desktop.output_contains(output_name, geometry.outer())
             };
-        let image = if content != presented_content {
-            // Keep the complete source image while live content covers only part of its slot.
+        let image = if self.holds_resize_source(id) || content != presented_content {
+            // a transparent root can hide an already resized child from the coverage check
             SceneViewImage::Retain(crate::shell::ImageId::View(id))
         } else if refreshes_image {
             SceneViewImage::Refresh(crate::shell::ImageId::View(id))

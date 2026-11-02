@@ -809,7 +809,21 @@ impl ShellState {
         }
     }
 
-    /// Keeps committed sizes from replacing a newer configure target.
+    /// preserve source pixels even when a transparent root still covers its old slot
+    pub(in crate::shell) fn holds_resize_source(&self, view_id: ViewId) -> bool {
+        self.presentation.presented.is_held()
+            && self
+                .presentation
+                .presented
+                .view(view_id)
+                .is_some_and(|held| {
+                    self.desktop
+                        .content_target(view_id)
+                        .is_some_and(|target| target.size != held.target().1.size)
+                })
+    }
+
+    /// keeps committed sizes from replacing a newer configure target
     pub(super) fn resize_request_owns_size(&self, view_id: ViewId) -> bool {
         let Some(view) = self.views.iter().find(|view| view.id() == view_id) else {
             return false;

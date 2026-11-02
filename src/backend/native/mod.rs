@@ -96,6 +96,14 @@ enum NativeSessionAccess {
 }
 
 impl NativeBackend {
+    /// collects pending client-buffer copy completions
+    pub(crate) fn take_retained_copy_fences(&self) -> Vec<crate::rendering::RetainedCopyFence> {
+        self.devices
+            .values()
+            .flat_map(|device| device.take_retained_copy_fences())
+            .collect()
+    }
+
     pub(crate) fn new(
         clear_color: [f32; 4],
         monitor_rules: &[sweets_config::MonitorRule],
