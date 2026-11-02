@@ -412,7 +412,12 @@ mod tests {
             ReloadDecision::Stale { generation } if generation == first
         ));
         assert_eq!(
-            active.current().general().background().channels(),
+            active
+                .current()
+                .general()
+                .background()
+                .clear_color()
+                .channels(),
             [6, 8, 10, 255]
         );
 
@@ -431,7 +436,12 @@ mod tests {
             ReloadDecision::Failed { generation, .. } if generation == second
         ));
         assert_eq!(
-            active.current().general().background().channels(),
+            active
+                .current()
+                .general()
+                .background()
+                .clear_color()
+                .channels(),
             [6, 8, 10, 255]
         );
 
@@ -445,12 +455,22 @@ mod tests {
         };
         assert_eq!(generation, third);
         assert_eq!(
-            active.current().general().background().channels(),
+            active
+                .current()
+                .general()
+                .background()
+                .clear_color()
+                .channels(),
             [6, 8, 10, 255]
         );
         active.commit_reload(generation, *accepted_candidate, false, false);
         assert_eq!(
-            active.current().general().background().channels(),
+            active
+                .current()
+                .general()
+                .background()
+                .clear_color()
+                .channels(),
             [0x44, 0x55, 0x66, 255]
         );
 
@@ -464,7 +484,12 @@ mod tests {
         };
         active.commit_reload(generation, *reverted_candidate, false, false);
         assert_eq!(
-            active.current().general().background().channels(),
+            active
+                .current()
+                .general()
+                .background()
+                .clear_color()
+                .channels(),
             [6, 8, 10, 255]
         );
     }

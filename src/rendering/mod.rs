@@ -38,6 +38,7 @@ use crate::{
 pub(crate) mod animation_shader;
 mod animation_snapshot;
 pub(crate) use animation_snapshot::RetainedCopyFence;
+mod background;
 mod blur;
 mod capture;
 mod closing;
@@ -94,6 +95,7 @@ const CURSOR_FILL_OFFSET: (i32, i32) = (2, 2);
 
 render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
+    Background=smithay::backend::renderer::gles::element::PixelShaderElement,
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     Blur=BlurRenderElement,
     FrozenTexture=RescaleRenderElement<TextureRenderElement<GlesTexture>>,
@@ -157,11 +159,9 @@ pub(crate) struct DndIconSnapshot {
     pub(crate) location: Point<f64, Logical>,
 }
 
-/// one output's scene renderer: it assembles that output's frame and owns the
-/// caches that live across its frames - the optimized blur, the alpha masks,
-/// the animation snapshots, and the opening, closing and resize transitions.
-/// the cursor is one method on it
+/// assembles one output's frame and owns its retained rendering resources
 pub(crate) struct OutputSceneRenderer {
+    background: RefCell<background::BackgroundRenderer>,
     fallback: MemoryRenderBuffer,
     outline: SolidColorBuffer,
     fill: SolidColorBuffer,
@@ -521,6 +521,7 @@ impl<'a> TransitionSupport<'a> {
 pub(crate) enum RenderTarget {
     Display,
     Capture { include_cursor: bool },
+    ViewCapture,
     Projection { display: bool },
 }
 
@@ -563,9 +564,24 @@ impl OutputSceneRenderer {
             .take_retained_copy_fences()
     }
 
+    pub(crate) fn with_background(background: &sweets_config::Background) -> Self {
+        let mut renderer = Self::new();
+        renderer.set_background(background);
+        renderer
+    }
+
+    pub(crate) fn set_background(&mut self, background: &sweets_config::Background) -> bool {
+        self.background.get_mut().replace(background)
+    }
+
+    pub(crate) fn background_clear_color(&self) -> [f32; 4] {
+        self.background.borrow().clear_color()
+    }
+
     pub(crate) fn new() -> Self {
         let profile_animations = profile_render();
         Self {
+            background: Default::default(),
             fallback: fallback_cursor_buffer(),
             outline: SolidColorBuffer::new(CURSOR_OUTLINE_SIZE, Color32F::BLACK),
             fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
@@ -1091,6 +1107,16 @@ impl OutputSceneRenderer {
             self.resize
                 .borrow_mut()
                 .finish_frame(&mut self.animation_snapshots.borrow_mut(), output.name);
+        }
+        if matches!(
+            output.target,
+            RenderTarget::Display | RenderTarget::Capture { .. }
+        ) && let Some(background) =
+            self.background
+                .borrow_mut()
+                .prepare(renderer, output.geometry.size, output.scale)
+        {
+            elements.push(background.into());
         }
         elements
     }

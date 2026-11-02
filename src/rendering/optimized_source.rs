@@ -69,7 +69,7 @@ impl OutputSceneRenderer {
         {
             return None;
         }
-        let sources = scene
+        let mut sources = scene
             .iter()
             .filter_map(|element| match element {
                 SceneElement::Surface(surface)
@@ -90,9 +90,16 @@ impl OutputSceneRenderer {
                     crate::color::description::ColorTarget::Sdr,
                 )
                 .into_iter()
-                .map(|node| node.surface)
+                .map(|node| super::background::BackdropElement::from(node.surface))
             })
             .collect::<Vec<_>>();
+        if let Some(background) =
+            self.background
+                .borrow_mut()
+                .prepare(renderer, output.geometry.size, output.scale)
+        {
+            sources.push(background.into());
+        }
         if !owns_cache && !self.optimized_blur.borrow().is_empty() {
             return self.optimized_blur.borrow().prepared_for(
                 &sources,

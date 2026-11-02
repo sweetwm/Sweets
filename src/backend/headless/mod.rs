@@ -59,6 +59,7 @@ struct HeadlessOutput {
     max_render_time: Option<sweets_config::MaxRenderTime>,
     damage_tracker: OutputDamageTracker,
     scene_renderer: OutputSceneRenderer,
+    background_override: Option<sweets_config::Background>,
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
     logical_size: Size<i32, Logical>,
@@ -76,7 +77,7 @@ pub(crate) struct HeadlessBackend {
     renderer: GlesRenderer,
     view_images: ViewImageCache,
     outputs: Vec<HeadlessOutput>,
-    clear_color: [f32; 4],
+    background: sweets_config::Background,
     started_at: Instant,
     panel_policy: crate::backend::output_config::PanelPolicy,
     panel_outcome: crate::backend::output_config::PanelOutcome,
@@ -91,7 +92,10 @@ impl HeadlessBackend {
             .collect()
     }
 
-    pub(crate) fn new(specs: &[HeadlessOutputSpec], clear_color: [f32; 4]) -> Result<Self, Error> {
+    pub(crate) fn new(
+        specs: &[HeadlessOutputSpec],
+        background: sweets_config::Background,
+    ) -> Result<Self, Error> {
         if specs.is_empty() {
             return Err(Error::new("at least one headless output is required"));
         }
@@ -173,7 +177,8 @@ impl HeadlessBackend {
                 hdr,
                 sdr_brightness: sweets_config::SdrBrightness::default(),
                 max_render_time: None,
-                scene_renderer: OutputSceneRenderer::new(),
+                scene_renderer: OutputSceneRenderer::with_background(&background),
+                background_override: None,
                 scale: spec.scale,
                 transform: sweets_config::MonitorTransform::default(),
                 logical_size,
@@ -196,7 +201,7 @@ impl HeadlessBackend {
             renderer,
             view_images: ViewImageCache::new(crate::rendering::profile_render()),
             outputs,
-            clear_color,
+            background,
             started_at: Instant::now(),
             panel_policy: crate::backend::output_config::PanelPolicy::default(),
             panel_outcome: crate::backend::output_config::PanelOutcome::default(),
@@ -270,8 +275,16 @@ impl HeadlessBackend {
         self.started_at.elapsed()
     }
 
-    pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
-        self.clear_color = clear_color;
+    pub(crate) fn set_background(&mut self, background: sweets_config::Background) {
+        self.background = background;
+        for output in &mut self.outputs {
+            output.scene_renderer.set_background(
+                output
+                    .background_override
+                    .as_ref()
+                    .unwrap_or(&self.background),
+            );
+        }
     }
 
     pub(crate) fn set_output_power(&mut self, output_name: &str, powered: bool) -> Option<bool> {
@@ -468,7 +481,7 @@ impl HeadlessBackend {
                 cursor,
                 output_geometry: geometry,
                 output_transform: output.output.current_transform(),
-                clear_color: self.clear_color,
+                clear_color: output.scene_renderer.background_clear_color(),
             },
             target,
             buffer,
@@ -512,7 +525,7 @@ impl HeadlessBackend {
                 name: &name,
                 scale: output.scale.as_f64(),
                 transform: output.output.current_transform(),
-                clear_color: self.clear_color,
+                clear_color: output.scene_renderer.background_clear_color(),
                 target: RenderTarget::Display,
                 color: output
                     .hdr
@@ -535,7 +548,7 @@ impl HeadlessBackend {
                     &mut self.renderer,
                     space,
                     &elements,
-                    self.clear_color,
+                    output.scene_renderer.background_clear_color(),
                     output.sdr_brightness.nits(),
                     &name,
                 )
@@ -554,14 +567,14 @@ impl HeadlessBackend {
                 &mut framebuffer,
                 0,
                 scanout,
-                self.clear_color,
+                output.scene_renderer.background_clear_color(),
             ),
             None => tracker.render_output(
                 &mut self.renderer,
                 &mut framebuffer,
                 0,
                 &elements,
-                self.clear_color,
+                output.scene_renderer.background_clear_color(),
             ),
         }
         .context("rendering the headless output")?;

@@ -751,7 +751,12 @@ mod tests {
         assert_eq!(loaded.path(), system_path);
         assert_eq!(loaded.watch_paths().len(), 2);
         assert_eq!(
-            loaded.config().general().background().channels(),
+            loaded
+                .config()
+                .general()
+                .background()
+                .clear_color()
+                .channels(),
             [0x12, 0x34, 0x56, 255]
         );
     }
@@ -920,7 +925,7 @@ mod tests {
             [directory.join("user.lua"), directory.join("system.lua")]
         );
         assert_eq!(
-            config.general().background().channels(),
+            config.general().background().clear_color().channels(),
             [0x22, 0x22, 0x22, 255]
         );
         assert_eq!(config.general().mod_key(), ModKey::Alt);
@@ -1252,7 +1257,12 @@ mod tests {
         let loaded = load_paths(user_path, Some(system_path))
             .unwrap_or_else(|error| panic!("layered includes should load: {error}"));
         assert_eq!(
-            loaded.config().general().background().channels(),
+            loaded
+                .config()
+                .general()
+                .background()
+                .clear_color()
+                .channels(),
             [0x22, 0x22, 0x22, 255]
         );
         assert_eq!(loaded.config().general().mod_key(), ModKey::Alt);

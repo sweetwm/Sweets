@@ -278,7 +278,7 @@ impl NativeDrmDevice {
                     powered: power_states.get(&target.name).copied().unwrap_or(true),
                     render_config: self.render_config,
                     force_hdr_render,
-                    clear_color: self.clear_color,
+                    background: self.background.clone(),
                 },
             ) {
                 Ok(output) => outputs.push(output),

@@ -7,7 +7,7 @@ use crate::{
     MonitorScale, MonitorScaleRequest, MonitorSelector, MonitorTransform, RgbRange, SdrBrightness,
     StyleOverride, WorkspaceRule,
     edges::edges_value,
-    lua::{Candidate, boolean_value, integer_value, parse_color, schema_error, string_value},
+    lua::{Candidate, boolean_value, integer_value, schema_error, string_value},
     output::FRACTIONAL_SCALE_DENOMINATOR,
     style::lua::parse_section,
 };
@@ -138,10 +138,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
                 Ok(())
             }
             "background" => {
-                let text = string_value(value, "monitor background")?;
-                background = Some(parse_color(&text).ok_or_else(|| {
-                    schema_error("monitor background must be #RRGGBB or #RRGGBBAA")
-                })?);
+                background = Some(crate::background::lua::parse(value, "monitor.background")?);
                 Ok(())
             }
             "focus_at_startup" => {

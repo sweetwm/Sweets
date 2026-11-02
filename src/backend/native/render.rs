@@ -204,10 +204,10 @@ impl NativeBackend {
         }
     }
 
-    pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
-        self.clear_color = clear_color;
+    pub(crate) fn set_background(&mut self, background: sweets_config::Background) {
+        self.background = background.clone();
         for device in self.devices.values_mut() {
-            device.set_clear_color(clear_color);
+            device.set_background(&background);
         }
     }
 

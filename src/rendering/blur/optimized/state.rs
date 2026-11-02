@@ -22,7 +22,7 @@ pub(super) enum SourceChange {
 /// how `elements` differs from what this state was last built from
 fn classify(
     current: &[SourceState],
-    elements: &[crate::rendering::color::ColorSurfaceElement],
+    elements: &[crate::rendering::background::BackdropElement],
     scale: f64,
 ) -> SourceChange {
     let scale = Scale::from(scale);
@@ -44,7 +44,7 @@ fn classify(
 /// whether `elements` is exactly what this state was built from
 pub(super) fn source_matches(
     current: &[SourceState],
-    elements: &[crate::rendering::color::ColorSurfaceElement],
+    elements: &[crate::rendering::background::BackdropElement],
     scale: f64,
 ) -> bool {
     classify(current, elements, scale) == SourceChange::None
@@ -52,7 +52,7 @@ pub(super) fn source_matches(
 
 pub(super) fn update_source_state(
     current: &mut Vec<SourceState>,
-    elements: &[crate::rendering::color::ColorSurfaceElement],
+    elements: &[crate::rendering::background::BackdropElement],
     scale: f64,
 ) -> SourceChange {
     let change = classify(current, elements, scale);

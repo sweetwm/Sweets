@@ -122,7 +122,7 @@ impl OptimizedBlurCache {
         transform: Transform,
         clear: [f32; 4],
         strength: Option<sweets_config::BlurStrength>,
-        elements: &[crate::rendering::color::ColorSurfaceElement],
+        elements: &[crate::rendering::background::BackdropElement],
     ) -> Option<PreparedBackdrop> {
         let size = Size::<i32, Buffer>::from((size.w, size.h));
         if size.w <= 0 || size.h <= 0 {
@@ -217,7 +217,7 @@ impl OptimizedBlurCache {
 
     pub(crate) fn prepared_for(
         &self,
-        elements: &[crate::rendering::color::ColorSurfaceElement],
+        elements: &[crate::rendering::background::BackdropElement],
         scale: f64,
         clear: [f32; 4],
         strength: Option<sweets_config::BlurStrength>,
@@ -320,7 +320,7 @@ impl OptimizedBlurCache {
         &mut self,
         renderer: &mut GlesRenderer,
         clear: [f32; 4],
-        elements: &[crate::rendering::color::ColorSurfaceElement],
+        elements: &[crate::rendering::background::BackdropElement],
     ) -> Result<bool, CacheError> {
         let resources = self.resources.as_mut().expect("resources are prepared");
         let mut target = renderer.bind(&mut resources.source)?;

@@ -108,6 +108,22 @@ impl HeadlessBackend {
         let mut changed = false;
         for (output, transform) in self.outputs.iter_mut().zip(transforms) {
             output.runtime_monitor_override = runtime;
+            let name = output.output.name();
+            let identity = sweets_config::MonitorIdentity {
+                connector: &name,
+                make: output.identity.make.as_deref(),
+                model: output.identity.model.as_deref(),
+                serial: output.identity.serial.as_deref(),
+            };
+            output.background_override = applicable_monitor_rule(rules, &identity)
+                .and_then(MonitorRule::background)
+                .cloned();
+            changed |= output.scene_renderer.set_background(
+                output
+                    .background_override
+                    .as_ref()
+                    .unwrap_or(&self.background),
+            );
             if output.transform == transform {
                 continue;
             }

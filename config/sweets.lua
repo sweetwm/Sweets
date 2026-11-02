@@ -37,6 +37,13 @@ sweets.xwayland({
 sweets.general({
     icon_theme = "hicolor", -- Theme fallback for switcher and tab icons; false disables it.
     background = colors.background,
+    -- background = { mode = "gradient", top_left = "#A85BFF", top_right = "#39B8FF",
+    --     bottom_left = "#6FE2FF", bottom_right = "#6F4CFF" },
+    -- background = { mode = "radial", center = "#373057", edge = "#1F1B2E",
+    --     center_x = 50, center_y = 50, radius = 100 },
+    -- background = { mode = "layered", base = "#12121c", blobs = {
+    --     { color = "#7C4DFF", opacity = 35, x = 82, y = 78, radius = 120 },
+    -- } },
     mod_key = "SUPER",
     workspace_mode = "shared",
     workspace_count = 10,

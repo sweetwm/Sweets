@@ -102,8 +102,12 @@ pub(crate) fn render_capture(
             scale: target.scale(),
             transform: context.output_transform,
             clear_color: context.clear_color,
-            target: RenderTarget::Capture {
-                include_cursor: target.include_cursor,
+            target: if target.view_id().is_some() {
+                RenderTarget::ViewCapture
+            } else {
+                RenderTarget::Capture {
+                    include_cursor: target.include_cursor,
+                }
             },
             color: crate::color::description::ColorTarget::Sdr,
         },

@@ -42,7 +42,7 @@ pub(super) struct NativeDrmDevice {
     drm: DrmDevice,
     gpu: NativeGpu,
     outputs: Vec<NativeOutput>,
-    clear_color: [f32; 4],
+    background: sweets_config::Background,
     render_config: sweets_config::NativeRenderConfig,
     forced_hdr: Vec<String>,
     registration: Option<RegistrationToken>,
@@ -122,7 +122,7 @@ impl NativeDrmDevice {
         id: u64,
         path: PathBuf,
         session: &mut libseat::LibSeatSession,
-        clear_color: [f32; 4],
+        background: sweets_config::Background,
         render_config: sweets_config::NativeRenderConfig,
         forced_hdr: Vec<String>,
     ) -> Result<(Self, NativeDrmSource), NativeBackendError> {
@@ -158,7 +158,7 @@ impl NativeDrmDevice {
             drm,
             gpu,
             outputs: Vec::new(),
-            clear_color,
+            background,
             render_config,
             forced_hdr,
             registration: None,
@@ -303,10 +303,10 @@ impl NativeDrmDevice {
         finish_capture_readback(self.gpu.renderer(), target, buffer, mapping).map(|()| true)
     }
 
-    pub(super) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
-        self.clear_color = clear_color;
+    pub(super) fn set_background(&mut self, background: &sweets_config::Background) {
+        self.background = background.clone();
         for output in &mut self.outputs {
-            output.set_clear_color(clear_color);
+            output.set_background(background);
         }
     }
 

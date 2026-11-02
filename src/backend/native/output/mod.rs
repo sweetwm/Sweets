@@ -71,7 +71,7 @@ pub(super) struct InitialOutputState {
     pub(super) render_config: sweets_config::NativeRenderConfig,
     /// `SWEETS_DEBUG_FORCE_HDR_RENDER` names this output
     pub(super) force_hdr_render: bool,
-    pub(super) clear_color: [f32; 4],
+    pub(super) background: sweets_config::Background,
 }
 
 pub(crate) struct FrameCompletion {
@@ -157,8 +157,8 @@ pub(super) struct NativeOutput {
     compositor: ScanoutCompositor,
     dmabuf_feedback: SurfaceDmabufFeedback,
     clear_color: [f32; 4],
-    global_background: [f32; 4],
-    background_override: Option<[f32; 4]>,
+    global_background: sweets_config::Background,
+    background_override: Option<sweets_config::Background>,
     page_flip: PendingPageFlip,
     redraw_pending: bool,
     queue_recovery: QueueRecovery,
@@ -318,6 +318,7 @@ impl NativeOutput {
         );
 
         let profiler = RenderProfiler::new(&output);
+        let background = desired.background.as_ref().unwrap_or(&initial.background);
         let mut output = Self {
             name: candidate.name,
             connector: candidate.handle,
@@ -331,12 +332,12 @@ impl NativeOutput {
             rgb_range: desired.rgb_range,
             logical_size: desired.logical_size().into(),
             output,
-            scene_renderer: OutputSceneRenderer::new(),
+            scene_renderer: OutputSceneRenderer::with_background(background),
             compositor,
             dmabuf_feedback,
-            clear_color: initial.clear_color,
-            global_background: initial.clear_color,
-            background_override: None,
+            clear_color: background.clear_color().as_f32(),
+            global_background: initial.background,
+            background_override: desired.background.clone(),
             page_flip: PendingPageFlip::default(),
             redraw_pending: false,
             queue_recovery: QueueRecovery::default(),
@@ -520,10 +521,9 @@ impl NativeOutput {
         if deadline_changed {
             self.redraw_pending = self.powered;
         }
-        // before the early return below: a background-only change moves neither
-        // scale nor transform and would otherwise never reach the scene
-        self.background_override = desired.background.map(|color| color.as_f32());
-        let background_changed = self.refresh_clear_color();
+        // a background-only change must reach the scene before the geometry early return
+        self.background_override = desired.background.clone();
+        let background_changed = self.refresh_background();
         if background_changed {
             self.redraw_pending = self.powered;
         }
@@ -576,9 +576,9 @@ impl NativeOutput {
     }
 
     /// replaces the desktop-wide background this output falls back to
-    pub(super) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
-        self.global_background = clear_color;
-        self.refresh_clear_color();
+    pub(super) fn set_background(&mut self, background: &sweets_config::Background) {
+        self.global_background = background.clone();
+        self.refresh_background();
     }
 
     /// force a fresh frame so KMS retires an assigned cursor plane on reload
@@ -589,10 +589,13 @@ impl NativeOutput {
         self.reset_plane_tracking();
     }
 
-    fn refresh_clear_color(&mut self) -> bool {
-        let effective = self.background_override.unwrap_or(self.global_background);
-        let changed = self.clear_color != effective;
-        self.clear_color = effective;
+    fn refresh_background(&mut self) -> bool {
+        let effective = self
+            .background_override
+            .as_ref()
+            .unwrap_or(&self.global_background);
+        let changed = self.scene_renderer.set_background(effective);
+        self.clear_color = effective.clear_color().as_f32();
         changed
     }
 

@@ -37,7 +37,7 @@ pub struct MonitorRule {
     rgb_range: Option<RgbRange>,
     hdr: Option<bool>,
     sdr_brightness: Option<SdrBrightness>,
-    background: Option<crate::Rgba>,
+    background: Option<crate::Background>,
     focus_at_startup: bool,
     style: crate::StyleOverride,
     struts: Option<crate::Edges>,
@@ -159,7 +159,7 @@ impl MonitorRule {
     /// returns this validated rule with an explicit background and startup focus
     pub fn with_presentation(
         mut self,
-        background: Option<crate::Rgba>,
+        background: Option<crate::Background>,
         focus_at_startup: bool,
     ) -> Self {
         self.background = background;
@@ -188,9 +188,9 @@ impl MonitorRule {
         self.struts
     }
 
-    /// this output's own clear color, or general.background when omitted
-    pub fn background(&self) -> Option<crate::Rgba> {
-        self.background
+    /// this output's complete paint, or general.background when omitted
+    pub fn background(&self) -> Option<&crate::Background> {
+        self.background.as_ref()
     }
 
     /// whether this output should hold the initial selection

@@ -60,7 +60,7 @@ impl State {
                     return rule.clone();
                 };
                 rule.clone()
-                    .with_presentation(previous.background(), previous.focus_at_startup())
+                    .with_presentation(previous.background().cloned(), previous.focus_at_startup())
                     .with_layout(previous.style(), previous.struts())
             })
             .collect()
