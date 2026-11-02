@@ -242,7 +242,8 @@ impl State {
             .into_iter()
             .map(|snapshot| {
                 let group = groups.get(&snapshot.id).copied();
-                window_snapshot(snapshot, group)
+                let identifier = self.ipc_toplevel_identifier(snapshot.id);
+                window_snapshot(snapshot, group, identifier)
             })
             .collect())
     }
@@ -262,7 +263,8 @@ impl State {
         self.ipc_view_snapshot(window.0)
             .map(|snapshot| {
                 let group = self.ipc_group_membership(snapshot.id);
-                window_snapshot(snapshot, group)
+                let identifier = self.ipc_toplevel_identifier(snapshot.id);
+                window_snapshot(snapshot, group, identifier)
             })
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))
     }
@@ -596,9 +598,11 @@ pub(super) fn window_group_snapshot(
 fn window_snapshot(
     snapshot: crate::shell::ToplevelSnapshot,
     group: Option<crate::desktop::GroupMembership>,
+    toplevel_identifier: Option<&str>,
 ) -> WindowSnapshot {
     WindowSnapshot {
         id: WindowId(snapshot.id.number()),
+        toplevel_identifier: toplevel_identifier.map(str::to_owned),
         kind: match snapshot.kind {
             crate::shell::ViewKind::Xdg => WindowKind::Xdg,
             crate::shell::ViewKind::X11 => WindowKind::X11,

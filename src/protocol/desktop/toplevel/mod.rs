@@ -220,6 +220,14 @@ fn toplevel_state(active: bool, maximized: bool, minimized: bool, fullscreen: bo
 }
 
 impl State {
+    pub(crate) fn ipc_toplevel_identifier(&self, id: crate::desktop::ViewId) -> Option<&str> {
+        self.foreign_toplevel
+            .toplevels
+            .iter()
+            .find(|data| data.snapshot.id == id)
+            .map(|data| data.identifier.as_str())
+    }
+
     pub(in crate::protocol) fn sync_foreign_toplevel_protocol(&mut self) {
         let outputs = self
             .outputs

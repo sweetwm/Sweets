@@ -99,7 +99,13 @@ impl State {
         let groups = self.ipc_group_memberships();
         let windows = view_snapshots
             .iter()
-            .map(|view| observed_window(view, groups.get(&view.id).copied()))
+            .map(|view| {
+                observed_window(
+                    view,
+                    groups.get(&view.id).copied(),
+                    self.ipc_toplevel_identifier(view.id),
+                )
+            })
             .collect();
         let metadata = view_snapshots
             .iter()
@@ -125,9 +131,11 @@ impl State {
 fn observed_window(
     view: &ToplevelSnapshot,
     group: Option<crate::desktop::GroupMembership>,
+    toplevel_identifier: Option<&str>,
 ) -> ObservedWindow {
     ObservedWindow {
         id: sweets_ipc::WindowId(view.id.number()),
+        toplevel_identifier: toplevel_identifier.map(str::to_owned),
         workspace: super::ipc_workspace_location(view.workspace, view.special_name.as_ref()),
         output: view
             .output_name
