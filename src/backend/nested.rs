@@ -45,8 +45,8 @@ pub(crate) struct NestedBackend {
     scene_renderer: OutputSceneRenderer,
     view_images: ViewImageCache,
     clear_color: [f32; 4],
-    global_background: [f32; 4],
-    background_override: Option<[f32; 4]>,
+    global_background: sweets_config::Background,
+    background_override: Option<sweets_config::Background>,
     max_render_time: Option<sweets_config::MaxRenderTime>,
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
@@ -66,7 +66,7 @@ impl NestedBackend {
 
     pub(crate) fn new(
         display: &DisplayHandle,
-        clear_color: [f32; 4],
+        background: sweets_config::Background,
     ) -> Result<(Self, WinitEventLoop), Error> {
         let attributes = WindowAttributes::default()
             .with_surface_size(LogicalSize::new(1280.0, 800.0))
@@ -110,10 +110,10 @@ impl NestedBackend {
             Self {
                 graphics,
                 damage_tracker: OutputDamageTracker::from_output(&output),
-                scene_renderer: OutputSceneRenderer::new(),
+                scene_renderer: OutputSceneRenderer::with_background(&background),
                 view_images: ViewImageCache::new(crate::rendering::profile_render()),
-                clear_color,
-                global_background: clear_color,
+                clear_color: background.clear_color().as_f32(),
+                global_background: background,
                 background_override: None,
                 max_render_time: None,
                 scale,
@@ -150,11 +150,10 @@ impl NestedBackend {
         &mut self,
         desired: &crate::backend::output_config::DesiredOutputState,
     ) -> bool {
-        // before the early return: a background-only change moves neither scale
-        // nor transform and would otherwise never reach the scene
+        // a background-only change must reach the scene before the geometry early return
         self.max_render_time = desired.max_render_time;
-        self.background_override = desired.background.map(|color| color.as_f32());
-        let background_changed = self.refresh_clear_color();
+        self.background_override = desired.background.clone();
+        let background_changed = self.refresh_background();
         if self.scale == desired.scale && self.transform == desired.transform {
             return background_changed;
         }
@@ -296,15 +295,18 @@ impl NestedBackend {
     }
 
     /// replaces the desktop-wide background this output falls back to
-    pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
-        self.global_background = clear_color;
-        self.refresh_clear_color();
+    pub(crate) fn set_background(&mut self, background: sweets_config::Background) {
+        self.global_background = background;
+        self.refresh_background();
     }
 
-    fn refresh_clear_color(&mut self) -> bool {
-        let effective = self.background_override.unwrap_or(self.global_background);
-        let changed = self.clear_color != effective;
-        self.clear_color = effective;
+    fn refresh_background(&mut self) -> bool {
+        let effective = self
+            .background_override
+            .as_ref()
+            .unwrap_or(&self.global_background);
+        let changed = self.scene_renderer.set_background(effective);
+        self.clear_color = effective.clear_color().as_f32();
         changed
     }
 

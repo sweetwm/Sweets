@@ -622,7 +622,7 @@ impl XWaylandConfig {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GeneralConfig {
     icon_theme: Option<String>,
-    background: Rgba,
+    background: crate::Background,
     mod_key: ModKey,
     mod_key_nested: Option<ModKey>,
     workspace_mode: WorkspaceMode,
@@ -658,9 +658,9 @@ impl GeneralConfig {
         self.icon_theme = theme;
     }
 
-    /// background clear color
-    pub fn background(&self) -> Rgba {
-        self.background
+    /// the desktop paint inherited by outputs without an override
+    pub fn background(&self) -> &crate::Background {
+        &self.background
     }
 
     /// base modifier for MOD, before the optional nested override
@@ -787,7 +787,7 @@ impl GeneralConfig {
         self.lock_restart.as_ref()
     }
 
-    pub(crate) fn set_background(&mut self, background: Rgba) {
+    pub(crate) fn set_background(&mut self, background: crate::Background) {
         self.background = background;
     }
 
@@ -888,7 +888,7 @@ impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
             icon_theme: Some("hicolor".to_owned()),
-            background: Rgba::new(6, 8, 10, 255),
+            background: crate::Background::default(),
             mod_key: ModKey::Super,
             mod_key_nested: None,
             workspace_mode: WorkspaceMode::default(),

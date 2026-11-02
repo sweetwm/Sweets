@@ -236,11 +236,11 @@ impl Backend {
         }
     }
 
-    pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
+    pub(crate) fn set_background(&mut self, background: sweets_config::Background) {
         match self {
-            Self::Nested(backend) => backend.set_clear_color(clear_color),
-            Self::Headless(backend) => backend.set_clear_color(clear_color),
-            Self::Native(backend) => backend.set_clear_color(clear_color),
+            Self::Nested(backend) => backend.set_background(background),
+            Self::Headless(backend) => backend.set_background(background),
+            Self::Native(backend) => backend.set_background(background),
         }
     }
 

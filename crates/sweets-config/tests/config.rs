@@ -1197,7 +1197,10 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         "#,
     )?;
     assert_eq!(loaded, Config::default());
-    assert_eq!(loaded.general().background().channels(), [6, 8, 10, 255]);
+    assert_eq!(
+        loaded.general().background().clear_color().channels(),
+        [6, 8, 10, 255]
+    );
     assert_eq!(loaded.general().workspace_mode(), WorkspaceMode::Shared);
     assert_eq!(loaded.general().workspace_count(), 10);
     assert!(!loaded.general().workspace_move_follow());
@@ -1699,7 +1702,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     )?;
 
     assert_eq!(
-        loaded.general().background().channels(),
+        loaded.general().background().clear_color().channels(),
         [0x12, 0x34, 0x56, 0xcc]
     );
     assert_eq!(loaded.general().mod_key(), ModKey::Alt);

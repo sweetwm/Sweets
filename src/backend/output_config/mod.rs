@@ -68,8 +68,8 @@ pub(crate) struct DesiredOutputState {
     pub(crate) hdr_supported: bool,
     pub(crate) hdr: bool,
     pub(crate) sdr_brightness: sweets_config::SdrBrightness,
-    /// this output's own clear color; `general.background` applies when absent
-    pub(crate) background: Option<sweets_config::Rgba>,
+    /// this output's complete paint; `general.background` applies when absent
+    pub(crate) background: Option<sweets_config::Background>,
     logical_size: (i32, i32),
 }
 
@@ -338,7 +338,9 @@ fn resolve_output(
         sdr_brightness: rule
             .and_then(sweets_config::MonitorRule::sdr_brightness)
             .unwrap_or_default(),
-        background: rule.and_then(sweets_config::MonitorRule::background),
+        background: rule
+            .and_then(sweets_config::MonitorRule::background)
+            .cloned(),
         logical_size,
     })
 }

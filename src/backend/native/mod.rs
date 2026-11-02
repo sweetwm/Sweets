@@ -66,7 +66,7 @@ pub(crate) struct NativeBackend {
     libinput: Libinput,
     input_drain: input_source::InputDrainRequest,
     session: libseat::LibSeatSession,
-    clear_color: [f32; 4],
+    background: sweets_config::Background,
     render_config: sweets_config::NativeRenderConfig,
     /// outputs `SWEETS_DEBUG_FORCE_HDR_RENDER` names, fixed for the session
     forced_hdr: Vec<String>,
@@ -105,7 +105,7 @@ impl NativeBackend {
     }
 
     pub(crate) fn new(
-        clear_color: [f32; 4],
+        background: sweets_config::Background,
         monitor_rules: &[sweets_config::MonitorRule],
         input_config: &sweets_config::InputConfig,
         render_config: sweets_config::NativeRenderConfig,
@@ -147,7 +147,7 @@ impl NativeBackend {
             libinput,
             input_drain,
             session,
-            clear_color,
+            background,
             render_config,
             forced_hdr: forced_hdr::outputs(),
             started_at: Instant::now(),
@@ -498,7 +498,7 @@ impl NativeBackend {
             device_id,
             path.clone(),
             &mut self.session,
-            self.clear_color,
+            self.background.clone(),
             self.render_config,
             self.forced_hdr.clone(),
         ) {

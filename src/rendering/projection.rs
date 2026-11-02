@@ -150,6 +150,7 @@ impl OutputSceneRenderer {
             .into_iter()
             .filter_map(|element| {
                 let element = match element {
+                    SceneRenderElement::Background(_) => return None,
                     SceneRenderElement::Surface(element) => ProjectedSource::Surface(element),
                     SceneRenderElement::ClippedSurface(element) => {
                         ProjectedSource::ClippedSurface(element)

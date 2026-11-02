@@ -529,10 +529,9 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             Ok(())
         }
         "background" => {
-            let text = string_value(value, "general.background")?;
-            let color = parse_color(&text)
-                .ok_or_else(|| schema_error("general.background must be #RRGGBB or #RRGGBBAA"))?;
-            config.general_mut().set_background(color);
+            config
+                .general_mut()
+                .set_background(crate::background::lua::parse(value, "general.background")?);
             Ok(())
         }
         "mod_key" => {

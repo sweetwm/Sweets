@@ -510,7 +510,7 @@ impl State {
         }
         if background_changed {
             self.backend
-                .set_clear_color(candidate.general().background().as_f32());
+                .set_background(candidate.general().background().clone());
             self.request_redraw();
         }
         if workspace_count_changed {
