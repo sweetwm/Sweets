@@ -5,6 +5,7 @@ use tracing::{info, warn};
 use super::{FailureCause, RestartAttempt, State};
 
 impl State {
+    #[cfg(target_os = "linux")]
     pub(super) fn handle_xwayland_process_exit(
         &mut self,
         generation: u64,

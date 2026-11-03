@@ -16,10 +16,9 @@ use calloop::{
     generic::Generic,
     timer::{TimeoutAction, Timer},
 };
-use nix::{
-    sys::socket::{getsockopt, sockopt::PeerCredentials},
-    unistd::geteuid,
-};
+#[cfg(target_os = "linux")]
+use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
+use nix::unistd::geteuid;
 use tracing::{debug, warn};
 
 use crate::compositor::State;
@@ -270,9 +269,17 @@ fn remove_stale_socket(path: &Path) -> io::Result<()> {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn peer_is_owner(stream: &UnixStream) -> bool {
     getsockopt(stream, PeerCredentials)
         .map(|credentials| credentials.uid() == geteuid().as_raw())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "freebsd")]
+fn peer_is_owner(stream: &UnixStream) -> bool {
+    nix::unistd::getpeereid(stream)
+        .map(|(uid, _)| uid == geteuid())
         .unwrap_or(false)
 }
 

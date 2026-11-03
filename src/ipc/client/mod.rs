@@ -8,7 +8,6 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     io::{self, Read, Write},
-    net::Shutdown,
     os::unix::net::UnixStream,
     path::PathBuf,
     process::ExitCode,
@@ -71,10 +70,9 @@ fn transact(path: &PathBuf, request: Request) -> Result<Response, Error> {
                 sweets_ipc::PICK_WINDOW_TIMEOUT_SECS + 2,
             )))
             .map_err(Error::Io)?;
-    } else {
-        stream.shutdown(Shutdown::Write).map_err(Error::Io)?;
     }
 
+    // A newline ends the request; half-closing can race the server's close on FreeBSD.
     let mut response = Vec::with_capacity(4096);
     stream
         .take((MAX_RESPONSE_BYTES + 1) as u64)

@@ -14,6 +14,7 @@ mod planes;
 mod profile;
 mod render;
 mod switch;
+mod udev;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -26,7 +27,7 @@ use smithay::{
     backend::{
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         session::{Event as SessionEvent, Session, libseat},
-        udev::{UdevBackend, UdevEvent},
+        udev::UdevEvent,
     },
     output::Output,
     reexports::input::Libinput,
@@ -39,6 +40,7 @@ use crate::rendering::animation_shader;
 use self::{
     connector::ConnectorProbe,
     device::{NativeDrmDevice, RetireReason},
+    udev::UdevBackend,
 };
 pub(crate) use self::{
     device::NativeDrmSource, error::NativeBackendError, render::NativeRenderStatus,

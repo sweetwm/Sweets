@@ -411,11 +411,21 @@ impl NativeDrmDevice {
         self.drm.pause();
     }
 
-    /// pauses the device, destroys its renderer and outputs, and hands the file
-    /// descriptor back to the seat
+    /// Releases scanout before pausing and returning the device to its seat.
     pub(super) fn retire(mut self, session: &mut libseat::LibSeatSession, reason: RetireReason) {
         let device_id = self.id();
         let path = self.path().to_owned();
+
+        if self.drm.is_active() && !matches!(reason, RetireReason::Removed) {
+            info!(
+                device_id,
+                ?path,
+                ?reason,
+                "retiring DRM device: releasing outputs before pause"
+            );
+            // Smithay clears active scanout on surface drop, before pause revokes DRM access.
+            self.retire_outputs();
+        }
 
         info!(device_id, ?path, ?reason, "retiring DRM device: pausing");
         self.pause();

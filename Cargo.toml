@@ -28,6 +28,7 @@ mlua = { version = "=0.11.6", default-features = false, features = [
     "vendored",
 ] }
 nix = { version = "0.31.3", default-features = false, features = [
+    "event",
     "fs",
     "inotify",
     "poll",
