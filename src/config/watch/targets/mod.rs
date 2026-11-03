@@ -1,162 +1,24 @@
 use std::{
     ffi::OsString,
     fs,
-    os::{fd::AsFd, unix::fs::MetadataExt},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
-use nix::{
-    errno::Errno,
-    sys::inotify::{AddWatchFlags, InitFlags, Inotify, WatchDescriptor},
-};
-use tracing::debug;
+#[cfg(target_os = "freebsd")]
+mod freebsd;
+#[cfg(target_os = "linux")]
+mod linux;
 
-pub(super) struct WatchSet {
-    inotify: Inotify,
-    directories: Vec<WatchDirectory>,
-    coverage: WatchCoverage,
-}
+#[cfg(target_os = "freebsd")]
+pub(super) use freebsd::WatchSet;
+#[cfg(target_os = "linux")]
+pub(super) use linux::WatchSet;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum WatchCoverage {
     Complete,
     Partial,
-}
-
-struct WatchDirectory {
-    descriptor: WatchDescriptor,
-    names: Vec<OsString>,
-}
-
-struct WatchRequest {
-    path: PathBuf,
-    names: Vec<OsString>,
-}
-
-impl WatchSet {
-    pub(super) fn new(paths: &[PathBuf]) -> nix::Result<Self> {
-        let inotify = Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC)?;
-        let mut targets = Vec::new();
-        let mut every_path_resolved = true;
-        for path in paths {
-            match watch_target(path) {
-                Some(target) => push_unique_target(&mut targets, target),
-                None => every_path_resolved = false,
-            }
-            if let Ok(canonical) = path.canonicalize()
-                && canonical != *path
-            {
-                match watch_target(&canonical) {
-                    Some(target) => push_unique_target(&mut targets, target),
-                    None => every_path_resolved = false,
-                }
-            }
-        }
-
-        let mut requested_directories: Vec<WatchRequest> = Vec::new();
-        for target in targets {
-            if let Some(request) = requested_directories
-                .iter_mut()
-                .find(|request| request.path == target.directory)
-            {
-                if !request.names.contains(&target.name) {
-                    request.names.push(target.name);
-                }
-            } else {
-                requested_directories.push(WatchRequest {
-                    path: target.directory,
-                    names: vec![target.name],
-                });
-            }
-        }
-
-        let mut directories: Vec<WatchDirectory> = Vec::new();
-        let requested_directory_count = requested_directories.len();
-        let mut watched_directory_count = 0;
-        for request in requested_directories {
-            match inotify.add_watch(&request.path, watch_mask()) {
-                // a symlinked path to an already watched directory gets the same descriptor
-                Ok(descriptor) => {
-                    watched_directory_count += 1;
-                    match directories
-                        .iter_mut()
-                        .find(|directory| directory.descriptor == descriptor)
-                    {
-                        Some(directory) => directory.names.extend(request.names),
-                        None => directories.push(WatchDirectory {
-                            descriptor,
-                            names: request.names,
-                        }),
-                    }
-                }
-                Err(error) => debug!(
-                    path = %request.path.display(),
-                    %error,
-                    "could not watch config directory"
-                ),
-            }
-        }
-        let coverage = watch_coverage(
-            every_path_resolved,
-            requested_directory_count,
-            watched_directory_count,
-        );
-        Ok(Self {
-            inotify,
-            directories,
-            coverage,
-        })
-    }
-
-    pub(super) fn is_active(&self) -> bool {
-        !self.directories.is_empty()
-    }
-
-    pub(super) fn coverage(&self) -> WatchCoverage {
-        self.coverage
-    }
-
-    pub(super) fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
-        self.inotify.as_fd()
-    }
-
-    pub(super) fn drain_relevant(&self) -> bool {
-        let mut relevant = false;
-        loop {
-            match self.inotify.read_events() {
-                Ok(events) => {
-                    relevant |= events.into_iter().any(|event| {
-                        if event.mask.contains(AddWatchFlags::IN_Q_OVERFLOW) {
-                            return true;
-                        }
-                        let Some(directory) = self
-                            .directories
-                            .iter()
-                            .find(|directory| directory.descriptor == event.wd)
-                        else {
-                            return false;
-                        };
-                        if event.mask.intersects(
-                            AddWatchFlags::IN_DELETE_SELF
-                                | AddWatchFlags::IN_MOVE_SELF
-                                | AddWatchFlags::IN_IGNORED
-                                | AddWatchFlags::IN_UNMOUNT,
-                        ) {
-                            return true;
-                        }
-                        event
-                            .name
-                            .is_some_and(|name| directory.names.contains(&name))
-                    });
-                }
-                Err(Errno::EAGAIN) => return relevant,
-                Err(error) => {
-                    debug!(%error, "could not drain config filesystem events");
-                    return true;
-                }
-            }
-        }
-    }
 }
 
 fn push_unique_target(targets: &mut Vec<WatchTarget>, target: WatchTarget) {
@@ -165,6 +27,7 @@ fn push_unique_target(targets: &mut Vec<WatchTarget>, target: WatchTarget) {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn watch_coverage(
     every_path_resolved: bool,
     requested_directories: usize,
@@ -204,17 +67,6 @@ fn watch_target(path: &Path) -> Option<WatchTarget> {
         ancestor = next;
     }
     None
-}
-
-fn watch_mask() -> AddWatchFlags {
-    AddWatchFlags::IN_CLOSE_WRITE
-        | AddWatchFlags::IN_CREATE
-        | AddWatchFlags::IN_DELETE
-        | AddWatchFlags::IN_MOVED_FROM
-        | AddWatchFlags::IN_MOVED_TO
-        | AddWatchFlags::IN_ATTRIB
-        | AddWatchFlags::IN_DELETE_SELF
-        | AddWatchFlags::IN_MOVE_SELF
 }
 
 #[derive(Eq, PartialEq)]

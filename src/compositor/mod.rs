@@ -10,6 +10,7 @@ mod native_recovery;
 mod outputs;
 mod remembered_geometry;
 mod render_deadline;
+mod signals;
 mod snapshot;
 mod startup;
 pub(crate) mod xwayland;
@@ -25,11 +26,12 @@ use std::{
 
 use calloop::{
     EventLoop, RegistrationToken,
-    signals::Signal,
     timer::{TimeoutAction, Timer},
 };
 use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
 use tracing::{debug, error, info, trace, warn};
+
+use self::signals::Signal;
 
 use crate::{
     backend::{Backend, NativeRenderStatus},

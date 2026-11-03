@@ -10,6 +10,8 @@ mod diagnostics;
 mod handlers;
 mod icon;
 mod lifecycle;
+#[cfg(target_os = "linux")]
+mod process;
 mod selection;
 mod spawn;
 mod supervisor;
@@ -51,6 +53,7 @@ pub(super) struct XWaylandRuntime {
 pub(super) enum FailureCause {
     Spawn,
     Startup,
+    #[cfg(target_os = "linux")]
     ProcessExit,
     WaylandDisconnect,
     XwmDisconnect,
@@ -61,6 +64,7 @@ impl FailureCause {
         match self {
             Self::Spawn => "spawn",
             Self::Startup => "startup",
+            #[cfg(target_os = "linux")]
             Self::ProcessExit => "process_exit",
             Self::WaylandDisconnect => "wayland_disconnect",
             Self::XwmDisconnect => "xwm_disconnect",

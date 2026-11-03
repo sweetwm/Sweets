@@ -5,12 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use calloop::{
-    Interest, Mode, PostAction,
-    generic::Generic,
-    signals::{Signal, Signals},
-    timer::Timer,
-};
+use calloop::{Interest, Mode, PostAction, generic::Generic, timer::Timer};
 use smithay::{reexports::wayland_server::Display, wayland::socket::ListeningSocketSource};
 use tracing::{debug, info, warn};
 
@@ -26,7 +21,11 @@ use crate::{
     session::{ProcessLauncher, SessionManager},
 };
 
-use super::{ResultContext, Runtime, RuntimeData, native, xwayland::XWaylandRuntime};
+use super::{
+    ResultContext, Runtime, RuntimeData, native,
+    signals::{self, Signal, Signals},
+    xwayland::XWaylandRuntime,
+};
 
 struct StartupBackend {
     backend: Option<Backend>,
@@ -91,14 +90,16 @@ impl Runtime {
     ) -> Result<Self, super::RuntimeError> {
         let config = startup.config();
         let test_lid = crate::backend::test_lid::TestLid::from_env(mode == BackendMode::Native);
-        // block process signals before any worker or backend may create a
-        // thread. Otherwise SIGCHLD can bypass signalfd on an unblocked thread
-        // and completed session helpers remain unreaped until their timeout.
+        // install signal delivery before workers inherit the process signal state
         let mut watched = vec![Signal::SIGINT, Signal::SIGTERM, Signal::SIGCHLD];
         if test_lid.is_some() {
             watched.extend([Signal::SIGUSR1, Signal::SIGUSR2]);
         }
         let signals = Signals::new(&watched).context("creating the process signal source")?;
+        #[cfg(target_os = "freebsd")]
+        warn!(
+            "safe client process handles are unavailable on FreeBSD, force close and executable-based permission grants are refused"
+        );
         let display = Display::new().context("creating the Wayland display")?;
         let mut event_loop = calloop::EventLoop::try_new().context("creating the event loop")?;
         let xwayland = XWaylandRuntime::start(
@@ -314,13 +315,7 @@ impl Runtime {
             }
         };
 
-        event_loop
-            .handle()
-            .insert_source(signals, |event, _, state| {
-                state.handle_signal(event.signal());
-            })
-            .map_err(calloop::Error::from)
-            .context("registering process signals")?;
+        signals::install(signals, &event_loop.handle()).context("registering process signals")?;
 
         let session_timer = event_loop
             .handle()

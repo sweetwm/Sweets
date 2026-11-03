@@ -1,15 +1,14 @@
-use std::{collections::BTreeSet, ffi::OsString, fs, io, process::Stdio};
+use std::{ffi::OsString, io, process::Stdio};
 
 use calloop::{
-    Interest, LoopHandle, Mode, PostAction,
-    generic::Generic,
+    LoopHandle,
     timer::{TimeoutAction, Timer},
 };
 use smithay::{
     reexports::wayland_server::{Client, DisplayHandle},
     xwayland::XWayland,
 };
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
 use super::{
     FailureCause, InternalXWaylandIdentity, RestartAttempt, State, XWaylandRuntime,
@@ -175,7 +174,8 @@ fn spawn_generation(
     preferred_display: Option<u32>,
     generation: u64,
 ) -> io::Result<SpawnedGeneration> {
-    let children_before = direct_child_pids();
+    #[cfg(target_os = "linux")]
+    let children_before = super::process::direct_child_pids();
     let (source, client) = XWayland::spawn(
         display,
         preferred_display,
@@ -188,7 +188,8 @@ fn spawn_generation(
             data.insert_if_missing(|| InternalXWaylandIdentity { generation });
         },
     )?;
-    let process_pid = direct_child_pids()
+    #[cfg(target_os = "linux")]
+    let process_pid = super::process::direct_child_pids()
         .difference(&children_before)
         .next()
         .copied();
@@ -199,54 +200,16 @@ fn spawn_generation(
             state.handle_xwayland_event(event, generation, &callback_handle);
         })
         .map_err(|error| io::Error::other(error.to_string()))?;
-    let process_token = monitor_process(handle, process_pid, generation);
-    debug!(?process_pid, generation, "monitoring direct XWayland child");
+    #[cfg(target_os = "linux")]
+    let process_token = super::process::monitor_process(handle, process_pid, generation);
+    #[cfg(target_os = "freebsd")]
+    let process_token = None;
+    #[cfg(target_os = "linux")]
+    tracing::debug!(?process_pid, generation, "monitoring direct XWayland child");
     Ok(SpawnedGeneration {
         display_number,
         source_token,
         process_token,
         client,
     })
-}
-
-fn monitor_process(
-    handle: &LoopHandle<'static, State>,
-    process_pid: Option<i32>,
-    generation: u64,
-) -> Option<calloop::RegistrationToken> {
-    let pid = rustix::process::Pid::from_raw(process_pid?)?;
-    let pidfd = match rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::NONBLOCK) {
-        Ok(pidfd) => pidfd,
-        Err(error) => {
-            warn!(%error, pid = pid.as_raw_nonzero().get(), "could not monitor XWayland with pidfd");
-            return None;
-        }
-    };
-    let process_handle = handle.clone();
-    match handle.insert_source(
-        Generic::new(pidfd, Interest::READ, Mode::Level),
-        move |_, _, state| {
-            state.handle_xwayland_process_exit(generation, &process_handle);
-            Ok(PostAction::Remove)
-        },
-    ) {
-        Ok(token) => Some(token),
-        Err(error) => {
-            warn!(%error, pid = pid.as_raw_nonzero().get(), "could not register XWayland pidfd");
-            None
-        }
-    }
-}
-
-fn direct_child_pids() -> BTreeSet<i32> {
-    fs::read_to_string("/proc/thread-self/children")
-        .ok()
-        .into_iter()
-        .flat_map(|children| {
-            children
-                .split_whitespace()
-                .filter_map(|pid| pid.parse().ok())
-                .collect::<Vec<_>>()
-        })
-        .collect()
 }

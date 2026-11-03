@@ -8,11 +8,12 @@ use nix::sys::socket::{
     getsockopt,
     sockopt::{PeerCredentials, PeerPidfd},
 };
-use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
+use rustix::process::{Pid, PidfdFlags, pidfd_open, pidfd_send_signal};
 use tracing::debug;
 
-/// the process that connected one Wayland client, held as a pidfd, a
-/// signal can only ever reach that process, never a reused pid
+use super::ProcessSignal;
+
+/// holds the connecting process without allowing PID reuse
 #[derive(Debug)]
 pub(crate) struct ClientProcess {
     pidfd: OwnedFd,
@@ -29,9 +30,7 @@ impl ClientProcess {
                 return None;
             }
         };
-        // SO_PEERPIDFD names the process that connected even if it has since
-        // exited, and it needs Linux 6.5. Before that, pidfd_open right after
-        // accept is the closest equivalent
+        // SO_PEERPIDFD retains the connecting process even after it exits.
         let pidfd = getsockopt(stream, PeerPidfd).or_else(|_| {
             let raw = Pid::from_raw(pid).ok_or(nix::errno::Errno::ESRCH)?;
             pidfd_open(raw, PidfdFlags::empty())
@@ -79,29 +78,5 @@ impl ClientProcess {
             pidfd: self.pidfd.try_clone()?,
             pid: self.pid,
         })
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ProcessSignal {
-    Terminate,
-    Kill,
-}
-
-impl ProcessSignal {
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Terminate => "SIGTERM",
-            Self::Kill => "SIGKILL",
-        }
-    }
-}
-
-impl From<ProcessSignal> for Signal {
-    fn from(signal: ProcessSignal) -> Self {
-        match signal {
-            ProcessSignal::Terminate => Self::TERM,
-            ProcessSignal::Kill => Self::KILL,
-        }
     }
 }
