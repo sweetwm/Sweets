@@ -2,7 +2,7 @@ use xkbcommon::xkb::keysyms as key;
 
 use crate::binding::{
     Binding, BindingAction, BindingButton, BindingKey, BindingModifiers, BindingTrigger,
-    CycleDirection, DirectCommand, Direction, ModKey, ResizeAxis, ResizeDirection, SHIFT,
+    CycleDirection, Direction, ModKey, ResizeAxis, ResizeDirection, SHIFT,
 };
 
 /// evdev codes of the two buttons the built-in interactive grabs use
@@ -17,7 +17,7 @@ pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<Binding> {
         &mut bindings,
         base,
         key::KEY_Return,
-        BindingAction::Spawn(DirectCommand::new(vec!["foot".to_owned()])),
+        BindingAction::LaunchTerminal,
     );
     push(&mut bindings, base, key::KEY_q, BindingAction::Close);
     push(

@@ -1301,10 +1301,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         .iter()
         .find(|binding| binding.sequence() == [BindingTrigger::Key(terminal_key)])
         .map(sweets_config::Binding::action);
-    let Some(BindingAction::Spawn(command)) = terminal else {
-        panic!("emergency terminal binding is missing");
-    };
-    assert_eq!(command.argv(), ["foot"]);
+    assert_eq!(terminal, Some(&BindingAction::LaunchTerminal));
     let quit_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_q);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(quit_key)]
@@ -2641,7 +2638,7 @@ fn allow_when_locked_is_opt_in_per_binding() -> Result<(), sweets_config::Config
         binding.sequence() == [BindingTrigger::Key(unlocked)] && !binding.allows_when_locked()
     }));
 
-    // every emergency binding stays denied, including the terminal spawn
+    // emergency bindings remain denied, including automatic terminal selection
     assert!(
         loaded
             .bindings()
@@ -2668,6 +2665,7 @@ fn allow_when_locked_is_opt_in_per_binding() -> Result<(), sweets_config::Config
 fn allow_when_locked_is_rejected_outside_a_single_key_spawn() {
     let cases: &[&[u8]] = &[
         br#"sweets.bind("MOD+q", "close", { allow_when_locked = true })"#,
+        br#"sweets.bind("MOD+Return", "launch_terminal", { allow_when_locked = true })"#,
         br#"sweets.bind("MOD+Shift+q", "quit", { allow_when_locked = true })"#,
         br#"sweets.bind("MOD+1", "workspace", 1, { allow_when_locked = true })"#,
         br#"sweets.bind("MOD+b f", "spawn", { "foot" }, { allow_when_locked = true })"#,

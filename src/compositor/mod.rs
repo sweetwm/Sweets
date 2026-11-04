@@ -14,6 +14,7 @@ mod render_deadline;
 mod signals;
 mod snapshot;
 mod startup;
+mod terminal;
 pub(crate) mod xwayland;
 
 use std::{
@@ -202,6 +203,8 @@ pub(crate) struct RuntimeData {
     _notify_worker: NotifyWorker,
     notify_loader: NotifyLoader,
     processes: ProcessLauncher,
+    terminal_worker: crate::session::terminal::TerminalWorker,
+    pending_terminal: Option<terminal::PendingTerminal>,
     session: SessionManager,
     xwayland: xwayland::XWaylandRuntime,
     active_config: ActiveConfig,
@@ -233,6 +236,7 @@ pub(crate) struct RuntimeData {
 
 impl RuntimeData {
     fn shutdown_background_workers(&mut self) {
+        self.terminal_worker.shutdown();
         self.config_watcher.shutdown();
         self.config_reloader.shutdown();
         if let Some(writer) = &mut self.geometry_writer {
@@ -430,6 +434,7 @@ impl State {
                         }
                     }
                 }
+                input::Action::LaunchTerminal => self.request_terminal(queued.requested_at),
                 input::Action::Spawn(command) => {
                     let token = self.mint_spawn_token(command.opening());
                     let launched = self.processes.launch(
