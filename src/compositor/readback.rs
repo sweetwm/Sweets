@@ -1,5 +1,6 @@
 use std::{
     collections::VecDeque,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -15,11 +16,12 @@ const COPY_CHUNK_BYTES: usize = 1024 * 1024;
 
 struct ReadbackJob {
     request: CaptureRequest,
-    mapping: GlesMapping,
+    mapping: Rc<GlesMapping>,
     generation: u64,
     offset: usize,
     length: usize,
     started: Instant,
+    submitted_at: Instant,
     longest_chunk: Duration,
 }
 
@@ -33,7 +35,8 @@ impl State {
     pub(super) fn queue_capture_readback(
         &mut self,
         request: CaptureRequest,
-        mapping: GlesMapping,
+        mapping: Rc<GlesMapping>,
+        submitted_at: Instant,
         loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
         if self.capture_readbacks.ping.is_none() {
@@ -49,15 +52,24 @@ impl State {
             return Ok(());
         };
         let generation = self.capture_engine.generation();
-        self.capture_readbacks.jobs.push_back(ReadbackJob {
-            request,
-            mapping,
-            generation,
-            offset: 0,
-            length,
-            started: Instant::now(),
-            longest_chunk: Duration::ZERO,
-        });
+        let jobs = &mut self.capture_readbacks.jobs;
+        let position = jobs
+            .iter()
+            .position(|job| job.submitted_at > submitted_at)
+            .unwrap_or(jobs.len());
+        jobs.insert(
+            position,
+            ReadbackJob {
+                request,
+                mapping,
+                generation,
+                offset: 0,
+                length,
+                started: Instant::now(),
+                submitted_at,
+                longest_chunk: Duration::ZERO,
+            },
+        );
         // CPU copies retain the same bounded slots as pending GPU fences
         self.capture_engine.begin_sync();
         self.wake_capture_readback();

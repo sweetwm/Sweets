@@ -1,4 +1,4 @@
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, rc::Rc};
 
 use smithay::{
     backend::{
@@ -67,7 +67,7 @@ pub(crate) fn capture_display_frame(
         .context("finishing displayed-frame readback fence")?;
     Ok(Some(CaptureOutcome::Captured {
         sync: Some(sync),
-        readback: Some(mapping),
+        readback: Some(Rc::new(mapping)),
     }))
 }
 
@@ -169,7 +169,7 @@ pub(crate) fn render_capture(
                 .context("finishing capture readback fence")?;
             Ok(CaptureOutcome::Captured {
                 sync: Some(sync),
-                readback: Some(mapping),
+                readback: Some(Rc::new(mapping)),
             })
         }
     }
@@ -278,5 +278,23 @@ mod tests {
             Size::<i32, Buffer>::from((1919, 1080)),
             false,
         ));
+    }
+
+    #[test]
+    fn cursor_free_reuse_respects_output_edges_and_hidden_state() {
+        use smithay::input::pointer::{CursorIcon, CursorImageStatus};
+
+        let mut cursor = super::CursorSnapshot {
+            location: (2560.0, 0.0).into(),
+            image: CursorImageStatus::Named(CursorIcon::Default),
+            theme: crate::cursor::CursorThemeSnapshot::empty(),
+            dnd_icon: None,
+        };
+        let left = smithay::utils::Rectangle::new((0, 0).into(), (2560, 1440).into());
+        let right = smithay::utils::Rectangle::new((2560, 0).into(), (2560, 1440).into());
+        assert!(cursor.is_absent_on(left));
+        assert!(!cursor.is_absent_on(right));
+        cursor.image = CursorImageStatus::Hidden;
+        assert!(cursor.is_absent_on(right));
     }
 }
