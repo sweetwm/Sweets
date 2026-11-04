@@ -432,6 +432,7 @@ impl Runtime {
         compositor.install_runtime(RuntimeData {
             backend,
             capture_fences: Default::default(),
+            capture_readbacks: Default::default(),
             snapshot_fences: Vec::new(),
             capture_engine: CaptureEngine::default(),
             processes,

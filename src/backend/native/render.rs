@@ -311,6 +311,7 @@ impl NativeBackend {
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
         mapping: &GlesMapping,
+        range: std::ops::Range<usize>,
     ) -> Result<bool, CaptureRenderError> {
         for device in self.devices.values_mut() {
             if !device
@@ -319,7 +320,7 @@ impl NativeBackend {
             {
                 continue;
             }
-            return device.finish_capture_readback(target, buffer, mapping);
+            return device.finish_capture_readback(target, buffer, mapping, range);
         }
         Ok(false)
     }

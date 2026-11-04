@@ -672,16 +672,19 @@ impl Backend {
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
         mapping: &GlesMapping,
+        range: std::ops::Range<usize>,
     ) -> Result<bool, CaptureRenderError> {
         match self {
             Self::Headless(backend) => backend
-                .finish_capture_readback(target, buffer, mapping)
+                .finish_capture_readback(target, buffer, mapping, range)
                 .map(|()| true),
             Self::Nested(backend) if backend.output().name() == target.output_name => backend
-                .finish_capture_readback(target, buffer, mapping)
+                .finish_capture_readback(target, buffer, mapping, range)
                 .map(|()| true),
             Self::Nested(_) => Ok(false),
-            Self::Native(backend) => backend.finish_capture_readback(target, buffer, mapping),
+            Self::Native(backend) => {
+                backend.finish_capture_readback(target, buffer, mapping, range)
+            }
         }
     }
 }

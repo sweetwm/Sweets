@@ -180,12 +180,13 @@ pub(crate) fn finish_capture_readback(
     target: &CaptureTarget,
     buffer: &CaptureBuffer,
     mapping: &GlesMapping,
+    range: std::ops::Range<usize>,
 ) -> Result<(), CaptureRenderError> {
     let pixels = renderer
         .map_texture(mapping)
         .context("mapping capture texture")?;
     buffer
-        .write_shm(target, pixels)
+        .write_shm(target, pixels, range)
         .context("writing capture SHM buffer")
 }
 
