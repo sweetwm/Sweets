@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use smithay::{
     backend::allocator::{Buffer as AllocatorBuffer, dmabuf::Dmabuf},
     reexports::wayland_server::{
@@ -54,6 +56,7 @@ impl CaptureBuffer {
         &self,
         target: &CaptureTarget,
         pixels: &[u8],
+        range: Range<usize>,
     ) -> Result<(), CaptureError> {
         let Self::Shm(resource) = self else {
             return Ok(());
@@ -62,6 +65,9 @@ impl CaptureBuffer {
         with_buffer_contents_mut(resource, |pointer, length, data| {
             validate_shm_layout(size, target.shm_format(), length, data)?;
             let row_bytes = row_bytes(size)?;
+            if row_bytes == 0 {
+                return Err(CaptureError::InvalidBuffer);
+            }
             let height = usize::try_from(size.h).map_err(|_| CaptureError::InvalidBuffer)?;
             let source_len = row_bytes
                 .checked_mul(height)
@@ -70,32 +76,32 @@ impl CaptureBuffer {
                 return Err(CaptureError::InvalidBuffer);
             }
             let offset = usize::try_from(data.offset).map_err(|_| CaptureError::InvalidBuffer)?;
-            let stride = usize::try_from(data.stride).map_err(|_| CaptureError::InvalidBuffer)?;
-            for row in 0..height {
-                let source_start = row
-                    .checked_mul(row_bytes)
-                    .ok_or(CaptureError::BufferTooLarge)?;
-                let destination_start = offset
-                    .checked_add(
-                        row.checked_mul(stride)
-                            .ok_or(CaptureError::BufferTooLarge)?,
-                    )
-                    .ok_or(CaptureError::BufferTooLarge)?;
-                // sAFETY: Smithay grants mutable access to this SHM mapping for
-                // the callback lifetime. `validate_shm_layout` proves every
-                // destination row is within `length`; source bounds are checked
-                // above and rows do not overlap.
+            if range.end > source_len {
+                return Err(CaptureError::InvalidBuffer);
+            }
+            let destination_start = offset
+                .checked_add(range.start)
+                .ok_or(CaptureError::BufferTooLarge)?;
+            let pixels = pixels.get(range).ok_or(CaptureError::InvalidBuffer)?;
+            // Large memcpy calls make the first GPU-mapped read much slower
+            // on some drivers. Keep row-sized transfers within each chunk.
+            let mut written = 0;
+            for row in pixels.chunks(row_bytes) {
+                // SAFETY: tightly packed stride and the checked range prove
+                // both bounds. The renderer mapping is separate from SHM;
+                // Smithay guards client SIGBUS for this callback's lifetime.
                 #[expect(
                     unsafe_code,
-                    reason = "writing Smithay's raw SHM mapping is a raw pointer copy; the invariant is stated above"
+                    reason = "writing Smithay's raw SHM mapping requires a pointer copy"
                 )]
                 unsafe {
                     std::ptr::copy_nonoverlapping(
-                        pixels.as_ptr().add(source_start),
-                        pointer.add(destination_start),
-                        row_bytes,
+                        row.as_ptr(),
+                        pointer.add(destination_start + written),
+                        row.len(),
                     );
                 }
+                written += row.len();
             }
             Ok(())
         })

@@ -494,8 +494,9 @@ impl HeadlessBackend {
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
         mapping: &GlesMapping,
+        range: std::ops::Range<usize>,
     ) -> Result<(), CaptureRenderError> {
-        finish_capture_readback(&mut self.renderer, target, buffer, mapping)
+        finish_capture_readback(&mut self.renderer, target, buffer, mapping, range)
     }
 
     /// renders one output into its offscreen target

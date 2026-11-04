@@ -259,12 +259,10 @@ impl State {
         loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
         let Some(sync) = sync else {
-            self.finish_capture_request(request, readback);
-            return Ok(());
+            return self.finish_capture_request(request, readback, loop_handle);
         };
         if sync.is_reached() {
-            self.finish_capture_request(request, readback);
-            return Ok(());
+            return self.finish_capture_request(request, readback, loop_handle);
         }
 
         let generation = self.capture_engine.generation();
@@ -363,7 +361,9 @@ impl State {
             self.capture_authorized(),
             self.capture_target_available(&request.target),
         ) {
-            self.finish_capture_request(request, readback);
+            if let Err(error) = self.finish_capture_request(request, readback, loop_handle) {
+                self.fatal_error = Some(error);
+            }
         } else {
             request.fail(true);
         }
@@ -410,30 +410,17 @@ impl State {
         &mut self,
         request: crate::protocol::CaptureRequest,
         readback: Option<smithay::backend::renderer::gles::GlesMapping>,
-    ) {
+        loop_handle: &calloop::LoopHandle<'static, State>,
+    ) -> Result<(), RuntimeError> {
         let Some(readback) = readback else {
             request.success(true);
-            return;
+            return Ok(());
         };
-        match self
-            .backend
-            .finish_capture_readback(&request.target, &request.buffer, &readback)
-        {
-            Ok(true) => request.success(true),
-            Ok(false) => request.fail(true),
-            Err(error) => {
-                warn!(
-                    output = request.target.output_name,
-                    %error,
-                    "screen capture readback failed"
-                );
-                request.fail(false);
-            }
-        }
+        self.queue_capture_readback(request, readback, loop_handle)
     }
 }
 
-fn capture_completion_is_current(
+pub(super) fn capture_completion_is_current(
     current_generation: u64,
     submitted_generation: u64,
     authorized: bool,

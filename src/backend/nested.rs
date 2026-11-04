@@ -393,8 +393,9 @@ impl NestedBackend {
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
         mapping: &GlesMapping,
+        range: std::ops::Range<usize>,
     ) -> Result<(), CaptureRenderError> {
-        finish_capture_readback(self.graphics.renderer(), target, buffer, mapping)
+        finish_capture_readback(self.graphics.renderer(), target, buffer, mapping, range)
     }
 
     pub(crate) fn resize(&mut self, size: Size<i32, smithay::utils::Physical>) {

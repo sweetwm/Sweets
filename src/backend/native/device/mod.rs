@@ -299,8 +299,9 @@ impl NativeDrmDevice {
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
         mapping: &GlesMapping,
+        range: std::ops::Range<usize>,
     ) -> Result<bool, CaptureRenderError> {
-        finish_capture_readback(self.gpu.renderer(), target, buffer, mapping).map(|()| true)
+        finish_capture_readback(self.gpu.renderer(), target, buffer, mapping, range).map(|()| true)
     }
 
     pub(super) fn set_background(&mut self, background: &sweets_config::Background) {

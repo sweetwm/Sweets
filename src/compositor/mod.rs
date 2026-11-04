@@ -8,6 +8,7 @@ mod lid;
 mod native;
 mod native_recovery;
 mod outputs;
+mod readback;
 mod remembered_geometry;
 mod render_deadline;
 mod signals;
@@ -194,6 +195,7 @@ pub(crate) struct RuntimeData {
     // keep submitted capture jobs after the backend so Rust's declaration-order
     // field drop releases the renderer before any timed-out client buffer.
     capture_fences: capture::CaptureFenceJobs,
+    capture_readbacks: readback::CaptureReadbacks,
     snapshot_fences: Vec<snapshot::SnapshotFenceJob>,
     capture_engine: CaptureEngine,
     _cursor_worker: CursorWorker,
