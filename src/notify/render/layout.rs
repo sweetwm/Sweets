@@ -76,7 +76,7 @@ pub(super) fn measure(
     let shared_width = row_content_width.saturating_sub(title_hint_gap).max(1);
     let title_probe = single_line_layout(
         &context,
-        "Sweets configuration error",
+        content.title,
         &title_font,
         shared_width,
         EllipsizeMode::End,
@@ -91,7 +91,7 @@ pub(super) fn measure(
         .max(1);
     let title = single_line_layout(
         &context,
-        "Sweets configuration error",
+        content.title,
         &title_font,
         title_width,
         EllipsizeMode::End,
@@ -102,7 +102,7 @@ pub(super) fn measure(
         .max(1);
     let hint = single_line_layout(
         &context,
-        "Fix the configuration to clear · MOD+Shift+E dismisses",
+        content.hint,
         &small_font,
         hint_width,
         EllipsizeMode::Start,

@@ -15,6 +15,7 @@ use tracing::{info, warn};
 
 mod environment;
 mod shutdown;
+mod terminal;
 
 use environment::owned_environment;
 

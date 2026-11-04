@@ -258,7 +258,7 @@ impl DirectCommand {
 
     pub fn program(&self) -> &str {
         // private constructor is used only after the parser has validated
-        // a non-empty argv or by the non-empty emergency terminal binding
+        // a non-empty argv
         &self.argv[0]
     }
 
@@ -285,6 +285,7 @@ pub enum BindingAction {
     /// consumes a press-triggered keyboard binding without a desktop action
     Noop,
     Spawn(DirectCommand),
+    LaunchTerminal,
     Close,
     /// requests a polite close of the held recent-switcher selection without focusing it
     CloseRecentSelection,

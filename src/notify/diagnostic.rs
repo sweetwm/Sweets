@@ -11,6 +11,8 @@ const ELLIPSIS: &str = "…";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ConfigErrorBarContent {
+    pub(super) title: &'static str,
+    pub(super) hint: &'static str,
     pub(super) badge: &'static str,
     pub(super) source: Option<String>,
     pub(super) message: String,
@@ -36,6 +38,14 @@ impl ConfigErrorBarContent {
         Self::new("SHADER ERROR", Some(path), &error.to_string())
     }
 
+    pub(crate) fn terminal_error(message: &str) -> Self {
+        Self {
+            title: "Sweets terminal error",
+            hint: "Install a terminal or set MOD+Return · MOD+Shift+E dismisses",
+            ..Self::new("TERMINAL ERROR", None, message)
+        }
+    }
+
     fn new(badge: &'static str, path: Option<&Path>, detail: &str) -> Self {
         let (line, message) = split_lua_location(detail);
         let source = path.map(|path| source_label(path, line));
@@ -46,6 +56,8 @@ impl ConfigErrorBarContent {
             bounded_text(message.trim(), MESSAGE_BYTES, TRUNCATION_SUFFIX)
         };
         let content = Self {
+            title: "Sweets configuration error",
+            hint: "Fix the configuration to clear · MOD+Shift+E dismisses",
             badge,
             source,
             message,
@@ -56,7 +68,9 @@ impl ConfigErrorBarContent {
     }
 
     fn display_bytes(&self) -> usize {
-        self.badge.len()
+        self.title.len()
+            + self.hint.len()
+            + self.badge.len()
             + self.source.as_ref().map_or(0, String::len)
             + self.message.len()
             + self.path.as_ref().map_or(0, String::len)

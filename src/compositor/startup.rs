@@ -425,6 +425,19 @@ impl Runtime {
             x11_display,
         );
         processes.retain_managed_environment(session.tracked_environment());
+        let (terminal_worker, terminal_results) = crate::session::terminal::TerminalWorker::start()
+            .context("starting terminal selection worker")?;
+        event_loop
+            .handle()
+            .insert_source(terminal_results, |event, _, state| match event {
+                calloop::channel::Event::Msg(selected) => state.complete_terminal(selected),
+                calloop::channel::Event::Closed => {
+                    state.complete_terminal(None);
+                    warn!("terminal selection worker result channel closed");
+                }
+            })
+            .map_err(calloop::Error::from)
+            .context("registering terminal selection results")?;
         let explicit_sync_device = backend.explicit_sync_device();
         compositor.sync_explicit_sync_device(explicit_sync_device);
         let (backend, native_sources) = backend.into_parts();
@@ -436,6 +449,8 @@ impl Runtime {
             snapshot_fences: Vec::new(),
             capture_engine: CaptureEngine::default(),
             processes,
+            terminal_worker,
+            pending_terminal: None,
             _cursor_worker: cursor_worker,
             _notify_worker: notify_worker,
             notify_loader,

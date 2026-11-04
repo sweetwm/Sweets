@@ -182,8 +182,9 @@ is
 unless the configuration changes it.
 .Bl -tag -width "MOD+Shift+H/J/K/L"
 .It MOD+Return
-Open
-.Xr foot 1 .
+Open an installed terminal automatically.
+Use xdg-terminal-exec preferences when available, then known terminal fallbacks.
+Set a preferred terminal by overriding MOD+Return in sweets.lua.
 .It MOD+Q
 Close the focused window.
 .It MOD+Shift+Q

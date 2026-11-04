@@ -290,6 +290,10 @@ sweets.bind("MOD+Shift+W", "cycle_layout_reverse")
 sweets.bind("MOD+U", "reset_layout")
 sweets.bind("MOD+Shift+U", "reset_all_layouts")
 
+-- Open an installed terminal automatically. Set your favorite in your user config:
+-- sweets.bind("MOD+Return", "spawn", { "kitty" })
+sweets.bind("MOD+Return", "launch_terminal")
+
 -- Shortcut control
 
 sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
