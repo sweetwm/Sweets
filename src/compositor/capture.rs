@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     os::fd::OwnedFd,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -10,9 +11,9 @@ use calloop::{
     timer::{TimeoutAction, Timer},
 };
 use smithay::backend::renderer::{gles::GlesMapping, sync::SyncPoint};
-use tracing::{error, warn};
+use tracing::{debug, error, warn};
 
-use crate::capture::{CaptureMode, CaptureOutcome, MAX_PENDING_CAPTURES};
+use crate::capture::{BatchReadbacks, CaptureMode, CaptureOutcome, MAX_PENDING_CAPTURES};
 
 use super::{ResultContext, RuntimeError, State};
 
@@ -40,8 +41,9 @@ impl CaptureFenceWait {
 pub(super) struct CaptureFencePayload {
     request: crate::protocol::CaptureRequest,
     sync: SyncPoint,
-    readback: Option<GlesMapping>,
+    readback: Option<Rc<GlesMapping>>,
     generation: u64,
+    submitted_at: Instant,
 }
 
 struct CaptureFenceJob<T> {
@@ -168,10 +170,9 @@ impl State {
         &mut self,
         loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
-        let output_names = self
-            .backend
-            .outputs()
-            .into_iter()
+        let outputs = self.backend.outputs();
+        let output_names = outputs
+            .iter()
             .map(|(output, _)| output.name())
             .collect::<Vec<_>>();
         let active_streams = self.active_capture_damage_streams();
@@ -189,9 +190,44 @@ impl State {
             return Ok(());
         }
         let cursor = self.cursor_snapshot();
+        // No client dispatch occurs before this batch's submissions finish.
+        let mut batch = BatchReadbacks::default();
         for request in requests {
             if self.capture_engine.in_flight() == MAX_PENDING_CAPTURES {
                 self.requeue_capture(request);
+                continue;
+            }
+            let submitted_at = Instant::now();
+            let mut target = request.target.clone();
+            if target.view_id().is_none()
+                && let Some((output, size)) = outputs
+                    .iter()
+                    .find(|(output, _)| output.name() == target.output_name)
+                && cursor.is_absent_on(crate::rendering::output_geometry(
+                    output.current_location(),
+                    *size,
+                ))
+            {
+                target.include_cursor = false;
+            }
+            let share_readback = request.mode == CaptureMode::Immediate
+                && target.view_id().is_none()
+                && request.buffer.dmabuf().is_none();
+            if share_readback
+                && let Some(CaptureOutcome::Captured { sync, readback }) =
+                    batch.get(&target, request.kind)
+            {
+                debug!(
+                    output = target.output_name,
+                    "reused capture pixels within the pending batch"
+                );
+                self.complete_capture_after_sync(
+                    request,
+                    sync,
+                    readback,
+                    submitted_at,
+                    loop_handle,
+                )?;
                 continue;
             }
             let purpose = crate::capture::ScenePurpose::Capture(request.kind);
@@ -208,34 +244,50 @@ impl State {
             // a blocked scene is not the displayed one, so the reusable
             // displayed frame must not serve it
             let reuse_display = !scene.blocked;
+            let render_started = Instant::now();
             let outcome = match request.mode {
                 CaptureMode::Immediate => self.backend.capture(
                     &scene.elements,
                     &capture_cursor,
-                    &request.target,
+                    &target,
                     &request.buffer,
                     None,
                     reuse_display,
                 ),
                 CaptureMode::Damage(stream) => {
                     let runtime = &mut **self;
-                    let tracker = runtime.capture_engine.tracker(stream, &request.target);
+                    let tracker = runtime.capture_engine.tracker(stream, &target);
                     runtime.backend.capture(
                         &scene.elements,
                         &capture_cursor,
-                        &request.target,
+                        &target,
                         &request.buffer,
                         Some(tracker),
                         reuse_display,
                     )
                 }
             };
+            debug!(
+                output = request.target.output_name,
+                cursor = target.include_cursor,
+                elapsed_us = render_started.elapsed().as_micros(),
+                "submitted capture pixels"
+            );
+            if share_readback && let Ok(Some(outcome)) = &outcome {
+                batch.insert(target, request.kind, outcome);
+            }
             match outcome {
                 Ok(Some(CaptureOutcome::NoDamage)) => {
                     self.requeue_capture(request);
                 }
                 Ok(Some(CaptureOutcome::Captured { sync, readback })) => {
-                    self.complete_capture_after_sync(request, sync, readback, loop_handle)?;
+                    self.complete_capture_after_sync(
+                        request,
+                        sync,
+                        readback,
+                        submitted_at,
+                        loop_handle,
+                    )?;
                 }
                 Ok(None) => request.fail(true),
                 Err(error) => {
@@ -248,21 +300,55 @@ impl State {
                 }
             }
         }
+        self.complete_ready_capture_fences(None, loop_handle);
         Ok(())
+    }
+
+    fn complete_ready_capture_fences(
+        &mut self,
+        active: Option<CaptureFenceId>,
+        loop_handle: &calloop::LoopHandle<'static, State>,
+    ) {
+        let mut ready = self
+            .capture_fences
+            .jobs
+            .iter()
+            .filter(|(id, job)| {
+                !job.timed_out && (Some(**id) == active || job.payload.sync.is_reached())
+            })
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>();
+        ready.sort_unstable_by_key(|id| id.0);
+        for id in ready {
+            // active callback retires itself, other reached watchers can
+            // be removed before their callbacks run
+            if Some(id) != active
+                && let Some(token) = self
+                    .capture_fences
+                    .jobs
+                    .get_mut(&id)
+                    .and_then(|job| job.completion_token.take())
+            {
+                loop_handle.remove(token);
+            }
+            self.complete_fenced_capture(id, loop_handle);
+        }
     }
 
     fn complete_capture_after_sync(
         &mut self,
         request: crate::protocol::CaptureRequest,
         sync: Option<SyncPoint>,
-        readback: Option<GlesMapping>,
+        readback: Option<Rc<GlesMapping>>,
+        submitted_at: Instant,
         loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
         let Some(sync) = sync else {
-            return self.finish_capture_request(request, readback, loop_handle);
+            return self.finish_capture_request(request, readback, submitted_at, loop_handle);
         };
         if sync.is_reached() {
-            return self.finish_capture_request(request, readback, loop_handle);
+            self.complete_ready_capture_fences(None, loop_handle);
+            return self.finish_capture_request(request, readback, submitted_at, loop_handle);
         }
 
         let generation = self.capture_engine.generation();
@@ -274,6 +360,7 @@ impl State {
                 sync,
                 readback,
                 generation,
+                submitted_at,
             },
             output,
             wait,
@@ -287,7 +374,7 @@ impl State {
                 .insert_source(
                     Generic::new(sync_fd, Interest::READ, Mode::OneShot),
                     move |_, _, state| {
-                        state.complete_fenced_capture(id, &completion_handle);
+                        state.complete_ready_capture_fences(Some(id), &completion_handle);
                         Ok(PostAction::Remove)
                     },
                 )
@@ -333,7 +420,7 @@ impl State {
         if !job.payload.sync.is_reached() {
             return TimeoutAction::ToDuration(CAPTURE_FENCE_POLL_INTERVAL);
         }
-        self.complete_fenced_capture(id, loop_handle);
+        self.complete_ready_capture_fences(Some(id), loop_handle);
         TimeoutAction::Drop
     }
 
@@ -352,6 +439,7 @@ impl State {
             request,
             readback,
             generation,
+            submitted_at,
             ..
         } = job.payload;
         self.capture_engine.finish_sync();
@@ -361,7 +449,9 @@ impl State {
             self.capture_authorized(),
             self.capture_target_available(&request.target),
         ) {
-            if let Err(error) = self.finish_capture_request(request, readback, loop_handle) {
+            if let Err(error) =
+                self.finish_capture_request(request, readback, submitted_at, loop_handle)
+            {
                 self.fatal_error = Some(error);
             }
         } else {
@@ -409,14 +499,15 @@ impl State {
     fn finish_capture_request(
         &mut self,
         request: crate::protocol::CaptureRequest,
-        readback: Option<smithay::backend::renderer::gles::GlesMapping>,
+        readback: Option<Rc<GlesMapping>>,
+        submitted_at: Instant,
         loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
         let Some(readback) = readback else {
             request.success(true);
             return Ok(());
         };
-        self.queue_capture_readback(request, readback, loop_handle)
+        self.queue_capture_readback(request, readback, submitted_at, loop_handle)
     }
 }
 

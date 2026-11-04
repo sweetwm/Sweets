@@ -1,7 +1,8 @@
+mod batch;
 mod buffer;
 mod target;
 
-use std::{collections::HashMap, error::Error, fmt};
+use std::{collections::HashMap, error::Error, fmt, rc::Rc};
 
 use smithay::backend::{
     allocator::{Fourcc, format::FormatSet},
@@ -9,6 +10,7 @@ use smithay::backend::{
     renderer::{damage::OutputDamageTracker, gles::GlesMapping, sync::SyncPoint},
 };
 
+pub(crate) use batch::BatchReadbacks;
 pub(crate) use buffer::CaptureBuffer;
 pub(crate) use target::{CaptureSource, CaptureTarget};
 
@@ -44,11 +46,11 @@ pub(crate) enum CaptureMode {
     Damage(u64),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum CaptureOutcome {
     Captured {
         sync: Option<SyncPoint>,
-        readback: Option<GlesMapping>,
+        readback: Option<Rc<GlesMapping>>,
     },
     NoDamage,
 }

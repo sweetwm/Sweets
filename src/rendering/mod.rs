@@ -153,6 +153,14 @@ pub(crate) struct CursorSnapshot {
     pub(crate) dnd_icon: Option<DndIconSnapshot>,
 }
 
+impl CursorSnapshot {
+    pub(crate) fn is_absent_on(&self, geometry: Rectangle<i32, Logical>) -> bool {
+        self.dnd_icon.is_none()
+            && (matches!(self.image, CursorImageStatus::Hidden)
+                || !output_holds_cursor(geometry, self.location))
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct DndIconSnapshot {
     pub(crate) surface: WlSurface,
