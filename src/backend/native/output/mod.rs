@@ -63,6 +63,7 @@ pub(super) struct ConnectorCandidate {
     pub(super) subpixel: Subpixel,
     pub(super) modes: Vec<Mode>,
     pub(super) compatible_crtcs: Vec<crtc::Handle>,
+    pub(super) kernel_crtc: Option<crtc::Handle>,
 }
 
 pub(super) struct InitialOutputState {

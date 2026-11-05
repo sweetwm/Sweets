@@ -1,4 +1,5 @@
 mod config;
+mod crtc;
 
 use std::{
     iter::zip,
@@ -15,7 +16,7 @@ use smithay::{
         session::{Session, libseat},
     },
     reexports::{
-        drm::control::{Device as ControlDevice, crtc},
+        drm::control::{Device as ControlDevice, crtc::Handle as CrtcHandle},
         rustix::fs::OFlags,
     },
     utils::DeviceFd,
@@ -317,7 +318,7 @@ impl NativeDrmDevice {
         }
     }
 
-    pub(super) fn output_for_crtc_mut(&mut self, crtc: crtc::Handle) -> Option<&mut NativeOutput> {
+    pub(super) fn output_for_crtc_mut(&mut self, crtc: CrtcHandle) -> Option<&mut NativeOutput> {
         self.outputs.iter_mut().find(|output| output.crtc() == crtc)
     }
 

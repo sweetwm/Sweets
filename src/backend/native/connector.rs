@@ -56,6 +56,7 @@ pub(super) fn discover_connectors(
         let name = connector_name(&connector);
         log_connector(device_id, path, &name, &connector, default_mode);
         let edid = super::edid::read(drm, *handle, &name);
+        let (compatible_crtcs, kernel_crtc) = connector_crtcs(drm, &resources, &connector, path)?;
         connectors.push(ConnectorCandidate {
             handle: *handle,
             identity: edid.identity,
@@ -65,7 +66,8 @@ pub(super) fn discover_connectors(
             physical_size_mm: connector.size(),
             subpixel: connector.subpixel().into(),
             modes: connector.modes().to_vec(),
-            compatible_crtcs: compatible_crtcs(drm, &resources, &connector, path)?,
+            compatible_crtcs,
+            kernel_crtc,
         });
     }
 
@@ -79,27 +81,32 @@ pub(super) fn discover_connectors(
     Ok(connectors)
 }
 
-fn compatible_crtcs(
+fn connector_crtcs(
     drm: &DrmDevice,
     resources: &ResourceHandles,
     connector: &connector::Info,
     path: &Path,
-) -> Result<Vec<crtc::Handle>, NativeBackendError> {
+) -> Result<(Vec<crtc::Handle>, Option<crtc::Handle>), NativeBackendError> {
     let mut compatible = Vec::new();
-    for encoder in connector.encoders() {
+    let mut kernel_crtc = None;
+    for handle in connector.encoders() {
         let encoder =
-            drm.get_encoder(*encoder)
+            drm.get_encoder(*handle)
                 .map_err(|source| NativeBackendError::InspectDrm {
                     path: path.to_path_buf(),
                     source,
                 })?;
+        if Some(*handle) == connector.current_encoder() {
+            kernel_crtc = encoder.crtc();
+        }
         for crtc in resources.filter_crtcs(encoder.possible_crtcs()) {
             if !compatible.contains(&crtc) {
                 compatible.push(crtc);
             }
         }
     }
-    Ok(compatible)
+    let kernel_crtc = kernel_crtc.filter(|crtc| compatible.contains(crtc));
+    Ok((compatible, kernel_crtc))
 }
 
 fn select_mode(modes: &[Mode]) -> Option<Mode> {
