@@ -418,7 +418,7 @@ fn allocate_crtcs(
     desired: &[DesiredOutputState],
     current: &[NativeOutput],
 ) -> Result<Vec<(String, crtc::Handle)>, NativeBackendError> {
-    let mut enabled = candidates
+    let enabled = candidates
         .iter()
         .filter(|candidate| {
             desired
@@ -426,45 +426,26 @@ fn allocate_crtcs(
                 .any(|output| output.name == candidate.name && output.enabled)
         })
         .collect::<Vec<_>>();
-    enabled.sort_by_key(|candidate| candidate.compatible_crtcs.len());
-    let mut assignments = Vec::new();
-    if assign_crtcs(&enabled, current, 0, &mut assignments) {
-        return Ok(assignments);
-    }
-    Err(NativeBackendError::NoCrtc {
+    // unmanaged disabled connectors can retain KMS routes inherited at startup
+    let occupied = candidates
+        .iter()
+        .filter(|candidate| {
+            !enabled.iter().any(|enabled| enabled.name == candidate.name)
+                && !current.iter().any(|output| output.name() == candidate.name)
+        })
+        .filter_map(|candidate| candidate.kernel_crtc)
+        .collect::<Vec<_>>();
+    let current = current
+        .iter()
+        .map(|output| (output.name(), output.crtc()))
+        .collect::<Vec<_>>();
+    super::crtc::allocate(&enabled, &current, &occupied).ok_or_else(|| NativeBackendError::NoCrtc {
         output: enabled
-            .first()
+            .iter()
+            .min_by_key(|candidate| candidate.compatible_crtcs.len())
             .map(|candidate| candidate.name.clone())
             .unwrap_or_else(|| "unknown".to_owned()),
     })
-}
-
-fn assign_crtcs(
-    candidates: &[&crate::backend::native::output::ConnectorCandidate],
-    current: &[NativeOutput],
-    index: usize,
-    assignments: &mut Vec<(String, crtc::Handle)>,
-) -> bool {
-    let Some(candidate) = candidates.get(index) else {
-        return true;
-    };
-    let preferred = current
-        .iter()
-        .find(|output| output.name() == candidate.name)
-        .map(NativeOutput::crtc);
-    let mut crtcs = candidate.compatible_crtcs.clone();
-    crtcs.sort_by_key(|crtc| Some(*crtc) != preferred);
-    for crtc in crtcs {
-        if assignments.iter().any(|(_, assigned)| *assigned == crtc) {
-            continue;
-        }
-        assignments.push((candidate.name.clone(), crtc));
-        if assign_crtcs(candidates, current, index + 1, assignments) {
-            return true;
-        }
-        assignments.pop();
-    }
-    false
 }
 
 fn topology_matches(
