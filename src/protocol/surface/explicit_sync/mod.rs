@@ -178,12 +178,7 @@ impl State {
             .explicit_sync
             .waits
             .iter()
-            .filter_map(|(wait_id, wait)| {
-                wait.surface
-                    .upgrade()
-                    .is_ok_and(|candidate| candidate == *surface)
-                    .then_some(*wait_id)
-            })
+            .filter_map(|(wait_id, wait)| (wait.surface == *surface).then_some(*wait_id))
             .collect::<Vec<_>>();
         let registrations = wait_ids
             .into_iter()
