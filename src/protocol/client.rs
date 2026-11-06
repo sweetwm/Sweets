@@ -80,6 +80,25 @@ pub(crate) fn surface_client_scale(surface: &WlSurface) -> f64 {
 }
 
 impl State {
+    pub(crate) fn disconnect_surface_clients(&self) -> usize {
+        let mut clients = Vec::<Client>::new();
+        for client in self
+            .timing_surfaces
+            .iter()
+            .filter_map(|surface| surface.upgrade().ok().and_then(|surface| surface.client()))
+        {
+            if !clients.iter().any(|known| known.id() == client.id()) {
+                clients.push(client);
+            }
+        }
+        let count = clients.len();
+        let backend = self.display_handle.backend_handle();
+        for client in clients {
+            backend.kill_client(client.id(), DisconnectReason::ConnectionClosed);
+        }
+        count
+    }
+
     pub(crate) fn new_connection_data(&self, stream: &UnixStream) -> ConnectionData {
         self.connection_data(stream, false, sweets_config::SandboxIdentity::default())
     }

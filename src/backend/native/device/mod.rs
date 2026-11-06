@@ -1,9 +1,13 @@
 mod config;
 mod crtc;
+mod retirement;
+
+pub(super) use retirement::RetireReason;
+pub(crate) use retirement::RetiredDrmDevice;
+use retirement::return_to_seat;
 
 use std::{
     iter::zip,
-    os::fd::OwnedFd,
     path::{Path, PathBuf},
 };
 
@@ -47,57 +51,6 @@ pub(super) struct NativeDrmDevice {
     render_config: sweets_config::NativeRenderConfig,
     forced_hdr: Vec<String>,
     registration: Option<RegistrationToken>,
-}
-
-/// why a DRM device is being retired, so one log line can say which path ran
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum RetireReason {
-    Shutdown,
-    Removed,
-    SourceInstallFailed,
-    OpenFailed,
-}
-
-/// hands a DRM descriptor back to the seat that issued it
-fn return_to_seat(
-    session: &mut libseat::LibSeatSession,
-    device_fd: DeviceFd,
-    device_id: u64,
-    path: &Path,
-    reason: RetireReason,
-) {
-    let reclaimed: Result<OwnedFd, DeviceFd> = device_fd.try_into();
-    match reclaimed {
-        Ok(fd) => {
-            info!(
-                device_id,
-                ?path,
-                ?reason,
-                "retiring DRM device: closing session device"
-            );
-            if let Err(error) = session.close(fd) {
-                warn!(
-                    device_id,
-                    ?path,
-                    ?reason,
-                    %error,
-                    "failed to close DRM device through the native session"
-                );
-            }
-            info!(
-                device_id,
-                ?path,
-                ?reason,
-                "retiring DRM device: closed session device"
-            );
-        }
-        Err(_fd) => warn!(
-            device_id,
-            ?path,
-            ?reason,
-            "could not close DRM session device explicitly because file descriptor references remain"
-        ),
-    }
 }
 
 impl NativeDrmDevice {
@@ -411,44 +364,6 @@ impl NativeDrmDevice {
             output.pause();
         }
         self.drm.pause();
-    }
-
-    /// Releases scanout before pausing and returning the device to its seat.
-    pub(super) fn retire(mut self, session: &mut libseat::LibSeatSession, reason: RetireReason) {
-        let device_id = self.id();
-        let path = self.path().to_owned();
-
-        if self.drm.is_active() && !matches!(reason, RetireReason::Removed) {
-            info!(
-                device_id,
-                ?path,
-                ?reason,
-                "retiring DRM device: releasing outputs before pause"
-            );
-            // Smithay clears active scanout on surface drop, before pause revokes DRM access.
-            self.retire_outputs();
-        }
-
-        info!(device_id, ?path, ?reason, "retiring DRM device: pausing");
-        self.pause();
-        info!(device_id, ?path, ?reason, "retiring DRM device: paused");
-
-        info!(
-            device_id,
-            ?path,
-            ?reason,
-            "retiring DRM device: destroying renderer and outputs"
-        );
-        let device_fd = self.drm.device_fd().device_fd();
-        drop(self);
-        info!(
-            device_id,
-            ?path,
-            ?reason,
-            "retiring DRM device: destroyed renderer and outputs"
-        );
-
-        return_to_seat(session, device_fd, device_id, &path, reason);
     }
 
     pub(super) fn activate(&mut self) -> Result<(), NativeBackendError> {

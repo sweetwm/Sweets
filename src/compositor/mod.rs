@@ -11,6 +11,7 @@ mod outputs;
 mod readback;
 mod remembered_geometry;
 mod render_deadline;
+mod shutdown;
 mod signals;
 mod snapshot;
 mod startup;
@@ -58,8 +59,7 @@ pub fn run(
 }
 
 struct Runtime {
-    // options make the late teardown order explicit and keep Drop idempotent
-    // when startup or the event loop unwinds partway through shutdown.
+    // shutdown takes these owners together before invoking any destructor
     state: Option<State>,
     display: Option<Display<State>>,
     event_loop: Option<EventLoop<'static, State>>,
@@ -139,7 +139,6 @@ impl Runtime {
         state.xwayland.stop(&loop_handle);
         let _ = state.processes.reap_finished();
         info!("stopping Wayland event loop");
-        state.shutdown_native_backend(&loop_handle);
         let result = event_loop_result.and_then(|()| match state.fatal_error.take() {
             Some(error) => Err(error),
             None => Ok(()),
@@ -147,40 +146,6 @@ impl Runtime {
         drop(loop_handle);
         self.teardown_late_runtime();
         result
-    }
-
-    fn teardown_late_runtime(&mut self) {
-        if self.state.is_none() && self.display.is_none() && self.event_loop.is_none() {
-            return;
-        }
-
-        if let (Some(state), Some(event_loop)) = (self.state.as_mut(), self.event_loop.as_ref()) {
-            let loop_handle = event_loop.handle();
-            state.shutdown_explicit_sync(&loop_handle);
-            state.shutdown_native_backend(&loop_handle);
-
-            state.persist_remembered_geometry();
-            info!("late runtime teardown phase: stopping background workers");
-            state.shutdown_background_workers();
-            info!("late runtime teardown phase complete: stopped background workers");
-        }
-
-        if let Some(event_loop) = self.event_loop.take() {
-            info!("late runtime teardown phase: releasing event-loop sources");
-            drop(event_loop);
-            info!("late runtime teardown phase complete: released event-loop sources");
-        }
-        if let Some(state) = self.state.take() {
-            info!("late runtime teardown phase: releasing compositor and protocol state");
-            drop(state);
-            info!("late runtime teardown phase complete: released compositor and protocol state");
-        }
-        if let Some(display) = self.display.take() {
-            info!("late runtime teardown phase: releasing Wayland display");
-            drop(display);
-            info!("late runtime teardown phase complete: released Wayland display");
-        }
-        info!("late runtime teardown complete");
     }
 }
 
