@@ -153,30 +153,6 @@ pub(super) fn install_sources(
 }
 
 impl State {
-    pub(super) fn shutdown_native_backend(&mut self, loop_handle: &LoopHandle<'static, State>) {
-        let Some(mut sources) = self.native_sources.take() else {
-            return;
-        };
-
-        info!("native shutdown phase: stopping native scheduling and protocol imports");
-        self.cancel_native_queue_retry(loop_handle);
-        self.cancel_native_recovery(loop_handle);
-        self.shutdown_explicit_sync(loop_handle);
-        info!("native shutdown phase complete: stopped native scheduling and protocol imports");
-
-        let Some(backend) = self.backend.native_mut() else {
-            warn!("native source registrations exist without a native backend");
-            sources.remove_session_source(loop_handle);
-            return;
-        };
-        sources.remove_data_sources(loop_handle, backend);
-        backend.shutdown();
-        sources.remove_session_source(loop_handle);
-        info!("native shutdown complete");
-    }
-}
-
-impl State {
     fn handle_native_input_event(&mut self, event: InputEvent<LibinputInputBackend>) {
         self.observe_native_input_activity(&event);
         match event {
@@ -588,7 +564,7 @@ impl State {
         Ok(())
     }
 
-    fn cancel_native_queue_retry(&mut self, loop_handle: &LoopHandle<'static, State>) {
+    pub(super) fn cancel_native_queue_retry(&mut self, loop_handle: &LoopHandle<'static, State>) {
         if let Some(token) = self.native_queue_retry_timer.take() {
             loop_handle.remove(token);
         }

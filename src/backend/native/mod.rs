@@ -1,6 +1,7 @@
 mod config;
 mod connector;
 mod device;
+pub(crate) use device::RetiredDrmDevice;
 mod edid;
 mod error;
 mod forced_hdr;
@@ -381,6 +382,11 @@ impl NativeBackend {
     }
 
     pub(crate) fn shutdown(&mut self) {
+        let mut retired = Vec::new();
+        self.shutdown_deferred(&mut retired);
+    }
+
+    pub(crate) fn shutdown_deferred(&mut self, retired: &mut Vec<RetiredDrmDevice>) {
         if self.shutdown_complete {
             debug!("native backend resources are already released");
             return;
@@ -421,7 +427,7 @@ impl NativeBackend {
             let Some(device) = self.devices.remove(&device_id) else {
                 continue;
             };
-            device.retire(&mut self.session, RetireReason::Shutdown);
+            retired.push(device.prepare_retirement(self.session.clone(), RetireReason::Shutdown));
         }
 
         self.shutdown_complete = true;

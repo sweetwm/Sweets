@@ -214,6 +214,11 @@ impl State {
         }
     }
 
+    pub(crate) fn take_explicit_sync_import(&mut self) -> Option<DrmSyncobjState> {
+        self.explicit_sync.import_device_id = None;
+        self.explicit_sync.protocol.take()
+    }
+
     pub(crate) fn shutdown_explicit_sync(
         &mut self,
         loop_handle: &calloop::LoopHandle<'static, State>,
@@ -228,7 +233,6 @@ impl State {
         for registration in registrations {
             loop_handle.remove(registration);
         }
-        self.sync_explicit_sync_device(None);
         self.explicit_sync.registrar = None;
         self.explicit_sync.canceller = None;
     }

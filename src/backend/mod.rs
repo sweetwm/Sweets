@@ -28,6 +28,7 @@ use crate::{
 
 pub(crate) use headless::HeadlessBackend;
 pub(crate) use mode::{BackendMode, headless_output_specs};
+pub(crate) use native::RetiredDrmDevice;
 pub(crate) use native::{
     NativeBackend, NativeBackendError, NativeDrmSource, NativeRenderStatus, NativeSources,
 };
