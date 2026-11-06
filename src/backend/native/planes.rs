@@ -90,7 +90,11 @@ impl PlanePolicy {
     pub(super) fn frame_flags(self) -> FrameFlags {
         let mut flags = FrameFlags::empty();
         if self.primary {
-            flags.insert(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY);
+            // The pinned Smithay aggregate guard omits ANY; its format check still honors it.
+            flags.insert(
+                FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT
+                    | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY,
+            );
         }
         if self.cursor {
             flags.insert(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT);
@@ -141,11 +145,6 @@ mod tests {
                 .frame_flags()
                 .contains(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY)
         );
-        assert!(
-            !eligible
-                .frame_flags()
-                .contains(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT)
-        );
 
         for blocked in [
             PlanePolicyInputs {
@@ -179,6 +178,40 @@ mod tests {
                 FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT
                     | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY
             ));
+        }
+    }
+
+    #[test]
+    fn primary_admission_does_not_depend_on_cursor_scanout() {
+        for disable_direct_scanout in [false, true] {
+            for disable_cursor_plane in [false, true] {
+                let flags = PlanePolicy::from_inputs(PlanePolicyInputs {
+                    disable_direct_scanout,
+                    disable_cursor_plane,
+                    ..ELIGIBLE
+                })
+                .frame_flags();
+                assert_eq!(
+                    flags.intersects(FrameFlags::ALLOW_SCANOUT),
+                    !disable_direct_scanout || !disable_cursor_plane
+                );
+                assert_eq!(
+                    flags.contains(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY),
+                    !disable_direct_scanout
+                );
+                assert_eq!(
+                    flags.intersects(
+                        FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT
+                            | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY
+                    ),
+                    !disable_direct_scanout
+                );
+                assert_eq!(
+                    flags.contains(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT),
+                    !disable_cursor_plane
+                );
+                assert!(!flags.intersects(FrameFlags::ALLOW_OVERLAY_PLANE_SCANOUT));
+            }
         }
     }
 
