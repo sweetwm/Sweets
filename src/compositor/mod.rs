@@ -136,7 +136,11 @@ impl Runtime {
             runtime.session.stop(&mut runtime.processes);
         }
         state.stop_xwm();
-        state.xwayland.stop(&loop_handle);
+        {
+            // this handle must drop before the later protocol/import teardown
+            let display_handle = state.display_handle.clone();
+            state.xwayland.stop(&loop_handle, &display_handle);
+        }
         let _ = state.processes.reap_finished();
         info!("stopping Wayland event loop");
         let result = event_loop_result.and_then(|()| match state.fatal_error.take() {
