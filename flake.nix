@@ -34,6 +34,7 @@
           cargo-deny
           shellcheck
           desktop-file-utils
+          mandoc # mandoc -Tlint for the man pages
           (python3.withPackages (python: [python.pygobject3]))
           gobject-introspection
           gtk3 # private GTK/modal and portal fixtures
