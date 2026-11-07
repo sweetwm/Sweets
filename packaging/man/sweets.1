@@ -107,7 +107,8 @@ Changes are refused during a swipe, a foreign grab or secure lock.
 .Cm output-transform
 .Ar OUTPUT TRANSFORM
 sets a temporary transform for an exact output ID.
-Use normal, rotate90, rotate180, rotate270, flipped, flipped90, flipped180 or flipped270.
+Use normal, rotate90, rotate180, rotate270, flipped, flipped90, flipped180
+or flipped270.
 Other output settings stay in place.
 An accepted configuration reload restores configured settings.
 Disabled, powered-off and inactive-session outputs are unavailable.
@@ -120,7 +121,8 @@ moves one window without following it or replacing the destination's focus.
 Use exact output IDs from
 .Cm outputs .
 With shared workspaces, the output must already own that workspace.
-Without an output ID, the destination follows the window's source output and workspace monitor rules.
+Without an output ID, the destination follows the window's source output
+and workspace monitor rules.
 .Pp
 .Cm window-keep-awake
 .Ar WINDOW_ID on|reset
@@ -147,8 +149,10 @@ Pin changes are refused while the screen is locked.
 .Op Ar x=N
 .Op Ar y=N
 resizes or places a visible floating window without focusing or raising it.
-Sizes in (0, 1] are work-area fractions; larger values are logical content pixels, up to 16384.
-Anchors are center, top-left, top, top-right, left, right, bottom-left, bottom and bottom-right.
+Sizes in (0, 1] are work-area fractions;
+larger values are logical content pixels, up to 16384.
+Anchors are center, top-left, top, top-right, left, right, bottom-left,
+bottom and bottom-right.
 Offsets require an anchor and move inward in the same units; zero is allowed.
 Omitted fields retain current geometry, subject to client size limits.
 Hidden, minimized, tiled, maximized and fullscreen windows are unavailable.
