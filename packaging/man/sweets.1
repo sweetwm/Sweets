@@ -1,4 +1,4 @@
-.Dd October 30, 2026
+.Dd November 7, 2026
 .Dt SWEETS 1
 .Os
 .Sh NAME
@@ -275,11 +275,19 @@ Create a personal configuration and check it:
 .Dl $ sweets --init-config
 .Dl $ sweets --check-config
 .Pp
+Read the current session log, starting at the newest lines:
+.Pp
+.Dl $ less -R +G ~/.local/state/sweets/sweets.log
+.Pp
 Find warnings in the current session log:
 .Pp
 .Dl $ grep -E 'WARN|ERROR' ~/.local/state/sweets/sweets.log
 .Sh SEE ALSO
 .Xr foot 1 ,
 .Xr Xwayland 1
-.Pp
-.Lk https://github.com/naurissteins/Sweets
+.Bl -tag -width Ds
+.It Lk https://github.com/naurissteins/Sweets
+Source code and issues.
+.It Lk https://sweetwm.org/docs/troubleshooting
+Logs, debug logging and bug reports.
+.El
