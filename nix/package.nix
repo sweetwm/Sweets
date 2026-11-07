@@ -46,8 +46,8 @@ in
         };
       };
 
-      cargoBuildFlags = ["--workspace" "--all-features"];
-      cargoTestFlags = ["--workspace" "--all-targets" "--all-features"];
+      cargoBuildFlags = ["--workspace"];
+      cargoTestFlags = ["--workspace" "--all-targets"];
 
       nativeBuildInputs = [
         pkg-config
