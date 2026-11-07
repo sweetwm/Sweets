@@ -71,6 +71,7 @@ impl XWaylandRuntime {
         self.preferred_display_number = Some(generation.display_number);
         self.source_token = Some(generation.source_token);
         self.process_token = generation.process_token;
+        self.process = generation.process;
         self.client = Some(generation.client.clone());
         self.xwm_socket = None;
         self.failure_pending = None;
@@ -165,6 +166,7 @@ struct SpawnedGeneration {
     display_number: u32,
     source_token: calloop::RegistrationToken,
     process_token: Option<calloop::RegistrationToken>,
+    process: Option<super::process::ChildProcess>,
     client: Client,
 }
 
@@ -174,8 +176,11 @@ fn spawn_generation(
     preferred_display: Option<u32>,
     generation: u64,
 ) -> io::Result<SpawnedGeneration> {
-    #[cfg(target_os = "linux")]
-    let children_before = super::process::direct_child_pids();
+    let children_before = super::process::direct_child_pids()
+        .map_err(|error| {
+            warn!(%error, "could not snapshot XWayland child processes");
+        })
+        .ok();
     let (source, client) = XWayland::spawn(
         display,
         preferred_display,
@@ -188,11 +193,6 @@ fn spawn_generation(
             data.insert_if_missing(|| InternalXWaylandIdentity { generation });
         },
     )?;
-    #[cfg(target_os = "linux")]
-    let process_pid = super::process::direct_child_pids()
-        .difference(&children_before)
-        .next()
-        .copied();
     let display_number = source.display_number();
     let callback_handle = handle.clone();
     let source_token = handle
@@ -200,16 +200,15 @@ fn spawn_generation(
             state.handle_xwayland_event(event, generation, &callback_handle);
         })
         .map_err(|error| io::Error::other(error.to_string()))?;
-    #[cfg(target_os = "linux")]
-    let process_token = super::process::monitor_process(handle, process_pid, generation);
-    #[cfg(target_os = "freebsd")]
-    let process_token = None;
-    #[cfg(target_os = "linux")]
-    tracing::debug!(?process_pid, generation, "monitoring direct XWayland child");
+    let (process, process_token) = children_before
+        .as_ref()
+        .map(|before| super::process::capture(before, handle, generation))
+        .unwrap_or_default();
     Ok(SpawnedGeneration {
         display_number,
         source_token,
         process_token,
+        process,
         client,
     })
 }

@@ -10,11 +10,11 @@ mod diagnostics;
 mod handlers;
 mod icon;
 mod lifecycle;
-#[cfg(target_os = "linux")]
 mod process;
 mod selection;
 mod spawn;
 mod supervisor;
+mod xwm;
 
 use supervisor::{RestartPolicy, STABLE_GENERATION_AGE};
 
@@ -37,7 +37,9 @@ pub(super) struct XWaylandRuntime {
     preferred_display_number: Option<u32>,
     generation: u64,
     source_token: Option<RegistrationToken>,
+    xwm_token: Option<RegistrationToken>,
     process_token: Option<RegistrationToken>,
+    process: Option<process::ChildProcess>,
     restart_token: Option<RegistrationToken>,
     retry_delay: Option<std::time::Duration>,
     stable_token: Option<RegistrationToken>,
@@ -197,7 +199,7 @@ impl XWaylandRuntime {
         self.remove_generation_sources(handle);
     }
 
-    pub(super) fn stop(&mut self, handle: &LoopHandle<'static, State>) {
+    pub(super) fn stop(&mut self, handle: &LoopHandle<'static, State>, display: &DisplayHandle) {
         if !self.enabled_at_start || self.lifecycle == sweets_ipc::XWaylandRuntimeState::Stopping {
             return;
         }
@@ -209,6 +211,12 @@ impl XWaylandRuntime {
             "stopping XWayland"
         );
         self.xwm_socket = None;
+        self.remove_xwm_sources(handle);
+        if let (Some(process), Some(client)) = (self.process.take(), self.client.as_ref()) {
+            if let Err(error) = process.terminate(client, display) {
+                warn!(%error, generation = self.generation, "XWayland graceful shutdown failed");
+            }
+        }
         self.client = None;
         self.display_number = None;
         self.failure_pending = None;
@@ -221,10 +229,18 @@ impl XWaylandRuntime {
         }
     }
 
-    fn remove_generation_sources(&mut self, handle: &LoopHandle<'static, State>) {
+    fn remove_xwm_sources(&mut self, handle: &LoopHandle<'static, State>) {
         if let Some(reader) = self.icon_reader.take() {
             reader.remove(handle);
         }
+        if let Some(token) = self.xwm_token.take() {
+            handle.remove(token);
+        }
+    }
+
+    fn remove_generation_sources(&mut self, handle: &LoopHandle<'static, State>) {
+        self.remove_xwm_sources(handle);
+        self.process = None;
         if let Some(token) = self.source_token.take() {
             handle.remove(token);
         }
@@ -255,7 +271,9 @@ impl XWaylandRuntime {
             preferred_display_number: None,
             generation: 0,
             source_token: None,
+            xwm_token: None,
             process_token: None,
+            process: None,
             restart_token: None,
             retry_delay: None,
             stable_token: None,
@@ -272,20 +290,7 @@ impl XWaylandRuntime {
         Self {
             lifecycle: sweets_ipc::XWaylandRuntimeState::Backoff,
             enabled_at_start: true,
-            display_number: None,
-            preferred_display_number: None,
-            generation: 0,
-            source_token: None,
-            process_token: None,
-            restart_token: None,
-            retry_delay: None,
-            stable_token: None,
-            client: None,
-            xwm_socket: None,
-            failure_pending: None,
-            restart_policy: RestartPolicy::default(),
-            stale_display: false,
-            icon_reader: None,
+            ..Self::disabled()
         }
     }
 }

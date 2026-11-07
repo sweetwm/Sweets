@@ -760,12 +760,13 @@ fn input_to_shape<E: Element>(
     let shape = physical_rect_from_precise_rounded_edges(shape, scale);
     let shape_location = Vec2::new(shape.loc.x as f32, shape.loc.y as f32);
     let shape_size = Vec2::new(shape.size.w as f32, shape.size.h as f32);
-    let buffer_size = Vec2::new(mapping.buffer_size.w as f32, mapping.buffer_size.h as f32);
-    let source_location = Vec2::new(mapping.view_src.loc.x as f32, mapping.view_src.loc.y as f32);
-    let source_size = Vec2::new(
-        mapping.view_src.size.w as f32,
-        mapping.view_src.size.h as f32,
-    );
+    let raw_size = mapping.buffer_size.to_buffer(1, mapping.transform);
+    let buffer_size = Vec2::new(raw_size.w as f32, raw_size.h as f32);
+    let source = mapping
+        .view_src
+        .to_buffer(1.0, mapping.transform, &mapping.buffer_size.to_f64());
+    let source_location = Vec2::new(source.loc.x as f32, source.loc.y as f32);
+    let source_size = Vec2::new(source.size.w as f32, source.size.h as f32);
     let transform = match mapping.transform {
         Transform::_90 => Transform::_270,
         Transform::_270 => Transform::_90,
@@ -775,13 +776,14 @@ fn input_to_shape<E: Element>(
         * Mat3::from(transform.matrix())
         * Mat3::from_translation(Vec2::splat(-0.5));
     let y_invert = if mapping.y_inverted {
-        Mat3::from_scale(Vec2::new(1.0, -1.0))
+        Mat3::from_translation(Vec2::new(0.0, 1.0)) * Mat3::from_scale(Vec2::new(1.0, -1.0))
     } else {
         Mat3::IDENTITY
     };
-    transform
-        * Mat3::from_scale(element_size / shape_size)
+    // Undo buffer sampling before mapping into the untransformed window shape.
+    Mat3::from_scale(element_size / shape_size)
         * Mat3::from_translation((element_location - shape_location) / element_size)
+        * transform
         * Mat3::from_scale(buffer_size / source_size)
         * Mat3::from_translation(-source_location / buffer_size)
         * y_invert
@@ -901,5 +903,66 @@ mod tests {
 
         assert!((exact_right.x - 1.0).abs() < 0.000_01);
         assert!(overhang.x > 1.0);
+    }
+
+    #[test]
+    fn transformed_texture_masks_keep_the_physical_shape() {
+        let element = ExtraDamage::new(
+            Id::new(),
+            CommitCounter::default(),
+            Rectangle::new((30, 20).into(), (96, 72).into()),
+        );
+        let shape =
+            Rectangle::<f64, Logical>::new((22.0, 22.0 / 1.5).into(), (60.0, 68.0 / 1.5).into());
+        let view_src = Rectangle::new((4.0, 6.0).into(), (32.0, 24.0).into());
+        for transform in [
+            Transform::Normal,
+            Transform::_90,
+            Transform::_180,
+            Transform::_270,
+            Transform::Flipped,
+            Transform::Flipped90,
+            Transform::Flipped180,
+            Transform::Flipped270,
+        ] {
+            let buffer_size = transform.transform_size((64, 48).into());
+            for y_inverted in [false, true] {
+                let mapping = TextureRoundingMapping {
+                    buffer_size,
+                    view_src,
+                    transform,
+                    y_inverted,
+                };
+                let matrix = input_to_shape(&element, 1.5, shape, mapping);
+                for (x, y) in [(0.0, 0.0), (0.25, 0.75), (1.0, 1.0)] {
+                    let source = view_src.to_buffer(1.0, transform, &buffer_size.to_f64());
+                    let sampling = match transform {
+                        Transform::_90 => Transform::_270,
+                        Transform::_270 => Transform::_90,
+                        other => other,
+                    };
+                    let point = sampling.transform_point_in(
+                        (x * view_src.size.w, y * view_src.size.h).into(),
+                        &view_src.size,
+                    );
+                    let mut uv = Vec2::new(
+                        (source.loc.x + point.x) as f32 / 64.0,
+                        (source.loc.y + point.y) as f32 / 48.0,
+                    );
+                    if y_inverted {
+                        uv.y = 1.0 - uv.y;
+                    }
+                    let actual = matrix.transform_point2(uv);
+                    let expected = Vec2::new(
+                        ((x * 96.0 - 3.0) / 90.0) as f32,
+                        ((y * 72.0 - 2.0) / 68.0) as f32,
+                    );
+                    assert!(
+                        actual.abs_diff_eq(expected, 0.000_01),
+                        "{transform:?}, inverted={y_inverted}: {actual:?} != {expected:?}"
+                    );
+                }
+            }
+        }
     }
 }

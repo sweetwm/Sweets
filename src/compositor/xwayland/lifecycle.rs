@@ -43,13 +43,9 @@ impl State {
                     return;
                 };
                 self.prepare_x11_client(&client);
-                match smithay::xwayland::X11Wm::start_wm(
-                    handle.clone(),
-                    &self.display_handle,
-                    socket,
-                    client,
-                ) {
-                    Ok(xwm) => {
+                match super::xwm::start(handle.clone(), &self.display_handle, socket, client) {
+                    Ok((xwm, token)) => {
+                        self.xwayland.xwm_token = Some(token);
                         self.install_xwm(xwm);
                         self.xwayland.icon_reader =
                             super::icon::X11IconReader::connect(display_number, handle);
