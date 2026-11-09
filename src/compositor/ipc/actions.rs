@@ -6,7 +6,6 @@ use sweets_ipc::{
 };
 
 use crate::{
-    backend::BackendOutputPowerError,
     desktop::{
         CycleDirection, Direction as DesktopDirection, LayoutResetScope, PinOutcome, ResizeAxis,
         ResizeDirection, WorkspaceId as DesktopWorkspaceId, WorkspaceRef,
@@ -15,11 +14,11 @@ use crate::{
     shell::CloseOutcome,
 };
 
-use super::{State, bounded, validate_output_id};
+use super::{State, validate_output_id};
 
 impl State {
     pub(super) fn ipc_action(&mut self, action: Action) -> Result<ActionResult, IpcError> {
-        if self.is_session_locked() && !matches!(action, Action::Quit) {
+        if self.is_session_locked() && !matches!(action, Action::Quit | Action::OutputPower(_)) {
             tracing::debug!("IPC action refused while the secure session lock is active");
             return Err(IpcError::new(
                 ErrorCode::Locked,
@@ -32,16 +31,7 @@ impl State {
             return Ok(action_result(changed, "output transform request applied"));
         }
         if let Action::OutputPower(request) = &action {
-            validate_output_id(&request.output.0)?;
-            let changed = self
-                .apply_output_power(&request.output.0, request.powered)
-                .map_err(|error| {
-                    let code = match &error {
-                        BackendOutputPowerError::UnknownOutput(_) => ErrorCode::NotFound,
-                        BackendOutputPowerError::Native(_) => ErrorCode::Unavailable,
-                    };
-                    IpcError::new(code, bounded(&error.to_string()))
-                })?;
+            let changed = self.ipc_output_power(request)?;
             return Ok(action_result(changed, "output power request applied"));
         }
         if let Action::FocusOutputId(output) = &action {
