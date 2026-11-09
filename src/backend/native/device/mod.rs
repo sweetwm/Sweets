@@ -48,6 +48,7 @@ pub(super) struct NativeDrmDevice {
     gpu: NativeGpu,
     outputs: Vec<NativeOutput>,
     background: sweets_config::Background,
+    artwork: Option<crate::config::artwork::Artwork>,
     render_config: sweets_config::NativeRenderConfig,
     forced_hdr: Vec<String>,
     registration: Option<RegistrationToken>,
@@ -113,6 +114,7 @@ impl NativeDrmDevice {
             gpu,
             outputs: Vec::new(),
             background,
+            artwork: None,
             render_config,
             forced_hdr,
             registration: None,
@@ -262,6 +264,16 @@ impl NativeDrmDevice {
         self.background = background.clone();
         for output in &mut self.outputs {
             output.set_background(background);
+        }
+    }
+
+    pub(super) fn set_background_artwork(
+        &mut self,
+        artwork: Option<crate::config::artwork::Artwork>,
+    ) {
+        self.artwork = artwork;
+        for output in &mut self.outputs {
+            output.set_background_artwork(self.artwork.as_ref());
         }
     }
 

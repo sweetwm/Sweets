@@ -37,6 +37,8 @@ sweets.xwayland({
 sweets.general({
     icon_theme = "hicolor", -- Theme fallback for switcher and tab icons; false disables it.
     background = colors.background,
+    -- Centered below wallpaper; false hides it. source can also be a local .svg path.
+    -- background_artwork = { source = "builtin:sweets", width = 220, opacity = 25 },
     -- background = { mode = "gradient", top_left = "#A85BFF", top_right = "#39B8FF",
     --     bottom_left = "#6FE2FF", bottom_right = "#6F4CFF" },
     -- background = { mode = "radial", center = "#373057", edge = "#1F1B2E",

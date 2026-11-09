@@ -211,6 +211,16 @@ impl NativeBackend {
         }
     }
 
+    pub(crate) fn set_background_artwork(
+        &mut self,
+        artwork: Option<crate::config::artwork::Artwork>,
+    ) {
+        self.artwork = artwork.clone();
+        for device in self.devices.values_mut() {
+            device.set_background_artwork(artwork.clone());
+        }
+    }
+
     /// formats every GPU renderer can import, since any of them may draw a buffer
     pub(crate) fn shm_formats(
         &mut self,

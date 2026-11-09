@@ -95,6 +95,7 @@ impl HeadlessBackend {
     pub(crate) fn new(
         specs: &[HeadlessOutputSpec],
         background: sweets_config::Background,
+        artwork: Option<crate::config::artwork::Artwork>,
     ) -> Result<Self, Error> {
         if specs.is_empty() {
             return Err(Error::new("at least one headless output is required"));
@@ -177,7 +178,7 @@ impl HeadlessBackend {
                 hdr,
                 sdr_brightness: sweets_config::SdrBrightness::default(),
                 max_render_time: None,
-                scene_renderer: OutputSceneRenderer::with_background(&background),
+                scene_renderer: OutputSceneRenderer::with_background(&background, artwork.as_ref()),
                 background_override: None,
                 scale: spec.scale,
                 transform: sweets_config::MonitorTransform::default(),
@@ -284,6 +285,17 @@ impl HeadlessBackend {
                     .as_ref()
                     .unwrap_or(&self.background),
             );
+        }
+    }
+
+    pub(crate) fn set_background_artwork(
+        &mut self,
+        artwork: Option<crate::config::artwork::Artwork>,
+    ) {
+        for output in &mut self.outputs {
+            output
+                .scene_renderer
+                .set_background_artwork(artwork.as_ref());
         }
     }
 
@@ -527,7 +539,11 @@ impl HeadlessBackend {
                 scale: output.scale.as_f64(),
                 transform: output.output.current_transform(),
                 clear_color: output.scene_renderer.background_clear_color(),
-                target: RenderTarget::Display,
+                target: if secure_scene {
+                    RenderTarget::SecureDisplay
+                } else {
+                    RenderTarget::Display
+                },
                 color: output
                     .hdr
                     .as_ref()

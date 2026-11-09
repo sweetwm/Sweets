@@ -4,6 +4,7 @@ mod animation;
 mod appearance;
 mod background;
 mod binding;
+pub use background::artwork::BackgroundArtwork;
 pub use background::{Background, BackgroundBase, BackgroundBlob, BackgroundRadial};
 mod blur;
 mod border;

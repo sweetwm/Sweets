@@ -1,3 +1,4 @@
+mod artwork;
 mod program;
 #[cfg(test)]
 mod tests;
@@ -5,6 +6,7 @@ mod tests;
 use smithay::{
     backend::renderer::{
         ContextId, Renderer,
+        element::memory::MemoryRenderBufferRenderElement,
         element::{Kind, render_elements},
         gles::{GlesRenderer, GlesTexture, element::PixelShaderElement},
     },
@@ -16,12 +18,14 @@ render_elements! {
     pub(crate) BackdropElement<=GlesRenderer>;
     Surface=super::color::ColorSurfaceElement,
     Background=PixelShaderElement,
+    Artwork=MemoryRenderBufferRenderElement<GlesRenderer>,
 }
 
 #[derive(Default)]
 pub(super) struct BackgroundRenderer {
     paint: Background,
     cached: Option<CachedElement>,
+    artwork: Option<artwork::ArtworkRenderer>,
 }
 
 struct CachedElement {
@@ -32,6 +36,30 @@ struct CachedElement {
 }
 
 impl BackgroundRenderer {
+    pub(super) fn replace_artwork(
+        &mut self,
+        artwork: Option<&crate::config::artwork::Artwork>,
+    ) -> bool {
+        if match (&self.artwork, artwork) {
+            (Some(current), Some(next)) => current.matches(next),
+            (None, None) => true,
+            _ => false,
+        } {
+            return false;
+        }
+        self.artwork = artwork.map(artwork::ArtworkRenderer::new);
+        true
+    }
+
+    pub(super) fn prepare_artwork(
+        &self,
+        renderer: &mut GlesRenderer,
+        size: Size<i32, Logical>,
+        scale: f64,
+    ) -> Option<MemoryRenderBufferRenderElement<GlesRenderer>> {
+        self.artwork.as_ref()?.prepare(renderer, size, scale)
+    }
+
     pub(super) fn replace(&mut self, paint: &Background) -> bool {
         if self.paint == *paint {
             return false;

@@ -279,6 +279,7 @@ impl NativeDrmDevice {
                     render_config: self.render_config,
                     force_hdr_render,
                     background: self.background.clone(),
+                    artwork: self.artwork.clone(),
                 },
             ) {
                 Ok(output) => outputs.push(output),

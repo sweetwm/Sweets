@@ -116,7 +116,11 @@ impl NativeOutput {
                 scale: self.scale.as_f64(),
                 transform: self.output.current_transform(),
                 clear_color: self.clear_color,
-                target: RenderTarget::Display,
+                target: if secure_scene {
+                    RenderTarget::SecureDisplay
+                } else {
+                    RenderTarget::Display
+                },
                 color: self
                     .hdr
                     .as_ref()

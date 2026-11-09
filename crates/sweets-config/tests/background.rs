@@ -3,6 +3,39 @@ use std::path::Path;
 use sweets_config::{BackgroundBase, ConfigError, load_source};
 
 #[test]
+fn background_artwork_rejects_invalid_types_paths_and_bounds() {
+    for value in [
+        "true",
+        "220",
+        "'logo.svg'",
+        "{ source = '' }",
+        "{ source = 'builtin:other' }",
+        "{ source = 'https://example.com/logo.svg' }",
+        "{ source = '~other/logo.svg' }",
+        "{ width = 0 }",
+        "{ width = 1025 }",
+        "{ width = 2.5 }",
+        "{ opacity = -1 }",
+        "{ opacity = 101 }",
+        "{ opacity = 0/0 }",
+        "{ position = 'left' }",
+    ] {
+        let source = format!("sweets.general({{ background_artwork = {value} }})");
+        let error = load_source(Path::new("artwork.lua"), source.as_bytes()).expect_err(value);
+        assert!(error.to_string().contains("background_artwork"), "{error}");
+    }
+    for value in [
+        "false",
+        "{}",
+        "{ source = '~/logo.svg', width = 8, opacity = 0 }",
+        "{ source = '/logo.svg', width = 1024, opacity = 100 }",
+    ] {
+        let source = format!("sweets.general({{ background_artwork = {value} }})");
+        load_source(Path::new("artwork.lua"), source.as_bytes()).expect(value);
+    }
+}
+
+#[test]
 fn generated_backgrounds_validate_nested_modes_and_resource_bounds() {
     for paint in [
         r##"{ mode = "gradient", top_left = "#ff0000", top_right = "#00ff00", bottom_left = "#0000ff" }"##,
