@@ -1,4 +1,4 @@
-.Dd November 7, 2026
+.Dd November 9, 2026
 .Dt SWEETS 1
 .Os
 .Sh NAME
@@ -18,6 +18,9 @@
 .Op Fl -json
 .Ar command
 .Op Ar arguments ...
+.Nm sweets
+.Fl -system-info
+.Op Fl -json
 .Sh DESCRIPTION
 Sweets is a keyboard-driven Wayland compositor with tiling and floating
 windows, workspaces, and multi-monitor support.
@@ -49,6 +52,11 @@ An existing file is never replaced.
 Write extra diagnostics to the session log.
 .It Fl h , Fl -help
 Print help and exit.
+.It Fl -system-info Op Fl -json
+Print local OS and build information without connecting to Sweets or loading
+configuration, then exit.
+The optional JSON output has no IPC response envelope.
+Live session information is unavailable.
 .It Fl V , Fl -version
 Print the version and exit.
 .El
@@ -59,6 +67,7 @@ Most commands print JSON.
 .Fl -json
 prints compact output with the full response.
 .Pp
+.Dl $ sweets msg system-info
 .Dl $ sweets msg windows
 .Dl $ sweets msg switch-workspace 3
 .Dl $ sweets msg subscribe workspace window
@@ -66,6 +75,15 @@ prints compact output with the full response.
 .Pp
 .Nm sweets Cm msg Fl -help
 lists every command.
+.Pp
+.Cm system-info
+prints a text report of the running build, OS, graphics, displays, sync,
+configuration health and XWayland for a bug report.
+Serial numbers, configuration paths, client identities and logs are omitted.
+Unknown build provenance remains unknown.
+Use
+.Nm sweets Fl -system-info
+if the compositor cannot start.
 .Pp
 .Cm identify-input
 prints a physical device's ID and name when it is used.

@@ -55,6 +55,21 @@ pub(super) struct NativeDrmDevice {
 }
 
 impl NativeDrmDevice {
+    pub(super) fn graphics_info(&self) -> sweets_ipc::GraphicsInfo {
+        let mut info = self.gpu.graphics_info().clone();
+        info.device = self
+            .path
+            .file_name()
+            .map(|name| crate::system_info::text(&name.to_string_lossy()))
+            .unwrap_or_else(|| "unknown".into());
+        info.outputs = self
+            .outputs()
+            .take(sweets_ipc::MAX_OUTPUTS)
+            .map(|output| crate::system_info::text(output.name()))
+            .collect();
+        info.outputs.sort_unstable();
+        info
+    }
     /// collects pending client-buffer copy completions
     pub(super) fn take_retained_copy_fences(&self) -> Vec<crate::rendering::RetainedCopyFence> {
         self.outputs

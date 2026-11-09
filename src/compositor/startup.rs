@@ -451,6 +451,7 @@ impl Runtime {
         let (backend, native_sources) = backend.into_parts();
         let geometry_writer = compositor.start_remembered_geometry();
         compositor.install_runtime(RuntimeData {
+            system_info: crate::system_info::local(),
             backend,
             capture_fences: Default::default(),
             capture_readbacks: Default::default(),

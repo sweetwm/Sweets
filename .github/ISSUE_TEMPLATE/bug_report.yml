@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a problem with Sweets.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the affected application and its version when relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: System information
+      description: Paste `sweets msg system-info`. If Sweets cannot start, use `sweets --system-info` and mention how it was installed.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Relevant configuration and logs
+      description: Include the smallest relevant configuration and log excerpts. Review them for personal information before posting.

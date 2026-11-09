@@ -1,4 +1,5 @@
 mod animation_shader;
+mod diagnostics;
 mod headless;
 mod mode;
 mod native;
@@ -133,6 +134,13 @@ pub(crate) enum Backend {
 }
 
 impl Backend {
+    pub(crate) fn graphics_info(&self) -> (Vec<sweets_ipc::GraphicsInfo>, bool) {
+        match self {
+            Self::Native(backend) => backend.graphics_info(),
+            Self::Nested(backend) => (vec![backend.graphics_info.clone()], false),
+            Self::Headless(backend) => (vec![backend.graphics_info.clone()], false),
+        }
+    }
     /// collects pending client-buffer copy completions
     pub(crate) fn take_retained_copy_fences(&self) -> Vec<crate::rendering::RetainedCopyFence> {
         match self {

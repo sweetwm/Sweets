@@ -113,6 +113,10 @@ fn validate_response(response: &Response, expected_id: u64) -> Result<(), Error>
 
 fn print_human(response: Response) -> Result<(), Error> {
     match response.outcome {
+        Outcome::Success(ResponseData::SystemInfo(info)) => {
+            crate::system_info::print(&info);
+            Ok(())
+        }
         Outcome::Success(ResponseData::Pointer(snapshot)) => {
             println!("x: {}", snapshot.x);
             println!("y: {}", snapshot.y);

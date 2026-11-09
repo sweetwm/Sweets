@@ -7,6 +7,7 @@ pub(crate) enum Command {
     Msg(Vec<OsString>),
     Help,
     Version,
+    SystemInfo { json: bool },
 }
 
 pub(crate) fn parse() -> Result<Command, Error> {
@@ -18,6 +19,10 @@ fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, Error> {
         [] => Ok(Command::Run),
         [flag] if flag == "--help" || flag == "-h" => Ok(Command::Help),
         [flag] if flag == "--version" || flag == "-V" => Ok(Command::Version),
+        [flag] if flag == "--system-info" => Ok(Command::SystemInfo { json: false }),
+        [flag, json] if flag == "--system-info" && json == "--json" => {
+            Ok(Command::SystemInfo { json: true })
+        }
         [flag] if flag == "--check-config" => Ok(Command::CheckConfig(None)),
         [flag, path] if flag == "--check-config" => {
             Ok(Command::CheckConfig(Some(PathBuf::from(path))))
@@ -56,6 +61,7 @@ pub(crate) fn help() -> &'static str {
         "  --check-config [PATH]  Validate a named or standard sweets.lua and exit\n",
         "  --init-config [PATH]   Create a starter sweets.lua with commented examples\n",
         "  -h, --help             Print help\n",
+        "  --system-info [--json] Print local OS/build information without IPC\n",
         "  -V, --version          Print version",
     )
 }

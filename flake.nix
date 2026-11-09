@@ -12,14 +12,28 @@
       "aarch64-linux"
     ];
     forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+    buildIdentity = {
+      sweetsBuildRevision =
+        self.rev or (
+          if self ? dirtyRev
+          then builtins.replaceStrings ["-dirty"] [""] self.dirtyRev
+          else null
+        );
+      sweetsBuildModified =
+        if self ? rev
+        then false
+        else if self ? dirtyRev
+        then true
+        else null;
+    };
   in {
     packages = forAllSystems (pkgs: {
-      sweets = pkgs.callPackage ./nix/package.nix {};
+      sweets = pkgs.callPackage ./nix/package.nix buildIdentity;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.sweets;
     });
 
     overlays.default = final: _prev: {
-      sweets = final.callPackage ./nix/package.nix {};
+      sweets = final.callPackage ./nix/package.nix buildIdentity;
     };
 
     nixosModules.default = import ./nix/module.nix self;

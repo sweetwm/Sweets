@@ -74,6 +74,7 @@ struct HeadlessOutput {
 }
 
 pub(crate) struct HeadlessBackend {
+    pub(super) graphics_info: sweets_ipc::GraphicsInfo,
     renderer: GlesRenderer,
     view_images: ViewImageCache,
     outputs: Vec<HeadlessOutput>,
@@ -199,6 +200,7 @@ impl HeadlessBackend {
             "initialized the headless test backend"
         );
         Ok(Self {
+            graphics_info: crate::backend::diagnostics::collect(&mut renderer, "headless"),
             renderer,
             view_images: ViewImageCache::new(crate::rendering::profile_render()),
             outputs,

@@ -160,6 +160,7 @@ impl Drop for Runtime {
 }
 
 pub(crate) struct RuntimeData {
+    system_info: sweets_ipc::SystemInfoSnapshot,
     // native backend devices are released explicitly before protocol state.
     backend: Backend,
     // keep submitted capture jobs after the backend so Rust's declaration-order

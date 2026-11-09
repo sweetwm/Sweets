@@ -39,6 +39,7 @@ use crate::{
 const REFRESH_MILLIHZ: i32 = 60_000;
 
 pub(crate) struct NestedBackend {
+    pub(super) graphics_info: sweets_ipc::GraphicsInfo,
     graphics: WinitGraphicsBackend<GlesRenderer>,
     output: Output,
     damage_tracker: OutputDamageTracker,
@@ -109,6 +110,7 @@ impl NestedBackend {
 
         Ok((
             Self {
+                graphics_info: crate::backend::diagnostics::collect(graphics.renderer(), "nested"),
                 graphics,
                 damage_tracker: OutputDamageTracker::from_output(&output),
                 scene_renderer: OutputSceneRenderer::with_background(&background, artwork.as_ref()),
