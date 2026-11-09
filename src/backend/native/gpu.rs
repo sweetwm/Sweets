@@ -6,7 +6,7 @@ use smithay::{
         renderer::{ImportDma, gles::GlesRenderer},
     },
     reexports::{
-        rustix::fs::Dev,
+        drm::Device as _, rustix::fs::Dev,
         wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags,
     },
     wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder},
@@ -17,6 +17,7 @@ use super::error::ScanoutError;
 use crate::{capture::CaptureDmaConfig, rendering::ViewImageCache};
 
 pub(super) struct NativeGpu {
+    graphics_info: sweets_ipc::GraphicsInfo,
     gbm: GbmDevice<DrmDeviceFd>,
     renderer: GlesRenderer,
     /// one image store for every output this GPU drives.
@@ -41,9 +42,18 @@ impl NativeGpu {
         let egl_display = create_egl_display(gbm.clone())?;
         let egl_context =
             EGLContext::new(&egl_display).map_err(|source| ScanoutError::Egl(Box::new(source)))?;
-        let renderer = create_gles_renderer(egl_context)?;
+        let mut renderer = create_gles_renderer(egl_context)?;
         let render_node = renderer_node(&renderer)?;
+        let mut graphics_info = crate::backend::diagnostics::collect(&mut renderer, "native");
+        graphics_info.kernel_driver = device.get_driver().ok().map(|driver| {
+            let (major, minor, patch) = driver.version;
+            crate::system_info::text(&format!(
+                "{} {major}.{minor}.{patch}",
+                driver.name().to_string_lossy()
+            ))
+        });
         Ok(Self {
+            graphics_info,
             gbm,
             renderer,
             view_images: ViewImageCache::new(crate::rendering::profile_render()),
@@ -53,6 +63,10 @@ impl NativeGpu {
 
     pub(super) fn gbm(&self) -> GbmDevice<DrmDeviceFd> {
         self.gbm.clone()
+    }
+
+    pub(super) fn graphics_info(&self) -> &sweets_ipc::GraphicsInfo {
+        &self.graphics_info
     }
 
     pub(super) fn renderer(&mut self) -> &mut GlesRenderer {

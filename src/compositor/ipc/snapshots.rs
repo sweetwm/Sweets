@@ -430,6 +430,7 @@ pub(super) fn capabilities() -> Capabilities {
         protocol_version: PROTOCOL_VERSION,
         queries: [
             "version",
+            "system_info",
             "outputs",
             "output",
             "workspaces",
@@ -987,11 +988,7 @@ fn output_snapshot(snapshot: &OutputHeadSnapshot) -> Result<OutputSnapshot, IpcE
         scale: snapshot.scale.as_f64(),
         transform: transform(snapshot.transform),
         adaptive_sync_supported: snapshot.adaptive_sync_supported,
-        adaptive_sync_mode: match snapshot.adaptive_sync_mode {
-            sweets_config::AdaptiveSyncMode::Disabled => sweets_ipc::AdaptiveSyncMode::Disabled,
-            sweets_config::AdaptiveSyncMode::Always => sweets_ipc::AdaptiveSyncMode::Always,
-            sweets_config::AdaptiveSyncMode::OnDemand => sweets_ipc::AdaptiveSyncMode::OnDemand,
-        },
+        adaptive_sync_mode: adaptive_sync_mode(snapshot.adaptive_sync_mode),
         adaptive_sync: snapshot.adaptive_sync,
         gamma_supported: snapshot.gamma_size.is_some(),
         hdr_supported: snapshot.hdr_supported,
@@ -1002,7 +999,7 @@ fn output_snapshot(snapshot: &OutputHeadSnapshot) -> Result<OutputSnapshot, IpcE
 }
 
 /// the readable name of the formats Sweets scans out, the four-character code otherwise
-fn format_name(format: smithay::backend::allocator::Fourcc) -> String {
+pub(super) fn format_name(format: smithay::backend::allocator::Fourcc) -> String {
     use smithay::backend::allocator::Fourcc;
     match format {
         Fourcc::Argb8888 => "ARGB8888".to_owned(),
@@ -1017,7 +1014,7 @@ fn format_name(format: smithay::backend::allocator::Fourcc) -> String {
     }
 }
 
-fn mode_snapshot(mode: crate::backend::AdvertisedMode) -> ModeSnapshot {
+pub(super) fn mode_snapshot(mode: crate::backend::AdvertisedMode) -> ModeSnapshot {
     ModeSnapshot {
         size: mode.size,
         refresh_millihertz: mode.refresh_millihertz,
@@ -1025,7 +1022,17 @@ fn mode_snapshot(mode: crate::backend::AdvertisedMode) -> ModeSnapshot {
     }
 }
 
-fn transform(value: sweets_config::MonitorTransform) -> Transform {
+pub(super) fn adaptive_sync_mode(
+    value: sweets_config::AdaptiveSyncMode,
+) -> sweets_ipc::AdaptiveSyncMode {
+    match value {
+        sweets_config::AdaptiveSyncMode::Disabled => sweets_ipc::AdaptiveSyncMode::Disabled,
+        sweets_config::AdaptiveSyncMode::Always => sweets_ipc::AdaptiveSyncMode::Always,
+        sweets_config::AdaptiveSyncMode::OnDemand => sweets_ipc::AdaptiveSyncMode::OnDemand,
+    }
+}
+
+pub(super) fn transform(value: sweets_config::MonitorTransform) -> Transform {
     match value {
         sweets_config::MonitorTransform::Normal => Transform::Normal,
         sweets_config::MonitorTransform::Rotate90 => Transform::Rotate90,

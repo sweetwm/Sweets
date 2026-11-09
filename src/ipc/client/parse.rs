@@ -46,6 +46,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         .ok_or_else(|| usage("arguments must be valid UTF-8"))?;
     let kind = match words.as_slice() {
         ["version"] => RequestKind::Version,
+        ["system-info"] => RequestKind::SystemInfo,
         ["outputs"] => RequestKind::Outputs,
         ["output", output] => RequestKind::Output(OutputId(bounded(output, "output ID")?)),
         ["workspaces"] => RequestKind::Workspaces,
@@ -523,7 +524,7 @@ pub(super) fn help() -> &'static str {
         "Usage: sweets msg [--json] COMMAND [ARGUMENTS]\n",
         "\n",
         "Queries:\n",
-        "  version | outputs | output OUTPUT_ID\n",
+        "  version | system-info | outputs | output OUTPUT_ID\n",
         "  workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n",
         "  pointer | keyboard\n",
         "  pick-window | windows | window WINDOW_ID | window-rule WINDOW_ID | layers\n",

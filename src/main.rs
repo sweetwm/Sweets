@@ -20,6 +20,7 @@ mod rendering;
 mod session;
 mod shell;
 mod switcher;
+mod system_info;
 
 fn main() -> ExitCode {
     let command = match cli::parse() {
@@ -37,6 +38,21 @@ fn main() -> ExitCode {
         }
         cli::Command::Version => {
             println!("sweets {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        cli::Command::SystemInfo { json } => {
+            let info = system_info::local();
+            if json {
+                match serde_json::to_string(&info) {
+                    Ok(json) => println!("{json}"),
+                    Err(error) => {
+                        eprintln!("failed to serialize system information: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            } else {
+                system_info::print(&info);
+            }
             return ExitCode::SUCCESS;
         }
         cli::Command::CheckConfig(path) => return check_config(path),

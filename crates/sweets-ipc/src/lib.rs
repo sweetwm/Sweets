@@ -6,10 +6,16 @@ mod base64;
 mod event;
 mod geometry;
 mod snapshot;
+mod system_info;
 mod wire;
 
 pub use base64::encode_base64;
 pub use geometry::{FloatingPosition, WindowFloatingGeometry};
+pub use system_info::{
+    BuildInfo, GraphicsInfo, MAX_SYSTEM_INFO_FEATURES, MAX_SYSTEM_INFO_GPUS,
+    MAX_SYSTEM_INFO_STRING_BYTES, OsInfo, SystemConfigInfo, SystemInfoSnapshot, SystemOutputInfo,
+    SystemRuntimeInfo, SystemXWaylandInfo,
+};
 
 pub use event::{
     ConfigEvent, Event, EventFilter, EventKind, EventReplay, EventReplayQuery, EventResumeAck,
@@ -42,7 +48,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 79;
+pub const PROTOCOL_VERSION: u16 = 80;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
@@ -95,6 +101,7 @@ pub struct Request {
 #[serde(rename_all = "snake_case")]
 pub enum RequestKind {
     Version,
+    SystemInfo,
     Outputs,
     Output(OutputId),
     Workspaces,
@@ -457,6 +464,7 @@ pub enum Outcome {
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum ResponseData {
     Version(Capabilities),
+    SystemInfo(Box<SystemInfoSnapshot>),
     Outputs(Vec<OutputSnapshot>),
     Output(OutputSnapshot),
     Workspaces(Vec<WorkspaceSnapshot>),

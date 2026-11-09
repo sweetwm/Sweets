@@ -1,6 +1,7 @@
 mod config;
 mod connector;
 mod device;
+mod diagnostics;
 pub(crate) use device::RetiredDrmDevice;
 mod edid;
 mod error;

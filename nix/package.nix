@@ -15,6 +15,8 @@
   seatd,
   systemd,
   wayland,
+  sweetsBuildRevision ? null,
+  sweetsBuildModified ? null,
 }: let
   cargoToml = lib.importTOML ../Cargo.toml;
 in
@@ -29,6 +31,7 @@ in
         fileset = lib.fileset.unions [
           ../Cargo.toml
           ../Cargo.lock
+          ../build.rs
           ../src
           ../crates
           ../config
@@ -69,16 +72,26 @@ in
         wayland
       ];
 
-      env = {
-        # smithay dlopen()s libEGL and libwayland-client at runtime. Linking them
-        # explicitly puts them in the binary's RPATH so dlopen() finds them on NixOS.
-        RUSTFLAGS = toString (map (arg: "-C link-arg=" + arg) [
-          "-Wl,--push-state,--no-as-needed"
-          "-lEGL"
-          "-lwayland-client"
-          "-Wl,--pop-state"
-        ]);
-      };
+      env =
+        {
+          # smithay dlopen()s libEGL and libwayland-client at runtime. Linking them
+          # explicitly puts them in the binary's RPATH so dlopen() finds them on NixOS.
+          RUSTFLAGS = toString (map (arg: "-C link-arg=" + arg) [
+            "-Wl,--push-state,--no-as-needed"
+            "-lEGL"
+            "-lwayland-client"
+            "-Wl,--pop-state"
+          ]);
+        }
+        // lib.optionalAttrs (sweetsBuildRevision != null) {
+          SWEETS_BUILD_REVISION = sweetsBuildRevision;
+        }
+        // lib.optionalAttrs (sweetsBuildModified != null) {
+          SWEETS_BUILD_MODIFIED =
+            if sweetsBuildModified
+            then "true"
+            else "false";
+        };
 
       doCheck = true;
 

@@ -6,14 +6,14 @@ mod events;
 mod geometry;
 mod keyboard;
 mod snapshots;
+mod system_info;
 
 use std::{collections::HashSet, io};
 
 use calloop::{LoopHandle, PostAction, Readiness};
 use sweets_ipc::{
-    BackendSnapshot, ErrorCode, EventFilter, ExplicitSyncSnapshot, IpcError, LockSnapshot,
-    PROTOCOL_VERSION, Request, RequestKind, Response, ResponseData, StatusSnapshot, Subscription,
-    SubscriptionAck,
+    ErrorCode, EventFilter, IpcError, LockSnapshot, PROTOCOL_VERSION, Request, RequestKind,
+    Response, ResponseData, StatusSnapshot, Subscription, SubscriptionAck,
 };
 use tracing::debug;
 
@@ -264,6 +264,9 @@ impl State {
                 "interactive request could not be established",
             )),
             RequestKind::Version => Ok(ResponseData::Version(capabilities())),
+            RequestKind::SystemInfo => {
+                Ok(ResponseData::SystemInfo(Box::new(self.ipc_system_info())))
+            }
             RequestKind::Outputs => self.ipc_outputs().map(ResponseData::Outputs),
             RequestKind::Output(output) => self.ipc_output(output).map(ResponseData::Output),
             RequestKind::Workspaces => self.ipc_workspaces().map(ResponseData::Workspaces),
@@ -326,24 +329,9 @@ impl State {
                     locked: LockSnapshot {
                         active: self.is_session_locked(),
                     },
-                    backend: BackendSnapshot {
-                        kind: self.backend.name().to_owned(),
-                        rendering_active: self.backend.rendering_active(),
-                        runtime_output_override: self.backend.has_runtime_monitor_override(),
-                    },
+                    backend: self.ipc_backend(),
                     binding_mode: runtime.binding_mode,
-                    explicit_sync: {
-                        let snapshot = self.explicit_sync_snapshot();
-                        ExplicitSyncSnapshot {
-                            supported: snapshot.supported,
-                            effective: snapshot.effective,
-                            pending_acquire_waits: snapshot.pending_acquire_waits as u16,
-                            acquire_wait_limit: snapshot.acquire_wait_limit as u16,
-                            waits_registered: snapshot.waits_registered,
-                            waits_completed: snapshot.waits_completed,
-                            degraded_failures: snapshot.degraded_failures,
-                        }
-                    },
+                    explicit_sync: self.ipc_explicit_sync(),
                 }))
             }
             RequestKind::Xwayland => Ok(ResponseData::Xwayland(self.xwayland.snapshot(
