@@ -577,7 +577,7 @@ pub(super) fn help() -> &'static str {
         "  cycle-master-position [next|previous]\n",
         "  resize horizontal|vertical grow|shrink\n",
         "  output-transform OUTPUT TRANSFORM\n",
-        "  output-power OUTPUT on|off\n",
+        "  output-power OUTPUT|'*' on|off\n",
         "\n",
         "DIRECTION is left, right, up, or down.\n",
         "LAYOUT is tile, monocle, centered, grid, columns, deck, dwindle, or scrolling.\n",

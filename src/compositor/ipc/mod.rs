@@ -5,6 +5,7 @@ mod binds;
 mod events;
 mod geometry;
 mod keyboard;
+mod output_power;
 mod snapshots;
 mod system_info;
 

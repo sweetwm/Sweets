@@ -48,7 +48,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 80;
+pub const PROTOCOL_VERSION: u16 = 81;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
@@ -423,6 +423,7 @@ pub struct OutputTransform {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutputPower {
+    /// exact active output ID, or `*` for every active output, including powered-off outputs
     pub output: OutputId,
     pub powered: bool,
 }
