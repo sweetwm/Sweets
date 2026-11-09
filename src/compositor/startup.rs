@@ -148,9 +148,12 @@ impl Runtime {
         let mut native_sources = None;
         let mut backend = match mode {
             BackendMode::Nested => {
-                let (backend, events) =
-                    NestedBackend::new(&display.handle(), config.general().background().clone())
-                        .context("creating the nested backend")?;
+                let (backend, events) = NestedBackend::new(
+                    &display.handle(),
+                    config.general().background().clone(),
+                    startup.artwork().clone(),
+                )
+                .context("creating the nested backend")?;
                 let mut backend = Backend::Nested(Box::new(backend));
                 backend
                     .apply_monitor_rules(config.monitor_rules())
@@ -181,8 +184,12 @@ impl Runtime {
                 let specs = crate::backend::headless_output_specs()
                     .context("reading the headless output configuration")?;
                 let mut backend = Backend::Headless(Box::new(
-                    HeadlessBackend::new(&specs, config.general().background().clone())
-                        .context("creating the headless backend")?,
+                    HeadlessBackend::new(
+                        &specs,
+                        config.general().background().clone(),
+                        startup.artwork().clone(),
+                    )
+                    .context("creating the headless backend")?,
                 ));
                 let placements = backend
                     .resolve_output_placements(config.monitor_rules())
@@ -206,6 +213,7 @@ impl Runtime {
             BackendMode::Native => {
                 let (mut backend, sources) = NativeBackend::new(
                     config.general().background().clone(),
+                    startup.artwork().clone(),
                     config.monitor_rules(),
                     config.input(),
                     config.native(),

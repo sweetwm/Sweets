@@ -34,7 +34,11 @@ impl OutputSceneRenderer {
         scene: &[SceneElement],
         output: SceneOutput<'_>,
     ) -> Option<PreparedBackdrop> {
-        let owns_cache = output.target == RenderTarget::Display;
+        if output.target == RenderTarget::SecureDisplay {
+            self.optimized_blur.borrow_mut().release();
+            return None;
+        }
+        let owns_cache = output.target.is_display();
         let wallpaper = scene.iter().any(|element| {
             matches!(element,
             SceneElement::Wallpaper(fill) if fill.output_name == output.name)
@@ -93,6 +97,13 @@ impl OutputSceneRenderer {
                 .map(|node| super::background::BackdropElement::from(node.surface))
             })
             .collect::<Vec<_>>();
+        if let Some(artwork) =
+            self.background
+                .borrow()
+                .prepare_artwork(renderer, output.geometry.size, output.scale)
+        {
+            sources.push(artwork.into());
+        }
         if let Some(background) =
             self.background
                 .borrow_mut()

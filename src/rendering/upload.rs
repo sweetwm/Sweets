@@ -23,6 +23,7 @@ type MemoryElement = MemoryRenderBufferRenderElement<GlesRenderer>;
 
 #[derive(Clone, Copy, Debug)]
 enum UploadSubject {
+    BackgroundArtwork,
     FillPixel,
     Overlay(SceneOverlay),
     Text,
@@ -31,6 +32,7 @@ enum UploadSubject {
 impl UploadSubject {
     fn omitted(self) -> &'static str {
         match self {
+            Self::BackgroundArtwork => "the desktop background artwork",
             Self::Text => "compositor text and icons",
             Self::FillPixel => "shaped borders, dims, shadows and rounded single-pixel surfaces",
             Self::Overlay(SceneOverlay::ConfigError) => "the configuration-error bar",
@@ -49,6 +51,13 @@ pub(crate) struct UploadLatch {
 }
 
 impl UploadLatch {
+    pub(super) fn background_artwork<T>(
+        &self,
+        result: Result<T, GlesError>,
+    ) -> Result<T, GlesError> {
+        self.observe(UploadSubject::BackgroundArtwork, None, result)
+    }
+
     fn observe<T>(
         &self,
         subject: UploadSubject,

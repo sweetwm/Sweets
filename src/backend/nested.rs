@@ -67,6 +67,7 @@ impl NestedBackend {
     pub(crate) fn new(
         display: &DisplayHandle,
         background: sweets_config::Background,
+        artwork: Option<crate::config::artwork::Artwork>,
     ) -> Result<(Self, WinitEventLoop), Error> {
         let attributes = WindowAttributes::default()
             .with_surface_size(LogicalSize::new(1280.0, 800.0))
@@ -110,7 +111,7 @@ impl NestedBackend {
             Self {
                 graphics,
                 damage_tracker: OutputDamageTracker::from_output(&output),
-                scene_renderer: OutputSceneRenderer::with_background(&background),
+                scene_renderer: OutputSceneRenderer::with_background(&background, artwork.as_ref()),
                 view_images: ViewImageCache::new(crate::rendering::profile_render()),
                 clear_color: background.clear_color().as_f32(),
                 global_background: background,
@@ -300,6 +301,15 @@ impl NestedBackend {
         self.refresh_background();
     }
 
+    pub(crate) fn set_background_artwork(
+        &mut self,
+        artwork: Option<crate::config::artwork::Artwork>,
+    ) {
+        if self.scene_renderer.set_background_artwork(artwork.as_ref()) {
+            self.request_redraw();
+        }
+    }
+
     fn refresh_background(&mut self) -> bool {
         let effective = self
             .background_override
@@ -447,7 +457,11 @@ impl NestedBackend {
                     scale: self.scale.as_f64(),
                     transform: self.output.current_transform(),
                     clear_color: self.clear_color,
-                    target: RenderTarget::Display,
+                    target: if secure_scene {
+                        RenderTarget::SecureDisplay
+                    } else {
+                        RenderTarget::Display
+                    },
                     color: crate::color::description::ColorTarget::Sdr,
                 },
             );

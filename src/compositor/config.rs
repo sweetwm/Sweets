@@ -97,7 +97,11 @@ impl State {
         let origin = candidate.origin();
         let window_rule_deprecation = candidate.config().window_rule_deprecation();
         let permissions_differ = self.permission_policy_differs(candidate.config().permissions());
-        let report = match self.apply_config_candidate(generation, candidate.config()) {
+        let report = match self.apply_config_candidate(
+            generation,
+            candidate.config(),
+            candidate.artwork(),
+        ) {
             Ok(report) => report,
             Err(error) => {
                 let watch_paths = candidate.watch_paths().to_vec();
@@ -246,13 +250,15 @@ impl State {
         &mut self,
         generation: u64,
         candidate: &sweets_config::Config,
+        artwork: &Option<crate::config::artwork::Artwork>,
     ) -> Result<ConfigApplyReport, ConfigApplyError> {
         let previous = self.active_config.current().clone();
         if candidate.tabs().scroll_to_switch() != previous.tabs().scroll_to_switch() {
             self.input_state().forget_tab_scroll();
         }
         let runtime_output_override = self.backend.has_runtime_monitor_override();
-        if candidate == &previous && !runtime_output_override {
+        let artwork_changed = artwork != self.active_config.artwork();
+        if candidate == &previous && !runtime_output_override && !artwork_changed {
             let appearance_update =
                 self.replace_appearance_rules(generation, candidate.window_rules());
             debug_assert!(!appearance_update.effective_changed);
@@ -281,7 +287,7 @@ impl State {
         let hot_corners_changed = candidate.hot_corners() != previous.hot_corners();
         let switch_bindings_changed = candidate.switch_bindings() != previous.switch_bindings();
         let background_changed =
-            candidate.general().background() != previous.general().background();
+            candidate.general().background() != previous.general().background() || artwork_changed;
         let keymap_changed = keyboard_keymap_changed(candidate.keyboard(), previous.keyboard());
         let repeat_changed = candidate.keyboard().repeat_delay()
             != previous.keyboard().repeat_delay()
@@ -511,6 +517,7 @@ impl State {
         if background_changed {
             self.backend
                 .set_background(candidate.general().background().clone());
+            self.backend.set_background_artwork(artwork.clone());
             self.request_redraw();
         }
         if workspace_count_changed {

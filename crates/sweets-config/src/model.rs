@@ -623,6 +623,7 @@ impl XWaylandConfig {
 pub struct GeneralConfig {
     icon_theme: Option<String>,
     background: crate::Background,
+    background_artwork: Option<crate::BackgroundArtwork>,
     mod_key: ModKey,
     mod_key_nested: Option<ModKey>,
     workspace_mode: WorkspaceMode,
@@ -661,6 +662,15 @@ impl GeneralConfig {
     /// the desktop paint inherited by outputs without an override
     pub fn background(&self) -> &crate::Background {
         &self.background
+    }
+
+    /// static SVG artwork over the background, or none when disabled
+    pub fn background_artwork(&self) -> Option<&crate::BackgroundArtwork> {
+        self.background_artwork.as_ref()
+    }
+
+    pub(crate) fn set_background_artwork(&mut self, artwork: Option<crate::BackgroundArtwork>) {
+        self.background_artwork = artwork;
     }
 
     /// base modifier for MOD, before the optional nested override
@@ -889,6 +899,7 @@ impl Default for GeneralConfig {
         Self {
             icon_theme: Some("hicolor".to_owned()),
             background: crate::Background::default(),
+            background_artwork: Some(crate::BackgroundArtwork::default()),
             mod_key: ModKey::Super,
             mod_key_nested: None,
             workspace_mode: WorkspaceMode::default(),

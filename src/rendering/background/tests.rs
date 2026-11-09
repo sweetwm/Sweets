@@ -8,6 +8,112 @@ use smithay::{
 use super::BackgroundRenderer;
 
 #[test]
+fn artwork_replacement_and_removal_damage_once_with_stable_idle_identity() {
+    let _gpu = crate::rendering::RASTER_GPU
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(mut renderer) = crate::rendering::surfaceless_renderer() else {
+        return;
+    };
+    let mut background = BackgroundRenderer::default();
+    let mut tracker = OutputDamageTracker::new((600, 450), 1.5, Transform::Normal);
+    let mut artwork = crate::config::artwork::load(
+        &sweets_config::Config::default(),
+        Path::new("artwork.lua"),
+        &mut Vec::new(),
+    )
+    .expect("built-in SVG")
+    .expect("enabled by default");
+    assert!(background.replace_artwork(Some(&artwork)));
+    let size = (400, 300).into();
+    let first = background
+        .prepare_artwork(&mut renderer, size, 1.5)
+        .expect("uploaded SVG");
+    let identity = (first.id().clone(), first.current_commit());
+    assert!(
+        tracker
+            .damage_output(1, &[first])
+            .expect("initial")
+            .0
+            .is_some()
+    );
+    assert!(!background.replace_artwork(Some(&artwork)));
+    let idle = background
+        .prepare_artwork(&mut renderer, size, 1.5)
+        .expect("cached SVG");
+    assert_eq!(identity, (idle.id().clone(), idle.current_commit()));
+    assert!(tracker.damage_output(1, &[idle]).expect("idle").0.is_none());
+    artwork.opacity = 50;
+    assert!(background.replace_artwork(Some(&artwork)));
+    let changed = background
+        .prepare_artwork(&mut renderer, size, 1.5)
+        .expect("changed SVG");
+    assert!(
+        tracker
+            .damage_output(1, &[changed])
+            .expect("changed")
+            .0
+            .is_some()
+    );
+    assert!(background.replace_artwork(None));
+    assert!(
+        tracker
+            .damage_output::<super::BackdropElement>(1, &[])
+            .expect("removed")
+            .0
+            .is_some()
+    );
+    assert!(
+        tracker
+            .damage_output::<super::BackdropElement>(1, &[])
+            .expect("idle after removal")
+            .0
+            .is_none()
+    );
+    let scene = crate::rendering::OutputSceneRenderer::with_background(
+        &sweets_config::Background::default(),
+        Some(&artwork),
+    );
+    let views = crate::rendering::ViewImageCache::new(false);
+    let cursor = crate::rendering::CursorSnapshot {
+        location: (0.0, 0.0).into(),
+        image: smithay::input::pointer::CursorImageStatus::Hidden,
+        theme: crate::cursor::CursorThemeSnapshot::empty(),
+        dnd_icon: None,
+    };
+    use crate::rendering::{RenderTarget, SceneOutput};
+    for (target, expected) in [
+        (RenderTarget::Display, 1),
+        (
+            RenderTarget::Capture {
+                include_cursor: false,
+            },
+            1,
+        ),
+        (RenderTarget::SecureDisplay, 0),
+        (RenderTarget::ViewCapture, 0),
+        (RenderTarget::Projection { display: true }, 0),
+    ] {
+        let output = SceneOutput {
+            geometry: smithay::utils::Rectangle::from_size(size),
+            name: "artwork-test",
+            scale: 1.5,
+            transform: Transform::Normal,
+            clear_color: [0.0, 0.0, 0.0, 1.0],
+            target,
+            color: crate::color::description::ColorTarget::Sdr,
+        };
+        assert_eq!(
+            scene
+                .scene_elements(&mut renderer, &views, &[], &cursor, output)
+                .len(),
+            expected,
+            "{target:?}"
+        );
+    }
+}
+
+#[test]
 fn generated_background_damage_is_idle_until_any_corner_changes() {
     let _gpu = crate::rendering::RASTER_GPU
         .lock()

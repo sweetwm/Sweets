@@ -175,22 +175,23 @@ fn load_candidate(
             );
         }
     };
-    let watch_paths = attempt.watch_paths().to_vec();
+    let mut watch_paths = attempt.watch_paths().to_vec();
     let retry_paths = attempt.source_graph().retry_paths();
     let source_graph = attempt.source_graph().clone();
-    let outcome = attempt.into_result().map(|loaded| {
+    let outcome = attempt.into_result().and_then(|loaded| {
         let path = loaded.path().to_path_buf();
         let origin = loaded.origin();
-        let candidate_watch_paths = loaded.watch_paths().to_vec();
         let candidate_sources = loaded.source_graph().clone();
         let config = loaded.into_config();
-        ReloadCandidate {
+        let artwork = super::artwork::load(&config, &path, &mut watch_paths)?;
+        Ok(ReloadCandidate {
             path,
             origin,
             config,
-            watch_paths: candidate_watch_paths,
+            artwork,
+            watch_paths: watch_paths.clone(),
             source_graph: candidate_sources,
-        }
+        })
     });
     (outcome, watch_paths, retry_paths, source_graph)
 }

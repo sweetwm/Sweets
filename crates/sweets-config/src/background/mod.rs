@@ -1,3 +1,4 @@
+pub(crate) mod artwork;
 pub(crate) mod lua;
 
 use std::sync::Arc;

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use sweets_config::{Config, ConfigError, ConfigOrigin, ConfigSourceGraph};
 
+pub(crate) mod artwork;
 pub(crate) mod init;
 mod watch;
 mod worker;
@@ -11,6 +12,7 @@ pub(crate) use worker::{ReloadResult, ReloadWorker};
 
 pub(crate) struct StartupConfig {
     config: Config,
+    artwork: Option<artwork::Artwork>,
     path: PathBuf,
     origin: ActiveConfigOrigin,
     error: Option<ConfigError>,
@@ -20,14 +22,26 @@ pub(crate) struct StartupConfig {
 }
 
 impl StartupConfig {
-    pub(crate) fn loaded(load: sweets_config::ConfigLoad) -> Self {
+    pub(crate) fn loaded(
+        load: sweets_config::ConfigLoad,
+        backend: sweets_config::ConfigBackend,
+    ) -> Self {
         let path = load.path().to_path_buf();
         let origin = ActiveConfigOrigin::from(load.origin());
-        let watch_paths = load.watch_paths().to_vec();
+        let mut watch_paths = load.watch_paths().to_vec();
         let retry_paths = load.source_graph().retry_paths();
         let source_graph = load.source_graph().clone();
+        let config = load.into_config();
+        let artwork = match artwork::load(&config, &path, &mut watch_paths) {
+            Ok(artwork) => artwork,
+            Err(error) => {
+                tracing::warn!(%error, "background artwork rejected; using safe configuration defaults");
+                return Self::fallback(error, watch_paths, retry_paths, source_graph, backend);
+            }
+        };
         Self {
-            config: load.into_config(),
+            config,
+            artwork,
             path,
             origin,
             error: None,
@@ -45,8 +59,14 @@ impl StartupConfig {
         backend: sweets_config::ConfigBackend,
     ) -> Self {
         let path = sweets_config::resolve_user_path().unwrap_or_default();
+        let config = Config::default_for(backend);
+        let artwork = artwork::load(&config, &path, &mut Vec::new()).unwrap_or_else(|error| {
+            tracing::warn!(%error, "built-in background artwork is unavailable");
+            None
+        });
         Self {
-            config: Config::default_for(backend),
+            config,
+            artwork,
             path,
             origin: ActiveConfigOrigin::ErrorDefaults,
             error: Some(error),
@@ -58,6 +78,10 @@ impl StartupConfig {
 
     pub(crate) fn config(&self) -> &Config {
         &self.config
+    }
+
+    pub(crate) fn artwork(&self) -> &Option<artwork::Artwork> {
+        &self.artwork
     }
 
     pub(crate) fn watch_paths(&self) -> &[PathBuf] {
@@ -75,6 +99,7 @@ impl StartupConfig {
 
 pub(crate) struct ActiveConfig {
     current: Config,
+    artwork: Option<artwork::Artwork>,
     latest_requested: u64,
     completed_generation: u64,
     accepted_generation: Option<u64>,
@@ -94,6 +119,7 @@ impl ActiveConfig {
     pub(crate) fn new(current: Config) -> Self {
         Self {
             current,
+            artwork: None,
             latest_requested: 0,
             completed_generation: 0,
             accepted_generation: Some(0),
@@ -112,6 +138,7 @@ impl ActiveConfig {
     pub(crate) fn from_startup(startup: &StartupConfig) -> Self {
         Self {
             current: startup.config.clone(),
+            artwork: startup.artwork.clone(),
             latest_requested: 0,
             completed_generation: 0,
             accepted_generation: startup.error.is_none().then_some(0),
@@ -137,6 +164,10 @@ impl ActiveConfig {
 
     pub(crate) fn current(&self) -> &Config {
         &self.current
+    }
+
+    pub(crate) fn artwork(&self) -> &Option<artwork::Artwork> {
+        &self.artwork
     }
 
     pub(crate) fn begin_reload(&mut self) -> u64 {
@@ -190,6 +221,7 @@ impl ActiveConfig {
         visible_desktop_changed: bool,
     ) {
         self.current = candidate.config;
+        self.artwork = candidate.artwork;
         self.accepted_generation = Some(generation);
         self.source_graph = candidate.source_graph;
         self.failed_source_graph = ConfigSourceGraph::default();
@@ -334,11 +366,15 @@ pub(crate) struct ReloadCandidate {
     path: PathBuf,
     origin: ConfigOrigin,
     config: Config,
+    artwork: Option<artwork::Artwork>,
     watch_paths: Vec<PathBuf>,
     source_graph: ConfigSourceGraph,
 }
 
 impl ReloadCandidate {
+    pub(crate) fn artwork(&self) -> &Option<artwork::Artwork> {
+        &self.artwork
+    }
     pub(crate) fn path(&self) -> &std::path::Path {
         &self.path
     }
@@ -625,6 +661,7 @@ mod tests {
             path: PathBuf::from("candidate.lua"),
             origin: ConfigOrigin::File,
             config,
+            artwork: None,
             watch_paths: vec![PathBuf::from("candidate.lua")],
             source_graph: ConfigSourceGraph::default(),
         }
@@ -640,6 +677,7 @@ mod tests {
             path: PathBuf::from("candidate.lua"),
             origin: ConfigOrigin::File,
             config,
+            artwork: None,
             watch_paths: vec![PathBuf::from("candidate.lua")],
             source_graph: ConfigSourceGraph::default(),
         }

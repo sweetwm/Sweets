@@ -107,6 +107,12 @@ fn check_config(path: Option<std::path::PathBuf>) -> ExitCode {
     };
     match attempt.result() {
         Ok(loaded) => {
+            if let Err(error) =
+                config::artwork::load(loaded.config(), loaded.path(), &mut Vec::new())
+            {
+                eprintln!("{error}");
+                return ExitCode::FAILURE;
+            }
             print_config_deprecation(loaded.config().window_rule_deprecation());
             if loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults {
                 println!(
@@ -206,7 +212,7 @@ fn startup_config(backend: sweets_config::ConfigBackend) -> config::StartupConfi
                 searched = ?watch_paths,
                 "no configuration file found; using built-in defaults"
             );
-            config::StartupConfig::loaded(loaded)
+            config::StartupConfig::loaded(loaded, backend)
         }
         Ok(loaded) => {
             log_config_deprecation(loaded.config());
@@ -214,7 +220,7 @@ fn startup_config(backend: sweets_config::ConfigBackend) -> config::StartupConfi
                 path = %loaded.path().display(),
                 "loaded configuration"
             );
-            config::StartupConfig::loaded(loaded)
+            config::StartupConfig::loaded(loaded, backend)
         }
         Err(error) => {
             tracing::error!(%error, "configuration rejected; using safe defaults");

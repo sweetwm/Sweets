@@ -26,6 +26,11 @@ pub struct ConfigError {
 }
 
 impl ConfigError {
+    /// rejects a configuration whose referenced resource could not be prepared
+    pub fn invalid_resource(path: PathBuf, detail: impl fmt::Display) -> Self {
+        Self::new(ConfigErrorKind::Invalid, Some(path), detail)
+    }
+
     pub(crate) fn new(
         kind: ConfigErrorKind,
         path: Option<PathBuf>,

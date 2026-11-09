@@ -73,6 +73,7 @@ pub(super) struct InitialOutputState {
     /// `SWEETS_DEBUG_FORCE_HDR_RENDER` names this output
     pub(super) force_hdr_render: bool,
     pub(super) background: sweets_config::Background,
+    pub(super) artwork: Option<crate::config::artwork::Artwork>,
 }
 
 pub(crate) struct FrameCompletion {
@@ -333,7 +334,9 @@ impl NativeOutput {
             rgb_range: desired.rgb_range,
             logical_size: desired.logical_size().into(),
             output,
-            scene_renderer: OutputSceneRenderer::with_background(background),
+            // the bootstrap frame precedes compositor lock policy on hotplug
+            // keep user artwork out until the first policy-owned scene
+            scene_renderer: OutputSceneRenderer::with_background(background, None),
             compositor,
             dmabuf_feedback,
             clear_color: background.clear_color().as_f32(),
@@ -368,6 +371,7 @@ impl NativeOutput {
         } else {
             output.compositor.clear().map_err(ScanoutError::Power)?;
         }
+        output.set_background_artwork(initial.artwork.as_ref());
         Ok(output)
     }
 
@@ -580,6 +584,15 @@ impl NativeOutput {
     pub(super) fn set_background(&mut self, background: &sweets_config::Background) {
         self.global_background = background.clone();
         self.refresh_background();
+    }
+
+    pub(super) fn set_background_artwork(
+        &mut self,
+        artwork: Option<&crate::config::artwork::Artwork>,
+    ) {
+        if self.scene_renderer.set_background_artwork(artwork) {
+            self.redraw_pending = self.powered;
+        }
     }
 
     /// force a fresh frame so KMS retires an assigned cursor plane on reload

@@ -59,6 +59,7 @@ mod rounding;
 mod shadow;
 mod snapshot;
 mod surface_tree;
+pub(crate) mod svg;
 pub(crate) mod upload;
 mod wallpaper;
 
@@ -528,6 +529,7 @@ impl<'a> TransitionSupport<'a> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RenderTarget {
     Display,
+    SecureDisplay,
     Capture { include_cursor: bool },
     ViewCapture,
     Projection { display: bool },
@@ -546,10 +548,15 @@ pub(crate) struct SceneOutput<'a> {
 }
 
 impl RenderTarget {
+    fn is_display(self) -> bool {
+        matches!(self, Self::Display | Self::SecureDisplay)
+    }
+
     fn includes_cursor(self) -> bool {
         matches!(
             self,
             Self::Display
+                | Self::SecureDisplay
                 | Self::Capture {
                     include_cursor: true
                 }
@@ -572,14 +579,25 @@ impl OutputSceneRenderer {
             .take_retained_copy_fences()
     }
 
-    pub(crate) fn with_background(background: &sweets_config::Background) -> Self {
+    pub(crate) fn with_background(
+        background: &sweets_config::Background,
+        artwork: Option<&crate::config::artwork::Artwork>,
+    ) -> Self {
         let mut renderer = Self::new();
         renderer.set_background(background);
+        renderer.set_background_artwork(artwork);
         renderer
     }
 
     pub(crate) fn set_background(&mut self, background: &sweets_config::Background) -> bool {
         self.background.get_mut().replace(background)
+    }
+
+    pub(crate) fn set_background_artwork(
+        &mut self,
+        artwork: Option<&crate::config::artwork::Artwork>,
+    ) -> bool {
+        self.background.get_mut().replace_artwork(artwork)
     }
 
     pub(crate) fn background_clear_color(&self) -> [f32; 4] {
@@ -615,7 +633,7 @@ impl OutputSceneRenderer {
         cursor: &CursorSnapshot,
         output: SceneOutput<'_>,
     ) -> Vec<SceneRenderElement> {
-        let mut refresh = SnapshotRefresh::new(output.target == RenderTarget::Display);
+        let mut refresh = SnapshotRefresh::new(output.target.is_display());
         let elements =
             self.prepare_scene_elements(renderer, views, scene, cursor, output, &mut refresh);
         views.finish_refresh(refresh, &output.into());
@@ -631,7 +649,7 @@ impl OutputSceneRenderer {
         output: SceneOutput<'_>,
         snapshot_refresh: &mut SnapshotRefresh,
     ) -> Vec<SceneRenderElement> {
-        let owns_frame = output.target == RenderTarget::Display;
+        let owns_frame = output.target.is_display();
         if owns_frame {
             views.freeze_retained(renderer, &mut self.animation_snapshots.borrow_mut(), scene);
             self.wallpaper.borrow_mut().retain(scene);
@@ -1119,12 +1137,16 @@ impl OutputSceneRenderer {
         if matches!(
             output.target,
             RenderTarget::Display | RenderTarget::Capture { .. }
-        ) && let Some(background) =
-            self.background
-                .borrow_mut()
-                .prepare(renderer, output.geometry.size, output.scale)
-        {
-            elements.push(background.into());
+        ) {
+            let mut background = self.background.borrow_mut();
+            if let Some(artwork) =
+                background.prepare_artwork(renderer, output.geometry.size, output.scale)
+            {
+                elements.push(artwork.into());
+            }
+            if let Some(paint) = background.prepare(renderer, output.geometry.size, output.scale) {
+                elements.push(paint.into());
+            }
         }
         elements
     }

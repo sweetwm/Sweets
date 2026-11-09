@@ -70,6 +70,7 @@ pub(crate) struct NativeBackend {
     input_drain: input_source::InputDrainRequest,
     session: libseat::LibSeatSession,
     background: sweets_config::Background,
+    artwork: Option<crate::config::artwork::Artwork>,
     render_config: sweets_config::NativeRenderConfig,
     /// outputs `SWEETS_DEBUG_FORCE_HDR_RENDER` names, fixed for the session
     forced_hdr: Vec<String>,
@@ -109,6 +110,7 @@ impl NativeBackend {
 
     pub(crate) fn new(
         background: sweets_config::Background,
+        artwork: Option<crate::config::artwork::Artwork>,
         monitor_rules: &[sweets_config::MonitorRule],
         input_config: &sweets_config::InputConfig,
         render_config: sweets_config::NativeRenderConfig,
@@ -151,6 +153,7 @@ impl NativeBackend {
             input_drain,
             session,
             background,
+            artwork,
             render_config,
             forced_hdr: forced_hdr::outputs(),
             started_at: Instant::now(),
@@ -511,6 +514,7 @@ impl NativeBackend {
             self.forced_hdr.clone(),
         ) {
             Ok((mut device, source)) => {
+                device.set_background_artwork(self.artwork.clone());
                 let label = device.path().display().to_string();
                 let renderer = device.renderer_mut();
                 let (compiled, errors) = animation_shader::compile_best_effort(

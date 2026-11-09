@@ -534,6 +534,12 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
                 .set_background(crate::background::lua::parse(value, "general.background")?);
             Ok(())
         }
+        "background_artwork" => {
+            config
+                .general_mut()
+                .set_background_artwork(crate::background::artwork::lua::parse(value)?);
+            Ok(())
+        }
         "mod_key" => {
             let text = string_value(value, "general.mod_key")?;
             let mod_key = crate::ModKey::parse(&text)

@@ -245,6 +245,17 @@ impl Backend {
         }
     }
 
+    pub(crate) fn set_background_artwork(
+        &mut self,
+        artwork: Option<crate::config::artwork::Artwork>,
+    ) {
+        match self {
+            Self::Nested(backend) => backend.set_background_artwork(artwork),
+            Self::Headless(backend) => backend.set_background_artwork(artwork),
+            Self::Native(backend) => backend.set_background_artwork(artwork),
+        }
+    }
+
     pub(crate) fn replace_input_config(&mut self, config: &sweets_config::InputConfig) {
         if let Self::Native(backend) = self {
             backend.replace_input_config(config);
