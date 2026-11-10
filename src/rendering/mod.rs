@@ -329,6 +329,7 @@ fn prepare_border_element(
             border.id.clone(),
             border.commit,
             border.fill,
+            geometry,
             shape,
             outer_radius,
             output.scale,
@@ -1075,6 +1076,7 @@ impl OutputSceneRenderer {
                                             element.id().clone(),
                                             element.current_commit(),
                                             BorderFill::solid(*color * element.alpha()),
+                                            geometry,
                                             shape,
                                             radius,
                                             output.scale,
@@ -1439,5 +1441,88 @@ mod tests {
             border_preparation_role(true, false, false),
             BorderPreparationRole::Ordinary
         );
+    }
+
+    #[test]
+    fn gradient_border_strips_keep_shared_physical_endpoints() {
+        use super::{
+            BorderFill, FillPixel, RenderTarget, SceneBorder, SceneOutput, prepare_border_element,
+        };
+        use crate::shell::SceneFillKind;
+        use smithay::{
+            backend::renderer::{
+                element::{Element, Id},
+                utils::CommitCounter,
+            },
+            utils::{Logical, Rectangle, Transform},
+        };
+
+        let _gpu = super::RASTER_GPU
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(mut renderer) = super::surfaceless_renderer() else {
+            eprintln!("EGL surfaceless unavailable; gradient border geometry skipped");
+            return;
+        };
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/border.lua"),
+            br##"sweets.border({ focused = { "#C27AFF", "#7AA2F7", angle = 45 } })"##,
+        )
+        .expect("gradient configuration");
+        let pixel = FillPixel::new();
+        for scale in [1.0, 1.5, 2.0] {
+            for x in [30, 31] {
+                for width in [100, 101] {
+                    let shape = Rectangle::<i32, Logical>::new((x, 8).into(), (width, 80).into());
+                    let content = Rectangle::new((x + 4, 12).into(), (width - 8, 72).into());
+                    let output = SceneOutput {
+                        geometry: Rectangle::from_size((200, 100).into()),
+                        name: "border-test",
+                        scale,
+                        transform: Transform::Normal,
+                        clear_color: [0.0; 4],
+                        target: RenderTarget::Display,
+                        color: crate::color::description::ColorTarget::Sdr,
+                    };
+                    for (index, geometry) in [
+                        Rectangle::new(shape.loc, (width, 4).into()),
+                        Rectangle::new((x + width - 4, 12).into(), (4, 72).into()),
+                        Rectangle::new((x, 84).into(), (width, 4).into()),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let border = SceneBorder {
+                            id: Id::new(),
+                            commit: CommitCounter::default(),
+                            kind: SceneFillKind::Ring,
+                            fill: BorderFill::from_config(config.border().focused()),
+                            geometry,
+                            shape,
+                            content,
+                            content_radius: Default::default(),
+                            outer_radius: None,
+                            width: 4,
+                            primary: index == 0,
+                            output_name: output.name.into(),
+                            exclusive_output: false,
+                            snapshot_owner: None,
+                            special: false,
+                            clip: None,
+                        };
+                        let prepared =
+                            prepare_border_element(&mut renderer, &pixel, &border, output)
+                                .expect("border upload")
+                                .expect("gradient strip");
+                        assert_eq!(
+                            prepared.element.geometry(scale.into()),
+                            prepared.geometry,
+                            "scale={scale} x={x} width={width} strip={index}"
+                        );
+                    }
+                }
+            }
+        }
+        eprintln!("gradient border geometry executed across integer and fractional phases");
     }
 }
