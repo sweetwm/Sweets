@@ -53,6 +53,7 @@ pub(super) struct RoundedColorRenderElement {
     id: Id,
     commit: CommitCounter,
     fill: BorderFill,
+    geometry: Rectangle<i32, Physical>,
     shape: Rectangle<f64, Logical>,
     radius: [f32; 4],
     scale: f32,
@@ -167,6 +168,7 @@ impl RoundedColorRenderElement {
         id: Id,
         commit: CommitCounter,
         fill: BorderFill,
+        geometry: Rectangle<i32, Physical>,
         shape: Rectangle<f64, Logical>,
         radius: [f32; 4],
         scale: f64,
@@ -177,6 +179,7 @@ impl RoundedColorRenderElement {
             id,
             commit,
             fill,
+            geometry,
             shape,
             radius,
             scale: scale as f32,
@@ -322,8 +325,8 @@ impl Element for RoundedColorRenderElement {
     fn current_commit(&self) -> CommitCounter {
         self.commit
     }
-    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
-        self.inner.geometry(scale)
+    fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.geometry
     }
     fn src(&self) -> Rectangle<f64, Buffer> {
         self.inner.src()
