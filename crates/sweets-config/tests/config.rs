@@ -840,6 +840,16 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
 }
 
 #[test]
+fn recent_window_styles_reject_unknown_names_and_non_strings() {
+    for value in ["\"grid\"", "\"horizontal\"", "true", "12", "{}"] {
+        let text = format!("sweets.recent_windows({{ style = {value} }})");
+        let error = load_source(source(), text.as_bytes()).expect_err("invalid switcher style");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+        assert!(error.to_string().contains("recent_windows.style"));
+    }
+}
+
+#[test]
 fn recent_window_radii_reject_invalid_values_with_the_field_name() {
     for field in ["corner_radius", "selection_corner_radius"] {
         for value in ["-1", "65", "1.5", "true", "\"12\""] {

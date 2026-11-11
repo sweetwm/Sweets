@@ -3,7 +3,7 @@ use pangocairo::{
     pango::{EllipsizeMode, Layout, Weight},
 };
 use smithay::utils::{Logical, Point, Rectangle, Size};
-use sweets_config::RecentWindowsConfig;
+use sweets_config::{RecentWindowsConfig, RecentWindowsStyle};
 
 use super::{
     layout::{scaled_font, single_line_layout, weighted_resized_font},
@@ -19,7 +19,8 @@ pub(super) mod icon;
 mod layout;
 mod paint;
 mod preview;
-use layout::{maximum_panel_height, panel_width, visible_rows};
+mod strip;
+use layout::{maximum_panel_height, panel_width, visible_entries};
 
 const PANEL_PADDING: i32 = 12;
 const ROW_PADDING_X: i32 = 10;
@@ -39,14 +40,33 @@ pub(crate) fn render_switcher(
     if content.rows.is_empty() {
         return Err(format!("output {} switcher has no rows", output.name));
     }
+    if style.style() == RecentWindowsStyle::Icons {
+        return strip::render(content, style, output);
+    }
     let panel = measure(content, style, &output)?;
-    validate_allocation(panel.width, panel.height, &output.name)?;
+    rasterize(
+        output,
+        panel.scale,
+        (panel.width, panel.height).into(),
+        panel.preview,
+        |context| paint::paint(context, content, style, &panel),
+    )
+}
 
-    let surface = ImageSurface::create(Format::ARgb32, panel.width, panel.height)
+fn rasterize(
+    output: OutputSpec,
+    scale: i32,
+    size: Size<i32, Logical>,
+    preview: Option<Rectangle<i32, Logical>>,
+    paint: impl FnOnce(&Context) -> Result<(), String>,
+) -> Result<(RenderedOverlay, Option<Rectangle<i32, Logical>>), String> {
+    validate_allocation(size.w, size.h, &output.name)?;
+
+    let surface = ImageSurface::create(Format::ARgb32, size.w, size.h)
         .map_err(|error| format!("creating switcher surface for {}: {error}", output.name))?;
     let context = Context::new(&surface)
         .map_err(|error| format!("creating switcher context for {}: {error}", output.name))?;
-    paint::paint(&context, content, style, &panel)?;
+    paint(&context)?;
     drop(context);
     surface.flush();
     let pixels = surface
@@ -54,23 +74,21 @@ pub(crate) fn render_switcher(
         .map_err(|error| format!("reading switcher pixels for {}: {error}", output.name))?
         .to_vec();
 
-    let logical = Size::<i32, Logical>::from((
-        logical_extent(panel.width, panel.scale),
-        logical_extent(panel.height, panel.scale),
-    ));
+    let logical =
+        Size::<i32, Logical>::from((logical_extent(size.w, scale), logical_extent(size.h, scale)));
     let location = center(output.location, output.size, logical);
-    let preview = panel.preview.map(|area| {
+    let preview = preview.map(|area| {
         Rectangle::new(
-            location + area.loc.downscale(panel.scale),
-            area.size.downscale(panel.scale),
+            location + area.loc.downscale(scale),
+            area.size.downscale(scale),
         )
     });
     Ok((
         RenderedOverlay {
             output_name: output.name,
             location,
-            pixel_size: Size::from((panel.width, panel.height)),
-            buffer_scale: panel.scale,
+            pixel_size: Size::from((size.w, size.h)),
+            buffer_scale: scale,
             pixels,
         },
         preview,
@@ -159,7 +177,7 @@ fn measure(
         .max(icon_edge)
         .saturating_add(ROW_PADDING_Y * 2 * scale);
 
-    let visible = visible_rows(
+    let visible = visible_entries(
         rows.len(),
         content.selected,
         row_height + ROW_GAP * scale,

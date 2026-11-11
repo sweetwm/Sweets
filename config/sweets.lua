@@ -95,6 +95,7 @@ sweets.border({
 --
 sweets.window({
     corner_radius = 0,
+    opacity = { dragged = 0.7 },
 })
 
 sweets.cursor({

@@ -14,9 +14,20 @@ pub(crate) const CORNER_RADIUS_MAX: i32 = 64;
 
 const DEFAULT_FONT: &str = "Sans 11";
 
+/// presentation of the same recent-window order
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RecentWindowsStyle {
+    /// vertical rows of icons and window titles
+    #[default]
+    List,
+    /// horizontal icon tiles with the selected window's caption below
+    Icons,
+}
+
 /// the switcher's behavior and appearance
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecentWindowsConfig {
+    style: RecentWindowsStyle,
     enabled: bool,
     previews: bool,
     debounce: u16,
@@ -35,6 +46,7 @@ pub struct RecentWindowsConfig {
 impl Default for RecentWindowsConfig {
     fn default() -> Self {
         Self {
+            style: RecentWindowsStyle::default(),
             enabled: true,
             previews: false,
             debounce: 750,
@@ -53,6 +65,14 @@ impl Default for RecentWindowsConfig {
 }
 
 impl RecentWindowsConfig {
+    pub fn style(&self) -> RecentWindowsStyle {
+        self.style
+    }
+
+    pub(crate) fn set_style(&mut self, style: RecentWindowsStyle) {
+        self.style = style;
+    }
+
     /// whether the switcher actions do anything at all
     pub fn enabled(&self) -> bool {
         self.enabled
@@ -98,7 +118,7 @@ impl RecentWindowsConfig {
         self.secondary
     }
 
-    /// color of the row highlight marking the selected window
+    /// color of the row or tile highlight marking the selected window
     pub fn selection(&self) -> Rgba {
         self.selection
     }
@@ -118,7 +138,7 @@ impl RecentWindowsConfig {
         i32::from(self.corner_radius)
     }
 
-    /// selected-row radius in logical pixels, independent of the panel
+    /// selected row or tile radius in logical pixels, independent of the panel
     pub fn selection_corner_radius(&self) -> i32 {
         i32::from(self.selection_corner_radius)
     }

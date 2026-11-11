@@ -1,5 +1,5 @@
 use pangocairo::cairo::{Context, Operator};
-use smithay::utils::{Logical, Rectangle};
+use smithay::utils::{Logical, Rectangle, Size};
 use sweets_config::RecentWindowsConfig;
 
 use super::super::{set_source, show};
@@ -15,18 +15,12 @@ pub(super) fn paint(
     style: &RecentWindowsConfig,
     panel: &MeasuredPanel,
 ) -> Result<(), String> {
-    rounded_rectangle(
+    background(
         context,
-        Rectangle::from_size((panel.width, panel.height).into()),
-        style.corner_radius() * panel.scale,
-    );
-    context.clip();
-    context.set_operator(Operator::Source);
-    set_source(context, style.background().channels(), 1.0);
-    context
-        .paint()
-        .map_err(|error| format!("painting the switcher background: {error}"))?;
-    context.set_operator(Operator::Over);
+        style,
+        (panel.width, panel.height).into(),
+        panel.scale,
+    )?;
 
     let mut y = PANEL_PADDING * panel.scale;
     for index in panel.visible.clone() {
@@ -49,6 +43,28 @@ pub(super) fn paint(
     if let Some(area) = panel.preview {
         preview::paint(context, content.rows.get(content.selected), area, style)?;
     }
+    Ok(())
+}
+
+pub(super) fn background(
+    context: &Context,
+    style: &RecentWindowsConfig,
+    size: Size<i32, Logical>,
+    scale: i32,
+) -> Result<(), String> {
+    rounded_rectangle(
+        context,
+        Rectangle::from_size(size),
+        style.corner_radius() * scale,
+    );
+    context.clip();
+    context.set_operator(Operator::Source);
+    set_source(context, style.background().channels(), 1.0);
+    context
+        .paint()
+        .map_err(|error| format!("painting the switcher background: {error}"))?;
+    context.set_operator(Operator::Over);
+
     Ok(())
 }
 
@@ -124,7 +140,7 @@ fn paint_row(
     Ok(())
 }
 
-fn rounded_rectangle(context: &Context, rect: Rectangle<i32, Logical>, radius: i32) {
+pub(super) fn rounded_rectangle(context: &Context, rect: Rectangle<i32, Logical>, radius: i32) {
     let radius = f64::from(radius).min(f64::from(rect.size.w.min(rect.size.h)) / 2.0);
     let (x, y) = (f64::from(rect.loc.x), f64::from(rect.loc.y));
     let (w, h) = (f64::from(rect.size.w), f64::from(rect.size.h));
