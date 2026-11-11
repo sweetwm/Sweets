@@ -1,5 +1,5 @@
 use pangocairo::{
-    cairo::{Context, Format, ImageSurface, Operator},
+    cairo::{Context, Format, ImageSurface},
     pango::{EllipsizeMode, Layout, Weight},
 };
 use smithay::utils::{Logical, Point, Rectangle, Size};
@@ -8,15 +8,16 @@ use sweets_config::RecentWindowsConfig;
 use super::{
     layout::{scaled_font, single_line_layout, weighted_resized_font},
     mode::logical_extent,
-    set_source, show, validate_allocation, validate_output,
+    validate_allocation, validate_output,
 };
 use crate::notify::{
-    SwitcherContent, SwitcherRow,
+    SwitcherContent,
     worker::{OutputSpec, RenderedOverlay},
 };
 
 pub(super) mod icon;
 mod layout;
+mod paint;
 mod preview;
 use layout::{maximum_panel_height, panel_width, visible_rows};
 
@@ -45,7 +46,7 @@ pub(crate) fn render_switcher(
         .map_err(|error| format!("creating switcher surface for {}: {error}", output.name))?;
     let context = Context::new(&surface)
         .map_err(|error| format!("creating switcher context for {}: {error}", output.name))?;
-    paint(&context, content, style, &panel)?;
+    paint::paint(&context, content, style, &panel)?;
     drop(context);
     surface.flush();
     let pixels = surface
@@ -168,8 +169,14 @@ fn measure(
         + (row_height * visible.len() as i32)
         + (ROW_GAP * scale * visible.len().saturating_sub(1) as i32);
     let height = height.max(preview_size.map_or(0, |size| size.h + PANEL_PADDING * 2 * scale));
-    let preview =
-        preview_size.map(|size| Rectangle::new((list_width, (height - size.h) / 2).into(), size));
+    let preview = preview_size.and_then(|size| {
+        preview::fit_inside_panel(
+            Rectangle::new((list_width, (height - size.h) / 2).into(), size),
+            (width, height).into(),
+            style.corner_radius() * scale,
+            scale,
+        )
+    });
     Ok(MeasuredPanel {
         scale,
         width,
@@ -181,113 +188,6 @@ fn measure(
         rows,
         visible,
     })
-}
-
-fn paint(
-    context: &Context,
-    content: &SwitcherContent,
-    style: &RecentWindowsConfig,
-    panel: &MeasuredPanel,
-) -> Result<(), String> {
-    context.set_operator(Operator::Source);
-    set_source(context, style.background().channels(), 1.0);
-    context
-        .paint()
-        .map_err(|error| format!("painting the switcher background: {error}"))?;
-    context.set_operator(Operator::Over);
-
-    let mut y = PANEL_PADDING * panel.scale;
-    for index in panel.visible.clone() {
-        paint_row(
-            context,
-            style,
-            &content.rows[index],
-            &panel.rows[index],
-            RowGeometry {
-                y,
-                width: panel.list_width - PANEL_PADDING * 2 * panel.scale,
-                height: panel.row_height,
-                icon_edge: panel.icon_edge,
-                scale: panel.scale,
-            },
-            index == content.selected,
-        )?;
-        y += panel.row_height + ROW_GAP * panel.scale;
-    }
-    if let Some(area) = panel.preview {
-        preview::paint(context, content.rows.get(content.selected), area, style)?;
-    }
-    Ok(())
-}
-
-struct RowGeometry {
-    y: i32,
-    width: i32,
-    height: i32,
-    icon_edge: i32,
-    scale: i32,
-}
-
-fn paint_row(
-    context: &Context,
-    style: &RecentWindowsConfig,
-    row: &SwitcherRow,
-    measured: &MeasuredRow,
-    geometry: RowGeometry,
-    selected: bool,
-) -> Result<(), String> {
-    let x = PANEL_PADDING * geometry.scale;
-    if selected {
-        set_source(context, style.selection().channels(), 1.0);
-        context.rectangle(
-            f64::from(x),
-            f64::from(geometry.y),
-            f64::from(geometry.width),
-            f64::from(geometry.height),
-        );
-        context
-            .fill()
-            .map_err(|error| format!("painting the switcher selection: {error}"))?;
-    }
-
-    let mut text_x = x + ROW_PADDING_X * geometry.scale;
-    if geometry.icon_edge > 0 {
-        if let Some(image) = row.icon.as_ref() {
-            icon::paint(
-                context,
-                image,
-                text_x,
-                geometry.y + (geometry.height - geometry.icon_edge) / 2,
-                geometry.icon_edge,
-            )?;
-        }
-        text_x += geometry.icon_edge + ICON_GAP * geometry.scale;
-    }
-
-    let title_height = measured.title.pixel_size().1.max(1);
-    let app_height = measured
-        .app_id
-        .as_ref()
-        .map_or(0, |layout| layout.pixel_size().1.max(1));
-    let mut text_y = geometry.y + (geometry.height - title_height - app_height) / 2;
-    show(
-        context,
-        &measured.title,
-        text_x,
-        text_y,
-        style.text().channels(),
-        1.0,
-    );
-    text_y += title_height;
-    if let Some(app_id) = measured.app_id.as_ref() {
-        let (colour, alpha) = if selected {
-            (style.text().channels(), SELECTED_SECONDARY_ALPHA)
-        } else {
-            (style.secondary().channels(), 1.0)
-        };
-        show(context, app_id, text_x, text_y, colour, alpha);
-    }
-    Ok(())
 }
 
 fn center(

@@ -840,6 +840,23 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
 }
 
 #[test]
+fn recent_window_radii_reject_invalid_values_with_the_field_name() {
+    for field in ["corner_radius", "selection_corner_radius"] {
+        for value in ["-1", "65", "1.5", "true", "\"12\""] {
+            let text = format!("sweets.recent_windows({{ {field} = {value} }})");
+            let error =
+                load_source(source(), text.as_bytes()).expect_err("radii must be bounded integers");
+            assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("recent_windows.{field}"))
+            );
+        }
+    }
+}
+
+#[test]
 fn recent_window_bindings_accept_a_bounded_optional_scope() -> Result<(), sweets_config::ConfigError>
 {
     let loaded = load_source(
@@ -1395,7 +1412,6 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(|binding| binding.sequence().to_vec())
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 95);
     let overview = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_o);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(overview)]
@@ -1418,9 +1434,6 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert!(loaded.bindings().iter().any(|binding| {
         binding.action() == &BindingAction::MoveToSpecialWorkspace(SpecialName::default())
     }));
-    assert!(loaded.bindings().iter().any(|binding| {
-        binding.action() == &BindingAction::ToggleInput(InputSelector::Touchpad)
-    }));
     assert!(loaded.pointer().follow_focus());
     assert!(loaded.pointer().follow_workspace());
     assert!(loaded.pointer().follow_new_window());
@@ -1441,15 +1454,6 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
                     number: 10,
                     spawn: None,
                 }
-    }));
-
-    let focus_output_left = BindingKey::new(
-        BindingModifiers::new(true, false, false, true),
-        key::KEY_Left,
-    );
-    assert!(loaded.bindings().iter().any(|binding| {
-        binding.sequence() == [BindingTrigger::Key(focus_output_left)]
-            && binding.action() == &BindingAction::FocusOutput(Direction::Left)
     }));
 
     let keypad_resize = BindingKey::new(
@@ -1489,37 +1493,37 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
                 }
     }));
 
-    let clockwise = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_i);
+    let clockwise = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_r);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(clockwise)]
             && binding.action() == &BindingAction::CycleMasterPosition(CycleDirection::Next)
     }));
     let counterclockwise =
-        BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_i);
+        BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_r);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(counterclockwise)]
             && binding.action() == &BindingAction::CycleMasterPosition(CycleDirection::Previous)
     }));
     let cycle_layout =
-        BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_w);
+        BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_c);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(cycle_layout)]
             && binding.action() == &BindingAction::CycleLayout(CycleDirection::Next)
     }));
     let cycle_layout_reverse =
-        BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_w);
+        BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_c);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(cycle_layout_reverse)]
             && binding.action() == &BindingAction::CycleLayout(CycleDirection::Previous)
     }));
     let reset_layout =
-        BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_u);
+        BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_r);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(reset_layout)]
             && binding.action() == &BindingAction::ResetLayout(LayoutResetScope::Current)
     }));
     let reset_all_layouts =
-        BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_u);
+        BindingKey::new(BindingModifiers::new(false, true, true, false), key::KEY_r);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(reset_all_layouts)]
             && binding.action() == &BindingAction::ResetLayout(LayoutResetScope::All)

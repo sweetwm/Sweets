@@ -10,6 +10,7 @@ pub(crate) const DEBOUNCE_MAX_MILLIS: i32 = 10_000;
 pub(crate) const OPEN_DELAY_MAX_MILLIS: i32 = 5_000;
 pub(crate) const MAX_WINDOWS_LIMIT: i32 = 64;
 pub(crate) const ICON_SIZE_MAX: i32 = 128;
+pub(crate) const CORNER_RADIUS_MAX: i32 = 64;
 
 const DEFAULT_FONT: &str = "Sans 11";
 
@@ -27,6 +28,8 @@ pub struct RecentWindowsConfig {
     selection: Rgba,
     font: Arc<str>,
     icon_size: i32,
+    corner_radius: u8,
+    selection_corner_radius: u8,
 }
 
 impl Default for RecentWindowsConfig {
@@ -43,6 +46,8 @@ impl Default for RecentWindowsConfig {
             selection: Rgba::new(0x4c, 0x7d, 0xff, 0xff),
             font: Arc::from(DEFAULT_FONT),
             icon_size: 32,
+            corner_radius: 0,
+            selection_corner_radius: 0,
         }
     }
 }
@@ -106,6 +111,24 @@ impl RecentWindowsConfig {
     /// logical edge of each window's icon; zero draws no icons
     pub fn icon_size(&self) -> i32 {
         self.icon_size
+    }
+
+    /// outer panel radius in logical pixels; zero keeps square corners
+    pub fn corner_radius(&self) -> i32 {
+        i32::from(self.corner_radius)
+    }
+
+    /// selected-row radius in logical pixels, independent of the panel
+    pub fn selection_corner_radius(&self) -> i32 {
+        i32::from(self.selection_corner_radius)
+    }
+
+    pub(crate) fn set_corner_radius(&mut self, radius: u8) {
+        self.corner_radius = radius;
+    }
+
+    pub(crate) fn set_selection_corner_radius(&mut self, radius: u8) {
+        self.selection_corner_radius = radius;
     }
 
     pub(crate) fn set_enabled(&mut self, enabled: bool) {

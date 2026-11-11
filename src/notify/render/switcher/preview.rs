@@ -4,6 +4,26 @@ use sweets_config::RecentWindowsConfig;
 
 use crate::notify::SwitcherRow;
 
+pub(super) fn fit_inside_panel(
+    area: Rectangle<i32, Logical>,
+    panel: Size<i32, Logical>,
+    radius: i32,
+    scale: i32,
+) -> Option<Rectangle<i32, Logical>> {
+    if radius == 0 {
+        return Some(area);
+    }
+    let radius = f64::from(radius).min(f64::from(panel.w.min(panel.h)) / 2.0);
+    // the inset square lies inside the corner arc, clear of its antialiasing fringe
+    let inset =
+        (radius * (1.0 - std::f64::consts::FRAC_1_SQRT_2) / f64::from(scale)).ceil() as i32 + 1;
+    let inset = inset * scale;
+    area.intersection(Rectangle::new(
+        (inset, inset).into(),
+        (panel.w - inset * 2, panel.h - inset * 2).into(),
+    ))
+}
+
 pub(super) fn measure(
     enabled: bool,
     output: Size<i32, Logical>,
@@ -34,7 +54,7 @@ pub(super) fn paint(
     if let Some(icon) = row.and_then(|row| row.icon.as_ref()) {
         return super::icon::paint(context, icon, x, y, edge);
     }
-    super::set_source(context, style.secondary().channels(), 1.0);
+    super::super::set_source(context, style.secondary().channels(), 1.0);
     context.set_line_width(f64::from(edge.max(1)) / 24.0);
     context.rectangle(
         f64::from(x),
