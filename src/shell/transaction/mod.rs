@@ -675,7 +675,7 @@ impl ShellState {
                     fade_spec,
                     opening.visibility,
                 )
-                .with_slide_overshoot(),
+                .with_transform_overshoot(),
                 block_out_from,
                 smithay::backend::renderer::element::Id::new(),
             ));

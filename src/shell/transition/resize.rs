@@ -231,7 +231,7 @@ impl ResizeVisual {
     }
     pub(in crate::shell) fn during_opening(self, fade: f32, scale: f64) -> Self {
         let scale_radius = |radius: u16| {
-            (f64::from(radius) * scale.clamp(0.0, 1.0))
+            (f64::from(radius) * scale)
                 .round()
                 .clamp(0.0, f64::from(u16::MAX)) as u16
         };
@@ -667,11 +667,15 @@ impl WindowResize {
             pending.geometry.outer,
             crate::rendering::MAX_EXPANDED_RADIUS,
         );
-        let drawn = self.residual.map(|_| {
+        let drawn = self.residual.map(|residual| {
+            // An overshooting opening can leave effects larger than the slot.
+            let expansion = (f64::from(crate::rendering::MAX_EXPANDED_RADIUS)
+                * residual.scale.max(1.0))
+            .ceil() as i32;
             union(
                 self.drawn_at(self.accepted, self.accepted_progress).outer,
                 self.drawn_at(pending.geometry, pending.progress).outer,
-                crate::rendering::MAX_EXPANDED_RADIUS,
+                expansion,
             )
         });
         Some(SceneDamage {
@@ -1183,6 +1187,8 @@ mod tests {
 
         assert!((visual.fade - 0.4).abs() < f32::EPSILON);
         assert_eq!(visual.radius.corners(), [10, 8, 6, 4]);
+        let enlarged = visual.during_opening(1.0, 1.2);
+        assert_eq!(enlarged.radius.corners(), [12, 10, 7, 5]);
     }
 
     #[test]

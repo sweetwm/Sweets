@@ -75,7 +75,7 @@ impl OpeningPresentation {
             fade: if restore {
                 fade
             } else {
-                fade.with_slide_overshoot()
+                fade.with_transform_overshoot()
             },
             protocol_blurs: RetainedProtocolBlurs::default(),
         }
@@ -731,6 +731,43 @@ mod tests {
             endpoint.geometry_outer,
             LayoutRect::new((10, 20), (100, 80))
         );
+        assert!(open.accept());
+    }
+
+    #[test]
+    fn zoom_back_curve_carries_enlarged_accepted_pose_into_close_and_relayout() {
+        let spec = sweets_config::load_source(std::path::Path::new("/test/back-open.lua"),
+            b"sweets.animations({ window_open = { type = 'zoom', scale = 0.8, duration = 100, curve = { 0.34, 1.56, 0.64, 1 } } })")
+            .expect("valid back curve").animations().window_open();
+        let mut open = opening(spec);
+        assert!(open.prepare(Duration::ZERO));
+        assert!(!open.accept());
+        assert!(open.prepare(Duration::from_millis(50)));
+        let pose = open.scene_sample();
+        assert!((pose.scale - 1.017_480_1).abs() < 1e-6);
+        assert_eq!(pose.fade, 1.0);
+        assert!(pose.geometry_outer.size.0 > outer().size.0);
+        assert!(
+            !open.accept(),
+            "crossing full size does not end the timeline"
+        );
+        assert!(open.prepare(Duration::from_millis(75)));
+        let handoff = open.accepted_handoff();
+        assert_eq!(handoff.scale, pose.scale);
+        assert_eq!(handoff.outer, pose.geometry_outer);
+        assert_eq!(
+            open.accepted_presentation()
+                .residual
+                .applied(ResizeGeometry {
+                    outer: outer(),
+                    content: open.content,
+                })
+                .outer,
+            pose.geometry_outer
+        );
+        assert!(!open.accept());
+        assert!(open.prepare(Duration::from_millis(100)));
+        assert_eq!(open.scene_sample().scale, 1.0);
         assert!(open.accept());
     }
 

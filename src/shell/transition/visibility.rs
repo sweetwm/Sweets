@@ -136,7 +136,7 @@ struct PendingVisibilitySample {
 }
 
 #[derive(Clone, Copy, Default)]
-enum SlideProgress {
+enum TransformProgress {
     #[default]
     Bounded,
     Curve,
@@ -160,7 +160,7 @@ pub(in crate::shell) struct WindowVisibilityFade {
     direction: sweets_config::WindowAnimationDirection,
     distance: sweets_config::WindowAnimationDistance,
     accepted_progress: f64,
-    slide_progress: SlideProgress,
+    transform_progress: TransformProgress,
     accepted_scale: f64,
     accepted_offset: (i32, i32),
     pending: Option<PendingVisibilitySample>,
@@ -256,7 +256,7 @@ impl WindowVisibilityFade {
             direction,
             distance,
             accepted_progress: f64::from(visibility),
-            slide_progress: SlideProgress::Bounded,
+            transform_progress: TransformProgress::Bounded,
             accepted_scale: visibility_scale(spec, f64::from(visibility)),
             accepted_offset: visibility_offset(spec, direction, distance, f64::from(visibility)),
             pending: None,
@@ -268,10 +268,13 @@ impl WindowVisibilityFade {
         }
     }
 
-    /// window open/close slides preserve curve travel independently of alpha
-    pub(in crate::shell) fn with_slide_overshoot(mut self) -> Self {
-        if self.effect() == sweets_config::WindowAnimationType::Slide {
-            self.slide_progress = SlideProgress::Curve;
+    /// window open/close transforms preserve curve travel independently of alpha
+    pub(in crate::shell) fn with_transform_overshoot(mut self) -> Self {
+        if matches!(
+            self.effect(),
+            sweets_config::WindowAnimationType::Slide | sweets_config::WindowAnimationType::Zoom
+        ) {
+            self.transform_progress = TransformProgress::Curve;
         }
         self
     }
@@ -331,24 +334,23 @@ impl WindowVisibilityFade {
                 direction,
                 ..
             } => (
-                match self.slide_progress {
-                    SlideProgress::Curve => timeline.value(sampled_at),
-                    SlideProgress::Bounded => timeline.bounded_value(sampled_at),
+                match self.transform_progress {
+                    TransformProgress::Curve => timeline.value(sampled_at),
+                    TransformProgress::Bounded => timeline.bounded_value(sampled_at),
                 }
                 .unwrap_or_else(|_| direction.endpoint()),
                 timeline.is_done(sampled_at),
             ),
         };
-        let progress = match self.slide_progress {
-            SlideProgress::Curve => progress,
-            SlideProgress::Bounded => f64::from(progress.clamp(0.0, 1.0) as f32),
+        let progress = match self.transform_progress {
+            TransformProgress::Curve => progress,
+            TransformProgress::Bounded => f64::from(progress.clamp(0.0, 1.0) as f32),
         };
-        let visibility = progress.clamp(0.0, 1.0);
         self.damage_commit.increment();
         self.pending = Some(PendingVisibilitySample {
             frame: AnimationFrameSample::new(self.generation, sampled_at),
             progress,
-            scale: visibility_scale(self.spec, visibility),
+            scale: self.scale(progress),
             offset: self.offset(progress),
             endpoint,
         });
@@ -485,20 +487,27 @@ impl WindowVisibilityFade {
         );
         // Both poses matter when overshoot returns towards an endpoint. The
         // old pose must be cleared even if the new one fits the original sweep.
-        if matches!(self.slide_progress, SlideProgress::Curve) {
-            for offset in [self.accepted_offset, self.pending?.offset] {
-                bounds = bounds.merge(super::motion::transition_damage_bounds(
-                    self.outer,
-                    offset,
-                    crate::rendering::MAX_EXPANDED_RADIUS,
-                ));
+        if matches!(self.transform_progress, TransformProgress::Curve) {
+            let pending = self.pending?;
+            for (scale, offset) in [
+                (self.accepted_scale, self.accepted_offset),
+                (pending.scale, pending.offset),
+            ] {
+                let outer =
+                    super::motion::transform_layout_rect(self.outer, self.outer, scale, offset)
+                        .unwrap_or(self.outer);
+                let expansion = (f64::from(crate::rendering::MAX_EXPANDED_RADIUS) * scale.max(1.0))
+                    .ceil() as i32;
+                bounds = bounds.merge(super::motion::expanded(outer, expansion));
             }
         }
         self.damage_over(bounds, output_name, special)
     }
 
     fn offset(&self, progress: f64) -> (i32, i32) {
-        if matches!(self.slide_progress, SlideProgress::Curve) {
+        if matches!(self.transform_progress, TransformProgress::Curve)
+            && self.effect() == sweets_config::WindowAnimationType::Slide
+        {
             let (x, y) = self.direction.offset(self.distance);
             let interpolate = |endpoint| {
                 crate::animation::interpolate_position_i32(endpoint, 0, progress).unwrap_or(0)
@@ -507,6 +516,19 @@ impl WindowVisibilityFade {
         } else {
             visibility_offset(self.spec, self.direction, self.distance, progress)
         }
+    }
+
+    fn scale(&self, progress: f64) -> f64 {
+        let Some(spec) = self.spec.filter(|spec| {
+            matches!(self.transform_progress, TransformProgress::Curve)
+                && spec.effect() == sweets_config::WindowAnimationType::Zoom
+        }) else {
+            return visibility_scale(self.spec, progress);
+        };
+        let hidden = spec.scale().value();
+        let minimum =
+            (1.0 / f64::from(self.outer.size.0.min(self.outer.size.1).max(1))).min(hidden);
+        (hidden + (1.0 - hidden) * progress).clamp(minimum, 5.0)
     }
 
     pub(in crate::shell) fn damage_over(
@@ -675,6 +697,70 @@ mod tests {
     }
 
     #[test]
+    fn zoom_curve_keeps_positive_scale_bounded_alpha_and_accepted_reversal() {
+        let spec = spec("/test/back-zoom.lua", b"sweets.animations({ window_close = { type = 'zoom', scale = 0.8, duration = 100, curve = { 0.36, 0, 0.66, -0.56 } } })");
+        let mut close = fade(spec).with_transform_overshoot();
+        assert!(close.begin(VisibilityDirection::Out));
+        assert!(close.prepare(Duration::ZERO));
+        assert!(!close.accept());
+        assert!(close.prepare(Duration::from_millis(50)));
+        let pose = close.scene_sample();
+        assert!((pose.scale - 1.017_480_1).abs() < 1e-6);
+        assert_eq!(pose.alpha, 1.0);
+        let expansion =
+            (f64::from(crate::rendering::MAX_EXPANDED_RADIUS) * pose.scale).ceil() as i32;
+        let expected = super::super::motion::expanded(pose.geometry_outer, expansion);
+        assert!(
+            close
+                .damage("test", false)
+                .expect("zoom damage")
+                .geometry
+                .contains_rect(expected)
+        );
+        assert!(!close.accept());
+        assert!(close.prepare(Duration::from_millis(75)));
+        assert!(
+            close
+                .damage("test", false)
+                .expect("return damage")
+                .geometry
+                .contains_rect(expected)
+        );
+        close.hold_for(VisibilityDirection::In);
+        assert!(close.begin(VisibilityDirection::In));
+        assert!(close.prepare(Duration::from_millis(75)));
+        assert_eq!(close.scene_sample().scale, pose.scale);
+        assert!(!close.accept());
+        assert!(close.prepare(Duration::from_millis(175)));
+        assert_eq!(close.scene_sample().scale, 1.0);
+        assert!(close.accept());
+        // the same spec in a family outside open/close retains its old bounds
+        let mut bounded = fade(spec);
+        assert!(bounded.begin(VisibilityDirection::Out));
+        assert!(bounded.prepare(Duration::ZERO));
+        assert!(!bounded.accept());
+        assert!(bounded.prepare(Duration::from_millis(50)));
+        assert_eq!(bounded.scene_sample().scale, 1.0);
+
+        let extreme = spec_from_extreme_zoom();
+        let mut opening =
+            WindowVisibilityFade::entering(TransitionGeneration::FIRST, outer(), resolved(extreme))
+                .with_transform_overshoot();
+        assert!(opening.prepare(Duration::ZERO));
+        assert!(!opening.accept());
+        assert!(opening.prepare(Duration::from_millis(50)));
+        let tiny = opening.scene_sample();
+        assert!(tiny.scale.is_finite() && tiny.scale > 0.0 && tiny.scale < 0.1);
+        assert!(tiny.geometry_outer.size.0 > 0 && tiny.geometry_outer.size.1 > 0);
+        assert!(tiny.geometry_outer.size.0 < outer().size.0);
+        assert_eq!(tiny.alpha, 0.0);
+    }
+
+    fn spec_from_extreme_zoom() -> sweets_config::WindowAnimationSpec {
+        spec("/test/extreme-zoom.lua", b"sweets.animations({ window_close = { type = 'zoom', scale = 0.1, duration = 100, curve = { 0.2, -4, 0.8, -4 } } })")
+    }
+
+    #[test]
     fn slide_translates_rigidly_to_its_hidden_endpoint() {
         let mut close = fade(slide_spec("up"));
         assert!(close.begin(VisibilityDirection::Out));
@@ -713,7 +799,7 @@ mod tests {
                 "sweets.animations({{ window_close = {{ type = '{effect}', direction = 'right', distance = 4000, duration = 100, curve = {{ 0.34, 1.56, 0.64, 1 }} }} }})"
             );
             let spec = spec("/test/back-close.lua", config.as_bytes());
-            let mut close = fade(spec).with_slide_overshoot();
+            let mut close = fade(spec).with_transform_overshoot();
             assert!(close.begin(VisibilityDirection::Out));
             assert!(close.prepare(Duration::ZERO));
             assert!(!close.accept());
