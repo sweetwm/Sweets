@@ -67,11 +67,16 @@ impl OpeningPresentation {
         spec: ResolvedVisibility,
         restore: bool,
     ) -> Self {
+        let fade = WindowVisibilityFade::entering(generation, outer, spec);
         Self {
             output_name,
             content,
             restore,
-            fade: WindowVisibilityFade::entering(generation, outer, spec),
+            fade: if restore {
+                fade
+            } else {
+                fade.with_slide_overshoot()
+            },
             protocol_blurs: RetainedProtocolBlurs::default(),
         }
     }
@@ -810,6 +815,40 @@ mod tests {
             LayoutRect::new((10, 20), (100, 80))
         );
         assert!(open.accept());
+    }
+
+    #[test]
+    fn slide_back_curves_preserve_opening_pose_for_close_handoff() {
+        for (curve, offset) in [("0.34, 1.56, 0.64, 1", 4), ("0.36, 0, 0.66, -0.56", -52)] {
+            let source = format!(
+                "sweets.animations({{ window_open = {{ type = 'slide_fade', direction = 'left', distance = 48, duration = 100, curve = {{ {curve} }} }} }})"
+            );
+            let spec = sweets_config::load_source(
+                std::path::Path::new("/test/back-open.lua"),
+                source.as_bytes(),
+            )
+            .expect("valid back curve")
+            .animations()
+            .window_open();
+            let mut open = opening(spec);
+            assert!(open.prepare(Duration::ZERO));
+            assert!(!open.accept());
+            assert!(open.prepare(Duration::from_millis(50)));
+            let pose = open.scene_sample();
+            assert_eq!(pose.offset, (offset, 0));
+            assert!((0.0..=1.0).contains(&pose.fade));
+            assert_eq!(pose.scale, 1.0);
+            assert!(!open.accept());
+            assert!(open.prepare(Duration::from_millis(75)));
+            let handoff = open.accepted_handoff();
+            assert_eq!(handoff.outer, pose.geometry_outer);
+            assert_eq!(handoff.offset, pose.offset);
+            assert_eq!(handoff.alpha, pose.fade);
+            assert!(!open.accept());
+            assert!(open.prepare(Duration::from_millis(100)));
+            assert_eq!(open.scene_sample().offset, (0, 0));
+            assert!(open.accept());
+        }
     }
 
     #[test]

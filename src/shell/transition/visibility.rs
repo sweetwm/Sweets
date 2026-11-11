@@ -129,10 +129,17 @@ impl ResolvedVisibility {
 #[derive(Clone, Copy, Debug)]
 struct PendingVisibilitySample {
     frame: AnimationFrameSample,
-    visibility: f32,
+    progress: f64,
     scale: f64,
     offset: (i32, i32),
     endpoint: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+enum SlideProgress {
+    #[default]
+    Bounded,
+    Curve,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -152,7 +159,8 @@ pub(in crate::shell) struct WindowVisibilityFade {
     outer: LayoutRect,
     direction: sweets_config::WindowAnimationDirection,
     distance: sweets_config::WindowAnimationDistance,
-    accepted_visibility: f32,
+    accepted_progress: f64,
+    slide_progress: SlideProgress,
     accepted_scale: f64,
     accepted_offset: (i32, i32),
     pending: Option<PendingVisibilitySample>,
@@ -247,7 +255,8 @@ impl WindowVisibilityFade {
             outer,
             direction,
             distance,
-            accepted_visibility: visibility,
+            accepted_progress: f64::from(visibility),
+            slide_progress: SlideProgress::Bounded,
             accepted_scale: visibility_scale(spec, f64::from(visibility)),
             accepted_offset: visibility_offset(spec, direction, distance, f64::from(visibility)),
             pending: None,
@@ -257,6 +266,14 @@ impl WindowVisibilityFade {
             damage_id: Id::new(),
             damage_commit: CommitCounter::default(),
         }
+    }
+
+    /// window open/close slides preserve curve travel independently of alpha
+    pub(in crate::shell) fn with_slide_overshoot(mut self) -> Self {
+        if self.effect() == sweets_config::WindowAnimationType::Slide {
+            self.slide_progress = SlideProgress::Curve;
+        }
+        self
     }
 
     pub(in crate::shell) const fn generation(&self) -> TransitionGeneration {
@@ -304,34 +321,35 @@ impl WindowVisibilityFade {
         if self.pending.is_some() {
             return false;
         }
-        let (visibility, endpoint) = match self.phase {
+        let (progress, endpoint) = match self.phase {
             VisibilityPhase::Waiting(_) => return false,
             // the source frame is the exact sample already on screen, so an
             // interrupted transition reverses without a visible jump
-            VisibilityPhase::Source(_) => (self.accepted_visibility, false),
+            VisibilityPhase::Source(_) => (self.accepted_progress, false),
             VisibilityPhase::Running {
                 timeline,
                 direction,
                 ..
             } => (
-                timeline
-                    .bounded_value(sampled_at)
-                    .unwrap_or_else(|_| direction.endpoint()) as f32,
+                match self.slide_progress {
+                    SlideProgress::Curve => timeline.value(sampled_at),
+                    SlideProgress::Bounded => timeline.bounded_value(sampled_at),
+                }
+                .unwrap_or_else(|_| direction.endpoint()),
                 timeline.is_done(sampled_at),
             ),
         };
-        let visibility = visibility.clamp(0.0, 1.0);
+        let progress = match self.slide_progress {
+            SlideProgress::Curve => progress,
+            SlideProgress::Bounded => f64::from(progress.clamp(0.0, 1.0) as f32),
+        };
+        let visibility = progress.clamp(0.0, 1.0);
         self.damage_commit.increment();
         self.pending = Some(PendingVisibilitySample {
             frame: AnimationFrameSample::new(self.generation, sampled_at),
-            visibility,
-            scale: visibility_scale(self.spec, f64::from(visibility)),
-            offset: visibility_offset(
-                self.spec,
-                self.direction,
-                self.distance,
-                f64::from(visibility),
-            ),
+            progress,
+            scale: visibility_scale(self.spec, visibility),
+            offset: self.offset(progress),
             endpoint,
         });
         true
@@ -344,7 +362,7 @@ impl WindowVisibilityFade {
         if pending.frame.generation() != self.generation {
             return false;
         }
-        self.accepted_visibility = pending.visibility;
+        self.accepted_progress = pending.progress;
         self.accepted_scale = pending.scale;
         self.accepted_offset = pending.offset;
         self.accepted_at = Some(pending.frame.sampled_at());
@@ -379,7 +397,7 @@ impl WindowVisibilityFade {
 
     /// the timeline for the remaining travel at the configured pace
     fn timeline(&self, direction: VisibilityDirection, start: Duration) -> Option<Timeline> {
-        let source = f64::from(self.accepted_visibility);
+        let source = self.accepted_progress;
         self.spec.and_then(|spec| {
             Timeline::from_config(true, source, direction.endpoint(), start, spec.animation())
                 .ok()
@@ -389,7 +407,7 @@ impl WindowVisibilityFade {
 
     fn settle_at(&mut self, direction: VisibilityDirection) {
         let endpoint = direction.endpoint();
-        self.accepted_visibility = endpoint as f32;
+        self.accepted_progress = endpoint;
         self.accepted_scale = visibility_scale(self.spec, endpoint);
         self.accepted_offset =
             visibility_offset(self.spec, self.direction, self.distance, endpoint);
@@ -399,11 +417,17 @@ impl WindowVisibilityFade {
     pub(in crate::shell) fn scene_sample(&self) -> VisibilitySceneSample {
         let (alpha, scale, offset) = self.pending.map_or(
             (
-                self.accepted_visibility,
+                self.accepted_progress.clamp(0.0, 1.0) as f32,
                 self.accepted_scale,
                 self.accepted_offset,
             ),
-            |pending| (pending.visibility, pending.scale, pending.offset),
+            |pending| {
+                (
+                    pending.progress.clamp(0.0, 1.0) as f32,
+                    pending.scale,
+                    pending.offset,
+                )
+            },
         );
         self.sample(alpha, scale, offset)
     }
@@ -411,15 +435,16 @@ impl WindowVisibilityFade {
     pub(in crate::shell) fn visibility(&self, scene: bool) -> f32 {
         if scene {
             self.pending
-                .map_or(self.accepted_visibility, |pending| pending.visibility)
+                .map_or(self.accepted_progress, |pending| pending.progress)
+                .clamp(0.0, 1.0) as f32
         } else {
-            self.accepted_visibility
+            self.accepted_progress.clamp(0.0, 1.0) as f32
         }
     }
 
     pub(in crate::shell) fn accepted_sample(&self) -> VisibilitySceneSample {
         self.sample(
-            self.accepted_visibility,
+            self.accepted_progress.clamp(0.0, 1.0) as f32,
             self.accepted_scale,
             self.accepted_offset,
         )
@@ -453,15 +478,35 @@ impl WindowVisibilityFade {
     }
 
     pub(in crate::shell) fn damage(&self, output_name: &str, special: bool) -> Option<SceneDamage> {
-        self.damage_over(
-            super::motion::transition_damage_bounds(
-                self.outer,
-                visibility_endpoint_offset(self.spec, self.direction, self.distance),
-                crate::rendering::MAX_EXPANDED_RADIUS,
-            ),
-            output_name,
-            special,
-        )
+        let mut bounds = super::motion::transition_damage_bounds(
+            self.outer,
+            visibility_endpoint_offset(self.spec, self.direction, self.distance),
+            crate::rendering::MAX_EXPANDED_RADIUS,
+        );
+        // Both poses matter when overshoot returns towards an endpoint. The
+        // old pose must be cleared even if the new one fits the original sweep.
+        if matches!(self.slide_progress, SlideProgress::Curve) {
+            for offset in [self.accepted_offset, self.pending?.offset] {
+                bounds = bounds.merge(super::motion::transition_damage_bounds(
+                    self.outer,
+                    offset,
+                    crate::rendering::MAX_EXPANDED_RADIUS,
+                ));
+            }
+        }
+        self.damage_over(bounds, output_name, special)
+    }
+
+    fn offset(&self, progress: f64) -> (i32, i32) {
+        if matches!(self.slide_progress, SlideProgress::Curve) {
+            let (x, y) = self.direction.offset(self.distance);
+            let interpolate = |endpoint| {
+                crate::animation::interpolate_position_i32(endpoint, 0, progress).unwrap_or(0)
+            };
+            (interpolate(x), interpolate(y))
+        } else {
+            visibility_offset(self.spec, self.direction, self.distance, progress)
+        }
     }
 
     pub(in crate::shell) fn damage_over(
@@ -659,6 +704,60 @@ mod tests {
             LayoutRect::new((10, -28), (100, 80))
         );
         assert!(close.accept());
+    }
+
+    #[test]
+    fn slide_curve_keeps_travel_separate_from_alpha_and_reverses_from_accepted_pose() {
+        for effect in ["slide", "slide_fade"] {
+            let config = format!(
+                "sweets.animations({{ window_close = {{ type = '{effect}', direction = 'right', distance = 4000, duration = 100, curve = {{ 0.34, 1.56, 0.64, 1 }} }} }})"
+            );
+            let spec = spec("/test/back-close.lua", config.as_bytes());
+            let mut close = fade(spec).with_slide_overshoot();
+            assert!(close.begin(VisibilityDirection::Out));
+            assert!(close.prepare(Duration::ZERO));
+            assert!(!close.accept());
+            assert!(close.prepare(Duration::from_millis(50)));
+            let pose = close.scene_sample();
+            assert_eq!(pose.offset, (4350, 0));
+            assert_eq!(pose.scale, 1.0);
+            assert_eq!(pose.visibility, 0.0);
+            assert_eq!(pose.alpha, if effect == "slide" { 1.0 } else { 0.0 });
+            let damage = close
+                .damage("test", false)
+                .expect("prepared damage")
+                .geometry;
+            let expected = super::super::motion::expanded(
+                pose.geometry_outer,
+                crate::rendering::MAX_EXPANDED_RADIUS,
+            );
+            assert!(damage.contains_rect(expected));
+            assert!(!close.accept(), "overshoot must not complete the timeline");
+            assert!(close.prepare(Duration::from_millis(75)));
+            // The return frame must still clear pixels from the accepted peak.
+            assert!(
+                close
+                    .damage("test", false)
+                    .expect("return damage")
+                    .geometry
+                    .contains_rect(expected)
+            );
+            close.hold_for(VisibilityDirection::In);
+            assert!(close.begin(VisibilityDirection::In));
+            assert!(close.prepare(Duration::from_millis(75)));
+            assert_eq!(close.scene_sample().offset, pose.offset);
+            assert!(!close.accept());
+            assert!(close.prepare(Duration::from_millis(175)));
+            assert_eq!(close.scene_sample().offset, (0, 0));
+            assert!(close.accept());
+            // Families that have not opted into slide travel keep the old bounds.
+            let mut bounded = fade(spec);
+            assert!(bounded.begin(VisibilityDirection::Out));
+            assert!(bounded.prepare(Duration::ZERO));
+            assert!(!bounded.accept());
+            assert!(bounded.prepare(Duration::from_millis(50)));
+            assert_eq!(bounded.scene_sample().offset, (4000, 0));
+        }
     }
 
     #[test]
