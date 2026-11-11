@@ -541,7 +541,7 @@ impl WindowResize {
         if !self.is_coordinated_relayout() {
             return false;
         }
-        let progress = sample.progress();
+        let progress = sample.bounded_progress();
         let geometry = if sample.is_source() {
             self.source
         } else {

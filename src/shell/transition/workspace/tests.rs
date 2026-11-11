@@ -148,3 +148,100 @@ fn driven_reversal_stalls_and_release_uses_only_accepted_pixels() {
         );
     }
 }
+
+#[test]
+fn back_curves_keep_overshoot_clipping_and_accepted_reversal_origin() {
+    use sweets_config::WorkspaceAnimationDirection::{Horizontal, Vertical};
+    let first = crate::desktop::ViewId::for_test(1);
+    let second = crate::desktop::ViewId::for_test(2);
+    let geometry = LayoutRect::new((200, 100), (100, 80));
+    for direction in [Horizontal, Vertical] {
+        for (curve, backwards) in [
+            ("0.34, 1.56, 0.64, 1", false),
+            ("0.36, 0, 0.66, -0.56", true),
+        ] {
+            let config = format!(
+                "sweets.animations({{ workspace_switch = {{ duration = 100, curve = {{ {curve} }} }} }})"
+            );
+            let mut specification = intent(1, 2);
+            specification.spec = sweets_config::load_source(
+                std::path::Path::new("/test/back.lua"),
+                config.as_bytes(),
+            )
+            .expect("valid back curve")
+            .animations()
+            .workspace_switch()
+            .animation();
+            specification.direction = direction;
+            specification.output_bounds = geometry;
+            let mut forward = WorkspaceTransition::new(
+                TransitionGeneration::FIRST,
+                specification,
+                vec![(first, geometry, geometry)],
+                vec![(second, geometry, geometry)],
+                None,
+            )
+            .expect("visible switch");
+            assert!(forward.prepare(Duration::ZERO));
+            assert!(!forward.accept());
+            assert!(forward.prepare(Duration::from_millis(50)));
+            // The prepared pose must not become the interruption origin until accepted.
+            assert_eq!(forward.accepted_offset(first), Some((0, 0).into()));
+            let (distance, extra) = if direction == Horizontal {
+                (100, 9)
+            } else {
+                (80, 7)
+            };
+            let source = if backwards { extra } else { -distance - extra };
+            let target = source + distance;
+            let axis = |amount| {
+                if direction == Horizontal {
+                    (amount, 0)
+                } else {
+                    (0, amount)
+                }
+            };
+            let visible = if backwards { first } else { second };
+            let clip = forward.geometry(visible, true).expect("sliding frame").3;
+            let expected_clip = if direction == Horizontal {
+                LayoutRect::new(
+                    (200 + if backwards { extra } else { 0 }, 100),
+                    (100 - extra, 80),
+                )
+            } else {
+                LayoutRect::new(
+                    (200, 100 + if backwards { extra } else { 0 }),
+                    (100, 80 - extra),
+                )
+            };
+            assert_eq!(clip, expected_clip);
+            assert!(!forward.accept(), "overshooting 100% is not completion");
+            assert_eq!(forward.accepted_offset(first), Some(axis(source).into()));
+            assert_eq!(forward.accepted_offset(second), Some(axis(target).into()));
+            assert!(forward.prepare(Duration::from_millis(75)));
+            let mut reverse_intent = intent(2, 1);
+            reverse_intent.direction = direction;
+            reverse_intent.output_bounds = geometry;
+            let mut reverse = WorkspaceTransition::new(
+                TransitionGeneration::FIRST.next(),
+                reverse_intent,
+                vec![(second, geometry, geometry)],
+                vec![(first, geometry, geometry)],
+                Some(&forward),
+            )
+            .expect("reverse from accepted overshoot");
+            assert!(reverse.prepare(Duration::from_millis(75)));
+            assert_eq!(reverse.accepted_offset(first), Some(axis(source).into()));
+            assert_eq!(reverse.accepted_offset(second), Some(axis(target).into()));
+            assert!(!reverse.accept());
+            assert!(reverse.prepare(Duration::from_millis(175)));
+            assert!(reverse.accept());
+            assert_eq!(reverse.accepted_offset(first), Some((0, 0).into()));
+            assert!(!forward.accept());
+            assert!(forward.prepare(Duration::from_millis(100)));
+            assert!(forward.accept());
+            assert_eq!(forward.accepted_offset(first), Some(axis(-distance).into()));
+            assert_eq!(forward.accepted_offset(second), Some((0, 0).into()));
+        }
+    }
+}

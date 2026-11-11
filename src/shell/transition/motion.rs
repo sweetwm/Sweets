@@ -210,6 +210,15 @@ impl MotionCore {
     }
 
     pub(in crate::shell) fn begin_sample(&mut self, sampled_at: Duration) -> Option<(f64, bool)> {
+        let (progress, endpoint) = self.begin_unbounded_sample(sampled_at)?;
+        Some((progress.clamp(0.0, 1.0), endpoint))
+    }
+
+    /// samples full eased travel, each property decides its own bounds
+    pub(in crate::shell) fn begin_unbounded_sample(
+        &mut self,
+        sampled_at: Duration,
+    ) -> Option<(f64, bool)> {
         let MotionTiming::Owned(clock) = &mut self.timing else {
             return None;
         };
@@ -309,10 +318,9 @@ impl MotionClock {
         }
         let (progress, endpoint) = match self.phase {
             MotionPhase::Source => (0.0, false),
-            MotionPhase::Running(timeline) => (
-                timeline.bounded_progress(sampled_at),
-                timeline.is_done(sampled_at),
-            ),
+            MotionPhase::Running(timeline) => {
+                (timeline.progress(sampled_at), timeline.is_done(sampled_at))
+            }
             MotionPhase::Held(_) => return None,
         };
         self.sampled_through = Some(sampled_at);
@@ -368,8 +376,8 @@ impl MotionClock {
 }
 
 impl MotionSample {
-    pub(in crate::shell) const fn progress(self) -> f64 {
-        self.progress
+    pub(in crate::shell) fn bounded_progress(self) -> f64 {
+        self.progress.clamp(0.0, 1.0)
     }
 
     pub(in crate::shell) const fn is_source(self) -> bool {

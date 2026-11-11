@@ -206,6 +206,26 @@ sweets.bind("MOD+Shift+Up", "move_up")
 sweets.bind("MOD+Shift+Down", "move_down")
 
 -- Workspace
+for _, binding in ipairs({
+    { "H",     "left" },
+    { "L",     "right" },
+    { "K",     "up" },
+    { "J",     "down" },
+    { "Left",  "left" },
+    { "Right", "right" },
+    { "Up",    "up" },
+    { "Down",  "down" },
+}) do
+    local key, direction = binding[1], binding[2]
+    sweets.bind("MOD+Ctrl+" .. key, "focus_output_" .. direction)
+    sweets.bind("MOD+Ctrl+Shift+" .. key, "move_output_" .. direction)
+end
+
+for number = 1, 9 do
+    sweets.bind("MOD+" .. number, "workspace", number)
+    sweets.bind("MOD+Shift+" .. number, "workspace_move", number)
+end
+
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
 
