@@ -3,7 +3,7 @@ use std::time::Duration;
 use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::{
-    animation::{AnimationFrameSample, TransitionGeneration, interpolate_i32},
+    animation::{AnimationFrameSample, TransitionGeneration, interpolate_position_i32},
     desktop::ViewId,
     layout::LayoutRect,
 };
@@ -124,7 +124,7 @@ impl WorkspaceTransition {
         }
         let (progress, endpoint) = match self.progress {
             Progress::Clocked { .. } => {
-                let Some(sample) = self.core.begin_sample(sampled_at) else {
+                let Some(sample) = self.core.begin_unbounded_sample(sampled_at) else {
                     return false;
                 };
                 sample
@@ -302,8 +302,8 @@ impl WorkspaceTransition {
 impl WorkspaceVisual {
     fn offset(self, progress: f64) -> Point<i32, Logical> {
         Point::from((
-            interpolate_i32(self.from.x, self.to.x, progress).unwrap_or(self.to.x),
-            interpolate_i32(self.from.y, self.to.y, progress).unwrap_or(self.to.y),
+            interpolate_position_i32(self.from.x, self.to.x, progress).unwrap_or(self.to.x),
+            interpolate_position_i32(self.from.y, self.to.y, progress).unwrap_or(self.to.y),
         ))
     }
 

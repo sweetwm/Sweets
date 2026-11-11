@@ -147,7 +147,8 @@ impl WindowMovement {
         let geometry = if sample.is_source() {
             self.source
         } else {
-            interpolate_geometry(self.source, self.target, sample.progress()).unwrap_or(self.target)
+            interpolate_geometry(self.source, self.target, sample.bounded_progress())
+                .unwrap_or(self.target)
         };
         self.core.prepare_shared();
         self.pending = Some(PendingMoveSample {
