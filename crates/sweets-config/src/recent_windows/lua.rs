@@ -2,7 +2,9 @@ use std::{cell::RefCell, rc::Rc};
 
 use mlua::{Lua, Table, Value};
 
-use super::{DEBOUNCE_MAX_MILLIS, ICON_SIZE_MAX, MAX_WINDOWS_LIMIT, OPEN_DELAY_MAX_MILLIS};
+use super::{
+    CORNER_RADIUS_MAX, DEBOUNCE_MAX_MILLIS, ICON_SIZE_MAX, MAX_WINDOWS_LIMIT, OPEN_DELAY_MAX_MILLIS,
+};
 use crate::lua::{
     Candidate, boolean_value, for_each_field, integer_value, parse_color, schema_error,
     string_value,
@@ -79,6 +81,24 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         "icon_size" => {
             let size = integer_value(value, "recent_windows.icon_size", 0, ICON_SIZE_MAX)?;
             config.recent_windows_mut().set_icon_size(size);
+            Ok(())
+        }
+        "corner_radius" => {
+            let radius =
+                integer_value(value, "recent_windows.corner_radius", 0, CORNER_RADIUS_MAX)?;
+            config.recent_windows_mut().set_corner_radius(radius as u8);
+            Ok(())
+        }
+        "selection_corner_radius" => {
+            let radius = integer_value(
+                value,
+                "recent_windows.selection_corner_radius",
+                0,
+                CORNER_RADIUS_MAX,
+            )?;
+            config
+                .recent_windows_mut()
+                .set_selection_corner_radius(radius as u8);
             Ok(())
         }
         _ => Err(schema_error(format!(
