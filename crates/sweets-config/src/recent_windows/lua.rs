@@ -2,6 +2,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use mlua::{Lua, Table, Value};
 
+use super::RecentWindowsStyle;
 use super::{
     CORNER_RADIUS_MAX, DEBOUNCE_MAX_MILLIS, ICON_SIZE_MAX, MAX_WINDOWS_LIMIT, OPEN_DELAY_MAX_MILLIS,
 };
@@ -32,6 +33,15 @@ pub(crate) fn install(
 
 fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
     for_each_field(table, "recent_windows", |key, value| match key.as_str() {
+        "style" => {
+            let style = match string_value(value, "recent_windows.style")?.as_str() {
+                "list" => RecentWindowsStyle::List,
+                "icons" => RecentWindowsStyle::Icons,
+                _ => return Err(schema_error("recent_windows.style must be list or icons")),
+            };
+            config.recent_windows_mut().set_style(style);
+            Ok(())
+        }
         "enabled" => {
             let enabled = boolean_value(value, "recent_windows.enabled")?;
             config.recent_windows_mut().set_enabled(enabled);
