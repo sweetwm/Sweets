@@ -3,7 +3,7 @@ use std::time::Duration;
 use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::{
-    animation::{AnimationFrameSample, TransitionGeneration, interpolate_i32},
+    animation::{AnimationFrameSample, TransitionGeneration, interpolate_position_i32},
     desktop::ViewId,
     layout::LayoutRect,
 };
@@ -124,7 +124,7 @@ impl WindowMovement {
         if self.pending.is_some() {
             return false;
         }
-        let Some((progress, endpoint)) = self.core.begin_sample(sampled_at) else {
+        let Some((progress, endpoint)) = self.core.begin_unbounded_sample(sampled_at) else {
             return false;
         };
         let geometry = if self.core.is_source_phase() {
@@ -147,8 +147,7 @@ impl WindowMovement {
         let geometry = if sample.is_source() {
             self.source
         } else {
-            interpolate_geometry(self.source, self.target, sample.bounded_progress())
-                .unwrap_or(self.target)
+            interpolate_geometry(self.source, self.target, sample.progress()).unwrap_or(self.target)
         };
         self.core.prepare_shared();
         self.pending = Some(PendingMoveSample {
@@ -524,8 +523,8 @@ fn interpolate_geometry(
     target: MoveGeometry,
     progress: f64,
 ) -> Result<MoveGeometry, crate::animation::GeometryError> {
-    let x = interpolate_i32(source.outer.location.0, target.outer.location.0, progress)?;
-    let y = interpolate_i32(source.outer.location.1, target.outer.location.1, progress)?;
+    let x = interpolate_position_i32(source.outer.location.0, target.outer.location.0, progress)?;
+    let y = interpolate_position_i32(source.outer.location.1, target.outer.location.1, progress)?;
     let offset = Point::from((
         x.saturating_sub(source.outer.location.0),
         y.saturating_sub(source.outer.location.1),
@@ -585,6 +584,124 @@ mod tests {
             .expect("valid animation config")
             .animations()
             .window_move()
+    }
+
+    fn curve_spec(curve: &str) -> sweets_config::AnimationSpec {
+        let source = format!(
+            "sweets.animations({{ enabled = true, window_move = {{ duration = 100, curve = {{ {curve} }} }} }})"
+        );
+        sweets_config::load_source(std::path::Path::new("/test/move.lua"), source.as_bytes())
+            .expect("valid curve")
+            .animations()
+            .window_move()
+    }
+
+    #[test]
+    fn ownerless_curve_travel_keeps_accepted_excursions_until_the_duration_ends() {
+        for (curve, overshoots) in [
+            ("0.34, 1.56, 0.64, 1", true),
+            ("0.36, 0, 0.66, -0.56", false),
+        ] {
+            let source = MoveGeometry {
+                outer: LayoutRect::new((300, 300), (100, 80)),
+                content: LayoutRect::new((302, 302), (96, 76)),
+            };
+            let target = source.translated((200, -100).into());
+            let mut movement = WindowMovement::new(
+                TransitionGeneration::FIRST,
+                "test".to_owned(),
+                source,
+                target,
+                curve_spec(curve),
+            );
+            movement.prepare(Duration::ZERO);
+            assert!(!movement.accept());
+            movement.prepare(Duration::from_millis(50));
+            let proposed = movement.scene_geometry();
+            if overshoots {
+                assert!(proposed.outer.location.0 > target.outer.location.0);
+                assert!(proposed.outer.location.1 < target.outer.location.1);
+            } else {
+                assert!(proposed.outer.location.0 < source.outer.location.0);
+                assert!(proposed.outer.location.1 > source.outer.location.1);
+            }
+            assert_eq!(proposed.outer.size, source.outer.size);
+            assert_eq!(proposed.content.size, source.content.size);
+            assert_eq!(
+                proposed.content.location,
+                (proposed.outer.location.0 + 2, proposed.outer.location.1 + 2)
+            );
+            assert_eq!(movement.accepted_geometry(), source);
+            assert!(!movement.accept());
+            let accepted = movement.accepted_geometry();
+            movement.prepare(Duration::from_millis(75));
+            assert_ne!(movement.scene_geometry(), accepted);
+            assert_eq!(movement.accepted_geometry(), accepted);
+            let damage = movement.damage(false).expect("movement damage").geometry;
+            for geometry in [accepted.outer, movement.scene_geometry().outer] {
+                assert!(damage.loc.x <= geometry.location.0 && damage.loc.y <= geometry.location.1);
+                assert!(damage.loc.x + damage.size.w >= geometry.location.0 + geometry.size.0);
+                assert!(damage.loc.y + damage.size.h >= geometry.location.1 + geometry.size.1);
+            }
+            let mut reversed = WindowMovement::new(
+                TransitionGeneration::FIRST.next(),
+                "test".to_owned(),
+                accepted,
+                source,
+                curve_spec(curve),
+            );
+            reversed.prepare(Duration::from_millis(76));
+            assert_eq!(reversed.scene_geometry(), accepted);
+            movement.clear_pending();
+            movement.prepare(Duration::from_millis(99));
+            assert!(!movement.accept());
+            movement.prepare(Duration::from_millis(100));
+            assert_eq!(movement.scene_geometry(), target);
+            assert!(movement.accept());
+        }
+    }
+
+    #[test]
+    fn coordinated_movement_keeps_both_curve_excursions_and_exact_endpoints() {
+        use super::super::motion::MotionClock;
+
+        for (curve, overshoots) in [
+            ("0.34, 1.56, 0.64, 1", true),
+            ("0.36, 0, 0.66, -0.56", false),
+        ] {
+            let source = MoveGeometry {
+                outer: LayoutRect::new((300, 300), (100, 80)),
+                content: LayoutRect::new((302, 302), (96, 76)),
+            };
+            let target = source.translated((200, 0).into());
+            let mut movement = WindowMovement::participant(
+                TransitionGeneration::FIRST,
+                "test".to_owned(),
+                source,
+                target,
+            );
+            let mut clock = MotionClock::new(TransitionGeneration::FIRST, curve_spec(curve));
+            for at in [0, 50, 99, 100] {
+                let sample = clock
+                    .begin_sample(Duration::from_millis(at))
+                    .expect("fresh sample");
+                assert!(movement.prepare_shared(sample));
+                let proposed = movement.scene_geometry();
+                if at == 0 {
+                    assert_eq!(proposed, source);
+                } else if at == 50 {
+                    if overshoots {
+                        assert!(proposed.outer.location.0 > target.outer.location.0);
+                    } else {
+                        assert!(proposed.outer.location.0 < source.outer.location.0);
+                    }
+                    assert_eq!(proposed.outer.size, source.outer.size);
+                } else if at == 100 {
+                    assert_eq!(proposed, target);
+                }
+                assert_eq!(movement.accept_shared(clock.accept(sample)), at == 100);
+            }
+        }
     }
 
     #[test]
