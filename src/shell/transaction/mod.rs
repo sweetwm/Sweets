@@ -1531,14 +1531,14 @@ impl ShellState {
             self.handoff_close_presentations(&barrier);
             self.presentation.release_clients(queued_blocked_clients);
             let workspace = self.handoff_workspace_transitions(&source_order, &target_order, false);
+            // An empty target set still replaces the captured relayout. Its
+            // hidden members must not resume after their outgoing images retire.
+            self.settle_window_relayout();
             match workspace {
                 super::transition::ownership::WorkspaceHandoff::Numbered => {
-                    self.settle_window_relayout();
                     self.settle_window_open_fades();
                 }
-                super::transition::ownership::WorkspaceHandoff::Special => {
-                    self.settle_window_relayout();
-                }
+                super::transition::ownership::WorkspaceHandoff::Special => {}
                 super::transition::ownership::WorkspaceHandoff::None => {
                     self.begin_ready_open_fades(&source_order, &target_order, true, &barrier);
                 }
@@ -2902,6 +2902,22 @@ mod tests {
             Some(&[first]),
             &[first, newcomer],
         ));
+    }
+
+    #[test]
+    fn an_empty_geometry_handoff_retires_the_superseded_relayout() {
+        let mut shell = ShellState::default();
+        shell.install_relayout_batch_for_test(vec![ViewId::for_test(1)]);
+        let barrier = shell.presentation.queue_latest_with_blocker(None);
+
+        shell.begin_resize_transaction();
+
+        assert!(barrier.is_signaled());
+        assert!(!shell.presentation.queued);
+        assert!(
+            shell.visual_batch().is_none(),
+            "an outgoing image must not expose the previous relayout after it retires"
+        );
     }
 
     #[test]
