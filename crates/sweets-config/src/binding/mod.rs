@@ -320,6 +320,10 @@ pub enum BindingAction {
     ToggleGamingMode,
     MonitorPower(MonitorPower),
     TogglePin,
+    Scratchpad {
+        name: crate::ScratchpadName,
+        action: crate::ScratchpadAction,
+    },
     ToggleSpecialWorkspace {
         name: SpecialName,
         spawn: Option<DirectCommand>,

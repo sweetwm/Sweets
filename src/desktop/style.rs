@@ -279,6 +279,10 @@ impl DesktopState {
             .iter()
             .filter_map(|output| output.workspace.map(WorkspaceRef::from))
             .chain(self.visible_special_ref())
+            .chain(
+                self.scratchpad_refs()
+                    .filter(|workspace| self.output_id_for_workspace(*workspace).is_some()),
+            )
             .collect::<Vec<_>>();
         for workspace in shown {
             self.retile_workspace(workspace);

@@ -28,7 +28,7 @@ impl DesktopState {
             return None;
         }
         let current = view.workspace;
-        if current == origin {
+        if current.is_scratchpad() || current == origin {
             return Some(OriginPlacement::AlreadyThere);
         }
         if !self.origin_is_live(origin) {

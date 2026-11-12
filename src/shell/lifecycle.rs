@@ -166,6 +166,7 @@ impl ShellState {
         }
         if resolve_floating_placement
             && !self.views[index].has_mapped()
+            && !self.desktop.is_scratchpad(id)
             && self.views[index]
                 .opening_decision()
                 .is_some_and(|decision| decision.allows_cascade())
@@ -204,15 +205,18 @@ impl ShellState {
                     );
                 }
                 self.capture_resize_presentation();
-                let focus_new =
-                    self.desktop.auto_focus_on_map(id) && !self.desktop.hidden_special_contains(id);
+                self.desktop.prepare_scratchpad_map(id);
+                let focus_new = self.desktop.auto_focus_on_map(id)
+                    && !self.desktop.hidden_special_contains(id)
+                    && !self.desktop.hidden_scratchpad_contains(id);
                 self.desktop.map_view_with_focus(id, focus_new);
                 if kind == ToplevelMapKind::Initial {
                     self.mark_initial_open_fade(id);
                 }
-                let explicit_size = self.views[index]
-                    .opening_decision()
-                    .is_some_and(|decision| decision.effective_policy().size().is_some());
+                let explicit_size = self.desktop.is_scratchpad(id)
+                    || self.views[index]
+                        .opening_decision()
+                        .is_some_and(|decision| decision.effective_policy().size().is_some());
                 if kind != ToplevelMapKind::Initial || !explicit_size {
                     self.sync_floating_committed_size(id, committed_size);
                 }

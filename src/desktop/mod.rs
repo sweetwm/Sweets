@@ -36,11 +36,13 @@ mod recency;
 mod remembered_geometry;
 mod reset;
 mod resize;
+mod scratchpad;
 mod scrolling;
 mod slots;
 mod snap;
 mod spawn_origin;
 mod special;
+pub(crate) use scratchpad::{ScratchpadId, ScratchpadLaunch};
 mod stacking;
 mod style;
 #[cfg(test)]
@@ -80,6 +82,7 @@ pub(crate) struct WorkspaceId {
 pub(crate) enum WorkspaceRef {
     Numbered(WorkspaceId),
     Special(SpecialId),
+    Scratchpad(ScratchpadId),
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -154,8 +157,12 @@ impl WorkspaceRef {
     pub(crate) fn numbered(self) -> Option<WorkspaceId> {
         match self {
             Self::Numbered(workspace) => Some(workspace),
-            Self::Special(_) => None,
+            Self::Special(_) | Self::Scratchpad(_) => None,
         }
+    }
+
+    pub(crate) fn is_scratchpad(self) -> bool {
+        matches!(self, Self::Scratchpad(_))
     }
 
     pub(crate) fn is_special(self) -> bool {
@@ -165,7 +172,7 @@ impl WorkspaceRef {
     fn special(self) -> Option<SpecialId> {
         match self {
             Self::Special(id) => Some(id),
-            Self::Numbered(_) => None,
+            Self::Numbered(_) | Self::Scratchpad(_) => None,
         }
     }
 }
@@ -556,6 +563,10 @@ pub(crate) struct DesktopState {
     views: Vec<ViewRecord>,
     workspaces: Vec<WorkspaceRecord>,
     specials: Vec<SpecialWorkspace>,
+    scratchpads: Vec<scratchpad::Scratchpad>,
+    focused_scratchpad: Option<ScratchpadId>,
+    next_scratchpad_id: u64,
+    next_scratchpad_launch: u64,
     configured_names: Vec<SpecialName>,
     next_special_id: u16,
     workspace_count: u8,
@@ -648,6 +659,10 @@ impl DesktopState {
                 Vec::new()
             },
             specials: Vec::new(),
+            scratchpads: Vec::new(),
+            focused_scratchpad: None,
+            next_scratchpad_id: 1,
+            next_scratchpad_launch: 0,
             configured_names: Vec::new(),
             next_special_id: 1,
             workspace_count: WORKSPACE_COUNT,
@@ -802,7 +817,7 @@ impl DesktopState {
         };
         let previous = self.focused();
         let previous_output = self.selected_output;
-        self.selected_output = Some(output);
+        self.set_selected_output(Some(output));
         self.remember_focus(workspace, id);
         self.raise_floating(workspace, id);
         self.retile_workspace(workspace);
@@ -1023,6 +1038,7 @@ impl DesktopState {
             // a hidden workspace is drawn nowhere, so this output is a liveness
             // token rather than a destination: any live one will do
             WorkspaceRef::Special(_) => self.special_output(),
+            WorkspaceRef::Scratchpad(_) => self.selected_output,
             WorkspaceRef::Numbered(workspace) => self
                 .outputs
                 .iter()
@@ -1204,6 +1220,10 @@ impl DesktopState {
             .map(|visible| WorkspaceRef::Special(visible.id))
             .into_iter()
             .chain(
+                self.scratchpad_refs()
+                    .filter(|workspace| self.output_id_for_workspace(*workspace).is_some()),
+            )
+            .chain(
                 self.outputs
                     .iter()
                     .filter_map(|output| output.workspace.map(WorkspaceRef::from))
@@ -1369,7 +1389,21 @@ impl DesktopState {
 
     fn active_workspace_id(&self) -> WorkspaceRef {
         self.selected_workspace_id()
+            .filter(|workspace| !workspace.is_scratchpad())
+            .or_else(|| {
+                self.selected_numbered_workspace_id()
+                    .map(WorkspaceRef::from)
+            })
             .unwrap_or_else(|| DEFAULT_WORKSPACE.into())
+    }
+
+    // revoke at the mutation boundary: a later action in this turn may
+    // return to the old output before the event-loop observer runs
+    fn set_selected_output(&mut self, output: Option<OutputId>) {
+        if self.selected_output != output {
+            self.selected_output = output;
+            self.cancel_stale_scratchpad_reveals();
+        }
     }
 
     fn selected_workspace_id(&self) -> Option<WorkspaceRef> {
@@ -1379,6 +1413,12 @@ impl DesktopState {
                 .map(|visible| WorkspaceRef::Special(visible.id));
         }
         let selected = self.selected_output?;
+        if let Some(id) = self.focused_scratchpad
+            && self.scratchpad_output(id) == Some(selected)
+        {
+            return Some(WorkspaceRef::Scratchpad(id));
+        }
+
         self.outputs
             .iter()
             .find(|output| output.id == selected)
@@ -1399,6 +1439,9 @@ impl DesktopState {
     }
 
     fn workspace(&self, id: WorkspaceRef) -> Option<&WorkspaceRecord> {
+        if let WorkspaceRef::Scratchpad(id) = id {
+            return self.scratchpad_record(id);
+        }
         if let Some(special) = id.special() {
             return self
                 .specials
@@ -1414,6 +1457,9 @@ impl DesktopState {
     }
 
     fn workspace_mut(&mut self, id: WorkspaceRef) -> Option<&mut WorkspaceRecord> {
+        if let WorkspaceRef::Scratchpad(id) = id {
+            return self.scratchpad_record_mut(id);
+        }
         if let Some(special) = id.special() {
             return self
                 .specials
@@ -1502,6 +1548,9 @@ impl DesktopState {
     }
 
     fn output_id_for_workspace(&self, id: WorkspaceRef) -> Option<OutputId> {
+        if let WorkspaceRef::Scratchpad(id) = id {
+            return self.scratchpad_output(id);
+        }
         if id.is_special() {
             // only special workspace that is shown is on an output
             return (self.visible_special_ref() == Some(id))
@@ -1516,6 +1565,11 @@ impl DesktopState {
     }
 
     fn remember_focus(&mut self, workspace: WorkspaceRef, id: ViewId) {
+        self.cancel_scratchpad_reveals_except(id);
+        self.focused_scratchpad = match workspace {
+            WorkspaceRef::Scratchpad(id) => Some(id),
+            _ => None,
+        };
         if let Some(workspace) = self.workspace_mut(workspace) {
             workspace.focused = Some(id);
         }

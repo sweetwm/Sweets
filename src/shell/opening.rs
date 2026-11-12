@@ -440,7 +440,11 @@ impl ShellState {
             .policy()
             .group()
             .unwrap_or(self.desktop.opening_group_enabled());
-        decision.geometry_restored = self.restore_remembered_geometry(view, decision);
+        let scratchpad =
+            self.desktop
+                .claim_scratchpad(view, decision.identity(), decision.policy(), pointer);
+        decision.geometry_restored =
+            !scratchpad && self.restore_remembered_geometry(view, decision);
         decision.workspace_floating_defaults = self.desktop.workspace_opening_floating_defaults();
         decision.workspace_floating_default = self.desktop.reconcile_workspace_opening_floating(
             view,

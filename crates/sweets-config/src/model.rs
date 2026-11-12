@@ -39,6 +39,7 @@ pub struct Config {
     recent_windows: RecentWindowsConfig,
     overview: crate::OverviewConfig,
     special: SpecialConfig,
+    scratchpads: Vec<crate::ScratchpadConfig>,
     scrolling: ScrollingConfig,
     tabs: crate::TabsConfig,
     cursor: CursorConfig,
@@ -171,7 +172,12 @@ impl Config {
         &self.recent_windows
     }
 
-    /// private special workspace overlay visuals.
+    /// named floating tools in their accepted declaration order
+    pub fn scratchpads(&self) -> &[crate::ScratchpadConfig] {
+        &self.scratchpads
+    }
+
+    /// private special-workspace overlay visuals
     pub fn special(&self) -> SpecialConfig {
         self.special
     }
@@ -423,6 +429,10 @@ impl Config {
         &mut self.recent_windows
     }
 
+    pub(crate) fn scratchpads_mut(&mut self) -> &mut Vec<crate::ScratchpadConfig> {
+        &mut self.scratchpads
+    }
+
     pub(crate) fn special_mut(&mut self) -> &mut SpecialConfig {
         &mut self.special
     }
@@ -544,6 +554,7 @@ impl Config {
             recent_windows: RecentWindowsConfig::default(),
             overview: crate::OverviewConfig::default(),
             special: SpecialConfig::default(),
+            scratchpads: Vec::new(),
             scrolling: ScrollingConfig::default(),
             tabs: crate::TabsConfig::default(),
             cursor: CursorConfig::default(),

@@ -243,7 +243,7 @@ impl DesktopState {
         };
         let previous_output = self.selected_output;
         if let Some(output) = self.output_id_for_workspace(workspace.into()) {
-            self.selected_output = Some(output);
+            self.set_selected_output(Some(output));
             self.repair_workspace_focus(workspace.into());
             return previous_output != Some(output);
         }
@@ -281,7 +281,7 @@ impl DesktopState {
             output.previous_workspace = output.workspace;
         }
         output.workspace = Some(workspace);
-        self.selected_output = Some(target);
+        self.set_selected_output(Some(target));
         if let Some(bounds) = bounds {
             let update_home = !retains_home
                 || self
@@ -295,6 +295,7 @@ impl DesktopState {
         self.retile_workspace(workspace.into());
         self.carry_pinned_views();
         self.hide_special_on_changed_outputs(&[target]);
+        self.hide_stale_scratchpads();
         self.repair_workspace_focus(workspace.into());
         self.remember_output_assignments_from_active();
         true
@@ -673,22 +674,37 @@ impl DesktopState {
         if source == target {
             return false;
         }
-        let members = match tiled_entry {
-            TiledEntry::Group(_, _) => self.group_members(view_id),
-            TiledEntry::Column(column) => {
-                let Some(run) = self
-                    .column_runs(source)
-                    .into_iter()
-                    .find(|run| run.column == column)
-                else {
-                    return false;
-                };
-                self.workspace(source)
-                    .and_then(|workspace| workspace.tiled_order.get(run.start..=run.end))
-                    .unwrap_or_default()
-                    .to_vec()
+        if self.workspace(target).is_none() {
+            return false;
+        }
+        let scratchpad_members = source.is_scratchpad().then(|| {
+            self.views
+                .iter()
+                .filter(|view| view.workspace == source)
+                .map(|view| view.id)
+                .collect::<Vec<_>>()
+        });
+        let members = if let Some(members) = scratchpad_members {
+            self.detach_scratchpad_for_move(view_id);
+            members
+        } else {
+            match tiled_entry {
+                TiledEntry::Group(_, _) => self.group_members(view_id),
+                TiledEntry::Column(column) => {
+                    let Some(run) = self
+                        .column_runs(source)
+                        .into_iter()
+                        .find(|run| run.column == column)
+                    else {
+                        return false;
+                    };
+                    self.workspace(source)
+                        .and_then(|workspace| workspace.tiled_order.get(run.start..=run.end))
+                        .unwrap_or_default()
+                        .to_vec()
+                }
+                _ => vec![view_id],
             }
-            _ => vec![view_id],
         };
         if members.is_empty() || self.workspace(target).is_none() {
             return false;
@@ -813,7 +829,7 @@ impl DesktopState {
             self.rehome_pin(member, target, target_output);
         }
         if let Some(WorkspaceOutput::Follow(output)) = output {
-            self.selected_output = Some(output);
+            self.set_selected_output(Some(output));
         }
         self.repair_workspace_focus(source);
         self.retile_workspace(source);

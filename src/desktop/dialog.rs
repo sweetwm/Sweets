@@ -126,7 +126,7 @@ impl DesktopState {
         if let Some(workspace) = self.workspace_mut(workspace) {
             workspace.focused = focus.target_focus;
         }
-        self.selected_output = focus.selected_output;
+        self.set_selected_output(focus.selected_output);
         self.repair_workspace_focus(workspace);
         changed
     }

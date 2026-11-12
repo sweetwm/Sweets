@@ -11,6 +11,7 @@ pub(crate) enum PinOutcome {
     NotFloating,
     Covering,
     Special,
+    Scratchpad,
     NoOutput,
     Unknown,
 }
@@ -30,6 +31,7 @@ impl PinOutcome {
             Self::NotFloating => "not floating",
             Self::Covering => "covering its workspace",
             Self::Special => "on the special workspace",
+            Self::Scratchpad => "on a scratchpad; release it before pinning",
             Self::NoOutput => "on no live output",
             Self::Unknown => "not a known view",
         }
@@ -59,6 +61,9 @@ impl DesktopState {
         }
         if view.presentation != ViewPresentation::Normal {
             return PinOutcome::Covering;
+        }
+        if view.workspace.is_scratchpad() {
+            return PinOutcome::Scratchpad;
         }
         if view.workspace.is_special() {
             return PinOutcome::Special;

@@ -124,6 +124,9 @@ impl ShellState {
             self.desktop.hide_special_workspace();
         }
         self.forget_overview_scroll();
+        if open {
+            self.desktop.hide_all_scratchpads();
+        }
         self.desktop.set_overview_open(open);
         self.queue_overview_transition(open);
         self.set_overview_source(source);

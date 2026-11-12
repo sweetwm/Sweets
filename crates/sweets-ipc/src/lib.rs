@@ -48,7 +48,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 81;
+pub const PROTOCOL_VERSION: u16 = 82;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
@@ -683,8 +683,10 @@ pub struct WorkspaceId(pub u8);
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceLocation {
     Numbered(WorkspaceId),
-    /// a special workspace, named so a consumer can tell two scratchpads apart
+    /// a named special workspace collection
     Special(String),
+    /// one named floating tool, independent of special workspaces
+    Scratchpad(String),
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]

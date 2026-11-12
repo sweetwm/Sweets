@@ -35,6 +35,7 @@ mod rule;
 mod scrolling;
 mod tabs;
 pub use tabs::{TabAlign, TabBarAction, TabNewWindow, TabSelection, TabsConfig};
+mod scratchpad;
 mod session;
 mod shadow;
 mod snap;
@@ -140,6 +141,7 @@ pub use rule::{
     WINDOW_RULE_GEOMETRY_MAX, WINDOW_RULE_LIMIT, WindowAnchor, WindowRule, WindowStacking,
     resolve_opening_policy,
 };
+pub use scratchpad::{MAX_SCRATCHPADS, ScratchpadAction, ScratchpadConfig, ScratchpadName};
 pub use scrolling::{
     ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,
     StripDirection,

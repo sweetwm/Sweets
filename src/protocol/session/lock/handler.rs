@@ -20,6 +20,10 @@ use crate::protocol::binding_mode::BindingModeReset;
 use crate::protocol::pointer_extensions::PointerSuspension;
 
 impl State {
+    pub(in crate::protocol) fn session_lock_requested(&self) -> bool {
+        self.session_lock.phase != super::LockPhase::Unlocked
+    }
+
     pub(crate) fn is_session_locked(&self) -> bool {
         self.session_lock.is_secure()
     }
@@ -203,6 +207,7 @@ impl State {
         }
         self.ipc.pause_input_activity();
         self.shell.close_overview_for_lock();
+        self.shell.hide_all_scratchpads();
         self.cancel_overview_click();
         info!("entering secure session-lock presentation");
         self.input.cancel_pending_shortcut_sequence();
@@ -245,7 +250,10 @@ impl SessionLockHandler for State {
 
     fn lock(&mut self, confirmation: SessionLocker) {
         match self.session_lock.request(confirmation) {
-            LockRequest::Waiting => info!("waiting briefly for session-lock surfaces"),
+            LockRequest::Waiting => {
+                self.shell.hide_all_scratchpads();
+                info!("waiting briefly for session-lock surfaces");
+            }
             LockRequest::BeginSecure => self.enter_secure_lock(),
             LockRequest::Replaced => {
                 info!("accepted replacement session locker over secure covers");

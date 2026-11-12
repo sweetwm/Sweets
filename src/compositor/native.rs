@@ -203,6 +203,7 @@ impl State {
     ) {
         let activated = matches!(event, SessionEvent::ActivateSession);
         if !activated {
+            self.hide_scratchpads();
             self.input_state().cancel_binding_hold();
             self.ipc.pause_input_activity();
             self.cancel_native_queue_retry(loop_handle);

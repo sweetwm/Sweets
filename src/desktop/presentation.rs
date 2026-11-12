@@ -44,6 +44,17 @@ impl DesktopState {
     }
 
     pub(crate) fn set_minimized(&mut self, id: ViewId, minimized: bool) -> bool {
+        if let Some(name) = self.scratchpad_name_for_view(id) {
+            return minimized
+                && self
+                    .request_scratchpad(
+                        &name,
+                        sweets_config::ScratchpadAction::Hide,
+                        std::time::Instant::now(),
+                        std::time::Duration::ZERO,
+                    )
+                    .0;
+        }
         let Some(index) = self.views.iter().position(|view| view.id == id) else {
             return false;
         };
@@ -85,6 +96,13 @@ impl DesktopState {
     }
 
     pub(super) fn set_presentation(&mut self, id: ViewId, presentation: ViewPresentation) -> bool {
+        if self.is_scratchpad(id) && presentation != ViewPresentation::Normal {
+            tracing::debug!(
+                ?id,
+                "release a scratchpad before maximizing or fullscreening it"
+            );
+            return false;
+        }
         let Some(index) = self.views.iter().position(|view| view.id == id) else {
             return false;
         };

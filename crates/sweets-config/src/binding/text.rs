@@ -63,6 +63,7 @@ impl BindingAction {
             Self::ToggleGamingMode => "toggle_gaming_mode",
             Self::MonitorPower(_) => "monitor_power",
             Self::TogglePin => "toggle_pin",
+            Self::Scratchpad { action, .. } => action.name(),
             Self::ToggleSpecialWorkspace { .. } => "special_toggle",
             Self::MoveToSpecialWorkspace(_) => "special_move",
             Self::SelectSpecialWorkspace { action, .. } => match action {

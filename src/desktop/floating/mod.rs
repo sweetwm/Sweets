@@ -148,6 +148,10 @@ impl DesktopState {
         floating: bool,
         preferred_size: (i32, i32),
     ) -> bool {
+        if self.is_scratchpad(id) && !floating {
+            tracing::debug!(?id, "release a scratchpad before tiling it");
+            return false;
+        }
         if !self.is_mapped(id) {
             return false;
         }

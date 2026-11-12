@@ -600,6 +600,23 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
             BindingAction::MoveColumnToWorkspace(workspace(argument)?),
         ));
     }
+    let scratchpad_action = match name.to_ascii_lowercase().as_str() {
+        "scratchpad_toggle" => Some(crate::ScratchpadAction::Toggle),
+        "scratchpad_show" => Some(crate::ScratchpadAction::Show),
+        "scratchpad_hide" => Some(crate::ScratchpadAction::Hide),
+        "scratchpad_release" => Some(crate::ScratchpadAction::Release),
+        _ => None,
+    };
+    if let Some(action) = scratchpad_action {
+        let text = string_value(argument, "scratchpad binding name")?;
+        let name = crate::ScratchpadName::parse(&text).ok_or_else(|| {
+            schema_error("scratchpad binding requires a plain name of 1..=32 bytes")
+        })?;
+        return Ok(DeclaredAction::Action(BindingAction::Scratchpad {
+            name,
+            action,
+        }));
+    }
     if name.eq_ignore_ascii_case("special_toggle") {
         return Ok(DeclaredAction::Action(
             BindingAction::ToggleSpecialWorkspace {

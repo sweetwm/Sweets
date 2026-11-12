@@ -54,6 +54,7 @@ mod actions;
 mod capture;
 mod focus_window;
 mod overview;
+mod scratchpad;
 pub(crate) use capture::CaptureRequest;
 pub(crate) use output::management::rules_from_heads;
 mod client;

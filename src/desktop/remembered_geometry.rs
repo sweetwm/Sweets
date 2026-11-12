@@ -29,6 +29,9 @@ impl DesktopState {
 
     /// the geometry a mapped view would leave behind if it closed now
     pub(crate) fn closing_geometry(&self, id: ViewId) -> Option<ClosingGeometry> {
+        if self.is_scratchpad(id) {
+            return None;
+        }
         let view = self.view(id)?;
         if view.lifecycle != ViewLifecycle::Mapped {
             return None;

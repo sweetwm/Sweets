@@ -26,7 +26,11 @@ use super::State;
 fn ipc_workspace_location(
     workspace: crate::desktop::WorkspaceRef,
     special_name: Option<&sweets_config::SpecialName>,
+    scratchpad_name: Option<&sweets_config::ScratchpadName>,
 ) -> sweets_ipc::WorkspaceLocation {
+    if let Some(name) = scratchpad_name {
+        return sweets_ipc::WorkspaceLocation::Scratchpad(name.to_string());
+    }
     match workspace.numbered() {
         Some(workspace) => {
             sweets_ipc::WorkspaceLocation::Numbered(sweets_ipc::WorkspaceId(workspace.number()))

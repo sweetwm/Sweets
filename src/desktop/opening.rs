@@ -152,6 +152,9 @@ impl DesktopState {
         policy: &OpeningPolicy,
         pointer: Option<(f64, f64)>,
     ) -> bool {
+        if self.is_scratchpad(id) {
+            return self.refresh_scratchpad_geometry(id, pointer);
+        }
         if let Some(floating) = policy.floating() {
             self.set_unmapped_floating(id, floating);
         }
@@ -216,7 +219,7 @@ impl DesktopState {
         true
     }
 
-    fn set_unmapped_floating(&mut self, id: ViewId, floating: bool) -> bool {
+    pub(in crate::desktop) fn set_unmapped_floating(&mut self, id: ViewId, floating: bool) -> bool {
         let geometry = floating
             .then(|| {
                 self.bounds_for_view(id)
@@ -243,7 +246,7 @@ impl DesktopState {
         true
     }
 
-    fn set_opening_floating_geometry(
+    pub(in crate::desktop) fn set_opening_floating_geometry(
         &mut self,
         id: ViewId,
         size: Option<RuleSize>,

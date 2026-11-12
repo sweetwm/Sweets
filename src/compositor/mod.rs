@@ -11,6 +11,7 @@ mod outputs;
 mod readback;
 mod remembered_geometry;
 mod render_deadline;
+mod scratchpad;
 mod shutdown;
 mod signals;
 mod snapshot;
@@ -197,6 +198,7 @@ pub(crate) struct RuntimeData {
     render_timers: HashMap<String, RegistrationToken>,
     commit_timing_timer: Option<(RegistrationToken, std::time::Duration)>,
     session_timer: Option<RegistrationToken>,
+    scratchpad_timer: Option<(RegistrationToken, Instant)>,
     native_recovery: native_recovery::NativeRecovery,
     native_queue_retry_timer: Option<RegistrationToken>,
     native_sources: Option<native::NativeSourceTokens>,
@@ -722,6 +724,21 @@ impl State {
                 }
                 input::Action::TogglePin => {
                     self.toggle_focused_pin();
+                }
+                input::Action::Scratchpad { name, action } => {
+                    if let Some(launch) = self.request_scratchpad(&name, action) {
+                        let token = self.mint_spawn_token(None);
+                        if !self.processes.launch(
+                            &launch.command,
+                            token.as_ref().map(|token| token.as_str()),
+                            queued.requested_at.elapsed(),
+                        ) {
+                            if let Some(token) = token {
+                                self.cancel_spawn_token(&token);
+                            }
+                            self.fail_scratchpad_launch(&launch.name, launch.generation);
+                        }
+                    }
                 }
                 input::Action::ToggleSpecialWorkspace { name, spawn } => {
                     if let Some(command) = spawn
@@ -1399,6 +1416,7 @@ impl State {
         display
             .dispatch_clients(self)
             .context("dispatching Wayland clients")?;
+        self.expire_scratchpad_launches(std::time::Instant::now());
         self.handle_pending_xwayland_failure(loop_handle);
         self.dispatch_x11_selection_transfers();
         self.release_resize_transaction_blockers();
@@ -1532,6 +1550,7 @@ impl State {
         self.update_frame_timers(loop_handle);
         self.update_render_timers(loop_handle);
         self.update_commit_timing_timer(loop_handle);
+        self.update_scratchpad_timer(loop_handle);
         self.process_pending_captures(loop_handle)?;
         self.watch_snapshot_fences(loop_handle)?;
         self.publish_ipc_events(loop_handle);

@@ -545,7 +545,10 @@ fn parse_backend(value: Value, context: &str) -> mlua::Result<ViewBackend> {
 }
 
 pub(crate) fn parse_window_matcher(value: Value) -> mlua::Result<RuleMatcher> {
-    let context = "focus_window matcher";
+    parse_live_window_matcher(value, "focus_window matcher")
+}
+
+pub(crate) fn parse_live_window_matcher(value: Value, context: &str) -> mlua::Result<RuleMatcher> {
     let table = table_value(value, context)?;
     let mut builder = MatcherBuilder::default();
     for_each_field(table, context, |key, value| {
@@ -561,15 +564,15 @@ pub(crate) fn parse_window_matcher(value: Value) -> mlua::Result<RuleMatcher> {
             || clause.transient().is_some()
             || clause.at_startup().is_some()
         {
-            return Err(schema_error(
-                "focus_window matcher does not accept dialog, transient, or at_startup, including in exclude",
-            ));
+            return Err(schema_error(format!(
+                "{context} does not accept dialog, transient, or at_startup, including in exclude"
+            )));
         }
     }
     if matcher.owned_bytes() > super::WINDOW_RULE_AGGREGATE_BYTES {
-        return Err(schema_error(
-            "focus_window matcher exceeds the window-rule byte limit",
-        ));
+        return Err(schema_error(format!(
+            "{context} exceeds the window-rule byte limit"
+        )));
     }
     Ok(matcher)
 }

@@ -383,7 +383,7 @@ impl DesktopState {
             .iter()
             .find(|output| output.id == output_id)
             .and_then(|output| output.workspace);
-        self.selected_output = Some(output_id);
+        self.set_selected_output(Some(output_id));
         let Some(workspace_id) = workspace_id else {
             return true;
         };
@@ -401,7 +401,7 @@ impl DesktopState {
         if self.selected_output == Some(output) {
             return false;
         }
-        self.selected_output = Some(output);
+        self.set_selected_output(Some(output));
         if let Some(special) = self
             .visible_special_ref()
             .filter(|_| self.special_output() == Some(output))

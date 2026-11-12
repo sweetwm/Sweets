@@ -132,6 +132,10 @@ pub(crate) enum Action {
     ToggleGamingMode,
     MonitorPower(sweets_config::MonitorPower),
     TogglePin,
+    Scratchpad {
+        name: sweets_config::ScratchpadName,
+        action: sweets_config::ScratchpadAction,
+    },
     ToggleSpecialWorkspace {
         name: sweets_config::SpecialName,
         spawn: Option<sweets_config::DirectCommand>,
@@ -243,6 +247,7 @@ impl Action {
             Self::ToggleGamingMode => "toggle-gaming-mode",
             Self::MonitorPower(_) => "monitor-power",
             Self::TogglePin => "toggle-pin",
+            Self::Scratchpad { action, .. } => action.name(),
             Self::ToggleSpecialWorkspace { .. } => "special-toggle",
             Self::SwitchToPreviousWorkspace => "workspace-previous",
             Self::MoveToSpecialWorkspace(_) => "special-move",
@@ -1541,6 +1546,10 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::ToggleGamingMode => Action::ToggleGamingMode,
         BindingAction::MonitorPower(power) => Action::MonitorPower(*power),
         BindingAction::TogglePin => Action::TogglePin,
+        BindingAction::Scratchpad { name, action } => Action::Scratchpad {
+            name: name.clone(),
+            action: *action,
+        },
         BindingAction::ToggleSpecialWorkspace { name, spawn } => Action::ToggleSpecialWorkspace {
             name: name.clone(),
             spawn: spawn.clone(),
