@@ -205,7 +205,7 @@ impl WindowVisibilityFade {
             generation,
             outer,
             spec,
-            visibility.clamp(0.0, 1.0),
+            f64::from(visibility.clamp(0.0, 1.0)),
             VisibilityPhase::Waiting(VisibilityDirection::Out),
         )
     }
@@ -222,7 +222,7 @@ impl WindowVisibilityFade {
         generation: TransitionGeneration,
         outer: LayoutRect,
         spec: ResolvedVisibility,
-        from: f32,
+        from: f64,
         direction: VisibilityDirection,
     ) -> Self {
         Self::at(
@@ -238,7 +238,7 @@ impl WindowVisibilityFade {
         generation: TransitionGeneration,
         outer: LayoutRect,
         resolved: Option<ResolvedVisibility>,
-        visibility: f32,
+        visibility: f64,
         phase: VisibilityPhase,
     ) -> Self {
         let spec = resolved.map(ResolvedVisibility::spec);
@@ -255,10 +255,10 @@ impl WindowVisibilityFade {
             outer,
             direction,
             distance,
-            accepted_progress: f64::from(visibility),
+            accepted_progress: visibility,
             transform_progress: TransformProgress::Bounded,
-            accepted_scale: visibility_scale(spec, f64::from(visibility)),
-            accepted_offset: visibility_offset(spec, direction, distance, f64::from(visibility)),
+            accepted_scale: visibility_scale(spec, visibility),
+            accepted_offset: visibility_offset(spec, direction, distance, visibility),
             pending: None,
             accepted_at: None,
             phase,
@@ -275,12 +275,19 @@ impl WindowVisibilityFade {
             sweets_config::WindowAnimationType::Slide | sweets_config::WindowAnimationType::Zoom
         ) {
             self.transform_progress = TransformProgress::Curve;
+            self.accepted_scale = self.scale(self.accepted_progress, self.outer);
+            self.accepted_offset = self.offset(self.accepted_progress);
         }
         self
     }
 
     pub(in crate::shell) const fn generation(&self) -> TransitionGeneration {
         self.generation
+    }
+
+    /// the last accepted curve value, before any alpha projection
+    pub(in crate::shell) const fn accepted_progress(&self) -> f64 {
+        self.accepted_progress
     }
 
     pub(in crate::shell) const fn outer(&self) -> LayoutRect {
@@ -350,7 +357,7 @@ impl WindowVisibilityFade {
         self.pending = Some(PendingVisibilitySample {
             frame: AnimationFrameSample::new(self.generation, sampled_at),
             progress,
-            scale: self.scale(progress),
+            scale: self.scale(progress, self.outer),
             offset: self.offset(progress),
             endpoint,
         });
@@ -518,7 +525,16 @@ impl WindowVisibilityFade {
         }
     }
 
-    fn scale(&self, progress: f64) -> f64 {
+    /// group members need the positive scale guard for their own extent
+    pub(in crate::shell) fn scene_scale(&self, outer: LayoutRect) -> f64 {
+        self.scale(
+            self.pending
+                .map_or(self.accepted_progress, |pending| pending.progress),
+            outer,
+        )
+    }
+
+    fn scale(&self, progress: f64, outer: LayoutRect) -> f64 {
         let Some(spec) = self.spec.filter(|spec| {
             matches!(self.transform_progress, TransformProgress::Curve)
                 && spec.effect() == sweets_config::WindowAnimationType::Zoom
@@ -526,8 +542,7 @@ impl WindowVisibilityFade {
             return visibility_scale(self.spec, progress);
         };
         let hidden = spec.scale().value();
-        let minimum =
-            (1.0 / f64::from(self.outer.size.0.min(self.outer.size.1).max(1))).min(hidden);
+        let minimum = (1.0 / f64::from(outer.size.0.min(outer.size.1).max(1))).min(hidden);
         (hidden + (1.0 - hidden) * progress).clamp(minimum, 5.0)
     }
 
