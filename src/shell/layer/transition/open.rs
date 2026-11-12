@@ -48,7 +48,8 @@ impl LayerOpenTransition {
             return None;
         }
         Some(Self {
-            fade: WindowVisibilityFade::entering(generation, geometry, resolved),
+            fade: WindowVisibilityFade::entering(generation, geometry, resolved)
+                .with_transform_overshoot(),
             output_name,
         })
     }

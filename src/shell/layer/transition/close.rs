@@ -301,7 +301,8 @@ impl LayerScene {
                 ResolvedVisibility::new(spec, pending.direction, pending.travel),
                 1.0,
                 VisibilityDirection::Out,
-            ),
+            )
+            .with_transform_overshoot(),
             block_out_from: pending.block_out_from,
         });
         true

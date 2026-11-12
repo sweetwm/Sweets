@@ -268,7 +268,7 @@ impl WindowVisibilityFade {
         }
     }
 
-    /// window open/close/minimize transforms preserve curve travel independently of alpha
+    /// transforms preserve curve travel independently of alpha
     pub(in crate::shell) fn with_transform_overshoot(mut self) -> Self {
         if matches!(
             self.effect(),
