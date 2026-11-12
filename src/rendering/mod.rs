@@ -717,8 +717,8 @@ impl OutputSceneRenderer {
         let snapshot_space: SnapshotOutputSpace = output.into();
         let mut queue = scene.iter().cloned().collect::<VecDeque<_>>();
         while let Some(element) = queue.pop_front() {
-            // drag and its admitted resize can leave the output that owns
-            // their last complete image. Retention survives output clipping
+            // transition ownership survives output clipping, including a slide
+            // whose curve can bring its frozen image back onto the output.
             match &element {
                 SceneElement::Surface(surface) => {
                     if let crate::shell::SceneViewImage::Retain(image) = surface.image {
@@ -729,12 +729,27 @@ impl OutputSceneRenderer {
                     for image in run.elements.iter().filter_map(|element| match element {
                         SceneElement::Surface(surface) => surface.image.retained(),
                         SceneElement::Resize(resize) => Some(resize.view_id.into()),
+                        SceneElement::CloseFade(close) => Some(close.image),
                         _ => None,
                     }) {
                         snapshot_refresh.retain(image);
                     }
+                    if owns_frame {
+                        for close in run.elements.iter().filter_map(|element| match element {
+                            SceneElement::CloseFade(close) => Some(close),
+                            _ => None,
+                        }) {
+                            self.closing.borrow_mut().retain(close);
+                        }
+                    }
                 }
                 SceneElement::Resize(resize) => snapshot_refresh.retain(resize.view_id.into()),
+                SceneElement::CloseFade(close) => {
+                    snapshot_refresh.retain(close.image);
+                    if owns_frame {
+                        self.closing.borrow_mut().retain(close);
+                    }
+                }
                 _ => {}
             }
             if !element.visible_on_output(output.name, output.geometry) {
@@ -771,7 +786,6 @@ impl OutputSceneRenderer {
                     }
                 }
                 SceneElement::CloseFade(close) => {
-                    snapshot_refresh.retain(close.image);
                     let rendered = self.closing.borrow_mut().render(
                         renderer,
                         views,

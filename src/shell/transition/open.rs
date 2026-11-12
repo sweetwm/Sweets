@@ -67,16 +67,13 @@ impl OpeningPresentation {
         spec: ResolvedVisibility,
         restore: bool,
     ) -> Self {
-        let fade = WindowVisibilityFade::entering(generation, outer, spec);
+        let fade =
+            WindowVisibilityFade::entering(generation, outer, spec).with_transform_overshoot();
         Self {
             output_name,
             content,
             restore,
-            fade: if restore {
-                fade
-            } else {
-                fade.with_transform_overshoot()
-            },
+            fade,
             protocol_blurs: RetainedProtocolBlurs::default(),
         }
     }
@@ -812,6 +809,46 @@ mod tests {
             LayoutRect::new((10, 20), (100, 80))
         );
         assert!(restore.accept());
+    }
+
+    #[test]
+    fn fresh_restore_preserves_back_curve_travel_and_finishes_at_exact_pose() {
+        for effect in ["zoom", "slide", "slide_fade"] {
+            let source = format!(
+                "sweets.animations({{ window_minimize = {{ type = '{effect}', scale = 0.8, direction = 'left', distance = 48, duration = 100, curve = {{ 0.34, 1.56, 0.64, 1 }} }} }})"
+            );
+            let spec = sweets_config::load_source(
+                std::path::Path::new("/test/restore-back.lua"),
+                source.as_bytes(),
+            )
+            .expect("valid minimize policy")
+            .animations()
+            .window_minimize();
+            let mut restore = OpeningPresentation::new(
+                TransitionGeneration::FIRST,
+                "test".to_owned(),
+                outer(),
+                outer(),
+                resolved(spec),
+                true,
+            );
+            assert!(restore.is_restore());
+            assert!(restore.prepare(Duration::ZERO));
+            assert!(!restore.accept());
+            assert!(restore.prepare(Duration::from_millis(50)));
+            let pose = restore.scene_sample();
+            if effect == "zoom" {
+                assert!((pose.scale - 1.017_480_1).abs() < 1e-6);
+            } else {
+                assert_eq!(pose.offset, (4, 0));
+            }
+            assert_eq!(pose.fade, 1.0);
+            assert!(!restore.accept(), "overshoot does not finish restore early");
+            assert!(restore.prepare(Duration::from_millis(100)));
+            assert_eq!(restore.scene_sample().scale, 1.0);
+            assert_eq!(restore.scene_sample().offset, (0, 0));
+            assert!(restore.accept());
+        }
     }
 
     #[test]

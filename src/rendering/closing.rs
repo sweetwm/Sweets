@@ -106,6 +106,12 @@ pub(super) struct ClosingRenderCache {
 }
 
 impl ClosingRenderCache {
+    /// a live outgoing owner keeps its frozen object even while its curve
+    /// carries it outside the output. Visibility does not end the transition
+    pub(super) fn retain(&mut self, close: &SceneCloseFade) {
+        self.live.insert((close.image, close.generation));
+    }
+
     pub(super) fn begin_frame(&mut self, output_name: &str) {
         self.live.retain(|key| {
             self.active
@@ -129,7 +135,7 @@ impl ClosingRenderCache {
         }
 
         let key = (close.image, close.generation);
-        self.live.insert(key);
+        self.retain(close);
         self.active.insert(key, close.output_name.clone());
         let rendered = if matches!(close.image, ImageId::Layer(_)) {
             self.render_layer(renderer, snapshots, close, output, fill)
