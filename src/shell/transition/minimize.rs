@@ -131,7 +131,8 @@ impl ShellState {
             source_rank,
             special,
             captured,
-            WindowVisibilityFade::new(generation, opening.outer, Some(resolved)),
+            WindowVisibilityFade::new(generation, opening.outer, Some(resolved))
+                .with_transform_overshoot(),
             self.view_block_out_from(id),
             smithay::backend::renderer::element::Id::new(),
         ));
