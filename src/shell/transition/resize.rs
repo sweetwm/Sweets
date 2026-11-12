@@ -1169,6 +1169,85 @@ mod tests {
         ResizeContentPath::Mixed(MixedChangeover::of(source, target))
     }
 
+    #[test]
+    fn resize_keeps_curve_bounds_for_owned_and_coordinated_samples() {
+        use super::super::motion::MotionClock;
+
+        for coordinated in [false, true] {
+            for (curve, overshoots) in [
+                ("0.34, 1.56, 0.64, 1", true),
+                ("0.36, 0, 0.66, -0.56", false),
+            ] {
+                let config = format!(
+                    "sweets.animations({{ enabled = true, window_move = {{ duration = 100, curve = {{ {curve} }} }} }})"
+                );
+                let spec = sweets_config::load_source(
+                    std::path::Path::new("/test/resize.lua"),
+                    config.as_bytes(),
+                )
+                .expect("valid curve")
+                .animations()
+                .window_move();
+                let source = geometry((100, 80), (408, 208), (400, 200));
+                let target = geometry((20, 120), (208, 408), (200, 400));
+                let visual = ResizeVisual {
+                    fade: 1.0,
+                    tab_alpha: 1.0,
+                    radius: sweets_config::CornerRadius::uniform(24),
+                };
+                let end = |geometry| ResizeEnd { geometry, visual };
+                let generation = TransitionGeneration::FIRST;
+                let mut resize = if coordinated {
+                    WindowResize::participant(
+                        generation,
+                        "test".to_owned(),
+                        end(source),
+                        end(target),
+                        None,
+                    )
+                } else {
+                    WindowResize::new(
+                        generation,
+                        "test".to_owned(),
+                        end(source),
+                        end(target),
+                        None,
+                        spec,
+                    )
+                };
+                let mut clock = MotionClock::new(generation, spec);
+                for at in [0, 50, 100] {
+                    let sample = clock
+                        .begin_sample(Duration::from_millis(at))
+                        .expect("fresh sample");
+                    if coordinated {
+                        assert!(resize.prepare_shared(sample));
+                    } else {
+                        assert!(resize.prepare(Duration::from_millis(at)));
+                    }
+                    if at == 50 {
+                        assert_eq!(
+                            resize.pending.expect("prepared resize").progress,
+                            if overshoots { 1.0 } else { 0.0 }
+                        );
+                        assert_eq!(
+                            resize.scene_sample().geometry,
+                            if overshoots { target } else { source }
+                        );
+                    }
+                    let accepted = clock.accept(sample);
+                    let done = if coordinated {
+                        resize.accept_shared(accepted)
+                    } else {
+                        resize.accept()
+                    };
+                    assert_eq!(done, at == 100);
+                }
+                assert_eq!(resize.accepted, target);
+            }
+        }
+    }
+
     fn geometry(location: (i32, i32), outer: (i32, i32), content: (i32, i32)) -> ResizeGeometry {
         ResizeGeometry {
             outer: LayoutRect::new(location, outer),

@@ -376,6 +376,11 @@ impl MotionClock {
 }
 
 impl MotionSample {
+    /// Full eased travel; each consumer applies its own property bounds.
+    pub(in crate::shell) const fn progress(self) -> f64 {
+        self.progress
+    }
+
     pub(in crate::shell) fn bounded_progress(self) -> f64 {
         self.progress.clamp(0.0, 1.0)
     }
