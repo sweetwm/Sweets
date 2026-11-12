@@ -211,6 +211,7 @@ impl State {
             bindings_overlay_changed = report.bindings_overlay_changed,
             recent_windows_changed = report.recent_windows_changed,
             special_changed = report.special_changed,
+            scratchpads_changed = report.scratchpads_changed,
             cursor_changed = report.cursor_changed,
             native_render_changed = report.native_render_changed,
             pointer_changed = report.pointer_changed,
@@ -252,6 +253,9 @@ impl State {
         candidate: &sweets_config::Config,
         artwork: &Option<crate::config::artwork::Artwork>,
     ) -> Result<ConfigApplyReport, ConfigApplyError> {
+        if !self.validate_scratchpads(candidate.scratchpads()) {
+            return Err(ConfigApplyError::ScratchpadCapacity);
+        }
         let previous = self.active_config.current().clone();
         if candidate.tabs().scroll_to_switch() != previous.tabs().scroll_to_switch() {
             self.input_state().forget_tab_scroll();
@@ -341,6 +345,7 @@ impl State {
             self.replace_icon_theme(candidate.general().icon_theme());
         }
         let special_changed = candidate.special() != previous.special();
+        let scratchpads_changed = candidate.scratchpads() != previous.scratchpads();
         let cursor_changed = candidate.cursor() != previous.cursor();
         let native_render_changed = candidate.native() != previous.native();
         let pointer_changed = candidate.pointer() != previous.pointer();
@@ -507,6 +512,9 @@ impl State {
         // comparison term of its own would be a second thing to keep in step
         // with the accessor list. Applying it is idempotent
         self.replace_special_names(&candidate.special_names());
+        if scratchpads_changed {
+            self.replace_scratchpads(candidate.scratchpads());
+        }
         if window_changed {
             self.replace_window_config(candidate.window());
             self.capture_engine.invalidate();
@@ -741,6 +749,7 @@ impl State {
             bindings_overlay_changed,
             recent_windows_changed,
             special_changed,
+            scratchpads_changed,
             cursor_changed,
             native_render_changed,
             native_render_effect_changed,
@@ -822,6 +831,7 @@ struct ConfigApplyReport {
     bindings_overlay_changed: bool,
     recent_windows_changed: bool,
     special_changed: bool,
+    scratchpads_changed: bool,
     cursor_changed: bool,
     native_render_changed: bool,
     native_render_effect_changed: bool,
@@ -900,6 +910,7 @@ impl ConfigApplyReport {
             || self.bindings_overlay_changed
             || self.recent_windows_changed
             || self.special_changed
+            || self.scratchpads_changed
             || self.cursor_changed
             || self.native_render_changed
             || self.pointer_changed
@@ -953,6 +964,7 @@ impl ConfigApplyReport {
 
 #[derive(Debug)]
 enum ConfigApplyError {
+    ScratchpadCapacity,
     Keyboard(smithay::input::keyboard::Error),
     OutputConfig(BackendOutputConfigError),
     AnimationShader(crate::rendering::animation_shader::AnimationShaderError),
@@ -961,6 +973,7 @@ enum ConfigApplyError {
 impl fmt::Display for ConfigApplyError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ScratchpadCapacity => formatter.write_str("scratchpad registry is full of active or retained tools; release a retired tool first"),
             Self::Keyboard(error) => write!(formatter, "keyboard configuration failed: {error}"),
             Self::OutputConfig(error) => {
                 write!(formatter, "output configuration failed: {error}")
@@ -973,6 +986,7 @@ impl fmt::Display for ConfigApplyError {
 impl Error for ConfigApplyError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
+            Self::ScratchpadCapacity => None,
             Self::Keyboard(error) => Some(error),
             Self::OutputConfig(error) => Some(error),
             Self::AnimationShader(error) => Some(error),

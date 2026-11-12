@@ -229,6 +229,15 @@ end
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
 
+-- Named floating tool (optional; use a dedicated app ID)
+-- sweets.scratchpad("terminal", {
+--     command = { "foot", "--app-id", "sweets-scratch-terminal" },
+--     match = { app_id = "sweets-scratch-terminal" },
+--     size = { 0.8, 0.5 },
+--     position = "center",
+-- })
+-- sweets.bind("MOD+Alt+F12", "scratchpad_toggle", "terminal")
+
 -- Special Workspace
 sweets.bind("MOD+S", "special_toggle")
 sweets.bind("MOD+Shift+S", "special_move")

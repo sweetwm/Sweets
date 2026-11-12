@@ -76,6 +76,7 @@ impl DesktopState {
     }
 
     pub(crate) fn remove_view(&mut self, id: ViewId) -> bool {
+        self.forget_scratchpad_view(id);
         self.clear_tiled_move_visual(id);
         self.clear_move_overlay(id);
         let Some(index) = self.views.iter().position(|view| view.id == id) else {
@@ -150,7 +151,7 @@ impl DesktopState {
         {
             self.remember_focus(workspace, id);
             if let Some(output) = self.output_id_for_workspace(workspace) {
-                self.selected_output = Some(output);
+                self.set_selected_output(Some(output));
             }
         } else {
             self.repair_workspace_focus(workspace);
@@ -178,6 +179,7 @@ impl DesktopState {
     }
 
     pub(crate) fn unmap_view(&mut self, id: ViewId) -> bool {
+        self.forget_scratchpad_view(id);
         self.clear_tiled_move_visual(id);
         self.clear_move_overlay(id);
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
@@ -386,11 +388,13 @@ impl DesktopState {
     }
 
     pub(super) fn retile_all(&mut self) {
+        self.hide_stale_scratchpads();
         let ids = self
             .workspaces
             .iter()
             .map(|workspace| workspace.id)
             .chain(self.special_refs())
+            .chain(self.scratchpad_refs())
             .collect::<Vec<_>>();
         for id in ids {
             self.retile_workspace(id);

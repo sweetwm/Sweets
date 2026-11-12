@@ -156,8 +156,9 @@ impl DesktopState {
             .selected_output
             .is_some_and(|selected| outputs.iter().any(|output| output.id == selected));
         if !selected_exists {
-            self.selected_output =
+            let selected =
                 self.migrate_selected_workspace(&mut outputs, selected_workspace, selected_bounds);
+            self.set_selected_output(selected);
         }
         let selected_workspace = self.reconcile_workspace_pins(&mut outputs, selected_workspace);
         self.fill_unassigned_outputs(&mut outputs);
@@ -369,12 +370,12 @@ impl DesktopState {
                 .find(|output| output.workspace == Some(workspace))
                 .map(|output| output.id)
         }) {
-            self.selected_output = Some(output);
+            self.set_selected_output(Some(output));
         } else if self
             .selected_output
             .is_some_and(|selected| !outputs.iter().any(|output| output.id == selected))
         {
-            self.selected_output = outputs.first().map(|output| output.id);
+            self.set_selected_output(outputs.first().map(|output| output.id));
         }
     }
 
@@ -445,6 +446,7 @@ impl DesktopState {
     }
 
     pub(in crate::desktop) fn remember_output_assignments_from_active(&mut self) {
+        self.hide_stale_scratchpads();
         let assignments = self
             .outputs
             .iter()

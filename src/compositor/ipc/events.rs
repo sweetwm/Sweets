@@ -136,7 +136,11 @@ fn observed_window(
     ObservedWindow {
         id: sweets_ipc::WindowId(view.id.number()),
         toplevel_identifier: toplevel_identifier.map(str::to_owned),
-        workspace: super::ipc_workspace_location(view.workspace, view.special_name.as_ref()),
+        workspace: super::ipc_workspace_location(
+            view.workspace,
+            view.special_name.as_ref(),
+            view.scratchpad_name.as_ref(),
+        ),
         output: view
             .output_name
             .as_deref()

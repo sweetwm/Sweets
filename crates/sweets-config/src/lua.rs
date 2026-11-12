@@ -32,6 +32,7 @@ pub(crate) struct Candidate {
     pub(crate) recent_windows_seen: bool,
     pub(crate) overview_seen: bool,
     pub(crate) special_seen: bool,
+    pub(crate) scratchpad_seen: Vec<crate::ScratchpadName>,
     pub(crate) scrolling_seen: bool,
     pub(crate) tabs_seen: bool,
     pub(crate) cursor_seen: bool,
@@ -138,6 +139,7 @@ impl Candidate {
         self.recent_windows_seen = false;
         self.overview_seen = false;
         self.special_seen = false;
+        self.scratchpad_seen.clear();
         self.scrolling_seen = false;
         self.tabs_seen = false;
         self.cursor_seen = false;
@@ -448,6 +450,7 @@ fn install_api(
     crate::overview::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::recent_windows::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::special::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::scratchpad::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::tabs::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::scrolling::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::cursor::lua::install(lua, &sweets, Rc::clone(&candidate))?;

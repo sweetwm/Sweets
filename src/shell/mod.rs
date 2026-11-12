@@ -48,6 +48,7 @@ mod popup;
 mod relayout;
 pub(crate) mod remembered_geometry;
 mod render_unfocused;
+mod scratchpad;
 mod spawn_origin;
 mod stacking;
 mod switcher;
@@ -150,6 +151,7 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) keep_awake: bool,
     pub(crate) workspace: crate::desktop::WorkspaceRef,
     pub(crate) special_name: Option<sweets_config::SpecialName>,
+    pub(crate) scratchpad_name: Option<sweets_config::ScratchpadName>,
     pub(crate) output_name: Option<String>,
     pub(crate) target: Option<LayoutRect>,
 }
@@ -315,6 +317,7 @@ impl ShellState {
         ));
         desktop.replace_workspace_count(config.general().workspace_count());
         desktop.replace_special_names(&config.special_names());
+        desktop.replace_scratchpads(config.scratchpads());
         desktop.replace_special_config(config.special());
         desktop.set_workspace_rules(config.workspace_rules());
         desktop.replace_workspace_overrides(crate::desktop::WorkspaceOverrides::from_rules(
@@ -572,6 +575,7 @@ impl ShellState {
         let focusable = candidate.is_some_and(|view| {
             self.desktop.auto_focus_on_map(view.id())
                 && !self.desktop.hidden_special_contains(view.id())
+                && !self.desktop.hidden_scratchpad_contains(view.id())
                 && view.x11_surface().is_none_or(|surface| {
                     x11::X11FocusIntent::from_icccm(surface.input_model(), surface.window_type())
                         .accepts_automatic_focus()
@@ -598,6 +602,17 @@ impl ShellState {
         else {
             return (false, None);
         };
+        if cover == CoverPolicy::Exit
+            && let Some(name) = self.desktop.scratchpad_name_for_view(requested)
+        {
+            let (outcome, _) = self.request_scratchpad(
+                &name,
+                sweets_config::ScratchpadAction::Show,
+                Instant::now(),
+                std::time::Duration::ZERO,
+            );
+            return (outcome.switched, outcome.focus);
+        }
         let id = self.explicit_modal_focus_target(requested);
         let Some(workspace) = self.desktop.workspace_for_view(id) else {
             return (false, None);
@@ -897,6 +912,7 @@ impl ShellState {
             keep_awake: view.keep_awake,
             workspace,
             special_name: self.desktop.special_name_for_view(view.id()).cloned(),
+            scratchpad_name: self.desktop.scratchpad_name_for_view(view.id()),
             output_name: (!self.desktop.is_minimized(view.id()))
                 .then(|| {
                     workspace.numbered().map_or_else(

@@ -171,6 +171,12 @@ impl State {
             released_output |= !powered;
         }
         if released_output {
+            let names = modes
+                .iter()
+                .filter(|(_, powered)| !powered)
+                .map(|(name, _)| name.clone())
+                .collect::<Vec<_>>();
+            self.shell.hide_scratchpads_on_outputs(&names);
             self.settle_visual_presentation();
             self.release_unpresented_timing(crate::frame::monotonic_now());
         }
@@ -187,6 +193,8 @@ impl State {
         if powered {
             self.redraw_requested = true;
         } else {
+            self.shell
+                .hide_scratchpads_on_outputs(&[output_name.to_owned()]);
             self.settle_visual_presentation();
             self.release_unpresented_timing(crate::frame::monotonic_now());
             self.cancel_dnd_grab();

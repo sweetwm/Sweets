@@ -484,6 +484,7 @@ impl Runtime {
             frame_timers: HashMap::new(),
             render_timers: HashMap::new(),
             commit_timing_timer: None,
+            scratchpad_timer: None,
             session_timer: Some(session_timer),
             native_recovery: Default::default(),
             native_queue_retry_timer: None,

@@ -374,7 +374,8 @@ impl DesktopState {
             output,
             selected_root,
         });
-        self.selected_output = Some(output);
+        self.set_selected_output(Some(output));
+        self.hide_stale_scratchpads();
         if let Some(workspace) = self.workspace_mut(workspace) {
             workspace.last_bounds = Some(bounds);
         }
@@ -388,6 +389,7 @@ impl DesktopState {
 
     pub(crate) fn hide_special_workspace(&mut self) {
         self.visible_special = None;
+        self.cancel_stale_scratchpad_reveals();
         if let Some(workspace) = self.selected_workspace_id() {
             self.repair_workspace_focus(workspace);
         }

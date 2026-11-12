@@ -617,6 +617,7 @@ fn window_snapshot(
         workspace: super::ipc_workspace_location(
             snapshot.workspace,
             snapshot.special_name.as_ref(),
+            snapshot.scratchpad_name.as_ref(),
         ),
         output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
         active: snapshot.active,

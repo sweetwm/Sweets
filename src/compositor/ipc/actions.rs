@@ -387,7 +387,7 @@ impl State {
                     id: view.id.number(),
                     workspace: match view.workspace {
                         WorkspaceRef::Numbered(workspace) => Some(workspace.number()),
-                        WorkspaceRef::Special(_) => None,
+                        WorkspaceRef::Special(_) | WorkspaceRef::Scratchpad(_) => None,
                     },
                     output: view.output_name,
                     target: view.target,
@@ -586,6 +586,7 @@ fn pin_result(outcome: PinOutcome) -> Result<ActionResult, IpcError> {
         PinOutcome::NotFloating
         | PinOutcome::Covering
         | PinOutcome::Special
+        | PinOutcome::Scratchpad
         | PinOutcome::NoOutput => ErrorCode::Unavailable,
     };
     Err(IpcError::new(code, outcome.as_str()))
