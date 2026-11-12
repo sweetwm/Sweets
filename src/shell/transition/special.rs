@@ -265,7 +265,7 @@ impl SpecialWorkspaceTransition {
         let from = previous
             .filter(|previous| previous.compatible_with(&intent, &visuals))
             .map_or(if intent.showing { 0.0 } else { 1.0 }, |previous| {
-                previous.visibility(false)
+                previous.fade.accepted_progress()
             });
         let direction = if intent.showing {
             VisibilityDirection::In
@@ -294,7 +294,8 @@ impl SpecialWorkspaceTransition {
                 ),
                 from,
                 direction,
-            ),
+            )
+            .with_transform_overshoot(),
         })
     }
 
@@ -338,7 +339,7 @@ impl SpecialWorkspaceTransition {
         self.visuals.iter().map(|visual| visual.id)
     }
 
-    /// the overlay's raw progress.
+    /// bounded progress for the overlay's dimming and backdrop
     pub(in crate::shell) fn visibility(&self, scene: bool) -> f32 {
         self.fade.visibility(scene)
     }
@@ -349,19 +350,15 @@ impl SpecialWorkspaceTransition {
     pub(in crate::shell) fn scene_sample(&self, id: ViewId) -> Option<SpecialWorkspaceSceneSample> {
         let visual = self.visuals.iter().find(|visual| visual.id == id)?;
         let sample = self.fade.scene_sample();
+        let scale = self.fade.scene_scale(visual.outer);
         Some(SpecialWorkspaceSceneSample {
             generation: sample.generation,
             outer: visual.outer,
             content: visual.content,
-            geometry_outer: transform_layout_rect(
-                visual.outer,
-                visual.outer,
-                sample.scale,
-                sample.offset,
-            )
-            .unwrap_or(visual.outer),
+            geometry_outer: transform_layout_rect(visual.outer, visual.outer, scale, sample.offset)
+                .unwrap_or(visual.outer),
             visibility: sample.alpha,
-            scale: sample.scale,
+            scale,
             offset: sample.offset,
             effect: sample.effect,
         })
@@ -402,7 +399,7 @@ mod tests {
     use super::{SpecialWorkspaceIntent, SpecialWorkspaceTransition, SpecialWorkspaceVisual};
     use crate::{
         animation::TransitionGeneration,
-        desktop::{DesktopState, OutputDescriptor, OutputIdentity},
+        desktop::{DesktopState, OutputDescriptor, OutputIdentity, ViewId},
         layout::LayoutRect,
         shell::{SceneElement, ShellState},
     };
@@ -452,6 +449,139 @@ mod tests {
             LayoutRect::new((0, 0), (800, 600)),
         )]);
         shell
+    }
+
+    fn curve_intent(showing: bool, effect: &str, curve: &str) -> SpecialWorkspaceIntent {
+        let mut intent = intent(showing, effect);
+        intent.spec = sweets_config::load_source(
+            Path::new("/test/special-curve.lua"),
+            format!(
+                "sweets.animations({{ special_workspace = {{ type = '{effect}', scale = 0.2, direction = 'down', distance = 40, duration = 100, curve = {{ {curve} }} }} }})"
+            ).as_bytes(),
+        )
+        .expect("valid special curve")
+        .animations()
+        .special_workspace();
+        intent
+    }
+
+    #[test]
+    fn overshooting_reversal_preserves_accepted_transform_before_preparing_a_frame() {
+        for effect in ["slide", "slide_fade", "zoom"] {
+            let visual = visual();
+            let make_intent = |showing| curve_intent(showing, effect, "0.34, 1.56, 0.64, 1");
+            let mut showing = SpecialWorkspaceTransition::new(
+                TransitionGeneration::FIRST,
+                make_intent(true),
+                vec![visual],
+                None,
+            )
+            .expect("show transition");
+            assert!(showing.prepare(Duration::ZERO));
+            assert!(!showing.accept());
+            assert!(showing.prepare(Duration::from_millis(50)));
+            let accepted = showing.scene_sample(visual.id).expect("accepted pose");
+            assert!(accepted.scale > 1.0 || accepted.offset.1 < 0);
+            assert!(!showing.accept());
+            assert!(showing.prepare(Duration::from_millis(75)));
+            let pending = showing.scene_sample(visual.id).expect("pending pose");
+            assert_ne!(pending.geometry_outer, accepted.geometry_outer);
+            let mut hiding = SpecialWorkspaceTransition::new(
+                TransitionGeneration::FIRST.next(),
+                make_intent(false),
+                vec![visual],
+                Some(&showing),
+            )
+            .expect("reversal");
+            let source = hiding.scene_sample(visual.id).expect("held reversal pose");
+            assert_eq!(source.geometry_outer, accepted.geometry_outer);
+            assert_eq!(source.scale, accepted.scale);
+            assert_eq!(source.offset, accepted.offset);
+            assert_eq!(source.visibility, 1.0);
+            assert_eq!(hiding.visibility(false), 1.0);
+            assert!(hiding.prepare(Duration::from_millis(75)));
+            assert_eq!(
+                hiding
+                    .scene_sample(visual.id)
+                    .expect("source")
+                    .geometry_outer,
+                accepted.geometry_outer
+            );
+            assert!(!hiding.accept());
+            assert!(hiding.prepare(Duration::from_millis(174)));
+            assert!(!hiding.accept());
+            assert!(hiding.prepare(Duration::from_millis(175)));
+            assert!(hiding.accept());
+        }
+    }
+
+    #[test]
+    fn hidden_overshoot_reversal_retains_negative_accepted_progress() {
+        for effect in ["slide", "slide_fade", "zoom"] {
+            let visual = visual();
+            let mut hiding = SpecialWorkspaceTransition::new(
+                TransitionGeneration::FIRST,
+                curve_intent(false, effect, "0.34, 1.56, 0.64, 1"),
+                vec![visual],
+                None,
+            )
+            .expect("hide transition");
+            assert!(hiding.prepare(Duration::ZERO));
+            assert!(!hiding.accept());
+            assert!(hiding.prepare(Duration::from_millis(50)));
+            let accepted = hiding.scene_sample(visual.id).expect("accepted pose");
+            assert!(!hiding.accept());
+            let progress = hiding.fade.accepted_progress();
+            assert!(progress < 0.0);
+            assert!(hiding.prepare(Duration::from_millis(75)));
+            let showing = SpecialWorkspaceTransition::new(
+                TransitionGeneration::FIRST.next(),
+                curve_intent(true, effect, "0.34, 1.56, 0.64, 1"),
+                vec![visual],
+                Some(&hiding),
+            )
+            .expect("reverse hide");
+            let source = showing.scene_sample(visual.id).expect("source pose");
+            assert_eq!(showing.fade.accepted_progress(), progress);
+            assert_eq!(source.geometry_outer, accepted.geometry_outer);
+            assert_eq!(source.offset, accepted.offset);
+            assert_eq!(source.scale, accepted.scale);
+            assert_eq!(showing.visibility(false), 0.0);
+        }
+    }
+
+    #[test]
+    fn extreme_zoom_guards_each_member_without_falling_back_to_full_size() {
+        let small = visual();
+        let mut large = small;
+        large.id = ViewId::for_test(small.id.number() + 1);
+        large.outer = LayoutRect::new((0, 0), (600, 400));
+        large.content = large.outer;
+        let mut showing = SpecialWorkspaceTransition::new(
+            TransitionGeneration::FIRST,
+            curve_intent(true, "zoom", "0.2, -4, 0.8, -4"),
+            vec![small, large],
+            None,
+        )
+        .expect("show transition");
+        assert!(showing.prepare(Duration::ZERO));
+        assert!(!showing.accept());
+        assert!(showing.prepare(Duration::from_millis(50)));
+        for visual in [small, large] {
+            let sample = showing.scene_sample(visual.id).expect("guarded member");
+            assert!(sample.scale.is_finite() && sample.scale > 0.0);
+            assert_eq!(
+                sample
+                    .geometry_outer
+                    .size
+                    .0
+                    .min(sample.geometry_outer.size.1),
+                1
+            );
+            assert_ne!(sample.geometry_outer, visual.outer);
+            assert_eq!(sample.visibility, 0.0);
+        }
+        assert_eq!(showing.visibility(true), 0.0);
     }
 
     #[test]
