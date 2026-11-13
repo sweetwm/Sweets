@@ -54,6 +54,7 @@ pub struct ScratchpadConfig {
     matcher: RuleMatcher,
     size: RuleSize,
     position: RulePosition,
+    hide_on_focus_loss: bool,
 }
 
 impl ScratchpadConfig {
@@ -75,6 +76,10 @@ impl ScratchpadConfig {
 
     pub fn position(&self) -> RulePosition {
         self.position
+    }
+
+    pub fn hide_on_focus_loss(&self) -> bool {
+        self.hide_on_focus_loss
     }
 }
 

@@ -11,8 +11,8 @@ use tracing::{debug, info};
 use crate::{
     desktop::{
         ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction,
-        LayoutResetScope, OutputDescriptor, OutputMoveWorkspace, ResizeAxis, ResizeDirection,
-        RevealIntent, ViewId, WorkspaceId,
+        LayoutResetScope, OutputDescriptor, ResizeAxis, ResizeDirection, RevealIntent, ViewId,
+        WorkspaceId,
     },
     layout::LayoutRect,
 };
@@ -37,6 +37,7 @@ mod layer;
 mod lifecycle;
 mod matching;
 mod opening;
+mod output;
 pub(crate) mod overview;
 mod owner;
 pub(crate) mod text;
@@ -603,6 +604,7 @@ impl ShellState {
             return (false, None);
         };
         if cover == CoverPolicy::Exit
+            && self.desktop.hidden_scratchpad_contains(requested)
             && let Some(name) = self.desktop.scratchpad_name_for_view(requested)
         {
             let (outcome, _) = self.request_scratchpad(
@@ -611,7 +613,10 @@ impl ShellState {
                 Instant::now(),
                 std::time::Duration::ZERO,
             );
-            return (outcome.switched, outcome.focus);
+            let target = self.explicit_modal_focus_target(requested);
+            let focused = self.desktop.focus(target);
+            let focus = self.deliver_keyboard_focus().or(outcome.focus);
+            return (outcome.switched || focused, focus);
         }
         let id = self.explicit_modal_focus_target(requested);
         let Some(workspace) = self.desktop.workspace_for_view(id) else {
@@ -1244,95 +1249,6 @@ impl ShellState {
             self.sync_toplevel_configures();
         }
         (self.deliver_keyboard_focus(), output_changed)
-    }
-
-    pub(crate) fn move_focused_to_output(
-        &mut self,
-        direction: Direction,
-        workspace: OutputMoveWorkspace,
-    ) -> Option<KeyboardFocusChange> {
-        let moved = self.desktop.focused();
-        let source_output = moved
-            .and_then(|id| self.desktop.output_name_for_view(id))
-            .map(str::to_owned);
-        self.capture_resize_presentation();
-        if !self.desktop.move_focused_to_output(direction, workspace) {
-            self.finish_resize_transactions();
-            return self.deliver_keyboard_focus();
-        }
-        self.qualify_keyboard_output_move(moved, source_output);
-        self.stage_resize_transaction();
-        self.deliver_keyboard_focus()
-    }
-
-    pub(crate) fn move_focused_to_output_named(
-        &mut self,
-        name: &str,
-    ) -> Option<KeyboardFocusChange> {
-        let moved = self.desktop.focused();
-        let source_output = moved
-            .and_then(|id| self.desktop.output_name_for_view(id))
-            .map(str::to_owned);
-        self.capture_resize_presentation();
-        if !self.desktop.move_focused_to_output_named(name) {
-            self.finish_resize_transactions();
-            return self.deliver_keyboard_focus();
-        }
-        self.qualify_keyboard_output_move(moved, source_output);
-        self.stage_resize_transaction();
-        self.deliver_keyboard_focus()
-    }
-
-    pub(crate) fn cycle_focused_to_output(
-        &mut self,
-        direction: CycleDirection,
-        workspace: OutputMoveWorkspace,
-    ) -> Option<KeyboardFocusChange> {
-        let moved = self.desktop.focused();
-        let source_output = moved
-            .and_then(|id| self.desktop.output_name_for_view(id))
-            .map(str::to_owned);
-        self.capture_resize_presentation();
-        if !self.desktop.cycle_focused_to_output(direction, workspace) {
-            self.finish_resize_transactions();
-            return self.deliver_keyboard_focus();
-        }
-        self.qualify_keyboard_output_move(moved, source_output);
-        self.stage_resize_transaction();
-        self.deliver_keyboard_focus()
-    }
-
-    pub(crate) fn move_toplevel_to_output(
-        &mut self,
-        id: ViewId,
-        direction: Direction,
-    ) -> (bool, Option<KeyboardFocusChange>) {
-        let source_output = self.desktop.output_name_for_view(id).map(str::to_owned);
-        self.capture_resize_presentation();
-        if !self.desktop.move_view_to_output(id, direction) {
-            self.finish_resize_transactions();
-            return (false, self.deliver_keyboard_focus());
-        }
-        self.qualify_keyboard_output_move(Some(id), source_output);
-        self.stage_resize_transaction();
-        (true, self.deliver_keyboard_focus())
-    }
-
-    pub(crate) fn move_toplevel_to_output_id(
-        &mut self,
-        id: ViewId,
-        output_name: &str,
-    ) -> (Option<bool>, Option<KeyboardFocusChange>) {
-        let source_output = self.desktop.output_name_for_view(id).map(str::to_owned);
-        self.capture_resize_presentation();
-        let changed = self.desktop.move_view_to_output_name(id, output_name);
-        if changed == Some(true) {
-            self.qualify_keyboard_output_move(Some(id), source_output);
-            self.stage_resize_transaction();
-        } else {
-            self.finish_resize_transactions();
-        }
-        (changed, self.deliver_keyboard_focus())
     }
 
     pub(crate) fn toplevel_output_move_required(

@@ -134,11 +134,18 @@ impl NativeOutput {
         let closing_failed = self.scene_renderer.take_closing_failure();
         let animation_resources = self.scene_renderer.animation_snapshot_stats(views);
         let optimized_blur = self.scene_renderer.optimized_blur_stats();
-        let policy = PlanePolicy::for_output(
+        let (width, height) = self.mode.size();
+        let scene = crate::rendering::PrimaryPlaneScene::inspect(
+            surfaces,
+            &elements,
             &output_name,
             geometry,
+            self.scale.as_f64(),
+            (i32::from(width), i32::from(height)).into(),
+        );
+        let policy = PlanePolicy::for_output(
             self.output.current_transform(),
-            surfaces,
+            scene,
             fullscreen,
             secure_scene,
             self.render_config,

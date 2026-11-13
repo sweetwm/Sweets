@@ -99,10 +99,9 @@ impl DesktopState {
             .filter(|entry| entry.host.is_some() && self.scratchpad_output(entry.id).is_none())
             .map(|entry| entry.id)
             .collect::<Vec<_>>();
-        for entry in &mut self.scratchpads {
-            if stale.contains(&entry.id) {
-                entry.host = None;
-                entry.reveal = None;
+        for index in 0..self.scratchpads.len() {
+            if stale.contains(&self.scratchpads[index].id) {
+                self.hide_scratchpad_at(index);
             }
         }
     }
@@ -115,19 +114,17 @@ impl DesktopState {
             .map(|output| output.id)
             .collect::<Vec<_>>();
         let mut changed = false;
-        for entry in &mut self.scratchpads {
-            if entry
+        for index in 0..self.scratchpads.len() {
+            if self.scratchpads[index]
                 .host
                 .is_some_and(|host| outputs.contains(&host.output))
             {
-                entry.host = None;
-                changed = true;
-            }
-            if entry
+                changed |= self.hide_scratchpad_at(index);
+            } else if self.scratchpads[index]
                 .reveal
                 .is_some_and(|context| outputs.contains(&context.output))
             {
-                entry.reveal = None;
+                self.scratchpads[index].reveal = None;
             }
         }
         self.retile_all();
@@ -136,9 +133,8 @@ impl DesktopState {
 
     pub(crate) fn hide_all_scratchpads(&mut self) -> bool {
         let mut changed = false;
-        for entry in &mut self.scratchpads {
-            changed |= entry.host.take().is_some();
-            entry.reveal = None;
+        for index in 0..self.scratchpads.len() {
+            changed |= self.hide_scratchpad_at(index);
         }
         self.focused_scratchpad = None;
         self.retile_all();

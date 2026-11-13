@@ -96,13 +96,6 @@ impl DesktopState {
     }
 
     pub(super) fn set_presentation(&mut self, id: ViewId, presentation: ViewPresentation) -> bool {
-        if self.is_scratchpad(id) && presentation != ViewPresentation::Normal {
-            tracing::debug!(
-                ?id,
-                "release a scratchpad before maximizing or fullscreening it"
-            );
-            return false;
-        }
         let Some(index) = self.views.iter().position(|view| view.id == id) else {
             return false;
         };
@@ -120,6 +113,7 @@ impl DesktopState {
             {
                 self.normalize_other_covers(workspace, id);
                 self.remember_focus(workspace, id);
+                self.raise_floating(workspace, id);
             }
         }
         self.views[index].presentation = presentation;
@@ -164,14 +158,22 @@ impl DesktopState {
         let Some(workspace) = self.view(id).map(|view| view.workspace) else {
             return false;
         };
+        let mut changed = false;
+        // Each iteration removes one shown tool cover from this output.
+        while let Some(cover) = self.scratchpad_cover_obscuring(id) {
+            if !self.set_presentation(cover, ViewPresentation::Normal) {
+                break;
+            }
+            changed = true;
+        }
         let Some(cover) = self
             .cover_for_workspace(workspace)
-            .filter(|cover| *cover != id)
+            .filter(|cover| *cover != id && !self.scratchpad_descendant_of(id, *cover))
         else {
-            return false;
+            return changed;
         };
         tracing::debug!(?id, ?cover, "explicit focus exits the workspace cover");
-        self.set_presentation(cover, ViewPresentation::Normal)
+        changed | self.set_presentation(cover, ViewPresentation::Normal)
     }
 
     pub(super) fn exit_cover(&mut self, workspace: WorkspaceRef) -> bool {

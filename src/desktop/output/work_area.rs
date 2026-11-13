@@ -85,30 +85,36 @@ impl DesktopState {
                 );
             }
             output.work_area = area;
-            changes.push((output.workspace, area));
+            changes.push((output.id, output.workspace, area));
         }
         if changes.is_empty() {
             return false;
         }
 
-        for (workspace, area) in changes {
-            let Some(workspace) = workspace else {
-                continue;
-            };
-            for view in self
-                .views
-                .iter_mut()
-                .filter(|view| view.workspace == WorkspaceRef::from(workspace))
-                .filter(|view| view.mode == ViewMode::Floating)
-            {
-                if let Some(geometry) = view.floating_geometry {
-                    view.floating_geometry = Some(floating::clamp_recoverable(geometry, area));
+        for (output, numbered, area) in changes {
+            let workspaces =
+                numbered
+                    .map(WorkspaceRef::from)
+                    .into_iter()
+                    .chain(self.scratchpad_refs().filter(|workspace| {
+                        self.output_id_for_workspace(*workspace) == Some(output)
+                    }))
+                    .collect::<Vec<_>>();
+            for workspace in workspaces {
+                for view in self
+                    .views
+                    .iter_mut()
+                    .filter(|view| view.workspace == workspace && view.mode == ViewMode::Floating)
+                {
+                    if let Some(geometry) = view.floating_geometry {
+                        view.floating_geometry = Some(floating::clamp_recoverable(geometry, area));
+                    }
                 }
+                if let Some(record) = self.workspace_mut(workspace) {
+                    record.last_bounds = Some(area);
+                }
+                self.retile_workspace(workspace);
             }
-            if let Some(record) = self.workspace_mut(workspace.into()) {
-                record.last_bounds = Some(area);
-            }
-            self.retile_workspace(workspace.into());
         }
         true
     }

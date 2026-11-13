@@ -50,6 +50,85 @@ impl FloatingStackMove {
 }
 
 impl DesktopState {
+    pub(super) fn mark_floating_raised(&mut self, id: ViewId) {
+        if self.next_floating_raise == u64::MAX {
+            // preserve order if the session exhausts its stacking sequence
+            let mut order = self
+                .views
+                .iter()
+                .map(|view| (view.floating_raise, view.id))
+                .collect::<Vec<_>>();
+            order.sort_by_key(|(stamp, _)| *stamp);
+            for (rank, (_, id)) in order.into_iter().enumerate() {
+                if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
+                    view.floating_raise = (rank as u64).saturating_add(1);
+                }
+            }
+            self.next_floating_raise = (self.views.len() as u64).saturating_add(1);
+        }
+        if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
+            view.floating_raise = self.next_floating_raise;
+            self.next_floating_raise = self.next_floating_raise.saturating_add(1);
+        }
+    }
+
+    /// merge the host's floating peers without changing collection membership
+    /// or moving tiled/covering windows through a stacking barrier
+    pub(super) fn merge_scratchpad_floating_stack(&self, stacked: &mut [ViewId]) {
+        for output in &self.outputs {
+            let tools = self
+                .scratchpad_refs()
+                .filter(|workspace| self.output_id_for_workspace(*workspace) == Some(output.id))
+                .collect::<Vec<_>>();
+            if tools.is_empty() {
+                continue;
+            }
+            let covering = tools
+                .iter()
+                .any(|workspace| self.fullscreen_for_workspace(*workspace).is_some());
+            let indices = stacked
+                .iter()
+                .enumerate()
+                .filter_map(|(index, id)| {
+                    let view = self.view(*id)?;
+                    (self.output_id_for_workspace(view.workspace) == Some(output.id)
+                        && view.mode == super::ViewMode::Floating
+                        && (view.workspace.is_scratchpad() || !covering && !self.is_covering(*id)))
+                    .then_some(index)
+                })
+                .collect::<Vec<_>>();
+            // indices come from this same slice; its length stays fixed
+            let mut peers = indices
+                .iter()
+                .map(|index| stacked[*index])
+                .collect::<Vec<_>>();
+            peers.sort_by_key(|id| {
+                let view = self.view(*id);
+                let class = match self.stacking_class(*id) {
+                    super::StackingClass::Above => 0,
+                    super::StackingClass::Normal => 1,
+                    super::StackingClass::Below => 2,
+                };
+                let stamp = view.map_or(0, |view| {
+                    if view.workspace.is_scratchpad() {
+                        self.views
+                            .iter()
+                            .filter(|member| member.workspace == view.workspace)
+                            .map(|member| member.floating_raise)
+                            .max()
+                            .unwrap_or(0)
+                    } else {
+                        view.floating_raise
+                    }
+                });
+                (class, std::cmp::Reverse(stamp))
+            });
+            for (index, peer) in indices.into_iter().zip(peers) {
+                stacked[index] = peer;
+            }
+        }
+    }
+
     pub(crate) fn plan_floating_stack_move(
         &self,
         direction: FloatingStackDirection,
@@ -64,10 +143,29 @@ impl DesktopState {
         let workspace = self
             .workspace_for_view(id)
             .ok_or(FloatingStackRefusal::MissingStack)?;
-        let stack = &self
-            .workspace(workspace)
-            .ok_or(FloatingStackRefusal::MissingStack)?
-            .floating_stack;
+        let output = self.output_id_for_workspace(workspace);
+        let shared = self
+            .scratchpad_refs()
+            .any(|tool| self.output_id_for_workspace(tool) == output && output.is_some());
+        let stack = if shared {
+            self.stacking_top_to_bottom()
+                .filter(|id| {
+                    self.is_floating(*id)
+                        && self
+                            .workspace_for_view(*id)
+                            .and_then(|workspace| self.output_id_for_workspace(workspace))
+                            == output
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+        } else {
+            self.workspace(workspace)
+                .ok_or(FloatingStackRefusal::MissingStack)?
+                .floating_stack
+                .clone()
+        };
         let current = stack
             .iter()
             .position(|candidate| *candidate == id)
@@ -102,8 +200,26 @@ impl DesktopState {
     }
 
     pub(crate) fn apply_floating_stack_move(&mut self, proposal: FloatingStackMove) {
-        if let Some(workspace) = self.workspace_mut(proposal.workspace) {
-            workspace.floating_stack = proposal.ordered;
+        for id in &proposal.ordered {
+            self.mark_floating_raised(*id);
+        }
+        let mut workspaces = proposal
+            .ordered
+            .iter()
+            .filter_map(|id| self.workspace_for_view(*id))
+            .collect::<Vec<_>>();
+        workspaces.push(proposal.workspace);
+        let mut seen = std::collections::HashSet::new();
+        workspaces.retain(|workspace| seen.insert(*workspace));
+        for workspace in workspaces {
+            let mut order = self
+                .workspace(workspace)
+                .map(|record| record.floating_stack.clone())
+                .unwrap_or_default();
+            order.sort_by_key(|id| self.view(*id).map_or(0, |view| view.floating_raise));
+            if let Some(record) = self.workspace_mut(workspace) {
+                record.floating_stack = order;
+            }
         }
     }
 }

@@ -152,10 +152,12 @@ impl DesktopState {
         policy: &OpeningPolicy,
         pointer: Option<(f64, f64)>,
     ) -> bool {
-        if self.is_scratchpad(id) {
+        if self.scratchpad_root_for_view(id) == Some(id) {
             return self.refresh_scratchpad_geometry(id, pointer);
         }
-        if let Some(floating) = policy.floating() {
+        if self.is_scratchpad(id) {
+            self.set_unmapped_floating(id, true);
+        } else if let Some(floating) = policy.floating() {
             self.set_unmapped_floating(id, floating);
         }
         let deferred = (policy.size().is_some() || policy.position().is_some())

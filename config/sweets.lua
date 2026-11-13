@@ -235,6 +235,7 @@ sweets.bind("MOD+Shift+0", "workspace_move", 10)
 --     match = { app_id = "sweets-scratch-terminal" },
 --     size = { 0.8, 0.5 },
 --     position = "center",
+--     hide_on_focus_loss = false,
 -- })
 -- sweets.bind("MOD+Alt+F12", "scratchpad_toggle", "terminal")
 

@@ -5,6 +5,36 @@ use super::{ShellState, WorkspaceActionOutcome};
 use crate::desktop::ScratchpadLaunch;
 
 impl ShellState {
+    pub(crate) fn hidden_scratchpad_name(
+        &self,
+        id: crate::desktop::ViewId,
+    ) -> Option<ScratchpadName> {
+        self.desktop
+            .hidden_scratchpad_contains(id)
+            .then(|| self.desktop.scratchpad_name_for_view(id))
+            .flatten()
+    }
+
+    pub(crate) fn scratchpad_keyboard_focus_changed(
+        &mut self,
+        next: crate::desktop::ViewId,
+    ) -> bool {
+        let hide = self.desktop.scratchpads_losing_keyboard_focus(next);
+        let mut changed = false;
+        for name in hide {
+            changed |= self
+                .request_scratchpad(
+                    &name,
+                    ScratchpadAction::Hide,
+                    Instant::now(),
+                    Duration::ZERO,
+                )
+                .0
+                .switched;
+        }
+        changed
+    }
+
     pub(crate) fn validate_scratchpads(&self, definitions: &[ScratchpadConfig]) -> bool {
         self.desktop.validate_scratchpads(definitions)
     }
@@ -50,6 +80,13 @@ impl ShellState {
         }
         let special_visible = self.desktop.special_workspace_visible();
         let (switched, launch) = self.desktop.request_scratchpad(name, action, now, lifetime);
+        if visible
+            && switched
+            && let Some(focused) = self.desktop.focused()
+        {
+            let target = self.explicit_modal_focus_target(focused);
+            self.desktop.focus(target);
+        }
         if visible {
             self.finish_special_workspace_change(special_visible);
             self.stage_resize_transaction();

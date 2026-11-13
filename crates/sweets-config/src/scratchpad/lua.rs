@@ -53,12 +53,17 @@ fn parse(name: ScratchpadName, table: Table) -> mlua::Result<ScratchpadConfig> {
         RuleLength::new(0.5).ok_or_else(|| schema_error("invalid default height"))?,
     );
     let mut position = RulePosition::Anchor(WindowAnchor::Center);
+    let mut hide_on_focus_loss = false;
     for_each_field(table, "scratchpad", |field, value| {
         match field.as_str() {
             "command" => command = Some(parse_direct_command(value, "scratchpad.command")?),
             "match" => matcher = Some(parse_live_window_matcher(value, "scratchpad.match")?),
             "size" => size = parse_size(value, "scratchpad.size")?,
             "position" => position = parse_position(value, "scratchpad.position")?,
+            "hide_on_focus_loss" => {
+                hide_on_focus_loss =
+                    crate::lua::boolean_value(value, "scratchpad.hide_on_focus_loss")?
+            }
             _ => return Err(schema_error(format!("unknown scratchpad field `{field}`"))),
         }
         Ok(())
@@ -69,5 +74,6 @@ fn parse(name: ScratchpadName, table: Table) -> mlua::Result<ScratchpadConfig> {
         matcher: matcher.ok_or_else(|| schema_error("scratchpad.match is required"))?,
         size,
         position,
+        hide_on_focus_loss,
     })
 }

@@ -44,19 +44,31 @@ impl DesktopState {
         }
         view.parent = parent;
         let workspace = view.workspace;
+        if parent.is_none() {
+            self.release_unparented_scratchpad_child(id);
+        }
         self.retile_workspace(workspace);
         self.repair_workspace_focus(workspace);
         true
     }
 
     pub(crate) fn set_dialog_parent(&mut self, id: ViewId, parent: ViewId) -> bool {
-        if id == parent || self.is_covering(id) {
+        if id == parent {
+            return false;
+        }
+        let transferring_child = self.is_scratchpad(id)
+            && self.scratchpad_root_for_view(id) != Some(id)
+            && self.workspace_for_view(id) != self.workspace_for_view(parent);
+        if self.is_covering(id) && !transferring_child {
             return false;
         }
         let Some(placement) = self.dialog_placement(id, parent) else {
             return false;
         };
         let focus = self.dialog_focus_snapshot(id, placement.workspace);
+        if transferring_child {
+            self.set_presentation(id, super::ViewPresentation::Normal);
+        }
         let mut changed = self.set_dialog_floating(id);
         changed |= self.relocate_dialog(id, placement.workspace, focus);
         changed |= self.set_dialog_geometry(id, placement.geometry);
@@ -65,7 +77,9 @@ impl DesktopState {
 
     fn dialog_placement(&self, id: ViewId, parent: ViewId) -> Option<DialogPlacement> {
         let workspace = self.workspace_for_view(parent)?;
-        let parent = self.target(parent)?;
+        let parent = self
+            .target(parent)
+            .or_else(|| self.view(parent).and_then(|view| view.floating_geometry))?;
         let child_size = self
             .target(id)
             .or_else(|| self.view(id).and_then(|view| view.floating_geometry))
@@ -118,7 +132,9 @@ impl DesktopState {
             view.workspace = workspace;
             return true;
         }
-        let changed = self.move_view_between_workspaces(id, workspace, None);
+        let changed = self
+            .relocate_scratchpad_child(id, workspace)
+            .unwrap_or_else(|| self.move_view_between_workspaces(id, workspace, None));
         if focus.child_was_focused {
             self.focus(id);
             return changed;

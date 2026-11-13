@@ -440,9 +440,22 @@ impl ShellState {
             .policy()
             .group()
             .unwrap_or(self.desktop.opening_group_enabled());
+        let adopts_mapped_children = self.desktop.scratchpad_claim_has_mapped_children(view)
+            && self.desktop.clone().claim_scratchpad(
+                view,
+                decision.identity(),
+                decision.policy(),
+                pointer,
+            );
+        if adopts_mapped_children {
+            self.capture_resize_presentation();
+        }
         let scratchpad =
             self.desktop
                 .claim_scratchpad(view, decision.identity(), decision.policy(), pointer);
+        if adopts_mapped_children && scratchpad {
+            self.stage_resize_transaction();
+        }
         decision.geometry_restored =
             !scratchpad && self.restore_remembered_geometry(view, decision);
         decision.workspace_floating_defaults = self.desktop.workspace_opening_floating_defaults();

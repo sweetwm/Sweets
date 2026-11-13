@@ -272,6 +272,7 @@ impl ShellState {
         requested_output: Option<&str>,
         fullscreen: bool,
     ) -> bool {
+        let special_visible = self.desktop.special_workspace_visible();
         self.capture_resize_presentation();
         if !self
             .desktop
@@ -281,6 +282,7 @@ impl ShellState {
             self.settle_window_resizes();
             return false;
         }
+        self.finish_special_workspace_change(special_visible);
         self.stage_resize_transaction();
         self.sync_toplevel_configures();
         if !self.presentation.is_active() {
@@ -371,6 +373,17 @@ impl ShellState {
         id: crate::desktop::ViewId,
         minimized: bool,
     ) -> bool {
+        if minimized && let Some(name) = self.desktop.scratchpad_name_for_view(id) {
+            return self
+                .request_scratchpad(
+                    &name,
+                    sweets_config::ScratchpadAction::Hide,
+                    std::time::Instant::now(),
+                    std::time::Duration::ZERO,
+                )
+                .0
+                .switched;
+        }
         if self.desktop.is_minimized(id) == minimized {
             return false;
         }
