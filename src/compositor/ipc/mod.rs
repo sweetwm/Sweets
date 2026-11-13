@@ -6,6 +6,7 @@ mod events;
 mod geometry;
 mod keyboard;
 mod output_power;
+mod scratchpad;
 mod snapshots;
 mod system_info;
 
@@ -291,6 +292,10 @@ impl State {
             RequestKind::SpecialWorkspace => self
                 .ipc_special_workspaces()
                 .map(ResponseData::SpecialWorkspace),
+            RequestKind::Scratchpads => self.ipc_scratchpads().map(ResponseData::Scratchpads),
+            RequestKind::Scratchpad(name) => {
+                self.ipc_scratchpad(&name).map(ResponseData::Scratchpad)
+            }
             RequestKind::Windows => self.ipc_windows().map(ResponseData::Windows),
             RequestKind::Layers => self.ipc_layers().map(ResponseData::Layers),
             RequestKind::Window(window) => self

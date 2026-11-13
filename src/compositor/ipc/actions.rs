@@ -25,6 +25,18 @@ impl State {
                 "action is suppressed while the secure session lock is active",
             ));
         }
+        let scratchpad = match &action {
+            Action::ScratchpadShow(name) => Some((name, sweets_config::ScratchpadAction::Show)),
+            Action::ScratchpadHide(name) => Some((name, sweets_config::ScratchpadAction::Hide)),
+            Action::ScratchpadToggle(name) => Some((name, sweets_config::ScratchpadAction::Toggle)),
+            Action::ScratchpadRelease(name) => {
+                Some((name, sweets_config::ScratchpadAction::Release))
+            }
+            _ => None,
+        };
+        if let Some((name, action)) = scratchpad {
+            return self.ipc_scratchpad_action(name, action);
+        }
         if let Action::OutputTransform(request) = &action {
             validate_output_id(&request.output.0)?;
             let changed = self.ipc_output_transform(request)?;
@@ -344,7 +356,11 @@ impl State {
                 self.shutdown_requested = true;
                 Some((true, "clean shutdown requested"))
             }
-            Action::OutputTransform(_)
+            Action::ScratchpadShow(_)
+            | Action::ScratchpadHide(_)
+            | Action::ScratchpadToggle(_)
+            | Action::ScratchpadRelease(_)
+            | Action::OutputTransform(_)
             | Action::OutputPower(_)
             | Action::FocusOutputId(_)
             | Action::SetKeyboardLayout(_)
@@ -525,7 +541,7 @@ fn special_name(name: Option<&str>) -> Result<sweets_config::SpecialName, IpcErr
     })
 }
 
-fn action_result(changed: bool, message: &str) -> ActionResult {
+pub(super) fn action_result(changed: bool, message: &str) -> ActionResult {
     ActionResult {
         changed,
         message: message.to_owned(),

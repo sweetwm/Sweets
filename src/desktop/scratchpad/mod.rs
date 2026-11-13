@@ -2,6 +2,7 @@ mod action;
 mod family;
 mod focus;
 mod geometry;
+mod inspection;
 mod lifecycle;
 mod migration;
 mod registry;
@@ -12,6 +13,14 @@ use std::time::Instant;
 use sweets_config::{ScratchpadConfig, ScratchpadName};
 
 use super::{DesktopState, OutputId, ViewId, WorkspaceId, WorkspaceRecord, WorkspaceRef};
+
+pub(crate) use inspection::{ScratchpadSnapshot, ScratchpadStartup};
+
+/// logical request result; a startup change need not change visible placement
+pub(crate) struct ScratchpadRequestOutcome {
+    pub(crate) changed: bool,
+    pub(crate) launch: Option<ScratchpadLaunch>,
+}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct ScratchpadId(u64);

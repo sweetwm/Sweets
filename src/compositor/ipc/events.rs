@@ -112,6 +112,7 @@ impl State {
             .map(observed_window_metadata)
             .collect();
         Ok(ObservedState {
+            scratchpads: self.ipc_scratchpads()?,
             focus,
             windows,
             metadata,

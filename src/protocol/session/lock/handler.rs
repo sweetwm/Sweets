@@ -20,7 +20,7 @@ use crate::protocol::binding_mode::BindingModeReset;
 use crate::protocol::pointer_extensions::PointerSuspension;
 
 impl State {
-    pub(in crate::protocol) fn session_lock_requested(&self) -> bool {
+    pub(crate) fn session_lock_requested(&self) -> bool {
         self.session_lock.phase != super::LockPhase::Unlocked
     }
 

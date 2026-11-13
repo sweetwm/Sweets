@@ -14,6 +14,7 @@ pub enum EventFilter {
     Focus,
     Window,
     WindowMetadata,
+    Scratchpad,
     Layer,
     Workspace,
     Output,
@@ -28,10 +29,11 @@ pub enum EventFilter {
 }
 
 impl EventFilter {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Focus,
         Self::Window,
         Self::WindowMetadata,
+        Self::Scratchpad,
         Self::Layer,
         Self::Workspace,
         Self::Output,
@@ -49,6 +51,7 @@ impl EventFilter {
             Self::Focus => "focus",
             Self::Window => "window",
             Self::WindowMetadata => "window_metadata",
+            Self::Scratchpad => "scratchpad",
             Self::Layer => "layer",
             Self::Workspace => "workspace",
             Self::Output => "output",
@@ -121,6 +124,8 @@ pub enum EventKind {
     Focus(FocusEvent),
     Window(WindowEvent),
     WindowMetadata(WindowMetadataEvent),
+    /// refetch scratchpad inspection; logical registry state changed
+    Scratchpad,
     Layer(LayerEvent),
     Workspace(WorkspaceEvent),
     Output(OutputEvent),
@@ -142,6 +147,7 @@ impl EventKind {
             Self::Focus(_) => EventFilter::Focus,
             Self::Window(_) => EventFilter::Window,
             Self::WindowMetadata(_) => EventFilter::WindowMetadata,
+            Self::Scratchpad => EventFilter::Scratchpad,
             Self::Layer(_) => EventFilter::Layer,
             Self::Workspace(_) => EventFilter::Workspace,
             Self::Output(_) => EventFilter::Output,

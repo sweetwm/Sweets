@@ -1361,4 +1361,30 @@ mod tests {
             Err(FrameError::TooLarge)
         ));
     }
+    #[test]
+    fn maximum_scratchpad_registry_fits_the_escaped_response_budget() {
+        let entries = (0..crate::MAX_SCRATCHPADS)
+            .map(|index| crate::ScratchpadSnapshot {
+                name: format!("{index:0width$}", width = crate::MAX_SCRATCHPAD_NAME_BYTES),
+                active: true,
+                startup: crate::ScratchpadStartup::WaitingForMap,
+                root: Some(crate::WindowId(u64::MAX)),
+                // Even a looser per-tool bound fits; the server also bounds the total.
+                family: vec![crate::WindowId(u64::MAX); crate::MAX_WINDOWS],
+                host: Some(crate::ScratchpadHost {
+                    workspace: crate::WorkspaceId(10),
+                    output: crate::OutputId("\0".repeat(crate::MAX_STRING_BYTES)),
+                }),
+                desired_visible: true,
+            })
+            .collect();
+        let response =
+            crate::Response::success(u64::MAX, crate::ResponseData::Scratchpads(entries));
+        let frame = super::encode_response(&response).expect("bounded registry response");
+        assert!(frame.len() <= crate::MAX_RESPONSE_BYTES);
+        assert_eq!(
+            super::decode_response(&frame).expect("response round trip"),
+            response
+        );
+    }
 }

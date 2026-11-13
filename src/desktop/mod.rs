@@ -42,7 +42,9 @@ mod slots;
 mod snap;
 mod spawn_origin;
 mod special;
-pub(crate) use scratchpad::{ScratchpadId, ScratchpadLaunch};
+pub(crate) use scratchpad::{
+    ScratchpadId, ScratchpadRequestOutcome, ScratchpadSnapshot, ScratchpadStartup,
+};
 mod stacking;
 mod style;
 #[cfg(test)]

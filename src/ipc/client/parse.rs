@@ -74,6 +74,16 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["resume-events", after, filters @ ..] => {
             RequestKind::ResumeEvents(parse_event_cursor(after, filters, "event resume")?)
         }
+        ["scratchpads"] => RequestKind::Scratchpads,
+        ["scratchpad", name] => RequestKind::Scratchpad(parse_scratchpad_name(name)?),
+        ["scratchpad-show", name] => action(Action::ScratchpadShow(parse_scratchpad_name(name)?)),
+        ["scratchpad-hide", name] => action(Action::ScratchpadHide(parse_scratchpad_name(name)?)),
+        ["scratchpad-toggle", name] => {
+            action(Action::ScratchpadToggle(parse_scratchpad_name(name)?))
+        }
+        ["scratchpad-release", name] => {
+            action(Action::ScratchpadRelease(parse_scratchpad_name(name)?))
+        }
         ["special-workspace"] => RequestKind::SpecialWorkspace,
         ["windows"] => RequestKind::Windows,
         ["pick-window"] => RequestKind::PickWindow,
@@ -504,6 +514,12 @@ fn parse_icon_dimension(value: &str, name: &str) -> Result<i32, Error> {
     }
 }
 
+fn parse_scratchpad_name(value: &str) -> Result<String, Error> {
+    sweets_config::ScratchpadName::parse(value)
+        .map(|name| name.to_string())
+        .ok_or_else(|| usage("scratchpad name must be 1..=32 ASCII letters, digits, `_` or `-`"))
+}
+
 fn bounded(value: &str, name: &str) -> Result<String, Error> {
     if value.is_empty() || value.len() > sweets_ipc::MAX_STRING_BYTES {
         return Err(usage(&format!(
@@ -526,6 +542,7 @@ pub(super) fn help() -> &'static str {
         "Queries:\n",
         "  version | system-info | outputs | output OUTPUT_ID\n",
         "  workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n",
+        "  scratchpads | scratchpad NAME\n",
         "  pointer | keyboard\n",
         "  pick-window | windows | window WINDOW_ID | window-rule WINDOW_ID | layers\n",
         "  window-appearance WINDOW_ID\n",
@@ -544,6 +561,8 @@ pub(super) fn help() -> &'static str {
         "  resume-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n",
         "\n",
         "Actions:\n",
+        "  scratchpad-show NAME | scratchpad-hide NAME\n",
+        "  scratchpad-toggle NAME | scratchpad-release NAME\n",
         "  close | close-window WINDOW_ID\n",
         "  force-close | force-close-window WINDOW_ID\n",
         "  focus DIRECTION | focus-output DIRECTION\n",
@@ -581,7 +600,7 @@ pub(super) fn help() -> &'static str {
         "\n",
         "DIRECTION is left, right, up, or down.\n",
         "LAYOUT is tile, monocle, centered, grid, columns, deck, dwindle, or scrolling.\n",
-        "FILTER is focus, window, window_metadata, layer, workspace, output,\n",
+        "FILTER is focus, window, window_metadata, scratchpad, layer, workspace, output,\n",
         "input, input_activity, keyboard, status, config, lock, or shutdown.\n",
     )
 }
