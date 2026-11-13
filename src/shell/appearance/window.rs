@@ -253,13 +253,9 @@ impl ShellState {
                 || motion_snapshots_enabled
                 || close_snapshots_enabled
                 || minimize_snapshots_enabled)
-            && if confined {
-                // confined view is clipped rather than wholly on its output,
-                // and its image is of the whole view either way
-                self.desktop.output_meets(output_name, geometry.outer())
-            } else {
-                self.desktop.output_contains(output_name, geometry.outer())
-            };
+            // the renderer caches the natural content clip, before the output
+            // boundary. A settled floating window may still straddle that boundary
+            && self.desktop.output_meets(output_name, geometry.outer());
         let image = if self.holds_resize_source(id) || content != presented_content {
             // a transparent root can hide an already resized child from the coverage check
             SceneViewImage::Retain(crate::shell::ImageId::View(id))
