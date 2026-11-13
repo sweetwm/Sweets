@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 use sweets_config::{ScratchpadAction, ScratchpadName};
 
 use super::{DesktopState, PendingLaunch, ScratchpadLaunch};
-use crate::desktop::{ViewPresentation, WorkspaceRef};
+use crate::desktop::WorkspaceRef;
 
 impl DesktopState {
     pub(crate) fn request_scratchpad(
@@ -31,11 +31,7 @@ impl DesktopState {
                     .is_some_and(|focused| self.workspace_for_view(focused) == Some(workspace))
                 && self.scratchpads[index].host == context.map(|context| context.host());
         if hide || action == ScratchpadAction::Release && root.is_none() {
-            let entry = &mut self.scratchpads[index];
-            let changed = entry.host.take().is_some() | entry.reveal.take().is_some();
-            if self.focused_scratchpad == Some(id) {
-                self.focused_scratchpad = None;
-            }
+            let changed = self.hide_scratchpad_at(index);
             self.retile_workspace(workspace);
             return (changed, None);
         }
@@ -44,8 +40,10 @@ impl DesktopState {
         };
         if let Some(root) = root {
             if action == ScratchpadAction::Release {
+                self.rehost_scratchpad(index, context);
+                let focus = self.scratchpad_focus_target(index).unwrap_or(root);
                 self.release_scratchpad_root(root, context.workspace);
-                self.focus(root);
+                self.focus(focus);
                 self.prune_scratchpads();
                 return (true, None);
             }
@@ -54,16 +52,19 @@ impl DesktopState {
                 self.scratchpads[index].reveal = Some(context);
                 return (changed, None);
             }
+            let target = self.scratchpad_focus_target(index).unwrap_or(root);
             let changed = self.scratchpads[index].host != Some(context.host())
-                || self.focused() != Some(root);
+                || self.focused() != Some(target);
             if !changed {
                 return (false, None);
             }
             self.exit_special_over_host(context.output);
+            if self.scratchpads[index].host != Some(context.host()) {
+                self.normalize_scratchpad_covers(index);
+            }
             self.rehost_scratchpad(index, context);
-            self.set_presentation(root, ViewPresentation::Normal);
             self.retile_workspace(workspace);
-            self.focus(root);
+            self.focus(target);
             return (true, None);
         }
         if self.scratchpads[index].pending.is_some() {
@@ -100,7 +101,7 @@ impl DesktopState {
         )
     }
 
-    fn exit_special_over_host(&mut self, output: super::OutputId) {
+    pub(super) fn exit_special_over_host(&mut self, output: super::OutputId) {
         if self.special_output() == Some(output) {
             self.hide_special_workspace();
         }

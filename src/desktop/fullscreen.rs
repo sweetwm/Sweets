@@ -29,7 +29,9 @@ impl DesktopState {
             && let Some(target) = requested_workspace
             && WorkspaceRef::from(target) != current_workspace
         {
-            changed |= self.move_view_between_workspaces(id, target.into(), None);
+            changed |= self
+                .move_scratchpad_to_output(id, target, false, false)
+                .unwrap_or_else(|| self.move_view_between_workspaces(id, target.into(), None));
         }
 
         let next = if fullscreen {
@@ -49,6 +51,9 @@ impl DesktopState {
             .filter(|output| {
                 output.workspace.is_some_and(|workspace| {
                     self.fullscreen_for_workspace(workspace.into()).is_some()
+                }) || self.scratchpad_refs().any(|workspace| {
+                    self.output_id_for_workspace(workspace) == Some(output.id)
+                        && self.fullscreen_for_workspace(workspace).is_some()
                 })
             })
             .map(|output| output.name.as_str())
@@ -61,6 +66,11 @@ impl DesktopState {
                 && output.workspace.is_some_and(|workspace| {
                     self.fullscreen_for_workspace(workspace.into()).is_some()
                 })
+                || contains(output.bounds, point)
+                    && self.scratchpad_refs().any(|workspace| {
+                        self.output_id_for_workspace(workspace) == Some(output.id)
+                            && self.fullscreen_for_workspace(workspace).is_some()
+                    })
         })
     }
 

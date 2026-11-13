@@ -5,6 +5,25 @@ use sweets_config::{ScratchpadAction, ScratchpadName};
 use super::{State, pointer_extensions::PointerSuspension};
 
 impl State {
+    pub(in crate::protocol) fn scratchpad_keyboard_focus_changed(&mut self) {
+        if self.session_lock_requested() {
+            return;
+        }
+        let next = self
+            .keyboard
+            .current_focus()
+            .and_then(|focus| focus.wl_surface_owned())
+            .and_then(|surface| self.shell.keyboard_focus_view(&surface));
+        // popup and temporary layer focus keep the last family's eligibility
+        if let Some(next) = next
+            && self.shell.scratchpad_keyboard_focus_changed(next)
+        {
+            self.sync_foreign_toplevel_protocol();
+            self.sync_surface_output_membership();
+            self.redraw_requested = true;
+        }
+    }
+
     pub(crate) fn validate_scratchpads(
         &self,
         definitions: &[sweets_config::ScratchpadConfig],
@@ -33,11 +52,11 @@ impl State {
         self.shell.expire_scratchpad_launches(now);
     }
 
-    pub(crate) fn request_scratchpad(
-        &mut self,
+    pub(in crate::protocol) fn scratchpad_action_admitted(
+        &self,
         name: &ScratchpadName,
         action: ScratchpadAction,
-    ) -> Option<crate::desktop::ScratchpadLaunch> {
+    ) -> bool {
         if self.session_lock_requested()
             || !self.scratchpad_backend_active()
             || self.overview_owns_input()
@@ -46,7 +65,7 @@ impl State {
             || self.keyboard.is_grabbed()
         {
             tracing::debug!(%name, "scratchpad request refused while locked or grabbed");
-            return None;
+            return false;
         }
         if !matches!(action, ScratchpadAction::Hide)
             && self
@@ -54,6 +73,18 @@ impl State {
                 .selected_output_name()
                 .is_none_or(|name| !self.output_is_powered(name))
         {
+            tracing::debug!(%name, "scratchpad request refused: no powered destination");
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn request_scratchpad(
+        &mut self,
+        name: &ScratchpadName,
+        action: ScratchpadAction,
+    ) -> Option<crate::desktop::ScratchpadLaunch> {
+        if !self.scratchpad_action_admitted(name, action) {
             return None;
         }
         let now = Instant::now();

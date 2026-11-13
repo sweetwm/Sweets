@@ -27,7 +27,7 @@ fn scratchpad_schema_rejects_missing_or_unbounded_identity_and_unsupported_optio
         r#"sweets.scratchpad("a", {command={"foot"}})"#,
         r#"sweets.scratchpad("a", {match={app_id="a"}})"#,
         r#"sweets.scratchpad("a", {command={"foot"},match={dialog=true}})"#,
-        r#"sweets.scratchpad("a", {command={"foot"},match={app_id="a"},hide_on_focus_loss=true})"#,
+        r#"sweets.scratchpad("a", {command={"foot"},match={app_id="a"},hide_on_focus_loss="true"})"#,
         r#"sweets.bind("F12", "scratchpad_show")"#,
     ] {
         assert!(

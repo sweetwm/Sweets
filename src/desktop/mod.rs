@@ -436,6 +436,7 @@ struct ViewRecord {
     grid_weight: u32,
     urgent: Option<UrgencyMark>,
     focus_mark: Option<recency::FocusMark>,
+    floating_raise: u64,
     borderless: bool,
     rule_border_width: Option<u16>,
     size_hints: WindowSizeHints,
@@ -612,6 +613,7 @@ pub(crate) struct DesktopState {
     next_output_id: u64,
     next_urgency_mark: u64,
     next_focus_mark: u64,
+    next_floating_raise: u64,
     /// focus whose debounce has not resolved yet
     pending_focus: Option<recency::PendingFocus>,
     focus_debounce: std::time::Duration,
@@ -708,6 +710,7 @@ impl DesktopState {
             next_output_id: 1,
             next_urgency_mark: 1,
             next_focus_mark: 1,
+            next_floating_raise: 1,
             pending_focus: None,
             focus_debounce: std::time::Duration::ZERO,
             focus_direction_only_overlap: sweets_config::GeneralConfig::default()
@@ -801,9 +804,12 @@ impl DesktopState {
             return false;
         };
         let workspace = view.workspace;
+        if self.scratchpad_cover_obscuring(id).is_some() {
+            return false;
+        }
         if let Some(cover) = self
             .cover_for_workspace(workspace)
-            .filter(|cover| *cover != id)
+            .filter(|cover| *cover != id && !self.scratchpad_descendant_of(id, *cover))
         {
             tracing::debug!(
                 ?id,
@@ -951,6 +957,7 @@ impl DesktopState {
 
     pub(crate) fn is_visible(&self, id: ViewId) -> bool {
         self.is_shown_in_workspace(id)
+            && self.scratchpad_cover_obscuring(id).is_none()
             && self
                 .view(id)
                 .is_some_and(|view| self.drawn_output_for_workspace(view.workspace).is_some())
@@ -965,7 +972,7 @@ impl DesktopState {
                 && self.special_parent_is_shown(id)
                 && self
                     .cover_for_workspace(view.workspace)
-                    .is_none_or(|cover| cover == id)
+                    .is_none_or(|cover| cover == id || self.scratchpad_descendant_of(id, cover))
                 && (view.mode != ViewMode::Tiled
                     || view.presentation != ViewPresentation::Normal
                     || self.group_shown(id).is_none_or(|shown| shown == id)
@@ -1238,10 +1245,22 @@ impl DesktopState {
                     ),
             );
         for workspace_id in visible_workspaces {
+            if workspace_id.numbered().is_some()
+                && self
+                    .output_id_for_workspace(workspace_id)
+                    .is_some_and(|output| self.scratchpad_cover_on_output(output).is_some())
+            {
+                continue;
+            }
             let Some(workspace) = self.workspace(workspace_id) else {
                 continue;
             };
             if let Some(cover) = self.cover_for_workspace(workspace.id) {
+                if workspace.id.is_scratchpad() {
+                    stacked.extend(workspace.floating_stack.iter().rev().copied().filter(|id| {
+                        self.is_focusable(*id) && self.scratchpad_descendant_of(*id, cover)
+                    }));
+                }
                 if self.group_shown(cover).is_none_or(|shown| shown == cover) {
                     stacked.push(cover);
                 }
@@ -1325,6 +1344,7 @@ impl DesktopState {
                     .is_none_or(|slot| slot.view == *id)
             }));
         }
+        self.merge_scratchpad_floating_stack(&mut stacked);
         stacked.into_iter()
     }
 
@@ -1417,6 +1437,10 @@ impl DesktopState {
             && self.scratchpad_output(id) == Some(selected)
         {
             return Some(WorkspaceRef::Scratchpad(id));
+        }
+
+        if let Some(cover) = self.scratchpad_cover_on_output(selected) {
+            return self.workspace_for_view(cover);
         }
 
         self.outputs
@@ -1583,6 +1607,7 @@ impl DesktopState {
         if !self.is_floating(id) {
             return;
         }
+        self.mark_floating_raised(id);
         if let Some(workspace) = self.workspace_mut(workspace) {
             workspace.floating_stack.retain(|stacked| *stacked != id);
             workspace.floating_stack.push(id);

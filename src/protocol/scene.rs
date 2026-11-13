@@ -528,6 +528,9 @@ impl State {
             }
         }
         keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+        // Smithay calls SeatHandler under its keyboard guard. Dismiss only
+        // after set_focus returns, and inspect the focus the grab actually accepted
+        self.scratchpad_keyboard_focus_changed();
     }
 }
 

@@ -227,6 +227,11 @@ impl DesktopState {
         else {
             return false;
         };
+        if let Some(view) = self.focused()
+            && let Some(changed) = self.move_scratchpad_to_output(view, visible, true, false)
+        {
+            return changed;
+        }
         let workspace = match policy {
             OutputMoveWorkspace::Visible => visible,
             OutputMoveWorkspace::KeepNumber => {
@@ -308,6 +313,9 @@ impl DesktopState {
         else {
             return false;
         };
+        if let Some(changed) = self.move_scratchpad_to_output(view, workspace, false, false) {
+            return changed;
+        }
         self.move_view_preserving_destination_focus(view, workspace.into(), Some(direction), None)
     }
 
@@ -323,6 +331,9 @@ impl DesktopState {
             .and_then(|output| output.workspace)?;
         if self.output_name_for_view(view) == Some(output_name) {
             return Some(false);
+        }
+        if let Some(changed) = self.move_scratchpad_to_output(view, workspace, false, false) {
+            return Some(changed);
         }
         Some(self.move_view_preserving_destination_focus(view, workspace.into(), None, None))
     }

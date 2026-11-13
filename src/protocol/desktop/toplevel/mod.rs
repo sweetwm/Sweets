@@ -251,6 +251,12 @@ impl State {
         if self.is_session_locked() {
             return;
         }
+        if let Some(id) = self.shell.keyboard_focus_view(surface)
+            && let Some(name) = self.shell.hidden_scratchpad_name(id)
+            && !self.scratchpad_action_admitted(&name, sweets_config::ScratchpadAction::Show)
+        {
+            return;
+        }
         let (managed, change) = self
             .shell
             .activate_toplevel(surface, crate::shell::CoverPolicy::Exit);

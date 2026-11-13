@@ -34,6 +34,11 @@ impl DesktopState {
             }
             entry.definition = next.cloned();
         }
+        for index in 0..self.scratchpads.len() {
+            if self.scratchpads[index].definition.is_none() {
+                self.hide_scratchpad_at(index);
+            }
+        }
         self.prune_scratchpads();
         for definition in definitions {
             if self
@@ -62,6 +67,9 @@ impl DesktopState {
                 last_host: None,
                 pending: None,
                 reveal: None,
+                focus_loss_armed: false,
+                geometry_output: None,
+                placements: Vec::new(),
             });
         }
         self.scratchpads.sort_by_key(|entry| {

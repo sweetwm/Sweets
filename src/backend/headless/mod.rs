@@ -554,6 +554,16 @@ impl HeadlessBackend {
                     }),
             },
         );
+        if tracing::enabled!(target: "diagnostics::sweets::primary_scene", tracing::Level::DEBUG) {
+            crate::rendering::PrimaryPlaneScene::inspect(
+                surfaces,
+                &elements,
+                &name,
+                geometry,
+                output.scale.as_f64(),
+                output.physical_size,
+            );
+        }
         let space = HdrOutputSpace {
             mode_size: output.physical_size,
             scale: output.scale.as_f64(),

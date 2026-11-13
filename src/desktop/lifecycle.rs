@@ -56,6 +56,7 @@ impl DesktopState {
             grid_weight: super::resize::DEFAULT_STACK_WEIGHT,
             urgent: None,
             focus_mark: None,
+            floating_raise: 0,
             borderless: false,
             rule_border_width: None,
             size_hints: super::WindowSizeHints::default(),
@@ -137,11 +138,16 @@ impl DesktopState {
                 ViewMode::Floating => record.floating_stack.push(id),
             }
         }
+        if mode == ViewMode::Floating {
+            self.raise_floating(workspace, id);
+        }
         self.refresh_special_selection(workspace);
         if covering && !minimized && self.special_allows_view(id) {
             self.normalize_other_covers(workspace, id);
         }
         if focus_new
+            && self.scratchpad_cover_obscuring(id).is_none()
+            && (!workspace.is_scratchpad() || self.output_id_for_workspace(workspace).is_some())
             && !minimized
             && self.special_allows_view(id)
             && self.special_parent_is_shown(id)

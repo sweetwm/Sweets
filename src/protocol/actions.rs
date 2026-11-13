@@ -60,6 +60,12 @@ impl State {
         if self.is_session_locked() {
             return false;
         }
+        if cover == crate::shell::CoverPolicy::Exit
+            && let Some(name) = self.shell.hidden_scratchpad_name(id)
+            && !self.scratchpad_action_admitted(&name, sweets_config::ScratchpadAction::Show)
+        {
+            return false;
+        }
         let (managed, change) = self.shell.activate_toplevel_by_id(id, cover);
         if !managed {
             return false;
@@ -1266,6 +1272,16 @@ impl State {
         if self.is_session_locked() {
             return;
         }
+        let destination = self.shell.output_move_destination(None, |desktop| {
+            desktop.move_focused_to_output(direction, workspace)
+        });
+        if destination
+            .as_deref()
+            .is_none_or(|name| !self.output_is_powered(name))
+        {
+            debug!(?destination, "output move refused: no usable destination");
+            return;
+        }
         let time = InputTime::now();
         self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
@@ -1333,6 +1349,16 @@ impl State {
         if self.is_session_locked() {
             return;
         }
+        let destination = self.shell.output_move_destination(None, |desktop| {
+            desktop.cycle_focused_to_output(direction, workspace)
+        });
+        if destination
+            .as_deref()
+            .is_none_or(|name| !self.output_is_powered(name))
+        {
+            debug!(?destination, "output move refused: no usable destination");
+            return;
+        }
         let time = InputTime::now();
         self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
@@ -1348,6 +1374,16 @@ impl State {
 
     pub(crate) fn move_view_to_output(&mut self, id: ViewId, direction: Direction) -> bool {
         if self.is_session_locked() {
+            return false;
+        }
+        let destination = self.shell.output_move_destination(Some(id), |desktop| {
+            desktop.move_view_to_output(id, direction)
+        });
+        if destination
+            .as_deref()
+            .is_none_or(|name| !self.output_is_powered(name))
+        {
+            debug!(?destination, "output move refused: no usable destination");
             return false;
         }
         let time = InputTime::now();
@@ -1372,6 +1408,13 @@ impl State {
             None => return None,
             Some(false) => return Some(false),
             Some(true) => {}
+        }
+        if !self.output_is_powered(output_name) {
+            debug!(
+                output = output_name,
+                "output move refused: monitor is powered off"
+            );
+            return Some(false);
         }
         let time = InputTime::now();
         self.suspend_pointer_interactions(PointerSuspension::Topology, time);

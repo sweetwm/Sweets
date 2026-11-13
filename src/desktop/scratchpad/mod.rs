@@ -1,5 +1,9 @@
 mod action;
+mod family;
+mod focus;
+mod geometry;
 mod lifecycle;
+mod migration;
 mod registry;
 mod visibility;
 
@@ -53,6 +57,10 @@ pub(super) struct Scratchpad {
     last_host: Option<WorkspaceId>,
     pending: Option<PendingLaunch>,
     reveal: Option<RevealContext>,
+    /// dismissal eligibility after actual managed keyboard focus enters this family
+    focus_loss_armed: bool,
+    geometry_output: Option<OutputId>,
+    placements: Vec<geometry::Placement>,
 }
 
 /// one reserved startup, passed to the existing process launcher

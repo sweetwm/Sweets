@@ -1,10 +1,7 @@
-use smithay::{
-    backend::drm::compositor::FrameFlags,
-    utils::{Logical, Rectangle, Transform},
-};
+use smithay::{backend::drm::compositor::FrameFlags, utils::Transform};
 use sweets_config::NativeRenderConfig;
 
-use crate::{rendering::surface_tree_constant_alpha_is_opaque, shell::SceneElement};
+use crate::rendering::PrimaryPlaneScene;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct PlanePolicy {
@@ -15,40 +12,18 @@ pub(super) struct PlanePolicy {
 
 impl PlanePolicy {
     pub(super) fn for_output(
-        output_name: &str,
-        output_geometry: Rectangle<i32, Logical>,
         transform: Transform,
-        scene: &[SceneElement],
+        scene: PrimaryPlaneScene,
         fullscreen: bool,
         secure_scene: bool,
         render_config: NativeRenderConfig,
     ) -> Self {
-        let mut output_elements = scene
-            .iter()
-            .filter(|element| element.visible_on_output(output_name, output_geometry));
-        let first = output_elements.next();
-        let mut single_surface = matches!(first, Some(SceneElement::Surface(_)));
-        let mut has_effect = first.is_some_and(SceneElement::has_framebuffer_effect);
-        for element in output_elements {
-            single_surface = false;
-            has_effect |= element.has_framebuffer_effect();
-        }
-        let compositor_opacity_opaque = first.is_some_and(|element| match element {
-            SceneElement::Surface(surface) => surface.opacity >= 1.0,
-            _ => true,
-        });
-        let constant_alpha_opaque = first.is_some_and(|element| match element {
-            SceneElement::Surface(surface) => {
-                surface_tree_constant_alpha_is_opaque(&surface.surface)
-            }
-            _ => true,
-        });
         Self::from_inputs(PlanePolicyInputs {
             fullscreen,
-            single_surface,
-            compositor_opacity_opaque,
-            constant_alpha_opaque,
-            has_effect,
+            single_surface: scene.single_surface,
+            compositor_opacity_opaque: scene.compositor_opacity_opaque,
+            constant_alpha_opaque: scene.constant_alpha_opaque,
+            has_effect: scene.has_effect,
             secure_scene,
             hdr: false,
             disable_cursor_plane: render_config.disable_cursor_plane(),

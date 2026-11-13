@@ -65,6 +65,7 @@ impl DesktopState {
         self.scratchpads[index].workspace.last_bounds = bounds;
         self.scratchpads[index].workspace.last_full_bounds = full_bounds;
         self.scratchpads[index].last_host = context.map(|context| context.workspace);
+        self.scratchpads[index].geometry_output = context.map(|context| context.output);
         self.scratchpads[index].root = Some(id);
         self.set_unmapped_workspace(id, WorkspaceRef::Scratchpad(scratchpad));
         self.set_unmapped_floating(id, true);
@@ -75,6 +76,7 @@ impl DesktopState {
             pointer,
         );
         self.set_auto_focus_on_map(id, false);
+        self.adopt_scratchpad_descendants(id);
         tracing::debug!(?id, name = %definition.name(), "attached scratchpad at opening fence");
         true
     }
@@ -96,7 +98,7 @@ impl DesktopState {
                     .or(entry.definition.as_ref())
             })
             .cloned();
-        definition.is_none_or(|definition| {
+        definition.is_some_and(|definition| {
             !self.set_opening_floating_geometry(
                 id,
                 Some(definition.size()),
@@ -107,20 +109,8 @@ impl DesktopState {
     }
 
     pub(super) fn rehost_scratchpad(&mut self, index: usize, context: super::RevealContext) {
-        let workspace = WorkspaceRef::Scratchpad(self.scratchpads[index].id);
-        let previous = self.scratchpads[index].workspace.last_bounds;
         let bounds = self.bounds_for_workspace(context.workspace.into());
-        if let (Some(previous), Some(bounds)) = (previous, bounds) {
-            for view in self
-                .views
-                .iter_mut()
-                .filter(|view| view.workspace == workspace)
-            {
-                view.floating_geometry = view.floating_geometry.map(|geometry| {
-                    super::super::floating::translate_recoverable(geometry, previous, bounds)
-                });
-            }
-        }
+        self.restore_scratchpad_placement(index, context.output, bounds);
         self.scratchpads[index].host = Some(context.host());
         self.scratchpads[index].last_host = Some(context.workspace);
         self.scratchpads[index].workspace.last_bounds = bounds;
@@ -184,6 +174,9 @@ impl DesktopState {
         self.scratchpads[index].host = None;
         self.scratchpads[index].pending = None;
         self.scratchpads[index].reveal = None;
+        self.scratchpads[index].focus_loss_armed = false;
+        self.scratchpads[index].geometry_output = None;
+        self.scratchpads[index].placements.clear();
         if self.focused_scratchpad == Some(scratchpad) {
             self.focused_scratchpad = None;
         }
@@ -204,6 +197,9 @@ impl DesktopState {
         };
         self.scratchpads[index].root = None;
         self.scratchpads[index].host = None;
+        self.scratchpads[index].focus_loss_armed = false;
+        self.scratchpads[index].geometry_output = None;
+        self.scratchpads[index].placements.clear();
         self.scratchpads[index].pending = None;
         self.scratchpads[index].reveal = None;
         if self.focused_scratchpad == Some(self.scratchpads[index].id) {

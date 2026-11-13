@@ -319,6 +319,7 @@ impl DesktopState {
             self.set_floating(id, Some(geometry));
         }
         self.focus(id);
+        self.remember_scratchpad_grab_origin(id);
         self.begin_floating_snap(id);
         self.target(id)
     }
@@ -497,6 +498,9 @@ impl DesktopState {
         let Some((output, workspace, _)) = self.move_destination(point) else {
             return false;
         };
+        if let Some(changed) = self.move_scratchpad_to_output(id, workspace, true, true) {
+            return changed;
+        }
         let changed = self.move_view_between_workspaces_at(
             id,
             workspace.into(),
@@ -535,6 +539,7 @@ impl DesktopState {
             || !self.is_floating(id)
             || self.is_covering(id)
             || self.is_minimized(id)
+            || self.hidden_scratchpad_contains(id)
             || move_owns_geometry
         {
             return false;
@@ -577,6 +582,7 @@ impl DesktopState {
             .map(|geometry| self.bounded_floating_geometry(id, geometry))
             .or_else(|| bounds.map(|bounds| self.initial_floating_geometry(id, bounds)));
         self.remember_slot(id);
+        let newly_floating = self.views[index].mode != ViewMode::Floating;
         let view = &mut self.views[index];
         view.mode = ViewMode::Floating;
         view.group = None;
@@ -589,6 +595,9 @@ impl DesktopState {
             workspace.tiled_order.retain(|view| *view != id);
             workspace.floating_stack.retain(|view| *view != id);
             workspace.floating_stack.push(id);
+        }
+        if newly_floating && mapped {
+            self.mark_floating_raised(id);
         }
         self.retile_workspace(workspace_id);
         true

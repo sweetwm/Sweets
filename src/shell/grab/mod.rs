@@ -326,11 +326,12 @@ impl ShellState {
     }
 
     fn accept_floating_committed_size(&mut self, view_id: ViewId, size: (i32, i32)) -> bool {
-        if self
-            .views
-            .iter()
-            .any(|view| view.id() == view_id && view.opening_configure_pending())
-            || !self.desktop.is_floating(view_id)
+        if self.views.iter().any(|view| {
+            // Managed X11 geometry follows ConfigureWindow policy. A surface
+            // buffer can still be the previous fullscreen/shrink size after
+            // its covering fence hands off; it cannot resize the desktop
+            view.id() == view_id && (view.is_x11() || view.opening_configure_pending())
+        }) || !self.desktop.is_floating(view_id)
             || self
                 .floating_resize
                 .as_ref()
