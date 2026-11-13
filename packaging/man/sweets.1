@@ -69,9 +69,23 @@ prints compact output with the full response.
 .Pp
 .Dl $ sweets msg system-info
 .Dl $ sweets msg windows
+.Dl $ sweets msg scratchpads
+.Dl $ sweets msg scratchpad-show terminal
 .Dl $ sweets msg switch-workspace 3
 .Dl $ sweets msg subscribe workspace window
 .Dl $ sweets msg identify-input
+.Pp
+Named tools support
+.Cm scratchpads ,
+.Cm scratchpad Ar name ,
+and
+.Cm scratchpad-show , scratchpad-hide , scratchpad-toggle , scratchpad-release
+.Ar name .
+Names are exact and case-sensitive.
+Show and hide report unchanged when their desired state is already satisfied.
+Subscribe to
+.Cm scratchpad
+to refetch after logical tool-state changes.
 .Pp
 .Nm sweets Cm msg Fl -help
 lists every command.

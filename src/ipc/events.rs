@@ -13,6 +13,7 @@ pub(crate) struct ObservedState {
     pub(crate) focus: Option<WindowId>,
     pub(crate) windows: Vec<ObservedWindow>,
     pub(crate) metadata: Vec<ObservedWindowMetadata>,
+    pub(crate) scratchpads: Vec<sweets_ipc::ScratchpadSnapshot>,
     pub(crate) layers: Vec<LayerSnapshot>,
     pub(crate) workspaces: Vec<WorkspaceSnapshot>,
     pub(crate) outputs: Vec<OutputSnapshot>,
@@ -134,6 +135,9 @@ impl EventTracker {
             kinds.push(EventKind::Window(WindowEvent {
                 windows: current.windows.iter().map(|window| window.id).collect(),
             }));
+        }
+        if previous.scratchpads != current.scratchpads {
+            kinds.push(EventKind::Scratchpad);
         }
         if previous.metadata != current.metadata {
             let windows = changed_metadata(&previous.metadata, &current.metadata);
@@ -497,6 +501,38 @@ mod tests {
     }
 
     #[test]
+    fn scratchpad_startup_and_retirement_invalidate_without_window_changes() {
+        let mut tracker = EventTracker::default();
+        let mut state = observed();
+        state.scratchpads.push(sweets_ipc::ScratchpadSnapshot {
+            name: "terminal".to_owned(),
+            active: true,
+            startup: sweets_ipc::ScratchpadStartup::Idle,
+            root: None,
+            family: Vec::new(),
+            host: None,
+            desired_visible: false,
+        });
+        tracker.seed(state.clone());
+        state.scratchpads[0].startup = sweets_ipc::ScratchpadStartup::Launching;
+        state.scratchpads[0].desired_visible = true;
+        let events = tracker.observe(state.clone());
+        assert_eq!(events.len(), 1);
+        assert!(matches!(events[0].event, EventKind::Scratchpad));
+        assert!(tracker.observe(state.clone()).is_empty());
+        state.scratchpads[0].active = false;
+        state.scratchpads[0].startup = sweets_ipc::ScratchpadStartup::Idle;
+        state.scratchpads[0].desired_visible = false;
+        let events = tracker.observe(state.clone());
+        assert_eq!(events.len(), 1);
+        assert!(matches!(events[0].event, EventKind::Scratchpad));
+        state.scratchpads.clear();
+        let events = tracker.observe(state);
+        assert_eq!(events.len(), 1);
+        assert!(matches!(events[0].event, EventKind::Scratchpad));
+    }
+
+    #[test]
     fn observation_break_reserves_a_sequence_gap() {
         let mut tracker = EventTracker::default();
         let baseline = observed();
@@ -633,6 +669,7 @@ mod tests {
 
     fn observed() -> ObservedState {
         ObservedState {
+            scratchpads: Vec::new(),
             focus: Some(WindowId(1)),
             windows: vec![ObservedWindow {
                 toplevel_identifier: None,

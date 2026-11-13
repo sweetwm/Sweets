@@ -2,9 +2,19 @@ use std::time::{Duration, Instant};
 use sweets_config::{ScratchpadAction, ScratchpadConfig, ScratchpadName};
 
 use super::{ShellState, WorkspaceActionOutcome};
-use crate::desktop::ScratchpadLaunch;
+use crate::desktop::ScratchpadRequestOutcome;
 
 impl ShellState {
+    pub(crate) fn scratchpad_snapshot(
+        &self,
+        name: &ScratchpadName,
+    ) -> Option<crate::desktop::ScratchpadSnapshot> {
+        self.desktop.scratchpad_snapshot(name)
+    }
+
+    pub(crate) fn scratchpad_snapshots(&self) -> Vec<crate::desktop::ScratchpadSnapshot> {
+        self.desktop.scratchpad_snapshots()
+    }
     pub(crate) fn hidden_scratchpad_name(
         &self,
         id: crate::desktop::ViewId,
@@ -57,7 +67,7 @@ impl ShellState {
         action: ScratchpadAction,
         now: Instant,
         lifetime: Duration,
-    ) -> (WorkspaceActionOutcome, Option<ScratchpadLaunch>) {
+    ) -> (WorkspaceActionOutcome, ScratchpadRequestOutcome) {
         // admission is pure with respect to live presentation. A refused/no-op
         // request cannot settle motion, capture pixels or reserve a launch
         let changed = self
@@ -71,7 +81,10 @@ impl ShellState {
                     focus: None,
                     switched: false,
                 },
-                None,
+                ScratchpadRequestOutcome {
+                    changed: false,
+                    launch: None,
+                },
             );
         }
         let visible = self.desktop.scratchpad_has_mapped_root(name);
@@ -103,7 +116,10 @@ impl ShellState {
                 },
                 switched: switched && visible,
             },
-            launch,
+            ScratchpadRequestOutcome {
+                changed: switched,
+                launch,
+            },
         )
     }
 

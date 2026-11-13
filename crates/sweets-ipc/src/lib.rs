@@ -5,12 +5,17 @@
 mod base64;
 mod event;
 mod geometry;
+mod scratchpad;
 mod snapshot;
 mod system_info;
 mod wire;
 
 pub use base64::encode_base64;
 pub use geometry::{FloatingPosition, WindowFloatingGeometry};
+pub use scratchpad::{
+    MAX_SCRATCHPAD_NAME_BYTES, MAX_SCRATCHPADS, ScratchpadHost, ScratchpadSnapshot,
+    ScratchpadStartup,
+};
 pub use system_info::{
     BuildInfo, GraphicsInfo, MAX_SYSTEM_INFO_FEATURES, MAX_SYSTEM_INFO_GPUS,
     MAX_SYSTEM_INFO_STRING_BYTES, OsInfo, SystemConfigInfo, SystemInfoSnapshot, SystemOutputInfo,
@@ -48,7 +53,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 82;
+pub const PROTOCOL_VERSION: u16 = 83;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
@@ -112,6 +117,8 @@ pub enum RequestKind {
     ReplayEvents(EventReplayQuery),
     ResumeEvents(EventReplayQuery),
     SpecialWorkspace,
+    Scratchpads,
+    Scratchpad(String),
     Windows,
     /// Select a managed window without activating it.
     PickWindow,
@@ -216,6 +223,10 @@ pub enum Action {
     ToggleSpecialWorkspace(Option<String>),
     /// moves the focused window into one special workspace
     MoveToSpecialWorkspace(Option<String>),
+    ScratchpadShow(String),
+    ScratchpadHide(String),
+    ScratchpadToggle(String),
+    ScratchpadRelease(String),
     ToggleFloating,
     RaiseFloating,
     LowerFloating,
@@ -476,6 +487,8 @@ pub enum ResponseData {
     ReplayedEvents(EventReplay),
     Resumed(EventResumeAck),
     SpecialWorkspace(Vec<SpecialWorkspaceSnapshot>),
+    Scratchpads(Vec<ScratchpadSnapshot>),
+    Scratchpad(ScratchpadSnapshot),
     Windows(Vec<WindowSnapshot>),
     PickedWindow(PickedWindow),
     Layers(Vec<LayerSnapshot>),

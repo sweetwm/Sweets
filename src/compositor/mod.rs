@@ -726,18 +726,10 @@ impl State {
                     self.toggle_focused_pin();
                 }
                 input::Action::Scratchpad { name, action } => {
-                    if let Some(launch) = self.request_scratchpad(&name, action) {
-                        let token = self.mint_spawn_token(None);
-                        if !self.processes.launch(
-                            &launch.command,
-                            token.as_ref().map(|token| token.as_str()),
-                            queued.requested_at.elapsed(),
-                        ) {
-                            if let Some(token) = token {
-                                self.cancel_spawn_token(&token);
-                            }
-                            self.fail_scratchpad_launch(&launch.name, launch.generation);
-                        }
+                    if let Err(error) =
+                        self.apply_scratchpad_request(&name, action, queued.requested_at.elapsed())
+                    {
+                        debug!(%name, ?error, "scratchpad binding refused");
                     }
                 }
                 input::Action::ToggleSpecialWorkspace { name, spawn } => {
