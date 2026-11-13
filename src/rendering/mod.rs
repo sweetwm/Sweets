@@ -964,7 +964,12 @@ impl OutputSceneRenderer {
                         snapshot_refresh.retain(retained);
                     }
                     snapshot_refresh.cache_surface(
-                        surface.image.refreshed(),
+                        // only the visual owner publishes this renderer's image;
+                        // a neighbouring output draws the spill at its own scale
+                        surface
+                            .image
+                            .refreshed()
+                            .filter(|_| surface.output_name == output.name),
                         renderer,
                         // the cache redraws a client texture unconverted, so a
                         // described surface stays out of it
@@ -984,7 +989,15 @@ impl OutputSceneRenderer {
                         &snapshot_space,
                         optimized,
                         SnapshotSurfacePresentation {
-                            clip: local_clip,
+                            // transition can bring offscreen pixels back into
+                            // view. The display boundary is not part of its source
+                            clip: surface.clip.map_or(local_clip, |clip| {
+                                physical_rect_from_rounded_edges(
+                                    clip,
+                                    output.geometry,
+                                    output.scale,
+                                )
+                            }),
                             content: surface
                                 .clip
                                 .filter(|_| !matches!(surface.image, SceneViewImage::Contribute(_)))
