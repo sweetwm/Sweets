@@ -9,4 +9,8 @@
 ![AUR Version](https://img.shields.io/aur/version/matuwall?style=for-the-badge&labelColor=181825&color=b4befe)
 ![GitHub Repo stars](https://img.shields.io/github/stars/naurissteins/Matuwall?style=for-the-badge&labelColor=181825&color=f9e2af)
 
+Dynamic tiling Wayland compositor
+
+[< Wiki >](https://sweetwm.org/docs)
+
 </div>
