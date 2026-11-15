@@ -83,11 +83,8 @@ impl State {
 
     pub(crate) fn release_unpresented_timing(&mut self, now: Duration) {
         let active_outputs = self.active_frame_output_names();
-        let visible = self
-            .live_timing_surfaces()
-            .into_iter()
-            .filter(|surface| self.surface_is_visible(surface))
-            .collect::<Vec<_>>();
+        let mut visible = self.live_timing_surfaces();
+        self.retain_visible_surfaces(&mut visible);
         let result = self.signal_commit_timers(
             |surface, states| unpresented(surface, states, &visible, &active_outputs),
             Time::<Monotonic>::from(now),

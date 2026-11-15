@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+
 use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, SERIAL_COUNTER},
@@ -6,6 +8,7 @@ use smithay::{
 use tracing::debug;
 
 use super::input::KeyboardFocusTarget;
+use super::surface_state::surface_tree_contains;
 use crate::capture::ScenePurpose;
 use crate::shell::{
     KeyboardFocusChange, LayerScenePart, PointerTarget, SceneElement, SceneSurface,
@@ -403,21 +406,40 @@ impl State {
 
     /// whether the composited scene contains `surface` anywhere in a tree
     pub(in crate::protocol) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
-        if self.is_session_locked() {
-            return self.session_lock_scene_surfaces().iter().any(|visible| {
-                super::surface_state::surface_tree_contains(&visible.surface, surface)
-            });
+        self.surface_visibility()(surface)
+    }
+
+    pub(in crate::protocol) fn retain_visible_surfaces(&self, surfaces: &mut Vec<WlSurface>) {
+        surfaces.retain(self.surface_visibility());
+    }
+
+    /// shares scene data across one batch while preserving the input-method and layer fast paths
+    fn surface_visibility(&self) -> impl Fn(&WlSurface) -> bool + '_ {
+        let locked = self.is_session_locked();
+        let scene = OnceCell::new();
+        let fullscreen = OnceCell::new();
+        move |surface| {
+            if locked {
+                return scene
+                    .get_or_init(|| self.session_lock_scene_surfaces())
+                    .iter()
+                    .any(|visible| surface_tree_contains(&visible.surface, surface));
+            }
+            self.input_method_surface_is_visible(surface)
+                || self.layers.scene_contains_surface(
+                    surface,
+                    fullscreen.get_or_init(|| self.shell.fullscreen_output_names()),
+                )
+                || scene
+                    .get_or_init(|| self.shell.scene_surfaces())
+                    .iter()
+                    .any(|visible| {
+                        visible
+                            .visibility
+                            .is_none_or(|bounds| bounds.size.w > 0 && bounds.size.h > 0)
+                            && surface_tree_contains(&visible.surface, surface)
+                    })
         }
-        self.input_method_surface_is_visible(surface)
-            || self
-                .layers
-                .scene_contains_surface(surface, &self.shell.fullscreen_output_names())
-            || self.shell.scene_surfaces().iter().any(|visible| {
-                visible
-                    .visibility
-                    .is_none_or(|bounds| bounds.size.w > 0 && bounds.size.h > 0)
-                    && super::surface_state::surface_tree_contains(&visible.surface, surface)
-            })
     }
 
     pub(in crate::protocol) fn surface_output_assignments(&self) -> Vec<SurfaceOutputAssignment> {
