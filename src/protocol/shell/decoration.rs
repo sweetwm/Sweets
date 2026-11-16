@@ -28,4 +28,10 @@ impl XdgDecorationHandler for State {
         self.shell
             .set_toplevel_decoration(toplevel.wl_surface(), true);
     }
+
+    fn decoration_destroyed(&mut self, _toplevel: ToplevelSurface) {
+        // Smithay resets the committed decoration mode before this callback.
+        // Sweets keeps no negotiated SSD state; retain the opening preference
+        // for a later decoration object without restoring the destroyed mode.
+    }
 }

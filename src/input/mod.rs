@@ -771,10 +771,10 @@ fn handle_keyboard_event<I: InputBackend>(
     let keyboard = state.keyboard();
     let serial = SERIAL_COUNTER.next_serial();
     let shortcuts_inhibited = state.shortcuts_inhibited_for_keyboard_focus();
-    if let Some(focus) = keyboard.current_focus() {
-        if let Some(surface_id) = focus.surface_id() {
-            state.input_state().record_serial(serial, surface_id);
-        }
+    if let Some(focus) = keyboard.current_focus()
+        && let Some(surface_id) = focus.surface_id()
+    {
+        state.input_state().record_serial(serial, surface_id);
     }
 
     trace!(

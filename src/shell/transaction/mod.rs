@@ -1875,17 +1875,17 @@ impl ShellState {
         for (view_id, target) in active.targets {
             let appearance =
                 self.target_appearance(view_id, target.outer, self.visually_fullscreen(view_id));
-            if self.views.iter().any(|view| view.id() == view_id) {
-                if let Some(appearance) = appearance {
-                    self.presentation.presented.set_view(
-                        view_id,
-                        (target.outer, target.content),
-                        target.output_name,
-                        target.confined,
-                        appearance,
-                        target.tabs,
-                    );
-                }
+            if self.views.iter().any(|view| view.id() == view_id)
+                && let Some(appearance) = appearance
+            {
+                self.presentation.presented.set_view(
+                    view_id,
+                    (target.outer, target.content),
+                    target.output_name,
+                    target.confined,
+                    appearance,
+                    target.tabs,
+                );
             }
         }
         let workspace = self.handoff_workspace_transitions(&source_order, &target_order, timed_out);

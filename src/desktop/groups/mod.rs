@@ -241,10 +241,10 @@ impl DesktopState {
     }
 
     pub(super) fn detach_group(&mut self, id: ViewId) {
-        if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
-            if view.group.take().is_some() {
-                view.column = None;
-            }
+        if let Some(view) = self.views.iter_mut().find(|view| view.id == id)
+            && view.group.take().is_some()
+        {
+            view.column = None;
         }
     }
 

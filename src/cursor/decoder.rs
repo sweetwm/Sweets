@@ -84,7 +84,7 @@ pub(super) fn decode(
         let x11_hotspot = (image.xhot as u16, image.yhot as u16);
         // xCursor exposes RGBA bytes, while ARGB8888 is BGRA in little-endian
         // memory. Swap red and blue once before renderer import.
-        for pixel in image.pixels_rgba.chunks_exact_mut(4) {
+        for pixel in image.pixels_rgba.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
         }
         let size = (image.width as i32, image.height as i32);

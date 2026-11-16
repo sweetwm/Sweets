@@ -67,10 +67,10 @@ impl State {
             let (before, layouts) = with_xkb(context.xkb(), |xkb| {
                 (xkb.active_layout(), xkb.layouts().count())
             });
-            if let KeyboardLayoutTarget::Index(requested) = target {
-                if requested == 0 || usize::from(requested) > layouts {
-                    return Outcome::OutOfRange { requested, layouts };
-                }
+            if let KeyboardLayoutTarget::Index(requested) = target
+                && (requested == 0 || usize::from(requested) > layouts)
+            {
+                return Outcome::OutOfRange { requested, layouts };
             }
             if layouts < 2 {
                 return Outcome::SingleLayout;

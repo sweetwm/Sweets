@@ -342,8 +342,10 @@ fn read_gamma(mut file: File, gamma_size: u32) -> std::io::Result<Vec<u16>> {
     }
     bytes.truncate(byte_count);
     Ok(bytes
-        .chunks_exact(2)
-        .map(|bytes| u16::from_ne_bytes([bytes[0], bytes[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|bytes| u16::from_ne_bytes(*bytes))
         .collect())
 }
 

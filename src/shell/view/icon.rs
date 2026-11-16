@@ -328,8 +328,10 @@ fn copy_rgba(
             unsafe { std::slice::from_raw_parts(pointer.add(offset + row * stride), row_bytes) };
         let target = &mut pixels[row * row_bytes..][..row_bytes];
         for (source, target) in source
-            .chunks_exact(BYTES_PER_PIXEL)
-            .zip(target.chunks_exact_mut(BYTES_PER_PIXEL))
+            .as_chunks::<BYTES_PER_PIXEL>()
+            .0
+            .iter()
+            .zip(target.as_chunks_mut::<BYTES_PER_PIXEL>().0.iter_mut())
         {
             target[0] = source[2];
             target[1] = source[1];
@@ -396,7 +398,13 @@ mod tests {
             true,
         )
         .unwrap_or_else(|| panic!("a consistent layout must convert"));
-        assert!(opaque.chunks_exact(4).all(|pixel| pixel[3] == u8::MAX));
+        assert!(
+            opaque
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel[3] == u8::MAX)
+        );
     }
 
     #[test]

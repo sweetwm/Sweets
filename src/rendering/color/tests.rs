@@ -83,8 +83,8 @@ fn pixels(
     bytes
         .chunks_exact(size.0 as usize * 4)
         .flat_map(|row| {
-            row.chunks_exact(4).map(|bytes| {
-                let pixel = u32::from_ne_bytes(bytes.try_into().expect("pixel"));
+            row.as_chunks::<4>().0.iter().map(|bytes| {
+                let pixel = u32::from_ne_bytes(*bytes);
                 [pixel & 1023, (pixel >> 10) & 1023, (pixel >> 20) & 1023]
             })
         })
