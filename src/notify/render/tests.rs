@@ -127,8 +127,8 @@ fn switcher_rounding_keeps_transparent_corners_and_independent_selection() {
                 );
             }
             assert!(
-                panel.pixels.chunks_exact(4).any(|bytes| {
-                    let alpha = u32::from_ne_bytes(bytes.try_into().expect("ARGB pixel")) >> 24;
+                panel.pixels.as_chunks::<4>().0.iter().any(|bytes| {
+                    let alpha = u32::from_ne_bytes(*bytes) >> 24;
                     alpha > 0 && alpha < 128
                 }) == (radius > 0)
             );

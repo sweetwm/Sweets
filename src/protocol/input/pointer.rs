@@ -451,13 +451,12 @@ impl State {
             }
             if let Some(tab) = hit.member()
                 && let Some(direction) = self.input.tab_scroll_direction(&frame)
+                && let Some(next) = self.shell.wheel_tab(tab, direction)
             {
-                if let Some(next) = self.shell.wheel_tab(tab, direction) {
-                    self.layers.clear_on_demand_focus();
-                    let change = self.shell.focus_tab(next);
-                    self.apply_keyboard_focus(change);
-                    self.request_redraw();
-                }
+                self.layers.clear_on_demand_focus();
+                let change = self.shell.focus_tab(next);
+                self.apply_keyboard_focus(change);
+                self.request_redraw();
             }
             return None;
         }

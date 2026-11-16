@@ -43,10 +43,7 @@ pub(crate) fn encode_argb8888(
     for row in 0..height {
         let start = row.checked_mul(stride)?;
         let row = pixels.get(start..start.checked_add(row_bytes)?)?;
-        for pixel in row.chunks_exact(4) {
-            let &[b, g, r, a] = pixel else {
-                unreachable!("chunks_exact yields four bytes");
-            };
+        for &[b, g, r, a] in row.as_chunks::<4>().0 {
             let pixel = [b, g, r, if opaque { 255 } else { a }];
             encoded.extend(
                 *seen

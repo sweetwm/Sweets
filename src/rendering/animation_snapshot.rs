@@ -1313,7 +1313,9 @@ mod tests {
             let source_pixels = read_texture(&mut renderer, &source_texture);
             assert!(
                 source_pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .all(|pixel| { matches!(pixel, [255, 0, 0, 127 | 128]) }),
                 "unexpected source pixels: {:?}",
                 &source_pixels[..source_pixels.len().min(24)]
@@ -1340,8 +1342,10 @@ mod tests {
             let destination_pixels = read_texture(&mut renderer, &destination_texture);
             assert!(
                 destination_pixels
-                    .chunks_exact(4)
-                    .all(|pixel| pixel == [0, 0, 255, 255])
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|pixel| *pixel == [0, 0, 255, 255])
             );
             assert_ne!(source_pixels, destination_pixels);
         }
@@ -1375,8 +1379,10 @@ mod tests {
 
         assert!(
             pixels
-                .chunks_exact(4)
-                .all(|pixel| pixel == [255, 0, 0, 255]),
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| *pixel == [255, 0, 0, 255]),
             "unexpected shifted source pixels: {pixels:?}"
         );
     }

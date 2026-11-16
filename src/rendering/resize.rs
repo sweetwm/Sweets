@@ -901,14 +901,18 @@ mod tests {
         full_sync.wait().expect("full frozen texture completes");
         let full = read_texture(&mut renderer, &full);
         assert_eq!(
-            full.chunks_exact(4)
-                .filter(|pixel| *pixel == [255, 0, 0, 255])
+            full.as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| **pixel == [255, 0, 0, 255])
                 .count(),
             4
         );
         assert_eq!(
-            full.chunks_exact(4)
-                .filter(|pixel| *pixel == [0, 255, 0, 255])
+            full.as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| **pixel == [0, 255, 0, 255])
                 .count(),
             4
         );
@@ -920,8 +924,10 @@ mod tests {
         let cropped = read_texture(&mut renderer, &cropped);
         assert!(
             cropped
-                .chunks_exact(4)
-                .all(|pixel| pixel == [255, 0, 0, 255])
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| *pixel == [255, 0, 0, 255])
         );
 
         let (wide, wide_sync) = render_frozen_content(&mut renderer, &source, (8, 2).into(), 4)
@@ -929,15 +935,19 @@ mod tests {
         wide_sync.wait().expect("wide edge repeat completes");
         let wide = read_texture(&mut renderer, &wide);
         assert_eq!(
-            wide.chunks_exact(4)
-                .filter(|pixel| *pixel == [255, 0, 0, 255])
+            wide.as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| **pixel == [255, 0, 0, 255])
                 .count(),
             4,
             "the image itself is copied 1:1, never resampled"
         );
         assert_eq!(
-            wide.chunks_exact(4)
-                .filter(|pixel| *pixel == [0, 255, 0, 255])
+            wide.as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| **pixel == [0, 255, 0, 255])
                 .count(),
             12,
             "the outermost column fills the remaining four, without bleeding"
@@ -966,15 +976,19 @@ mod tests {
         let extended = read_texture(&mut renderer, &extended);
         assert_eq!(
             extended
-                .chunks_exact(4)
-                .filter(|pixel| *pixel == [255, 0, 0, 255])
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| **pixel == [255, 0, 0, 255])
                 .count(),
             4
         );
         assert_eq!(
             extended
-                .chunks_exact(4)
-                .filter(|pixel| *pixel == [0, 255, 0, 255])
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|pixel| **pixel == [0, 255, 0, 255])
                 .count(),
             6
         );

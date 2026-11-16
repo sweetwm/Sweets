@@ -2,7 +2,7 @@
 name = "sweets"
 version = "0.12.0-beta.3"
 edition = "2024"
-rust-version = "1.87"
+rust-version = "1.88"
 authors = ["Nauris Steins"]
 description = "Dynamic Wayland compositor"
 license = "GPL-3.0-or-later"
@@ -80,7 +80,7 @@ rand.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-smithay = { git = "https://github.com/Smithay/smithay.git", rev = "65aa86fa5236e41775c313408102a5d5c2d1e2ca", default-features = false, features = [
+smithay = { git = "https://github.com/Smithay/smithay.git", rev = "fd8e3f50f9556aa6c0485989d1d49ff2c5eefae1", default-features = false, features = [
     "backend_drm",
     "backend_egl",
     "backend_gbm",

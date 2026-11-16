@@ -212,10 +212,10 @@ impl XWaylandRuntime {
         );
         self.xwm_socket = None;
         self.remove_xwm_sources(handle);
-        if let (Some(process), Some(client)) = (self.process.take(), self.client.as_ref()) {
-            if let Err(error) = process.terminate(client, display) {
-                warn!(%error, generation = self.generation, "XWayland graceful shutdown failed");
-            }
+        if let (Some(process), Some(client)) = (self.process.take(), self.client.as_ref())
+            && let Err(error) = process.terminate(client, display)
+        {
+            warn!(%error, generation = self.generation, "XWayland graceful shutdown failed");
         }
         self.client = None;
         self.display_number = None;

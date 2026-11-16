@@ -225,28 +225,24 @@ impl SessionLock {
             .confirmation
             .as_ref()
             .is_some_and(|pending| !pending.ext_session_lock().is_alive());
-        if dead_pending {
-            if let Some((phase, result)) = self.phase.pending_owner_lost() {
-                self.phase = phase;
-                self.confirmation = None;
-                self.deadline_request = None;
-                self.clear_surfaces();
-                if result == LockPrune::Abandoned {
-                    self.arm_notice();
-                }
-                return result;
+        if dead_pending && let Some((phase, result)) = self.phase.pending_owner_lost() {
+            self.phase = phase;
+            self.confirmation = None;
+            self.deadline_request = None;
+            self.clear_surfaces();
+            if result == LockPrune::Abandoned {
+                self.arm_notice();
             }
+            return result;
         }
 
         let dead_confirmed = self.lock.as_ref().is_some_and(|lock| !lock.is_alive());
-        if dead_confirmed {
-            if let Some((phase, result)) = self.phase.confirmed_owner_lost() {
-                self.phase = phase;
-                self.lock = None;
-                self.clear_surfaces();
-                self.arm_notice();
-                return result;
-            }
+        if dead_confirmed && let Some((phase, result)) = self.phase.confirmed_owner_lost() {
+            self.phase = phase;
+            self.lock = None;
+            self.clear_surfaces();
+            self.arm_notice();
+            return result;
         }
 
         let had_dead_surface = self.outputs.iter_mut().any(|output| {

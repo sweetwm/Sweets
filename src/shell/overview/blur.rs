@@ -68,10 +68,10 @@ fn confined(effect: SceneBlur, tile: &OverviewTile) -> Option<SceneBlur> {
         .clip
         .map(|clip| project_radius(clip.radius, projection.scale));
     let mut effect = effect.projected_resize(projection.source, current, radius)?;
-    if let Some(clip) = &mut effect.clip {
-        if let Some(radius) = clip_radius {
-            clip.radius = radius;
-        }
+    if let Some(clip) = &mut effect.clip
+        && let Some(radius) = clip_radius
+    {
+        clip.radius = radius;
     }
     effect.output_name.clone_from(&tile.output_name);
     effect.exclusive_output = true;

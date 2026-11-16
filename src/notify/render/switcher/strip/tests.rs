@@ -120,8 +120,8 @@ fn missing_icons_and_zero_icon_size_keep_readable_tiles_without_published_pixels
                 "tile fallback has no text"
             );
         }
-        assert!(!panel.pixels.chunks_exact(4).any(|bytes| {
-            let color = u32::from_ne_bytes(bytes.try_into().expect("ARGB pixel")) & 0x00ffffff;
+        assert!(!panel.pixels.as_chunks::<4>().0.iter().any(|bytes| {
+            let color = u32::from_ne_bytes(*bytes) & 0x00ffffff;
             color == 0x00461ebe || color == 0x00471ebe
         }));
     }

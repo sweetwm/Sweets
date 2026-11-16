@@ -36,7 +36,9 @@ pub(super) fn parse(blob: &[u8]) -> ColorCharacteristics {
     for block in blob
         .get(BLOCK_LEN..)
         .unwrap_or_default()
-        .chunks_exact(BLOCK_LEN)
+        .as_chunks::<BLOCK_LEN>()
+        .0
+        .iter()
         .take(extensions)
     {
         let Some(extension) = parse_cta(block) else {
