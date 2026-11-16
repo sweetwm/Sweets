@@ -5,7 +5,7 @@ use std::{
     fs::File,
     io::{Read, Seek},
     os::fd::OwnedFd,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, PoisonError},
 };
 
 use smithay::{
@@ -237,7 +237,7 @@ impl VirtualKeyboardState {
                 .keymap
                 .sent_to
                 .lock()
-                .expect("virtual keymap recipient lock poisoned"),
+                .unwrap_or_else(PoisonError::into_inner),
         );
         Some((self.physical_keymap.clone(), recipients, active.owner))
     }
@@ -415,10 +415,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
                                 .restore_physical_keyboard_after_virtual("virtual-keymap-replaced");
                         }
                         let keymap = state.virtual_keyboard.install_keymap(keymap);
-                        *data
-                            .keymap
-                            .lock()
-                            .expect("virtual keyboard keymap lock poisoned") = Some(keymap);
+                        *data.keymap.lock().unwrap_or_else(PoisonError::into_inner) = Some(keymap);
                     }
                     Err(message) => {
                         warn!(%message, "rejected a virtual-keyboard keymap");
@@ -438,7 +435,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
                 let Some(keymap) = data
                     .keymap
                     .lock()
-                    .expect("virtual keyboard keymap lock poisoned")
+                    .unwrap_or_else(PoisonError::into_inner)
                     .clone()
                 else {
                     resource.post_error(
@@ -542,7 +539,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
                 let Some(keymap) = data
                     .keymap
                     .lock()
-                    .expect("virtual keyboard keymap lock poisoned")
+                    .unwrap_or_else(PoisonError::into_inner)
                     .clone()
                 else {
                     resource.post_error(
@@ -556,7 +553,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
                 *keymap
                     .modifiers
                     .lock()
-                    .expect("virtual keymap modifier lock poisoned") = VirtualModifiers {
+                    .unwrap_or_else(PoisonError::into_inner) = VirtualModifiers {
                     depressed: mods_depressed,
                     latched: mods_latched,
                     locked: mods_locked,
@@ -747,12 +744,12 @@ fn ensure_virtual_keymap_active(
     let modifiers = *keymap
         .modifiers
         .lock()
-        .expect("virtual keymap modifier lock poisoned");
+        .unwrap_or_else(PoisonError::into_inner);
     for keyboard in focused_keyboards(&data.seat) {
         let already_sent = keymap
             .sent_to
             .lock()
-            .expect("virtual keymap recipient lock poisoned")
+            .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .any(|sent| sent.id() == keyboard.id());
         if !keymap_changed && already_sent {
@@ -773,7 +770,7 @@ fn ensure_virtual_keymap_active(
             keymap
                 .sent_to
                 .lock()
-                .expect("virtual keymap recipient lock poisoned")
+                .unwrap_or_else(PoisonError::into_inner)
                 .push(keyboard);
         }
     }
