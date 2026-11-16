@@ -1,0 +1,209 @@
+mod headless;
+mod native;
+mod nested;
+
+use std::time::Duration;
+
+use smithay::{
+    backend::renderer::element::RenderElementStates, output::Output,
+    wayland::dmabuf::DmabufFeedback,
+};
+
+use crate::rendering::AnimationSnapshotStats;
+
+use super::State;
+
+/// only outputs that actually rendered enter the acceptance chain
+struct OutputFrame<'a> {
+    output: &'a Output,
+    outcome: FrameOutcome,
+    state: Option<RenderState<'a>>,
+    secure_presented: bool,
+    resources: Option<AnimationSnapshotStats>,
+}
+
+#[derive(Clone, Copy)]
+enum FrameOutcome {
+    Queued,
+    Presented { at: Duration, sequence: Option<u64> },
+    NoDamage,
+}
+
+impl FrameOutcome {
+    fn submitted(self) -> bool {
+        !matches!(self, Self::NoDamage)
+    }
+}
+
+enum RenderState<'a> {
+    Composited(&'a RenderElementStates),
+    Native {
+        states: &'a RenderElementStates,
+        render_feedback: &'a DmabufFeedback,
+        scanout_feedback: &'a DmabufFeedback,
+    },
+}
+
+/// snapshot failures invalidate that family's samples across the whole round
+#[derive(Default)]
+struct FrameFailures {
+    resize: bool,
+    opening: bool,
+    closing: bool,
+}
+
+impl State {
+    fn prepare_frame_round(
+        &mut self,
+        now: Duration,
+        output_targets: &[(Output, Duration)],
+        ready_outputs: &[String],
+    ) {
+        self.refresh_geometry_motion_pacing();
+        self.advance_drag_scroll(now, ready_outputs);
+        self.prepare_window_relayout_frame(now, ready_outputs);
+        self.prepare_border_frame(now);
+        self.prepare_opacity_frame(now);
+        for (output, target) in output_targets {
+            let name = output.name();
+            self.prepare_output_timing(output, *target);
+            self.prepare_window_move_frame(&name, *target);
+            self.prepare_window_resize_frame(&name, *target);
+            self.prepare_window_open_frame(&name, *target);
+            self.prepare_window_close_frame(&name, *target);
+            self.prepare_workspace_transition_frame(&name, *target);
+            self.prepare_layer_frame(&name, *target);
+        }
+    }
+
+    fn accept_frame_round(
+        &mut self,
+        now: Duration,
+        callback_time: Duration,
+        failures: FrameFailures,
+        frames: &mut [OutputFrame<'_>],
+    ) {
+        self.settle_frame_failures(&failures);
+        // preserve render order within each group, as the native backend does
+        frames.sort_by_key(|frame| !frame.outcome.submitted());
+        if !frames.is_empty() && self.accept_border_frame() {
+            self.request_redraw();
+        }
+        if !frames.is_empty() && self.accept_opacity_frame() {
+            self.request_redraw();
+        }
+        for frame in frames.iter() {
+            if self.accept_window_relayout_frame(&frame.output.name()) {
+                self.request_redraw();
+            }
+        }
+        let mut fallbacks =
+            u64::from(failures.resize) + u64::from(failures.opening) + u64::from(failures.closing);
+        for frame in frames.iter() {
+            self.accept_output_samples(frame.output, &failures);
+            self.finish_output_frame(frame, now, callback_time);
+            self.record_animation_profile(
+                &frame.output.name(),
+                frame.outcome.submitted(),
+                std::mem::take(&mut fallbacks),
+                frame.resources,
+            );
+        }
+        self.refresh_on_demand_adaptive_sync();
+        // Materialization may release a queued capture. Every geometry owner
+        // must first accept the pixels all outputs just rendered
+        if !failures.resize {
+            for frame in frames {
+                if self.materialize_window_resize_frame(&frame.output.name()) {
+                    self.request_redraw();
+                }
+            }
+        }
+    }
+
+    fn settle_frame_failures(&mut self, failures: &FrameFailures) {
+        if failures.resize || failures.opening {
+            self.settle_window_relayout();
+            self.settle_window_open_fades();
+            if failures.opening {
+                self.settle_special_workspace_transition();
+            }
+            self.resume_queued_resize_transaction();
+            self.request_redraw();
+        }
+        if failures.closing {
+            self.settle_window_close_fades();
+            if self.settle_layer_close_transitions() {
+                tracing::debug!("settled a layer close animation: its image was unavailable");
+            }
+            self.request_redraw();
+        }
+    }
+
+    fn accept_output_samples(&mut self, output: &Output, failures: &FrameFailures) {
+        let name = output.name();
+        if self.accept_window_move_frame(&name) {
+            self.request_redraw();
+        }
+        if !failures.resize && self.accept_window_resize_frame(&name) {
+            self.request_redraw();
+        }
+        if !failures.opening && self.accept_window_open_frame(&name) {
+            self.request_redraw();
+        }
+        if !failures.closing && self.accept_window_close_frame(&name) {
+            self.request_redraw();
+        }
+        if self.accept_workspace_transition_frame(&name) {
+            self.request_redraw();
+        }
+        if self.accept_layer_frame(&name) {
+            self.request_redraw();
+        }
+    }
+
+    fn finish_output_frame(
+        &mut self,
+        frame: &OutputFrame<'_>,
+        now: Duration,
+        callback_time: Duration,
+    ) {
+        let output = frame.output;
+        if frame.secure_presented {
+            self.session_lock_output_presented(output);
+        }
+        match &frame.state {
+            Some(RenderState::Native {
+                states,
+                render_feedback,
+                scanout_feedback,
+            }) => {
+                self.apply_output_render_state(
+                    output,
+                    states,
+                    render_feedback,
+                    scanout_feedback,
+                    frame.outcome.submitted(),
+                );
+            }
+            Some(RenderState::Composited(states)) => {
+                self.update_output_primary_state(output, states);
+                if frame.outcome.submitted() {
+                    self.record_output_render_submission(output, states);
+                }
+            }
+            None => {}
+        }
+        if frame.outcome.submitted() {
+            // this releases FIFO clients and can synchronously apply commits
+            self.output_frame_submitted(output, now);
+            if let FrameOutcome::Presented { at, sequence } = frame.outcome {
+                self.output_frame_presented(output, at, sequence);
+            }
+            // callback visibility must observe any commits applied above
+            self.send_frame_callbacks(output, callback_time);
+        } else {
+            self.output_frame_no_damage(output, now);
+        }
+    }
+}
