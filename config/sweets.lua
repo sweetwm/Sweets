@@ -35,15 +35,6 @@ sweets.xwayland({
 sweets.general({
     icon_theme = "hicolor",
     insert_hint = false,
-    background = {
-        mode = "radial",
-        center = "#373057",
-        edge = "#1F1B2E",
-        center_x = 50,
-        center_y = 50,
-        radius = 100,
-    },
-    background_artwork = { source = "builtin:sweets", width = 220, opacity = 25 },
     mod_key = "SUPER",
     workspace_mode = "shared",
     workspace_count = 10,
