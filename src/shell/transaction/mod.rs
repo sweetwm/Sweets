@@ -1627,12 +1627,31 @@ impl ShellState {
             .collect::<Vec<_>>();
         let topology_changed =
             presentation_membership_changed(presented_order.as_deref(), &ready_membership);
+        // A queued request can reveal these windows again before this round hands off.
+        let hidden_departures = presented_order
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|id| {
+                !order.contains(id)
+                    && self.desktop.is_mapped(*id)
+                    && !self.desktop.is_closing(*id)
+                    && !self.desktop.is_minimized(*id)
+                    && self
+                        .desktop
+                        .workspace_for_view(*id)
+                        .and_then(crate::desktop::WorkspaceRef::numbered)
+                        .is_some()
+                    && self.desktop.output_name_for_view(*id).is_none()
+            })
+            .collect();
         let covers = self.presented_covers(&order);
         let generation = self.presentation.next_generation();
         let active = ProtocolTransition {
             generation,
             barrier: queued_barrier.unwrap_or_else(|| Barrier::new(false)),
             topology_changed,
+            hidden_departures,
             targets: targets
                 .into_iter()
                 .map(|(view_id, target, ..)| (view_id, target))
@@ -1806,7 +1825,8 @@ impl ShellState {
                 self.desktop.workspace_for_view(first) == self.desktop.workspace_for_view(second)
             },
             |id| {
-                self.desktop.is_mapped(id)
+                !active.hidden_departures.contains(&id)
+                    && self.desktop.is_mapped(id)
                     && !self.desktop.is_closing(id)
                     && !self.desktop.is_minimized(id)
                     && self.views.iter().any(|view| view.id() == id)
@@ -1822,8 +1842,11 @@ impl ShellState {
         let removal_topology_covered = covered_detached_topology_removal(
             &source_order,
             &target_order,
-            &detached_closing,
-            &detached_minimizing,
+            [
+                &detached_closing,
+                &detached_minimizing,
+                &active.hidden_departures,
+            ],
         );
         active.barrier.signal();
         self.handoff_close_presentations(&active.barrier);
@@ -1925,11 +1948,16 @@ impl ShellState {
                     &self.desktop,
                     &source_order,
                     &target_order,
-                    |id| self.retainable_presentation(id),
+                    |id| {
+                        (!active.hidden_departures.contains(&id))
+                            .then(|| self.retainable_presentation(id))
+                            .flatten()
+                    },
                 ))
             };
-            // the batch owns the order once the hold drains, it must not
-            // name a window whose close this round already handed off
+            // The batch's source frame is drawn after the handoff, so a hidden
+            // departure must already be out of that order.
+            let source_order = without_departed(source_order, &active.hidden_departures);
             self.begin_ready_relayout(
                 without_departed(source_order, &detached_closing),
                 without_departed(target_order, &detached_closing),
@@ -2110,18 +2138,17 @@ fn without_departed(mut order: Vec<ViewId>, departed: &[ViewId]) -> Vec<ViewId> 
 fn covered_detached_topology_removal(
     source: &[ViewId],
     target: &[ViewId],
-    detached_closing: &[ViewId],
-    detached_minimizing: &[ViewId],
+    departures: [&[ViewId]; 3],
 ) -> bool {
-    let detached = detached_closing
-        .iter()
-        .chain(detached_minimizing)
-        .copied()
-        .collect::<Vec<_>>();
     let ready_target = target
         .iter()
         .copied()
-        .filter(|id| !detached.contains(id))
+        .filter(|id| !departures.iter().any(|views| views.contains(id)))
+        .collect::<Vec<_>>();
+    let detached = departures
+        .into_iter()
+        .flatten()
+        .copied()
         .collect::<Vec<_>>();
     covered_topology_removal(source, &ready_target, &detached)
 }
@@ -2653,20 +2680,17 @@ mod tests {
         assert!(covered_detached_topology_removal(
             &[first, second, third],
             &[first, third],
-            &[],
-            &[second],
+            [&[], &[second], &[]],
         ));
         assert!(covered_detached_topology_removal(
             &[first, second, third],
             &[first, third],
-            &[second],
-            &[],
+            [&[second], &[], &[]],
         ));
         assert!(!covered_detached_topology_removal(
             &[first, second, third],
             &[first, third],
-            &[],
-            &[],
+            [&[], &[], &[]],
         ));
     }
 
@@ -2956,6 +2980,7 @@ mod tests {
             generation: 1,
             barrier: Barrier::new(false),
             topology_changed: false,
+            hidden_departures: Vec::new(),
             targets: Vec::new(),
             target: scene::TargetMembership::default(),
             waiting: Vec::new(),

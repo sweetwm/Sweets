@@ -72,6 +72,7 @@ pub(super) struct ProtocolTransition {
     pub(super) generation: u64,
     pub(super) barrier: Barrier,
     pub(super) topology_changed: bool,
+    pub(super) hidden_departures: Vec<ViewId>,
     pub(super) targets: Vec<(ViewId, PresentedTarget)>,
     pub(super) target: super::scene::TargetMembership,
     pub(super) waiting: Vec<super::readiness::ConfigureParticipant>,
