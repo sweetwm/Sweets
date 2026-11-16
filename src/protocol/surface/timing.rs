@@ -82,8 +82,14 @@ impl State {
     }
 
     pub(crate) fn release_unpresented_timing(&mut self, now: Duration) {
-        let active_outputs = self.active_frame_output_names();
         let mut visible = self.live_timing_surfaces();
+        // Surfaces without barriers have nothing to release. Commits apply only after the
+        // client notifications below, so signalling cannot add work to this subset mid-pass.
+        visible.retain(has_pending_timing);
+        if visible.is_empty() {
+            return;
+        }
+        let active_outputs = self.active_frame_output_names();
         self.retain_visible_surfaces(&mut visible);
         let result = self.signal_commit_timers(
             |surface, states| unpresented(surface, states, &visible, &active_outputs),
@@ -216,6 +222,21 @@ impl State {
             compositor_state_for_client(&client).blocker_cleared(self, &display);
         }
     }
+}
+
+fn has_pending_timing(surface: &WlSurface) -> bool {
+    with_states(surface, |states| {
+        states
+            .data_map
+            .get::<CommitTimerBarrierStateUserData>()
+            .is_some_and(|state| lock_commit_timers(state).next_deadline().is_some())
+            || states
+                .cached_state
+                .get::<FifoBarrierCachedState>()
+                .current()
+                .barrier
+                .is_some()
+    })
 }
 
 fn unpresented(
