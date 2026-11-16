@@ -10,7 +10,7 @@ use smithay::backend::{
         gles::GlesRenderer,
     },
 };
-use tracing::info;
+use tracing::{debug, info};
 
 use super::{FrameCompletion, NativeOutput, OutputRenderResult, OutputRenderState, RenderOutcome};
 use crate::{
@@ -358,7 +358,7 @@ impl NativeOutput {
         if self.last_primary_scanout != Some(primary_scanout)
             || self.last_hardware_cursor != Some(hardware_cursor)
         {
-            info!(
+            debug!(
                 output = self.name,
                 primary = if primary_scanout {
                     "direct-scanout"
@@ -406,7 +406,7 @@ impl NativeOutput {
     fn log_plane_policy_transition(&mut self, policy: PlanePolicy) {
         let inputs = policy.inputs();
         if self.last_plane_policy_inputs != Some(inputs) {
-            info!(
+            debug!(
                 output = self.name,
                 fullscreen = inputs.fullscreen,
                 single_surface = inputs.single_surface,
