@@ -775,6 +775,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::ToggleFloating
     } else if name.eq_ignore_ascii_case("toggle_all_floating") {
         BindingAction::ToggleAllFloating
+    } else if name.eq_ignore_ascii_case("toggle_open_as_floating") {
+        BindingAction::ToggleOpenAsFloating
     } else if name.eq_ignore_ascii_case("raise_floating") {
         BindingAction::RaiseFloating
     } else if name.eq_ignore_ascii_case("lower_floating") {

@@ -954,6 +954,7 @@ mod tests {
                                 urgent: false,
                                 layout: LayoutKind::Grid,
                                 master_position: MasterPosition::Top,
+                                open_as_floating: false,
                                 windows: vec![WindowId(42)],
                             },
                         )),
@@ -1177,6 +1178,7 @@ mod tests {
                             urgent: false,
                             layout: LayoutKind::Dwindle,
                             master_position: MasterPosition::Bottom,
+                            open_as_floating: false,
                             windows: vec![WindowId(u64::MAX); crate::MAX_WINDOWS],
                         },
                     )),
@@ -1333,6 +1335,7 @@ mod tests {
                 urgent: false,
                 layout: LayoutKind::Tile,
                 master_position: MasterPosition::Left,
+                open_as_floating: false,
                 windows: Vec::new(),
             })
             .collect::<Vec<_>>();

@@ -129,7 +129,7 @@ impl ShellState {
         let refusal = spawn_origin_refusal(decision);
         let position = decision.effective_policy().position();
         let previous_floating_default = decision.workspace_floating_default;
-        let floating_defaults = decision.workspace_floating_defaults;
+
         self.views[index].spawn_origin = None;
         let placement = refusal.unwrap_or_else(|| self.place_at_spawn_origin(id, origin));
         if placement == SpawnPlacement::Moved {
@@ -153,7 +153,7 @@ impl ShellState {
                 id,
                 previous_floating_default,
                 explicit_floating,
-                &floating_defaults,
+                &decision.workspace_floating_defaults,
             );
             if let Some(decision) = self.views[index].opening_decision_mut() {
                 decision.workspace_floating_default = source;

@@ -582,6 +582,7 @@ fn workspace_snapshot(
         active: snapshot.active,
         urgent: snapshot.urgent,
         layout: ipc_layout(snapshot.layout),
+        open_as_floating: snapshot.open_as_floating,
         master_position: ipc_master_position(snapshot.master_position),
         windows: snapshot
             .windows

@@ -12,6 +12,7 @@ use sweets_config::{
 use tracing::{debug, warn};
 
 use super::ShellState;
+use crate::desktop::WorkspaceFloatingDefaults;
 
 #[derive(Clone, Debug)]
 pub(crate) struct OpeningRuleSnapshot {
@@ -87,7 +88,7 @@ pub(super) struct OpeningDecision {
     pub(super) workspace_floating_default: Option<u8>,
     pub(super) group_enabled: bool,
     pub(super) group_target: Option<crate::desktop::OpeningGroup>,
-    pub(super) workspace_floating_defaults: [bool; sweets_config::WORKSPACE_COUNT_MAX as usize],
+    pub(super) workspace_floating_defaults: WorkspaceFloatingDefaults,
 }
 
 /// a runtime state transition requested by the window itself
@@ -152,8 +153,7 @@ impl OpeningDecision {
                     workspace_floating_default: None,
                     group_enabled: false,
                     group_target: None,
-                    workspace_floating_defaults: [false;
-                        sweets_config::WORKSPACE_COUNT_MAX as usize],
+                    workspace_floating_defaults: WorkspaceFloatingDefaults::default(),
                 },
                 None,
             ),
@@ -172,8 +172,7 @@ impl OpeningDecision {
                     workspace_floating_default: None,
                     group_enabled: false,
                     group_target: None,
-                    workspace_floating_defaults: [false;
-                        sweets_config::WORKSPACE_COUNT_MAX as usize],
+                    workspace_floating_defaults: WorkspaceFloatingDefaults::default(),
                 },
                 Some(error),
             ),
@@ -236,6 +235,10 @@ impl OpeningDecision {
 }
 
 impl ShellState {
+    pub(crate) fn toggle_open_as_floating(&mut self) {
+        self.desktop.toggle_open_as_floating();
+    }
+
     pub(crate) fn replace_opening_rules(&mut self, generation: u64, rules: &[WindowRule]) {
         self.opening_rules.replace(generation, rules);
     }

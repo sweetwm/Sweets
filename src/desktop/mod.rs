@@ -54,6 +54,7 @@ pub(crate) use workspace::{WorkspaceMoveError, WorkspaceMoveTarget, WorkspacePre
 
 pub(crate) use floating::{AspectRatio, FloatingMove, FloatingPresetError, GrabKind, ResizeEdge};
 pub(crate) use navigation::{CycleDirection, Direction};
+pub(crate) use opening::WorkspaceFloatingDefaults;
 pub(crate) use output::{
     OutputMoveWorkspace, OutputPlacement, OutputPlacementError, OutputPlacementInput,
     resolve_output_placements,
@@ -232,6 +233,7 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) protocol_id: String,
     pub(crate) output_name: Option<String>,
     pub(crate) active: bool,
+    pub(crate) open_as_floating: bool,
     pub(crate) name: String,
     pub(crate) urgent: bool,
     pub(crate) layout: LayoutKind,
@@ -476,6 +478,7 @@ struct WorkspaceRecord {
     focused: Option<ViewId>,
     layout: LayoutKind,
     layout_overridden: bool,
+    open_as_floating_override: Option<bool>,
     master_ratio: MasterRatio,
     master_ratio_overridden: bool,
     master_count: MasterCount,
@@ -509,6 +512,7 @@ impl WorkspaceRecord {
             focused: None,
             layout,
             layout_overridden: false,
+            open_as_floating_override: None,
             master_ratio,
             master_ratio_overridden: false,
             master_count,
@@ -1176,6 +1180,9 @@ impl DesktopState {
                 .iter()
                 .any(|output| output.workspace == record.id.numbered()),
             layout: record.layout,
+            open_as_floating: record
+                .open_as_floating_override
+                .unwrap_or_else(|| self.workspace_overrides.opens_floating(workspace.number())),
             master_position: record.master_position,
             windows,
         }

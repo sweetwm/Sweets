@@ -13,25 +13,65 @@ pub(crate) struct OpeningPlacementReport {
     pub(crate) geometry_deferred: bool,
 }
 
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct WorkspaceFloatingDefaults {
+    configured: [bool; sweets_config::WORKSPACE_COUNT_MAX as usize],
+    overrides: Vec<(WorkspaceId, bool)>,
+}
+
+impl WorkspaceFloatingDefaults {
+    fn opens_floating(&self, workspace: WorkspaceId) -> bool {
+        self.overrides
+            .iter()
+            .find_map(|&(id, enabled)| (id == workspace).then_some(enabled))
+            .unwrap_or_else(|| self.configured[usize::from(workspace.number() - 1)])
+    }
+}
+
 impl DesktopState {
+    pub(crate) fn toggle_open_as_floating(&mut self) {
+        let Some(workspace) = self
+            .selected_workspace_id()
+            .and_then(super::WorkspaceRef::numbered)
+        else {
+            return;
+        };
+        let configured = self.workspace_overrides.opens_floating(workspace.number());
+        if let Some(record) = self.workspace_mut(workspace.into()) {
+            record.open_as_floating_override = record
+                .open_as_floating_override
+                .is_none()
+                .then_some(!configured);
+        }
+    }
+
+    pub(crate) fn workspace_opening_floating_defaults(&self) -> WorkspaceFloatingDefaults {
+        WorkspaceFloatingDefaults {
+            configured: self.workspace_overrides.opening_floating_defaults(),
+            overrides: self
+                .workspaces
+                .iter()
+                .filter_map(|record| {
+                    Some((record.id.numbered()?, record.open_as_floating_override?))
+                })
+                .collect(),
+        }
+    }
+
     /// reconciles a pending view with its current numbered workspace destination
     pub(crate) fn reconcile_workspace_opening_floating(
         &mut self,
         id: ViewId,
         previous: Option<u8>,
         explicit: Option<bool>,
-        defaults: &[bool; sweets_config::WORKSPACE_COUNT_MAX as usize],
+        defaults: &WorkspaceFloatingDefaults,
     ) -> Option<u8> {
         if explicit.is_some() {
             return None;
         }
-        let number = self
-            .view(id)
-            .and_then(|view| view.workspace.numbered())
-            .map(WorkspaceId::number);
-        let wants_floating = number
-            .and_then(|number| defaults.get(usize::from(number - 1)).copied())
-            .unwrap_or(false);
+        let workspace = self.view(id).and_then(|view| view.workspace.numbered());
+        let number = workspace.map(WorkspaceId::number);
+        let wants_floating = workspace.is_some_and(|workspace| defaults.opens_floating(workspace));
         if previous.is_some() {
             if previous == number && wants_floating {
                 return previous;
@@ -342,6 +382,43 @@ mod tests {
             ),
         ]);
         desktop
+    }
+
+    #[test]
+    fn pending_workspace_opening_uses_frozen_override_by_output() {
+        let mut desktop = desktop();
+        desktop.replace_workspace_mode(sweets_config::WorkspaceMode::PerMonitor);
+        desktop.focus_output_named("left");
+        let left = desktop
+            .workspace_identity(1, Some("left"))
+            .expect("left output")
+            .expect("left workspace");
+        let right = desktop
+            .workspace_identity(1, Some("right"))
+            .expect("right output")
+            .expect("right workspace");
+        let view = desktop.create_view(false).expect("pending view");
+        desktop.set_unmapped_workspace(view, left.into());
+
+        desktop.toggle_open_as_floating();
+        let retained = desktop.workspace_opening_floating_defaults();
+        desktop.toggle_open_as_floating();
+        assert!(
+            !desktop
+                .workspace_opening_floating_defaults()
+                .opens_floating(left)
+        );
+
+        let source = desktop.reconcile_workspace_opening_floating(view, None, None, &retained);
+        assert_eq!(source, Some(1));
+        assert!(desktop.is_floating(view));
+
+        desktop.set_unmapped_workspace(view, right.into());
+        assert_eq!(
+            desktop.reconcile_workspace_opening_floating(view, source, None, &retained),
+            None
+        );
+        assert!(!desktop.is_floating(view));
     }
 
     #[test]

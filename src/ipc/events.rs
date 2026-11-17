@@ -705,6 +705,7 @@ mod tests {
                     urgent: false,
                     layout: LayoutKind::Tile,
                     master_position: MasterPosition::Left,
+                    open_as_floating: false,
                     windows: vec![WindowId(1)],
                 },
                 WorkspaceSnapshot {
@@ -715,6 +716,7 @@ mod tests {
                     urgent: false,
                     layout: LayoutKind::Tile,
                     master_position: MasterPosition::Left,
+                    open_as_floating: false,
                     windows: Vec::new(),
                 },
             ],

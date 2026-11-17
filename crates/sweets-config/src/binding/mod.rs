@@ -310,6 +310,7 @@ pub enum BindingAction {
     SetKeyboardLayout(KeyboardLayoutTarget),
     ToggleFloating,
     ToggleAllFloating,
+    ToggleOpenAsFloating,
     RaiseFloating,
     LowerFloating,
     ToggleStacking(StackingToggle),

@@ -126,12 +126,6 @@ impl WorkspaceOverrides {
 }
 
 impl DesktopState {
-    pub(crate) fn workspace_opening_floating_defaults(
-        &self,
-    ) -> [bool; sweets_config::WORKSPACE_COUNT_MAX as usize] {
-        self.workspace_overrides.opening_floating_defaults()
-    }
-
     /// installs the output level, re-deriving work areas and retiling what moved
     pub(crate) fn replace_output_overrides(&mut self, overrides: OutputOverrides) -> bool {
         if self.output_overrides == overrides {

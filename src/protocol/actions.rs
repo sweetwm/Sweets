@@ -674,6 +674,12 @@ impl State {
         }
     }
 
+    pub(crate) fn toggle_open_as_floating(&mut self) {
+        if !self.is_session_locked() {
+            self.shell.toggle_open_as_floating();
+        }
+    }
+
     pub(crate) fn toggle_all_floating(&mut self) {
         if self.is_session_locked() {
             return;
