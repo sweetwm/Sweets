@@ -177,6 +177,9 @@ sweets.tabs({
 
 -- === Bindings ===
 
+-- Open new windows floating on the current numbered workspace
+-- sweets.bind("MOD+Alt+F", "toggle_open_as_floating")
+
 -- Maximize / minimize window
 sweets.bind("MOD+Shift+F", "toggle_maximize")
 sweets.bind("MOD+M", "minimize")

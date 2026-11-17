@@ -673,6 +673,7 @@ impl State {
                 input::Action::ToggleAllFloating => {
                     self.toggle_all_floating();
                 }
+                input::Action::ToggleOpenAsFloating => self.toggle_open_as_floating(),
                 input::Action::RaiseFloating => {
                     let _ = self
                         .reorder_focused_floating(crate::desktop::FloatingStackDirection::Raise);

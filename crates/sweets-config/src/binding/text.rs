@@ -53,6 +53,7 @@ impl BindingAction {
             Self::SetKeyboardLayout(_) => "keyboard_layout",
             Self::ToggleFloating => "toggle_floating",
             Self::ToggleAllFloating => "toggle_all_floating",
+            Self::ToggleOpenAsFloating => "toggle_open_as_floating",
             Self::RaiseFloating => "raise_floating",
             Self::LowerFloating => "lower_floating",
             Self::ToggleStacking(StackingToggle::Above) => "toggle_above",

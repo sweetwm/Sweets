@@ -135,6 +135,8 @@ pub struct WorkspaceSnapshot {
     pub urgent: bool,
     pub layout: LayoutKind,
     pub master_position: MasterPosition,
+    /// effective opening preference for ordinary windows on this workspace
+    pub open_as_floating: bool,
     /// mapped window IDs owned by this numbered workspace, in creation order
     pub windows: Vec<WindowId>,
 }
