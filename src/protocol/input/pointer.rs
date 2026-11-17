@@ -75,15 +75,7 @@ impl State {
     pub(crate) fn cursor_snapshot(&self) -> CursorSnapshot {
         CursorSnapshot {
             location: self.input.pointer_location,
-            image: if self.is_session_locked() {
-                CursorImageStatus::Hidden
-            } else if self.ipc_pick_active() {
-                CursorImageStatus::Named(CursorIcon::Crosshair)
-            } else if self.input.cursor_hidden() {
-                CursorImageStatus::Hidden
-            } else {
-                self.input.cursor_image.clone()
-            },
+            image: self.displayed_cursor_image().clone(),
             theme: self.cursor_theme.snapshot(),
             dnd_icon: (!self.is_session_locked())
                 .then(|| self.dnd_icon_snapshot())
@@ -92,13 +84,27 @@ impl State {
     }
 
     pub(crate) fn cursor_surface(&self) -> Option<&WlSurface> {
-        if self.input.cursor_hidden() {
-            return None;
-        }
-        match &self.input.cursor_image {
+        match self.displayed_cursor_image() {
             CursorImageStatus::Surface(surface) if surface.is_alive() => Some(surface),
             _ => None,
         }
+    }
+
+    fn displayed_cursor_image(&self) -> &CursorImageStatus {
+        if self.is_session_locked() {
+            return if self.session_lock_owns_pointer_target() {
+                &self.input.cursor_image
+            } else {
+                &CursorImageStatus::Named(CursorIcon::Default)
+            };
+        }
+        if self.ipc_pick_active() {
+            return &CursorImageStatus::Named(CursorIcon::Crosshair);
+        }
+        if self.input.cursor_hidden() {
+            return &CursorImageStatus::Hidden;
+        }
+        &self.input.cursor_image
     }
 
     pub(crate) fn pointer(&self) -> smithay::input::pointer::PointerHandle<Self> {
@@ -1080,20 +1086,9 @@ impl State {
         }
     }
 
-    fn active_named_cursor(&self) -> Option<(smithay::input::pointer::CursorIcon, i32)> {
-        if self.is_session_locked() {
+    fn active_named_cursor(&self) -> Option<(CursorIcon, i32)> {
+        let &CursorImageStatus::Named(icon) = self.displayed_cursor_image() else {
             return None;
-        }
-        let icon = if self.ipc_pick_active() {
-            CursorIcon::Crosshair
-        } else {
-            if self.input.cursor_hidden() {
-                return None;
-            }
-            let CursorImageStatus::Named(icon) = self.input.cursor_image else {
-                return None;
-            };
-            icon
         };
         self.outputs
             .iter()
