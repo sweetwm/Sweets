@@ -3,8 +3,12 @@ use smithay::backend::input::InputTime;
 use std::time::Duration;
 
 use smithay::{
+    input::pointer::CursorImageStatus,
     output::Output,
-    reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+    reexports::wayland_server::{
+        Resource,
+        protocol::{wl_output::WlOutput, wl_surface::WlSurface},
+    },
     utils::{Logical, Point, SERIAL_COUNTER},
     wayland::session_lock::{
         LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker,
@@ -170,6 +174,16 @@ impl State {
         self.session_lock.surface_under(point)
     }
 
+    pub(in crate::protocol) fn session_lock_owns_pointer_target(&self) -> bool {
+        self.input.pointer_target_root.as_ref().is_some_and(|root| {
+            self.session_lock.outputs.iter().any(|output| {
+                output.surface.as_ref().is_some_and(|lock| {
+                    lock.wl_surface().is_alive() && lock.wl_surface().id() == *root
+                })
+            })
+        })
+    }
+
     pub(crate) fn session_lock_focus_surface(&self) -> Option<WlSurface> {
         self.session_lock.focus_surface(self.input.pointer_location)
     }
@@ -219,6 +233,7 @@ impl State {
         self.remember_current_keyboard_layout();
         self.suspend_pointer_interactions(PointerSuspension::SessionLock, InputTime::now());
         self.cancel_active_grabs();
+        self.set_cursor_image(CursorImageStatus::default_named());
         self.suspend_session_lock_input_method();
         self.suspend_capture_for_lock();
         self.restore_physical_keyboard_after_virtual("session-lock");
@@ -273,6 +288,7 @@ impl SessionLockHandler for State {
             return;
         }
         info!("unlocked session");
+        self.set_cursor_image(CursorImageStatus::default_named());
         self.resume_capture_after_unlock();
         self.resume_session_lock_input_method();
         self.repair_pointer();
