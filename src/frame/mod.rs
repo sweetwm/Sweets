@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use sweets_ipc::{CursorPlane, PrimaryPlane};
+
 mod deadline;
 mod diagnostics;
 pub(crate) use deadline::RenderDeadline;
@@ -7,6 +9,12 @@ pub(crate) use diagnostics::{FrameCycleKind, FrameDiagnostics};
 
 const DEFAULT_REFRESH_INTERVAL: Duration = Duration::from_micros(16_667);
 const MIN_REFRESH_INTERVAL: Duration = Duration::from_millis(1);
+
+#[derive(Clone, Copy)]
+pub(crate) struct PlaneAssignment {
+    pub(crate) primary: PrimaryPlane,
+    pub(crate) cursor: Option<CursorPlane>,
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct FrameClock {

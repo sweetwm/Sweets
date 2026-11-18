@@ -67,6 +67,20 @@ pub enum AdaptiveSyncMode {
     OnDemand,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrimaryPlane {
+    DirectScanout,
+    Composited,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorPlane {
+    Hardware,
+    Software,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FrameClockSnapshot {
@@ -87,6 +101,12 @@ pub struct FrameClockSnapshot {
     pub callback_sequence: u64,
     pub submissions: u64,
     pub presentations: u64,
+    /// primary plane of the last completed native frame
+    pub primary_plane: Option<PrimaryPlane>,
+    /// cursor of the last completed native frame, if visible on this output
+    pub cursor_plane: Option<CursorPlane>,
+    /// completed direct scanouts since output registration, available after the first native frame
+    pub direct_scanout_frames: Option<u64>,
     pub estimated_cycles: u64,
     pub callbacks_sent: u64,
     pub fifo_barriers_signaled: u64,
@@ -1086,6 +1106,9 @@ mod tests {
             callback_sequence: 0,
             submissions: 0,
             presentations: 0,
+            primary_plane: Some(super::PrimaryPlane::DirectScanout),
+            cursor_plane: Some(super::CursorPlane::Hardware),
+            direct_scanout_frames: Some(4),
             estimated_cycles: 0,
             callbacks_sent: 0,
             fifo_barriers_signaled: 0,
@@ -1093,6 +1116,8 @@ mod tests {
         };
         let encoded = serde_json::to_string(&frame)
             .unwrap_or_else(|error| panic!("frame snapshot must encode: {error}"));
+        assert!(encoded.contains(r#""primary_plane":"direct_scanout""#));
+        assert!(encoded.contains(r#""cursor_plane":"hardware""#));
         let decoded: FrameClockSnapshot = serde_json::from_str(&encoded)
             .unwrap_or_else(|error| panic!("frame snapshot must decode: {error}"));
         assert_eq!(decoded, frame);

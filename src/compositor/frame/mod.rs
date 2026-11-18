@@ -198,7 +198,7 @@ impl State {
             // this releases FIFO clients and can synchronously apply commits
             self.output_frame_submitted(output, now);
             if let FrameOutcome::Presented { at, sequence } = frame.outcome {
-                self.output_frame_presented(output, at, sequence);
+                self.output_frame_presented(output, at, sequence, None);
             }
             // callback visibility must observe any commits applied above
             self.send_frame_callbacks(output, callback_time);

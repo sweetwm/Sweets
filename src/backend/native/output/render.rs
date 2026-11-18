@@ -10,9 +10,13 @@ use smithay::backend::{
         gles::GlesRenderer,
     },
 };
+use sweets_ipc::{CursorPlane, PrimaryPlane};
 use tracing::{debug, info};
 
-use super::{FrameCompletion, NativeOutput, OutputRenderResult, OutputRenderState, RenderOutcome};
+use super::{
+    FrameCompletion, NativeFrame, NativeOutput, OutputRenderResult, OutputRenderState,
+    RenderOutcome,
+};
 use crate::{
     backend::native::{
         error::ScanoutError,
@@ -21,6 +25,7 @@ use crate::{
         profile::{RenderProfileSample, RenderProfiler},
     },
     capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
+    frame::PlaneAssignment,
     rendering::{
         CaptureRenderContext, CaptureRenderError, CursorSnapshot, RenderTarget, SceneOutput,
         SceneRenderElement, ViewImageCache, capture_display_frame, color::HdrFrame,
@@ -249,7 +254,21 @@ impl NativeOutput {
 
         if let Some(feedback) = feedback {
             self.compositor
-                .queue_frame(feedback)
+                .queue_frame(NativeFrame {
+                    presentation_feedback: feedback,
+                    planes: PlaneAssignment {
+                        primary: if primary_scanout {
+                            PrimaryPlane::DirectScanout
+                        } else {
+                            PrimaryPlane::Composited
+                        },
+                        cursor: if hardware_cursor {
+                            Some(CursorPlane::Hardware)
+                        } else {
+                            software_cursor.then_some(CursorPlane::Software)
+                        },
+                    },
+                })
                 .map_err(|source| ScanoutError::Queue(Box::new(source)))?;
         }
         self.page_flip.queue(secure_scene);
@@ -332,25 +351,22 @@ impl NativeOutput {
     ) -> Result<FrameCompletion, ScanoutError> {
         if !self.page_flip.is_pending() {
             return Ok(FrameCompletion {
-                submitted: false,
+                frame: None,
                 secure: false,
                 adaptive_sync: self.compositor.vrr_enabled(),
                 redraw_pending: false,
-                presentation_feedback: None,
             });
         }
-        let presentation_feedback = self
+        let frame = self
             .compositor
             .frame_submitted()
             .map_err(|source| ScanoutError::FrameSubmitted(Box::new(source)))?;
-        let submitted = presentation_feedback.is_some();
-        let secure = self.page_flip.complete(submitted);
+        let secure = self.page_flip.complete(frame.is_some());
         Ok(FrameCompletion {
-            submitted,
+            frame,
             secure,
             adaptive_sync: self.compositor.vrr_enabled(),
             redraw_pending: std::mem::take(&mut self.redraw_pending),
-            presentation_feedback,
         })
     }
 
