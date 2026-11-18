@@ -1,11 +1,55 @@
-use sweets_config::MonitorRule;
+use sweets_config::{MonitorPower, MonitorPowerTarget, MonitorRule};
 use sweets_ipc::{ErrorCode, IpcError, OutputTransform, Transform};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use super::State;
 use crate::backend::BackendOutputConfigError;
 
 impl State {
+    pub(super) fn enabled_output_names(&self) -> impl Iterator<Item = &str> {
+        self.output_management_snapshot()
+            .iter()
+            .filter(|output| output.enabled)
+            .map(|output| output.name.as_str())
+    }
+
+    pub(super) fn apply_monitor_power_binding(
+        &mut self,
+        power: MonitorPower,
+        target: &MonitorPowerTarget,
+    ) {
+        let outputs: Vec<String> = match target {
+            MonitorPowerTarget::Selected => self
+                .selected_output_name()
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            MonitorPowerTarget::Output(selector) => self
+                .output_matching(selector)
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            MonitorPowerTarget::All => self.enabled_output_names().map(str::to_owned).collect(),
+        };
+        if outputs.is_empty() {
+            debug!(?target, "monitor power binding found no enabled output");
+            return;
+        }
+        let powered = match power {
+            MonitorPower::On => true,
+            MonitorPower::Off => false,
+            MonitorPower::Toggle => !outputs.iter().any(|output| self.output_is_powered(output)),
+        };
+        for output in outputs {
+            match self.apply_output_power(&output, powered) {
+                Ok(true) => info!(%output, powered, "applied monitor power binding"),
+                Ok(false) => debug!(%output, powered, "monitor power binding was a no-op"),
+                Err(error) => debug!(%output, powered, %error, "monitor power binding was refused"),
+            }
+        }
+        self.sync_output_administration();
+    }
+
     pub(super) fn ipc_output_transform(
         &mut self,
         request: &OutputTransform,

@@ -391,7 +391,8 @@ mod tests {
     use crate::{
         BindingAction, BindingButton, BindingKey, BindingKeyCode, BindingModifiers, BindingScroll,
         BindingTrigger, ConfigBackend, Direction, Edges, KeyboardTrackLayout, LayoutKind, ModKey,
-        MonitorPower, NewWindowPlacement, ScrollDirection, StackingToggle,
+        MonitorPower, MonitorPowerTarget, MonitorSelector, NewWindowPlacement, ScrollDirection,
+        StackingToggle,
     };
     use xkbcommon::xkb::keysyms as key;
 
@@ -670,6 +671,9 @@ mod tests {
                 sweets.bind("MOD+G", "toggle_gaming_mode", { allow_inhibiting = false })
                 sweets.bind("MOD+F", "toggle_all_floating")
                 sweets.bind("MOD+P", "monitor_power", "toggle")
+                sweets.bind("MOD+Ctrl+P", "monitor_power", "off", { monitor = "all" })
+                sweets.bind_scroll("MOD+ScrollUp", "monitor_power", "on", { monitor = "DP-2" })
+                sweets.bind_mouse("MOD+BTN_RIGHT", "monitor_power", "toggle", { monitor = { serial = "PWR1" } })
             "#,
         )
         .unwrap_or_else(|error| panic!("runtime actions should load: {error}"));
@@ -685,7 +689,19 @@ mod tests {
                 BindingAction::ToggleOpacity,
                 BindingAction::ToggleGamingMode,
                 BindingAction::ToggleAllFloating,
-                BindingAction::MonitorPower(MonitorPower::Toggle),
+                BindingAction::MonitorPower(MonitorPower::Toggle, MonitorPowerTarget::Selected),
+                BindingAction::MonitorPower(MonitorPower::Off, MonitorPowerTarget::All),
+                BindingAction::MonitorPower(
+                    MonitorPower::On,
+                    MonitorPowerTarget::Output(MonitorSelector::Connector("DP-2".to_owned())),
+                ),
+                BindingAction::MonitorPower(
+                    MonitorPower::Toggle,
+                    MonitorPowerTarget::Output(MonitorSelector::Description(
+                        crate::MonitorDescription::new(None, None, Some("PWR1".to_owned()))
+                            .expect("valid monitor description"),
+                    )),
+                ),
             ]
             .iter()
             .all(|expected| actions.contains(&expected))
@@ -704,6 +720,40 @@ mod tests {
                 .to_string()
                 .contains("monitor_power binding argument must be on, off, or toggle")
         );
+    }
+
+    #[test]
+    fn monitor_power_rejects_invalid_targets_and_option_placements() {
+        for (source, message) in [
+            (
+                r#"sweets.bind("MOD+P", "monitor_power", "off", { monitor = "*" })"#,
+                "does not accept the fallback `*`",
+            ),
+            (
+                r#"sweets.bind("MOD+P", "monitor_power", "off", { monitor = "" })"#,
+                "monitor name must not be empty",
+            ),
+            (
+                r#"sweets.bind("MOD+P", "monitor_power", "off", { monitor = {} })"#,
+                "monitor description requires a non-empty make, model, or serial",
+            ),
+            (
+                r#"sweets.bind("MOD+P", "close", { monitor = "all" })"#,
+                "accepted only by an individual monitor_power binding",
+            ),
+            (
+                r#"sweets.bind("MOD+P", {{"monitor_power", "off"}}, { monitor = "all" })"#,
+                "accepted only by an individual monitor_power binding",
+            ),
+            (
+                r#"sweets.bind("MOD+P", "monitor_power", "off", { monitor = "all", allow_when_locked = true })"#,
+                "allow_when_locked",
+            ),
+        ] {
+            let error = load_source("invalid-monitor-power.lua", source.as_bytes())
+                .expect_err("invalid monitor power options must fail");
+            assert!(error.to_string().contains(message), "{error}");
+        }
     }
 
     #[test]

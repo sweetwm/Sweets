@@ -319,7 +319,7 @@ pub enum BindingAction {
     /// toggles direct window selection in an open Overview
     ToggleOverviewHints,
     ToggleGamingMode,
-    MonitorPower(MonitorPower),
+    MonitorPower(MonitorPower, MonitorPowerTarget),
     TogglePin,
     Scratchpad {
         name: crate::ScratchpadName,
@@ -425,12 +425,20 @@ pub enum StackingToggle {
     Below,
 }
 
-/// temporary power change for the selected output
+/// Temporary output power change.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MonitorPower {
     On,
     Off,
     Toggle,
+}
+
+/// The enabled outputs a power binding can address, including powered-off ones.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MonitorPowerTarget {
+    Selected,
+    All,
+    Output(crate::MonitorSelector),
 }
 
 impl BindingAction {

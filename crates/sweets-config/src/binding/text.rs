@@ -6,8 +6,8 @@ use super::{
     ALT, Binding, BindingAction, BindingModeSet, BindingModifiers, BindingTrigger, CTRL,
     ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, Direction, GapsTarget,
     ISO_LEVEL3_SHIFT, ISO_LEVEL5_SHIFT, KeyboardLayoutTarget, LayoutResetScope, MasterCountChange,
-    MonitorPower, ResizeAxis, ResizeDirection, ResizeMode, SHIFT, SUPER, ScrollDirection,
-    StackingToggle, pointer::button_name,
+    MonitorPower, MonitorPowerTarget, ResizeAxis, ResizeDirection, ResizeMode, SHIFT, SUPER,
+    ScrollDirection, StackingToggle, pointer::button_name,
 };
 
 impl BindingAction {
@@ -62,7 +62,7 @@ impl BindingAction {
             Self::ToggleOverview => "toggle_overview",
             Self::ToggleOverviewHints => "toggle_overview_hints",
             Self::ToggleGamingMode => "toggle_gaming_mode",
-            Self::MonitorPower(_) => "monitor_power",
+            Self::MonitorPower(..) => "monitor_power",
             Self::TogglePin => "toggle_pin",
             Self::Scratchpad { action, .. } => action.name(),
             Self::ToggleSpecialWorkspace { .. } => "special_toggle",
@@ -292,14 +292,23 @@ impl BindingAction {
                 KeyboardLayoutTarget::Cycle(CycleDirection::Previous) => "prev".to_owned(),
                 KeyboardLayoutTarget::Index(index) => index.to_string(),
             }),
-            Self::MonitorPower(power) => Some(
-                match power {
+            Self::MonitorPower(power, target) => {
+                let power = match power {
                     MonitorPower::On => "on",
                     MonitorPower::Off => "off",
                     MonitorPower::Toggle => "toggle",
-                }
-                .to_owned(),
-            ),
+                };
+                Some(match target {
+                    MonitorPowerTarget::Selected => power.to_owned(),
+                    MonitorPowerTarget::All => format!("{power}, all"),
+                    MonitorPowerTarget::Output(selector) => {
+                        format!(
+                            "{power}, {}",
+                            without_control(&crate::output::describe(selector))
+                        )
+                    }
+                })
+            }
             Self::RecentWindows { selection, .. } => {
                 let scope = match selection.scope {
                     super::RecentWindowsScope::Workspace => "workspace",

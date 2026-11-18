@@ -180,6 +180,10 @@ sweets.tabs({
 -- Open new windows floating on the current numbered workspace
 -- sweets.bind("MOD+Alt+F", "toggle_open_as_floating")
 
+-- Temporarily turn all monitors or one connector off and back on.
+-- sweets.bind("MOD+F12", "monitor_power", "toggle", { monitor = "all" })
+-- sweets.bind("MOD+Shift+F12", "monitor_power", "toggle", { monitor = "DP-2" })
+
 -- Maximize / minimize window
 sweets.bind("MOD+Shift+F", "toggle_maximize")
 sweets.bind("MOD+M", "minimize")
@@ -224,8 +228,8 @@ sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
 
 -- Override general.workspace_move_follow for one binding.
--- sweets.bind("MOD+Alt+3", "workspace_move", 3, { follow = true })
--- sweets.bind("MOD+Alt+Shift+3", "workspace_move", 3, { follow = false })
+-- sweets.bind("MOD+Ctrl+3", "workspace_move", 3, { follow = true })
+-- sweets.bind("MOD+Ctrl+Shift+3", "workspace_move", 3, { follow = false })
 
 -- Special Workspace
 sweets.bind("MOD+S", "special_toggle")

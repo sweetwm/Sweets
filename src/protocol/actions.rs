@@ -738,6 +738,13 @@ impl State {
         self.shell.selected_output_name()
     }
 
+    pub(crate) fn output_matching(
+        &self,
+        selector: &sweets_config::MonitorSelector,
+    ) -> Option<&str> {
+        self.shell.output_matching(selector)
+    }
+
     /// toggles the focused view's pin
     pub(crate) fn toggle_focused_pin(&mut self) {
         if self.is_session_locked() {

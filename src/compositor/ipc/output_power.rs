@@ -8,12 +8,9 @@ impl State {
     pub(super) fn ipc_output_power(&mut self, request: &OutputPower) -> Result<bool, IpcError> {
         validate_output_id(&request.output.0)?;
         let outputs = self
-            .output_management_snapshot()
-            .iter()
-            .filter(|output| {
-                output.enabled && (request.output.0 == "*" || output.name == request.output.0)
-            })
-            .map(|output| output.name.clone())
+            .enabled_output_names()
+            .filter(|output| request.output.0 == "*" || *output == request.output.0)
+            .map(str::to_owned)
             .collect::<Vec<_>>();
         if outputs.is_empty() {
             tracing::debug!(
@@ -26,9 +23,11 @@ impl State {
             ));
         }
 
-        apply_outputs(outputs, |output| {
+        let result = apply_outputs(outputs, |output| {
             self.apply_output_power(output, request.powered)
-        })
+        });
+        self.sync_output_administration();
+        result
     }
 }
 
