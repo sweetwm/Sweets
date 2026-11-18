@@ -617,6 +617,7 @@ fn window_snapshot(
     };
     WindowSnapshot {
         id: WindowId(snapshot.id.number()),
+        parent: snapshot.parent.map(|parent| WindowId(parent.number())),
         toplevel_identifier: toplevel_identifier.map(str::to_owned),
         kind,
         pid,

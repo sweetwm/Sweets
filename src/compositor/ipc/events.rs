@@ -136,6 +136,9 @@ fn observed_window(
 ) -> ObservedWindow {
     ObservedWindow {
         id: sweets_ipc::WindowId(view.id.number()),
+        parent: view
+            .parent
+            .map(|parent| sweets_ipc::WindowId(parent.number())),
         toplevel_identifier: toplevel_identifier.map(str::to_owned),
         workspace: super::ipc_workspace_location(
             view.workspace,

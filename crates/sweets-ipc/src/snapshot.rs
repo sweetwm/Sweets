@@ -183,7 +183,9 @@ pub struct SpecialWorkspaceSnapshot {
 #[serde(deny_unknown_fields)]
 pub struct WindowSnapshot {
     pub id: WindowId,
-    /// Opaque ext foreign-toplevel identifier, or null while unavailable.
+    /// ID of the direct managed parent, or null if the parent is absent or unmapped
+    pub parent: Option<WindowId>,
+    /// opaque ext foreign-toplevel identifier, or null while unavailable
     pub toplevel_identifier: Option<String>,
     pub kind: WindowKind,
     /// PID of the process that opened the Wayland connection, or null if unavailable.
