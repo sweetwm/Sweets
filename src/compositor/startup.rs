@@ -2,12 +2,11 @@ use std::{
     collections::HashMap,
     ops::{Deref, DerefMut},
     os::fd::AsFd,
-    sync::Arc,
 };
 
 use calloop::{Interest, Mode, PostAction, generic::Generic, timer::Timer};
-use smithay::{reexports::wayland_server::Display, wayland::socket::ListeningSocketSource};
-use tracing::{debug, info, warn};
+use smithay::reexports::wayland_server::Display;
+use tracing::{info, warn};
 
 use crate::{
     backend::{Backend, BackendMode, HeadlessBackend, NativeBackend, NestedBackend},
@@ -24,6 +23,7 @@ use crate::{
 use super::{
     ResultContext, Runtime, RuntimeData, native,
     signals::{self, Signal, Signals},
+    socket::{NamedSocket, register_wayland_socket},
     xwayland::XWaylandRuntime,
 };
 
@@ -87,6 +87,7 @@ impl Runtime {
     pub(super) fn new(
         startup: &crate::config::StartupConfig,
         mode: BackendMode,
+        socket_name: Option<&str>,
     ) -> Result<Self, super::RuntimeError> {
         let config = startup.config();
         let test_lid = crate::backend::test_lid::TestLid::from_env(mode == BackendMode::Native);
@@ -96,6 +97,10 @@ impl Runtime {
             watched.extend([Signal::SIGUSR1, Signal::SIGUSR2]);
         }
         let signals = Signals::new(&watched).context("creating the process signal source")?;
+        let named_socket = socket_name
+            .map(NamedSocket::bind)
+            .transpose()
+            .context("binding the requested Wayland socket")?;
         #[cfg(target_os = "freebsd")]
         warn!(
             "safe client process handles are unavailable on FreeBSD, force close and executable-based permission grants are refused"
@@ -288,23 +293,8 @@ impl Runtime {
             .map_err(calloop::Error::from)
             .context("registering the Wayland display with the event loop")?;
 
-        let socket = ListeningSocketSource::new_auto()
-            .context("creating an automatically named Wayland socket")?;
-        let socket_name = socket.socket_name().to_os_string();
-        let wayland_socket_token = event_loop
-            .handle()
-            .insert_source(socket, |stream, _, state| {
-                let connection_data = state.new_connection_data(&stream);
-                match state
-                    .display_handle
-                    .insert_client(stream, Arc::new(connection_data))
-                {
-                    Ok(_) => debug!("accepted Wayland client"),
-                    Err(error) => warn!(%error, "failed to register Wayland client"),
-                }
-            })
-            .map_err(calloop::Error::from)
-            .context("registering the Wayland listening socket")?;
+        let (socket_name, wayland_socket_token) =
+            register_wayland_socket(&event_loop.handle(), named_socket)?;
 
         let ipc = match IpcServer::start(&event_loop.handle(), &socket_name) {
             Ok(ipc) => {

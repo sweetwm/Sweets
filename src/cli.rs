@@ -1,7 +1,7 @@
 use std::{ffi::OsString, fmt, path::PathBuf};
 
 pub(crate) enum Command {
-    Run,
+    Run { socket: Option<String> },
     CheckConfig(Option<PathBuf>),
     InitConfig(Option<PathBuf>),
     Msg(Vec<OsString>),
@@ -16,7 +16,18 @@ pub(crate) fn parse() -> Result<Command, Error> {
 
 fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, Error> {
     match arguments.as_slice() {
-        [] => Ok(Command::Run),
+        [] => Ok(Command::Run { socket: None }),
+        [flag] if flag == "--socket" => Err(Error::MissingSocketName),
+        [flag, name] if flag == "--socket" => {
+            let name = name
+                .to_str()
+                .filter(|name| valid_socket_name(name))
+                .ok_or(Error::InvalidSocketName)?;
+            Ok(Command::Run {
+                socket: Some(name.to_owned()),
+            })
+        }
+        [flag, _, extra, ..] if flag == "--socket" => Err(Error::Unexpected(extra.clone())),
         [flag] if flag == "--help" || flag == "-h" => Ok(Command::Help),
         [flag] if flag == "--version" || flag == "-V" => Ok(Command::Version),
         [flag] if flag == "--system-info" => Ok(Command::SystemInfo { json: false }),
@@ -24,15 +35,23 @@ fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, Error> {
             Ok(Command::SystemInfo { json: true })
         }
         [flag] if flag == "--check-config" => Ok(Command::CheckConfig(None)),
+        [flag, option, ..] if flag == "--check-config" && option == "--socket" => {
+            Err(Error::Unexpected(option.clone()))
+        }
         [flag, path] if flag == "--check-config" => {
             Ok(Command::CheckConfig(Some(PathBuf::from(path))))
         }
         [flag, arguments @ ..] if flag == "--init-config" => parse_init_config(arguments),
         [subcommand, arguments @ ..] if subcommand == "msg" => Ok(Command::Msg(arguments.to_vec())),
-        [argument, ..] => Err(Error {
-            argument: argument.clone(),
-        }),
+        [argument, ..] => Err(Error::Unexpected(argument.clone())),
     }
+}
+
+fn valid_socket_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && !name.starts_with('-')
+        && !name.contains('/')
+        && !name.chars().any(char::is_control)
 }
 
 /// an optional path; an error names the argument that was not accepted
@@ -42,9 +61,7 @@ fn parse_init_config(arguments: &[OsString]) -> Result<Command, Error> {
         [path] if !path.to_string_lossy().starts_with('-') => {
             Ok(Command::InitConfig(Some(PathBuf::from(path))))
         }
-        [_, extra, ..] | [extra] => Err(Error {
-            argument: extra.clone(),
-        }),
+        [_, extra, ..] | [extra] => Err(Error::Unexpected(extra.clone())),
     }
 }
 
@@ -58,6 +75,7 @@ pub(crate) fn help() -> &'static str {
         "  msg                    Communicate with the running Sweets instance\n",
         "\n",
         "Options:\n",
+        "  --socket NAME         Listen on a named Wayland socket in XDG_RUNTIME_DIR\n",
         "  --check-config [PATH]  Validate a named or standard sweets.lua and exit\n",
         "  --init-config [PATH]   Create a starter sweets.lua with commented examples\n",
         "  -h, --help             Print help\n",
@@ -67,18 +85,29 @@ pub(crate) fn help() -> &'static str {
 }
 
 #[derive(Debug)]
-pub(crate) struct Error {
-    argument: OsString,
+pub(crate) enum Error {
+    Unexpected(OsString),
+    MissingSocketName,
+    InvalidSocketName,
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "unexpected argument `{}`\n{}",
-            self.argument.to_string_lossy(),
-            help()
-        )
+        match self {
+            Self::Unexpected(argument) => {
+                writeln!(
+                    formatter,
+                    "unexpected argument `{}`",
+                    argument.to_string_lossy()
+                )?;
+            }
+            Self::MissingSocketName => writeln!(formatter, "--socket requires a name")?,
+            Self::InvalidSocketName => writeln!(
+                formatter,
+                "invalid --socket name: use a nonempty UTF-8 filename other than . or .., without slashes, control characters, or a leading hyphen",
+            )?,
+        }
+        formatter.write_str(help())
     }
 }
 

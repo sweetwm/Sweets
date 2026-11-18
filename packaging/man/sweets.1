@@ -1,4 +1,4 @@
-.Dd November 9, 2026
+.Dd November 18, 2026
 .Dt SWEETS 1
 .Os
 .Sh NAME
@@ -8,7 +8,9 @@
 .Sh SYNOPSIS
 .Nm sweets-session
 .Op Fl -debug-log
+.Op Fl -socket Ar name
 .Nm sweets
+.Op Fl -socket Ar name
 .Nm sweets
 .Fl -check-config Op Ar path
 .Nm sweets
@@ -50,6 +52,24 @@ An existing file is never replaced.
 .It Fl -debug-log
 .Pq Nm sweets-session No only
 Write extra diagnostics to the session log.
+.It Fl -socket Ar name
+Listen on
+.Pa $XDG_RUNTIME_DIR/name
+and set
+.Ev WAYLAND_DISPLAY
+for launched clients.
+Use a nonempty UTF-8 filename without slashes, control characters, or a
+leading hyphen.
+The names
+.Ql &.
+and
+.Ql ..
+are reserved.
+Startup fails if the socket or its lock already exists, or if the resulting
+Wayland or IPC socket path is too long.
+Without this option, Sweets chooses a free
+.Li wayland-N
+name.
 .It Fl h , Fl -help
 Print help and exit.
 .It Fl -system-info Op Fl -json
