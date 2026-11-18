@@ -31,7 +31,7 @@ fn main() -> ExitCode {
         }
     };
 
-    match command {
+    let socket = match command {
         cli::Command::Help => {
             println!("{}", cli::help());
             return ExitCode::SUCCESS;
@@ -58,8 +58,8 @@ fn main() -> ExitCode {
         cli::Command::CheckConfig(path) => return check_config(path),
         cli::Command::InitConfig(path) => return init_config(path),
         cli::Command::Msg(arguments) => return ipc::client::run(arguments),
-        cli::Command::Run => {}
-    }
+        cli::Command::Run { socket } => socket,
+    };
 
     if let Err(error) = logging::init() {
         eprintln!("failed to initialize logging: {error}");
@@ -76,7 +76,7 @@ fn main() -> ExitCode {
     let config = startup_config(backend.into());
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting Sweets");
 
-    match compositor::run(&config, backend) {
+    match compositor::run(&config, backend, socket.as_deref()) {
         Ok(()) => {
             tracing::info!("Sweets stopped cleanly");
             ExitCode::SUCCESS

@@ -49,7 +49,7 @@ impl IpcServer {
         handle: &LoopHandle<'static, State>,
         display: &std::ffi::OsStr,
     ) -> io::Result<Self> {
-        let path = socket_path(display)?;
+        let path = Self::path_for_display(display)?;
         validate_runtime_directory(
             path.parent()
                 .ok_or_else(|| io::Error::other("IPC socket path has no parent"))?,
@@ -88,6 +88,24 @@ impl IpcServer {
             picker: None,
             next_client_id: 1,
         })
+    }
+
+    pub(crate) fn path_for_display(display: &std::ffi::OsStr) -> io::Result<PathBuf> {
+        let runtime = env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is unset or not absolute"))?;
+        let display = display
+            .to_str()
+            .filter(|name| {
+                !name.is_empty()
+                    && *name != "."
+                    && *name != ".."
+                    && !name.contains('/')
+                    && name.len() <= 128
+            })
+            .ok_or_else(|| io::Error::other("Wayland display name is unsafe for IPC discovery"))?;
+        Ok(runtime.join(format!("sweets-{display}.sock")))
     }
 
     pub(crate) fn disabled() -> Self {
@@ -206,24 +224,6 @@ impl IpcServer {
         debug!(client_id = id, "accepted IPC client");
         Ok(())
     }
-}
-
-fn socket_path(display: &std::ffi::OsStr) -> io::Result<PathBuf> {
-    let runtime = env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is unset or not absolute"))?;
-    let display = display
-        .to_str()
-        .filter(|name| {
-            !name.is_empty()
-                && *name != "."
-                && *name != ".."
-                && !name.contains('/')
-                && name.len() <= 128
-        })
-        .ok_or_else(|| io::Error::other("Wayland display name is unsafe for IPC discovery"))?;
-    Ok(runtime.join(format!("sweets-{display}.sock")))
 }
 
 fn validate_runtime_directory(path: &Path) -> io::Result<()> {

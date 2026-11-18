@@ -16,6 +16,7 @@ mod scratchpad;
 mod shutdown;
 mod signals;
 mod snapshot;
+mod socket;
 mod startup;
 mod terminal;
 pub(crate) mod xwayland;
@@ -56,8 +57,9 @@ pub(crate) use crate::protocol::State;
 pub fn run(
     config: &crate::config::StartupConfig,
     backend: crate::backend::BackendMode,
+    socket_name: Option<&str>,
 ) -> Result<(), RuntimeError> {
-    Runtime::new(config, backend)?.run()
+    Runtime::new(config, backend, socket_name)?.run()
 }
 
 struct Runtime {
