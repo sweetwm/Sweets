@@ -121,6 +121,7 @@ fn parse_rule(
     let mut on_activate = None;
     let mut column_width = None;
     let mut scroll_factor = None;
+    let mut touchpad_scroll_factor = None;
     let mut pinch_factor = None;
     let mut keep_aspect_ratio = None;
     let mut remember_geometry = None;
@@ -263,6 +264,14 @@ fn parse_rule(
                 scroll_factor = Some(crate::input::lua::parse_scroll_factor(
                     value,
                     "window rule scroll_factor",
+                )?);
+                Ok(())
+            }
+            "touchpad_scroll_factor" if api.accepts_opening() => {
+                opening_property = true;
+                touchpad_scroll_factor = Some(crate::input::lua::parse_scroll_factor(
+                    value,
+                    "window rule touchpad_scroll_factor",
                 )?);
                 Ok(())
             }
@@ -484,6 +493,7 @@ fn parse_rule(
         on_activate,
         column_width,
         scroll_factor,
+        touchpad_scroll_factor,
         pinch_factor,
         keep_aspect_ratio,
         remember_geometry,

@@ -41,6 +41,7 @@ pub(crate) use cursor::{CursorInactivityDeadline, CursorInactivityTimerUpdate};
 use gesture::SwipeRecognizer;
 pub(crate) use gesture::{GestureEnd, GestureUpdate};
 pub(crate) use repeat::{BindingRepeatCancel, BindingRepeatTimerUpdate};
+pub(crate) use scroll::WindowScrollFactors;
 use scroll::{ScrollScaler, ScrollTicks};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,7 +57,7 @@ pub(crate) struct InputState {
     pointer_context: sweets_config::BindingContext,
     scroll_scaler: ScrollScaler,
     scroll_focus: Option<ObjectId>,
-    window_scroll_factor: sweets_config::ScrollFactor,
+    window_scroll_factors: WindowScrollFactors,
     pointer_config: sweets_config::PointerConfig,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     recent_pointer_enters: VecDeque<(Serial, ObjectId)>,
@@ -90,7 +91,7 @@ impl InputState {
             pointer_context: sweets_config::BindingContext::All,
             scroll_scaler: ScrollScaler::default(),
             scroll_focus: None,
-            window_scroll_factor: sweets_config::ScrollFactor::DEFAULT,
+            window_scroll_factors: WindowScrollFactors::default(),
             pointer_config: config.pointer(),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             recent_pointer_enters: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
@@ -202,6 +203,11 @@ impl InputState {
 
     pub(crate) fn record_pointer_time(&mut self, time: InputTime) {
         self.pointer_time = time;
+    }
+
+    pub(crate) fn record_scroll_frame(&mut self, frame: &AxisFrame) {
+        self.record_pointer_time(frame.time);
+        self.scroll_scaler.record_source(frame.source);
     }
 
     pub(crate) fn pointer_time(&self) -> InputTime {
@@ -516,11 +522,11 @@ impl InputState {
     pub(crate) fn set_scroll_focus(
         &mut self,
         focus: Option<ObjectId>,
-        factor: sweets_config::ScrollFactor,
+        factors: WindowScrollFactors,
     ) {
         if self.scroll_focus != focus {
             self.scroll_focus = focus;
-            self.window_scroll_factor = factor;
+            self.window_scroll_factors = factors;
             self.scroll_scaler.reset();
         }
     }
@@ -530,13 +536,13 @@ impl InputState {
         &mut self,
         frame: AxisFrame,
         device_factor: sweets_config::ScrollFactor,
-        physical: bool,
+        native: bool,
     ) -> AxisFrame {
-        let window_factor = if physical {
-            self.window_scroll_factor
-        } else {
-            sweets_config::ScrollFactor::DEFAULT
-        };
+        if !native {
+            self.scroll_scaler.reset();
+            return frame;
+        }
+        let window_factor = self.window_scroll_factors.for_source(frame.source);
         self.scroll_scaler
             .scale(frame, device_factor, window_factor)
     }

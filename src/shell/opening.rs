@@ -268,13 +268,13 @@ impl ShellState {
     }
 
     /// retained scroll policy for a pointer recipient, including its popups
-    pub(crate) fn scroll_factor_for_surface(
+    pub(crate) fn scroll_factors_for_surface(
         &self,
         surface: &WlSurface,
-    ) -> sweets_config::ScrollFactor {
+    ) -> crate::input::WindowScrollFactors {
         self.opening_policy_for_surface(surface)
-            .and_then(OpeningPolicy::scroll_factor)
-            .unwrap_or(sweets_config::ScrollFactor::DEFAULT)
+            .map(crate::input::WindowScrollFactors::from_policy)
+            .unwrap_or_default()
     }
 
     pub(crate) fn pinch_factor_for_surface(

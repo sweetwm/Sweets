@@ -268,3 +268,6 @@ sweets.bind("Alt+Shift+Tab", "tab", "prev")
 
 -- Rofi
 sweets.bind("MOD+d", "spawn", { "rofi", "-show", "drun" })
+
+-- Slow touchpad scrolling in Firefox.
+-- sweets.window_rule({ app_id = "firefox", touchpad_scroll_factor = 0.6 })
