@@ -631,7 +631,7 @@ fn pending_group_reuses_weighted_slot_and_reserves_singleton_bar_before_map() {
             let shown = desktop.target(views[0]).expect("slot");
             let pending = desktop.create_view(false).expect("pending");
             let placement = desktop
-                .resolve_opening_group(pending)
+                .resolve_opening_group(pending, Default::default())
                 .expect("focused group");
             desktop.stage_opening_group(pending, Some(placement));
             assert_eq!(
@@ -658,12 +658,65 @@ fn pending_group_reuses_weighted_slot_and_reserves_singleton_bar_before_map() {
 }
 
 #[test]
+fn pending_tab_end_joins_the_live_raw_tail_after_reload() {
+    let (mut desktop, views, workspace) = desktop(4);
+    group(&mut desktop, &views[..3]);
+    desktop.focus(views[0]);
+    assert!(desktop.set_minimized(views[2], true));
+    let end = sweets_config::load_source(
+        std::path::Path::new("/test/tabs.lua"),
+        br#"sweets.tabs({ new_tab_position = "end" })"#,
+    )
+    .expect("config");
+    assert!(!desktop.replace_tabs(end.tabs()));
+
+    let pending = desktop.create_view(false).expect("pending");
+    let placement = desktop
+        .resolve_opening_group(pending, desktop.opening_group_position())
+        .expect("focused group");
+    desktop.stage_opening_group(pending, Some(placement));
+    let earlier_map = desktop.create_view(false).expect("second pending view");
+    let earlier_placement = desktop
+        .resolve_opening_group(earlier_map, desktop.opening_group_position())
+        .expect("focused group");
+    desktop.stage_opening_group(earlier_map, Some(earlier_placement));
+
+    assert!(!desktop.replace_tabs(sweets_config::TabsConfig::default()));
+    assert!(desktop.map_view_with_focus(earlier_map, false));
+    assert!(desktop.map_view_with_focus(pending, false));
+    assert_eq!(
+        desktop.group_members(pending),
+        [views[0], views[1], views[2], earlier_map, pending]
+    );
+    assert_eq!(desktop.group_shown(pending), Some(views[0]));
+
+    let future = desktop.create_view(false).expect("future view");
+    let future_placement = desktop
+        .resolve_opening_group(future, desktop.opening_group_position())
+        .expect("focused group");
+    desktop.stage_opening_group(future, Some(future_placement));
+    assert!(desktop.map_view_with_focus(future, false));
+    assert_eq!(
+        desktop.workspace(workspace).expect("workspace").tiled_order,
+        [
+            views[0],
+            future,
+            views[1],
+            views[2],
+            earlier_map,
+            pending,
+            views[3]
+        ],
+    );
+}
+
+#[test]
 fn retained_group_placement_survives_remap_but_never_recreates_a_dissolved_group() {
     let (mut desktop, views, _) = desktop(1);
     desktop.group_toggle();
     let pending = desktop.create_view(false).expect("pending");
     let retained = desktop
-        .resolve_opening_group(pending)
+        .resolve_opening_group(pending, Default::default())
         .expect("focused group");
     desktop.stage_opening_group(pending, Some(retained));
     desktop.map_view(pending);
@@ -687,7 +740,9 @@ fn locked_destination_refuses_join_and_revalidates_a_pending_opening() {
     let original = group(&mut desktop, &views[..2]);
     desktop.focus(views[0]);
     let pending = desktop.create_view(false).expect("pending");
-    let placement = desktop.resolve_opening_group(pending).expect("placement");
+    let placement = desktop
+        .resolve_opening_group(pending, Default::default())
+        .expect("placement");
     desktop.stage_opening_group(pending, Some(placement));
     assert!(desktop.group_lock_toggle());
     desktop.focus(views[2]);
@@ -698,7 +753,7 @@ fn locked_destination_refuses_join_and_revalidates_a_pending_opening() {
     desktop.focus(views[0]);
     assert!(desktop.group_lock_toggle());
     let next = desktop.create_view(false).expect("next");
-    let placement = desktop.resolve_opening_group(next);
+    let placement = desktop.resolve_opening_group(next, Default::default());
     desktop.stage_opening_group(next, placement);
     assert!(desktop.map_view(next));
     assert_eq!(desktop.group_membership(next).expect("joined").id, original);
@@ -842,7 +897,7 @@ fn one_locked_group_does_not_lock_its_neighbor_or_lose_state_on_output_removal()
     assert!(desktop.group_lock_toggle());
     desktop.focus(views[2]);
     let pending = desktop.create_view(false).expect("pending");
-    let placement = desktop.resolve_opening_group(pending);
+    let placement = desktop.resolve_opening_group(pending, Default::default());
     desktop.stage_opening_group(pending, placement);
     assert!(desktop.map_view(pending));
     assert_eq!(desktop.group_membership(pending).expect("joined").id, open);

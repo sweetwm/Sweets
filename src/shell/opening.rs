@@ -87,6 +87,7 @@ pub(super) struct OpeningDecision {
     pub(super) geometry_restored: bool,
     pub(super) workspace_floating_default: Option<u8>,
     pub(super) group_enabled: bool,
+    group_position: sweets_config::NewTabPosition,
     pub(super) group_target: Option<crate::desktop::OpeningGroup>,
     pub(super) workspace_floating_defaults: WorkspaceFloatingDefaults,
 }
@@ -152,6 +153,7 @@ impl OpeningDecision {
                     geometry_restored: false,
                     workspace_floating_default: None,
                     group_enabled: false,
+                    group_position: Default::default(),
                     group_target: None,
                     workspace_floating_defaults: WorkspaceFloatingDefaults::default(),
                 },
@@ -171,6 +173,7 @@ impl OpeningDecision {
                     geometry_restored: false,
                     workspace_floating_default: None,
                     group_enabled: false,
+                    group_position: Default::default(),
                     group_target: None,
                     workspace_floating_defaults: WorkspaceFloatingDefaults::default(),
                 },
@@ -260,7 +263,7 @@ impl ShellState {
             geometry_deferred: decision.geometry_deferred(),
             workspace_floating_default: decision.workspace_floating_default,
             group_enabled: decision.group_enabled,
-            group_after: decision.group_target.map(|target| target.after),
+            group_after: decision.group_target.map(|target| target.anchor),
         })
     }
 
@@ -410,9 +413,12 @@ impl ShellState {
         };
         let target = reason
             .is_none()
-            .then(|| self.desktop.resolve_opening_group(id))
+            .then(|| {
+                self.desktop
+                    .resolve_opening_group(id, decision.group_position)
+            })
             .flatten();
-        tracing::debug!(?id, enabled = decision.group_enabled, after = ?target.map(|target| target.after), reason = reason.unwrap_or(if target.is_some() { "joined" } else { "no eligible focused group" }), "resolved opening group placement");
+        tracing::debug!(?id, enabled = decision.group_enabled, anchor = ?target.map(|target| target.anchor), reason = reason.unwrap_or(if target.is_some() { "joined" } else { "no eligible focused group" }), "resolved opening group placement");
         target
     }
 
@@ -443,6 +449,7 @@ impl ShellState {
             .policy()
             .group()
             .unwrap_or(self.desktop.opening_group_enabled());
+        decision.group_position = self.desktop.opening_group_position();
         let adopts_mapped_children = self.desktop.scratchpad_claim_has_mapped_children(view)
             && self.desktop.clone().claim_scratchpad(
                 view,
@@ -542,6 +549,53 @@ mod tests {
         ClientStateRequest, OpeningDecision, OpeningRuleSet, STARTUP_WINDOW,
         client_state_request_allowed,
     };
+
+    #[test]
+    fn re_resolving_group_admission_uses_the_position_retained_before_reload() {
+        let config = load_source(
+            Path::new("/test/group-opening.lua"),
+            br#"sweets.tabs({ new_window = "group", new_tab_position = "end" })"#,
+        )
+        .expect("config");
+        let mut shell = super::ShellState::new(&config);
+        shell
+            .desktop
+            .sync_outputs(vec![crate::desktop::OutputDescriptor::new(
+                crate::desktop::OutputIdentity::new("test", "", "", ""),
+                "test".to_owned(),
+                crate::layout::LayoutRect::new((0, 0), (1000, 700)),
+            )]);
+        let anchor = shell.desktop.create_view(false).expect("anchor");
+        assert!(shell.desktop.map_view(anchor));
+        assert!(shell.desktop.group_toggle());
+        let sibling = shell.desktop.create_view(false).expect("sibling");
+        let placement = shell
+            .desktop
+            .resolve_opening_group(sibling, Default::default());
+        shell.desktop.stage_opening_group(sibling, placement);
+        assert!(shell.desktop.map_view_with_focus(sibling, false));
+
+        let pending = shell.desktop.create_view(false).expect("pending");
+        let (mut decision, error) = shell.opening_rules.resolve(ViewIdentity::xdg(
+            Some("pending".to_owned()),
+            None,
+            false,
+            false,
+        ));
+        shell.apply_opening_decision(pending, &mut decision, error, None);
+        decision.group_target = shell.resolve_tab_opening(pending, &decision);
+
+        shell
+            .desktop
+            .replace_tabs(sweets_config::TabsConfig::default());
+        let placement = shell.resolve_tab_opening(pending, &decision);
+        shell.desktop.stage_opening_group(pending, placement);
+        assert!(shell.desktop.map_view_with_focus(pending, false));
+        assert_eq!(
+            shell.desktop.group_members(pending),
+            [anchor, sibling, pending]
+        );
+    }
 
     #[test]
     fn client_state_requests_default_allowed_and_each_rule_veto_is_independent() {

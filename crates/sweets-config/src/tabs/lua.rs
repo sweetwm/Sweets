@@ -28,6 +28,18 @@ pub(crate) fn install(
                             _ => return Err(schema_error("tabs.new_window must be tile or group")),
                         };
                     }
+                    "new_tab_position" => {
+                        config.new_tab_position =
+                            match string_value(value, "tabs.new_tab_position")?.as_str() {
+                                "next" => super::NewTabPosition::Next,
+                                "end" => super::NewTabPosition::End,
+                                _ => {
+                                    return Err(schema_error(
+                                        "tabs.new_tab_position must be next or end",
+                                    ));
+                                }
+                            };
+                    }
                     "font" => {
                         let font = string_value(value, "tabs.font")?;
                         if font.trim().is_empty() {

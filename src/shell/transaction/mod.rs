@@ -2338,7 +2338,9 @@ mod tests {
         let mut carrier = returning;
         for _ in 0..2 {
             carrier = shell.desktop.create_view(false).expect("workspace");
-            let group = shell.desktop.resolve_opening_group(carrier);
+            let group = shell
+                .desktop
+                .resolve_opening_group(carrier, Default::default());
             shell.desktop.stage_opening_group(carrier, group);
             assert!(shell.desktop.map_view(carrier));
         }
@@ -2445,7 +2447,9 @@ mod tests {
             let mut dragged = first;
             for _ in 0..3 {
                 dragged = shell.desktop.create_view(false).expect("workspace");
-                let target = shell.desktop.resolve_opening_group(dragged);
+                let target = shell
+                    .desktop
+                    .resolve_opening_group(dragged, Default::default());
                 assert!(target.is_some());
                 shell.desktop.stage_opening_group(dragged, target);
                 assert!(shell.desktop.map_view(dragged));

@@ -156,6 +156,7 @@ sweets.scrolling({
 sweets.tabs({
     height = 34,
     new_window = "group",
+    new_tab_position = "next",
     gap = 8,
     middle_click_close = false,
     scroll_to_switch = true,

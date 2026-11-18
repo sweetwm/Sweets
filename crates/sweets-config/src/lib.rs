@@ -34,7 +34,7 @@ pub use overview::{OverviewConfig, OverviewEmpty, OverviewStyle, OverviewTile};
 mod rule;
 mod scrolling;
 mod tabs;
-pub use tabs::{TabAlign, TabBarAction, TabNewWindow, TabSelection, TabsConfig};
+pub use tabs::{NewTabPosition, TabAlign, TabBarAction, TabNewWindow, TabSelection, TabsConfig};
 mod scratchpad;
 mod session;
 mod shadow;

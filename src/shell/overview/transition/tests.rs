@@ -418,7 +418,9 @@ fn camera_adds_only_shown_members_even_when_their_workspace_is_hidden() {
         let mut members = vec![first];
         for _ in 0..2 {
             let member = shell.desktop.create_view(false).expect("workspace");
-            let group = shell.desktop.resolve_opening_group(member);
+            let group = shell
+                .desktop
+                .resolve_opening_group(member, Default::default());
             assert!(group.is_some());
             shell.desktop.stage_opening_group(member, group);
             assert!(shell.desktop.map_view(member));

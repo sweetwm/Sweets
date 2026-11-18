@@ -12,10 +12,11 @@ pub enum TabBarAction {
     Reset,
 }
 
-/// appearance and interaction settings for the compositor-owned tab bar
+/// opening policy and settings for the compositor-owned tab bar
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TabsConfig {
     pub(crate) new_window: TabNewWindow,
+    pub(crate) new_tab_position: NewTabPosition,
     pub(crate) middle_click_close: bool,
     pub(crate) scroll_to_switch: bool,
     pub(crate) font: Arc<str>,
@@ -51,10 +52,28 @@ pub enum TabNewWindow {
     Group,
 }
 
+/// where a new window joins an existing tab group on opening
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum NewTabPosition {
+    #[default]
+    Next,
+    End,
+}
+
 impl TabsConfig {
     /// Whether a new tiled window may join the destination's focused group.
     pub fn new_window(&self) -> TabNewWindow {
         self.new_window
+    }
+
+    pub fn new_tab_position(&self) -> NewTabPosition {
+        self.new_tab_position
+    }
+
+    /// update only the settings for future openings
+    pub fn replace_opening_policy(&mut self, config: &Self) {
+        self.new_window = config.new_window;
+        self.new_tab_position = config.new_tab_position;
     }
 
     pub fn middle_click_close(&self) -> bool {
@@ -131,6 +150,7 @@ impl Default for TabsConfig {
         let border = BorderConfig::default();
         Self {
             new_window: TabNewWindow::Tile,
+            new_tab_position: NewTabPosition::default(),
             middle_click_close: true,
             scroll_to_switch: true,
             font: Arc::from("Sans 10"),
