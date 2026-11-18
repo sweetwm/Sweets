@@ -60,7 +60,7 @@ pub(crate) use output::management::rules_from_heads;
 pub(crate) use scratchpad::ScratchpadRequestError;
 mod client;
 pub(crate) mod color_management;
-pub(crate) use client::{surface_client_scale, surface_sandbox_identity};
+pub(crate) use client::{surface_client_pid, surface_client_scale, surface_sandbox_identity};
 pub(crate) mod binding_mode;
 mod bindings_overlay;
 mod config;

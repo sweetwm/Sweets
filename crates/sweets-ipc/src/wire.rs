@@ -1033,6 +1033,7 @@ mod tests {
             toplevel_identifier: Some("abcdefghijklmnop0000000000000001".to_owned()),
             id: WindowId(u64::MAX),
             kind: crate::WindowKind::Xdg,
+            pid: Some(i32::MAX),
             title: Some(escaped.clone()),
             app_id: Some(escaped.clone()),
             class: Some(escaped.clone()),

@@ -186,6 +186,8 @@ pub struct WindowSnapshot {
     /// Opaque ext foreign-toplevel identifier, or null while unavailable.
     pub toplevel_identifier: Option<String>,
     pub kind: WindowKind,
+    /// PID of the process that opened the Wayland connection, or null if unavailable.
+    pub pid: Option<i32>,
     pub title: Option<String>,
     pub app_id: Option<String>,
     pub class: Option<String>,
