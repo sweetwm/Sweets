@@ -99,9 +99,9 @@ pub(crate) enum Action {
     MoveToOutputCycle(CycleDirection),
     MoveToOutputKeepNumber(Direction),
     MoveToOutputCycleKeepNumber(CycleDirection),
-    MoveToWorkspace(WorkspaceId),
-    MoveColumnToWorkspace(WorkspaceId),
-    MoveToRelativeWorkspace(CycleDirection),
+    MoveToWorkspace(WorkspaceId, Option<bool>),
+    MoveColumnToWorkspace(WorkspaceId, Option<bool>),
+    MoveToRelativeWorkspace(CycleDirection, Option<bool>),
     Quit {
         confirm: bool,
         trigger: Option<String>,
@@ -118,7 +118,7 @@ pub(crate) enum Action {
         spawn: Option<sweets_config::DirectCommand>,
     },
     SwitchToEmptyWorkspace,
-    MoveToEmptyWorkspace,
+    MoveToEmptyWorkspace(Option<bool>),
     SwitchRelativeWorkspace(CycleDirection),
     ToggleFloating,
     ToggleAllFloating,
@@ -221,9 +221,9 @@ impl Action {
             Self::MoveToOutputCycle(_) => "move-to-output-cycle",
             Self::MoveToOutputKeepNumber(_) => "move-to-output-keep-number",
             Self::MoveToOutputCycleKeepNumber(_) => "move-to-output-cycle-keep-number",
-            Self::MoveToWorkspace(_) => "move-to-workspace",
-            Self::MoveColumnToWorkspace(_) => "move-column-to-workspace",
-            Self::MoveToRelativeWorkspace(_) => "move-to-relative-workspace",
+            Self::MoveToWorkspace(..) => "move-to-workspace",
+            Self::MoveColumnToWorkspace(..) => "move-column-to-workspace",
+            Self::MoveToRelativeWorkspace(..) => "move-to-relative-workspace",
             Self::Quit { .. } => "quit",
             Self::ReloadConfig => "reload-config",
             Self::DismissError => "dismiss-error",
@@ -234,7 +234,7 @@ impl Action {
             Self::ResizeFocused(_, _) => "resize-focused",
             Self::SwitchWorkspace { .. } => "switch-workspace",
             Self::SwitchToEmptyWorkspace => "switch-empty-workspace",
-            Self::MoveToEmptyWorkspace => "move-to-empty-workspace",
+            Self::MoveToEmptyWorkspace(_) => "move-to-empty-workspace",
             Self::SwitchRelativeWorkspace(_) => "switch-relative-workspace",
             Self::ToggleFloating => "toggle-floating",
             Self::ToggleAllFloating => "toggle-all-floating",
@@ -1561,8 +1561,8 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::SwitchRelativeWorkspace(direction) => {
             Action::SwitchRelativeWorkspace(runtime_cycle(*direction))
         }
-        BindingAction::MoveToRelativeWorkspace(direction) => {
-            Action::MoveToRelativeWorkspace(runtime_cycle(*direction))
+        BindingAction::MoveToRelativeWorkspace(direction, follow) => {
+            Action::MoveToRelativeWorkspace(runtime_cycle(*direction), *follow)
         }
         BindingAction::MoveToSpecialWorkspace(name) => Action::MoveToSpecialWorkspace(name.clone()),
         BindingAction::SelectSpecialWorkspace { name, action } => Action::SelectSpecialWorkspace {
@@ -1674,12 +1674,12 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
             spawn: spawn.clone(),
         },
         BindingAction::SwitchToEmptyWorkspace => Action::SwitchToEmptyWorkspace,
-        BindingAction::MoveToEmptyWorkspace => Action::MoveToEmptyWorkspace,
-        BindingAction::MoveColumnToWorkspace(number) => {
-            Action::MoveColumnToWorkspace(WorkspaceId::from_number(*number)?)
+        BindingAction::MoveToEmptyWorkspace(follow) => Action::MoveToEmptyWorkspace(*follow),
+        BindingAction::MoveColumnToWorkspace(number, follow) => {
+            Action::MoveColumnToWorkspace(WorkspaceId::from_number(*number)?, *follow)
         }
-        BindingAction::MoveToWorkspace(number) => {
-            Action::MoveToWorkspace(WorkspaceId::from_number(*number)?)
+        BindingAction::MoveToWorkspace(number, follow) => {
+            Action::MoveToWorkspace(WorkspaceId::from_number(*number)?, *follow)
         }
         BindingAction::ResizeFocused { axis, direction } => {
             Action::ResizeFocused(runtime_axis(*axis), runtime_resize(*direction))

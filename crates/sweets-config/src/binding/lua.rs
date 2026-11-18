@@ -18,13 +18,14 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 15] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 16] = [
     "spawn",
     "focus_window",
     "focus_output",
     "move_output",
     "workspace",
     "workspace_move",
+    "workspace_move_column",
     "layout",
     "keyboard_layout",
     "mode",
@@ -48,6 +49,7 @@ struct ParsedBindingOptions {
     common: BindingOptions,
     hold: Option<Box<super::hold::DeclaredHold>>,
     spawn: Option<DirectCommand>,
+    follow: Option<bool>,
     all_modes_declared: bool,
 }
 
@@ -229,7 +231,8 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
             if !arguments.is_empty() {
                 return Err(schema_error(format!("{owner} received too many arguments")));
             }
-            let action = with_action_options(parse_action_list(table)?, options.spawn)?;
+            let action =
+                with_action_options(parse_action_list(table)?, options.spawn, options.follow)?;
             return Ok((
                 spec,
                 BindOptions {
@@ -282,7 +285,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
         return Err(schema_error(format!("{owner} received too many arguments")));
     }
     let action = parse_action(&action, argument)?;
-    let action = with_action_options(action, options.spawn)?;
+    let action = with_action_options(action, options.spawn, options.follow)?;
     Ok((
         spec,
         BindOptions {
@@ -479,15 +482,40 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
             options.spawn = Some(parse_direct_command(value, "binding option spawn")?);
             Ok(())
         }
+        "follow" => {
+            options.follow = Some(boolean_value(value, "binding option follow")?);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown binding option `{key}`"))),
     })?;
     Ok(options)
 }
 
 fn with_action_options(
-    action: DeclaredAction,
+    mut action: DeclaredAction,
     spawn: Option<DirectCommand>,
+    follow: Option<bool>,
 ) -> mlua::Result<DeclaredAction> {
+    if follow.is_some() {
+        match &mut action {
+            DeclaredAction::Action(
+                BindingAction::MoveToWorkspace(_, choice)
+                | BindingAction::MoveColumnToWorkspace(_, choice)
+                | BindingAction::MoveToRelativeWorkspace(_, choice)
+                | BindingAction::MoveToEmptyWorkspace(choice),
+            ) => *choice = follow,
+            DeclaredAction::Actions(_) => {
+                return Err(schema_error(
+                    "binding option follow cannot be used with an action list",
+                ));
+            }
+            _ => {
+                return Err(schema_error(
+                    "binding option follow is accepted only by workspace_move, workspace_move_column, workspace_move_empty, workspace_move_relative_next, or workspace_move_relative_prev",
+                ));
+            }
+        }
+    }
     let Some(spawn) = spawn else {
         return Ok(action);
     };
@@ -593,11 +621,12 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
     if name.eq_ignore_ascii_case("workspace_move") {
         return Ok(DeclaredAction::Action(BindingAction::MoveToWorkspace(
             workspace(argument)?,
+            None,
         )));
     }
     if name.eq_ignore_ascii_case("workspace_move_column") {
         return Ok(DeclaredAction::Action(
-            BindingAction::MoveColumnToWorkspace(workspace(argument)?),
+            BindingAction::MoveColumnToWorkspace(workspace(argument)?, None),
         ));
     }
     let scratchpad_action = match name.to_ascii_lowercase().as_str() {
@@ -800,15 +829,15 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
     } else if name.eq_ignore_ascii_case("workspace_empty") {
         BindingAction::SwitchToEmptyWorkspace
     } else if name.eq_ignore_ascii_case("workspace_move_empty") {
-        BindingAction::MoveToEmptyWorkspace
+        BindingAction::MoveToEmptyWorkspace(None)
     } else if name.eq_ignore_ascii_case("workspace_relative_next") {
         BindingAction::SwitchRelativeWorkspace(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("workspace_relative_prev") {
         BindingAction::SwitchRelativeWorkspace(CycleDirection::Previous)
     } else if name.eq_ignore_ascii_case("workspace_move_relative_next") {
-        BindingAction::MoveToRelativeWorkspace(CycleDirection::Next)
+        BindingAction::MoveToRelativeWorkspace(CycleDirection::Next, None)
     } else if name.eq_ignore_ascii_case("workspace_move_relative_prev") {
-        BindingAction::MoveToRelativeWorkspace(CycleDirection::Previous)
+        BindingAction::MoveToRelativeWorkspace(CycleDirection::Previous, None)
     } else if name.eq_ignore_ascii_case("toggle_fullscreen") {
         BindingAction::ToggleFullscreen
     } else if name.eq_ignore_ascii_case("toggle_windowed_fullscreen") {

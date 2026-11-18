@@ -1009,11 +1009,15 @@ impl State {
         self.switch_workspace(target);
     }
 
-    pub(crate) fn move_focused_to_relative_workspace(&mut self, direction: CycleDirection) {
+    pub(crate) fn move_focused_to_relative_workspace(
+        &mut self,
+        direction: CycleDirection,
+        follow: Option<bool>,
+    ) {
         let Some(target) = self.shell.relative_workspace_target(direction) else {
             return;
         };
-        self.move_focused_to_workspace(target);
+        self.move_focused_to_workspace(target, follow);
     }
 
     pub(crate) fn selected_output_shows_empty_workspace(&self, workspace: WorkspaceId) -> bool {
@@ -1037,7 +1041,7 @@ impl State {
         self.switch_workspace(target);
     }
 
-    pub(crate) fn move_focused_to_empty_workspace(&mut self) {
+    pub(crate) fn move_focused_to_empty_workspace(&mut self, follow: Option<bool>) {
         if self.is_session_locked() {
             return;
         }
@@ -1051,7 +1055,7 @@ impl State {
             );
             return;
         }
-        self.move_focused_to_workspace(target);
+        self.move_focused_to_workspace(target, follow);
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) {
@@ -1112,13 +1116,21 @@ impl State {
         self.redraw_requested = true;
     }
 
-    pub(crate) fn move_focused_to_workspace(&mut self, workspace: WorkspaceId) {
+    pub(crate) fn move_focused_to_workspace(
+        &mut self,
+        workspace: WorkspaceId,
+        follow: Option<bool>,
+    ) {
         if self.shell.workspace_enabled(workspace) {
-            self.run_workspace_action(|shell| shell.move_focused_to_workspace(workspace));
+            self.run_workspace_action(|shell| shell.move_focused_to_workspace(workspace, follow));
         }
     }
 
-    pub(crate) fn move_focused_column_to_workspace(&mut self, workspace: WorkspaceId) {
+    pub(crate) fn move_focused_column_to_workspace(
+        &mut self,
+        workspace: WorkspaceId,
+        follow: Option<bool>,
+    ) {
         if self.window_grab_active() {
             debug!("workspace column move refused an active window grab");
             return;
@@ -1126,7 +1138,9 @@ impl State {
         if self.shell.workspace_enabled(workspace)
             && self.shell.can_move_focused_column_to_workspace(workspace)
         {
-            self.run_workspace_action(|shell| shell.move_focused_column_to_workspace(workspace));
+            self.run_workspace_action(|shell| {
+                shell.move_focused_column_to_workspace(workspace, follow)
+            });
         }
     }
 
