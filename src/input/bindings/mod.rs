@@ -131,7 +131,10 @@ pub(crate) enum Action {
     ToggleOverviewHints,
     OverviewHintKey(u32),
     ToggleGamingMode,
-    MonitorPower(sweets_config::MonitorPower),
+    MonitorPower(
+        sweets_config::MonitorPower,
+        sweets_config::MonitorPowerTarget,
+    ),
     TogglePin,
     Scratchpad {
         name: sweets_config::ScratchpadName,
@@ -247,7 +250,7 @@ impl Action {
             Self::ToggleOverviewHints => "toggle-overview-hints",
             Self::OverviewHintKey(_) => "overview-hint-key",
             Self::ToggleGamingMode => "toggle-gaming-mode",
-            Self::MonitorPower(_) => "monitor-power",
+            Self::MonitorPower(..) => "monitor-power",
             Self::TogglePin => "toggle-pin",
             Self::Scratchpad { action, .. } => action.name(),
             Self::ToggleSpecialWorkspace { .. } => "special-toggle",
@@ -1547,7 +1550,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::ToggleOverview => Action::ToggleOverview,
         BindingAction::ToggleOverviewHints => Action::ToggleOverviewHints,
         BindingAction::ToggleGamingMode => Action::ToggleGamingMode,
-        BindingAction::MonitorPower(power) => Action::MonitorPower(*power),
+        BindingAction::MonitorPower(power, target) => Action::MonitorPower(*power, target.clone()),
         BindingAction::TogglePin => Action::TogglePin,
         BindingAction::Scratchpad { name, action } => Action::Scratchpad {
             name: name.clone(),

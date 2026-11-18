@@ -708,25 +708,8 @@ impl State {
                     };
                     self.toggle_focused_stacking(class);
                 }
-                input::Action::MonitorPower(power) => {
-                    let Some(output) = self.selected_output_name().map(str::to_owned) else {
-                        debug!("monitor power: no output is selected");
-                        continue;
-                    };
-                    let powered = match power {
-                        sweets_config::MonitorPower::On => true,
-                        sweets_config::MonitorPower::Off => false,
-                        sweets_config::MonitorPower::Toggle => !self.output_is_powered(&output),
-                    };
-                    match self.apply_output_power(&output, powered) {
-                        Ok(changed) if changed => {
-                            info!(%output, powered, "applied monitor power binding")
-                        }
-                        Ok(_) => debug!(%output, powered, "monitor power binding was a no-op"),
-                        Err(error) => {
-                            debug!(%output, powered, %error, "monitor power binding was refused")
-                        }
-                    }
+                input::Action::MonitorPower(power, target) => {
+                    self.apply_monitor_power_binding(power, &target);
                 }
                 input::Action::TogglePin => {
                     self.toggle_focused_pin();
@@ -1118,12 +1101,8 @@ impl State {
             return;
         }
         for request in requests {
-            match self
-                .backend
-                .set_output_power(&request.output_name, request.powered)
-            {
+            match self.apply_output_power(&request.output_name, request.powered) {
                 Ok(changed) => {
-                    self.output_power_applied(&request.output_name, request.powered);
                     if changed {
                         info!(
                             output = request.output_name,
@@ -1153,7 +1132,6 @@ impl State {
     ) -> Result<bool, crate::backend::BackendOutputPowerError> {
         let changed = self.backend.set_output_power(output_name, powered)?;
         self.output_power_applied(output_name, powered);
-        self.sync_output_administration();
         Ok(changed)
     }
 

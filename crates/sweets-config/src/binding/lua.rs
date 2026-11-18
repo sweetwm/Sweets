@@ -5,8 +5,9 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use crate::{
     BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, GapsTarget,
     InputSelector, KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange,
-    MonitorPower, RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis,
-    ResizeCorner, ResizeDirection, ResizeMode, SpecialName, StackingToggle,
+    MonitorPower, MonitorPowerTarget, RecentWindowsFilter, RecentWindowsScope,
+    RecentWindowsSelection, ResizeAxis, ResizeCorner, ResizeDirection, ResizeMode, SpecialName,
+    StackingToggle,
     binding::{
         BINDING_ACTION_LIMIT, BindOptions, BindingContext, BindingCooldown, BindingDescription,
         BindingLayout, BindingOptions, DeclaredAction,
@@ -50,6 +51,7 @@ struct ParsedBindingOptions {
     hold: Option<Box<super::hold::DeclaredHold>>,
     spawn: Option<DirectCommand>,
     follow: Option<bool>,
+    monitor: Option<MonitorPowerTarget>,
     all_modes_declared: bool,
 }
 
@@ -231,8 +233,12 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
             if !arguments.is_empty() {
                 return Err(schema_error(format!("{owner} received too many arguments")));
             }
-            let action =
-                with_action_options(parse_action_list(table)?, options.spawn, options.follow)?;
+            let action = with_action_options(
+                parse_action_list(table)?,
+                options.spawn,
+                options.follow,
+                options.monitor,
+            )?;
             return Ok((
                 spec,
                 BindOptions {
@@ -285,7 +291,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
         return Err(schema_error(format!("{owner} received too many arguments")));
     }
     let action = parse_action(&action, argument)?;
-    let action = with_action_options(action, options.spawn, options.follow)?;
+    let action = with_action_options(action, options.spawn, options.follow, options.monitor)?;
     Ok((
         spec,
         BindOptions {
@@ -486,6 +492,15 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
             options.follow = Some(boolean_value(value, "binding option follow")?);
             Ok(())
         }
+        "monitor" => {
+            let selector = monitor_target(value, "monitor_power binding option monitor")?;
+            options.monitor = Some(if selector.connector() == Some("all") {
+                MonitorPowerTarget::All
+            } else {
+                MonitorPowerTarget::Output(selector)
+            });
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown binding option `{key}`"))),
     })?;
     Ok(options)
@@ -495,7 +510,16 @@ fn with_action_options(
     mut action: DeclaredAction,
     spawn: Option<DirectCommand>,
     follow: Option<bool>,
+    monitor: Option<MonitorPowerTarget>,
 ) -> mlua::Result<DeclaredAction> {
+    if let Some(monitor) = monitor {
+        let DeclaredAction::Action(BindingAction::MonitorPower(_, target)) = &mut action else {
+            return Err(schema_error(
+                "binding option monitor is accepted only by an individual monitor_power binding",
+            ));
+        };
+        *target = monitor;
+    }
     if follow.is_some() {
         match &mut action {
             DeclaredAction::Action(
@@ -704,7 +728,10 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
                 ));
             }
         };
-        return Ok(DeclaredAction::Action(BindingAction::MonitorPower(state)));
+        return Ok(DeclaredAction::Action(BindingAction::MonitorPower(
+            state,
+            MonitorPowerTarget::Selected,
+        )));
     }
     if name.eq_ignore_ascii_case("layout") {
         let name = string_value(argument, "layout binding argument")?;
