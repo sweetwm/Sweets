@@ -38,6 +38,7 @@ pub(crate) struct ObservedStatus {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ObservedWindow {
     pub(crate) id: WindowId,
+    pub(crate) parent: Option<WindowId>,
     pub(crate) toplevel_identifier: Option<String>,
     pub(crate) workspace: WorkspaceLocation,
     pub(crate) output: Option<OutputId>,
@@ -674,6 +675,7 @@ mod tests {
             windows: vec![ObservedWindow {
                 toplevel_identifier: None,
                 id: WindowId(1),
+                parent: None,
                 workspace: WorkspaceLocation::Numbered(WorkspaceId(1)),
                 output: None,
                 floating: false,

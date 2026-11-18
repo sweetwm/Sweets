@@ -130,6 +130,7 @@ pub(crate) use x11::X11WindowId;
 #[derive(Clone, Debug)]
 pub(crate) struct ToplevelSnapshot {
     pub(crate) id: crate::desktop::ViewId,
+    pub(crate) parent: Option<crate::desktop::ViewId>,
     pub(crate) surface: WlSurface,
     pub(crate) kind: ViewKind,
     pub(crate) title: Option<String>,
@@ -893,6 +894,7 @@ impl ShellState {
         let workspace = self.desktop.workspace_for_view(view.id())?;
         Some(ToplevelSnapshot {
             id: view.id(),
+            parent: self.desktop.mapped_parent(view.id()),
             surface: view.root_surface().clone(),
             kind: view.kind(),
             title: metadata.title,

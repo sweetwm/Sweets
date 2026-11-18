@@ -15,6 +15,13 @@ struct FocusSnapshot {
 }
 
 impl DesktopState {
+    /// resolves a view's direct managed parent while that parent remains mapped
+    pub(crate) fn mapped_parent(&self, id: ViewId) -> Option<ViewId> {
+        self.view(id)?
+            .parent
+            .filter(|&parent| self.is_mapped(parent))
+    }
+
     /// retains a managed parent for policy, rejecting cycles and overly deep chains
     pub(crate) fn set_view_parent(&mut self, id: ViewId, parent: Option<ViewId>) -> bool {
         let mut ancestor = parent;
