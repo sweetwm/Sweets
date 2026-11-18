@@ -223,6 +223,10 @@ end
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
 
+-- Override general.workspace_move_follow for one binding.
+-- sweets.bind("MOD+Alt+3", "workspace_move", 3, { follow = true })
+-- sweets.bind("MOD+Alt+Shift+3", "workspace_move", 3, { follow = false })
+
 -- Special Workspace
 sweets.bind("MOD+S", "special_toggle")
 sweets.bind("MOD+Shift+S", "special_move")

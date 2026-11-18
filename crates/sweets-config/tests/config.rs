@@ -561,7 +561,7 @@ fn empty_workspace_bindings_and_numbered_spawn_validate() -> Result<(), sweets_c
         loaded
             .bindings()
             .iter()
-            .any(|binding| { binding.action() == &BindingAction::MoveToEmptyWorkspace })
+            .any(|binding| { binding.action() == &BindingAction::MoveToEmptyWorkspace(None) })
     );
     let numbered = loaded
         .bindings()
@@ -629,11 +629,11 @@ fn workspace_previous_binds_without_an_argument() -> Result<(), sweets_config::C
         ),
         (
             "workspace_move_relative_next",
-            BindingAction::MoveToRelativeWorkspace(CycleDirection::Next),
+            BindingAction::MoveToRelativeWorkspace(CycleDirection::Next, None),
         ),
         (
             "workspace_move_relative_prev",
-            BindingAction::MoveToRelativeWorkspace(CycleDirection::Previous),
+            BindingAction::MoveToRelativeWorkspace(CycleDirection::Previous, None),
         ),
     ] {
         let lua = format!(r#"sweets.bind("MOD+Tab", "{name}")"#);
@@ -1404,7 +1404,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
             BindingAction::FocusOutput(_)
                 | BindingAction::MoveToOutput(_)
                 | BindingAction::SwitchWorkspace { .. }
-                | BindingAction::MoveToWorkspace(_)
+                | BindingAction::MoveToWorkspace(..)
         )
     }));
     Ok(())
@@ -2384,7 +2384,7 @@ fn emergency_bindings_can_be_replaced() -> Result<(), sweets_config::ConfigError
     let alt_one = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_1);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(alt_one)]
-            && binding.action() == &BindingAction::MoveToWorkspace(10)
+            && binding.action() == &BindingAction::MoveToWorkspace(10, None)
     }));
     let alt_i = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_i);
     assert!(loaded.bindings().iter().any(|binding| {
@@ -4114,4 +4114,69 @@ fn render_budget_rejects_unusable_values_and_a_known_refresh_overrun()
     }
     assert!(load_source(source(), br#"sweets.monitor("DP-1", { mode = {2560, 1440}, refresh_hz = 144, max_render_time = 7 })"#).is_err());
     Ok(())
+}
+
+#[test]
+fn workspace_move_actions_keep_their_follow_override() -> Result<(), Box<dyn std::error::Error>> {
+    for follow in [None, Some(true), Some(false)] {
+        let options = follow.map_or(String::new(), |follow| format!(", {{ follow = {follow} }}"));
+        for (action, expected) in [
+            (
+                r#""workspace_move", 2"#,
+                BindingAction::MoveToWorkspace(2, follow),
+            ),
+            (
+                r#""workspace_move_column", 2"#,
+                BindingAction::MoveColumnToWorkspace(2, follow),
+            ),
+            (
+                r#""workspace_move_empty""#,
+                BindingAction::MoveToEmptyWorkspace(follow),
+            ),
+            (
+                r#""workspace_move_relative_next""#,
+                BindingAction::MoveToRelativeWorkspace(CycleDirection::Next, follow),
+            ),
+            (
+                r#""workspace_move_relative_prev""#,
+                BindingAction::MoveToRelativeWorkspace(CycleDirection::Previous, follow),
+            ),
+        ] {
+            let lua = format!(r#"sweets.bind("F10", {action}{options})"#);
+            let config = load_source(source(), lua.as_bytes())?;
+            assert!(
+                config
+                    .bindings()
+                    .iter()
+                    .any(|binding| binding.action() == &expected),
+                "{lua}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn workspace_move_follow_rejects_unsupported_options() {
+    for (lua, message) in [
+        (
+            r#"sweets.bind("F10", "workspace_move", 2, { follow = "false" })"#,
+            "boolean",
+        ),
+        (
+            r#"sweets.bind("F10", "workspace", 2, { follow = false })"#,
+            "accepted only by",
+        ),
+        (
+            r#"sweets.bind("F10", { {"workspace_move", 2} }, { follow = false })"#,
+            "action list",
+        ),
+    ] {
+        let error = load_source(source(), lua.as_bytes()).expect_err(lua);
+        assert!(
+            error.to_string().contains("binding option follow"),
+            "{error}"
+        );
+        assert!(error.to_string().contains(message), "{error}");
+    }
 }

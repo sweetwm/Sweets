@@ -1720,8 +1720,9 @@ impl ShellState {
     pub(crate) fn move_focused_to_workspace(
         &mut self,
         workspace: WorkspaceId,
+        follow: Option<bool>,
     ) -> WorkspaceActionOutcome {
-        self.move_to_workspace(workspace, WorkspaceMove::Window)
+        self.move_to_workspace(workspace, WorkspaceMove::Window, follow)
     }
 
     pub(crate) fn can_move_focused_column_to_workspace(&self, workspace: WorkspaceId) -> bool {
@@ -1731,6 +1732,7 @@ impl ShellState {
     pub(crate) fn move_focused_column_to_workspace(
         &mut self,
         workspace: WorkspaceId,
+        follow: Option<bool>,
     ) -> WorkspaceActionOutcome {
         if !self.can_move_focused_column_to_workspace(workspace) {
             return WorkspaceActionOutcome {
@@ -1738,15 +1740,17 @@ impl ShellState {
                 switched: false,
             };
         }
-        self.move_to_workspace(workspace, WorkspaceMove::Column)
+        self.move_to_workspace(workspace, WorkspaceMove::Column, follow)
     }
 
     fn move_to_workspace(
         &mut self,
         workspace: WorkspaceId,
         scope: WorkspaceMove,
+        follow: Option<bool>,
     ) -> WorkspaceActionOutcome {
-        if self.workspace_move_follow {
+        let follow = follow.unwrap_or(self.workspace_move_follow);
+        if follow {
             self.prepare_workspace_switch_intent();
             self.capture_workspace_switch_presentation();
         } else {
@@ -1754,14 +1758,17 @@ impl ShellState {
         }
         let special_was_visible = self.desktop.special_workspace_visible();
         let moved = match scope {
-            WorkspaceMove::Window => self
-                .desktop
-                .move_focused_to_workspace(workspace, self.workspace_move_follow),
+            WorkspaceMove::Window => self.desktop.move_focused_to_workspace(workspace, follow),
             WorkspaceMove::Column => self
                 .desktop
-                .move_focused_column_to_workspace(workspace, self.workspace_move_follow),
+                .move_focused_column_to_workspace(workspace, follow),
         };
         if !moved {
+            debug!(
+                workspace = workspace.number(),
+                ?scope,
+                "refused focused workspace move"
+            );
             self.discard_workspace_switch_intents();
             self.finish_resize_transactions();
             return WorkspaceActionOutcome {
@@ -1769,7 +1776,7 @@ impl ShellState {
                 switched: false,
             };
         }
-        if self.workspace_move_follow {
+        if follow {
             self.settle_window_close_fades();
             self.finish_special_workspace_change(special_was_visible);
             self.finish_workspace_switch_intent();
@@ -1782,7 +1789,7 @@ impl ShellState {
         );
         WorkspaceActionOutcome {
             focus: self.deliver_keyboard_focus(),
-            switched: self.workspace_move_follow,
+            switched: follow,
         }
     }
 

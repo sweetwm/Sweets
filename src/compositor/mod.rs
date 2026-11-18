@@ -602,14 +602,14 @@ impl State {
                         crate::desktop::OutputMoveWorkspace::KeepNumber,
                     );
                 }
-                input::Action::MoveColumnToWorkspace(workspace) => {
-                    self.move_focused_column_to_workspace(workspace);
+                input::Action::MoveColumnToWorkspace(workspace, follow) => {
+                    self.move_focused_column_to_workspace(workspace, follow);
                 }
-                input::Action::MoveToWorkspace(workspace) => {
-                    self.move_focused_to_workspace(workspace);
+                input::Action::MoveToWorkspace(workspace, follow) => {
+                    self.move_focused_to_workspace(workspace, follow);
                 }
-                input::Action::MoveToRelativeWorkspace(direction) => {
-                    self.move_focused_to_relative_workspace(direction);
+                input::Action::MoveToRelativeWorkspace(direction, follow) => {
+                    self.move_focused_to_relative_workspace(direction, follow);
                 }
                 input::Action::Quit { confirm, trigger } => {
                     let style = self.active_config.current().mode_indicator().clone();
@@ -662,7 +662,9 @@ impl State {
                     }
                 }
                 input::Action::SwitchToEmptyWorkspace => self.switch_to_empty_workspace(),
-                input::Action::MoveToEmptyWorkspace => self.move_focused_to_empty_workspace(),
+                input::Action::MoveToEmptyWorkspace(follow) => {
+                    self.move_focused_to_empty_workspace(follow);
+                }
                 input::Action::SwitchRelativeWorkspace(direction) => {
                     self.switch_relative_workspace(direction);
                 }

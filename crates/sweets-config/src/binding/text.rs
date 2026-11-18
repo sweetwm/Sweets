@@ -75,8 +75,10 @@ impl BindingAction {
             Self::SwitchToPreviousWorkspace => "workspace_previous",
             Self::SwitchRelativeWorkspace(CycleDirection::Next) => "workspace_relative_next",
             Self::SwitchRelativeWorkspace(CycleDirection::Previous) => "workspace_relative_prev",
-            Self::MoveToRelativeWorkspace(CycleDirection::Next) => "workspace_move_relative_next",
-            Self::MoveToRelativeWorkspace(CycleDirection::Previous) => {
+            Self::MoveToRelativeWorkspace(CycleDirection::Next, _) => {
+                "workspace_move_relative_next"
+            }
+            Self::MoveToRelativeWorkspace(CycleDirection::Previous, _) => {
                 "workspace_move_relative_prev"
             }
             Self::ToggleFullscreen => "toggle_fullscreen",
@@ -205,9 +207,9 @@ impl BindingAction {
             }
             Self::SwitchWorkspace { .. } => "workspace",
             Self::SwitchToEmptyWorkspace => "workspace_empty",
-            Self::MoveToWorkspace(_) => "workspace_move",
-            Self::MoveColumnToWorkspace(_) => "workspace_move_column",
-            Self::MoveToEmptyWorkspace => "workspace_move_empty",
+            Self::MoveToWorkspace(..) => "workspace_move",
+            Self::MoveColumnToWorkspace(..) => "workspace_move_column",
+            Self::MoveToEmptyWorkspace(_) => "workspace_move_empty",
             Self::ResizeFocused { axis, direction } => match (axis, direction) {
                 (Horizontal, Grow) => "resize_grow",
                 (Horizontal, Shrink) => "resize_shrink",
@@ -270,8 +272,8 @@ impl BindingAction {
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
             Self::FocusWindow { matcher, .. } => Some(without_control(&matcher_text(matcher))),
             Self::SwitchWorkspace { number, .. }
-            | Self::MoveToWorkspace(number)
-            | Self::MoveColumnToWorkspace(number) => Some(number.to_string()),
+            | Self::MoveToWorkspace(number, _)
+            | Self::MoveColumnToWorkspace(number, _) => Some(number.to_string()),
             Self::Tab(crate::TabSelection::Index(index)) => Some(index.to_string()),
             Self::Tab(crate::TabSelection::Cycle(direction)) | Self::TabMove(direction) => Some(
                 match direction {

@@ -189,7 +189,7 @@ impl State {
                 None
             }
             Action::MoveToWorkspace(workspace) => {
-                self.move_focused_to_workspace(workspace_id(workspace)?);
+                self.move_focused_to_workspace(workspace_id(workspace)?, None);
                 None
             }
             Action::MoveWindowToWorkspace(WindowWorkspace {

@@ -336,7 +336,7 @@ pub enum BindingAction {
     },
     SwitchToPreviousWorkspace,
     SwitchRelativeWorkspace(CycleDirection),
-    MoveToRelativeWorkspace(CycleDirection),
+    MoveToRelativeWorkspace(CycleDirection, Option<bool>),
     ToggleFullscreen,
     /// tells the focused window it is fullscreen without moving it
     ToggleWindowedFullscreen,
@@ -397,9 +397,9 @@ pub enum BindingAction {
         spawn: Option<DirectCommand>,
     },
     SwitchToEmptyWorkspace,
-    MoveToWorkspace(u8),
-    MoveColumnToWorkspace(u8),
-    MoveToEmptyWorkspace,
+    MoveToWorkspace(u8, Option<bool>),
+    MoveColumnToWorkspace(u8, Option<bool>),
+    MoveToEmptyWorkspace(Option<bool>),
     ResizeFocused {
         axis: ResizeAxis,
         direction: ResizeDirection,
