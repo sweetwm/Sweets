@@ -445,7 +445,7 @@ impl State {
     ) -> Option<DispatchedAction> {
         self.input.cancel_tap_candidate();
         self.input.cancel_binding_hold();
-        self.input.record_pointer_time(frame.time);
+        self.input.record_scroll_frame(&frame);
         self.reveal_cursor_after_pointer_activity(origin);
         self.note_bindings_overlay_input();
         let target = self.update_pointer_focus_inner(frame.time, false).target;
@@ -924,12 +924,11 @@ impl State {
             let surface = current_protocol_focus
                 .as_ref()
                 .and_then(|focus| focus.wl_surface_owned());
-            let factor = surface
+            let factors = surface
                 .as_ref()
-                .map_or(sweets_config::ScrollFactor::DEFAULT, |surface| {
-                    self.shell.scroll_factor_for_surface(surface)
-                });
-            self.input.set_scroll_focus(focus_id, factor);
+                .map(|surface| self.shell.scroll_factors_for_surface(surface))
+                .unwrap_or_default();
+            self.input.set_scroll_focus(focus_id, factors);
         }
         if current_protocol_focus != previous_protocol_focus {
             self.pointer_focus_will_change();

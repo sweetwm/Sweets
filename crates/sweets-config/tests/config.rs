@@ -2577,6 +2577,58 @@ fn window_rule_scroll_factor_accepts_axis_forms_and_rejects_zero()
 }
 
 #[test]
+fn touchpad_scroll_factor_validates_and_overlays_independently_of_scroll_factor()
+-> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+        sweets.window_rule({ app_id = "scalar", touchpad_scroll_factor = 0.5 })
+        sweets.window_rule({ app_id = "axis", scroll_factor = 0.75, touchpad_scroll_factor = 0.5 })
+        sweets.window_rule({ app_id = "axis", touchpad_scroll_factor = { vertical = 1.5 } })
+        sweets.window_rule({ app_id = "axis", focus = false })
+    "#,
+    )?;
+    let policy = |app| {
+        loaded
+            .resolve_opening_policy(&sweets_config::ViewIdentity::xdg(
+                Some(String::from(app)),
+                None,
+                false,
+                false,
+            ))
+            .expect("valid opening policy")
+    };
+    let scalar = policy("scalar")
+        .touchpad_scroll_factor()
+        .expect("touchpad factor");
+    assert_eq!(scalar.horizontal().as_f64(), 0.5);
+    assert_eq!(scalar.vertical().as_f64(), 0.5);
+    let policy = policy("axis");
+    let axis = policy.touchpad_scroll_factor().expect("touchpad factor");
+    assert_eq!(axis.horizontal().as_f64(), 1.0);
+    assert_eq!(axis.vertical().as_f64(), 1.5);
+    assert_eq!(
+        policy
+            .scroll_factor()
+            .expect("regular factor")
+            .vertical()
+            .as_f64(),
+        0.75
+    );
+
+    for invalid in ["0", "10.1", "0/0", "true", "{diagonal = 1}", "{0.5, 1}"] {
+        let code =
+            format!("sweets.window_rule({{ app_id = 'bad', touchpad_scroll_factor = {invalid} }})");
+        let error = load_source(source(), code.as_bytes()).expect_err("invalid touchpad factor");
+        assert!(
+            error.to_string().contains("touchpad_scroll_factor"),
+            "{error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn sandbox_and_resource_limits_fail_closed() {
     let unavailable = load_source(
         source(),

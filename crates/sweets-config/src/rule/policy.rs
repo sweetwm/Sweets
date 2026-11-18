@@ -202,6 +202,7 @@ pub struct OpeningPolicy {
     pub(crate) on_activate: Option<OnActivate>,
     pub(crate) column_width: Option<crate::ColumnWidth>,
     pub(crate) scroll_factor: Option<crate::ScrollFactor>,
+    pub(crate) touchpad_scroll_factor: Option<crate::ScrollFactor>,
     pub(crate) pinch_factor: Option<crate::PinchFactor>,
     pub(crate) keep_aspect_ratio: Option<bool>,
     pub(crate) remember_geometry: Option<bool>,
@@ -319,6 +320,11 @@ impl OpeningPolicy {
     /// scroll multiplier retained for this window and its popups
     pub fn scroll_factor(&self) -> Option<crate::ScrollFactor> {
         self.scroll_factor
+    }
+
+    /// overrides the window's regular scroll factor for native finger scrolling
+    pub fn touchpad_scroll_factor(&self) -> Option<crate::ScrollFactor> {
+        self.touchpad_scroll_factor
     }
 
     /// sensitivity retained for client pinch gestures on this window and its popups
@@ -448,6 +454,9 @@ impl OpeningPolicy {
         }
         if later.scroll_factor.is_some() {
             self.scroll_factor = later.scroll_factor;
+        }
+        if later.touchpad_scroll_factor.is_some() {
+            self.touchpad_scroll_factor = later.touchpad_scroll_factor;
         }
         if later.pinch_factor.is_some() {
             self.pinch_factor = later.pinch_factor;

@@ -1,5 +1,8 @@
-use smithay::{backend::input::Axis, input::pointer::AxisFrame};
-use sweets_config::{ScrollDirection, ScrollFactor};
+use smithay::{
+    backend::input::{Axis, AxisSource},
+    input::pointer::AxisFrame,
+};
+use sweets_config::{OpeningPolicy, ScrollDirection, ScrollFactor};
 
 /// value of one wheel detent in the `v120` units libinput reports
 const DETENT: i32 = 120;
@@ -83,15 +86,55 @@ fn discrete_delta(axis: Axis, frame: &AxisFrame) -> i32 {
     (amount * f64::from(DETENT) / 15.0) as i32
 }
 
-/// scales the scroll distance a client receives by a device's factor
+/// factors resolved from the protocol pointer recipient's opening rule
+#[derive(Clone, Copy)]
+pub(crate) struct WindowScrollFactors {
+    regular: ScrollFactor,
+    finger: ScrollFactor,
+}
+
+impl Default for WindowScrollFactors {
+    fn default() -> Self {
+        Self {
+            regular: ScrollFactor::DEFAULT,
+            finger: ScrollFactor::DEFAULT,
+        }
+    }
+}
+
+impl WindowScrollFactors {
+    pub(crate) fn from_policy(policy: &OpeningPolicy) -> Self {
+        let regular = policy.scroll_factor().unwrap_or(ScrollFactor::DEFAULT);
+        let finger = policy.touchpad_scroll_factor().unwrap_or(regular);
+        Self { regular, finger }
+    }
+
+    pub(super) fn for_source(&self, source: Option<AxisSource>) -> ScrollFactor {
+        if source == Some(AxisSource::Finger) {
+            self.finger
+        } else {
+            self.regular
+        }
+    }
+}
+
+/// combines device and window factors while carrying fractional wheel units
 #[derive(Default)]
 pub(super) struct ScrollScaler {
+    source: Option<AxisSource>,
     remainder: (f64, f64),
 }
 
 impl ScrollScaler {
     pub(super) fn reset(&mut self) {
         self.remainder = (0.0, 0.0);
+    }
+
+    pub(super) fn record_source(&mut self, source: Option<AxisSource>) {
+        if self.source != source {
+            self.source = source;
+            self.reset();
+        }
     }
 
     pub(super) fn scale(
@@ -137,7 +180,8 @@ mod tests {
     };
     use sweets_config::ScrollDirection;
 
-    use super::{ScrollScaler, ScrollTicks};
+    use super::{ScrollScaler, ScrollTicks, WindowScrollFactors};
+    use crate::input::InputState;
 
     fn wheel(v120: i32) -> AxisFrame {
         AxisFrame::new(InputTime::from_millis(0))
@@ -184,6 +228,83 @@ mod tests {
         sweets_config::ScrollFactor::uniform(
             sweets_config::ScrollAxisFactor::new(value).expect("the test factor is in range"),
         )
+    }
+
+    #[test]
+    fn only_native_finger_scroll_uses_the_touchpad_override() {
+        let config = sweets_config::load_source(
+            "/test/scroll.lua",
+            br#"
+            sweets.window_rule({ app_id = "matched", scroll_factor = 0.75,
+                touchpad_scroll_factor = { horizontal = 0.25 } })
+            sweets.window_rule({ app_id = "fallback", scroll_factor = 0.75 })
+        "#,
+        )
+        .expect("valid rule");
+        let factors = |app| {
+            let identity =
+                sweets_config::ViewIdentity::xdg(Some(String::from(app)), None, false, false);
+            WindowScrollFactors::from_policy(
+                &config
+                    .resolve_opening_policy(&identity)
+                    .expect("opening policy"),
+            )
+        };
+        let mut input = InputState::new(&config);
+        input.window_scroll_factors = factors("matched");
+        let raw = AxisFrame::new(InputTime::from_millis(7))
+            .value(Axis::Horizontal, 16.0)
+            .value(Axis::Vertical, 32.0);
+        let device = uniform(0.5);
+
+        for source in [
+            AxisSource::Wheel,
+            AxisSource::WheelTilt,
+            AxisSource::Continuous,
+        ] {
+            let frame = input.scale_scroll(raw.source(source), device, true);
+            assert_eq!(frame.axis, (6.0, 12.0), "{source:?}");
+        }
+        let finger = raw.source(AxisSource::Finger);
+        assert_eq!(input.scale_scroll(finger, device, true).axis, (2.0, 16.0));
+        assert_eq!(input.scale_scroll(finger, device, false).axis, raw.axis);
+
+        let stop = AxisFrame::new(raw.time)
+            .source(AxisSource::Finger)
+            .stop(Axis::Vertical);
+        let delivered = input.scale_scroll(stop, device, true);
+        assert_eq!(delivered.axis, (0.0, 0.0));
+        assert_eq!(delivered.stop, stop.stop);
+        assert_eq!(delivered.source, stop.source);
+
+        input.window_scroll_factors = factors("fallback");
+        assert_eq!(input.scale_scroll(finger, device, true).axis, (6.0, 12.0));
+    }
+
+    #[test]
+    fn a_source_change_discards_wheel_carry_even_when_the_frame_is_consumed() {
+        let mut input = InputState::new(&sweets_config::Config::default());
+        let small_tick = wheel(1);
+        let device = uniform(0.5);
+        input.record_scroll_frame(&small_tick);
+        assert_eq!(
+            input.scale_scroll(small_tick, device, true).v120,
+            Some((0, 0))
+        );
+        let finger = AxisFrame::new(small_tick.time)
+            .source(AxisSource::Finger)
+            .stop(Axis::Vertical);
+        input.record_scroll_frame(&finger);
+        input.record_scroll_frame(&small_tick);
+        assert_eq!(
+            input.scale_scroll(small_tick, device, true).v120,
+            Some((0, 0))
+        );
+        input.record_scroll_frame(&small_tick);
+        assert_eq!(
+            input.scale_scroll(small_tick, device, true).v120,
+            Some((0, 1))
+        );
     }
 
     #[test]
