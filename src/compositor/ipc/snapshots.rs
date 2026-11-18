@@ -608,13 +608,18 @@ fn window_snapshot(
     group: Option<crate::desktop::GroupMembership>,
     toplevel_identifier: Option<&str>,
 ) -> WindowSnapshot {
+    let (kind, pid) = match snapshot.kind {
+        crate::shell::ViewKind::Xdg => (
+            WindowKind::Xdg,
+            crate::protocol::surface_client_pid(&snapshot.surface),
+        ),
+        crate::shell::ViewKind::X11 => (WindowKind::X11, None),
+    };
     WindowSnapshot {
         id: WindowId(snapshot.id.number()),
         toplevel_identifier: toplevel_identifier.map(str::to_owned),
-        kind: match snapshot.kind {
-            crate::shell::ViewKind::Xdg => WindowKind::Xdg,
-            crate::shell::ViewKind::X11 => WindowKind::X11,
-        },
+        kind,
+        pid,
         title: snapshot.title.as_deref().map(bounded),
         app_id: snapshot.app_id.as_deref().map(bounded),
         class: snapshot.class.as_deref().map(bounded),

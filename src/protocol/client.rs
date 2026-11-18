@@ -79,6 +79,14 @@ pub(crate) fn surface_client_scale(surface: &WlSurface) -> f64 {
         .unwrap_or(1.0)
 }
 
+/// the connecting client's cached PID, for inspection
+pub(crate) fn surface_client_pid(surface: &WlSurface) -> Option<i32> {
+    let client = surface.client()?;
+    let process = client.get_data::<ConnectionData>()?.process.as_ref()?;
+    let pid = process.pid();
+    (pid > 0).then_some(pid)
+}
+
 impl State {
     pub(crate) fn disconnect_surface_clients(&self) -> usize {
         let mut clients = Vec::<Client>::new();
