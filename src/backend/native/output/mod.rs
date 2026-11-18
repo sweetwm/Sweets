@@ -25,7 +25,10 @@ use super::{
     planes::PlanePolicyInputs,
     profile::RenderProfiler,
 };
-use crate::rendering::{CursorSnapshot, OutputSceneRenderer, color::HdrComposition};
+use crate::{
+    frame::PlaneAssignment,
+    rendering::{CursorSnapshot, OutputSceneRenderer, color::HdrComposition},
+};
 
 mod colorimetry;
 mod hdr;
@@ -38,7 +41,7 @@ pub(super) use rgb_range::supports_rgb_range;
 type ScanoutCompositor = DrmCompositor<
     GbmAllocator<DrmDeviceFd>,
     GbmFramebufferExporter<DrmDeviceFd>,
-    OutputPresentationFeedback,
+    NativeFrame,
     DrmDeviceFd,
 >;
 
@@ -77,11 +80,15 @@ pub(super) struct InitialOutputState {
 }
 
 pub(crate) struct FrameCompletion {
-    pub(crate) submitted: bool,
+    pub(crate) frame: Option<NativeFrame>,
     pub(crate) secure: bool,
     pub(crate) adaptive_sync: bool,
     pub(crate) redraw_pending: bool,
-    pub(crate) presentation_feedback: Option<OutputPresentationFeedback>,
+}
+
+pub(crate) struct NativeFrame {
+    pub(crate) presentation_feedback: OutputPresentationFeedback,
+    pub(crate) planes: PlaneAssignment,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,13 +1,15 @@
 use std::time::Duration;
 
 use smithay::output::Output;
-use sweets_ipc::{FrameClockSnapshot as IpcFrameClockSnapshot, OutputId};
+use sweets_ipc::{FrameClockSnapshot as IpcFrameClockSnapshot, OutputId, PrimaryPlane};
 
 use super::State;
-use crate::frame::{FrameClock, FrameCycleKind};
+use crate::frame::{FrameClock, FrameCycleKind, PlaneAssignment};
 
 mod callbacks;
 mod deadline;
+#[cfg(test)]
+mod tests;
 pub(crate) use deadline::RenderTimerUpdate;
 mod unfocused;
 
@@ -39,6 +41,8 @@ pub(in crate::protocol) struct OutputFrameState {
     pending_timer_update: Option<FrameTimerUpdate>,
     submissions: u64,
     presentations: u64,
+    last_planes: Option<PlaneAssignment>,
+    direct_scanout_frames: u64,
     estimated_cycles: u64,
     callbacks_sent: u64,
     fifo_barriers_signaled: u64,
@@ -60,6 +64,8 @@ impl OutputFrameState {
             pending_timer_update: None,
             submissions: 0,
             presentations: 0,
+            last_planes: None,
+            direct_scanout_frames: 0,
             estimated_cycles: 0,
             callbacks_sent: 0,
             fifo_barriers_signaled: 0,
@@ -111,7 +117,13 @@ impl OutputFrameState {
         self.clock.submitted(now)
     }
 
-    fn presented(&mut self, output_name: &str, at: Duration, sequence: Option<u64>) {
+    fn presented(
+        &mut self,
+        output_name: &str,
+        at: Duration,
+        sequence: Option<u64>,
+        planes: Option<PlaneAssignment>,
+    ) {
         if self.deadline.presented(at, self.clock.refresh_interval()) {
             tracing::debug!(
                 output = output_name,
@@ -119,6 +131,12 @@ impl OutputFrameState {
             );
         }
         self.presentations = self.presentations.saturating_add(1);
+        if let Some(planes) = planes {
+            self.last_planes = Some(planes);
+            if planes.primary == PrimaryPlane::DirectScanout {
+                self.direct_scanout_frames = self.direct_scanout_frames.saturating_add(1);
+            }
+        }
         self.clock.presented(at, sequence);
     }
 
@@ -200,6 +218,9 @@ impl OutputFrameState {
             callback_sequence: clock.callback_sequence,
             submissions: self.submissions,
             presentations: self.presentations,
+            primary_plane: self.last_planes.map(|planes| planes.primary),
+            cursor_plane: self.last_planes.and_then(|planes| planes.cursor),
+            direct_scanout_frames: self.last_planes.map(|_| self.direct_scanout_frames),
             estimated_cycles: self.estimated_cycles,
             callbacks_sent: self.callbacks_sent,
             fifo_barriers_signaled: self.fifo_barriers_signaled,
@@ -235,6 +256,7 @@ impl State {
         output: &Output,
         at: Duration,
         sequence: Option<u64>,
+        planes: Option<PlaneAssignment>,
     ) {
         let drag_paces = self.drag_scroll_paces_output(&output.name());
         if let Some(registered) = self
@@ -242,7 +264,9 @@ impl State {
             .iter_mut()
             .find(|registered| registered.output == *output)
         {
-            registered.frame.presented(&output.name(), at, sequence);
+            registered
+                .frame
+                .presented(&output.name(), at, sequence, planes);
             if drag_paces {
                 registered.frame.schedule_no_damage(&output.name(), at);
             }

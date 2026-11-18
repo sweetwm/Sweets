@@ -451,18 +451,19 @@ impl State {
             DrmEventTime::Monotonic(_) | DrmEventTime::Realtime(_) => None,
         });
         let time = known_time.unwrap_or_else(crate::frame::monotonic_now);
-        if completion.submitted {
+        if let Some(frame) = &completion.frame {
             self.output_frame_presented(
                 &output,
                 time,
                 metadata.map(|metadata| metadata.sequence as u64),
+                Some(frame.planes),
             );
             self.confirm_native_recovery_presentation(&output.name(), loop_handle);
         }
         if completion.secure {
             self.session_lock_output_presented(&output);
         }
-        if let Some(mut feedback) = completion.presentation_feedback {
+        if let Some(mut frame) = completion.frame {
             let refresh = output.current_mode().map_or(Refresh::Unknown, |mode| {
                 let interval = std::time::Duration::from_nanos(
                     1_000_000_000_000_u64 / mode.refresh.max(1) as u64,
@@ -479,7 +480,9 @@ impl State {
             if known_time.is_some() {
                 flags.insert(wp_presentation_feedback::Kind::HwClock);
             }
-            feedback.presented::<_, Monotonic>(time, refresh, sequence, flags);
+            frame
+                .presentation_feedback
+                .presented::<_, Monotonic>(time, refresh, sequence, flags);
         }
         // the vblank path is the compositor's ordinary steady-state redraw, so it observes the same
         // mid-swap hold as the request funnel: a released round whose last commits are still queued
