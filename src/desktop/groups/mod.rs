@@ -135,7 +135,9 @@ impl DesktopState {
         })
     }
 
+    /// Applies tab settings and reports whether existing tabs need a refresh.
     pub(crate) fn replace_tabs(&mut self, tabs: sweets_config::TabsConfig) -> bool {
+        self.tabs.replace_opening_policy(&tabs);
         if self.tabs == tabs {
             return false;
         }

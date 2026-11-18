@@ -141,7 +141,7 @@ impl DesktopState {
             }
             return view
                 .opening_group
-                .is_some_and(|group| special.selected_members.contains(&group.after));
+                .is_some_and(|group| special.selected_members.contains(&group.anchor));
         }
         false
     }

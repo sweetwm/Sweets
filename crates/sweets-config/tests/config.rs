@@ -3914,7 +3914,7 @@ fn the_power_key_is_seen_wherever_it_is_bound() -> Result<(), sweets_config::Con
 #[test]
 fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(source(), br##"
-        sweets.tabs({ new_window = "group", height = 30, gap = 6, spacing = 8, corner_radius = 8, hide_when_single = true,
+        sweets.tabs({ new_window = "group", new_tab_position = "end", height = 30, gap = 6, spacing = 8, corner_radius = 8, hide_when_single = true,
             middle_click_close = false, scroll_to_switch = false,
             border = { width = 3, color = {"#00FFFF80", "#FF00FF80", angle = 45} },
             colors = { focused = {"#FF000080", "#00FF0080", angle = 90}, active = "#aaaaaa", inactive = "#222222", urgent = "#ffff00" } })
@@ -3928,6 +3928,14 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
     assert_eq!(
         loaded.tabs().new_window(),
         sweets_config::TabNewWindow::Group
+    );
+    assert_eq!(
+        loaded.tabs().new_tab_position(),
+        sweets_config::NewTabPosition::End
+    );
+    assert_eq!(
+        sweets_config::TabsConfig::default().new_tab_position(),
+        sweets_config::NewTabPosition::Next
     );
     assert_eq!(loaded.tabs().height(), 30);
     assert_eq!(loaded.tabs().gap(), 6);
@@ -3952,6 +3960,8 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
     for invalid in [
         "sweets.tabs({new_window = true})",
         "sweets.tabs({new_window = 'tab'})",
+        "sweets.tabs({new_tab_position = true})",
+        "sweets.tabs({new_tab_position = 'last'})",
         "sweets.window_rule({app_id='app', group=1})",
         "sweets.tabs({height = 0})",
         "sweets.tabs({gap = 65})",

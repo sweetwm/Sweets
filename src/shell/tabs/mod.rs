@@ -21,10 +21,17 @@ impl ShellState {
         self.close_toplevel_by_id(id);
     }
 
-    pub(crate) fn replace_tabs_paints(&mut self, config: sweets_config::TabsConfig) {
-        self.desktop.replace_tabs(config.clone());
+    pub(crate) fn replace_tabs_paints(
+        &mut self,
+        config: sweets_config::TabsConfig,
+        icon_theme_changed: bool,
+    ) -> bool {
+        if !self.desktop.replace_tabs(config.clone()) && !icon_theme_changed {
+            return false;
+        }
         self.replace_presented_tab_paints(config);
         self.forget_tab_fades();
+        true
     }
 
     pub(crate) fn focus_tab(&mut self, id: ViewId) -> Option<KeyboardFocusChange> {

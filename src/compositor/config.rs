@@ -322,13 +322,12 @@ impl State {
         let struts_changed = candidate.layout().struts() != previous.layout().struts();
         let icon_theme_changed =
             candidate.general().icon_theme() != previous.general().icon_theme();
-        let tabs_changed = candidate.tabs() != previous.tabs() || icon_theme_changed;
-        let tabs_geometry_changed = candidate.tabs().height() != previous.tabs().height()
-            || candidate.tabs().gap() != previous.tabs().gap()
-            || candidate.tabs().hide_when_single() != previous.tabs().hide_when_single();
-        if tabs_changed && !tabs_geometry_changed {
-            self.replace_tabs_paints(candidate.tabs());
-        }
+        let tabs = candidate.tabs();
+        let previous_tabs = previous.tabs();
+        let tabs_changed = tabs != previous_tabs || icon_theme_changed;
+        let tabs_geometry_changed = tabs.height() != previous_tabs.height()
+            || tabs.gap() != previous_tabs.gap()
+            || tabs.hide_when_single() != previous_tabs.hide_when_single();
         let overview_changed = candidate.overview() != previous.overview();
         let scrolling_changed = candidate.scrolling() != previous.scrolling();
         let border_changed = candidate.border() != previous.border();
@@ -599,6 +598,14 @@ impl State {
         if layout_cycle_changed {
             self.replace_layout_cycle(candidate.layout().cycle());
         }
+        let layout_tabs = if tabs_geometry_changed {
+            Some(tabs)
+        } else {
+            if tabs_changed {
+                self.replace_tabs_paints(tabs, icon_theme_changed);
+            }
+            None
+        };
         let visible_layout_changed = (default_layout_changed
             || master_default_changed
             || master_position_default_changed
@@ -625,7 +632,7 @@ impl State {
                 struts: struts_changed.then(|| candidate.layout().struts()),
                 border: border_changed.then(|| candidate.border()),
                 layout_styles: layout_styles_changed.then(|| candidate.layout_styles()),
-                tabs: tabs_geometry_changed.then(|| candidate.tabs()),
+                tabs: layout_tabs,
                 scrolling: scrolling_changed.then(|| candidate.scrolling()),
                 output_overrides: monitor_rules_changed.then(|| {
                     crate::desktop::OutputOverrides::from_resolved_rules(

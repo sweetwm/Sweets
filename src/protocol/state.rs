@@ -538,15 +538,15 @@ impl State {
             .prepare_window_relayout_frame(sampled_at, ready_outputs)
     }
 
-    /// advances every live border crossfade.
-    ///
-    /// per turn rather than per output: a window's border is the same colour on
-    /// every output it is drawn on
-    pub(crate) fn replace_tabs_paints(&mut self, tabs: sweets_config::TabsConfig) {
-        self.shell.replace_tabs_paints(tabs);
-        self.redraw_requested = true;
+    pub(crate) fn replace_tabs_paints(
+        &mut self,
+        tabs: sweets_config::TabsConfig,
+        icon_theme_changed: bool,
+    ) {
+        self.redraw_requested |= self.shell.replace_tabs_paints(tabs, icon_theme_changed);
     }
 
+    /// advances border crossfades once per turn across all outputs
     pub(crate) fn prepare_border_frame(&mut self, sampled_at: std::time::Duration) -> bool {
         let captured = self.captured_view_ids();
         self.shell.prepare_border_frame(sampled_at, &captured)
