@@ -53,6 +53,7 @@ mod workspace;
 pub(crate) use workspace::{WorkspaceMoveError, WorkspaceMoveTarget, WorkspacePreview};
 
 pub(crate) use floating::{AspectRatio, FloatingMove, FloatingPresetError, GrabKind, ResizeEdge};
+pub(crate) use layout_config::WorkspaceLayoutUpdate;
 pub(crate) use navigation::{CycleDirection, Direction};
 pub(crate) use opening::WorkspaceFloatingDefaults;
 pub(crate) use output::{
@@ -92,12 +93,6 @@ pub(crate) enum WorkspaceRef {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct SpecialId(u16);
-
-impl SpecialId {
-    fn number(self) -> u16 {
-        self.0
-    }
-}
 
 /// one named special workspace and the desktop state it owns
 #[derive(Clone)]

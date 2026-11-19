@@ -1,7 +1,7 @@
 //! the output and workspace levels of the appearance override chain
 
 use super::{DesktopState, ViewMode, WorkspaceRecord, WorkspaceRef};
-use crate::layout::{LayoutEdges, LayoutGaps, LayoutKind, StyleLayer};
+use crate::layout::{LayoutEdges, LayoutGaps, StyleLayer};
 
 /// what one connected output overrides, resolved from its monitor rule
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -55,7 +55,7 @@ impl OutputOverrides {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct WorkspaceOverride {
     style: StyleLayer,
-    layout: Option<LayoutKind>,
+    layout: sweets_config::WorkspaceLayoutOverride,
     open_as_floating: bool,
     name: Option<String>,
 }
@@ -73,7 +73,7 @@ impl WorkspaceOverrides {
             if let Some(entry) = overrides.entry_mut(rule.number()) {
                 *entry = WorkspaceOverride {
                     style: StyleLayer::from_config(rule.style()),
-                    layout: rule.layout(),
+                    layout: rule.layout_settings(),
                     open_as_floating: rule.open_as_floating().unwrap_or(false),
                     name: rule.name().map(str::to_owned),
                 };
@@ -96,6 +96,23 @@ impl WorkspaceOverrides {
         self.get(number).is_some_and(|entry| entry.open_as_floating)
     }
 
+    pub(super) fn layout_for(
+        &self,
+        workspace: WorkspaceRef,
+    ) -> sweets_config::WorkspaceLayoutOverride {
+        workspace
+            .numbered()
+            .and_then(|id| self.get(id.number()))
+            .map_or_else(Default::default, |entry| entry.layout)
+    }
+
+    pub(super) fn style_for(&self, workspace: WorkspaceRef) -> StyleLayer {
+        workspace
+            .numbered()
+            .and_then(|id| self.get(id.number()))
+            .map_or_else(Default::default, |entry| entry.style)
+    }
+
     pub(super) fn opening_floating_defaults(
         &self,
     ) -> [bool; sweets_config::WORKSPACE_COUNT_MAX as usize] {
@@ -109,13 +126,16 @@ impl WorkspaceOverrides {
     }
 
     #[cfg(test)]
-    pub(crate) fn test(entries: &[(u8, StyleLayer, Option<LayoutKind>)]) -> Self {
+    pub(crate) fn test(entries: &[(u8, StyleLayer, Option<crate::layout::LayoutKind>)]) -> Self {
         let mut overrides = Self::default();
         for (number, style, layout) in entries {
             if let Some(entry) = overrides.entry_mut(*number) {
                 *entry = WorkspaceOverride {
                     style: *style,
-                    layout: *layout,
+                    layout: sweets_config::WorkspaceLayoutOverride {
+                        layout: *layout,
+                        ..Default::default()
+                    },
                     open_as_floating: false,
                     name: None,
                 };
@@ -142,48 +162,12 @@ impl DesktopState {
         !self.outputs.is_empty()
     }
 
-    /// installs the workspace level, moving unoverridden workspaces to their layout
+    #[cfg(test)]
     pub(crate) fn replace_workspace_overrides(&mut self, overrides: WorkspaceOverrides) -> bool {
-        if self.workspace_overrides == overrides {
-            return false;
-        }
-        let layout_or_style_changed = self
-            .workspace_overrides
-            .0
-            .iter()
-            .zip(overrides.0.iter())
-            .any(|(before, after)| before.layout != after.layout || before.style != after.style);
-        self.workspace_overrides = overrides;
-        if !layout_or_style_changed {
-            return false;
-        }
-        let default_layout = self.default_layout;
-        for workspace in self
-            .workspaces
-            .iter_mut()
-            .filter(|workspace| !workspace.layout_overridden)
-        {
-            let number = workspace.id.numbered().map_or(0, |id| id.number());
-            workspace.layout = self
-                .workspace_overrides
-                .get(number)
-                .and_then(|entry| entry.layout)
-                .unwrap_or(default_layout);
-        }
-        self.retile_shown_workspaces();
-        !self.outputs.is_empty()
-    }
-
-    /// the layout a numbered workspace starts in and returns to on reload
-    pub(super) fn configured_layout(&self, workspace: WorkspaceRef) -> LayoutKind {
-        workspace
-            .numbered()
-            .and_then(|id| {
-                self.workspace_overrides
-                    .get(id.number())
-                    .and_then(|entry| entry.layout)
-            })
-            .unwrap_or(self.default_layout)
+        self.update_workspace_layouts(super::WorkspaceLayoutUpdate {
+            overrides: Some(overrides),
+            ..Default::default()
+        })
     }
 
     /// the reserved margin one output removes from its work area
@@ -242,14 +226,7 @@ impl DesktopState {
             .and_then(|name| self.output_overrides.get(name))
             .map(|entry| entry.style)
             .unwrap_or_default();
-        let place = workspace
-            .numbered()
-            .and_then(|id| {
-                self.workspace_overrides
-                    .get(id.number())
-                    .map(|entry| entry.style)
-            })
-            .unwrap_or_default();
+        let place = self.workspace_overrides.style_for(workspace);
         [output, place]
     }
 

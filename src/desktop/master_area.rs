@@ -75,28 +75,11 @@ impl DesktopState {
         true
     }
 
-    /// installs the configured master count on every workspace that has not
-    /// changed its own
+    #[cfg(test)]
     pub(crate) fn update_default_master_count(&mut self, count: MasterCount) -> bool {
-        self.default_master_count = count;
-        let mut retile = Vec::new();
-        let records = self.workspaces.iter_mut().chain(
-            self.specials
-                .iter_mut()
-                .map(|special| &mut special.workspace),
-        );
-        for record in records.filter(|record| !record.master_count_overridden) {
-            if record.master_count == count {
-                continue;
-            }
-            record.master_count = count;
-            if reads_master_count(record.layout) {
-                retile.push(record.id);
-            }
-        }
-        for workspace in &retile {
-            self.retile_workspace(*workspace);
-        }
-        !retile.is_empty()
+        self.update_workspace_layouts(super::WorkspaceLayoutUpdate {
+            master_count: Some(count),
+            ..Default::default()
+        })
     }
 }

@@ -4,10 +4,10 @@ use mlua::{Lua, Table, Value};
 
 use super::{
     ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,
-    StripDirection,
 };
 use crate::lua::{
     Candidate, boolean_value, for_each_field, number_value, schema_error, string_value,
+    strip_direction_value,
 };
 
 pub(crate) fn install(
@@ -101,10 +101,7 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             Ok(())
         }
         "direction" => {
-            let text = string_value(value, "scrolling.direction")?;
-            let direction = StripDirection::parse(&text).ok_or_else(|| {
-                schema_error("scrolling.direction must be right, left, down, or up")
-            })?;
+            let direction = strip_direction_value(value, "scrolling.direction")?;
             let policy = config.scrolling().with_direction(direction);
             *config.scrolling_mut() = policy;
             Ok(())

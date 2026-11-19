@@ -151,7 +151,7 @@ pub enum StripDirection {
 }
 
 impl StripDirection {
-    fn parse(name: &str) -> Option<Self> {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
         match name {
             "right" => Some(Self::Right),
             "left" => Some(Self::Left),

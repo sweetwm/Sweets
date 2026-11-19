@@ -243,6 +243,49 @@ fn workspace_names_are_printable_bounded_labels() -> Result<(), sweets_config::C
 }
 
 #[test]
+fn workspace_layout_values_use_the_global_field_limits() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.workspace(1, { master = 10, master_count = 16 })
+            sweets.workspace(2, { master_position = "bottom" })
+            sweets.workspace(3, { direction = "down" })
+        "#,
+    )?;
+    let rules = config.workspace_rules();
+    assert_eq!(rules[0].layout_settings().master_percent, Some(10));
+    assert_eq!(
+        rules[0]
+            .layout_settings()
+            .master_count
+            .map(sweets_config::MasterCount::get),
+        Some(16)
+    );
+    assert_eq!(
+        rules[1].layout_settings().master_position,
+        Some(sweets_config::MasterPosition::Bottom)
+    );
+    assert_eq!(
+        rules[2].layout_settings().direction,
+        Some(sweets_config::StripDirection::Down)
+    );
+    for field in [
+        "master = 9",
+        "master = 91",
+        "master = 30.5",
+        "master_count = 0",
+        "master_count = 17",
+        "master_count = '2'",
+        "master_position = 'down'",
+        "direction = 'top'",
+    ] {
+        let lua = format!("sweets.workspace(1, {{ {field} }})");
+        assert!(load_source(source(), lua.as_bytes()).is_err(), "{field}");
+    }
+    Ok(())
+}
+
+#[test]
 fn workspace_floating_default_accepts_boolean_only() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(
         source(),

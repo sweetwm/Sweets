@@ -1,6 +1,5 @@
 use crate::desktop::{
-    DesktopState, ViewId, ViewMode, ViewPresentation, WorkspaceId, WorkspaceRecord, WorkspaceRef,
-    floating,
+    DesktopState, ViewId, ViewMode, ViewPresentation, WorkspaceId, WorkspaceRef, floating,
 };
 
 impl DesktopState {
@@ -107,14 +106,8 @@ impl DesktopState {
                 .filter(|workspace| workspace.number() == number)
                 .collect::<Vec<_>>();
             if candidates.is_empty() {
-                self.workspaces.push(WorkspaceRecord::new(
-                    WorkspaceId::shared(number).into(),
-                    self.configured_layout(WorkspaceId::shared(number).into()),
-                    self.default_master_ratio,
-                    self.default_master_count,
-                    self.default_master_position,
-                    self.scrolling.direction(),
-                ));
+                self.workspaces
+                    .push(self.new_configured_workspace(WorkspaceId::shared(number).into()));
                 continue;
             }
             let Some(fallback_primary) = candidates.first().copied() else {

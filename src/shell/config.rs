@@ -185,24 +185,23 @@ impl ShellState {
             self.forget_border_fades();
         }
         self.capture_resize_presentation();
-        let mut desktop_changed = self.desktop.update_layout_config(
-            layout,
-            master_percent.map(crate::layout::MasterRatio::new),
-            master_position.map(crate::layout::MasterPosition::from),
+        let mut desktop_changed =
+            self.desktop
+                .update_workspace_layouts(crate::desktop::WorkspaceLayoutUpdate {
+                    layout,
+                    master_ratio: master_percent.map(crate::layout::MasterRatio::new),
+                    master_position: master_position.map(crate::layout::MasterPosition::from),
+                    master_count: master_count.map(crate::layout::MasterCount::from),
+                    scrolling,
+                    overrides: workspace_overrides,
+                });
+        desktop_changed |= self.desktop.update_layout_styles(
             gaps.map(crate::layout::LayoutGaps::from_config),
             border.map(crate::layout::LayoutBorder::from_config),
             layout_styles.map(crate::layout::LayoutStyleOverrides::from_config),
         );
         if let Some(tabs) = tabs {
             desktop_changed |= self.desktop.replace_tabs(tabs);
-        }
-        if let Some(scrolling) = scrolling {
-            desktop_changed |= self.desktop.replace_scrolling(scrolling);
-        }
-        if let Some(count) = master_count {
-            desktop_changed |= self
-                .desktop
-                .update_default_master_count(crate::layout::MasterCount::from(count));
         }
         if let Some(enabled) = center_when_single_stack {
             desktop_changed |= self.desktop.replace_center_when_single_stack(enabled);
@@ -214,9 +213,6 @@ impl ShellState {
         }
         if let Some(overrides) = output_overrides {
             desktop_changed |= self.desktop.replace_output_overrides(overrides);
-        }
-        if let Some(overrides) = workspace_overrides {
-            desktop_changed |= self.desktop.replace_workspace_overrides(overrides);
         }
         if !desktop_changed {
             self.finish_resize_transactions();

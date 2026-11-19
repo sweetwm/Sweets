@@ -215,6 +215,8 @@ sweets.bind("MOD+Shift+Up", "move_up")
 sweets.bind("MOD+Shift+Down", "move_down")
 
 -- Workspace
+-- sweets.workspace(2, { layout = "tile", master = 65, master_count = 2, master_position = "top" })
+-- sweets.workspace(5, { layout = "scrolling", direction = "down" })
 for _, binding in ipairs({
     { "H",     "left" },
     { "L",     "right" },

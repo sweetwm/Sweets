@@ -292,14 +292,7 @@ impl DesktopState {
                 if self.workspace(id.into()).is_some() {
                     continue;
                 }
-                let mut workspace = super::super::WorkspaceRecord::new(
-                    id.into(),
-                    self.configured_layout(id.into()),
-                    self.default_master_ratio,
-                    self.default_master_count,
-                    self.default_master_position,
-                    self.scrolling.direction(),
-                );
+                let mut workspace = self.new_configured_workspace(id.into());
                 workspace.home_output = Some(output.id);
                 workspace.last_bounds = Some(output.work_area);
                 self.workspaces.push(workspace);

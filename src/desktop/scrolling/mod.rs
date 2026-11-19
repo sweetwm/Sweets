@@ -110,40 +110,12 @@ impl DesktopState {
         self.update_strip_gesture(gesture, 0.0)
     }
 
+    #[cfg(test)]
     pub(crate) fn replace_scrolling(&mut self, config: sweets_config::ScrollingConfig) -> bool {
-        if self.scrolling == config {
-            return false;
-        }
-        let replaced = std::mem::replace(&mut self.scrolling, config);
-        let ids = self
-            .workspaces
-            .iter()
-            .map(|workspace| workspace.id)
-            .chain(self.special_refs())
-            .collect::<Vec<_>>();
-        let mut scrolling = Vec::new();
-        for id in ids {
-            let Some(workspace) = self.workspace_mut(id) else {
-                continue;
-            };
-            let before = replaced.with_direction(workspace.strip_direction);
-            // a cycled direction is a runtime override, like master position
-            if !workspace.strip_direction_overridden {
-                workspace.strip_direction = config.direction();
-            }
-            let after = config.with_direction(workspace.strip_direction);
-            if workspace.layout == LayoutKind::Scrolling && before.places_differently(after) {
-                scrolling.push(id);
-            }
-        }
-        for workspace in &scrolling {
-            self.retile_workspace(*workspace);
-            // a new width moves every column, so keep the focused one in view
-            if let Some(focused) = self.workspace(*workspace).and_then(|record| record.focused) {
-                self.reveal_view(focused);
-            }
-        }
-        !scrolling.is_empty()
+        self.update_workspace_layouts(super::WorkspaceLayoutUpdate {
+            scrolling: Some(config),
+            ..Default::default()
+        })
     }
 
     pub(super) fn scrolling_slots(

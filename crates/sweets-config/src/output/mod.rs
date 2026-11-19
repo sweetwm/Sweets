@@ -259,13 +259,23 @@ impl MonitorRule {
     }
 }
 
+/// Layout defaults declared by a numbered workspace.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct WorkspaceLayoutOverride {
+    pub layout: Option<crate::LayoutKind>,
+    pub master_percent: Option<u8>,
+    pub master_count: Option<crate::MasterCount>,
+    pub master_position: Option<crate::MasterPosition>,
+    pub direction: Option<crate::StripDirection>,
+}
+
 /// what one numbered workspace declares: a monitor home, a layout, overrides
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorkspaceRule {
     number: u8,
     name: Option<String>,
     monitors: Vec<MonitorSelector>,
-    layout: Option<crate::LayoutKind>,
+    layout: WorkspaceLayoutOverride,
     open_as_floating: Option<bool>,
     style: crate::StyleOverride,
 }
@@ -275,7 +285,7 @@ impl WorkspaceRule {
         number: u8,
         name: Option<String>,
         monitors: Vec<MonitorSelector>,
-        layout: Option<crate::LayoutKind>,
+        layout: WorkspaceLayoutOverride,
         open_as_floating: Option<bool>,
         style: crate::StyleOverride,
     ) -> Self {
@@ -306,6 +316,11 @@ impl WorkspaceRule {
 
     /// the layout this workspace starts in, or layout.default when omitted
     pub fn layout(&self) -> Option<crate::LayoutKind> {
+        self.layout.layout
+    }
+
+    /// Layout settings that override the global defaults for this number.
+    pub fn layout_settings(&self) -> WorkspaceLayoutOverride {
         self.layout
     }
 
@@ -409,7 +424,7 @@ impl OutputBuilder {
         let number = rule.number();
         if rule.name.is_none()
             && rule.monitors.is_empty()
-            && rule.layout.is_none()
+            && rule.layout == WorkspaceLayoutOverride::default()
             && rule.open_as_floating.is_none()
             && rule.style.is_empty()
         {

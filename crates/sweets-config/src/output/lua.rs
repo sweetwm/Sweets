@@ -5,9 +5,12 @@ use mlua::{Lua, MultiValue, Table, Value};
 use crate::{
     AdaptiveSyncMode, LayoutKind, MonitorDescription, MonitorMode, MonitorModeRequest, MonitorRule,
     MonitorScale, MonitorScaleRequest, MonitorSelector, MonitorTransform, RgbRange, SdrBrightness,
-    StyleOverride, WorkspaceRule,
+    StyleOverride, WorkspaceLayoutOverride, WorkspaceRule,
     edges::edges_value,
-    lua::{Candidate, boolean_value, integer_value, schema_error, string_value},
+    lua::{
+        Candidate, boolean_value, integer_value, master_count_value, master_percent_value,
+        master_position_value, schema_error, string_value, strip_direction_value,
+    },
     output::FRACTIONAL_SCALE_DENOMINATOR,
     style::lua::parse_section,
 };
@@ -319,7 +322,7 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
     )?;
     let mut name = None;
     let mut monitors = Vec::new();
-    let mut layout = None;
+    let mut layout = WorkspaceLayoutOverride::default();
     let mut open_as_floating = None;
     let mut style = StyleOverride::default();
     for_each_string_field(table, "workspace", |key, value| match key.as_str() {
@@ -343,9 +346,26 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
         }
         "layout" => {
             let name = string_value(value, "workspace layout")?;
-            layout = Some(LayoutKind::parse(&name).ok_or_else(|| {
+            layout.layout = Some(LayoutKind::parse(&name).ok_or_else(|| {
                 schema_error(format!("unknown layout `{name}` in sweets.workspace"))
             })?);
+            Ok(())
+        }
+        "master" => {
+            layout.master_percent = Some(master_percent_value(value, "workspace.master")?);
+            Ok(())
+        }
+        "master_count" => {
+            layout.master_count = Some(master_count_value(value, "workspace.master_count")?);
+            Ok(())
+        }
+        "master_position" => {
+            layout.master_position =
+                Some(master_position_value(value, "workspace.master_position")?);
+            Ok(())
+        }
+        "direction" => {
+            layout.direction = Some(strip_direction_value(value, "workspace.direction")?);
             Ok(())
         }
         "open_as_floating" => {
