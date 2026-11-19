@@ -1,6 +1,8 @@
 //! scrolling layout geometry
 
-use sweets_config::{ColumnWidth, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn};
+use sweets_config::{
+    ColumnWidth, CycleDirection, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,
+};
 
 use super::{
     LayoutGaps, LayoutRect,
@@ -159,6 +161,20 @@ impl Strip {
     /// strip coordinate of a columns leading edge
     pub(crate) fn start(&self, column: usize) -> Option<i32> {
         self.starts.get(column).copied()
+    }
+
+    pub(crate) fn step_start(&self, viewport: i32, direction: CycleDirection) -> i32 {
+        match direction {
+            CycleDirection::Next => self
+                .start(self.starts.partition_point(|start| *start <= viewport))
+                .unwrap_or_else(|| self.extent()),
+            CycleDirection::Previous => self
+                .starts
+                .partition_point(|start| *start < viewport)
+                .checked_sub(1)
+                .and_then(|index| self.start(index))
+                .unwrap_or(0),
+        }
     }
 
     pub(crate) fn width(&self, column: usize) -> Option<i32> {

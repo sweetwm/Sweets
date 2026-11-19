@@ -33,7 +33,7 @@ pub(in crate::desktop) struct ScrollCamera {
 }
 
 impl ScrollCamera {
-    pub(super) fn drag_gesture(self, workspace: WorkspaceRef) -> super::StripGesture {
+    pub(super) fn pan_gesture(self, workspace: WorkspaceRef) -> super::StripGesture {
         super::StripGesture {
             workspace,
             bounds: self.bounds,

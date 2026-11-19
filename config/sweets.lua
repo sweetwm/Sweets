@@ -157,6 +157,10 @@ sweets.scrolling({
 -- sweets.bind("MOD+Alt+Home", "move_column_first")
 -- sweets.bind("MOD+Ctrl+2", "focus_column", 2)
 -- sweets.bind("MOD+Alt+C", "center_visible_columns")
+-- sweets.bind_scroll("MOD+Alt+ScrollDown", "strip_step", "next")
+-- sweets.bind_scroll("MOD+Alt+ScrollUp", "strip_step", "prev")
+-- sweets.bind("MOD+Alt+F9", "strip_step", "next")
+-- sweets.bind("MOD+Alt+F10", "strip_step", "prev")
 
 -- === Window groups and tabs ===
 sweets.tabs({

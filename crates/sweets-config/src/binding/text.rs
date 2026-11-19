@@ -118,6 +118,7 @@ impl BindingAction {
             Self::FocusColumn(ColumnTarget::First) => "focus_column_first",
             Self::FocusColumn(ColumnTarget::Last) => "focus_column_last",
             Self::FocusColumn(ColumnTarget::Position(_)) => "focus_column",
+            Self::StripStep(_) => "strip_step",
             Self::CycleMemberSize(CycleDirection::Next) => "cycle_member_size",
             Self::CycleMemberSize(CycleDirection::Previous) => "cycle_member_size_reverse",
             Self::ResetMemberSize => "reset_member_size",
@@ -282,7 +283,9 @@ impl BindingAction {
             Self::MoveColumnTo(ColumnTarget::Position(position))
             | Self::FocusColumn(ColumnTarget::Position(position)) => Some(position.to_string()),
             Self::Tab(crate::TabSelection::Index(index)) => Some(index.to_string()),
-            Self::Tab(crate::TabSelection::Cycle(direction)) | Self::TabMove(direction) => Some(
+            Self::Tab(crate::TabSelection::Cycle(direction))
+            | Self::TabMove(direction)
+            | Self::StripStep(direction) => Some(
                 match direction {
                     CycleDirection::Next => "next",
                     CycleDirection::Previous => "prev",

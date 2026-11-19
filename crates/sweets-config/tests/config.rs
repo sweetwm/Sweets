@@ -3636,6 +3636,29 @@ fn column_positions_require_positive_integers_and_keep_the_public_argument()
 }
 
 #[test]
+fn strip_steps_require_a_direction_for_keys_and_wheels() -> Result<(), sweets_config::ConfigError> {
+    let parsed = load_source(
+        source(),
+        br#"
+            sweets.bind("F9", "strip_step", "prev")
+            sweets.bind_scroll("Alt+ScrollDown", "strip_step", "next")
+        "#,
+    )?;
+    let directions: std::collections::BTreeSet<_> = parsed
+        .bindings()
+        .iter()
+        .filter(|binding| binding.action().name() == "strip_step")
+        .filter_map(|binding| binding.action().argument_text(parsed.binding_modes()))
+        .collect();
+    assert_eq!(directions, ["next".to_owned(), "prev".to_owned()].into());
+    for value in ["nil", "1", "\"right\""] {
+        let lua = format!(r#"sweets.bind("F9", "strip_step", {value})"#);
+        assert!(load_source(source(), lua.as_bytes()).is_err(), "{lua}");
+    }
+    Ok(())
+}
+
+#[test]
 fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_config::ConfigError> {
     const PLAIN: [&str; 91] = [
         "noop",

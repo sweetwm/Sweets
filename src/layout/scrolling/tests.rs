@@ -79,6 +79,17 @@ fn centering_whole_columns_excludes_clipped_neighbors_and_falls_back_to_focus() 
 }
 
 #[test]
+fn strip_steps_use_strict_leading_edges_and_clamp_at_partial_end() {
+    let strip = strip(&[ColumnWidth::Fixed(370); 5], 10);
+    let step = |viewport, direction| strip.place(strip.step_start(viewport, direction));
+    assert_eq!(step(379, CycleDirection::Next), 380);
+    assert_eq!(step(380, CycleDirection::Next), 760);
+    assert_eq!(step(380, CycleDirection::Previous), 0);
+    assert_eq!(step(760, CycleDirection::Next), 890);
+    assert_eq!(step(890, CycleDirection::Previous), 760);
+}
+
+#[test]
 fn only_an_overflowing_strip_honours_the_requested_viewport() {
     let third = ColumnWidth::Proportion(3_333);
     let fitting = Strip::new(

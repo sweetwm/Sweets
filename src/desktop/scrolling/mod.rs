@@ -72,6 +72,19 @@ impl DesktopState {
         if !displacement.is_finite() {
             return false;
         }
+        let requested = gesture.viewport.saturating_add(
+            displacement
+                .round()
+                .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
+        );
+        self.pan_strip_to(gesture, |_| requested)
+    }
+
+    fn pan_strip_to(
+        &mut self,
+        gesture: StripGesture,
+        requested: impl FnOnce(&Strip) -> i32,
+    ) -> bool {
         let Some(record) = self.workspace(gesture.workspace) else {
             return false;
         };
@@ -84,12 +97,7 @@ impl DesktopState {
         let Some(resolved) = self.resolve_strip(gesture.workspace, gesture.bounds) else {
             return false;
         };
-        let requested = gesture.viewport.saturating_add(
-            displacement
-                .round()
-                .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
-        );
-        let viewport = resolved.strip.place(requested);
+        let viewport = resolved.strip.place(requested(&resolved.strip));
         if viewport == self.current_viewport(gesture.workspace, &resolved) {
             return false;
         }

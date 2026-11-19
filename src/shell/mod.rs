@@ -792,6 +792,19 @@ impl ShellState {
         self.desktop.cancel_strip_gesture(gesture)
     }
 
+    pub(crate) fn step_strip(&mut self, direction: sweets_config::CycleDirection) -> bool {
+        let Some(gesture) = self.desktop.plan_strip_step(direction) else {
+            return false;
+        };
+        self.capture_resize_presentation();
+        if !self.desktop.step_strip(gesture, direction) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
     pub(crate) fn toplevel_snapshots(&self) -> Vec<ToplevelSnapshot> {
         self.views
             .iter()

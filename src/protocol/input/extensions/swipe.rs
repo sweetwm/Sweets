@@ -11,6 +11,26 @@ use crate::{
 };
 
 impl State {
+    pub(crate) fn step_strip(&mut self, direction: sweets_config::CycleDirection) {
+        if self.is_session_locked()
+            || self.overview_owns_input()
+            || self.pointer_interactions_suspended()
+            || self.pointer().is_grabbed()
+            || self.shell.workspace_is_driven()
+            || matches!(
+                self.pointer_extensions.compositor_swipe,
+                Some(CompositorSwipe::Strip(_))
+            )
+        {
+            tracing::debug!(?direction, "strip step refused while input is owned");
+            return;
+        }
+        if self.shell.step_strip(direction) {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
     pub(crate) fn pointer_gesture_swipe_begin(&mut self, fingers: u32, time: InputTime) {
         self.update_pointer_focus(time);
         self.cancel_compositor_swipe();

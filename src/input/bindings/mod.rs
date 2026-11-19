@@ -72,6 +72,7 @@ pub(crate) enum Action {
     ConsumeOrExpel(ColumnSide),
     MoveColumn(ColumnMove),
     FocusColumn(ColumnTarget),
+    StripStep(ConfigCycleDirection),
     CycleColumnWidth(CycleDirection),
     CycleMemberSize(CycleDirection),
     ResetMemberSize,
@@ -196,6 +197,7 @@ impl Action {
             Self::TabMove(_) => "tab-move",
             Self::MoveColumn(_) => "move-column",
             Self::FocusColumn(_) => "focus-column",
+            Self::StripStep(_) => "strip-step",
             Self::CycleColumnWidth(_) => "cycle-column-width",
             Self::CycleMemberSize(_) => "cycle-member-size",
             Self::ResetMemberSize => "reset-member-size",
@@ -1604,6 +1606,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         }
         BindingAction::MoveColumnTo(target) => Action::MoveColumn(ColumnMove::To(*target)),
         BindingAction::FocusColumn(target) => Action::FocusColumn(*target),
+        BindingAction::StripStep(direction) => Action::StripStep(*direction),
         BindingAction::CycleMemberSize(direction) => {
             Action::CycleMemberSize(runtime_cycle(*direction))
         }
