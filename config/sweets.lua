@@ -130,6 +130,8 @@ sweets.pointer({
     hide_when_following = false,
 })
 
+-- sweets.hot_corner("top-left", "toggle_overview", nil, { delay = 300 })
+
 sweets.keyboard({
     repeat_delay = 200,
     repeat_rate = 25,

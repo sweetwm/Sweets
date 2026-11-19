@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use crate::{BindingAction, MonitorSelector};
 
@@ -44,6 +44,7 @@ pub struct HotCorner {
     size: u16,
     monitor: Option<MonitorSelector>,
     fullscreen: bool,
+    delay: Duration,
 }
 
 impl HotCorner {
@@ -67,12 +68,17 @@ impl HotCorner {
         self.fullscreen
     }
 
+    pub const fn delay(&self) -> Duration {
+        self.delay
+    }
+
     pub(crate) fn new(
         corner: Corner,
         action: BindingAction,
         size: u16,
         monitor: Option<MonitorSelector>,
         fullscreen: bool,
+        delay: Duration,
     ) -> Self {
         Self {
             corner,
@@ -80,6 +86,7 @@ impl HotCorner {
             size,
             monitor,
             fullscreen,
+            delay,
         }
     }
 }

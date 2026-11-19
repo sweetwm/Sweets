@@ -4,6 +4,7 @@ mod config;
 mod dnd;
 mod frame;
 mod gaming;
+mod hot_corner;
 mod ipc;
 mod lid;
 mod native;
@@ -194,6 +195,7 @@ pub(crate) struct RuntimeData {
     cursor_inactivity_timer: Option<RegistrationToken>,
     binding_repeat_timer: Option<RegistrationToken>,
     binding_hold_timer: Option<RegistrationToken>,
+    hot_corner_timer: Option<(RegistrationToken, Instant)>,
     dnd_overview_timer: Option<(RegistrationToken, (smithay::utils::Serial, u64))>,
     render_unfocused_timer: Option<RegistrationToken>,
     resize_transaction_timer: Option<RegistrationToken>,
@@ -914,6 +916,7 @@ impl State {
         self.service_ipc_pick(self.backend.rendering_active(), loop_handle);
         self.process_output_power_requests();
         self.process_output_management_requests();
+        self.update_hot_corner_timer(loop_handle)?;
         self.process_gamma_requests();
         self.send_pending_color_information();
         self.refresh_cursor_theme();

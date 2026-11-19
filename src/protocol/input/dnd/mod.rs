@@ -182,6 +182,7 @@ impl State {
 
         self.clear_drag_scroll();
         self.cancel_dnd_overview();
+        self.cancel_hot_corner_dwell();
         let serial = self.dnd.serial;
         let action = self.dnd.chosen_action;
         self.clear_dnd_icon_outputs();

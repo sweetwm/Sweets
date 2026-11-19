@@ -387,6 +387,7 @@ impl State {
         let pointer = self.pointer();
         pointer.button(self, event);
         pointer.frame(self);
+        self.refresh_hot_corner_dwell();
         self.finish_window_grab_pointer_repair(event.time);
         self.finish_dnd_pointer_repair(event.time);
     }
@@ -794,12 +795,10 @@ impl State {
         if relocation.is_automatic_follow() {
             self.apply_follow_cursor_visibility();
         }
-        if !self.ipc_pick_active() {
-            self.handle_hot_corner_motion(matches!(
-                relocation,
-                PointerRelocation::Input(crate::input::InputOrigin::Physical)
-            ));
-        }
+        self.handle_hot_corner_motion(matches!(
+            relocation,
+            PointerRelocation::Input(crate::input::InputOrigin::Physical)
+        ));
         self.refresh_dnd_overview();
         self.redraw_requested = true;
         trace!(
