@@ -10,7 +10,7 @@ use tracing::{debug, info};
 
 use crate::{
     desktop::{
-        ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction,
+        ColumnMove, ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction,
         LayoutResetScope, OutputDescriptor, ResizeAxis, ResizeDirection, RevealIntent, ViewId,
         WorkspaceId,
     },
@@ -1063,9 +1063,12 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn move_column(&mut self, side: ColumnSide) -> bool {
+    pub(crate) fn move_column(&mut self, movement: ColumnMove) -> bool {
+        let Some(plan) = self.desktop.plan_column_move(movement) else {
+            return false;
+        };
         self.capture_resize_presentation();
-        if !self.desktop.move_column(side) {
+        if !self.desktop.move_column(plan) {
             self.finish_resize_transactions();
             return false;
         }
@@ -1073,15 +1076,11 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn focus_column_edge(&mut self, edge: ColumnEdge) -> Option<KeyboardFocusChange> {
-        self.capture_resize_presentation();
-        if self.desktop.focus_column_edge(edge) {
-            self.stage_resize_transaction();
-            self.sync_toplevel_configures();
-        } else {
-            self.finish_resize_transactions();
-        }
-        self.deliver_explicit_modal_focus()
+    pub(crate) fn column_focus_target(
+        &self,
+        target: sweets_config::ColumnTarget,
+    ) -> Option<ViewId> {
+        self.desktop.column_focus_target(target)
     }
 
     /// scrolls the focused windows column into view after a click on it

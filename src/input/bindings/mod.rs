@@ -11,10 +11,10 @@ use smithay::{
 use sweets_config::{
     BindingAction, BindingButton, BindingContext, BindingLayout, BindingModeIndex,
     BindingModeUnmatched, BindingModifiers, BindingScroll, BindingTrigger,
-    ColumnEdge as ConfigColumnEdge, ColumnSide as ConfigColumnSide,
-    CycleDirection as ConfigCycleDirection, Direction as ConfigDirection,
-    LayoutResetScope as ConfigLayoutResetScope, RecentWindowsSelection,
-    ResizeAxis as ConfigResizeAxis, ResizeDirection as ConfigResizeDirection, ScrollDirection,
+    ColumnSide as ConfigColumnSide, ColumnTarget, CycleDirection as ConfigCycleDirection,
+    Direction as ConfigDirection, LayoutResetScope as ConfigLayoutResetScope,
+    RecentWindowsSelection, ResizeAxis as ConfigResizeAxis,
+    ResizeDirection as ConfigResizeDirection, ScrollDirection,
 };
 use tracing::{debug, error, trace};
 
@@ -30,7 +30,7 @@ use super::repeat::{
     BindingRepeat, BindingRepeatCancel, BindingRepeatTimerUpdate, HeldBinding, KeyRepeat,
 };
 use crate::desktop::{
-    ColumnEdge, ColumnSide, CycleDirection, Direction, LayoutResetScope, ResizeAxis,
+    ColumnMove, ColumnSide, CycleDirection, Direction, LayoutResetScope, ResizeAxis,
     ResizeDirection, WorkspaceId,
 };
 pub(crate) use hold::HoldTimerUpdate;
@@ -69,8 +69,8 @@ pub(crate) enum Action {
     CenterWindow,
     SetFloatingGeometry(Arc<sweets_config::FloatingGeometryPreset>),
     ConsumeOrExpel(ColumnSide),
-    MoveColumn(ColumnSide),
-    FocusColumn(ColumnEdge),
+    MoveColumn(ColumnMove),
+    FocusColumn(ColumnTarget),
     CycleColumnWidth(CycleDirection),
     CycleMemberSize(CycleDirection),
     ResetMemberSize,
@@ -1596,11 +1596,11 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
             Action::SetFloatingGeometry(Arc::clone(preset))
         }
         BindingAction::ConsumeOrExpel(side) => Action::ConsumeOrExpel(runtime_side(*side)),
-        BindingAction::MoveColumn(side) => Action::MoveColumn(runtime_side(*side)),
-        BindingAction::FocusColumn(edge) => Action::FocusColumn(match edge {
-            ConfigColumnEdge::First => ColumnEdge::First,
-            ConfigColumnEdge::Last => ColumnEdge::Last,
-        }),
+        BindingAction::MoveColumn(side) => {
+            Action::MoveColumn(ColumnMove::Step(runtime_side(*side)))
+        }
+        BindingAction::MoveColumnTo(target) => Action::MoveColumn(ColumnMove::To(*target)),
+        BindingAction::FocusColumn(target) => Action::FocusColumn(*target),
         BindingAction::CycleMemberSize(direction) => {
             Action::CycleMemberSize(runtime_cycle(*direction))
         }

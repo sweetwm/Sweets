@@ -2,7 +2,7 @@ use std::{collections::HashSet, path::Path, time::Duration};
 
 use sweets_config::{
     AccelProfile, AdaptiveSyncMode, BindingAction, BindingButton, BindingKey, BindingModifiers,
-    BindingScroll, BindingTrigger, ClickMethod, ColumnEdge, ColumnSide, Config, ConfigErrorKind,
+    BindingScroll, BindingTrigger, ClickMethod, ColumnSide, ColumnTarget, Config, ConfigErrorKind,
     CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior, InputEnabled,
     InputSelector, LayoutKind, LayoutResetScope, MasterCountChange, MasterPosition, ModKey,
     MonitorSelector, MonitorTransform, NewWindowPlacement, RecentWindowsScope, ResizeAxis,
@@ -761,7 +761,15 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
         ),
         (
             "focus_column_last",
-            BindingAction::FocusColumn(ColumnEdge::Last),
+            BindingAction::FocusColumn(ColumnTarget::Last),
+        ),
+        (
+            "move_column_first",
+            BindingAction::MoveColumnTo(ColumnTarget::First),
+        ),
+        (
+            "move_column_last",
+            BindingAction::MoveColumnTo(ColumnTarget::Last),
         ),
         (
             "move_floating_left",
@@ -3596,8 +3604,36 @@ fn binding_action(
 }
 
 #[test]
+fn column_positions_require_positive_integers_and_keep_the_public_argument()
+-> Result<(), sweets_config::ConfigError> {
+    for action in ["move_column_to", "focus_column"] {
+        let parsed = load_source(
+            source(),
+            format!(r#"sweets.bind("F8", "{action}", 23, {{ cooldown = 50 }})"#).as_bytes(),
+        )?;
+        let binding = parsed
+            .bindings()
+            .iter()
+            .find(|binding| binding.action().name() == action)
+            .expect("column binding");
+        assert_eq!(
+            binding
+                .action()
+                .argument_text(parsed.binding_modes())
+                .as_deref(),
+            Some("23")
+        );
+        for argument in ["nil", "0", "-1", "1.5", "\"2\""] {
+            let input = format!(r#"sweets.bind("F8", "{action}", {argument})"#);
+            assert!(load_source(source(), input.as_bytes()).is_err(), "{input}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_config::ConfigError> {
-    const PLAIN: [&str; 89] = [
+    const PLAIN: [&str; 91] = [
         "noop",
         "close",
         "force_close",
@@ -3655,6 +3691,8 @@ fn published_binding_text_is_what_sweets_bind_accepts() -> Result<(), sweets_con
         "consume_or_expel_right",
         "move_column_left",
         "move_column_right",
+        "move_column_first",
+        "move_column_last",
         "focus_column_first",
         "focus_column_last",
         "cycle_column_width",

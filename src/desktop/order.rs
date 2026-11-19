@@ -86,6 +86,17 @@ pub(in crate::desktop) fn swap_spans<T>(
     span[..middle_len + second_len].rotate_right(second_len);
 }
 
+/// moves one inclusive span before or after the other, shifting intervening entries
+pub(in crate::desktop) fn move_span<T>(order: &mut [T], from: (usize, usize), to: (usize, usize)) {
+    // Both spans come from disjoint runs of this order.
+    let len = from.1 - from.0 + 1;
+    if from.1 < to.0 {
+        order[from.0..=to.1].rotate_left(len);
+    } else {
+        order[to.0..=from.1].rotate_right(len);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +135,14 @@ mod tests {
         let mut order = ['a', 'b', 'x', 'c', 'd', 'e'];
         swap_spans(&mut order, (3, 5), (0, 1));
         assert_eq!(order, ['c', 'd', 'e', 'x', 'a', 'b']);
+    }
+
+    #[test]
+    fn moving_a_span_preserves_the_order_of_intervening_entries() {
+        let mut order = ['a', 'b', 'c', 'd', 'e', 'f'];
+        move_span(&mut order, (0, 1), (4, 5));
+        assert_eq!(order, ['c', 'd', 'e', 'f', 'a', 'b']);
+        move_span(&mut order, (4, 5), (0, 0));
+        assert_eq!(order, ['a', 'b', 'c', 'd', 'e', 'f']);
     }
 }

@@ -15,7 +15,7 @@ pub(crate) mod pointer;
 mod text;
 mod trigger;
 
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{collections::HashSet, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use xkbcommon::xkb::keysyms;
 
@@ -144,11 +144,12 @@ pub enum ColumnSide {
     Right,
 }
 
-/// end of scrolling strip
+/// a position in scrolling strip order
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ColumnEdge {
+pub enum ColumnTarget {
     First,
     Last,
+    Position(NonZeroUsize),
 }
 
 /// forward or reverse cycle direction
@@ -363,7 +364,8 @@ pub enum BindingAction {
     SetFloatingGeometry(Arc<FloatingGeometryPreset>),
     ConsumeOrExpel(ColumnSide),
     MoveColumn(ColumnSide),
-    FocusColumn(ColumnEdge),
+    MoveColumnTo(ColumnTarget),
+    FocusColumn(ColumnTarget),
     CycleColumnWidth(CycleDirection),
     CycleMemberSize(CycleDirection),
     ResetMemberSize,

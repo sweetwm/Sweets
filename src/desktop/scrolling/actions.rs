@@ -1,5 +1,6 @@
 //! focus and movement over a strips columns
 
+use sweets_config::ColumnTarget;
 use tracing::debug;
 
 use super::ColumnRun;
@@ -43,11 +44,18 @@ impl StripHeading {
     }
 }
 
-/// an end of the strip
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ColumnEdge {
-    First,
-    Last,
+pub(crate) enum ColumnMove {
+    Step(ColumnSide),
+    To(ColumnTarget),
+}
+
+pub(crate) struct ColumnMovePlan {
+    workspace: WorkspaceRef,
+    current: ViewId,
+    from: (usize, usize),
+    to: (usize, usize),
+    movement: ColumnMove,
 }
 
 /// what a directional action found on the strip
@@ -111,17 +119,13 @@ impl DesktopState {
             return None;
         }
         let position = self.strip_position(current)?;
-        let edge = match StripHeading::of(self.strip_axes(position.workspace), direction) {
-            StripHeading::Along(ColumnSide::Left) => ColumnEdge::Last,
-            StripHeading::Along(ColumnSide::Right) => ColumnEdge::First,
-            StripHeading::Across { .. } => return None,
-        };
         if position.runs.len() < 2 {
             return None;
         }
-        let run = match edge {
-            ColumnEdge::First => position.runs.first(),
-            ColumnEdge::Last => position.runs.last(),
+        let run = match StripHeading::of(self.strip_axes(position.workspace), direction) {
+            StripHeading::Along(ColumnSide::Left) => position.runs.last(),
+            StripHeading::Along(ColumnSide::Right) => position.runs.first(),
+            StripHeading::Across { .. } => return None,
         };
         let target = run.and_then(|run| self.most_recent(run.members.iter().copied()))?;
         debug!(
@@ -176,45 +180,90 @@ impl DesktopState {
         changed
     }
 
-    /// moves the focused windows whole column one place toward side
-    pub(crate) fn move_column(&mut self, side: ColumnSide) -> bool {
-        let Some((current, position)) = self.focused_strip_position("move_column") else {
-            return false;
+    pub(crate) fn plan_column_move(&self, movement: ColumnMove) -> Option<ColumnMovePlan> {
+        let Some(current) = self.focused() else {
+            debug!("column move refused: no focused window");
+            return None;
         };
-        let changed = self.swap_columns(&position, side);
-        if changed {
-            self.settle_strip_change(position.workspace, current);
-        }
-        changed
+        let workspace = self.workspace_for_view(current)?;
+        let order = &self.column_action_workspace(workspace)?.tiled_order;
+        let runs = self.raw_column_runs(order);
+        let Some(column) = runs.iter().position(|run| {
+            run.members
+                .iter()
+                .any(|index| order.get(*index) == Some(&current))
+        }) else {
+            debug!(
+                ?current,
+                "column move refused: focused window is outside the strip"
+            );
+            return None;
+        };
+        let target = match movement {
+            ColumnMove::Step(side) => neighbor(column, side, runs.len()),
+            ColumnMove::To(target) => column_target_index(target, runs.len()),
+        };
+        let Some(target) = target.filter(|target| *target != column) else {
+            debug!(?movement, "column move kept its position");
+            return None;
+        };
+        let from = runs.get(column)?;
+        let to = runs.get(target)?;
+        Some(ColumnMovePlan {
+            workspace,
+            current,
+            from: (from.start, from.end),
+            to: (to.start, to.end),
+            movement,
+        })
     }
 
-    /// focuses the most recent window of the strip's first or last column
-    pub(crate) fn focus_column_edge(&mut self, edge: ColumnEdge) -> bool {
+    pub(crate) fn move_column(&mut self, plan: ColumnMovePlan) -> bool {
+        let Some(workspace) = self.workspace_mut(plan.workspace) else {
+            return false;
+        };
+        match plan.movement {
+            ColumnMove::Step(_) => {
+                order::swap_spans(&mut workspace.tiled_order, plan.from, plan.to)
+            }
+            ColumnMove::To(_) => order::move_span(&mut workspace.tiled_order, plan.from, plan.to),
+        }
+        self.settle_strip_change(plan.workspace, plan.current);
+        true
+    }
+
+    pub(crate) fn column_focus_target(&self, target: ColumnTarget) -> Option<ViewId> {
         let Some(workspace) = self.selected_workspace_id() else {
-            return false;
+            debug!("column focus refused: no selected workspace");
+            return None;
         };
-        if self
+        let order = &self.column_action_workspace(workspace)?.tiled_order;
+        let runs = self.raw_column_runs(order);
+        let index = column_target_index(target, runs.len())?;
+        self.most_recent(
+            runs.get(index)?
+                .members
+                .iter()
+                .filter_map(|index| order.get(*index).copied()),
+        )
+    }
+
+    fn column_action_workspace(
+        &self,
+        workspace: WorkspaceRef,
+    ) -> Option<&crate::desktop::WorkspaceRecord> {
+        let Some(record) = self
             .workspace(workspace)
-            .is_none_or(|record| record.layout != LayoutKind::Scrolling)
-        {
-            debug!(
-                ?edge,
-                "focus_column ignored: the workspace is not scrolling"
-            );
-            return false;
-        }
-        if self.focused().is_some_and(|id| self.is_covering(id)) {
-            return false;
-        }
-        let runs = self.column_runs(workspace);
-        let run = match edge {
-            ColumnEdge::First => runs.first(),
-            ColumnEdge::Last => runs.last(),
+            .filter(|record| record.layout == LayoutKind::Scrolling)
+        else {
+            debug!("column action refused: the workspace is not scrolling");
+            return None;
         };
-        let Some(target) = run.and_then(|run| self.most_recent(run.members.iter().copied())) else {
-            return false;
-        };
-        self.focus_and_reveal(target)
+        if self.cover_for_workspace(workspace).is_some() {
+            debug!("column action refused: a window covers the workspace");
+            return None;
+        }
+        Some(record)
     }
 
     pub(super) fn focused_strip_position(
@@ -425,4 +474,25 @@ fn neighbor(index: usize, side: ColumnSide, len: usize) -> Option<usize> {
         ColumnSide::Left => index.checked_sub(1),
         ColumnSide::Right => Some(index + 1).filter(|index| *index < len),
     }
+}
+
+fn column_target_index(target: ColumnTarget, len: usize) -> Option<usize> {
+    let Some(last) = len.checked_sub(1) else {
+        debug!("column action refused: the strip is empty");
+        return None;
+    };
+    Some(match target {
+        ColumnTarget::First => 0,
+        ColumnTarget::Last => last,
+        ColumnTarget::Position(position) => {
+            if position.get() > len {
+                debug!(
+                    requested = position.get(),
+                    resolved = len,
+                    "column position clamped to the strip end"
+                );
+            }
+            (position.get() - 1).min(last)
+        }
+    })
 }
