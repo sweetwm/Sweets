@@ -98,8 +98,7 @@ impl DesktopState {
         else {
             return Vec::new();
         };
-        let entries = self.order_entries(&order);
-        order::runs(&entries)
+        self.raw_column_runs(&order)
             .into_iter()
             .map(|run| {
                 let column = run.id.unwrap_or_else(|| self.next_column());
@@ -129,6 +128,10 @@ impl DesktopState {
                 }
             })
             .collect()
+    }
+
+    pub(super) fn raw_column_runs(&self, order: &[ViewId]) -> Vec<order::Run<ColumnId>> {
+        order::runs(&self.order_entries(order))
     }
 
     pub(super) fn order_entries(&self, order: &[ViewId]) -> Vec<order::Entry<ColumnId>> {

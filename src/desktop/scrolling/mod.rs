@@ -289,7 +289,7 @@ mod sizing;
 mod tabs;
 
 pub(super) use actions::StripStep;
-pub(crate) use actions::{ColumnEdge, ColumnSide};
+pub(crate) use actions::{ColumnMove, ColumnSide};
 pub(crate) use camera::RevealIntent;
 pub(super) use camera::ScrollCamera;
 use columns::{ColumnRun, ResolvedStrip};

@@ -154,6 +154,9 @@ sweets.scrolling({
     direction = "right",
 })
 
+-- sweets.bind("MOD+Alt+Home", "move_column_first")
+-- sweets.bind("MOD+Ctrl+2", "focus_column", 2)
+
 -- === Window groups and tabs ===
 sweets.tabs({
     height = 34,

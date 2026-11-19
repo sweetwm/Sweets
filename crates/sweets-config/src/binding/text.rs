@@ -4,7 +4,7 @@ use xkbcommon::xkb;
 
 use super::{
     ALT, Binding, BindingAction, BindingModeSet, BindingModifiers, BindingTrigger, CTRL,
-    ColumnEdge, ColumnSide, CycleDirection, DEFAULT_BINDING_MODE, Direction, GapsTarget,
+    ColumnSide, ColumnTarget, CycleDirection, DEFAULT_BINDING_MODE, Direction, GapsTarget,
     ISO_LEVEL3_SHIFT, ISO_LEVEL5_SHIFT, KeyboardLayoutTarget, LayoutResetScope, MasterCountChange,
     MonitorPower, MonitorPowerTarget, ResizeAxis, ResizeDirection, ResizeMode, SHIFT, SUPER,
     ScrollDirection, StackingToggle, pointer::button_name,
@@ -111,8 +111,12 @@ impl BindingAction {
             Self::ConsumeOrExpel(ColumnSide::Right) => "consume_or_expel_right",
             Self::MoveColumn(ColumnSide::Left) => "move_column_left",
             Self::MoveColumn(ColumnSide::Right) => "move_column_right",
-            Self::FocusColumn(ColumnEdge::First) => "focus_column_first",
-            Self::FocusColumn(ColumnEdge::Last) => "focus_column_last",
+            Self::MoveColumnTo(ColumnTarget::First) => "move_column_first",
+            Self::MoveColumnTo(ColumnTarget::Last) => "move_column_last",
+            Self::MoveColumnTo(ColumnTarget::Position(_)) => "move_column_to",
+            Self::FocusColumn(ColumnTarget::First) => "focus_column_first",
+            Self::FocusColumn(ColumnTarget::Last) => "focus_column_last",
+            Self::FocusColumn(ColumnTarget::Position(_)) => "focus_column",
             Self::CycleMemberSize(CycleDirection::Next) => "cycle_member_size",
             Self::CycleMemberSize(CycleDirection::Previous) => "cycle_member_size_reverse",
             Self::ResetMemberSize => "reset_member_size",
@@ -274,6 +278,8 @@ impl BindingAction {
             Self::SwitchWorkspace { number, .. }
             | Self::MoveToWorkspace(number, _)
             | Self::MoveColumnToWorkspace(number, _) => Some(number.to_string()),
+            Self::MoveColumnTo(ColumnTarget::Position(position))
+            | Self::FocusColumn(ColumnTarget::Position(position)) => Some(position.to_string()),
             Self::Tab(crate::TabSelection::Index(index)) => Some(index.to_string()),
             Self::Tab(crate::TabSelection::Cycle(direction)) | Self::TabMove(direction) => Some(
                 match direction {

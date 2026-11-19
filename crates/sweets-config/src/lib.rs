@@ -63,7 +63,7 @@ pub use binding::{
     BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingContext, BindingCooldown,
     BindingDescription, BindingHold, BindingKey, BindingKeyCode, BindingLayout, BindingModeIndex,
     BindingModeName, BindingModeSet, BindingModeUnmatched, BindingModifiers, BindingScroll,
-    BindingTrigger, BindingsOverlayConfig, ColumnEdge, ColumnSide, CycleDirection,
+    BindingTrigger, BindingsOverlayConfig, ColumnSide, ColumnTarget, CycleDirection,
     DEFAULT_BINDING_MODE, DirectCommand, Direction, FloatingGeometryPreset, GapsTarget,
     KeyboardLayoutTarget, LaunchOverride, LayoutResetScope, MasterCountChange, ModKey,
     ModeIndicatorConfig, ModeIndicatorPosition, MonitorPower, MonitorPowerTarget,

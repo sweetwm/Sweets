@@ -481,11 +481,11 @@ impl State {
                 input::Action::ConsumeOrExpel(side) => {
                     self.consume_or_expel(side);
                 }
-                input::Action::MoveColumn(side) => {
-                    self.move_column(side);
+                input::Action::MoveColumn(movement) => {
+                    self.move_column(movement);
                 }
-                input::Action::FocusColumn(edge) => {
-                    self.focus_column_edge(edge);
+                input::Action::FocusColumn(target) => {
+                    self.focus_column(target);
                 }
                 input::Action::CycleMemberSize(direction) => {
                     self.size_column(crate::desktop::ColumnSizing::CycleMember(direction));

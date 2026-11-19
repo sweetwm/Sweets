@@ -1,8 +1,8 @@
 use sweets_config::{ColumnWidth, LayoutKind, NarrowStrip, ScrollingConfig, SingleColumn};
 
 use crate::desktop::{
-    ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction, OutputDescriptor,
-    ResizeAxis, ResizeDirection, RevealIntent, ViewId, WindowSizeHints,
+    ColumnMove, ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction,
+    OutputDescriptor, ResizeAxis, ResizeDirection, RevealIntent, ViewId, WindowSizeHints,
 };
 use crate::layout::{LayoutGaps, LayoutRect};
 
@@ -196,8 +196,12 @@ fn moving_a_column_carries_every_member_including_a_minimized_one() {
     assert!(desktop.set_minimized(views[2], true));
 
     assert!(desktop.focus_and_reveal(views[0]));
-    assert!(desktop.move_column(ColumnSide::Right));
-    assert!(!desktop.move_column(ColumnSide::Right));
+    let movement = ColumnMove::Step(ColumnSide::Right);
+    let plan = desktop
+        .plan_column_move(movement)
+        .expect("column can move right");
+    assert!(desktop.move_column(plan));
+    assert!(desktop.plan_column_move(movement).is_none());
     assert!(left_edge(&desktop, views[3]) < left_edge(&desktop, views[0]));
     assert_eq!(left_edge(&desktop, views[0]), left_edge(&desktop, views[1]));
     assert!(

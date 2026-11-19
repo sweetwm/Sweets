@@ -1,9 +1,9 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, num::NonZeroUsize, rc::Rc};
 
 use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
-    BindingAction, ColumnEdge, ColumnSide, CycleDirection, DirectCommand, Direction, GapsTarget,
+    BindingAction, ColumnSide, ColumnTarget, CycleDirection, DirectCommand, Direction, GapsTarget,
     InputSelector, KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange,
     MonitorPower, MonitorPowerTarget, RecentWindowsFilter, RecentWindowsScope,
     RecentWindowsSelection, ResizeAxis, ResizeCorner, ResizeDirection, ResizeMode, SpecialName,
@@ -19,7 +19,7 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 16] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 18] = [
     "spawn",
     "focus_window",
     "focus_output",
@@ -27,6 +27,8 @@ const ACTIONS_WITH_ARGUMENT: [&str; 16] = [
     "workspace",
     "workspace_move",
     "workspace_move_column",
+    "move_column_to",
+    "focus_column",
     "layout",
     "keyboard_layout",
     "mode",
@@ -653,6 +655,24 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
             BindingAction::MoveColumnToWorkspace(workspace(argument)?, None),
         ));
     }
+    if name.eq_ignore_ascii_case("move_column_to") || name.eq_ignore_ascii_case("focus_column") {
+        let position = match argument {
+            Value::Integer(value) => usize::try_from(value).ok().and_then(NonZeroUsize::new),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            schema_error(format!(
+                "{name} requires a positive integer column position"
+            ))
+        })?;
+        let target = ColumnTarget::Position(position);
+        let action = if name.eq_ignore_ascii_case("move_column_to") {
+            BindingAction::MoveColumnTo(target)
+        } else {
+            BindingAction::FocusColumn(target)
+        };
+        return Ok(DeclaredAction::Action(action));
+    }
     let scratchpad_action = match name.to_ascii_lowercase().as_str() {
         "scratchpad_toggle" => Some(crate::ScratchpadAction::Toggle),
         "scratchpad_show" => Some(crate::ScratchpadAction::Show),
@@ -941,10 +961,14 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::MoveColumn(ColumnSide::Left)
     } else if name.eq_ignore_ascii_case("move_column_right") {
         BindingAction::MoveColumn(ColumnSide::Right)
+    } else if name.eq_ignore_ascii_case("move_column_first") {
+        BindingAction::MoveColumnTo(ColumnTarget::First)
+    } else if name.eq_ignore_ascii_case("move_column_last") {
+        BindingAction::MoveColumnTo(ColumnTarget::Last)
     } else if name.eq_ignore_ascii_case("focus_column_first") {
-        BindingAction::FocusColumn(ColumnEdge::First)
+        BindingAction::FocusColumn(ColumnTarget::First)
     } else if name.eq_ignore_ascii_case("focus_column_last") {
-        BindingAction::FocusColumn(ColumnEdge::Last)
+        BindingAction::FocusColumn(ColumnTarget::Last)
     } else if name.eq_ignore_ascii_case("cycle_member_size") {
         BindingAction::CycleMemberSize(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_member_size_reverse") {

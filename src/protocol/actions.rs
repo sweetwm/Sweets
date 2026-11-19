@@ -1,7 +1,7 @@
 use smithay::backend::input::InputTime;
 
 use crate::desktop::{
-    ColumnEdge, ColumnSide, ColumnSizing, CycleDirection, Direction, LayoutResetScope,
+    ColumnMove, ColumnSide, ColumnSizing, CycleDirection, Direction, LayoutResetScope,
     OutputMoveWorkspace, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
 };
 use crate::shell::CloseOutcome;
@@ -263,12 +263,12 @@ impl State {
     }
 
     /// moves the focused windows column along its strip
-    pub(crate) fn move_column(&mut self, side: ColumnSide) -> bool {
+    pub(crate) fn move_column(&mut self, movement: ColumnMove) -> bool {
         if self.is_session_locked() {
             return false;
         }
         self.cancel_window_grab();
-        let changed = self.shell.move_column(side);
+        let changed = self.shell.move_column(movement);
         if changed {
             self.repair_pointer();
             self.redraw_requested = true;
@@ -276,19 +276,12 @@ impl State {
         changed
     }
 
-    pub(crate) fn focus_column_edge(&mut self, edge: ColumnEdge) {
+    pub(crate) fn focus_column(&mut self, target: sweets_config::ColumnTarget) {
         if self.is_session_locked() {
             return;
         }
-        self.layers.clear_on_demand_focus();
-        let change = self.shell.focus_column_edge(edge);
-        let focus_changed = change.is_some();
-        self.apply_keyboard_focus(change);
-        self.sync_workspace_protocol();
-        self.sync_surface_output_membership();
-        self.repair_pointer();
-        if focus_changed {
-            self.follow_focused_toplevel();
+        if let Some(id) = self.shell.column_focus_target(target) {
+            self.focus_view(id, crate::shell::CoverPolicy::Keep);
         }
     }
 
