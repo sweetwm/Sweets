@@ -367,6 +367,7 @@ pub enum BindingAction {
     MoveColumn(ColumnSide),
     MoveColumnTo(ColumnTarget),
     FocusColumn(ColumnTarget),
+    StripStep(CycleDirection),
     CycleColumnWidth(CycleDirection),
     CycleMemberSize(CycleDirection),
     ResetMemberSize,

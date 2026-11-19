@@ -1,3 +1,6 @@
+use sweets_config::CycleDirection;
+use tracing::debug;
+
 use super::{DesktopState, StripGesture};
 use crate::desktop::WorkspaceRef;
 use crate::layout::{LayoutRect, StripAxes};
@@ -25,7 +28,7 @@ impl DesktopState {
         if record.layout != crate::layout::LayoutKind::Scrolling {
             return None;
         }
-        let gesture = record.scroll_camera?.drag_gesture(workspace);
+        let gesture = record.scroll_camera?.pan_gesture(workspace);
         if self.views.iter().any(|view| {
             view.workspace == gesture.workspace && self.is_covering(view.id) && !view.minimized
         }) {
@@ -50,5 +53,33 @@ impl DesktopState {
 
     pub(crate) fn drag_strip_bounds(&self, output: &str) -> Option<LayoutRect> {
         self.output_bounds(output)
+    }
+
+    pub(crate) fn plan_strip_step(&self, direction: CycleDirection) -> Option<StripGesture> {
+        let Some(workspace) = self.selected_workspace_id() else {
+            debug!("strip step refused: no selected workspace");
+            return None;
+        };
+        let record = self.column_action_workspace(workspace)?;
+        let Some(camera) = record.scroll_camera else {
+            debug!("strip step refused: the workspace has no scrolling columns");
+            return None;
+        };
+        let delta = match direction {
+            CycleDirection::Next => 1,
+            CycleDirection::Previous => -1,
+        };
+        let gesture = camera.pan_gesture(workspace);
+        if !self.strip_can_pan(gesture, delta) {
+            debug!(?direction, "strip step kept the viewport at the strip end");
+            return None;
+        }
+        Some(gesture)
+    }
+
+    pub(crate) fn step_strip(&mut self, gesture: StripGesture, direction: CycleDirection) -> bool {
+        self.pan_strip_to(gesture, |strip| {
+            strip.step_start(gesture.viewport, direction)
+        })
     }
 }

@@ -490,6 +490,9 @@ impl State {
                 input::Action::FocusColumn(target) => {
                     self.focus_column(target);
                 }
+                input::Action::StripStep(direction) => {
+                    self.step_strip(direction);
+                }
                 input::Action::CycleMemberSize(direction) => {
                     self.size_column(crate::desktop::ColumnSizing::CycleMember(direction));
                 }
