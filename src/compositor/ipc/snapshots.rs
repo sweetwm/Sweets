@@ -635,6 +635,7 @@ fn window_snapshot(
         ),
         output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
         active: snapshot.active,
+        focus_recency: snapshot.focus_recency,
         floating: snapshot.floating,
         target_geometry: snapshot
             .target

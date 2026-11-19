@@ -1047,6 +1047,7 @@ mod tests {
             workspace: crate::WorkspaceLocation::Special(escaped.clone()),
             output: Some(OutputId(escaped.clone())),
             active: true,
+            focus_recency: Some(u64::MAX),
             floating: true,
             target_geometry: Some(crate::WindowGeometrySnapshot {
                 position: (i32::MIN, i32::MIN),
