@@ -290,8 +290,8 @@ mod tabs;
 
 pub(super) use actions::StripStep;
 pub(crate) use actions::{ColumnMove, ColumnSide};
-pub(crate) use camera::RevealIntent;
 pub(super) use camera::ScrollCamera;
+pub(crate) use camera::{ColumnCenter, RevealIntent};
 use columns::{ColumnRun, ResolvedStrip};
 pub(super) use drop::{StripEntry, StripTarget};
 pub(crate) use resize::StripResize;

@@ -205,7 +205,7 @@ impl Strip {
     }
 
     /// columns the viewport shows whole
-    pub(crate) fn shown_whole(&self, viewport: i32) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn shown_whole(&self, viewport: i32) -> impl DoubleEndedIterator<Item = usize> + '_ {
         let end = viewport.saturating_add(self.span());
         self.starts
             .iter()
@@ -215,6 +215,19 @@ impl Strip {
                 **start >= viewport && start.saturating_add(**width) <= end
             })
             .map(|(index, _)| index)
+    }
+
+    pub(crate) fn center_visible(&self, viewport: i32, focused: usize) -> i32 {
+        let mut shown = self.shown_whole(viewport);
+        if let Some(first) = shown.next() {
+            let last = shown.next_back().unwrap_or(first);
+            if (first..=last).contains(&focused)
+                && let (Some(start), Some((_, end))) = (self.start(first), self.span_of(last))
+            {
+                return start.saturating_add(centered(self.span(), end.saturating_sub(start)));
+            }
+        }
+        self.reveal_center(viewport, focused)
     }
 
     /// viewport, a reveal of column asks for under policy
@@ -262,11 +275,7 @@ impl Strip {
         let (Some(start), Some(width)) = (self.start(column), self.width(column)) else {
             return viewport;
         };
-        let span = self.span();
-        if width >= span {
-            return start;
-        }
-        start.saturating_sub((span - width) / 2)
+        start.saturating_add(centered(self.span(), width))
     }
 
     pub(crate) fn reveal_fit(&self, viewport: i32, column: usize) -> i32 {

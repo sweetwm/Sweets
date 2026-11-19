@@ -67,6 +67,7 @@ pub(crate) enum Action {
     MoveCycle(CycleDirection),
     FocusMaster,
     CenterWindow,
+    CenterVisibleColumns,
     SetFloatingGeometry(Arc<sweets_config::FloatingGeometryPreset>),
     ConsumeOrExpel(ColumnSide),
     MoveColumn(ColumnMove),
@@ -183,6 +184,7 @@ impl Action {
             Self::MoveCycle(_) => "move-cycle",
             Self::FocusMaster => "focus-master",
             Self::CenterWindow => "center-window",
+            Self::CenterVisibleColumns => "center-visible-columns",
             Self::SetFloatingGeometry(_) => "set-floating-geometry",
             Self::ConsumeOrExpel(_) => "consume-or-expel",
             Self::GroupToggle => "group-toggle",
@@ -1592,6 +1594,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::MoveCycle(direction) => Action::MoveCycle(runtime_cycle(*direction)),
         BindingAction::FocusMaster => Action::FocusMaster,
         BindingAction::CenterWindow => Action::CenterWindow,
+        BindingAction::CenterVisibleColumns => Action::CenterVisibleColumns,
         BindingAction::SetFloatingGeometry(preset) => {
             Action::SetFloatingGeometry(Arc::clone(preset))
         }

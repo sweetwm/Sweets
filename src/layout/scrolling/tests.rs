@@ -68,6 +68,17 @@ fn a_reveal_shows_the_column_whole_and_moves_nothing_already_shown() {
 }
 
 #[test]
+fn centering_whole_columns_excludes_clipped_neighbors_and_falls_back_to_focus() {
+    let strip = strip(&[ColumnWidth::Fixed(270); 6], 10);
+    // Columns 1–3 fit whole, with a clipped neighbor on each side.
+    assert_eq!(strip.center_visible(240, 2), 195);
+    // Column 4 is clipped, so center that column on its own.
+    assert_eq!(strip.center_visible(240, 4), 755);
+    // At the start, centering must stop at the strip edge.
+    assert_eq!(strip.place(strip.center_visible(0, 1)), 0);
+}
+
+#[test]
 fn only_an_overflowing_strip_honours_the_requested_viewport() {
     let third = ColumnWidth::Proportion(3_333);
     let fitting = Strip::new(

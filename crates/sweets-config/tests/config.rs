@@ -724,6 +724,10 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
             BindingAction::RotateStack(CycleDirection::Previous),
         ),
         ("center_window", BindingAction::CenterWindow),
+        (
+            "center_visible_columns",
+            BindingAction::CenterVisibleColumns,
+        ),
         // cycles must win over the focus_, move_ and output direction prefixes
         (
             "focus_output_next",

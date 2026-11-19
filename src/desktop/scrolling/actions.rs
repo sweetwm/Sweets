@@ -248,7 +248,7 @@ impl DesktopState {
         )
     }
 
-    fn column_action_workspace(
+    pub(super) fn column_action_workspace(
         &self,
         workspace: WorkspaceRef,
     ) -> Option<&crate::desktop::WorkspaceRecord> {

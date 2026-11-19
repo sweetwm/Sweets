@@ -10,9 +10,9 @@ use tracing::{debug, info};
 
 use crate::{
     desktop::{
-        ColumnMove, ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction,
-        LayoutResetScope, OutputDescriptor, ResizeAxis, ResizeDirection, RevealIntent, ViewId,
-        WorkspaceId,
+        ColumnCenter, ColumnMove, ColumnSide, ColumnSizing, CycleDirection, DesktopState,
+        Direction, LayoutResetScope, OutputDescriptor, ResizeAxis, ResizeDirection, RevealIntent,
+        ViewId, WorkspaceId,
     },
     layout::LayoutRect,
 };
@@ -1102,22 +1102,30 @@ impl ShellState {
         true
     }
 
-    /// centers the focused window: a scrolling column in its lane, a floating
-    /// window in its work area
-    pub(crate) fn center_focused_window(&mut self) -> bool {
-        if self.desktop.focused_is_on_a_strip() {
-            self.capture_resize_presentation();
-            if !self.desktop.center_focused_column() {
-                self.finish_resize_transactions();
-                return false;
+    pub(crate) fn center_windows(&mut self, target: ColumnCenter) -> bool {
+        let focus = match target {
+            ColumnCenter::Visible => self.desktop.visible_columns_focus(),
+            ColumnCenter::Focused if self.desktop.focused_is_on_a_strip() => self.desktop.focused(),
+            ColumnCenter::Focused => {
+                if !self.desktop.center_focused_floating() {
+                    return false;
+                }
+                self.reconfigure_popups_for_output();
+                return true;
             }
-            self.stage_resize_transaction();
-            return true;
-        }
-        if !self.desktop.center_focused_floating() {
+        };
+        let Some(id) = focus else {
+            return false;
+        };
+        self.capture_resize_presentation();
+        if !self
+            .desktop
+            .reveal_view_with(id, RevealIntent::Center(target))
+        {
+            self.finish_resize_transactions();
             return false;
         }
-        self.reconfigure_popups_for_output();
+        self.stage_resize_transaction();
         true
     }
 
