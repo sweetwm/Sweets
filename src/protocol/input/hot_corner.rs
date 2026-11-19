@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use smithay::utils::{Logical, Point};
 use sweets_config::{BindingAction, Corner, HotCornerConfig, MonitorIdentity, MonitorSelector};
 
@@ -22,6 +24,7 @@ struct EffectiveCorner {
     zone: Zone,
     action: BindingAction,
     fullscreen: bool,
+    delay: Duration,
 }
 
 struct EffectiveOutput {
@@ -45,6 +48,7 @@ pub(in crate::protocol) struct HotCornerState {
     config: HotCornerConfig,
     outputs: Vec<EffectiveOutput>,
     occupied: Option<(usize, usize)>,
+    deadline: Option<Instant>,
 }
 
 impl HotCornerState {
@@ -53,6 +57,7 @@ impl HotCornerState {
             config,
             outputs: Vec::new(),
             occupied: None,
+            deadline: None,
         }
     }
 
@@ -67,7 +72,7 @@ impl HotCornerState {
     fn rebuild(&mut self, outputs: &[HotCornerOutput], pointer: Point<f64, Logical>) {
         self.outputs.clear();
         if self.config.declarations().is_empty() {
-            self.occupied = None;
+            self.seed(pointer);
             return;
         }
         for output in outputs
@@ -135,6 +140,7 @@ impl HotCornerState {
                     },
                     action: chosen.action().clone(),
                     fullscreen: chosen.fullscreen(),
+                    delay: chosen.delay(),
                 })
             });
             if corners.iter().all(Option::is_none) {
@@ -164,25 +170,34 @@ impl HotCornerState {
     }
 
     fn seed(&mut self, point: Point<f64, Logical>) {
+        self.cancel_dwell();
         self.occupied = self.occupancy(point);
     }
 
-    fn enter(
-        &mut self,
-        point: Point<f64, Logical>,
-        eligible: bool,
-    ) -> Option<(BindingAction, bool)> {
+    fn cancel_dwell(&mut self) {
+        if self.deadline.take().is_some() {
+            tracing::debug!("cancelled hot corner dwell");
+        }
+    }
+
+    fn occupied_corner(&self) -> Option<&EffectiveCorner> {
+        let (output, corner) = self.occupied?;
+        self.outputs.get(output)?.corners.get(corner)?.as_ref()
+    }
+
+    fn enter(&mut self, point: Point<f64, Logical>, physical: bool) -> Option<&EffectiveCorner> {
         if self.outputs.is_empty() {
             return None;
         }
         let next = self.occupancy(point);
         let previous = std::mem::replace(&mut self.occupied, next);
-        if !eligible || next == previous {
+        if !physical || next != previous {
+            self.cancel_dwell();
+        }
+        if !physical || next == previous {
             return None;
         }
-        let (output, corner) = next?;
-        let corner = self.outputs[output].corners[corner].as_ref()?;
-        Some((corner.action.clone(), corner.fullscreen))
+        self.occupied_corner()
     }
 }
 
@@ -222,27 +237,83 @@ impl State {
     }
 
     pub(crate) fn handle_hot_corner_motion(&mut self, physical: bool) {
-        if self.hot_corners.outputs.is_empty() {
-            return;
-        }
         let point = self.input.pointer_location;
-        let eligible = physical
-            && !self.is_session_locked()
-            && ((!self.pointer().is_grabbed() && !self.dnd.active) || self.overview_dnd_allowed())
-            && self.capture_authorized();
-        let Some((action, allow_fullscreen)) = self.hot_corners.enter(point, eligible) else {
+        let Some(delay) = self
+            .hot_corners
+            .enter(point, physical)
+            .map(|corner| corner.delay)
+        else {
             return;
         };
-        if self.dnd.active && action != BindingAction::ToggleOverview {
-            tracing::debug!("hot corner action refused during data drag");
+        if !self.hot_corner_allowed() {
+            tracing::debug!("hot corner entry refused by input policy");
             return;
         }
-        if !allow_fullscreen && self.shell.fullscreen_at(point) {
-            return;
+        if delay.is_zero() {
+            self.queue_hot_corner_action();
+        } else {
+            self.hot_corners.deadline = Some(Instant::now() + delay);
+            tracing::debug!(?delay, "armed hot corner dwell");
         }
-        if let Some(dispatched) = dispatched_from_binding(&action) {
-            self.queue_action(dispatched);
+    }
+
+    fn hot_corner_allowed(&self) -> bool {
+        let Some(corner) = self.hot_corners.occupied_corner() else {
+            return false;
+        };
+        !self.is_session_locked()
+            && !self.ipc_pick_active()
+            && self.capture_authorized()
+            && (if self.dnd.active {
+                corner.action == BindingAction::ToggleOverview && self.overview_dnd_allowed()
+            } else {
+                !self.pointer.is_grabbed()
+            })
+            && (corner.fullscreen || !self.shell.fullscreen_at(self.input.pointer_location))
+    }
+
+    fn queue_hot_corner_action(&mut self) -> bool {
+        let Some(dispatched) = self
+            .hot_corners
+            .occupied_corner()
+            .and_then(|corner| dispatched_from_binding(&corner.action))
+        else {
+            tracing::debug!("hot corner action is unavailable");
+            return false;
+        };
+        self.queue_action(dispatched);
+        true
+    }
+
+    pub(crate) fn hot_corner_deadline(&self) -> Option<Instant> {
+        self.hot_corners.deadline
+    }
+
+    pub(crate) fn refresh_hot_corner_dwell(&mut self) {
+        if self.hot_corners.deadline.is_some()
+            && (!self.hot_corner_allowed()
+                || self.hot_corners.occupied
+                    != self.hot_corners.occupancy(self.input.pointer_location))
+        {
+            self.cancel_hot_corner_dwell();
         }
+    }
+
+    pub(in crate::protocol) fn cancel_hot_corner_dwell(&mut self) {
+        self.hot_corners.cancel_dwell();
+    }
+
+    pub(crate) fn finish_hot_corner_dwell(&mut self, now: Instant) -> bool {
+        self.refresh_hot_corner_dwell();
+        if self
+            .hot_corners
+            .deadline
+            .is_none_or(|deadline| now < deadline)
+        {
+            return false;
+        }
+        self.hot_corners.deadline = None;
+        self.queue_hot_corner_action()
     }
 }
 
@@ -288,14 +359,20 @@ mod tests {
         "#).expect("valid precedence declarations");
         let mut state = HotCornerState::new(config.hot_corners().clone());
         state.rebuild(&[output()], point(9.0, 9.0));
-        let (action, _) = state.enter(point(0.0, 0.0), true).expect("corner entry");
-        assert_eq!(action, *config.hot_corners().declarations()[3].action());
+        let corner = state.enter(point(0.0, 0.0), true).expect("corner entry");
+        assert_eq!(
+            &corner.action,
+            config.hot_corners().declarations()[3].action()
+        );
 
         let mut other = output();
         other.name = "HDMI-A-1".into();
         state.rebuild(&[other], point(9.0, 9.0));
-        let (action, _) = state.enter(point(0.0, 0.0), true).expect("corner entry");
-        assert_eq!(action, *config.hot_corners().declarations()[1].action());
+        let corner = state.enter(point(0.0, 0.0), true).expect("corner entry");
+        assert_eq!(
+            &corner.action,
+            config.hot_corners().declarations()[1].action()
+        );
     }
 
     #[test]
@@ -307,10 +384,14 @@ mod tests {
         "#,
         );
         state.rebuild(&[output()], point(9.0, 9.0));
-        let left = state.enter(point(4.5, 0.5), true).expect("left entry").0;
+        let left = state
+            .enter(point(4.5, 0.5), true)
+            .expect("left entry")
+            .action
+            .clone();
         state.enter(point(9.0, 9.0), true);
-        let right = state.enter(point(8.0, 0.5), true).expect("right entry").0;
-        assert_ne!(left, right);
+        let right = state.enter(point(8.0, 0.5), true).expect("right entry");
+        assert_ne!(left, right.action);
         assert!(state.enter(point(10.0, 0.5), true).is_none());
         assert!(state.enter(point(9.999, 0.5), true).is_some());
     }
@@ -352,11 +433,13 @@ mod tests {
         let left = state
             .enter(point(0.5, 0.5), true)
             .expect("left output entry")
-            .0;
+            .action
+            .clone();
         let right = state
             .enter(point(10.5, 0.5), true)
             .expect("right output entry")
-            .0;
+            .action
+            .clone();
         assert_eq!(left, *config.hot_corners().declarations()[0].action());
         assert_eq!(right, *config.hot_corners().declarations()[1].action());
         assert!(state.enter(point(10.6, 0.6), true).is_none());

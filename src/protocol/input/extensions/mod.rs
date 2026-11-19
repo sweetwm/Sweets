@@ -185,6 +185,7 @@ impl State {
         reason: PointerSuspension,
         time: InputTime,
     ) {
+        self.cancel_hot_corner_dwell();
         self.input.pending_pointer_focus = None;
         self.cancel_compositor_swipe();
         if self.shell.workspace_is_driven() && self.settle_visual_presentation() {

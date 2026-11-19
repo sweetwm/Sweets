@@ -1,0 +1,16 @@
+{
+	"diagnostics.globals": [
+		"sweets"
+	],
+	"workspace.ignoreDir": [
+		".vscode",
+		"**/.git",
+		"**/.direnv",
+		"**/node_modules",
+		"**/target",
+		".nixos-target",
+		"dev",
+		"**/*.so",
+		"**/*.so.*"
+	]
+}

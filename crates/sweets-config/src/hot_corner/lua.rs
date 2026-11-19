@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use mlua::{Lua, MultiValue, Table, Value};
 
@@ -16,6 +16,7 @@ struct Template {
     size: u16,
     monitor: Option<crate::MonitorSelector>,
     fullscreen: bool,
+    delay: Duration,
 }
 
 #[derive(Default)]
@@ -48,6 +49,7 @@ impl Builder {
                 declaration.size,
                 declaration.monitor,
                 declaration.fullscreen,
+                declaration.delay,
             ));
         }
         Ok(HotCornerConfig::new(declarations))
@@ -112,6 +114,7 @@ pub(crate) fn install(
             let mut size = 8;
             let mut monitor = None;
             let mut fullscreen = false;
+            let mut delay = Duration::ZERO;
             if let Some(options) = options {
                 let Value::Table(options) = options else {
                     return Err(schema_error("hot_corner options must be a table"));
@@ -128,6 +131,11 @@ pub(crate) fn install(
                         }
                         "fullscreen" => {
                             fullscreen = boolean_value(value, "hot_corner.fullscreen")?;
+                            Ok(())
+                        }
+                        "delay" => {
+                            let millis = integer_value(value, "hot_corner.delay", 0, 5000)?;
+                            delay = Duration::from_millis(millis as u64);
                             Ok(())
                         }
                         _ => Err(schema_error(format!("unknown hot_corner option `{key}`"))),
@@ -151,6 +159,7 @@ pub(crate) fn install(
                 size,
                 monitor,
                 fullscreen,
+                delay,
             });
             Ok(())
         })?,
@@ -171,7 +180,7 @@ mod tests {
             r#"
             sweets.hot_corner("top-left", "special_toggle", "notes")
             sweets.hot_corner("bottom-right", "spawn", { "fuzzel" }, {
-                size = 4, monitor = { make = "DEL", model = "P2720" }, fullscreen = true
+                size = 4, monitor = { make = "DEL", model = "P2720" }, fullscreen = true, delay = 5000
             })
         "#,
         )
@@ -179,7 +188,9 @@ mod tests {
         let declarations = config.hot_corners().declarations();
         assert_eq!(declarations.len(), 2);
         assert_eq!(declarations[0].size(), 8);
+        assert!(declarations[0].delay().is_zero());
         assert_eq!(declarations[1].size(), 4);
+        assert_eq!(declarations[1].delay().as_millis(), 5000);
         assert!(declarations[1].fullscreen());
         assert!(matches!(
             declarations[1].monitor(),
@@ -198,6 +209,10 @@ mod tests {
             r#"sweets.hot_corner("top-left", "close", nil, { size = 0 })"#,
             r#"sweets.hot_corner("top-left", "close", nil, { size = 257 })"#,
             r#"sweets.hot_corner("top-left", "close", nil, { fullscreen = 1 })"#,
+            r#"sweets.hot_corner("top-left", "close", nil, { delay = -1 })"#,
+            r#"sweets.hot_corner("top-left", "close", nil, { delay = 5001 })"#,
+            r#"sweets.hot_corner("top-left", "close", nil, { delay = 0.5 })"#,
+            r#"sweets.hot_corner("top-left", "close", nil, { delay = "300" })"#,
             r#"sweets.hot_corner("top-left", "close", nil, { monitor = {} })"#,
             r#"sweets.hot_corner("top-left", "close", nil, { bogus = true })"#,
         ] {
