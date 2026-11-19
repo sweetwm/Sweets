@@ -76,11 +76,7 @@ impl ShellState {
         else {
             return false;
         };
-        let changed = self.desktop.set_urgent_state(id, urgent);
-        if changed {
-            self.sync_toplevel_configure(id);
-        }
-        changed
+        self.set_view_urgent(id, urgent)
     }
 
     pub(crate) fn set_pending_x11_state(
@@ -156,9 +152,7 @@ impl ShellState {
             WmWindowProperty::Hints | WmWindowProperty::Protocols => {
                 self.desktop
                     .set_auto_focus_on_map(id, properties.focus_intent.accepts_automatic_focus());
-                if self.desktop.set_urgent_state(id, properties.urgent) {
-                    self.sync_toplevel_configure(id);
-                }
+                self.set_view_urgent(id, properties.urgent);
                 return;
             }
             WmWindowProperty::NormalHints => {

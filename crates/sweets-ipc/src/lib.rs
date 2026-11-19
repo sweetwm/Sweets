@@ -53,7 +53,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 87;
+pub const PROTOCOL_VERSION: u16 = 88;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
@@ -233,6 +233,8 @@ pub enum Action {
     SetWindowFloating(WindowFloating),
     /// sets one mapped window's pin without focusing or revealing it
     SetWindowPinned(WindowPinned),
+    /// marks or clears urgency without changing focus
+    SetWindowUrgent(WindowUrgent),
     /// applies a partial floating preset without changing focus or stacking
     SetWindowFloatingGeometry(WindowFloatingGeometry),
     /// adds or resets one mapped window's temporary idle inhibitor
@@ -310,6 +312,13 @@ pub enum KeepAwakeMode {
 pub struct WindowPinned {
     pub window: WindowId,
     pub pinned: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowUrgent {
+    pub window: WindowId,
+    pub urgent: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

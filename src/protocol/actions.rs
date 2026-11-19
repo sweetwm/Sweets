@@ -767,6 +767,15 @@ impl State {
         Some(outcome)
     }
 
+    pub(crate) fn set_view_urgent(&mut self, id: ViewId, urgent: bool) -> bool {
+        let changed = self.shell.set_view_urgent(id, urgent);
+        if changed {
+            self.sync_workspace_protocol();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
     pub(crate) fn set_view_floating(&mut self, id: ViewId, floating: bool) -> bool {
         if self.is_session_locked() {
             return false;

@@ -98,6 +98,19 @@ impl State {
             return pin_result(outcome);
         }
 
+        if let Action::SetWindowUrgent(request) = action {
+            let view = self.mapped_view_id(request.window)?;
+            let changed = self.set_view_urgent(view, request.urgent);
+            if !changed {
+                tracing::debug!(
+                    window = request.window.0,
+                    urgent = request.urgent,
+                    "IPC urgency request left the window unchanged"
+                );
+            }
+            return Ok(action_result(changed, action_message(changed)));
+        }
+
         if let Action::SetWindowFloatingGeometry(request) = &action {
             let preset = super::geometry::preset(request)?;
             let view = self.mapped_view_id(request.window)?;
@@ -368,6 +381,7 @@ impl State {
             | Action::SetOverview(_)
             | Action::SetWindowFloatingGeometry(_)
             | Action::SetWindowPinned(_)
+            | Action::SetWindowUrgent(_)
             | Action::WindowKeepAwake(_) => {
                 return Err(IpcError::new(
                     ErrorCode::Internal,
