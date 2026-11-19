@@ -121,10 +121,18 @@ impl DesktopState {
             .map(|(_, id)| id)
     }
 
-    /// this view's committed place in the recency order, absent until a focus
-    /// on it is committed
+    /// the mark used by layout, including a provisional focus
     pub(super) fn focus_mark(&self, id: ViewId) -> Option<FocusMark> {
         self.view(id).and_then(|view| view.focus_mark)
+    }
+
+    /// the last settled mark, even while another focus on this view is pending
+    pub(crate) fn focus_recency(&self, id: ViewId) -> Option<u64> {
+        match self.pending_focus {
+            Some(pending) if pending.view == id => pending.restore,
+            _ => self.focus_mark(id),
+        }
+        .map(|mark| mark.0)
     }
 
     /// opens a debounce window for a newly focused view, committing or
@@ -228,14 +236,24 @@ mod tests {
         assert!(desktop.focus(second));
         assert_eq!(desktop.recent_views(), vec![second, third, first]);
 
+        let before = desktop.focus_recency(first);
         desktop.open_focus_debounce(first, start);
+        assert_eq!(desktop.focus_recency(first), before);
         desktop.settle_pending_focus(start + Duration::from_millis(900));
+        let settled = desktop.focus_recency(first);
+        assert!(settled > before);
         assert_eq!(desktop.recent_views(), vec![second, first, third]);
 
+        desktop.open_focus_debounce(first, start);
+        desktop.settle_pending_focus(start);
+        assert_eq!(desktop.focus_recency(first), settled);
+
         // brief again, but the user typed into it, which counts immediately
+        let before_input = desktop.focus_recency(third);
         desktop.open_focus_debounce(third, start);
         desktop.record_focus_input();
         desktop.settle_pending_focus(start + Duration::from_millis(100));
+        assert!(desktop.focus_recency(third) > before_input);
         assert_eq!(desktop.recent_views(), vec![second, third, first]);
     }
 

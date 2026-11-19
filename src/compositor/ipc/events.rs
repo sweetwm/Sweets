@@ -149,6 +149,7 @@ fn observed_window(
             .output_name
             .as_deref()
             .map(|name| sweets_ipc::OutputId(super::bounded(name))),
+        focus_recency: view.focus_recency,
         floating: view.floating,
         group: group.map(super::snapshots::window_group_snapshot),
         pinned: view.pinned,

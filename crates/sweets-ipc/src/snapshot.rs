@@ -219,6 +219,8 @@ pub struct WindowSnapshot {
     pub workspace: WorkspaceLocation,
     pub output: Option<OutputId>,
     pub active: bool,
+    /// compositor-local settled focus order. Higher values are newer
+    pub focus_recency: Option<u64>,
     pub floating: bool,
     /// global logical outer target, including borders but excluding tab chrome and gaps
     pub target_geometry: Option<WindowGeometrySnapshot>,

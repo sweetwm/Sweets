@@ -122,8 +122,10 @@ fn a_tab_run_cycles_as_one_family_without_empty_slots_or_membership_changes() {
         None
     );
     desktop.replace_focus_debounce(std::time::Duration::from_secs(1));
+    let before = desktop.focus_recency(dormant);
     desktop.reveal_special_view(dialog);
     assert!(desktop.focus(dialog));
+    assert!(desktop.focus_recency(dormant) > before);
     assert!(desktop.is_visible(dialog));
     assert!(desktop.set_maximized(dialog, false));
     assert_eq!(desktop.group_shown(dormant), Some(dormant));
