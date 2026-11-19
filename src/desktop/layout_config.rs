@@ -1,9 +1,161 @@
-use super::DesktopState;
+use sweets_config::{ScrollingConfig, StripDirection, WorkspaceLayoutOverride};
+
+use super::{DesktopState, WorkspaceOverrides, WorkspaceRecord, WorkspaceRef};
 use crate::layout::{
-    LayoutBorder, LayoutGaps, LayoutKind, LayoutStyleOverrides, MasterPosition, MasterRatio,
+    LayoutBorder, LayoutGaps, LayoutKind, LayoutStyleOverrides, MasterCount, MasterPosition,
+    MasterRatio,
 };
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WorkspaceLayoutUpdate {
+    pub(crate) layout: Option<LayoutKind>,
+    pub(crate) master_ratio: Option<MasterRatio>,
+    pub(crate) master_count: Option<MasterCount>,
+    pub(crate) master_position: Option<MasterPosition>,
+    pub(crate) scrolling: Option<ScrollingConfig>,
+    pub(crate) overrides: Option<WorkspaceOverrides>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct WorkspaceLayoutDefaults {
+    layout: LayoutKind,
+    pub(super) master_ratio: MasterRatio,
+    pub(super) master_count: MasterCount,
+    pub(super) master_position: MasterPosition,
+    pub(super) strip_direction: StripDirection,
+}
+
+impl WorkspaceLayoutDefaults {
+    fn with_rule(self, rule: WorkspaceLayoutOverride) -> Self {
+        Self {
+            layout: rule.layout.unwrap_or(self.layout),
+            master_ratio: rule
+                .master_percent
+                .map_or(self.master_ratio, MasterRatio::new),
+            master_count: rule
+                .master_count
+                .map_or(self.master_count, MasterCount::from),
+            master_position: rule
+                .master_position
+                .map_or(self.master_position, MasterPosition::from),
+            strip_direction: rule.direction.unwrap_or(self.strip_direction),
+        }
+    }
+
+    fn apply(self, workspace: &mut WorkspaceRecord) {
+        if !workspace.layout_overridden {
+            workspace.layout = self.layout;
+        }
+        if !workspace.master_ratio_overridden {
+            workspace.master_ratio = self.master_ratio;
+        }
+        if !workspace.master_count_overridden {
+            workspace.master_count = self.master_count;
+        }
+        if !workspace.master_position_overridden {
+            workspace.master_position = self.master_position;
+        }
+        if !workspace.strip_direction_overridden {
+            workspace.strip_direction = self.strip_direction;
+        }
+    }
+
+    fn tiling_changed(self, workspace: &WorkspaceRecord) -> bool {
+        let ratio = self.master_ratio != workspace.master_ratio;
+        let position = self.master_position != workspace.master_position;
+        self.layout != workspace.layout
+            || match workspace.layout {
+                LayoutKind::Tile | LayoutKind::Deck | LayoutKind::Centered => {
+                    ratio || position || self.master_count != workspace.master_count
+                }
+                LayoutKind::Dwindle => ratio || position,
+                LayoutKind::Columns => position,
+                LayoutKind::Scrolling | LayoutKind::Grid | LayoutKind::Monocle => false,
+            }
+    }
+}
+
 impl DesktopState {
+    fn global_workspace_layout(&self) -> WorkspaceLayoutDefaults {
+        WorkspaceLayoutDefaults {
+            layout: self.default_layout,
+            master_ratio: self.default_master_ratio,
+            master_count: self.default_master_count,
+            master_position: self.default_master_position,
+            strip_direction: self.scrolling.direction(),
+        }
+    }
+
+    pub(super) fn configured_workspace_layout(&self, id: WorkspaceRef) -> WorkspaceLayoutDefaults {
+        self.global_workspace_layout()
+            .with_rule(self.workspace_overrides.layout_for(id))
+    }
+
+    pub(super) fn new_configured_workspace(&self, id: WorkspaceRef) -> WorkspaceRecord {
+        let defaults = self.configured_workspace_layout(id);
+        WorkspaceRecord::new(
+            id,
+            defaults.layout,
+            defaults.master_ratio,
+            defaults.master_count,
+            defaults.master_position,
+            defaults.strip_direction,
+        )
+    }
+
+    pub(crate) fn update_workspace_layouts(&mut self, update: WorkspaceLayoutUpdate) -> bool {
+        let old_scrolling = self.scrolling;
+        self.default_layout = update.layout.unwrap_or(self.default_layout);
+        self.default_master_ratio = update.master_ratio.unwrap_or(self.default_master_ratio);
+        self.default_master_count = update.master_count.unwrap_or(self.default_master_count);
+        self.default_master_position = update
+            .master_position
+            .unwrap_or(self.default_master_position);
+        self.scrolling = update.scrolling.unwrap_or(self.scrolling);
+        let old_overrides = update
+            .overrides
+            .map(|rules| std::mem::replace(&mut self.workspace_overrides, rules));
+        let defaults = self.global_workspace_layout();
+        let overrides = &self.workspace_overrides;
+
+        let mut retile = Vec::new();
+        for workspace in self.workspaces.iter_mut().chain(
+            self.specials
+                .iter_mut()
+                .map(|special| &mut special.workspace),
+        ) {
+            let before = WorkspaceLayoutDefaults {
+                layout: workspace.layout,
+                master_ratio: workspace.master_ratio,
+                master_count: workspace.master_count,
+                master_position: workspace.master_position,
+                strip_direction: workspace.strip_direction,
+            };
+            defaults
+                .with_rule(overrides.layout_for(workspace.id))
+                .apply(workspace);
+            let reveal = workspace.layout == LayoutKind::Scrolling
+                && old_scrolling
+                    .with_direction(before.strip_direction)
+                    .places_differently(self.scrolling.with_direction(workspace.strip_direction));
+            let style_changed = old_overrides.as_ref().is_some_and(|previous| {
+                previous.style_for(workspace.id) != overrides.style_for(workspace.id)
+            });
+            if before.tiling_changed(workspace) || reveal || style_changed {
+                retile.push((workspace.id, reveal));
+            }
+        }
+        for (id, reveal) in &retile {
+            self.retile_workspace(*id);
+            if *reveal
+                && let Some(focused) = self.workspace(*id).and_then(|workspace| workspace.focused)
+            {
+                self.reveal_view(focused);
+            }
+        }
+        !retile.is_empty()
+    }
+
     pub(crate) fn replace_center_when_single_stack(&mut self, enabled: bool) -> bool {
         if self.center_when_single_stack == enabled {
             return false;
@@ -27,6 +179,46 @@ impl DesktopState {
         true
     }
 
+    pub(crate) fn update_layout_styles(
+        &mut self,
+        gaps: Option<LayoutGaps>,
+        border: Option<LayoutBorder>,
+        layout_styles: Option<LayoutStyleOverrides>,
+    ) -> bool {
+        let mut changed = false;
+        if let Some(gaps) = gaps
+            && self.gaps != gaps
+        {
+            self.gaps = gaps;
+            changed = true;
+        }
+        if let Some(border) = border
+            && self.border != border
+        {
+            self.border = border;
+            changed = true;
+        }
+        if let Some(styles) = layout_styles
+            && self.layout_styles != styles
+        {
+            self.layout_styles = styles;
+            changed = true;
+        }
+        if changed {
+            let shown = self
+                .outputs
+                .iter()
+                .filter_map(|output| output.workspace.map(WorkspaceRef::from))
+                .chain(self.visible_special_ref())
+                .collect::<Vec<_>>();
+            for workspace in shown {
+                self.retile_workspace(workspace);
+            }
+        }
+        changed
+    }
+
+    #[cfg(test)]
     pub(crate) fn update_layout_config(
         &mut self,
         layout: Option<LayoutKind>,
@@ -36,139 +228,13 @@ impl DesktopState {
         border: Option<LayoutBorder>,
         layout_styles: Option<LayoutStyleOverrides>,
     ) -> bool {
-        let mut changed = false;
-        let mut retile = Vec::new();
-        if let Some(layout) = layout {
-            self.default_layout = layout;
-            let configured = self
-                .workspaces
-                .iter()
-                .map(|workspace| self.configured_layout(workspace.id))
-                .collect::<Vec<_>>();
-            for (workspace, layout) in self.workspaces.iter_mut().zip(configured) {
-                if workspace.layout_overridden || workspace.layout == layout {
-                    continue;
-                }
-                workspace.layout = layout;
-                retile.push(workspace.id);
-                changed = true;
-            }
-            for special in self.specials.iter_mut().filter(|special| {
-                !special.workspace.layout_overridden && special.workspace.layout != layout
-            }) {
-                special.workspace.layout = layout;
-                retile.push(special.workspace.id);
-                changed = true;
-            }
-        }
-        if let Some(master_ratio) = master_ratio {
-            self.default_master_ratio = master_ratio;
-            for workspace in self.workspaces.iter_mut().filter(|workspace| {
-                !workspace.master_ratio_overridden && workspace.master_ratio != master_ratio
-            }) {
-                workspace.master_ratio = master_ratio;
-                retile.push(workspace.id);
-                changed = true;
-            }
-            for special in self.specials.iter_mut().filter(|special| {
-                !special.workspace.master_ratio_overridden
-                    && special.workspace.master_ratio != master_ratio
-            }) {
-                special.workspace.master_ratio = master_ratio;
-                retile.push(special.workspace.id);
-                changed = true;
-            }
-        }
-        if let Some(master_position) = master_position {
-            self.default_master_position = master_position;
-            for workspace in self
-                .workspaces
-                .iter_mut()
-                .filter(|workspace| !workspace.master_position_overridden)
-            {
-                if workspace.master_position == master_position {
-                    continue;
-                }
-                workspace.master_position = master_position;
-                if !matches!(workspace.layout, LayoutKind::Monocle | LayoutKind::Grid) {
-                    retile.push(workspace.id);
-                }
-                changed = true;
-            }
-            for special in self.specials.iter_mut().filter(|special| {
-                !special.workspace.master_position_overridden
-                    && special.workspace.master_position != master_position
-            }) {
-                special.workspace.master_position = master_position;
-                if !matches!(
-                    special.workspace.layout,
-                    LayoutKind::Monocle | LayoutKind::Grid
-                ) {
-                    retile.push(special.workspace.id);
-                }
-                changed = true;
-            }
-        }
-
-        if let Some(gaps) = gaps
-            && self.gaps != gaps
-        {
-            self.gaps = gaps;
-            retile.extend(
-                self.outputs
-                    .iter()
-                    .filter_map(|output| output.workspace.map(super::WorkspaceRef::from)),
-            );
-            retile.extend(
-                self.visible_special
-                    .map(|visible| super::WorkspaceRef::Special(visible.id)),
-            );
-            changed = true;
-        }
-
-        if let Some(border) = border
-            && self.border != border
-        {
-            self.border = border;
-            retile.extend(
-                self.outputs
-                    .iter()
-                    .filter_map(|output| output.workspace.map(super::WorkspaceRef::from)),
-            );
-            retile.extend(
-                self.visible_special
-                    .map(|visible| super::WorkspaceRef::Special(visible.id)),
-            );
-            changed = true;
-        }
-
-        if let Some(styles) = layout_styles
-            && self.layout_styles != styles
-        {
-            self.layout_styles = styles;
-            retile.extend(
-                self.outputs
-                    .iter()
-                    .filter_map(|output| output.workspace.map(super::WorkspaceRef::from)),
-            );
-            retile.extend(
-                self.visible_special
-                    .map(|visible| super::WorkspaceRef::Special(visible.id)),
-            );
-            changed = true;
-        }
-
-        retile.sort_by_key(|workspace| {
-            (
-                workspace.numbered().map_or(0, |id| id.number()),
-                workspace.special().map_or(0, super::SpecialId::number),
-            )
+        let layout_changed = self.update_workspace_layouts(WorkspaceLayoutUpdate {
+            layout,
+            master_ratio,
+            master_position,
+            ..Default::default()
         });
-        retile.dedup();
-        for workspace in retile {
-            self.retile_workspace(workspace);
-        }
-        changed
+        self.update_layout_styles(gaps, border, layout_styles) || layout_changed
     }
 
     #[cfg(test)]

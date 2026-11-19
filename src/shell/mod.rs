@@ -299,9 +299,16 @@ impl ShellState {
         desktop.replace_struts(crate::layout::LayoutEdges::from_config(
             config.layout().struts(),
         ));
-        desktop.update_default_master_count(crate::layout::MasterCount::from(
-            config.layout().master_count(),
-        ));
+        desktop.update_workspace_layouts(crate::desktop::WorkspaceLayoutUpdate {
+            master_count: Some(crate::layout::MasterCount::from(
+                config.layout().master_count(),
+            )),
+            scrolling: Some(config.scrolling()),
+            overrides: Some(crate::desktop::WorkspaceOverrides::from_rules(
+                config.workspace_rules(),
+            )),
+            ..Default::default()
+        });
         desktop.replace_center_when_single_stack(config.layout().center_when_single_stack());
         desktop.replace_new_window(config.layout().new_window());
         desktop.replace_reorder_ratio(config.layout().reorder_ratio());
@@ -309,7 +316,6 @@ impl ShellState {
         desktop.replace_floating_step(config.layout().floating_step());
         desktop.replace_gaps_step(config.layout().gaps_step());
         desktop.replace_snap(config.general().snap());
-        desktop.replace_scrolling(config.scrolling());
         desktop.replace_tabs(config.tabs());
         desktop.replace_focus_debounce(config.recent_windows().debounce());
         desktop
@@ -323,9 +329,6 @@ impl ShellState {
         desktop.replace_scratchpads(config.scratchpads());
         desktop.replace_special_config(config.special());
         desktop.set_workspace_rules(config.workspace_rules());
-        desktop.replace_workspace_overrides(crate::desktop::WorkspaceOverrides::from_rules(
-            config.workspace_rules(),
-        ));
         Self {
             desktop,
             views: Vec::new(),

@@ -738,6 +738,37 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
     })
 }
 
+pub(crate) fn master_percent_value(value: Value, field: &str) -> mlua::Result<u8> {
+    Ok(integer_value(value, field, 10, 90)? as u8)
+}
+
+pub(crate) fn master_count_value(value: Value, field: &str) -> mlua::Result<crate::MasterCount> {
+    let count = integer_value(
+        value,
+        field,
+        i32::from(crate::MasterCount::MIN),
+        i32::from(crate::MasterCount::MAX),
+    )?;
+    crate::MasterCount::new(count as u8)
+        .ok_or_else(|| schema_error(format!("{field} is outside its accepted range")))
+}
+
+pub(crate) fn master_position_value(
+    value: Value,
+    field: &str,
+) -> mlua::Result<crate::MasterPosition> {
+    crate::MasterPosition::parse(&string_value(value, field)?)
+        .ok_or_else(|| schema_error(format!("{field} must be left, right, top, or bottom")))
+}
+
+pub(crate) fn strip_direction_value(
+    value: Value,
+    field: &str,
+) -> mlua::Result<crate::StripDirection> {
+    crate::StripDirection::parse(&string_value(value, field)?)
+        .ok_or_else(|| schema_error(format!("{field} must be right, left, down, or up")))
+}
+
 fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
     for_each_field(table, "layout", |key, value| match key.as_str() {
         "default" => {
@@ -751,22 +782,15 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             Ok(())
         }
         "master" => {
-            let master = integer_value(value, "layout.master", 10, 90)?;
-            config.layout_mut().set_master_percent(master as u8);
+            config
+                .layout_mut()
+                .set_master_percent(master_percent_value(value, "layout.master")?);
             Ok(())
         }
         "master_count" => {
-            let count = integer_value(
-                value,
-                "layout.master_count",
-                i32::from(crate::MasterCount::MIN),
-                i32::from(crate::MasterCount::MAX),
-            )?;
-            let count = u8::try_from(count)
-                .ok()
-                .and_then(crate::MasterCount::new)
-                .ok_or_else(|| schema_error("layout.master_count is outside its accepted range"))?;
-            config.layout_mut().set_master_count(count);
+            config
+                .layout_mut()
+                .set_master_count(master_count_value(value, "layout.master_count")?);
             Ok(())
         }
         "center_when_single_stack" => {
@@ -775,11 +799,9 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             Ok(())
         }
         "master_position" => {
-            let text = string_value(value, "layout.master_position")?;
-            let position = crate::MasterPosition::parse(&text).ok_or_else(|| {
-                schema_error("layout.master_position must be left, right, top, or bottom")
-            })?;
-            config.layout_mut().set_master_position(position);
+            config
+                .layout_mut()
+                .set_master_position(master_position_value(value, "layout.master_position")?);
             Ok(())
         }
         "new_window" => {

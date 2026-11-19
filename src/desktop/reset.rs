@@ -58,10 +58,7 @@ impl DesktopState {
             return false;
         };
         let policy = reset_policy(layout).unwrap_or_default();
-        let default_ratio = self.default_master_ratio;
-        let default_count = self.default_master_count;
-        let default_position = self.default_master_position;
-        let default_direction = self.scrolling.direction();
+        let defaults = self.configured_workspace_layout(workspace_id);
         let mut changed = false;
         {
             let Some(workspace) = self.workspace_mut(workspace_id) else {
@@ -69,27 +66,27 @@ impl DesktopState {
             };
             changed |= workspace.runtime_gaps.take().is_some();
             if policy.master_ratio {
-                changed |=
-                    workspace.master_ratio != default_ratio || workspace.master_ratio_overridden;
-                workspace.master_ratio = default_ratio;
+                changed |= workspace.master_ratio != defaults.master_ratio
+                    || workspace.master_ratio_overridden;
+                workspace.master_ratio = defaults.master_ratio;
                 workspace.master_ratio_overridden = false;
             }
             if policy.master_count {
-                changed |=
-                    workspace.master_count != default_count || workspace.master_count_overridden;
-                workspace.master_count = default_count;
+                changed |= workspace.master_count != defaults.master_count
+                    || workspace.master_count_overridden;
+                workspace.master_count = defaults.master_count;
                 workspace.master_count_overridden = false;
             }
             if policy.master_position {
-                changed |= workspace.master_position != default_position
+                changed |= workspace.master_position != defaults.master_position
                     || workspace.master_position_overridden;
-                workspace.master_position = default_position;
+                workspace.master_position = defaults.master_position;
                 workspace.master_position_overridden = false;
             }
             if policy.strip_direction {
-                changed |= workspace.strip_direction != default_direction
+                changed |= workspace.strip_direction != defaults.strip_direction
                     || workspace.strip_direction_overridden;
-                workspace.strip_direction = default_direction;
+                workspace.strip_direction = defaults.strip_direction;
                 workspace.strip_direction_overridden = false;
             }
             if policy.grid_rows {
