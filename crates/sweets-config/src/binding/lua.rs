@@ -933,6 +933,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::MoveToOutputCycleKeepNumber(CycleDirection::Previous)
     } else if name.eq_ignore_ascii_case("center_window") {
         BindingAction::CenterWindow
+    } else if name.eq_ignore_ascii_case("center_visible_columns") {
+        BindingAction::CenterVisibleColumns
     } else if name.eq_ignore_ascii_case("move_window") {
         BindingAction::MoveWindow
     } else if name.eq_ignore_ascii_case("cycle_layout") {

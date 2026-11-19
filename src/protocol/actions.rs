@@ -1,8 +1,8 @@
 use smithay::backend::input::InputTime;
 
 use crate::desktop::{
-    ColumnMove, ColumnSide, ColumnSizing, CycleDirection, Direction, LayoutResetScope,
-    OutputMoveWorkspace, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
+    ColumnCenter, ColumnMove, ColumnSide, ColumnSizing, CycleDirection, Direction,
+    LayoutResetScope, OutputMoveWorkspace, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
 };
 use crate::shell::CloseOutcome;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -285,12 +285,17 @@ impl State {
         }
     }
 
-    pub(crate) fn center_focused_window(&mut self) -> bool {
+    pub(crate) fn center_windows(&mut self, target: ColumnCenter) -> bool {
         if self.is_session_locked() {
+            debug!(?target, "window centering suppressed by session lock");
+            return false;
+        }
+        if target == ColumnCenter::Visible && self.window_grab_active() {
+            debug!("visible column centering refused: a window grab is active");
             return false;
         }
         self.cancel_window_grab();
-        let changed = self.shell.center_focused_window();
+        let changed = self.shell.center_windows(target);
         if changed {
             self.repair_pointer();
             self.redraw_requested = true;

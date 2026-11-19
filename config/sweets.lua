@@ -156,6 +156,7 @@ sweets.scrolling({
 
 -- sweets.bind("MOD+Alt+Home", "move_column_first")
 -- sweets.bind("MOD+Ctrl+2", "focus_column", 2)
+-- sweets.bind("MOD+Alt+C", "center_visible_columns")
 
 -- === Window groups and tabs ===
 sweets.tabs({

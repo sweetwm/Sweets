@@ -63,7 +63,9 @@ pub(crate) use placement::{MoveDropIntent, MovePoint, TiledMove, TiledMoveAnchor
 pub(crate) use remembered_geometry::ClosingGeometry;
 pub(crate) use reset::LayoutResetScope;
 pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};
-pub(crate) use scrolling::{ColumnMove, ColumnSide, ColumnSizing, RevealIntent, StripGesture};
+pub(crate) use scrolling::{
+    ColumnCenter, ColumnMove, ColumnSide, ColumnSizing, RevealIntent, StripGesture,
+};
 pub(crate) use spawn_origin::OriginPlacement;
 pub(crate) use special::SpecialSelection;
 pub(crate) use stacking::{FloatingStackDirection, FloatingStackRefusal};

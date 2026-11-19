@@ -106,6 +106,7 @@ impl BindingAction {
             Self::MoveCycle(CycleDirection::Previous) => "move_prev",
             Self::FocusMaster => "focus_master",
             Self::CenterWindow => "center_window",
+            Self::CenterVisibleColumns => "center_visible_columns",
             Self::SetFloatingGeometry(_) => "set_floating_geometry",
             Self::ConsumeOrExpel(ColumnSide::Left) => "consume_or_expel_left",
             Self::ConsumeOrExpel(ColumnSide::Right) => "consume_or_expel_right",

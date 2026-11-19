@@ -11,8 +11,14 @@ use crate::layout::{LayoutKind, LayoutRect};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RevealIntent {
     Policy,
-    Center,
+    Center(ColumnCenter),
     PointerEntry,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ColumnCenter {
+    Focused,
+    Visible,
 }
 
 /// scrolling workspaces viewport
@@ -91,10 +97,13 @@ impl DesktopState {
                     .strip
                     .reveal(current, column, self.scrolling.focus(), anchor)
             }
-            RevealIntent::Center => {
+            RevealIntent::Center(ColumnCenter::Focused) => {
                 resolved
                     .strip
                     .reveal(current, column, ScrollingFocus::Center, anchor)
+            }
+            RevealIntent::Center(ColumnCenter::Visible) => {
+                resolved.strip.center_visible(current, column)
             }
             RevealIntent::PointerEntry => {
                 let minimum = self.scrolling.follow_min_visible();
@@ -107,6 +116,13 @@ impl DesktopState {
             }
         };
         let revealed = resolved.strip.place(requested);
+        if intent == RevealIntent::Center(ColumnCenter::Visible) && revealed == current {
+            debug!(
+                view = id.number(),
+                "visible column centering kept the viewport"
+            );
+            return false;
+        }
         self.store_camera(workspace_id, bounds, &resolved, revealed, Some(column));
         self.retile_workspace(workspace_id);
         revealed != current
@@ -116,15 +132,20 @@ impl DesktopState {
         intent != RevealIntent::PointerEntry || self.scrolling.follow_min_visible() != 0
     }
 
-    /// centres the focused window's column whatever "scrolling.focus" says
-    pub(crate) fn center_focused_column(&mut self) -> bool {
-        let Some(current) = self.focused() else {
-            return false;
+    pub(crate) fn visible_columns_focus(&self) -> Option<ViewId> {
+        let Some((focused, workspace)) = self
+            .focused()
+            .and_then(|id| self.workspace_for_view(id).map(|workspace| (id, workspace)))
+        else {
+            debug!("visible column centering refused: no focused window");
+            return None;
         };
-        if self.is_covering(current) {
-            return false;
+        self.column_action_workspace(workspace)?;
+        if !self.is_normal_tiled_participant(focused) {
+            debug!("visible column centering refused: focus is outside the strip");
+            return None;
         }
-        self.reveal_view_with(current, RevealIntent::Center)
+        Some(focused)
     }
 
     /// index the stored camera measures the viewport from

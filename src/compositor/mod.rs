@@ -476,7 +476,10 @@ impl State {
                     self.set_focused_floating_geometry(&preset);
                 }
                 input::Action::CenterWindow => {
-                    self.center_focused_window();
+                    self.center_windows(crate::desktop::ColumnCenter::Focused);
+                }
+                input::Action::CenterVisibleColumns => {
+                    self.center_windows(crate::desktop::ColumnCenter::Visible);
                 }
                 input::Action::ConsumeOrExpel(side) => {
                     self.consume_or_expel(side);

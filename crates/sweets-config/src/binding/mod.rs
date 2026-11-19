@@ -361,6 +361,7 @@ pub enum BindingAction {
     MoveCycle(CycleDirection),
     FocusMaster,
     CenterWindow,
+    CenterVisibleColumns,
     SetFloatingGeometry(Arc<FloatingGeometryPreset>),
     ConsumeOrExpel(ColumnSide),
     MoveColumn(ColumnSide),

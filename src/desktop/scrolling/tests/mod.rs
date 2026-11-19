@@ -1,7 +1,7 @@
 use sweets_config::{ColumnWidth, LayoutKind, NarrowStrip, ScrollingConfig, SingleColumn};
 
 use crate::desktop::{
-    ColumnMove, ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction,
+    ColumnCenter, ColumnMove, ColumnSide, ColumnSizing, CycleDirection, DesktopState, Direction,
     OutputDescriptor, ResizeAxis, ResizeDirection, RevealIntent, ViewId, WindowSizeHints,
 };
 use crate::layout::{LayoutGaps, LayoutRect};
@@ -505,10 +505,11 @@ fn center_window_centres_a_column_that_fit_left_at_an_edge() {
     // fit scrolls the middle column just far enough and stops there
     assert!(desktop.focus_and_reveal(second));
     assert_eq!(left_edge(&desktop, second), 0);
-    assert!(desktop.center_focused_column());
+    let center = RevealIntent::Center(ColumnCenter::Focused);
+    assert!(desktop.reveal_view_with(second, center));
     assert_eq!(left_edge(&desktop, second), 250);
     // centring again asks for the place it already has
-    assert!(!desktop.center_focused_column());
+    assert!(!desktop.reveal_view_with(second, center));
 }
 
 #[test]
@@ -519,7 +520,7 @@ fn pointer_entry_scrolls_only_once_enough_of_the_column_is_already_shown() {
     let third = open(&mut desktop);
     assert!(desktop.focus_and_reveal(second));
     // the view starts at 250, so the first column shows half of its 500
-    assert!(desktop.center_focused_column());
+    assert!(desktop.reveal_view_with(second, RevealIntent::Center(ColumnCenter::Focused)));
     assert_eq!(left_edge(&desktop, first), -250);
 
     // the default never scrolls, however much is shown
