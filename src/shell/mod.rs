@@ -691,6 +691,19 @@ impl ShellState {
         (true, self.desktop.set_urgent(id))
     }
 
+    pub(crate) fn set_view_urgent(&mut self, id: ViewId, urgent: bool) -> bool {
+        let changed = self.desktop.set_urgent_state(id, urgent);
+        if changed
+            && self
+                .views
+                .iter()
+                .any(|view| view.id() == id && view.is_x11())
+        {
+            self.sync_toplevel_configure(id);
+        }
+        changed
+    }
+
     pub(crate) fn close_focused(&self) -> CloseOutcome {
         let Some(focused) = self.desktop.focused() else {
             return CloseOutcome::NoWindow;

@@ -494,6 +494,7 @@ pub(super) fn capabilities() -> Capabilities {
             "toggle_floating",
             "set_window_floating",
             "set_window_pinned",
+            "set_window_urgent",
             "set_window_floating_geometry",
             "window_keep_awake",
             "set_window_minimized",

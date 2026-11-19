@@ -6,7 +6,7 @@ use sweets_ipc::{
     LayoutResetScope, OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis,
     ResizeDirection, Subscription, WindowDirection, WindowFloating, WindowFullscreen,
     WindowIconQuery, WindowId, WindowKeepAwake, WindowMaximized, WindowMinimized, WindowOutput,
-    WindowPinned, WindowWorkspace, WorkspaceId, WorkspaceSelector,
+    WindowPinned, WindowUrgent, WindowWorkspace, WorkspaceId, WorkspaceSelector,
 };
 
 use super::Error;
@@ -209,6 +209,10 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["set-window-pinned", window, pinned] => action(Action::SetWindowPinned(WindowPinned {
             window: parse_window(window)?,
             pinned: parse_on_off(pinned, "pinned state")?,
+        })),
+        ["set-window-urgent", window, urgent] => action(Action::SetWindowUrgent(WindowUrgent {
+            window: parse_window(window)?,
+            urgent: parse_on_off(urgent, "urgency")?,
         })),
         ["set-window-minimized", window, minimized] => {
             action(Action::SetWindowMinimized(WindowMinimized {
@@ -580,6 +584,7 @@ pub(super) fn help() -> &'static str {
         "  special-toggle [NAME] | special-move [NAME]\n",
         "  toggle-floating | set-window-floating WINDOW_ID on|off\n",
         "  set-window-pinned WINDOW_ID on|off\n",
+        "  set-window-urgent WINDOW_ID on|off\n",
         "  set-window-floating-geometry WINDOW_ID [width=N] [height=N] [anchor=NAME [x=N] [y=N]]\n",
         "  window-keep-awake WINDOW_ID on|reset\n",
         "  set-window-minimized WINDOW_ID on|off\n",

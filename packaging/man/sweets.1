@@ -193,6 +193,15 @@ Repeating the current state reports no change.
 Tiled, maximized, fullscreen and special-workspace windows cannot gain a pin.
 Pin changes are refused while the screen is locked.
 .Pp
+.Cm set-window-urgent
+.Ar WINDOW_ID on|off
+marks or clears urgency without changing focus.
+Find IDs with
+.Cm windows .
+Focusing the marked window clears urgency.
+Marking the focused window reports no change.
+Urgency changes are refused while the screen is locked.
+.Pp
 .Cm set-window-floating-geometry
 .Ar WINDOW_ID
 .Op Ar width=N
