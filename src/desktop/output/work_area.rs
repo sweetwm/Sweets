@@ -1,7 +1,9 @@
 use tracing::debug;
 
 use crate::{
-    desktop::{DesktopState, OutputId, OutputRecord, ViewMode, WorkspaceRef, floating},
+    desktop::{
+        DesktopState, OutputId, OutputOverrides, OutputRecord, ViewMode, WorkspaceRef, floating,
+    },
     layout::{LayoutEdges, LayoutRect},
 };
 
@@ -22,7 +24,13 @@ impl DesktopState {
             .iter()
             .map(|output| (output.id, work_area_source(output, work_areas)))
             .collect::<Vec<_>>();
-        self.apply_work_area_sources(sources)
+        let Some(changed) = self.update_work_area_sources(sources) else {
+            return false;
+        };
+        for workspace in changed {
+            self.retile_workspace(workspace);
+        }
+        true
     }
 
     /// whether these reported work areas would change any output's usable area
@@ -39,23 +47,43 @@ impl DesktopState {
 
     /// installs a new reserved margin, re-deriving every output's work area
     pub(crate) fn replace_struts(&mut self, struts: LayoutEdges) -> bool {
-        if self.struts == struts {
-            return false;
-        }
-        self.struts = struts;
-        let sources = self
-            .outputs
-            .iter()
-            .map(|output| (output.id, output.work_area_source))
-            .collect::<Vec<_>>();
-        self.apply_work_area_sources(sources)
+        self.update_workspace_layouts(super::super::WorkspaceLayoutUpdate {
+            struts: Some(struts),
+            ..Default::default()
+        })
     }
 
-    /// applies struts to each output's reported work area and retiles what moved
-    pub(in crate::desktop) fn apply_work_area_sources(
+    pub(in crate::desktop) fn update_work_area_policy(
+        &mut self,
+        struts: Option<LayoutEdges>,
+        overrides: Option<OutputOverrides>,
+    ) -> (Option<Vec<WorkspaceRef>>, bool) {
+        let struts_changed =
+            struts.is_some_and(|struts| std::mem::replace(&mut self.struts, struts) != struts);
+        let output_style_changed = overrides
+            .filter(|overrides| *overrides != self.output_overrides)
+            .is_some_and(|overrides| {
+                self.output_overrides = overrides;
+                true
+            });
+        let work_area_changes = if struts_changed || output_style_changed {
+            let sources = self
+                .outputs
+                .iter()
+                .map(|output| (output.id, output.work_area_source))
+                .collect();
+            self.update_work_area_sources(sources)
+        } else {
+            None
+        };
+        (work_area_changes, output_style_changed)
+    }
+
+    /// Installs usable bounds before the caller retiles affected workspaces.
+    pub(in crate::desktop) fn update_work_area_sources(
         &mut self,
         sources: Vec<(OutputId, LayoutRect)>,
-    ) -> bool {
+    ) -> Option<Vec<WorkspaceRef>> {
         let mut changes = Vec::new();
         for (output_id, source) in sources {
             let struts = self
@@ -88,9 +116,10 @@ impl DesktopState {
             changes.push((output.id, output.workspace, area));
         }
         if changes.is_empty() {
-            return false;
+            return None;
         }
 
+        let mut affected = Vec::new();
         for (output, numbered, area) in changes {
             let workspaces =
                 numbered
@@ -113,10 +142,10 @@ impl DesktopState {
                 if let Some(record) = self.workspace_mut(workspace) {
                     record.last_bounds = Some(area);
                 }
-                self.retile_workspace(workspace);
+                affected.push(workspace);
             }
         }
-        true
+        Some(affected)
     }
 }
 

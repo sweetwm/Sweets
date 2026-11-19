@@ -144,7 +144,7 @@ pub use rule::{
 pub use scratchpad::{MAX_SCRATCHPADS, ScratchpadAction, ScratchpadConfig, ScratchpadName};
 pub use scrolling::{
     ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,
-    StripDirection,
+    StripDirection, StripDirectionPreference,
 };
 pub use session::EnvironmentVariable;
 pub use shadow::{ShadowConfig, ShadowOffset, ShadowPower, ShadowRange, ShadowScale};

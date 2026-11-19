@@ -202,14 +202,7 @@ impl DesktopState {
             name: name.clone(),
             remembered_family: None,
             selected_members: Vec::new(),
-            workspace: WorkspaceRecord::new(
-                WorkspaceRef::Special(id),
-                self.default_layout,
-                self.default_master_ratio,
-                self.default_master_count,
-                self.default_master_position,
-                self.scrolling.direction(),
-            ),
+            workspace: self.new_configured_workspace(WorkspaceRef::Special(id), None),
         });
         Some(id)
     }

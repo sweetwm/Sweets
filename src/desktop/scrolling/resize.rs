@@ -192,6 +192,13 @@ impl DesktopState {
         else {
             return false;
         };
+        if self.strip_axes(workspace) != grab.axes {
+            debug!(
+                ?workspace,
+                "scrolling resize ignored after direction changed"
+            );
+            return false;
+        }
         let (along, across) = grab.axes.delta(delta);
         let mut changed = false;
         if let Some(drag) = &grab.width {

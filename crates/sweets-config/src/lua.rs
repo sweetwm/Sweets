@@ -758,15 +758,15 @@ pub(crate) fn master_position_value(
     field: &str,
 ) -> mlua::Result<crate::MasterPosition> {
     crate::MasterPosition::parse(&string_value(value, field)?)
-        .ok_or_else(|| schema_error(format!("{field} must be left, right, top, or bottom")))
+        .ok_or_else(|| schema_error(format!("{field} must be left, right, top, bottom, or auto")))
 }
 
 pub(crate) fn strip_direction_value(
     value: Value,
     field: &str,
-) -> mlua::Result<crate::StripDirection> {
-    crate::StripDirection::parse(&string_value(value, field)?)
-        .ok_or_else(|| schema_error(format!("{field} must be right, left, down, or up")))
+) -> mlua::Result<crate::StripDirectionPreference> {
+    crate::StripDirectionPreference::parse(&string_value(value, field)?)
+        .ok_or_else(|| schema_error(format!("{field} must be right, left, down, up, or auto")))
 }
 
 fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {

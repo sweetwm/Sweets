@@ -164,7 +164,7 @@ fn workspace_name_reload_updates_each_per_monitor_instance_without_retile() {
     let mut desktop = DesktopState::new(
         LayoutKind::Tile,
         crate::layout::MasterRatio::default(),
-        crate::layout::MasterPosition::default(),
+        sweets_config::MasterPosition::default(),
         LayoutGaps::default(),
         LayoutBorder::default(),
         sweets_config::WorkspaceMode::PerMonitor,
@@ -224,7 +224,7 @@ fn a_workspace_layout_seeds_and_reloads_but_never_replaces_a_runtime_choice() {
     let mut per_monitor = DesktopState::new(
         LayoutKind::Tile,
         crate::layout::MasterRatio::default(),
-        crate::layout::MasterPosition::default(),
+        sweets_config::MasterPosition::default(),
         LayoutGaps::default(),
         LayoutBorder::default(),
         sweets_config::WorkspaceMode::PerMonitor,

@@ -579,7 +579,7 @@ pub(crate) struct DesktopState {
     default_master_ratio: MasterRatio,
     default_master_count: MasterCount,
     center_when_single_stack: bool,
-    default_master_position: MasterPosition,
+    default_master_position: sweets_config::MasterPosition,
     new_window: sweets_config::NewWindowPlacement,
     reorder_ratio: sweets_config::ReorderRatio,
     floating_placement: sweets_config::FloatingPlacement,
@@ -628,7 +628,7 @@ impl Default for DesktopState {
         Self::new(
             LayoutKind::default(),
             MasterRatio::default(),
-            MasterPosition::default(),
+            sweets_config::MasterPosition::default(),
             LayoutGaps::default(),
             LayoutBorder::default(),
             sweets_config::WorkspaceMode::default(),
@@ -640,7 +640,7 @@ impl DesktopState {
     pub(crate) fn new(
         layout: LayoutKind,
         master_ratio: MasterRatio,
-        master_position: MasterPosition,
+        master_position: sweets_config::MasterPosition,
         gaps: LayoutGaps,
         border: LayoutBorder,
         workspace_mode: sweets_config::WorkspaceMode,
@@ -655,7 +655,7 @@ impl DesktopState {
                             layout,
                             master_ratio,
                             MasterCount::ONE,
-                            master_position,
+                            MasterPosition::resolve(master_position, false),
                             sweets_config::StripDirection::default(),
                         )
                     })

@@ -213,7 +213,7 @@ mod tests {
         let mut desktop = DesktopState::new(
             LayoutKind::default(),
             MasterRatio::default(),
-            crate::layout::MasterPosition::default(),
+            sweets_config::MasterPosition::default(),
             LayoutGaps::uniform(8, 8, false),
             LayoutBorder::default(),
             sweets_config::WorkspaceMode::default(),

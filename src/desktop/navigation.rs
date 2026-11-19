@@ -625,7 +625,7 @@ mod tests {
         assert!(desktop.update_layout_config(
             None,
             None,
-            Some(crate::layout::MasterPosition::Right),
+            Some(sweets_config::MasterPosition::Right),
             None,
             None,
             None,

@@ -54,7 +54,7 @@ sweets.layout({
     default = "tile",
     master_count = 1,
     center_when_single_stack = false,
-    master_position = "left",
+    master_position = "left", -- "auto" puts the master at the top in portrait.
     new_window = "after_focused",
     reorder_ratio = 0.3,
     floating_placement = "center",
@@ -151,7 +151,7 @@ sweets.scrolling({
     drag_edge_scroll = false,
     single_column = "fill",
     narrow_strip = "center",
-    direction = "right",
+    direction = "right", -- "auto" grows the strip down in portrait.
 })
 
 -- sweets.bind("MOD+Alt+Home", "move_column_first")
@@ -217,6 +217,7 @@ sweets.bind("MOD+Shift+Down", "move_down")
 -- Workspace
 -- sweets.workspace(2, { layout = "tile", master = 65, master_count = 2, master_position = "top" })
 -- sweets.workspace(5, { layout = "scrolling", direction = "down" })
+-- sweets.workspace(7, { layout = "scrolling", direction = "auto" })
 for _, binding in ipairs({
     { "H",     "left" },
     { "L",     "right" },

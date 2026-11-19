@@ -34,8 +34,8 @@ impl DesktopState {
             .enumerate()
             .flat_map(|(index, run)| run.members.iter().map(move |id| (*id, index)))
             .collect::<Vec<_>>();
-        let placement = self.strip_placement(workspace_id);
-        let axes = StripAxes::new(placement.direction());
+        let direction = self.strip_direction(workspace_id);
+        let axes = StripAxes::new(direction);
         let strip_columns = runs
             .iter()
             .map(|run| self.strip_column(&run.members, axes))
@@ -44,7 +44,8 @@ impl DesktopState {
             bounds,
             self.gaps_for_workspace(workspace_id),
             &strip_columns,
-            placement,
+            self.scrolling,
+            direction,
         )?;
         Some(ResolvedStrip {
             strip,

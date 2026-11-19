@@ -292,7 +292,8 @@ impl DesktopState {
                 if self.workspace(id.into()).is_some() {
                     continue;
                 }
-                let mut workspace = self.new_configured_workspace(id.into());
+                let mut workspace =
+                    self.new_configured_workspace(id.into(), Some(output.work_area));
                 workspace.home_output = Some(output.id);
                 workspace.last_bounds = Some(output.work_area);
                 self.workspaces.push(workspace);

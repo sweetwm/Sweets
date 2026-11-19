@@ -267,7 +267,9 @@ fn workspace_layout_values_use_the_global_field_limits() -> Result<(), sweets_co
     );
     assert_eq!(
         rules[2].layout_settings().direction,
-        Some(sweets_config::StripDirection::Down)
+        Some(sweets_config::StripDirectionPreference::Fixed(
+            sweets_config::StripDirection::Down
+        ))
     );
     for field in [
         "master = 9",

@@ -102,8 +102,7 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         }
         "direction" => {
             let direction = strip_direction_value(value, "scrolling.direction")?;
-            let policy = config.scrolling().with_direction(direction);
-            *config.scrolling_mut() = policy;
+            config.scrolling_mut().set_direction(direction);
             Ok(())
         }
         "single_column" => {

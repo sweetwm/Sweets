@@ -1,9 +1,11 @@
-use sweets_config::{ScrollingConfig, StripDirection, WorkspaceLayoutOverride};
+use sweets_config::{
+    ScrollingConfig, StripDirection, StripDirectionPreference, WorkspaceLayoutOverride,
+};
 
-use super::{DesktopState, WorkspaceOverrides, WorkspaceRecord, WorkspaceRef};
+use super::{DesktopState, OutputOverrides, WorkspaceOverrides, WorkspaceRecord, WorkspaceRef};
 use crate::layout::{
-    LayoutBorder, LayoutGaps, LayoutKind, LayoutStyleOverrides, MasterCount, MasterPosition,
-    MasterRatio,
+    LayoutBorder, LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, LayoutStyleOverrides,
+    MasterCount, MasterPosition, MasterRatio,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -11,9 +13,20 @@ pub(crate) struct WorkspaceLayoutUpdate {
     pub(crate) layout: Option<LayoutKind>,
     pub(crate) master_ratio: Option<MasterRatio>,
     pub(crate) master_count: Option<MasterCount>,
-    pub(crate) master_position: Option<MasterPosition>,
+    pub(crate) master_position: Option<sweets_config::MasterPosition>,
     pub(crate) scrolling: Option<ScrollingConfig>,
     pub(crate) overrides: Option<WorkspaceOverrides>,
+    pub(crate) struts: Option<LayoutEdges>,
+    pub(crate) output_overrides: Option<OutputOverrides>,
+}
+
+#[derive(Clone, Copy)]
+struct ConfiguredWorkspaceLayout {
+    layout: LayoutKind,
+    master_ratio: MasterRatio,
+    master_count: MasterCount,
+    master_position: sweets_config::MasterPosition,
+    strip_direction: StripDirectionPreference,
 }
 
 #[derive(Clone, Copy)]
@@ -25,9 +38,14 @@ pub(super) struct WorkspaceLayoutDefaults {
     pub(super) strip_direction: StripDirection,
 }
 
-impl WorkspaceLayoutDefaults {
-    fn with_rule(self, rule: WorkspaceLayoutOverride) -> Self {
-        Self {
+impl ConfiguredWorkspaceLayout {
+    fn resolve(
+        self,
+        rule: WorkspaceLayoutOverride,
+        bounds: Option<LayoutRect>,
+    ) -> WorkspaceLayoutDefaults {
+        let portrait = bounds.is_some_and(|area| area.size.0 < area.size.1);
+        WorkspaceLayoutDefaults {
             layout: rule.layout.unwrap_or(self.layout),
             master_ratio: rule
                 .master_percent
@@ -35,13 +53,19 @@ impl WorkspaceLayoutDefaults {
             master_count: rule
                 .master_count
                 .map_or(self.master_count, MasterCount::from),
-            master_position: rule
-                .master_position
-                .map_or(self.master_position, MasterPosition::from),
-            strip_direction: rule.direction.unwrap_or(self.strip_direction),
+            master_position: MasterPosition::resolve(
+                rule.master_position.unwrap_or(self.master_position),
+                portrait,
+            ),
+            strip_direction: rule
+                .direction
+                .unwrap_or(self.strip_direction)
+                .resolve(portrait),
         }
     }
+}
 
+impl WorkspaceLayoutDefaults {
     fn apply(self, workspace: &mut WorkspaceRecord) {
         if !workspace.layout_overridden {
             workspace.layout = self.layout;
@@ -52,6 +76,10 @@ impl WorkspaceLayoutDefaults {
         if !workspace.master_count_overridden {
             workspace.master_count = self.master_count;
         }
+        self.apply_orientation(workspace);
+    }
+
+    pub(super) fn apply_orientation(self, workspace: &mut WorkspaceRecord) {
         if !workspace.master_position_overridden {
             workspace.master_position = self.master_position;
         }
@@ -76,8 +104,8 @@ impl WorkspaceLayoutDefaults {
 }
 
 impl DesktopState {
-    fn global_workspace_layout(&self) -> WorkspaceLayoutDefaults {
-        WorkspaceLayoutDefaults {
+    fn global_workspace_layout(&self) -> ConfiguredWorkspaceLayout {
+        ConfiguredWorkspaceLayout {
             layout: self.default_layout,
             master_ratio: self.default_master_ratio,
             master_count: self.default_master_count,
@@ -86,13 +114,21 @@ impl DesktopState {
         }
     }
 
-    pub(super) fn configured_workspace_layout(&self, id: WorkspaceRef) -> WorkspaceLayoutDefaults {
+    pub(super) fn configured_workspace_layout(
+        &self,
+        id: WorkspaceRef,
+        bounds: Option<LayoutRect>,
+    ) -> WorkspaceLayoutDefaults {
         self.global_workspace_layout()
-            .with_rule(self.workspace_overrides.layout_for(id))
+            .resolve(self.workspace_overrides.layout_for(id), bounds)
     }
 
-    pub(super) fn new_configured_workspace(&self, id: WorkspaceRef) -> WorkspaceRecord {
-        let defaults = self.configured_workspace_layout(id);
+    pub(super) fn new_configured_workspace(
+        &self,
+        id: WorkspaceRef,
+        bounds: Option<LayoutRect>,
+    ) -> WorkspaceRecord {
+        let defaults = self.configured_workspace_layout(id, bounds);
         WorkspaceRecord::new(
             id,
             defaults.layout,
@@ -115,9 +151,13 @@ impl DesktopState {
         let old_overrides = update
             .overrides
             .map(|rules| std::mem::replace(&mut self.workspace_overrides, rules));
+        // resolve auto against the final struts before any retile can move the camera
+        let (work_area_changes, output_style_changed) =
+            self.update_work_area_policy(update.struts, update.output_overrides);
         let defaults = self.global_workspace_layout();
         let overrides = &self.workspace_overrides;
 
+        let strip_placement_changed = old_scrolling.column_placement_changed(self.scrolling);
         let mut retile = Vec::new();
         for workspace in self.workspaces.iter_mut().chain(
             self.specials
@@ -132,12 +172,10 @@ impl DesktopState {
                 strip_direction: workspace.strip_direction,
             };
             defaults
-                .with_rule(overrides.layout_for(workspace.id))
+                .resolve(overrides.layout_for(workspace.id), workspace.last_bounds)
                 .apply(workspace);
             let reveal = workspace.layout == LayoutKind::Scrolling
-                && old_scrolling
-                    .with_direction(before.strip_direction)
-                    .places_differently(self.scrolling.with_direction(workspace.strip_direction));
+                && (strip_placement_changed || before.strip_direction != workspace.strip_direction);
             let style_changed = old_overrides.as_ref().is_some_and(|previous| {
                 previous.style_for(workspace.id) != overrides.style_for(workspace.id)
             });
@@ -153,7 +191,19 @@ impl DesktopState {
                 self.reveal_view(focused);
             }
         }
+        if let Some(changed) = &work_area_changes {
+            for workspace in changed {
+                if !retile.iter().any(|(id, _)| id == workspace) {
+                    self.retile_workspace(*workspace);
+                }
+            }
+        }
+        if output_style_changed {
+            self.retile_shown_workspaces();
+        }
         !retile.is_empty()
+            || work_area_changes.is_some()
+            || (output_style_changed && !self.outputs.is_empty())
     }
 
     pub(crate) fn replace_center_when_single_stack(&mut self, enabled: bool) -> bool {
@@ -223,7 +273,7 @@ impl DesktopState {
         &mut self,
         layout: Option<LayoutKind>,
         master_ratio: Option<MasterRatio>,
-        master_position: Option<MasterPosition>,
+        master_position: Option<sweets_config::MasterPosition>,
         gaps: Option<LayoutGaps>,
         border: Option<LayoutBorder>,
         layout_styles: Option<LayoutStyleOverrides>,
@@ -260,7 +310,6 @@ mod tests {
         desktop::{StackingClass, ViewId},
         layout::{
             LayoutBorder, LayoutEdges, LayoutGaps, LayoutKind, LayoutRect, LayoutStyleOverrides,
-            MasterPosition,
         },
     };
 
@@ -746,7 +795,7 @@ mod tests {
         assert!(desktop.update_layout_config(
             None,
             None,
-            Some(MasterPosition::Right),
+            Some(sweets_config::MasterPosition::Right),
             None,
             None,
             None,
@@ -784,7 +833,7 @@ mod tests {
         assert!(desktop.update_layout_config(
             None,
             None,
-            Some(MasterPosition::Top),
+            Some(sweets_config::MasterPosition::Top),
             None,
             None,
             None,

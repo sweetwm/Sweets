@@ -2,7 +2,7 @@ use super::{
     DesktopState, ResizeEdge, ViewId, ViewLifecycle, ViewMode, ViewPresentation, WorkspaceRef,
     scrolling::StripResize,
 };
-use crate::layout::{self, MasterRatio};
+use crate::layout::{self, MasterPosition, MasterRatio};
 
 mod columns;
 mod dwindle;
@@ -34,6 +34,7 @@ pub(crate) struct TiledResize {
     view_id: ViewId,
     workspace: WorkspaceRef,
     edges: ResizeEdge,
+    master_position: Option<MasterPosition>,
     start_ratio: MasterRatio,
     split_axis: Option<ResizeAxis>,
     invert_split_delta: bool,
@@ -121,6 +122,7 @@ impl DesktopState {
                 view_id: id,
                 workspace: workspace_id,
                 edges,
+                master_position: None,
                 start_ratio,
                 split_axis: None,
                 invert_split_delta: false,
@@ -259,6 +261,8 @@ impl DesktopState {
             view_id: id,
             workspace: workspace_id,
             edges,
+            master_position: (layout_kind != sweets_config::LayoutKind::Grid)
+                .then_some(master_position),
             start_ratio,
             split_axis: split.map(|_| split_axis),
             invert_split_delta: split.is_some_and(|(_, invert)| invert),
@@ -285,6 +289,16 @@ impl DesktopState {
         }
         if let Some(strip) = &grab.strip {
             return self.update_strip_resize(grab.view_id, grab.workspace, strip, delta);
+        }
+        let Some(workspace) = self.workspace(grab.workspace) else {
+            return false;
+        };
+        if grab
+            .master_position
+            .is_some_and(|position| position != workspace.master_position)
+        {
+            tracing::debug!(?grab.workspace, "tiled resize ignored after orientation changed");
+            return false;
         }
 
         let next_ratio = grab.split_axis.map(|axis| {
@@ -323,13 +337,7 @@ impl DesktopState {
                 (split.split, split.start_ratio.resized_by(delta, split.span))
             })
             .collect::<Vec<_>>();
-        let Some(current_ratio) = self
-            .workspace(grab.workspace)
-            .map(|workspace| workspace.master_ratio)
-        else {
-            return false;
-        };
-        let ratio_changed = next_ratio.is_some_and(|ratio| ratio != current_ratio);
+        let ratio_changed = next_ratio.is_some_and(|ratio| ratio != workspace.master_ratio);
         let stack_changed = next_stack
             .zip(grab.stack.as_ref())
             .is_some_and(|(weights, stack)| {
@@ -597,6 +605,38 @@ mod tests {
         desktop::{CycleDirection, DesktopState, OutputDescriptor, ResizeEdge, ViewId},
         layout::LayoutRect,
     };
+
+    #[test]
+    fn a_tiled_resize_cannot_move_the_old_axis_after_a_work_area_turns() {
+        let mut desktop = DesktopState::default();
+        desktop.update_workspace_layouts(crate::desktop::WorkspaceLayoutUpdate {
+            master_position: Some(sweets_config::MasterPosition::Auto),
+            ..Default::default()
+        });
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let stack = desktop.create_view(false).unwrap_or(ViewId(0));
+        let master = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(stack));
+        assert!(desktop.map_view(master));
+        let Some(grab) =
+            desktop.begin_tiled_resize(master, ResizeEdge::new(false, true, false, false))
+        else {
+            panic!("the master must have a right resize edge");
+        };
+
+        assert!(
+            desktop
+                .set_output_work_areas(&[("test".into(), LayoutRect::new((220, 0), (780, 800)),)])
+        );
+        assert!(!desktop.update_tiled_resize(&grab, (100, 0)));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((220, 0), (780, 400)))
+        );
+    }
 
     #[test]
     fn tiled_pointer_resize_moves_shared_boundaries_without_floating() {

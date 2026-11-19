@@ -192,6 +192,32 @@ impl StripDirection {
     }
 }
 
+/// The configured strip direction before a workspace has a work area.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StripDirectionPreference {
+    Fixed(StripDirection),
+    Auto,
+}
+
+impl StripDirectionPreference {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        if name == "auto" {
+            Some(Self::Auto)
+        } else {
+            StripDirection::parse(name).map(Self::Fixed)
+        }
+    }
+
+    /// Automatic strips grow down in portrait and right otherwise.
+    pub fn resolve(self, portrait: bool) -> StripDirection {
+        match self {
+            Self::Fixed(direction) => direction,
+            Self::Auto if portrait => StripDirection::Down,
+            Self::Auto => StripDirection::Right,
+        }
+    }
+}
+
 /// policy of scrolling layout
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScrollingConfig {
@@ -205,7 +231,7 @@ pub struct ScrollingConfig {
     follow_min_visible: u16,
     wrap_focus: bool,
     drag_edge_scroll: bool,
-    direction: StripDirection,
+    direction: StripDirectionPreference,
 }
 
 impl Default for ScrollingConfig {
@@ -241,7 +267,7 @@ impl ScrollingConfig {
             follow_min_visible: 0,
             wrap_focus: false,
             drag_edge_scroll: false,
-            direction: StripDirection::Right,
+            direction: StripDirectionPreference::Fixed(StripDirection::default()),
         }
     }
 
@@ -281,19 +307,17 @@ impl ScrollingConfig {
         self.drag_edge_scroll = enabled;
     }
 
-    pub fn direction(self) -> StripDirection {
+    pub fn direction(self) -> StripDirectionPreference {
         self.direction
     }
 
-    /// the same policy growing `direction`
-    pub fn with_direction(mut self, direction: StripDirection) -> Self {
+    pub(crate) fn set_direction(&mut self, direction: StripDirectionPreference) {
         self.direction = direction;
-        self
     }
 
-    pub fn places_differently(self, other: Self) -> bool {
-        self.direction != other.direction
-            || self.column_width != other.column_width
+    /// Compare placement settings other than the separately resolved direction.
+    pub fn column_placement_changed(self, other: Self) -> bool {
+        self.column_width != other.column_width
             || self.single_column != other.single_column
             || self.narrow_strip != other.narrow_strip
     }
@@ -404,12 +428,12 @@ mod tests {
         assert_eq!(scrolling.follow_min_visible(), 4_000);
         assert!(scrolling.wrap_focus());
         assert!(scrolling.drag_edge_scroll());
-        assert_eq!(scrolling.direction(), StripDirection::Up);
+        assert_eq!(scrolling.direction().resolve(false), StripDirection::Up);
         let defaults = super::ScrollingConfig::default();
         assert_eq!(defaults.focus(), ScrollingFocus::Fit);
         assert_eq!(defaults.follow_min_visible(), 0);
         assert!(!defaults.wrap_focus());
-        assert_eq!(defaults.direction(), StripDirection::Right);
+        assert_eq!(defaults.direction().resolve(false), StripDirection::Right);
         let identity = crate::ViewIdentity::xdg(Some("firefox".to_owned()), None, false, false);
         let policy = config
             .resolve_opening_policy(&identity)

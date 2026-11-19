@@ -1388,6 +1388,7 @@ pub enum MasterPosition {
     Right,
     Top,
     Bottom,
+    Auto,
 }
 
 impl MasterPosition {
@@ -1400,6 +1401,8 @@ impl MasterPosition {
             Some(Self::Top)
         } else if name.eq_ignore_ascii_case("bottom") {
             Some(Self::Bottom)
+        } else if name.eq_ignore_ascii_case("auto") {
+            Some(Self::Auto)
         } else {
             None
         }

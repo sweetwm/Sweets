@@ -107,7 +107,7 @@ impl DesktopState {
                 .collect::<Vec<_>>();
             if candidates.is_empty() {
                 self.workspaces
-                    .push(self.new_configured_workspace(WorkspaceId::shared(number).into()));
+                    .push(self.new_configured_workspace(WorkspaceId::shared(number).into(), None));
                 continue;
             }
             let Some(fallback_primary) = candidates.first().copied() else {

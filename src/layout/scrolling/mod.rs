@@ -2,6 +2,7 @@
 
 use sweets_config::{
     ColumnWidth, CycleDirection, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,
+    StripDirection,
 };
 
 use super::{
@@ -84,6 +85,7 @@ impl StripColumn {
 pub(crate) struct Strip {
     lane: LayoutRect,
     inner: i32,
+    axes: StripAxes,
     placement: ScrollingConfig,
     columns: Vec<StripColumn>,
     starts: Vec<i32>,
@@ -96,6 +98,7 @@ impl Strip {
         gaps: LayoutGaps,
         columns: &[StripColumn],
         placement: ScrollingConfig,
+        direction: StripDirection,
     ) -> Option<Self> {
         let view_count = columns
             .iter()
@@ -105,7 +108,7 @@ impl Strip {
             return None;
         }
         let lane = outer_gap_bounds(bounds, gaps, view_count);
-        let axes = StripAxes::new(placement.direction());
+        let axes = StripAxes::new(direction);
         let span = axes.along_size(lane.size).max(1);
         let inner = bounded_inner_gap(span, 2, gaps.inner());
         let alone = columns.len() == 1 && placement.single_column() == SingleColumn::Fill;
@@ -130,6 +133,7 @@ impl Strip {
         Some(Self {
             lane,
             inner,
+            axes,
             placement,
             columns: columns.to_vec(),
             starts,
@@ -138,7 +142,7 @@ impl Strip {
     }
 
     pub(crate) fn axes(&self) -> StripAxes {
-        StripAxes::new(self.placement.direction())
+        self.axes
     }
 
     pub(crate) fn len(&self) -> usize {

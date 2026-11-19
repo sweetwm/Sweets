@@ -29,6 +29,7 @@ fn strip(widths: &[ColumnWidth], inner: i32) -> Strip {
         LayoutGaps::new(inner, LayoutEdges::uniform(0), false),
         &columns,
         ScrollingConfig::default(),
+        StripDirection::Right,
     )
     .unwrap_or_else(|| panic!("a strip with columns resolves"))
 }
@@ -97,6 +98,7 @@ fn only_an_overflowing_strip_honours_the_requested_viewport() {
         LayoutGaps::default(),
         &[StripColumn::single(third), StripColumn::single(third)],
         policy(SingleColumn::Fill, NarrowStrip::Center),
+        StripDirection::Right,
     )
     .unwrap_or_else(|| panic!("resolves"));
     assert_eq!(fitting.place(400), -(1000 - fitting.extent()) / 2);
@@ -107,6 +109,7 @@ fn only_an_overflowing_strip_honours_the_requested_viewport() {
             LayoutGaps::default(),
             &[StripColumn::single(third)],
             policy(single, NarrowStrip::Start),
+            StripDirection::Right,
         )
         .unwrap_or_else(|| panic!("resolves"))
     };
@@ -206,6 +209,7 @@ fn member_minimums_are_honoured_while_they_fit_and_widths_clamp_to_hints() {
             LayoutGaps::default(),
             &[column(minimums), column(&[0])],
             ScrollingConfig::default(),
+            StripDirection::Right,
         )
         .unwrap_or_else(|| panic!("resolves"));
         // the maximum wins over a larger minimum
@@ -373,6 +377,7 @@ fn screen_edges(strip: &Strip, column: usize, width: i32, viewport: i32) -> (i32
         LayoutGaps::default(),
         &columns,
         ScrollingConfig::default(),
+        StripDirection::Right,
     )
     .unwrap_or_else(|| panic!("a strip with columns resolves"));
     let slot = resized.slots(resized.place(viewport))[column];
@@ -471,14 +476,19 @@ fn every_direction_lays_out_the_same_strip_rotated_onto_its_axis() {
     let gaps = LayoutGaps::new(10, LayoutEdges::uniform(20), false);
     let lane = LayoutRect::new((120, 70), (960, 560));
     let resolve = |direction: StripDirection| {
-        let placement = ScrollingConfig::default().with_direction(direction);
         let bounds = if direction.horizontal() {
             BOUNDS
         } else {
             LayoutRect::new((50, 100), (600, 1000))
         };
-        Strip::new(bounds, gaps, &columns, placement)
-            .unwrap_or_else(|| panic!("a {direction:?} strip resolves"))
+        Strip::new(
+            bounds,
+            gaps,
+            &columns,
+            ScrollingConfig::default(),
+            direction,
+        )
+        .unwrap_or_else(|| panic!("a {direction:?} strip resolves"))
     };
     let right = resolve(StripDirection::Right);
     for direction in [

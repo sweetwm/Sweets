@@ -190,10 +190,12 @@ impl ShellState {
                 .update_workspace_layouts(crate::desktop::WorkspaceLayoutUpdate {
                     layout,
                     master_ratio: master_percent.map(crate::layout::MasterRatio::new),
-                    master_position: master_position.map(crate::layout::MasterPosition::from),
+                    master_position,
                     master_count: master_count.map(crate::layout::MasterCount::from),
                     scrolling,
                     overrides: workspace_overrides,
+                    struts: struts.map(crate::layout::LayoutEdges::from_config),
+                    output_overrides,
                 });
         desktop_changed |= self.desktop.update_layout_styles(
             gaps.map(crate::layout::LayoutGaps::from_config),
@@ -205,14 +207,6 @@ impl ShellState {
         }
         if let Some(enabled) = center_when_single_stack {
             desktop_changed |= self.desktop.replace_center_when_single_stack(enabled);
-        }
-        if let Some(struts) = struts {
-            desktop_changed |= self
-                .desktop
-                .replace_struts(crate::layout::LayoutEdges::from_config(struts));
-        }
-        if let Some(overrides) = output_overrides {
-            desktop_changed |= self.desktop.replace_output_overrides(overrides);
         }
         if !desktop_changed {
             self.finish_resize_transactions();

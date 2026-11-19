@@ -58,7 +58,8 @@ impl DesktopState {
             return false;
         };
         let policy = reset_policy(layout).unwrap_or_default();
-        let defaults = self.configured_workspace_layout(workspace_id);
+        let defaults =
+            self.configured_workspace_layout(workspace_id, self.bounds_for_workspace(workspace_id));
         let mut changed = false;
         {
             let Some(workspace) = self.workspace_mut(workspace_id) else {
@@ -183,7 +184,7 @@ mod tests {
         DesktopState::new(
             layout,
             MasterRatio::new(60),
-            MasterPosition::Right,
+            sweets_config::MasterPosition::Right,
             LayoutGaps::default(),
             LayoutBorder::default(),
             mode,

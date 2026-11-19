@@ -250,18 +250,18 @@ pub(crate) enum MasterPosition {
     Bottom,
 }
 
-impl From<sweets_config::MasterPosition> for MasterPosition {
-    fn from(position: sweets_config::MasterPosition) -> Self {
+impl MasterPosition {
+    pub(crate) fn resolve(position: sweets_config::MasterPosition, portrait: bool) -> Self {
         match position {
             sweets_config::MasterPosition::Left => Self::Left,
             sweets_config::MasterPosition::Right => Self::Right,
             sweets_config::MasterPosition::Top => Self::Top,
             sweets_config::MasterPosition::Bottom => Self::Bottom,
+            sweets_config::MasterPosition::Auto if portrait => Self::Top,
+            sweets_config::MasterPosition::Auto => Self::Left,
         }
     }
-}
 
-impl MasterPosition {
     pub(crate) fn clockwise(self) -> Self {
         match self {
             Self::Left => Self::Top,

@@ -196,7 +196,8 @@ impl DesktopState {
             bounds,
             self.gaps_for_workspace(workspace_id),
             &columns,
-            self.strip_placement(workspace_id),
+            self.scrolling,
+            self.strip_direction(workspace_id),
         )?;
         strip.slots(strip.place(0)).get(index).copied()
     }
@@ -207,15 +208,9 @@ impl DesktopState {
         workspace_id: WorkspaceRef,
     ) -> sweets_config::StripDirection {
         self.workspace(workspace_id)
-            .map_or(self.scrolling.direction(), |workspace| {
+            .map_or(self.scrolling.direction().resolve(false), |workspace| {
                 workspace.strip_direction
             })
-    }
-
-    /// the scrolling policy with the workspace's own direction
-    fn strip_placement(&self, workspace_id: WorkspaceRef) -> sweets_config::ScrollingConfig {
-        self.scrolling
-            .with_direction(self.strip_direction(workspace_id))
     }
 
     /// rotates the workspace's strip direction, which master position cycling

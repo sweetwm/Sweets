@@ -332,10 +332,15 @@ impl DesktopState {
             .output_id_for_workspace(workspace_id)
             .and_then(|id| self.outputs.iter().find(|output| output.id == id))
             .map(|output| (output.bounds_for_workspace(workspace_id), output.bounds))
-            && let Some(workspace) = self.workspace_mut(workspace_id)
         {
-            workspace.last_bounds = Some(bounds);
-            workspace.last_full_bounds = Some(full_bounds);
+            let defaults = self.configured_workspace_layout(workspace_id, Some(bounds));
+            if let Some(workspace) = self.workspace_mut(workspace_id) {
+                workspace.last_bounds = Some(bounds);
+                workspace.last_full_bounds = Some(full_bounds);
+                if !matches!(workspace_id, WorkspaceRef::Scratchpad(_)) {
+                    defaults.apply_orientation(workspace);
+                }
+            }
         }
         self.normalize_groups(workspace_id);
         self.refresh_special_selection(workspace_id);

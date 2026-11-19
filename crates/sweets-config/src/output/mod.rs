@@ -266,7 +266,7 @@ pub struct WorkspaceLayoutOverride {
     pub master_percent: Option<u8>,
     pub master_count: Option<crate::MasterCount>,
     pub master_position: Option<crate::MasterPosition>,
-    pub direction: Option<crate::StripDirection>,
+    pub direction: Option<crate::StripDirectionPreference>,
 }
 
 /// what one numbered workspace declares: a monitor home, a layout, overrides

@@ -1,6 +1,5 @@
 use super::{
-    DesktopState, Instant, Scratchpad, ScratchpadConfig, ScratchpadId, ScratchpadName,
-    WorkspaceRecord, WorkspaceRef,
+    DesktopState, Instant, Scratchpad, ScratchpadConfig, ScratchpadId, ScratchpadName, WorkspaceRef,
 };
 
 impl DesktopState {
@@ -54,14 +53,7 @@ impl DesktopState {
                 id,
                 name: definition.name().clone(),
                 definition: Some(definition.clone()),
-                workspace: WorkspaceRecord::new(
-                    WorkspaceRef::Scratchpad(id),
-                    self.default_layout,
-                    self.default_master_ratio,
-                    self.default_master_count,
-                    self.default_master_position,
-                    self.scrolling.direction(),
-                ),
+                workspace: self.new_configured_workspace(WorkspaceRef::Scratchpad(id), None),
                 root: None,
                 host: None,
                 last_host: None,

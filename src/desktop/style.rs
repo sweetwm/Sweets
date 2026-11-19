@@ -148,18 +148,10 @@ impl WorkspaceOverrides {
 impl DesktopState {
     /// installs the output level, re-deriving work areas and retiling what moved
     pub(crate) fn replace_output_overrides(&mut self, overrides: OutputOverrides) -> bool {
-        if self.output_overrides == overrides {
-            return false;
-        }
-        self.output_overrides = overrides;
-        let sources = self
-            .outputs
-            .iter()
-            .map(|output| (output.id, output.work_area_source))
-            .collect::<Vec<_>>();
-        self.apply_work_area_sources(sources);
-        self.retile_shown_workspaces();
-        !self.outputs.is_empty()
+        self.update_workspace_layouts(super::WorkspaceLayoutUpdate {
+            output_overrides: Some(overrides),
+            ..Default::default()
+        })
     }
 
     #[cfg(test)]
@@ -244,7 +236,7 @@ impl DesktopState {
             .map(|record| record.name.as_str())
     }
 
-    fn retile_shown_workspaces(&mut self) {
+    pub(super) fn retile_shown_workspaces(&mut self) {
         let shown = self
             .outputs
             .iter()
