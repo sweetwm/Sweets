@@ -1,5 +1,7 @@
 //! a workspaces columns
 
+use sweets_config::{ColumnWidth, ScrollingConfig};
+
 use super::{ColumnId, ColumnWidthState};
 use crate::desktop::{DesktopState, ViewId, WorkspaceRef, order};
 use crate::layout::{
@@ -17,6 +19,7 @@ pub(in crate::desktop) struct ColumnRun {
 /// workspaces columns resolved against its lane
 pub(super) struct ResolvedStrip {
     pub(super) strip: Strip,
+    pub(super) scrolling: ScrollingConfig,
     pub(super) columns: Vec<ColumnId>,
     pub(super) membership: Vec<(ViewId, usize)>,
 }
@@ -36,26 +39,32 @@ impl DesktopState {
             .collect::<Vec<_>>();
         let direction = self.strip_direction(workspace_id);
         let axes = StripAxes::new(direction);
+        let scrolling = self.scrolling_for(workspace_id);
         let strip_columns = runs
             .iter()
-            .map(|run| self.strip_column(&run.members, axes))
+            .map(|run| self.strip_column(&run.members, axes, scrolling.column_width()))
             .collect::<Vec<_>>();
         let strip = Strip::new(
             bounds,
             self.gaps_for_workspace(workspace_id),
             &strip_columns,
-            self.scrolling,
+            scrolling,
             direction,
         )?;
         Some(ResolvedStrip {
             strip,
+            scrolling,
             columns,
             membership,
         })
     }
 
-    pub(super) fn strip_column(&self, members: &[ViewId], axes: StripAxes) -> StripColumn {
-        let default = self.scrolling.column_width();
+    fn strip_column(
+        &self,
+        members: &[ViewId],
+        axes: StripAxes,
+        default: ColumnWidth,
+    ) -> StripColumn {
         let width = members
             .first()
             .and_then(|id| self.view(*id))

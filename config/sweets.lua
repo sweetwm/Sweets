@@ -218,6 +218,9 @@ sweets.bind("MOD+Shift+Down", "move_down")
 -- sweets.workspace(2, { layout = "tile", master = 65, master_count = 2, master_position = "top" })
 -- sweets.workspace(5, { layout = "scrolling", direction = "down" })
 -- sweets.workspace(7, { layout = "scrolling", direction = "auto" })
+-- A workspace's scrolling fields override the monitor and global defaults.
+-- sweets.monitor("DP-1", { scrolling = { column_width = 0.333, column_widths = { 0.25, 0.333, 0.5 } } })
+-- sweets.workspace(8, { layout = "scrolling", scrolling = { column_width = 0.75, focus = "center" } })
 for _, binding in ipairs({
     { "H",     "left" },
     { "L",     "right" },

@@ -58,7 +58,7 @@ impl DesktopState {
                         return desktop.change_member_size(current, &position, resolved, sizing);
                     }
                     ColumnSizing::Cycle(direction) => {
-                        let presets = desktop.scrolling.column_widths();
+                        let presets = resolved.scrolling.column_widths();
                         let resolved = presets
                             .iter()
                             .map(|preset| {
@@ -87,7 +87,7 @@ impl DesktopState {
                         else {
                             return false;
                         };
-                        let explicit = desktop.explicit_width(state, expanded, strip);
+                        let explicit = state.explicit_width(expanded, resolved);
                         desktop.write_column_width(position.runs[column].column, explicit);
                         desktop.start_view_at(position.workspace, first);
                         return true;
@@ -227,7 +227,9 @@ impl DesktopState {
         if target == width {
             return false;
         }
-        let explicit = self.explicit_width(self.column_width_of(current), target, strip);
+        let explicit = self
+            .column_width_of(current)
+            .explicit_width(target, resolved);
         self.write_column_width(position.runs[column].column, explicit);
         true
     }
@@ -267,25 +269,6 @@ impl DesktopState {
             }
         }
         true
-    }
-
-    /// explicit width resolving to pixels, in the unit the column already uses
-    pub(super) fn explicit_width(
-        &self,
-        state: ColumnWidthState,
-        pixels: i32,
-        strip: &layout::Strip,
-    ) -> ColumnWidthState {
-        let proportional = state.full
-            || matches!(
-                state.width.unwrap_or(self.scrolling.column_width()),
-                ColumnWidth::Proportion(_)
-            );
-        ColumnWidthState::explicit(if proportional {
-            layout::proportion_for(pixels, strip.span(), strip.inner())
-        } else {
-            ColumnWidth::Fixed(u16::try_from(pixels.max(1)).unwrap_or(ColumnWidth::FIXED_MAX))
-        })
     }
 
     /// anchors the view at the leading edge of column
@@ -335,5 +318,21 @@ impl DesktopState {
         if let Some(record) = self.workspace_mut(workspace) {
             record.scroll_camera = saved.camera;
         }
+    }
+}
+
+impl ColumnWidthState {
+    /// Resolve pixels in the unit the column already uses.
+    pub(super) fn explicit_width(self, pixels: i32, resolved: &ResolvedStrip) -> Self {
+        let proportional = self.full
+            || matches!(
+                self.width.unwrap_or(resolved.scrolling.column_width()),
+                ColumnWidth::Proportion(_)
+            );
+        Self::explicit(if proportional {
+            layout::proportion_for(pixels, resolved.strip.span(), resolved.strip.inner())
+        } else {
+            ColumnWidth::Fixed(u16::try_from(pixels.max(1)).unwrap_or(ColumnWidth::FIXED_MAX))
+        })
     }
 }

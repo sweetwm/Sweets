@@ -235,20 +235,10 @@ impl SlideOrigin {
     }
 }
 
-/// where slide travels when nothing can be derived: the object rises from
-/// below and leaves downward, which is the ordinary motion for the centred,
-/// unanchored thing this is mostly reached for
 pub const EDGELESS_DIRECTION: WindowAnimationDirection = WindowAnimationDirection::Down;
 
-/// how far a whole object slide travels
-///
-/// Edge is only answerable by the compositor, because it is a function of the
-/// object's own size and position: a corner anchored notification clears its
-/// edge in its own width while a centred launcher crosses half the output
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SlideDistance {
-    /// the smallest travel carrying the object entirely outside the edge it
-    /// slides toward
     #[default]
     Edge,
     /// one fixed number of logical pixels, whatever the object is
@@ -350,11 +340,6 @@ impl WindowAnimationSpec {
     }
 
     /// the alpha this spec projects for one visibility sample
-    ///
-    /// a slide travels in from beyond the edge it is heading for, already
-    /// whole, so driving its alpha from the same progress that drives its
-    /// offset makes `slide` read as a fade that happens to move. `slide_fade`
-    /// asks for both
     pub fn projected_alpha(self, alpha: f32) -> f32 {
         if self.effect == WindowAnimationType::Slide && !self.slide_fades {
             1.0

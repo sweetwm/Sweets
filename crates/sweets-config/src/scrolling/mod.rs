@@ -218,6 +218,30 @@ impl StripDirectionPreference {
     }
 }
 
+/// scrolling settings that a monitor or workspace can supply
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ScrollingOverride {
+    column_width: Option<ColumnWidth>,
+    column_widths: Option<ColumnWidthPresets>,
+    single_column: Option<SingleColumn>,
+    narrow_strip: Option<NarrowStrip>,
+    focus: Option<ScrollingFocus>,
+}
+
+impl ScrollingOverride {
+    /// replace only the fields declared at this level
+    pub fn apply(self, base: ScrollingConfig) -> ScrollingConfig {
+        ScrollingConfig {
+            column_width: self.column_width.unwrap_or(base.column_width),
+            column_widths: self.column_widths.unwrap_or(base.column_widths),
+            single_column: self.single_column.unwrap_or(base.single_column),
+            narrow_strip: self.narrow_strip.unwrap_or(base.narrow_strip),
+            focus: self.focus.unwrap_or(base.focus),
+            ..base
+        }
+    }
+}
+
 /// policy of scrolling layout
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScrollingConfig {
@@ -315,11 +339,9 @@ impl ScrollingConfig {
         self.direction = direction;
     }
 
-    /// Compare placement settings other than the separately resolved direction.
-    pub fn column_placement_changed(self, other: Self) -> bool {
-        self.column_width != other.column_width
-            || self.single_column != other.single_column
-            || self.narrow_strip != other.narrow_strip
+    /// settings that can move or resize columns during a retile
+    pub fn column_placement(self) -> (ColumnWidth, SingleColumn, NarrowStrip) {
+        (self.column_width, self.single_column, self.narrow_strip)
     }
 
     /// width column is given when nothing else names one
@@ -337,32 +359,12 @@ impl ScrollingConfig {
         self.narrow_strip
     }
 
-    pub(crate) fn set_column_width(&mut self, width: ColumnWidth) {
-        self.column_width = width;
-    }
-
-    pub(crate) fn set_single_column(&mut self, placement: SingleColumn) {
-        self.single_column = placement;
-    }
-
-    pub(crate) fn set_narrow_strip(&mut self, placement: NarrowStrip) {
-        self.narrow_strip = placement;
-    }
-
-    pub(crate) fn set_column_widths(&mut self, presets: ColumnWidthPresets) {
-        self.column_widths = presets;
-    }
-
     pub(crate) fn set_member_sizes(&mut self, presets: ColumnWidthPresets) {
         self.member_sizes = presets;
     }
 
     pub(crate) fn set_resize_step(&mut self, step: u16) {
         self.resize_step = step;
-    }
-
-    pub(crate) fn set_focus(&mut self, focus: ScrollingFocus) {
-        self.focus = focus;
     }
 
     pub(crate) fn set_follow_min_visible(&mut self, share: u16) {
@@ -378,6 +380,37 @@ impl ScrollingConfig {
 mod tests {
     use super::{ColumnWidth, NarrowStrip, ScrollingFocus, SingleColumn, StripDirection};
     use crate::{LayoutKind, load_source};
+
+    #[test]
+    fn scoped_scrolling_accepts_only_the_shared_placement_fields() {
+        for (declaration, path) in [
+            (r#"sweets.monitor("DP-1", "#, "monitor.scrolling"),
+            ("sweets.workspace(2, ", "workspace.scrolling"),
+        ] {
+            let valid = format!("{declaration}{{ scrolling = {{ column_width = 240 }} }})");
+            assert!(load_source("scrolling.lua", valid.as_bytes()).is_ok());
+            for table in [
+                "false",
+                "{}",
+                "{ column_width = 0.02 }",
+                "{ column_widths = { 0.5, 0.50004 } }",
+                r#"{ focus = "middle" }"#,
+                r#"{ single_column = "right" }"#,
+                r#"{ narrow_strip = "left" }"#,
+                r#"{ direction = "down" }"#,
+                "{ member_sizes = { 0.5 } }",
+                "{ resize_step = 0.2 }",
+                "{ drag_edge_scroll = true }",
+                "{ follow_min_visible = 0.2 }",
+                "{ wrap_focus = true }",
+            ] {
+                let source = format!("{declaration}{{ scrolling = {table} }})");
+                let error = load_source("scrolling.lua", source.as_bytes())
+                    .expect_err("invalid scoped scrolling must reject the config");
+                assert!(error.to_string().contains(path), "{source}: {error}");
+            }
+        }
+    }
 
     #[test]
     fn the_scrolling_policy_is_validated_at_the_boundary() {
