@@ -6,9 +6,11 @@ mod normalization;
 mod opening;
 mod visibility;
 use super::{CycleDirection, DesktopState, Direction, ViewId, WorkspaceRef};
+use crate::layout::LayoutRect;
 pub(crate) use drop::{TabDrop, TabDropSide};
 pub(crate) use membership::GroupMembership;
 pub(crate) use opening::OpeningGroup;
+use sweets_config::TabBarPosition;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct GroupId(u64);
@@ -28,8 +30,63 @@ pub(crate) struct TabBar {
     pub(crate) all_members: Vec<ViewId>,
     pub(crate) shown: ViewId,
     pub(crate) config: sweets_config::TabsConfig,
+    pub(crate) reservation: TabReservation,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct TabReservation {
+    pub(crate) position: TabBarPosition,
     pub(crate) height: u16,
-    pub(crate) gap: u16,
+    gap: u16,
+}
+
+impl TabReservation {
+    pub(super) fn fit(config: &sweets_config::TabsConfig, slot: LayoutRect) -> Self {
+        let available = slot.size.1.saturating_sub(1).max(0);
+        let height = i32::from(config.height()).min(available);
+        let gap = i32::from(config.gap()).min(available - height);
+        Self {
+            position: config.position(),
+            height: height as u16,
+            gap: gap as u16,
+        }
+    }
+
+    fn extent(self) -> i32 {
+        i32::from(self.height) + i32::from(self.gap)
+    }
+
+    fn top_inset(self) -> i32 {
+        match self.position {
+            TabBarPosition::Top => self.extent(),
+            TabBarPosition::Bottom => 0,
+        }
+    }
+
+    pub(super) fn window_in(self, slot: LayoutRect) -> LayoutRect {
+        LayoutRect::new(
+            (slot.location.0, slot.location.1 + self.top_inset()),
+            (slot.size.0, slot.size.1 - self.extent()),
+        )
+    }
+
+    pub(super) fn slot_around(self, outer: LayoutRect) -> LayoutRect {
+        LayoutRect::new(
+            (outer.location.0, outer.location.1 - self.top_inset()),
+            (outer.size.0, outer.size.1 + self.extent()),
+        )
+    }
+
+    pub(crate) fn bar_for(self, outer: LayoutRect) -> LayoutRect {
+        let y = match self.position {
+            TabBarPosition::Top => outer.location.1 - self.extent(),
+            TabBarPosition::Bottom => outer.location.1 + outer.size.1 + i32::from(self.gap),
+        };
+        LayoutRect::new(
+            (outer.location.0, y),
+            (outer.size.0.max(0), i32::from(self.height)),
+        )
+    }
 }
 
 impl DesktopState {
@@ -108,7 +165,7 @@ impl DesktopState {
 
     pub(crate) fn tab_bar(&self, id: ViewId) -> Option<TabBar> {
         let view = self.view(id)?;
-        if self.is_covering(id) || view.tab_reservation.0 == 0 {
+        if self.is_covering(id) || view.tab_reservation.height == 0 {
             return None;
         }
         let include = self
@@ -130,8 +187,7 @@ impl DesktopState {
             all_members: self.group_members(id),
             shown: id,
             config: self.tabs.clone(),
-            height: view.tab_reservation.0,
-            gap: view.tab_reservation.1,
+            reservation: view.tab_reservation,
         })
     }
 

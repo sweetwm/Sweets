@@ -85,10 +85,7 @@ impl DesktopState {
             .into_iter()
             .find(|slot| slot.members.contains(&placement.anchor))?;
         let shown = self.view(slot.view)?;
-        let mut rect = shown.target?;
-        let reserve = i32::from(shown.tab_reservation.0) + i32::from(shown.tab_reservation.1);
-        rect.location.1 -= reserve;
-        rect.size.1 += reserve;
+        let rect = shown.tab_reservation.slot_around(shown.target?);
         slot.members.push(id);
         let projection = crate::desktop::slots::TiledProjection::from_slot(slot);
         projection

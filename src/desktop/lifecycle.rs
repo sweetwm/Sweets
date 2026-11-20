@@ -50,7 +50,7 @@ impl DesktopState {
             presentation: ViewPresentation::Normal,
             minimized: false,
             target: None,
-            tab_reservation: (0, 0),
+            tab_reservation: Default::default(),
             floating_geometry,
             stack_weight: super::resize::DEFAULT_STACK_WEIGHT,
             grid_weight: super::resize::DEFAULT_STACK_WEIGHT,
@@ -394,7 +394,7 @@ impl DesktopState {
             view.tab_reservation = assignments
                 .iter()
                 .find(|assignment| assignment.view == view.id)
-                .map_or((0, 0), |assignment| assignment.tab_reservation);
+                .map_or_else(Default::default, |assignment| assignment.tab_reservation);
             if view.minimized {
                 continue;
             }

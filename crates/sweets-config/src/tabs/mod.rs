@@ -23,6 +23,7 @@ pub struct TabsConfig {
     pub(crate) text: [Rgba; 4],
     pub(crate) align: TabAlign,
     pub(crate) icons: bool,
+    pub(crate) position: TabBarPosition,
     pub(crate) height: u16,
     pub(crate) gap: u16,
     pub(crate) spacing: u16,
@@ -34,6 +35,14 @@ pub struct TabsConfig {
     pub(crate) active: BorderPaint,
     pub(crate) inactive: BorderPaint,
     pub(crate) urgent: BorderPaint,
+}
+
+/// vertical edge reserved for the tab bar
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TabBarPosition {
+    #[default]
+    Top,
+    Bottom,
 }
 
 /// Horizontal placement of tab labels.
@@ -99,6 +108,11 @@ impl TabsConfig {
         self.icons
     }
 
+    /// edge of the group slot occupied by the tab bar
+    pub fn position(&self) -> TabBarPosition {
+        self.position
+    }
+
     /// Indicator height in logical pixels.
     pub fn height(&self) -> u16 {
         self.height
@@ -157,6 +171,7 @@ impl Default for TabsConfig {
             text: [Rgba::new(255, 255, 255, 255); 4],
             align: TabAlign::Left,
             icons: true,
+            position: TabBarPosition::default(),
             height: 24,
             gap: 4,
             spacing: 0,
