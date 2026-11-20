@@ -20,12 +20,12 @@ impl State {
         self.prepare_frame_round(now, &[(output.clone(), target)], &[output.name()]);
         let surfaces = self.scene_elements(crate::capture::ScenePurpose::Display);
         let cursor = self.cursor_snapshot();
-        let secure_scene = self.is_session_locked();
+        let mode = self.display_mode();
         let backend = self
             .backend
             .nested_mut()
             .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
-        let status = match backend.render(&surfaces, &cursor, secure_scene) {
+        let status = match backend.render(&surfaces, &cursor, mode) {
             Ok(status) => status,
             Err(error) => {
                 self.settle_visual_presentation();

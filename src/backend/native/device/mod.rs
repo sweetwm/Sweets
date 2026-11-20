@@ -186,7 +186,7 @@ impl NativeDrmDevice {
         selected_outputs: &[smithay::output::Output],
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
-        secure_scene: bool,
+        mode: crate::rendering::DisplayMode,
         fullscreen_outputs: &[String],
     ) -> Result<Vec<(smithay::output::Output, OutputRenderResult)>, (String, ScanoutError)> {
         let (renderer, views) = self.gpu.render_context();
@@ -205,7 +205,7 @@ impl NativeDrmDevice {
                     views,
                     surfaces,
                     cursor,
-                    secure_scene,
+                    mode,
                     fullscreen_outputs.iter().any(|name| name == output.name()),
                 )
                 .map_err(|error| (output.name().to_owned(), error))?;

@@ -76,6 +76,7 @@ pub(crate) use capture::{
 use closing::ClosingRenderCache;
 pub(crate) use constant_alpha::surface_tree_constant_alpha_is_opaque;
 use cursor_scale::{ScaledXwaylandCursor, scale_for_buffer, scale_shader};
+pub(crate) use damage::DisplayMode;
 use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;
 use geometry::{output_holds_cursor, physical_rect_from_rounded_edges};
@@ -172,6 +173,7 @@ pub(crate) struct DndIconSnapshot {
 
 /// assembles one output's frame and owns its retained rendering resources
 pub(crate) struct OutputSceneRenderer {
+    debug_damage: Option<Box<smithay::backend::renderer::damage::OutputDamageTracker>>,
     background: RefCell<background::BackgroundRenderer>,
     fallback: MemoryRenderBuffer,
     outline: SolidColorBuffer,
@@ -617,6 +619,7 @@ impl OutputSceneRenderer {
     pub(crate) fn new() -> Self {
         let profile_animations = profile_render();
         Self {
+            debug_damage: None,
             background: Default::default(),
             fallback: fallback_cursor_buffer(),
             outline: SolidColorBuffer::new(CURSOR_OUTLINE_SIZE, Color32F::BLACK),

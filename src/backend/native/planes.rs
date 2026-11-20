@@ -1,7 +1,7 @@
 use smithay::{backend::drm::compositor::FrameFlags, utils::Transform};
 use sweets_config::NativeRenderConfig;
 
-use crate::rendering::PrimaryPlaneScene;
+use crate::rendering::{DisplayMode, PrimaryPlaneScene};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct PlanePolicy {
@@ -15,7 +15,7 @@ impl PlanePolicy {
         transform: Transform,
         scene: PrimaryPlaneScene,
         fullscreen: bool,
-        secure_scene: bool,
+        mode: DisplayMode,
         render_config: NativeRenderConfig,
     ) -> Self {
         Self::from_inputs(PlanePolicyInputs {
@@ -24,7 +24,8 @@ impl PlanePolicy {
             compositor_opacity_opaque: scene.compositor_opacity_opaque,
             constant_alpha_opaque: scene.constant_alpha_opaque,
             has_effect: scene.has_effect,
-            secure_scene,
+            secure_scene: mode == DisplayMode::Secure,
+            debug_damage: mode == DisplayMode::DebugDamage,
             hdr: false,
             disable_cursor_plane: render_config.disable_cursor_plane(),
             disable_direct_scanout: render_config.disable_direct_scanout(),
@@ -40,6 +41,7 @@ impl PlanePolicy {
                 && inputs.constant_alpha_opaque
                 && !inputs.has_effect
                 && !inputs.secure_scene
+                && !inputs.debug_damage
                 && !inputs.hdr
                 && !inputs.disable_direct_scanout
                 && inputs.normal_transform,
@@ -86,6 +88,7 @@ pub(super) struct PlanePolicyInputs {
     pub(super) constant_alpha_opaque: bool,
     pub(super) has_effect: bool,
     pub(super) secure_scene: bool,
+    pub(super) debug_damage: bool,
     pub(super) hdr: bool,
     pub(super) disable_cursor_plane: bool,
     pub(super) disable_direct_scanout: bool,
@@ -105,6 +108,7 @@ mod tests {
         constant_alpha_opaque: true,
         has_effect: false,
         secure_scene: false,
+        debug_damage: false,
         hdr: false,
         disable_cursor_plane: false,
         disable_direct_scanout: false,
@@ -140,6 +144,10 @@ mod tests {
             },
             PlanePolicyInputs {
                 secure_scene: true,
+                ..ELIGIBLE
+            },
+            PlanePolicyInputs {
+                debug_damage: true,
                 ..ELIGIBLE
             },
             PlanePolicyInputs {

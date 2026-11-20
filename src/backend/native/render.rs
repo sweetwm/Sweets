@@ -85,7 +85,7 @@ impl NativeBackend {
         selected_outputs: &[smithay::output::Output],
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
-        secure_scene: bool,
+        mode: crate::rendering::DisplayMode,
         fullscreen_outputs: &[String],
     ) -> Result<NativeRenderStatus, NativeBackendError> {
         if !self.rendering_active() {
@@ -98,22 +98,17 @@ impl NativeBackend {
                 .outputs()
                 .any(|output| selected_outputs.contains(output.output()))
         }) {
-            let outcomes = match device.render(
-                selected_outputs,
-                surfaces,
-                cursor,
-                secure_scene,
-                fullscreen_outputs,
-            ) {
-                Ok(outcomes) => outcomes,
-                Err((output, source)) if source.is_session_access_loss() => {
-                    access_loss = Some((output, source));
-                    break;
-                }
-                Err((output, source)) => {
-                    return Err(NativeBackendError::RenderOutput { output, source });
-                }
-            };
+            let outcomes =
+                match device.render(selected_outputs, surfaces, cursor, mode, fullscreen_outputs) {
+                    Ok(outcomes) => outcomes,
+                    Err((output, source)) if source.is_session_access_loss() => {
+                        access_loss = Some((output, source));
+                        break;
+                    }
+                    Err((output, source)) => {
+                        return Err(NativeBackendError::RenderOutput { output, source });
+                    }
+                };
             for (output, result) in outcomes {
                 status.output_count += 1;
                 let outcome = result.outcome;

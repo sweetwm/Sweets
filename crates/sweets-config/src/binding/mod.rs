@@ -320,6 +320,7 @@ pub enum BindingAction {
     /// toggles direct window selection in an open Overview
     ToggleOverviewHints,
     ToggleGamingMode,
+    ToggleDebugDamage,
     MonitorPower(MonitorPower, MonitorPowerTarget),
     TogglePin,
     Scratchpad {

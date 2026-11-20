@@ -559,6 +559,8 @@ mod tests {
             Action::SetGamingMode(true),
             Action::SetGamingMode(false),
             Action::ToggleGamingMode,
+            Action::SetDebugDamage(true),
+            Action::SetDebugDamage(false),
         ] {
             let request = Request {
                 version: PROTOCOL_VERSION,

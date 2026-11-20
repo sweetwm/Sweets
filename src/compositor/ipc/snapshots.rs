@@ -523,6 +523,7 @@ pub(super) fn capabilities() -> Capabilities {
             "cycle_master_position",
             "resize_focused",
             "reload",
+            "set_debug_damage",
             "output_power",
             "output_transform",
             "quit",

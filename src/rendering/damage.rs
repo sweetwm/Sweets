@@ -1,13 +1,79 @@
 use smithay::{
     backend::renderer::{
         Renderer,
-        element::{Element, Id, Kind, RenderElement, UnderlyingStorage},
+        damage::OutputDamageTracker,
+        element::{
+            Element, Id, Kind, RenderElement, UnderlyingStorage, solid::SolidColorRenderElement,
+        },
         utils::{CommitCounter, DamageSet, OpaqueRegions},
     },
+    output::Output,
     utils::{Buffer, Physical, Point, Rectangle, Scale, Transform, user_data::UserDataMap},
 };
 
 use crate::shell::SurfaceDamagePolicy;
+
+use super::{OutputSceneRenderer, RenderTarget, SceneRenderElement};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum DisplayMode {
+    Normal,
+    DebugDamage,
+    Secure,
+}
+
+impl DisplayMode {
+    pub(crate) fn target(self) -> RenderTarget {
+        if self == Self::Secure {
+            RenderTarget::SecureDisplay
+        } else {
+            RenderTarget::Display
+        }
+    }
+}
+
+impl OutputSceneRenderer {
+    pub(crate) fn clear_damage_overlay(&mut self) {
+        self.debug_damage = None;
+    }
+
+    pub(crate) fn add_damage_overlay(
+        &mut self,
+        output: &Output,
+        mode: DisplayMode,
+        elements: &mut Vec<SceneRenderElement>,
+    ) {
+        if mode != DisplayMode::DebugDamage {
+            self.clear_damage_overlay();
+            return;
+        }
+
+        let tracker = self
+            .debug_damage
+            .get_or_insert_with(|| Box::new(OutputDamageTracker::from_output(output)));
+        // sample the clean scene at age one so tint and swapchain history cannot feed back
+        let Ok((Some(damage), _)) = tracker.damage_output(1, elements) else {
+            return;
+        };
+        let below_cursor = elements
+            .iter()
+            .take_while(|element| element.kind() == Kind::Cursor)
+            .count();
+        elements.splice(
+            below_cursor..below_cursor,
+            damage.iter().map(|rect| {
+                SolidColorRenderElement::new(
+                    Id::new(),
+                    *rect,
+                    CommitCounter::default(),
+                    [0.3, 0.0, 0.0, 0.3],
+                    Kind::Unspecified,
+                )
+                .into()
+            }),
+        );
+    }
+}
 
 /// expands a changed element's damage to its complete clipped geometry.
 pub(super) struct FullCommitDamage<E>(E);

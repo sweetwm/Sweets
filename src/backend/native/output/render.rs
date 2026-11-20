@@ -27,7 +27,7 @@ use crate::{
     capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
     frame::PlaneAssignment,
     rendering::{
-        CaptureRenderContext, CaptureRenderError, CursorSnapshot, RenderTarget, SceneOutput,
+        CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode, SceneOutput,
         SceneRenderElement, ViewImageCache, capture_display_frame, color::HdrFrame,
         output_geometry, render_capture, take_presentation_feedback,
     },
@@ -46,7 +46,7 @@ impl NativeOutput {
         views: &ViewImageCache,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
-        secure_scene: bool,
+        mode: DisplayMode,
         fullscreen: bool,
     ) -> Result<OutputRenderResult, ScanoutError> {
         if self.queue_recovery.is_waiting() {
@@ -60,7 +60,7 @@ impl NativeOutput {
                 animation_resources: None,
             });
         }
-        match self.render(renderer, views, surfaces, cursor, secure_scene, fullscreen) {
+        match self.render(renderer, views, surfaces, cursor, mode, fullscreen) {
             Ok(result) => {
                 if matches!(
                     result.outcome,
@@ -83,7 +83,7 @@ impl NativeOutput {
         views: &ViewImageCache,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
-        secure_scene: bool,
+        mode: DisplayMode,
         fullscreen: bool,
     ) -> Result<OutputRenderResult, ScanoutError> {
         if !self.powered {
@@ -110,7 +110,7 @@ impl NativeOutput {
 
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
         let output_name = self.output.name();
-        let elements = self.scene_renderer.scene_elements(
+        let mut elements = self.scene_renderer.scene_elements(
             renderer,
             views,
             surfaces,
@@ -121,11 +121,7 @@ impl NativeOutput {
                 scale: self.scale.as_f64(),
                 transform: self.output.current_transform(),
                 clear_color: self.clear_color,
-                target: if secure_scene {
-                    RenderTarget::SecureDisplay
-                } else {
-                    RenderTarget::Display
-                },
+                target: mode.target(),
                 color: self
                     .hdr
                     .as_ref()
@@ -152,12 +148,14 @@ impl NativeOutput {
             self.output.current_transform(),
             scene,
             fullscreen,
-            secure_scene,
+            mode,
             self.render_config,
         )
         .with_hdr(self.hdr.is_some());
         self.log_plane_policy_transition(policy);
         let render_started = Instant::now();
+        self.scene_renderer
+            .add_damage_overlay(&self.output, mode, &mut elements);
         let (encoded, scene_states) = match self.render_hdr_scene(renderer, &elements)? {
             Some(scene) => {
                 let (scanout, states) = scene.into_scanout();
@@ -194,7 +192,7 @@ impl NativeOutput {
         let display_frame_capture = match &frame.primary_element {
             // an HDR swapchain holds PQ values, which an SDR capture copy cannot use
             PrimaryPlaneElement::Swapchain(primary)
-                if self.hdr.is_none() && !secure_scene && !software_cursor =>
+                if self.hdr.is_none() && mode == DisplayMode::Normal && !software_cursor =>
             {
                 primary
                     .buffer()
@@ -282,7 +280,7 @@ impl NativeOutput {
                 })
                 .map_err(|source| ScanoutError::Queue(Box::new(source)))?;
         }
-        self.page_flip.queue(secure_scene);
+        self.page_flip.queue(mode == DisplayMode::Secure);
         self.profiler.record(profile_sample);
         self.display_frame_capture = display_frame_capture;
         self.log_plane_transition(primary_scanout, hardware_cursor);
@@ -453,6 +451,8 @@ impl NativeOutput {
                     "hdr-veto"
                 } else if inputs.secure_scene {
                     "secure-scene-veto"
+                } else if inputs.debug_damage {
+                    "debug-damage-veto"
                 } else if inputs.disable_direct_scanout {
                     "disabled-by-config"
                 } else if policy.primary_enabled() {

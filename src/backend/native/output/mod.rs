@@ -373,7 +373,14 @@ impl NativeOutput {
                 dnd_icon: None,
             };
             let (renderer, views) = gpu.render_context();
-            let _ = output.render(renderer, views, &[], &cursor, false, false)?;
+            let _ = output.render(
+                renderer,
+                views,
+                &[],
+                &cursor,
+                crate::rendering::DisplayMode::Normal,
+                false,
+            )?;
         } else {
             output.compositor.clear().map_err(ScanoutError::Power)?;
         }
@@ -675,6 +682,7 @@ impl NativeOutput {
         self.powered = powered;
         if !powered {
             self.scene_renderer.release_optimized_blur();
+            self.scene_renderer.clear_damage_overlay();
         }
         self.page_flip.clear();
         self.redraw_pending = powered;

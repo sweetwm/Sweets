@@ -27,8 +27,8 @@ use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
     desktop::OutputPlacement,
     rendering::{
-        CaptureRenderContext, CaptureRenderError, CursorSnapshot, OutputSceneRenderer,
-        RenderTarget, SceneOutput, ViewImageCache,
+        CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode, OutputSceneRenderer,
+        SceneOutput, ViewImageCache,
         color::{HdrComposition, HdrFrame, HdrOutputSpace},
         finish_capture_readback, output_geometry, render_capture, take_presentation_feedback,
     },
@@ -36,6 +36,8 @@ use crate::{
 };
 
 mod config;
+#[cfg(test)]
+mod tests;
 
 const REFRESH_MILLIHZ: i32 = 60_000;
 
@@ -305,6 +307,9 @@ impl HeadlessBackend {
         let output = self.output_mut(output_name)?;
         let changed = output.powered != powered;
         output.powered = powered;
+        if !powered {
+            output.scene_renderer.clear_damage_overlay();
+        }
         Some(changed)
     }
 
@@ -519,7 +524,7 @@ impl HeadlessBackend {
         output_name: &str,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
-        secure_scene: bool,
+        mode: DisplayMode,
     ) -> Result<HeadlessRenderStatus, Error> {
         let Some(index) = self.index_of(output_name) else {
             return Ok(HeadlessRenderStatus::default());
@@ -530,7 +535,7 @@ impl HeadlessBackend {
         }
         let geometry = output_geometry(output.output.current_location(), output.logical_size);
         let name = output.output.name();
-        let elements = output.scene_renderer.scene_elements(
+        let mut elements = output.scene_renderer.scene_elements(
             &mut self.renderer,
             &self.view_images,
             surfaces,
@@ -541,11 +546,7 @@ impl HeadlessBackend {
                 scale: output.scale.as_f64(),
                 transform: output.output.current_transform(),
                 clear_color: output.scene_renderer.background_clear_color(),
-                target: if secure_scene {
-                    RenderTarget::SecureDisplay
-                } else {
-                    RenderTarget::Display
-                },
+                target: mode.target(),
                 color: output
                     .hdr
                     .as_ref()
@@ -564,6 +565,9 @@ impl HeadlessBackend {
                 output.physical_size,
             );
         }
+        output
+            .scene_renderer
+            .add_damage_overlay(&output.output, mode, &mut elements);
         let space = HdrOutputSpace {
             mode_size: output.physical_size,
             scale: output.scale.as_f64(),
@@ -637,7 +641,7 @@ impl HeadlessBackend {
             let mut feedback =
                 take_presentation_feedback(&output.output, surfaces, cursor, geometry, &states);
             output.presentation_sequence = output.presentation_sequence.wrapping_add(1);
-            output.presented_secure = secure_scene;
+            output.presented_secure = mode == DisplayMode::Secure;
             let presented_at = Clock::<Monotonic>::new().now();
             feedback.presented::<_, Monotonic>(
                 presented_at,
@@ -653,7 +657,7 @@ impl HeadlessBackend {
             status.states = Some(states);
             trace!(output = %name, rectangles = damage.len(), "rendered headless output frame");
         }
-        status.secure_presented = secure_scene && output.presented_secure;
+        status.secure_presented = mode == DisplayMode::Secure && output.presented_secure;
         Ok(status)
     }
 
