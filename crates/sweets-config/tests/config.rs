@@ -1411,7 +1411,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     let quit_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_q);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.sequence() == [BindingTrigger::Key(quit_key)]
-            && binding.action() == &BindingAction::Quit { confirm: true }
+            && binding.action() == &BindingAction::Quit(sweets_config::QuitMode::Confirm)
     }));
     let reload_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_r);
     assert!(loaded.bindings().iter().any(|binding| {
@@ -3966,21 +3966,32 @@ fn quit_confirms_by_default_and_now_is_explicit() -> Result<(), sweets_config::C
             sweets.bind("MOD+Ctrl+Shift+Q", "quit", "now")
             sweets.bind_mouse("MOD+BTN_MIDDLE", "quit")
             sweets.bind("MOD+Z", "quit", { on = "release" })
+            sweets.bind("MOD+Shift+Delete", "quit", "close_windows")
         "#,
     )?;
     assert!(config.bindings().iter().any(|binding| {
         binding.trigger_text() == "SUPER+CTRL+SHIFT+q"
-            && binding.action() == &BindingAction::Quit { confirm: false }
+            && binding.action() == &BindingAction::Quit(sweets_config::QuitMode::Now)
     }));
     assert!(config.bindings().iter().any(|binding| {
         binding.trigger_text() == "SUPER+BTN_MIDDLE"
-            && binding.action() == &BindingAction::Quit { confirm: true }
+            && binding.action() == &BindingAction::Quit(sweets_config::QuitMode::Confirm)
     }));
     assert!(config.bindings().iter().any(|binding| {
         binding.display_trigger_text() == "SUPER+z (release)"
-            && binding.action() == &BindingAction::Quit { confirm: true }
+            && binding.action() == &BindingAction::Quit(sweets_config::QuitMode::Confirm)
     }));
     assert!(load_source(source(), br#"sweets.bind("MOD+Y", "quit", "later")"#).is_err());
+    assert!(config.bindings().iter().any(|binding| {
+        binding.action() == &BindingAction::Quit(sweets_config::QuitMode::CloseWindows)
+    }));
+    assert!(
+        load_source(
+            source(),
+            br#"sweets.bind("MOD+Y", {{"close"}, {"quit", "close_windows"}}, {repeating=true})"#,
+        )
+        .is_err()
+    );
     Ok(())
 }
 

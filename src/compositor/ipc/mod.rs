@@ -79,20 +79,25 @@ impl State {
             ConnectionRead::Request(request) => {
                 if request.version == PROTOCOL_VERSION {
                     match &request.request {
-                        RequestKind::PickWindow => {
-                            match self.begin_ipc_pick(
-                                connection.id(),
-                                request.id,
-                                self.backend.rendering_active(),
-                                handle,
-                            ) {
+                        kind @ (RequestKind::PickWindow | RequestKind::QuitCloseWindows) => {
+                            let admitted = if matches!(kind, RequestKind::PickWindow) {
+                                self.begin_ipc_pick(
+                                    connection.id(),
+                                    request.id,
+                                    self.backend.rendering_active(),
+                                    handle,
+                                )
+                            } else {
+                                self.begin_quit_close_windows(Some((connection.id(), request.id)))
+                            };
+                            match admitted {
                                 Ok(()) => {
                                     Self::cancel_ipc_idle_deadline(connection, handle);
                                     connection.begin_interactive();
                                     return Ok(PostAction::Continue);
                                 }
                                 Err(error) => {
-                                    debug!(?error, "refused interactive window selection");
+                                    debug!(?error, ?kind, "refused deferred IPC request");
                                     let response = Response::error(request.id, error);
                                     let action = self.remove_ipc_connection(connection, handle);
                                     let _ = connection.send_response(&response);
@@ -265,9 +270,9 @@ impl State {
             );
         }
         let result = match request.request {
-            RequestKind::PickWindow => Err(IpcError::new(
+            RequestKind::PickWindow | RequestKind::QuitCloseWindows => Err(IpcError::new(
                 ErrorCode::InvalidRequest,
-                "interactive request could not be established",
+                "deferred request could not be established",
             )),
             RequestKind::Version => Ok(ResponseData::Version(capabilities())),
             RequestKind::SystemInfo => {

@@ -666,9 +666,22 @@ pub struct GeneralConfig {
     lid_switch: LidSwitch,
     power_key: PowerKey,
     lock_restart: Option<crate::DirectCommand>,
+    quit_timeout: u16,
 }
 
+/// Upper bound on the polite quit wait, in seconds.
+pub const QUIT_TIMEOUT_MAX_SECS: u16 = 120;
+
 impl GeneralConfig {
+    /// Time to wait for windows to close before returning to the session.
+    pub fn quit_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.quit_timeout))
+    }
+
+    pub(crate) fn set_quit_timeout(&mut self, seconds: u16) {
+        self.quit_timeout = seconds;
+    }
+
     /// which cover kinds yield to an ordinary new window
     pub fn exit_cover_on_open(&self) -> ExitCoverOnOpen {
         self.exit_cover_on_open
@@ -952,6 +965,7 @@ impl Default for GeneralConfig {
             lid_switch: LidSwitch::default(),
             power_key: PowerKey::default(),
             lock_restart: None,
+            quit_timeout: 30,
         }
     }
 }

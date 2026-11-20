@@ -53,7 +53,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 91;
+pub const PROTOCOL_VERSION: u16 = 92;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
@@ -123,6 +123,8 @@ pub enum RequestKind {
     Windows,
     /// Select a managed window without activating it.
     PickWindow,
+    /// Wait for managed windows to close before ending the session.
+    QuitCloseWindows,
     Layers,
     Captures,
     Window(WindowId),
@@ -503,6 +505,7 @@ pub enum ResponseData {
     Scratchpad(ScratchpadSnapshot),
     Windows(Vec<WindowSnapshot>),
     PickedWindow(PickedWindow),
+    QuitWindows(QuitWindowsOutcome),
     Layers(Vec<LayerSnapshot>),
     Captures(Vec<CaptureSnapshot>),
     Window(Box<WindowSnapshot>),
@@ -563,6 +566,15 @@ pub enum PickedWindow {
     Cancelled,
     /// interactive deadline elapsed
     TimedOut,
+}
+
+/// Final result of a polite session quit request.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum QuitWindowsOutcome {
+    Quitting,
+    TimedOut { remaining: usize },
+    Cancelled,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

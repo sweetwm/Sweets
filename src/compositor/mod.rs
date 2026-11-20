@@ -132,6 +132,8 @@ impl Runtime {
         state.remember_open_geometry();
         state.cancel_ipc_pick();
         state.service_ipc_pick(false, &loop_handle);
+        let clean_exit = event_loop_result.is_ok() && state.fatal_error.is_none();
+        state.finish_quit_before_shutdown(&loop_handle, clean_exit);
         state.ipc.shutdown(&loop_handle);
         state.release_all_timing();
         state.shutdown_input_method();
@@ -182,7 +184,7 @@ pub(crate) struct RuntimeData {
     pending_terminal: Option<terminal::PendingTerminal>,
     session: SessionManager,
     xwayland: xwayland::XWaylandRuntime,
-    active_config: ActiveConfig,
+    pub(crate) active_config: ActiveConfig,
     gaming_mode: bool,
     debug_damage: bool,
     config_watcher: ConfigWatcher,
@@ -208,7 +210,7 @@ pub(crate) struct RuntimeData {
     native_recovery: native_recovery::NativeRecovery,
     native_queue_retry_timer: Option<RegistrationToken>,
     native_sources: Option<native::NativeSourceTokens>,
-    shutdown_requested: bool,
+    pub(crate) shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
 }
 
@@ -620,11 +622,9 @@ impl State {
                 input::Action::MoveToRelativeWorkspace(direction, follow) => {
                     self.move_focused_to_relative_workspace(direction, follow);
                 }
-                input::Action::Quit { confirm, trigger } => {
-                    let style = self.active_config.current().mode_indicator().clone();
-                    if self.request_quit(confirm, trigger.as_deref(), &style) {
-                        info!("quit binding requested compositor shutdown");
-                        self.shutdown_requested = true;
+                input::Action::Quit { mode, trigger } => {
+                    self.request_quit(mode, trigger.as_deref());
+                    if self.shutdown_requested {
                         self.pending_actions.clear();
                         break;
                     }
@@ -945,6 +945,7 @@ impl State {
         self.refresh_binding_repeat(self.backend.rendering_active());
         self.refresh_tap_candidate(self.backend.rendering_active());
         self.service_ipc_pick(self.backend.rendering_active(), loop_handle);
+        self.service_quit(loop_handle);
         self.process_output_power_requests();
         self.process_output_management_requests();
         self.update_hot_corner_timer(loop_handle)?;
@@ -976,15 +977,6 @@ impl State {
                 })
                 .map_err(calloop::Error::from)
                 .context("registering session-lock surface deadline")?;
-        }
-        if let Some((generation, delay)) = self.take_quit_confirmation_deadline() {
-            loop_handle
-                .insert_source(Timer::from_duration(delay), move |_, _, state| {
-                    state.handle_quit_confirmation_timeout(generation);
-                    TimeoutAction::Drop
-                })
-                .map_err(calloop::Error::from)
-                .context("registering quit confirmation deadline")?;
         }
         for (client, generation) in self.take_ping_deadlines() {
             loop_handle

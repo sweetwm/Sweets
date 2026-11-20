@@ -41,7 +41,7 @@ impl BindingAction {
             Self::Close => "close",
             Self::CloseRecentSelection => "close_recent_selection",
             Self::ForceClose => "force_close",
-            Self::Quit { .. } => "quit",
+            Self::Quit(_) => "quit",
             Self::ReloadConfig => "reload",
             Self::DismissError => "dismiss_error",
             Self::ShowBindings => "show_bindings",
@@ -275,7 +275,8 @@ impl BindingAction {
             }
             Self::SetFloatingGeometry(preset) => Some(preset.describe()),
             Self::MoveFloatingToEdge(_) | Self::GrowFloatingToEdge(_) => Some("edge".to_owned()),
-            Self::Quit { confirm: false } => Some("now".to_owned()),
+            Self::Quit(super::QuitMode::Now) => Some("now".to_owned()),
+            Self::Quit(super::QuitMode::CloseWindows) => Some("close_windows".to_owned()),
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
             Self::FocusWindow { matcher, .. } => Some(without_control(&matcher_text(matcher))),
             Self::SwitchWorkspace { number, .. }

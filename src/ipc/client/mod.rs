@@ -45,6 +45,15 @@ fn execute(arguments: Vec<OsString>) -> Result<(), Error> {
         );
     }
     let response = transact(&socket, command.request)?;
+    let quit_error = match &response.outcome {
+        Outcome::Success(ResponseData::QuitWindows(sweets_ipc::QuitWindowsOutcome::TimedOut {
+            remaining,
+        })) => Some(format!("{remaining} still open")),
+        Outcome::Success(ResponseData::QuitWindows(sweets_ipc::QuitWindowsOutcome::Cancelled)) => {
+            Some("close-windows quit cancelled".to_owned())
+        }
+        _ => None,
+    };
     if command.json {
         println!(
             "{}",
@@ -53,8 +62,11 @@ fn execute(arguments: Vec<OsString>) -> Result<(), Error> {
         if let Outcome::Error(error) = response.outcome {
             return Err(server_error(error));
         }
-    } else {
+    } else if quit_error.is_none() {
         print_human(response)?;
+    }
+    if let Some(message) = quit_error {
+        return Err(Error::Server(message));
     }
     Ok(())
 }
@@ -64,11 +76,16 @@ fn transact(path: &PathBuf, request: Request) -> Result<Response, Error> {
     let expected_id = request.id;
     let encoded = encode_request(&request).map_err(Error::Frame)?;
     stream.write_all(&encoded).map_err(Error::Io)?;
-    if matches!(request.request, sweets_ipc::RequestKind::PickWindow) {
+    let wait_seconds = match request.request {
+        sweets_ipc::RequestKind::PickWindow => Some(sweets_ipc::PICK_WINDOW_TIMEOUT_SECS),
+        sweets_ipc::RequestKind::QuitCloseWindows => {
+            Some(u64::from(sweets_config::QUIT_TIMEOUT_MAX_SECS))
+        }
+        _ => None,
+    };
+    if let Some(wait) = wait_seconds {
         stream
-            .set_read_timeout(Some(Duration::from_secs(
-                sweets_ipc::PICK_WINDOW_TIMEOUT_SECS + 2,
-            )))
+            .set_read_timeout(Some(Duration::from_secs(wait + 2)))
             .map_err(Error::Io)?;
     }
 
@@ -132,6 +149,10 @@ fn print_human(response: Response) -> Result<(), Error> {
                 sweets_ipc::PickedWindow::Cancelled => println!("cancelled"),
                 sweets_ipc::PickedWindow::TimedOut => println!("timed out"),
             }
+            Ok(())
+        }
+        Outcome::Success(ResponseData::QuitWindows(sweets_ipc::QuitWindowsOutcome::Quitting)) => {
+            println!("quitting");
             Ok(())
         }
         Outcome::Success(ResponseData::Xwayland(snapshot)) => print_xwayland(snapshot),

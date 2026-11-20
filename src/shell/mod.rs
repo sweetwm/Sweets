@@ -750,6 +750,32 @@ impl ShellState {
         CloseOutcome::Sent(id)
     }
 
+    pub(crate) fn request_quit_closes(
+        &self,
+        asked: &mut std::collections::HashSet<ViewId>,
+        send: bool,
+    ) -> (usize, Vec<u32>) {
+        asked.retain(|id| self.desktop.is_mapped(*id));
+        let mut x11 = Vec::new();
+        let mut remaining = 0;
+        for view in self
+            .views
+            .iter()
+            .filter(|view| self.desktop.is_mapped(view.id()))
+        {
+            remaining += 1;
+            // The parent owns its save dialogs.
+            if send && self.desktop.mapped_parent(view.id()).is_none() && asked.insert(view.id()) {
+                if let Some(surface) = view.x11_surface() {
+                    x11.push(surface.window_id());
+                } else {
+                    view.send_close();
+                }
+            }
+        }
+        (remaining, x11)
+    }
+
     pub(crate) fn toplevel_kind_label(&self, surface: &WlSurface) -> Option<&'static str> {
         self.views
             .iter()

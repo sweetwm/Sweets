@@ -97,7 +97,7 @@ impl State {
         let mut elements = self.config_error_bars.scene_elements();
         elements.extend(self.bindings_overlay.scene_elements());
         elements.extend(self.mode_indicator.scene_elements());
-        elements.extend(self.quit_confirmation.scene_elements());
+        elements.extend(self.quit.scene_elements());
         elements.extend(self.switcher_scene_elements(purpose));
         elements.extend(self.input_method_scene_elements(purpose));
         elements.extend(self.layer_scene_elements(&[Layer::Overlay], purpose));
@@ -387,7 +387,7 @@ impl State {
             && !self.config_error_bars.contains_point(point)
             && !self.bindings_overlay.contains_point(point)
             && !self.mode_indicator.contains_point(point)
-            && !self.quit_confirmation.contains_point(point)
+            && !self.quit.contains_point(point)
             && !self.switcher_overlay.contains_point(point)
             && self.outputs.iter().any(|output| {
                 output.size.w > 0

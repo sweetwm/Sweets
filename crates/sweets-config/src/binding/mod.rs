@@ -292,9 +292,7 @@ pub enum BindingAction {
     CloseRecentSelection,
     /// ends the focused window's process: SIGTERM, then SIGKILL
     ForceClose,
-    Quit {
-        confirm: bool,
-    },
+    Quit(QuitMode),
     ReloadConfig,
     DismissError,
     /// opens the overlay listing the active binding set
@@ -421,6 +419,14 @@ pub enum BindingAction {
         keep_aspect: bool,
         mode: ResizeMode,
     },
+}
+
+/// How a quit binding should end the session.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum QuitMode {
+    Confirm,
+    Now,
+    CloseWindows,
 }
 
 /// stacking class a binding toggles against the normal class
@@ -1243,6 +1249,15 @@ fn validate(
         ));
     }
     if options.repeat {
+        if bind
+            .action
+            .members()
+            .contains(&BindingAction::Quit(QuitMode::CloseWindows))
+        {
+            return Err(format!(
+                "{declaration} may not repeat close_windows because quitting after the wait requires another press"
+            ));
+        }
         let refusal = match sequence {
             [BindingTrigger::Key(_) | BindingTrigger::KeyCode(_)] => None,
             [BindingTrigger::Button(_)] => {

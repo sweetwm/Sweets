@@ -331,7 +331,7 @@ pub(crate) fn parse_action_list(table: Table) -> mlua::Result<DeclaredAction> {
         if index != count
             && matches!(
                 action,
-                DeclaredAction::Action(BindingAction::Quit { .. }) | DeclaredAction::Mode(_)
+                DeclaredAction::Action(BindingAction::Quit(_)) | DeclaredAction::Mode(_)
             )
         {
             return Err(schema_error(format!(
@@ -616,17 +616,19 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         return Ok(DeclaredAction::Action(BindingAction::StripStep(direction)));
     }
     if name.eq_ignore_ascii_case("quit") {
-        let confirm = match argument {
-            Value::Nil => true,
-            value => {
-                let value = string_value(value, "quit binding argument")?;
-                if value != "now" {
-                    return Err(schema_error("quit binding argument must be `now`"));
+        let mode = match argument {
+            Value::Nil => super::QuitMode::Confirm,
+            value => match string_value(value, "quit binding argument")?.as_str() {
+                "now" => super::QuitMode::Now,
+                "close_windows" => super::QuitMode::CloseWindows,
+                _ => {
+                    return Err(schema_error(
+                        "quit binding argument must be now or close_windows",
+                    ));
                 }
-                false
-            }
+            },
         };
-        return Ok(DeclaredAction::Action(BindingAction::Quit { confirm }));
+        return Ok(DeclaredAction::Action(BindingAction::Quit(mode)));
     }
     if name.eq_ignore_ascii_case("mode") {
         // the named set may be declared by a later line or a later source, so

@@ -24,7 +24,7 @@ pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<Binding> {
         &mut bindings,
         base | SHIFT,
         key::KEY_q,
-        BindingAction::Quit { confirm: true },
+        BindingAction::Quit(super::QuitMode::Confirm),
     );
     push(
         &mut bindings,

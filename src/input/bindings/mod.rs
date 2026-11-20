@@ -105,7 +105,7 @@ pub(crate) enum Action {
     MoveColumnToWorkspace(WorkspaceId, Option<bool>),
     MoveToRelativeWorkspace(CycleDirection, Option<bool>),
     Quit {
-        confirm: bool,
+        mode: sweets_config::QuitMode,
         trigger: Option<String>,
     },
     ReloadConfig,
@@ -1533,8 +1533,8 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::Close => Action::Close,
         BindingAction::CloseRecentSelection => Action::CloseRecentSelection,
         BindingAction::ForceClose => Action::ForceClose,
-        BindingAction::Quit { confirm } => Action::Quit {
-            confirm: *confirm,
+        BindingAction::Quit(mode) => Action::Quit {
+            mode: *mode,
             trigger: None,
         },
         BindingAction::ReloadConfig => Action::ReloadConfig,

@@ -111,6 +111,11 @@ to refetch after logical tool-state changes.
 .Nm sweets Cm msg Fl -help
 lists every command.
 .Pp
+.Cm quit Fl -close-windows
+asks managed applications to close and waits before ending the session.
+If the wait expires, the session stays open and repeating the command quits
+immediately.
+.Pp
 .Cm system-info
 prints a text report of the running build, OS, graphics, displays, sync,
 configuration health and XWayland for a bug report.
@@ -334,7 +339,7 @@ Logs of recent sessions.
 exits 0 on success and 1 on failure.
 .Nm sweets Cm msg
 exits 2 on wrong usage, 3 when it cannot reach Sweets, and 4 on a server
-or protocol error.
+or protocol error, or when a close-windows quit is cancelled or times out.
 .Sh EXAMPLES
 Create a personal configuration and check it:
 .Pp
