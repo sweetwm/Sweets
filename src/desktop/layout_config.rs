@@ -140,7 +140,6 @@ impl DesktopState {
     }
 
     pub(crate) fn update_workspace_layouts(&mut self, update: WorkspaceLayoutUpdate) -> bool {
-        let old_scrolling = self.scrolling;
         self.default_layout = update.layout.unwrap_or(self.default_layout);
         self.default_master_ratio = update.master_ratio.unwrap_or(self.default_master_ratio);
         self.default_master_count = update.master_count.unwrap_or(self.default_master_count);
@@ -155,15 +154,22 @@ impl DesktopState {
         let (work_area_changes, output_style_changed) =
             self.update_work_area_policy(update.struts, update.output_overrides);
         let defaults = self.global_workspace_layout();
-        let overrides = &self.workspace_overrides;
-
-        let strip_placement_changed = old_scrolling.column_placement_changed(self.scrolling);
+        let ids = self
+            .workspaces
+            .iter()
+            .map(|workspace| workspace.id)
+            .chain(self.special_refs())
+            .collect::<Vec<_>>();
         let mut retile = Vec::new();
-        for workspace in self.workspaces.iter_mut().chain(
-            self.specials
-                .iter_mut()
-                .map(|special| &mut special.workspace),
-        ) {
+        for id in ids {
+            let rule = self.workspace_overrides.layout_for(id);
+            let scrolling = self.scrolling_for(id);
+            let style_changed = old_overrides.as_ref().is_some_and(|previous| {
+                previous.style_for(id) != self.workspace_overrides.style_for(id)
+            });
+            let Some(workspace) = self.workspace_mut(id) else {
+                continue;
+            };
             let before = WorkspaceLayoutDefaults {
                 layout: workspace.layout,
                 master_ratio: workspace.master_ratio,
@@ -172,28 +178,23 @@ impl DesktopState {
                 strip_direction: workspace.strip_direction,
             };
             defaults
-                .resolve(overrides.layout_for(workspace.id), workspace.last_bounds)
+                .resolve(rule, workspace.last_bounds)
                 .apply(workspace);
-            let reveal = workspace.layout == LayoutKind::Scrolling
-                && (strip_placement_changed || before.strip_direction != workspace.strip_direction);
-            let style_changed = old_overrides.as_ref().is_some_and(|previous| {
-                previous.style_for(workspace.id) != overrides.style_for(workspace.id)
-            });
-            if before.tiling_changed(workspace) || reveal || style_changed {
-                retile.push((workspace.id, reveal));
+            let strip_changed = workspace.layout == LayoutKind::Scrolling
+                && (before.strip_direction != workspace.strip_direction
+                    || workspace
+                        .scroll_camera
+                        .is_some_and(|camera| camera.placement_changed(scrolling)));
+            if before.tiling_changed(workspace) || strip_changed || style_changed {
+                retile.push(id);
             }
         }
-        for (id, reveal) in &retile {
+        for id in &retile {
             self.retile_workspace(*id);
-            if *reveal
-                && let Some(focused) = self.workspace(*id).and_then(|workspace| workspace.focused)
-            {
-                self.reveal_view(focused);
-            }
         }
         if let Some(changed) = &work_area_changes {
             for workspace in changed {
-                if !retile.iter().any(|(id, _)| id == workspace) {
+                if !retile.contains(workspace) {
                     self.retile_workspace(*workspace);
                 }
             }

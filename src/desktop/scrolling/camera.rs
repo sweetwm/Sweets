@@ -1,6 +1,6 @@
 //! scrolling workspaces viewport
 
-use sweets_config::{ColumnWidth, ScrollingFocus};
+use sweets_config::{ColumnWidth, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn};
 use tracing::debug;
 
 use super::{ColumnId, ResolvedStrip};
@@ -29,10 +29,15 @@ pub(in crate::desktop) struct ScrollCamera {
     viewport: i32,
     bounds: LayoutRect,
     direction: sweets_config::StripDirection,
+    placement: (ColumnWidth, SingleColumn, NarrowStrip),
     limits: (i32, i32),
 }
 
 impl ScrollCamera {
+    pub(in crate::desktop) fn placement_changed(self, scrolling: ScrollingConfig) -> bool {
+        self.placement != scrolling.column_placement()
+    }
+
     pub(super) fn pan_gesture(self, workspace: WorkspaceRef) -> super::StripGesture {
         super::StripGesture {
             workspace,
@@ -95,7 +100,7 @@ impl DesktopState {
             RevealIntent::Policy => {
                 resolved
                     .strip
-                    .reveal(current, column, self.scrolling.focus(), anchor)
+                    .reveal(current, column, resolved.scrolling.focus(), anchor)
             }
             RevealIntent::Center(ColumnCenter::Focused) => {
                 resolved
@@ -112,7 +117,7 @@ impl DesktopState {
                 }
                 resolved
                     .strip
-                    .reveal(current, column, self.scrolling.focus(), anchor)
+                    .reveal(current, column, resolved.scrolling.focus(), anchor)
             }
         };
         let revealed = resolved.strip.place(requested);
@@ -180,14 +185,14 @@ impl DesktopState {
                 let column = self.focused_column(workspace_id, resolved).unwrap_or(0);
                 resolved
                     .strip
-                    .reveal(0, column, self.scrolling.focus(), None)
+                    .reveal(0, column, resolved.scrolling.focus(), None)
             }
         };
         resolved.strip.place(requested)
     }
 
     /// viewport for a retile: the stored camera, plus a repair reveal of the
-    /// focused column when the lane changed size or direction under it
+    /// focused column when the lane or its placement settings changed
     pub(super) fn retile_viewport(
         &self,
         workspace_id: WorkspaceRef,
@@ -201,7 +206,9 @@ impl DesktopState {
             .and_then(|workspace| workspace.scroll_camera)
             // a location alone moves nothing on the strip
             .is_some_and(|camera| {
-                camera.bounds.size != bounds.size || camera.direction != direction
+                camera.bounds.size != bounds.size
+                    || camera.direction != direction
+                    || camera.placement_changed(resolved.scrolling)
             });
         let Some(column) = moved
             .then(|| self.focused_column(workspace_id, resolved))
@@ -212,7 +219,7 @@ impl DesktopState {
         let anchor = self.anchor_index(workspace_id, resolved);
         let requested = resolved
             .strip
-            .reveal(viewport, column, self.scrolling.focus(), anchor);
+            .reveal(viewport, column, resolved.scrolling.focus(), anchor);
         let repaired = resolved.strip.place(requested);
         debug!(
             column,
@@ -220,7 +227,7 @@ impl DesktopState {
             to = repaired,
             ?bounds,
             ?direction,
-            "scrolling lane changed; focused column repair-revealed"
+            "scrolling placement changed; focused column repair-revealed"
         );
         (repaired, Some(column))
     }
@@ -272,6 +279,7 @@ impl DesktopState {
                 viewport,
                 bounds,
                 direction,
+                placement: resolved.scrolling.column_placement(),
                 limits: (
                     resolved.strip.place(i32::MIN),
                     resolved.strip.place(i32::MAX),

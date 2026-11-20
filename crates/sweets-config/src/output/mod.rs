@@ -40,6 +40,7 @@ pub struct MonitorRule {
     background: Option<crate::Background>,
     focus_at_startup: bool,
     style: crate::StyleOverride,
+    scrolling: crate::ScrollingOverride,
     struts: Option<crate::Edges>,
 }
 
@@ -110,6 +111,7 @@ impl MonitorRule {
             background: None,
             focus_at_startup: false,
             style: crate::StyleOverride::default(),
+            scrolling: crate::ScrollingOverride::default(),
             struts: None,
         })
     }
@@ -172,8 +174,10 @@ impl MonitorRule {
         mut self,
         style: crate::StyleOverride,
         struts: Option<crate::Edges>,
+        scrolling: crate::ScrollingOverride,
     ) -> Self {
         self.style = style;
+        self.scrolling = scrolling;
         self.struts = struts;
         self
     }
@@ -181,6 +185,10 @@ impl MonitorRule {
     /// the appearance this output overrides over the global values
     pub fn style(&self) -> crate::StyleOverride {
         self.style
+    }
+
+    pub fn scrolling(&self) -> crate::ScrollingOverride {
+        self.scrolling
     }
 
     /// this output's reserved margin, replacing layout.struts when present
@@ -267,6 +275,7 @@ pub struct WorkspaceLayoutOverride {
     pub master_count: Option<crate::MasterCount>,
     pub master_position: Option<crate::MasterPosition>,
     pub direction: Option<crate::StripDirectionPreference>,
+    pub scrolling: crate::ScrollingOverride,
 }
 
 /// what one numbered workspace declares: a monitor home, a layout, overrides
@@ -390,6 +399,7 @@ impl OutputBuilder {
             && rule.background.is_none()
             && !rule.focus_at_startup
             && rule.style.is_empty()
+            && rule.scrolling == crate::ScrollingOverride::default()
             && rule.struts.is_none()
         {
             return Err("monitor rule requires at least one field".to_owned());

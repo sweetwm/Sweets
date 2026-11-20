@@ -60,13 +60,17 @@ impl DesktopState {
     ) -> (Option<Vec<WorkspaceRef>>, bool) {
         let struts_changed =
             struts.is_some_and(|struts| std::mem::replace(&mut self.struts, struts) != struts);
-        let output_style_changed = overrides
-            .filter(|overrides| *overrides != self.output_overrides)
-            .is_some_and(|overrides| {
-                self.output_overrides = overrides;
-                true
-            });
-        let work_area_changes = if struts_changed || output_style_changed {
+        let overrides = overrides.filter(|overrides| *overrides != self.output_overrides);
+        let output_style_changed = overrides.as_ref().is_some_and(|overrides| {
+            self.outputs.iter().any(|output| {
+                overrides.style_for(&output.name) != self.output_overrides.style_for(&output.name)
+            })
+        });
+        let overrides_changed = overrides.is_some();
+        if let Some(overrides) = overrides {
+            self.output_overrides = overrides;
+        }
+        let work_area_changes = if struts_changed || overrides_changed {
             let sources = self
                 .outputs
                 .iter()

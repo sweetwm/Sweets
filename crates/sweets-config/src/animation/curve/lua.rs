@@ -69,8 +69,6 @@ pub(crate) fn curve_value(
     curve_points(value, field)
 }
 
-/// the four control points themselves, as `sweets.curve` and an inline
-/// `curve = { .. }` both take them
 fn curve_points(value: Value, field: &str) -> mlua::Result<AnimationCurve> {
     let Value::Table(table) = value else {
         return Err(schema_error(format!(

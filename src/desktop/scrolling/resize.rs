@@ -93,7 +93,7 @@ impl DesktopState {
 
         // a lone filling column is always the whole lane, whatever it stores
         let fills =
-            resolved.strip.len() == 1 && self.scrolling.single_column() == SingleColumn::Fill;
+            resolved.strip.len() == 1 && resolved.scrolling.single_column() == SingleColumn::Fill;
         let edge = if requested.leading {
             Some(StripEdge::Leading)
         } else if requested.trailing {
@@ -240,7 +240,7 @@ impl DesktopState {
         let state = if width == drag.start_width {
             drag.start_state
         } else {
-            self.explicit_width(drag.start_state, width, &resolved.strip)
+            drag.start_state.explicit_width(width, &resolved)
         };
         let current = self
             .views

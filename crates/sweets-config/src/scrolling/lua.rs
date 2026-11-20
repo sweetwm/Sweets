@@ -3,7 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use super::{
-    ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, ScrollingFocus, SingleColumn,
+    ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, ScrollingFocus,
+    ScrollingOverride, SingleColumn,
 };
 use crate::lua::{
     Candidate, boolean_value, for_each_field, number_value, schema_error, string_value,
@@ -40,17 +41,8 @@ pub(crate) fn column_width_value(value: Value, field: &str) -> mlua::Result<Colu
 }
 
 fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
+    let mut overrides = ScrollingOverride::default();
     for_each_field(table, "scrolling", |key, value| match key.as_str() {
-        "column_width" => {
-            let width = column_width_value(value, "scrolling.column_width")?;
-            config.scrolling_mut().set_column_width(width);
-            Ok(())
-        }
-        "column_widths" => {
-            let presets = presets_value(value, "scrolling.column_widths")?;
-            config.scrolling_mut().set_column_widths(presets);
-            Ok(())
-        }
         "member_sizes" => {
             let presets = presets_value(value, "scrolling.member_sizes")?;
             config.scrolling_mut().set_member_sizes(presets);
@@ -67,14 +59,6 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
                 ));
             }
             config.scrolling_mut().set_resize_step(basis as u16);
-            Ok(())
-        }
-        "focus" => {
-            let text = string_value(value, "scrolling.focus")?;
-            let focus = ScrollingFocus::parse(&text).ok_or_else(|| {
-                schema_error("scrolling.focus must be fit, center, or center_on_overflow")
-            })?;
-            config.scrolling_mut().set_focus(focus);
             Ok(())
         }
         "follow_min_visible" => {
@@ -105,23 +89,61 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             config.scrolling_mut().set_direction(direction);
             Ok(())
         }
+        _ => parse_override_field(&mut overrides, "scrolling", &key, value),
+    })?;
+    let scrolling = config.scrolling_mut();
+    *scrolling = overrides.apply(*scrolling);
+    Ok(())
+}
+
+pub(crate) fn parse_override(table: Table, path: &str) -> mlua::Result<ScrollingOverride> {
+    let mut overrides = ScrollingOverride::default();
+    for_each_field(table, path, |key, value| {
+        parse_override_field(&mut overrides, path, &key, value)
+    })?;
+    if overrides == ScrollingOverride::default() {
+        return Err(schema_error(format!(
+            "{path} must configure at least one field"
+        )));
+    }
+    Ok(overrides)
+}
+
+fn parse_override_field(
+    overrides: &mut ScrollingOverride,
+    path: &str,
+    key: &str,
+    value: Value,
+) -> mlua::Result<()> {
+    let field = format!("{path}.{key}");
+    match key {
+        "column_width" => overrides.column_width = Some(column_width_value(value, &field)?),
+        "column_widths" => overrides.column_widths = Some(presets_value(value, &field)?),
+        "focus" => {
+            let text = string_value(value, &field)?;
+            overrides.focus = Some(ScrollingFocus::parse(&text).ok_or_else(|| {
+                schema_error(format!(
+                    "{field} must be fit, center, or center_on_overflow"
+                ))
+            })?);
+        }
         "single_column" => {
-            let text = string_value(value, "scrolling.single_column")?;
-            let placement = SingleColumn::parse(&text).ok_or_else(|| {
-                schema_error("scrolling.single_column must be fill, center, or start")
-            })?;
-            config.scrolling_mut().set_single_column(placement);
-            Ok(())
+            let text = string_value(value, &field)?;
+            overrides.single_column =
+                Some(SingleColumn::parse(&text).ok_or_else(|| {
+                    schema_error(format!("{field} must be fill, center, or start"))
+                })?);
         }
         "narrow_strip" => {
-            let text = string_value(value, "scrolling.narrow_strip")?;
-            let placement = NarrowStrip::parse(&text)
-                .ok_or_else(|| schema_error("scrolling.narrow_strip must be center or start"))?;
-            config.scrolling_mut().set_narrow_strip(placement);
-            Ok(())
+            let text = string_value(value, &field)?;
+            overrides.narrow_strip = Some(
+                NarrowStrip::parse(&text)
+                    .ok_or_else(|| schema_error(format!("{field} must be center or start")))?,
+            );
         }
-        _ => Err(schema_error(format!("unknown scrolling field `{key}`"))),
-    })
+        _ => return Err(schema_error(format!("unknown {path} field `{key}`"))),
+    }
+    Ok(())
 }
 
 fn presets_value(value: Value, field: &str) -> mlua::Result<ColumnWidthPresets> {

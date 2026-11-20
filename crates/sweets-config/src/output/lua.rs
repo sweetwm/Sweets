@@ -12,6 +12,7 @@ use crate::{
         master_position_value, schema_error, string_value, strip_direction_value,
     },
     output::FRACTIONAL_SCALE_DENOMINATOR,
+    scrolling::lua::parse_override,
     style::lua::parse_section,
 };
 
@@ -86,6 +87,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     let mut focus_at_startup = false;
     let mut style = StyleOverride::default();
     let mut struts = None;
+    let mut scrolling = crate::ScrollingOverride::default();
     for_each_string_field(table, "monitor", |key, value| {
         if matches!(selector, MonitorSelector::Fallback)
             && matches!(key.as_str(), "position" | "enabled" | "focus_at_startup")
@@ -152,6 +154,13 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
                 struts = Some(edges_value(value, "monitor.struts")?);
                 Ok(())
             }
+            "scrolling" => {
+                scrolling = parse_override(
+                    table_value(value, "monitor.scrolling")?,
+                    "monitor.scrolling",
+                )?;
+                Ok(())
+            }
             _ => parse_section(&key, value, &mut style, "monitor")
                 .unwrap_or_else(|| Err(schema_error(format!("unknown monitor field `{key}`")))),
         }
@@ -172,7 +181,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
             .with_hdr(hdr)
             .with_sdr_brightness(sdr_brightness)
             .with_presentation(background, focus_at_startup)
-            .with_layout(style, struts)
+            .with_layout(style, struts, scrolling)
     })
     .ok_or_else(|| schema_error("monitor rule is outside supported bounds"))
 }
@@ -370,6 +379,13 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
         }
         "open_as_floating" => {
             open_as_floating = Some(boolean_value(value, "workspace open_as_floating")?);
+            Ok(())
+        }
+        "scrolling" => {
+            layout.scrolling = parse_override(
+                table_value(value, "workspace.scrolling")?,
+                "workspace.scrolling",
+            )?;
             Ok(())
         }
         _ => parse_section(&key, value, &mut style, "workspace")

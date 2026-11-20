@@ -1,5 +1,7 @@
 //! the output and workspace levels of the appearance override chain
 
+use sweets_config::{ScrollingConfig, ScrollingOverride};
+
 use super::{DesktopState, ViewMode, WorkspaceRecord, WorkspaceRef};
 use crate::layout::{LayoutEdges, LayoutGaps, StyleLayer};
 
@@ -8,6 +10,7 @@ use crate::layout::{LayoutEdges, LayoutGaps, StyleLayer};
 pub(crate) struct OutputOverride {
     connector: String,
     style: StyleLayer,
+    scrolling: ScrollingOverride,
     struts: Option<LayoutEdges>,
 }
 
@@ -21,11 +24,16 @@ impl OutputOverrides {
         Self(
             rules
                 .iter()
-                .filter(|rule| !rule.style().is_empty() || rule.struts().is_some())
+                .filter(|rule| {
+                    !rule.style().is_empty()
+                        || rule.struts().is_some()
+                        || rule.scrolling() != ScrollingOverride::default()
+                })
                 .filter_map(|rule| {
                     Some(OutputOverride {
                         connector: rule.connector()?.to_owned(),
                         style: StyleLayer::from_config(rule.style()),
+                        scrolling: rule.scrolling(),
                         struts: rule.struts().map(LayoutEdges::from_config),
                     })
                 })
@@ -37,6 +45,11 @@ impl OutputOverrides {
         self.0.iter().find(|entry| entry.connector == connector)
     }
 
+    pub(super) fn style_for(&self, connector: &str) -> StyleLayer {
+        self.get(connector)
+            .map_or_else(StyleLayer::default, |entry| entry.style)
+    }
+
     #[cfg(test)]
     pub(crate) fn test(entries: &[(&str, StyleLayer, Option<LayoutEdges>)]) -> Self {
         Self(
@@ -45,6 +58,7 @@ impl OutputOverrides {
                 .map(|(connector, style, struts)| OutputOverride {
                     connector: (*connector).to_owned(),
                     style: *style,
+                    scrolling: ScrollingOverride::default(),
                     struts: *struts,
                 })
                 .collect(),
@@ -215,11 +229,23 @@ impl DesktopState {
     fn place_layers(&self, workspace: WorkspaceRef) -> [StyleLayer; 2] {
         let output = self
             .style_output_name(workspace)
-            .and_then(|name| self.output_overrides.get(name))
-            .map(|entry| entry.style)
+            .map(|name| self.output_overrides.style_for(name))
             .unwrap_or_default();
         let place = self.workspace_overrides.style_for(workspace);
         [output, place]
+    }
+
+    pub(super) fn scrolling_for(&self, workspace: WorkspaceRef) -> ScrollingConfig {
+        let monitor = self
+            .style_output_name(workspace)
+            .and_then(|name| self.output_overrides.get(name));
+        let base = monitor.map_or(self.scrolling, |entry| {
+            entry.scrolling.apply(self.scrolling)
+        });
+        self.workspace_overrides
+            .layout_for(workspace)
+            .scrolling
+            .apply(base)
     }
 
     /// the output whose values a workspace takes: where it is shown, else its home

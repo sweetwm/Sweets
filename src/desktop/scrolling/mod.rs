@@ -183,7 +183,8 @@ impl DesktopState {
         mapped: usize,
         width: ColumnWidthState,
     ) -> Option<LayoutRect> {
-        let default = self.scrolling.column_width();
+        let scrolling = self.scrolling_for(workspace_id);
+        let default = scrolling.column_width();
         let mut columns = vec![StripColumn::single(default); mapped.saturating_add(1)];
         let index = self
             .scrolling_insertion_index(workspace_id)
@@ -196,7 +197,7 @@ impl DesktopState {
             bounds,
             self.gaps_for_workspace(workspace_id),
             &columns,
-            self.scrolling,
+            scrolling,
             self.strip_direction(workspace_id),
         )?;
         strip.slots(strip.place(0)).get(index).copied()

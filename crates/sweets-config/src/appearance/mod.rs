@@ -135,13 +135,9 @@ impl DimState {
 /// field named it
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct OpacityStates {
-    /// opacity while the view holds focus
     pub focused: Option<ViewOpacity>,
-    /// opacity while another view holds focus
     pub unfocused: Option<ViewOpacity>,
-    /// opacity while a pointer move grab is carrying the view
     pub dragged: Option<ViewOpacity>,
-    /// opacity while the view covers its output in fullscreen
     pub fullscreen: Option<ViewOpacity>,
 }
 

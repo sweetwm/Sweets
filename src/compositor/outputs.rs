@@ -105,7 +105,7 @@ impl State {
                 };
                 rule.clone()
                     .with_presentation(previous.background().cloned(), previous.focus_at_startup())
-                    .with_layout(previous.style(), previous.struts())
+                    .with_layout(previous.style(), previous.struts(), previous.scrolling())
             })
             .collect()
     }
