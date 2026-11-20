@@ -1505,6 +1505,19 @@ impl ShellState {
         id: ViewId,
         presented_outer: LayoutRect,
     ) -> sweets_config::CornerRadius {
+        self.corner_radius_for(
+            id,
+            presented_outer,
+            self.desktop.is_fullscreen(id) || self.desktop.is_maximized_to_edges(id),
+        )
+    }
+
+    pub(super) fn corner_radius_for(
+        &self,
+        id: ViewId,
+        presented_outer: LayoutRect,
+        square: bool,
+    ) -> sweets_config::CornerRadius {
         let rule = self
             .views
             .iter()
@@ -1515,7 +1528,7 @@ impl ShellState {
             self.window.corner_radius(),
             self.desktop.style_corner_radius(id),
             rule,
-            self.desktop.is_fullscreen(id),
+            square,
             self.desktop
                 .smart_gaps_suppress_corner_radius(id, presented_outer),
         )
@@ -1973,10 +1986,10 @@ fn resolved_corner_radius(
     global: sweets_config::CornerRadius,
     layout: Option<sweets_config::CornerRadius>,
     rule: Option<sweets_config::CornerRadius>,
-    fullscreen: bool,
+    square: bool,
     smart_gap: bool,
 ) -> sweets_config::CornerRadius {
-    if fullscreen || smart_gap {
+    if square || smart_gap {
         sweets_config::CornerRadius::default()
     } else {
         rule.or(layout).unwrap_or(global)

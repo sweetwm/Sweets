@@ -22,6 +22,7 @@ pub(super) struct PresentedTarget {
     pub(super) content: LayoutRect,
     pub(super) output_name: String,
     pub(super) confined: bool,
+    pub(super) maximized_to_edges: bool,
     pub(super) tabs: Option<crate::desktop::TabBar>,
 }
 

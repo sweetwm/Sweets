@@ -1479,6 +1479,7 @@ impl ShellState {
                     content,
                     output_name: output.to_owned(),
                     confined: preview.is_some() || self.desktop.presentation_is_output_confined(id),
+                    maximized_to_edges: self.desktop.is_maximized_to_edges(id),
                 };
                 // equal geometry is not sufficient when a hidden view re-enters
                 let held = self.presentation.presented.view(id);
@@ -1510,6 +1511,9 @@ impl ShellState {
                         ));
                 (presented != (target.outer, target.content)
                     || presented_output != target.output_name
+                    || held.is_some_and(|held| {
+                        held.appearance().maximized_to_edges() != target.maximized_to_edges
+                    })
                     || entering_presentation
                     || stale_configure)
                     .then_some((
@@ -1769,6 +1773,7 @@ impl ShellState {
                     target_covers
                         .iter()
                         .any(|cover| cover.view == *view_id && cover.kind == CoverKind::Fullscreen),
+                    target.maximized_to_edges,
                 )?;
                 let mut candidate = ReadyRelayoutCandidate {
                     id: *view_id,
@@ -1873,8 +1878,12 @@ impl ShellState {
             .map(|(view_id, _)| *view_id)
             .collect::<Vec<_>>();
         for (view_id, target) in active.targets {
-            let appearance =
-                self.target_appearance(view_id, target.outer, self.visually_fullscreen(view_id));
+            let appearance = self.target_appearance(
+                view_id,
+                target.outer,
+                self.visually_fullscreen(view_id),
+                target.maximized_to_edges,
+            );
             if self.views.iter().any(|view| view.id() == view_id)
                 && let Some(appearance) = appearance
             {

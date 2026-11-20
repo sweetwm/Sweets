@@ -801,6 +801,15 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.layout_mut().set_default(layout);
             Ok(())
         }
+        "maximize" => {
+            let mode = match string_value(value, "layout.maximize")?.as_str() {
+                "gaps" => crate::MaximizeMode::Gaps,
+                "edges" => crate::MaximizeMode::Edges,
+                _ => return Err(schema_error("layout.maximize must be gaps or edges")),
+            };
+            config.layout_mut().set_maximize(mode);
+            Ok(())
+        }
         "master" => {
             config
                 .layout_mut()

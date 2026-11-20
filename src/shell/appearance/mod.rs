@@ -58,6 +58,7 @@ pub(super) struct PresentedAppearance {
     blur_epoch: u64,
     shadow: Option<sweets_config::ShadowConfig>,
     corner_radius: sweets_config::CornerRadius,
+    maximized_to_edges: bool,
     /// the whole-content opacity this appearance is presented with
     opacity: sweets_config::ViewOpacity,
     /// the factor a drag attenuates this appearance's backdrop effect by, and
@@ -86,10 +87,24 @@ impl PresentedAppearance {
             blur_epoch,
             shadow,
             corner_radius,
+            maximized_to_edges: false,
             opacity,
             backdrop: sweets_config::ViewOpacity::OPAQUE,
             dim: opacity::DrawnDim::from_config(dim),
         }
+    }
+
+    fn with_maximize_chrome(mut self, maximized_to_edges: bool) -> Self {
+        self.maximized_to_edges = maximized_to_edges;
+        if maximized_to_edges {
+            self.corner_radius = sweets_config::CornerRadius::default();
+            self.shadow = None;
+        }
+        self
+    }
+
+    pub(super) fn maximized_to_edges(self) -> bool {
+        self.maximized_to_edges
     }
 
     /// the same appearance presented at a different drawn opacity
@@ -397,7 +412,12 @@ impl ShellState {
             corner_radius: target.map(|outer| self.effective_corner_radius(id, outer)),
             shadow_rule: decision.shadow(),
             shadow_enabled: self.shadow.enabled(),
-            shadow_effective: target.map(|outer| self.view_shadow(id, outer).is_some()),
+            shadow_effective: target.map(|outer| {
+                !self.desktop.is_maximized_to_edges(id)
+                    && self
+                        .view_shadow(id, outer, self.desktop.is_fullscreen(id))
+                        .is_some()
+            }),
         })
     }
 
@@ -407,15 +427,21 @@ impl ShellState {
         view_id: ViewId,
         outer: LayoutRect,
     ) -> Option<PresentedAppearance> {
-        self.target_appearance(view_id, outer, self.desktop.is_fullscreen(view_id))
+        self.target_appearance(
+            view_id,
+            outer,
+            self.desktop.is_fullscreen(view_id),
+            self.desktop.is_maximized_to_edges(view_id),
+        )
     }
 
-    /// Resolves a destination using its round's frozen fullscreen state.
+    /// resolves appearance using the cover policy captured for this round
     pub(super) fn target_appearance(
         &self,
         view_id: ViewId,
         outer: LayoutRect,
         fullscreen: bool,
+        maximized_to_edges: bool,
     ) -> Option<PresentedAppearance> {
         let view = self.views.iter().find(|view| view.id() == view_id)?;
         let visually_focused = self.visually_focused_view();
@@ -427,24 +453,28 @@ impl ShellState {
                 fullscreen,
             ),
         );
-        Some(PresentedAppearance::new(
-            view.appearance_decision(),
-            self.blur,
-            self.blur_epoch,
-            self.effective_corner_radius(view_id, outer),
-            opacity,
-            self.view_dim_target(view, visually_focused),
-            self.view_shadow(view_id, outer),
-        ))
+        Some(
+            PresentedAppearance::new(
+                view.appearance_decision(),
+                self.blur,
+                self.blur_epoch,
+                self.corner_radius_for(view_id, outer, fullscreen),
+                opacity,
+                self.view_dim_target(view, visually_focused),
+                self.view_shadow(view_id, outer, fullscreen),
+            )
+            .with_maximize_chrome(maximized_to_edges),
+        )
     }
 
     /// the shadow policy one view is drawn with, absent when it casts none
-    pub(super) fn view_shadow(
+    fn view_shadow(
         &self,
         view_id: ViewId,
         presented_outer: LayoutRect,
+        fullscreen: bool,
     ) -> Option<sweets_config::ShadowConfig> {
-        if self.desktop.is_fullscreen(view_id)
+        if fullscreen
             || self
                 .desktop
                 .smart_gaps_suppress_corner_radius(view_id, presented_outer)
@@ -507,10 +537,11 @@ impl ShellState {
                     radius,
                     sweets_config::ViewOpacity::OPAQUE,
                     sweets_config::ViewDim::NONE,
-                    self.desktop
-                        .target(view.id())
-                        .and_then(|outer| self.view_shadow(view.id(), outer)),
+                    self.desktop.target(view.id()).and_then(|outer| {
+                        self.view_shadow(view.id(), outer, self.desktop.is_fullscreen(view.id()))
+                    }),
                 )
+                .with_maximize_chrome(self.desktop.is_maximized_to_edges(view.id()))
             })
             .with_opacity(self.drawn_opacity(view))
     }
@@ -568,8 +599,18 @@ impl ShellState {
                 .views
                 .iter()
                 .filter_map(|view| {
-                    let (outer, _) = state.presented_target(view.id())?;
-                    Some((view.id(), state.view_shadow(view.id(), outer)))
+                    let id = view.id();
+                    let (outer, _) = state.presented_target(id)?;
+                    let maximized_to_edges = state.presented_appearance_for(id).map_or_else(
+                        || state.desktop.is_maximized_to_edges(id),
+                        PresentedAppearance::maximized_to_edges,
+                    );
+                    let shadow = if maximized_to_edges {
+                        None
+                    } else {
+                        state.view_shadow(id, outer, state.visually_fullscreen(id))
+                    };
+                    Some((id, shadow))
                 })
                 .collect::<Vec<_>>()
         };

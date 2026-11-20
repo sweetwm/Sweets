@@ -15,7 +15,7 @@ impl DesktopState {
         let Some(view) = self.view(id) else {
             return 0;
         };
-        if view.presentation == ViewPresentation::Fullscreen {
+        if view.presentation == ViewPresentation::Fullscreen || self.is_maximized_to_edges(id) {
             return 0;
         }
         if view.borderless {
@@ -64,11 +64,13 @@ impl DesktopState {
                 .mapped_tiled_count(view.workspace, None)
                 .saturating_add(usize::from(self.opening_group_target(id).is_none()))
                 == 1;
-        Some(target.inset(if sole_pending_tile || view.borderless {
-            0
-        } else {
-            self.configured_border_width(view)
-        }))
+        Some(target.inset(
+            if sole_pending_tile || view.borderless || self.is_maximized_to_edges(id) {
+                0
+            } else {
+                self.configured_border_width(view)
+            },
+        ))
     }
 
     pub(crate) fn prospective_tiled_content_size(&self, id: ViewId) -> Option<(i32, i32)> {

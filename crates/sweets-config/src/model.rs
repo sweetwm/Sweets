@@ -1100,10 +1100,21 @@ impl PowerKey {
     }
 }
 
+/// how a maximized window fills its workspace
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum MaximizeMode {
+    /// keep the usual outer gaps and window decorations
+    #[default]
+    Gaps,
+    /// fill the work area with square, undecorated edges
+    Edges,
+}
+
 /// initial layout policy
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LayoutConfig {
     default: LayoutKind,
+    maximize: MaximizeMode,
     master_percent: u8,
     master_count: MasterCount,
     center_when_single_stack: bool,
@@ -1135,6 +1146,11 @@ impl LayoutConfig {
     /// layout new workspaces start in
     pub fn default_layout(&self) -> LayoutKind {
         self.default
+    }
+
+    /// how a maximized window fills its workspace
+    pub fn maximize(&self) -> MaximizeMode {
+        self.maximize
     }
 
     /// initial split-axis percentage of the master tile on every workspace
@@ -1196,6 +1212,10 @@ impl LayoutConfig {
         self.default = default;
     }
 
+    pub(crate) fn set_maximize(&mut self, mode: MaximizeMode) {
+        self.maximize = mode;
+    }
+
     pub(crate) fn set_master_percent(&mut self, master_percent: u8) {
         self.master_percent = master_percent;
     }
@@ -1245,6 +1265,7 @@ impl Default for LayoutConfig {
     fn default() -> Self {
         Self {
             default: LayoutKind::Tile,
+            maximize: MaximizeMode::default(),
             master_percent: 50,
             master_count: MasterCount::default(),
             center_when_single_stack: false,

@@ -3,6 +3,7 @@ use super::ShellState;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LayoutConfigUpdate<'a> {
     pub(crate) layout: Option<sweets_config::LayoutKind>,
+    pub(crate) maximize_mode: Option<sweets_config::MaximizeMode>,
     pub(crate) master_percent: Option<u8>,
     pub(crate) master_position: Option<sweets_config::MasterPosition>,
     pub(crate) master_count: Option<sweets_config::MasterCount>,
@@ -152,6 +153,7 @@ impl ShellState {
     pub(crate) fn update_layout_config(&mut self, update: LayoutConfigUpdate<'_>) -> bool {
         let LayoutConfigUpdate {
             layout,
+            maximize_mode,
             master_percent,
             master_position,
             master_count,
@@ -174,6 +176,7 @@ impl ShellState {
                     view.id(),
                     self.desktop.target(view.id()),
                     self.desktop.content_target(view.id()),
+                    self.desktop.is_maximized_to_edges(view.id()),
                     self.desktop
                         .target(view.id())
                         .map(|outer| self.effective_corner_radius(view.id(), outer)),
@@ -206,6 +209,9 @@ impl ShellState {
             border.map(crate::layout::LayoutBorder::from_config),
             layout_styles.map(crate::layout::LayoutStyleOverrides::from_config),
         );
+        if let Some(mode) = maximize_mode {
+            desktop_changed |= self.desktop.replace_maximize_mode(mode);
+        }
         if let Some(tabs) = tabs {
             desktop_changed |= self.desktop.replace_tabs(tabs);
         }
@@ -217,10 +223,11 @@ impl ShellState {
             return border_changed;
         }
         let visible_layout_changed = visible_targets.into_iter().any(
-            |(view, previous_outer, previous_content, previous_radius)| {
+            |(view, previous_outer, previous_content, previous_edges, previous_radius)| {
                 let current_outer = self.desktop.target(view);
                 current_outer != previous_outer
                     || self.desktop.content_target(view) != previous_content
+                    || self.desktop.is_maximized_to_edges(view) != previous_edges
                     || current_outer.map(|outer| self.effective_corner_radius(view, outer))
                         != previous_radius
             },

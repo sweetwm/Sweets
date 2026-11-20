@@ -186,6 +186,7 @@ impl State {
             numlock_changed = report.numlock_changed,
             input_changed = report.input_changed,
             default_layout_changed = report.default_layout_changed,
+            maximize_mode_changed = report.maximize_mode_changed,
             master_default_changed = report.master_default_changed,
             master_position_default_changed = report.master_position_default_changed,
             master_count_default_changed = report.master_count_default_changed,
@@ -309,6 +310,7 @@ impl State {
             != previous.layout().center_when_single_stack();
         let default_layout_changed =
             candidate.layout().default_layout() != previous.layout().default_layout();
+        let maximize_mode_changed = candidate.layout().maximize() != previous.layout().maximize();
         let new_window_changed = candidate.layout().new_window() != previous.layout().new_window();
         let reorder_ratio_changed =
             candidate.layout().reorder_ratio() != previous.layout().reorder_ratio();
@@ -613,6 +615,7 @@ impl State {
             None
         };
         let visible_layout_changed = (default_layout_changed
+            || maximize_mode_changed
             || master_default_changed
             || master_position_default_changed
             || master_count_default_changed
@@ -627,6 +630,7 @@ impl State {
             || workspace_rules_changed)
             && self.update_layout_config(crate::shell::LayoutConfigUpdate {
                 layout: default_layout_changed.then(|| candidate.layout().default_layout()),
+                maximize_mode: maximize_mode_changed.then(|| candidate.layout().maximize()),
                 master_percent: master_default_changed.then(|| candidate.layout().master_percent()),
                 master_position: master_position_default_changed
                     .then(|| candidate.layout().master_position()),
@@ -737,6 +741,7 @@ impl State {
             numlock_changed,
             input_changed,
             default_layout_changed,
+            maximize_mode_changed,
             master_default_changed,
             master_position_default_changed,
             master_count_default_changed,
@@ -820,6 +825,7 @@ struct ConfigApplyReport {
     numlock_changed: bool,
     input_changed: bool,
     default_layout_changed: bool,
+    maximize_mode_changed: bool,
     master_default_changed: bool,
     master_position_default_changed: bool,
     master_count_default_changed: bool,
@@ -901,6 +907,7 @@ impl ConfigApplyReport {
             || self.numlock_changed
             || self.input_changed
             || self.default_layout_changed
+            || self.maximize_mode_changed
             || self.master_default_changed
             || self.master_position_default_changed
             || self.master_count_default_changed
