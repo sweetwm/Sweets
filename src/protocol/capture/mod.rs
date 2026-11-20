@@ -16,6 +16,7 @@ use super::State;
 use crate::capture::{
     CaptureBuffer, CaptureDmaConfig, CaptureMode, CaptureTarget, capture_queue_fits,
 };
+use sweets_ipc::{CaptureSnapshot, CaptureTarget as ObservedTarget};
 
 mod completion;
 mod modern;
@@ -26,19 +27,25 @@ mod wlr;
 const MAX_CAPTURE_SESSIONS: usize = 8;
 
 #[derive(Default)]
-struct WlrStreamReferences(HashMap<u64, usize>);
+struct WlrStream {
+    references: usize,
+    capture: Option<CaptureSnapshot>,
+}
+
+#[derive(Default)]
+struct WlrStreamReferences(HashMap<u64, WlrStream>);
 
 impl WlrStreamReferences {
     fn retain(&mut self, stream: u64) {
-        *self.0.entry(stream).or_default() += 1;
+        self.0.entry(stream).or_default().references += 1;
     }
 
     fn release(&mut self, stream: u64) {
-        let Some(references) = self.0.get_mut(&stream) else {
+        let Some(entry) = self.0.get_mut(&stream) else {
             return;
         };
-        *references = references.saturating_sub(1);
-        if *references == 0 {
+        entry.references = entry.references.saturating_sub(1);
+        if entry.references == 0 {
             self.0.remove(&stream);
         }
     }
@@ -167,6 +174,13 @@ impl CaptureProtocolState {
                 .is_some_and(|output| output_names.contains(&output.name()))
                 || modern::source_view(&source).is_some()
         });
+        for stream in self.wlr_stream_references.0.values_mut() {
+            if stream.capture.as_ref().is_some_and(|capture| {
+                matches!(&capture.target, ObservedTarget::Output(id) if !output_names.contains(&id.0))
+            }) {
+                stream.capture = None;
+            }
+        }
         self.dma.retain(|name, _| output_names.contains(name));
         self.image_copy.cleanup();
     }
@@ -175,6 +189,9 @@ impl CaptureProtocolState {
         self.pending.clear();
         self.pending_bytes = 0;
         self.modern_sessions.clear();
+        for stream in self.wlr_stream_references.0.values_mut() {
+            stream.capture = None;
+        }
         self.image_copy.cleanup();
     }
 

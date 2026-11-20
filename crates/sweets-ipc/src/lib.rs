@@ -53,7 +53,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 89;
+pub const PROTOCOL_VERSION: u16 = 90;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
@@ -79,6 +79,7 @@ pub const MAX_OUTPUTS: usize = 32;
 pub const MAX_MODES_PER_OUTPUT: usize = 64;
 pub const MAX_WINDOWS: usize = 256;
 pub const MAX_LAYERS: usize = 64;
+pub const MAX_CAPTURES: usize = 40;
 pub const MAX_WORKSPACES: usize = MAX_OUTPUTS * 10 + MAX_WINDOWS;
 pub const MAX_INPUTS: usize = 64;
 pub const MAX_KEYBOARD_LAYOUTS: usize = 32;
@@ -123,6 +124,7 @@ pub enum RequestKind {
     /// Select a managed window without activating it.
     PickWindow,
     Layers,
+    Captures,
     Window(WindowId),
     WindowRule(WindowId),
     WindowAppearance(WindowId),
@@ -501,6 +503,7 @@ pub enum ResponseData {
     Windows(Vec<WindowSnapshot>),
     PickedWindow(PickedWindow),
     Layers(Vec<LayerSnapshot>),
+    Captures(Vec<CaptureSnapshot>),
     Window(Box<WindowSnapshot>),
     WindowRule(Box<WindowRuleSnapshot>),
     WindowAppearance(Box<WindowAppearanceSnapshot>),
@@ -516,6 +519,32 @@ pub enum ResponseData {
     Binds(BindsSnapshot),
     Subscribed(SubscriptionAck),
     Action(ActionResult),
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CaptureSnapshot {
+    pub id: u64,
+    pub target: CaptureTarget,
+    pub protocol: CaptureProtocol,
+    /// Null when the protocol does not signal whether more frames will follow
+    pub continuing: Option<bool>,
+    /// PID of the Wayland peer that opened the capture
+    pub pid: Option<i32>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureTarget {
+    Output(OutputId),
+    Window(WindowId),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureProtocol {
+    ExtImageCopyCapture,
+    WlrScreencopy,
 }
 
 /// result of one bounded interactive window selection

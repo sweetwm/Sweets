@@ -73,6 +73,28 @@ impl State {
         self.capture.authorized()
     }
 
+    pub(crate) fn capture_snapshots(&self) -> Vec<sweets_ipc::CaptureSnapshot> {
+        if !self.capture.authorized() {
+            return Vec::new();
+        }
+        let mut captures = self
+            .capture
+            .modern_sessions
+            .iter()
+            .filter_map(|session| session.user_data().get::<sweets_ipc::CaptureSnapshot>())
+            .chain(
+                self.capture
+                    .wlr_stream_references
+                    .0
+                    .values()
+                    .filter_map(|stream| stream.capture.as_ref()),
+            )
+            .cloned()
+            .collect::<Vec<_>>();
+        captures.sort_unstable_by_key(|capture| capture.id);
+        captures
+    }
+
     /// live window sessions only, output capture does not identify a window
     pub(crate) fn captured_view_ids(&self) -> Vec<crate::desktop::ViewId> {
         if !self.capture.authorized() {

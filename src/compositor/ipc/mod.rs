@@ -298,6 +298,7 @@ impl State {
             }
             RequestKind::Windows => self.ipc_windows().map(ResponseData::Windows),
             RequestKind::Layers => self.ipc_layers().map(ResponseData::Layers),
+            RequestKind::Captures => self.ipc_captures().map(ResponseData::Captures),
             RequestKind::Window(window) => self
                 .ipc_window(window)
                 .map(Box::new)

@@ -15,6 +15,7 @@ pub enum EventFilter {
     Window,
     WindowMetadata,
     Scratchpad,
+    Capture,
     Layer,
     Workspace,
     Output,
@@ -29,11 +30,12 @@ pub enum EventFilter {
 }
 
 impl EventFilter {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Focus,
         Self::Window,
         Self::WindowMetadata,
         Self::Scratchpad,
+        Self::Capture,
         Self::Layer,
         Self::Workspace,
         Self::Output,
@@ -52,6 +54,7 @@ impl EventFilter {
             Self::Window => "window",
             Self::WindowMetadata => "window_metadata",
             Self::Scratchpad => "scratchpad",
+            Self::Capture => "capture",
             Self::Layer => "layer",
             Self::Workspace => "workspace",
             Self::Output => "output",
@@ -126,6 +129,8 @@ pub enum EventKind {
     WindowMetadata(WindowMetadataEvent),
     /// refetch scratchpad inspection; logical registry state changed
     Scratchpad,
+    /// refetch the list of live captures
+    Capture,
     Layer(LayerEvent),
     Workspace(WorkspaceEvent),
     Output(OutputEvent),
@@ -148,6 +153,7 @@ impl EventKind {
             Self::Window(_) => EventFilter::Window,
             Self::WindowMetadata(_) => EventFilter::WindowMetadata,
             Self::Scratchpad => EventFilter::Scratchpad,
+            Self::Capture => EventFilter::Capture,
             Self::Layer(_) => EventFilter::Layer,
             Self::Workspace(_) => EventFilter::Workspace,
             Self::Output(_) => EventFilter::Output,
