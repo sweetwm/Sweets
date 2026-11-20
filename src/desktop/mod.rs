@@ -431,7 +431,7 @@ struct ViewRecord {
     minimized: bool,
     target: Option<LayoutRect>,
     /// Derived with target by the slot allocator, bounded by the actual slot.
-    tab_reservation: (u16, u16),
+    tab_reservation: groups::TabReservation,
     floating_geometry: Option<LayoutRect>,
     stack_weight: u32,
     grid_weight: u32,

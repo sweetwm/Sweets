@@ -87,6 +87,13 @@ pub(crate) fn install(
                             Ok(())
                         })?;
                     }
+                    "position" => {
+                        config.position = match string_value(value, "tabs.position")?.as_str() {
+                            "top" => super::TabBarPosition::Top,
+                            "bottom" => super::TabBarPosition::Bottom,
+                            _ => return Err(schema_error("tabs.position must be top or bottom")),
+                        };
+                    }
                     "height" => config.height = integer_value(value, "tabs.height", 1, 128)? as u16,
                     "gap" => config.gap = integer_value(value, "tabs.gap", 0, 64)? as u16,
                     "spacing" => {

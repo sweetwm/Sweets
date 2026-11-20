@@ -166,6 +166,7 @@ sweets.scrolling({
 
 -- === Window groups and tabs ===
 sweets.tabs({
+    -- position = "bottom", -- Put the tab bar below the window.
     height = 34,
     new_window = "group",
     new_tab_position = "next",

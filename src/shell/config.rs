@@ -167,6 +167,14 @@ impl ShellState {
             output_overrides,
             workspace_overrides,
         } = update;
+        let tabs_changed = tabs.is_some();
+        let tab_edge = |desktop: &crate::desktop::DesktopState, id| {
+            if tabs_changed {
+                desktop.tab_bar(id).map(|bar| bar.reservation.position)
+            } else {
+                None
+            }
+        };
         let visible_targets = self
             .views
             .iter()
@@ -177,6 +185,7 @@ impl ShellState {
                     self.desktop.target(view.id()),
                     self.desktop.content_target(view.id()),
                     self.desktop.is_maximized_to_edges(view.id()),
+                    tab_edge(&self.desktop, view.id()),
                     self.desktop
                         .target(view.id())
                         .map(|outer| self.effective_corner_radius(view.id(), outer)),
@@ -223,11 +232,19 @@ impl ShellState {
             return border_changed;
         }
         let visible_layout_changed = visible_targets.into_iter().any(
-            |(view, previous_outer, previous_content, previous_edges, previous_radius)| {
+            |(
+                view,
+                previous_outer,
+                previous_content,
+                previous_edges,
+                previous_tab_edge,
+                previous_radius,
+            )| {
                 let current_outer = self.desktop.target(view);
                 current_outer != previous_outer
                     || self.desktop.content_target(view) != previous_content
                     || self.desktop.is_maximized_to_edges(view) != previous_edges
+                    || tab_edge(&self.desktop, view) != previous_tab_edge
                     || current_outer.map(|outer| self.effective_corner_radius(view, outer))
                         != previous_radius
             },

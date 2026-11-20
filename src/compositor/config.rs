@@ -330,6 +330,7 @@ impl State {
         let tabs_changed = tabs != previous_tabs || icon_theme_changed;
         let tabs_geometry_changed = tabs.height() != previous_tabs.height()
             || tabs.gap() != previous_tabs.gap()
+            || tabs.position() != previous_tabs.position()
             || tabs.hide_when_single() != previous_tabs.hide_when_single();
         let overview_changed = candidate.overview() != previous.overview();
         let scrolling_changed = candidate.scrolling() != previous.scrolling();

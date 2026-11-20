@@ -1,5 +1,6 @@
 //! layout slots projected from the authoritative window order
 
+use super::groups::TabReservation;
 use super::{DesktopState, ViewId, ViewRecord, WorkspaceRef};
 
 /// Per-view weights shared by a group; column identity and width have separate policies.
@@ -41,7 +42,7 @@ pub(super) struct TiledSlot {
 pub(super) struct TiledAssignment {
     pub(super) view: ViewId,
     pub(super) target: crate::layout::LayoutRect,
-    pub(super) tab_reservation: (u16, u16),
+    pub(super) tab_reservation: TabReservation,
 }
 
 /// Layout indices and window-order indices are different when entries are dormant.
@@ -76,24 +77,19 @@ impl TiledProjection {
         self.slots
             .iter()
             .zip(targets)
-            .flat_map(|(slot, mut rect)| {
-                let mut reservation = (0, 0);
-                if slot
+            .flat_map(|(slot, rect)| {
+                let reservation = if slot
                     .group
                     .is_some_and(|group| desktop.group_tab_bar_visible(group, slot.members.len()))
                 {
-                    let tabs = &desktop.tabs;
-                    let available = rect.size.1.saturating_sub(1).max(0);
-                    let height = i32::from(tabs.height()).min(available);
-                    let gap = i32::from(tabs.gap()).min(available - height);
-                    reservation = (height as u16, gap as u16);
-                    let reserve = height + gap;
-                    rect.location.1 += reserve;
-                    rect.size.1 -= reserve;
-                }
+                    TabReservation::fit(&desktop.tabs, rect)
+                } else {
+                    TabReservation::default()
+                };
+                let target = reservation.window_in(rect);
                 slot.members.iter().map(move |view| TiledAssignment {
                     view: *view,
-                    target: rect,
+                    target,
                     tab_reservation: reservation,
                 })
             })

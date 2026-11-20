@@ -35,13 +35,7 @@ pub(super) fn drop_position(
 }
 
 pub(super) fn bar_rectangle(bar: &TabBar, outer: LayoutRect) -> LayoutRect {
-    LayoutRect::new(
-        (
-            outer.location.0,
-            outer.location.1 - i32::from(bar.height) - i32::from(bar.gap),
-        ),
-        (outer.size.0.max(0), i32::from(bar.height)),
-    )
+    bar.reservation.bar_for(outer)
 }
 
 pub(super) fn tab_rectangle(bar: &TabBar, outer: LayoutRect, index: usize) -> LayoutRect {
@@ -157,7 +151,7 @@ mod tests {
             .expect("config")
             .tabs();
             for height in [1, 2, 24] {
-                bar.height = height;
+                bar.reservation.height = height;
                 for available in [0, 1, 4, 9, 1280] {
                     let outer = LayoutRect::new((10, 40), (available, 100));
                     for index in 0..bar.members.len() {

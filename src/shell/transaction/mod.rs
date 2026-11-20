@@ -1513,6 +1513,7 @@ impl ShellState {
                     || presented_output != target.output_name
                     || held.is_some_and(|held| {
                         held.appearance().maximized_to_edges() != target.maximized_to_edges
+                            || tab_bar_changed_edge(held.tabs(), target.tabs.as_ref())
                     })
                     || entering_presentation
                     || stale_configure)
@@ -1744,6 +1745,7 @@ impl ShellState {
             .unwrap_or_default();
         let target_covers = &active.target.covers;
         let recomposing = recomposing_views(&source_covers, target_covers);
+        let mut tab_edge_changed = false;
         let candidates = active
             .targets
             .iter()
@@ -1756,13 +1758,24 @@ impl ShellState {
                     .or_else(|| self.presented_output_name(*view_id))?
                     .to_owned();
                 let view = self.views.iter().find(|view| view.id() == *view_id)?;
+                let source_bar = self.presented_tab_bar(*view_id);
+                let tab_source = target
+                    .tabs
+                    .as_ref()
+                    .and_then(|bar| self.tab_motion_source(*view_id, bar, &source_order));
+                let carrier_bar =
+                    tab_source.and_then(|source| self.presented_tab_bar(source.carrier));
+                tab_edge_changed |= tab_bar_changed_edge(
+                    carrier_bar.as_ref().or(source_bar.as_ref()),
+                    target.tabs.as_ref(),
+                );
                 let residual = opening.map_or_else(
                     || self.resize_accepted_residual(*view_id),
                     |opening| Some(opening.residual),
                 );
                 let source_visual = self.resize_accepted_visual(*view_id).unwrap_or_else(|| {
                     super::transition::resize::ResizeVisual::from(self.presented_appearance(view))
-                        .with_tab_bar(self.presented_tab_bar(*view_id).is_some())
+                        .with_tab_bar(source_bar.is_some())
                 });
                 let source_visual = opening.map_or(source_visual, |opening| {
                     source_visual.during_opening(opening.fade, opening.scale)
@@ -1791,13 +1804,10 @@ impl ShellState {
                         active.layout_reposition,
                         super::relayout::LayoutRepositionPolicy::TabbedColumn { .. }
                     )
-                    .then(|| self.presented_tab_bar(*view_id))
+                    .then_some(source_bar)
                     .flatten()
                     .filter(|_| target.tabs.is_none()),
-                    tab_source: target
-                        .tabs
-                        .as_ref()
-                        .and_then(|bar| self.tab_motion_source(*view_id, bar, &source_order)),
+                    tab_source,
                     tab_visibility: None,
                 };
                 self.apply_column_tab_transition(
@@ -1916,7 +1926,10 @@ impl ShellState {
                 &active.barrier,
             ),
         };
-        if should_begin_relayout(workspace_animation, interactive_resize)
+        if tab_edge_changed {
+            debug!("relayout placed directly because the tab bar changed edges");
+            self.settle_window_relayout();
+        } else if should_begin_relayout(workspace_animation, interactive_resize)
             && active.layout_reposition
                 != super::relayout::LayoutRepositionPolicy::DirectManipulation
         {
@@ -2083,6 +2096,15 @@ fn same_presentation_membership(source: &[ViewId], target: &[ViewId]) -> bool {
     source.len() == target.len()
         && source.iter().all(|id| target.contains(id))
         && target.iter().all(|id| source.contains(id))
+}
+
+fn tab_bar_changed_edge(
+    source: Option<&crate::desktop::TabBar>,
+    target: Option<&crate::desktop::TabBar>,
+) -> bool {
+    source
+        .zip(target)
+        .is_some_and(|(source, target)| source.reservation.position != target.reservation.position)
 }
 
 fn presentation_membership_changed(presented: Option<&[ViewId]>, ready: &[ViewId]) -> bool {

@@ -342,17 +342,41 @@ fn bar_reservation_preserves_content_and_stays_inside_a_tiny_slot() {
     let (mut desktop, views, workspace) = desktop(2);
     group(&mut desktop, &views);
     let projection = desktop.tiled_projection(workspace);
-    for (height, expected) in [(1, (0, 0)), (10, (9, 0)), (26, (24, 1)), (700, (24, 4))] {
-        let slot = LayoutRect::new((12, 15), (500, height));
-        let assignments = projection.assignments(vec![slot], &desktop);
-        assert_eq!(assignments.len(), 2);
-        for assignment in assignments {
-            assert_eq!(assignment.tab_reservation, expected);
-            assert!(assignment.target.size.1 >= 1);
-            assert_eq!(
-                assignment.target.location.1 + assignment.target.size.1,
-                15 + height
-            );
+    for position in ["top", "bottom"] {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/tabs.lua"),
+            format!("sweets.tabs({{position=\"{position}\"}})").as_bytes(),
+        )
+        .expect("config");
+        desktop.replace_tabs(config.tabs());
+        for (height, bar, gap) in [(1, 0, 0), (10, 9, 0), (26, 24, 1), (700, 24, 4)] {
+            let slot = LayoutRect::new((12, 15), (500, height));
+            let assignments = projection.assignments(vec![slot], &desktop);
+            assert_eq!(assignments.len(), 2);
+            for assignment in assignments {
+                let content_y = if position == "top" {
+                    15 + bar + gap
+                } else {
+                    15
+                };
+                let bar_y = if position == "top" {
+                    15
+                } else {
+                    15 + height - bar
+                };
+                assert_eq!(
+                    assignment.target,
+                    LayoutRect::new((12, content_y), (500, height - bar - gap))
+                );
+                assert_eq!(
+                    assignment.tab_reservation.slot_around(assignment.target),
+                    slot
+                );
+                assert_eq!(
+                    assignment.tab_reservation.bar_for(assignment.target),
+                    LayoutRect::new((12, bar_y), (500, bar))
+                );
+            }
         }
     }
 }
