@@ -184,6 +184,7 @@ pub(crate) struct RuntimeData {
     xwayland: xwayland::XWaylandRuntime,
     active_config: ActiveConfig,
     gaming_mode: bool,
+    debug_damage: bool,
     config_watcher: ConfigWatcher,
     config_reloader: ReloadWorker,
     geometry_writer: Option<crate::shell::remembered_geometry::GeometryWriter>,
@@ -705,6 +706,9 @@ impl State {
                 input::Action::ToggleGamingMode => {
                     self.set_gaming_mode(!self.gaming_mode);
                 }
+                input::Action::ToggleDebugDamage => {
+                    self.set_debug_damage(!self.debug_damage);
+                }
                 input::Action::ToggleStacking(stacking) => {
                     let class = match stacking {
                         sweets_config::StackingToggle::Above => {
@@ -825,6 +829,27 @@ impl State {
             requested_at: Instant::now(),
             lock_authority: input::LockAuthority::Allow,
         });
+    }
+
+    fn display_mode(&self) -> crate::rendering::DisplayMode {
+        use crate::rendering::DisplayMode;
+        if self.is_session_locked() {
+            DisplayMode::Secure
+        } else if self.debug_damage {
+            DisplayMode::DebugDamage
+        } else {
+            DisplayMode::Normal
+        }
+    }
+
+    fn set_debug_damage(&mut self, enabled: bool) -> bool {
+        if self.debug_damage == enabled {
+            return false;
+        }
+        self.debug_damage = enabled;
+        self.request_redraw();
+        info!(enabled, "damage overlay changed");
+        true
     }
 
     /// presents one pending redraw request through the active backend.

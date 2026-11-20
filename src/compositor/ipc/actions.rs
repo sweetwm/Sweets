@@ -353,6 +353,17 @@ impl State {
                     },
                 ))
             }
+            Action::SetDebugDamage(enabled) => {
+                let changed = self.set_debug_damage(enabled);
+                Some((
+                    changed,
+                    if enabled {
+                        "damage overlay on"
+                    } else {
+                        "damage overlay off"
+                    },
+                ))
+            }
             Action::ResetBindingMode => {
                 let changed = self
                     .reset_binding_mode(crate::protocol::binding_mode::BindingModeReset::Control);

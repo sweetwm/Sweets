@@ -29,9 +29,9 @@ use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
     desktop::{OutputPlacement, OutputPlacementInput},
     rendering::{
-        CaptureRenderContext, CaptureRenderError, CursorSnapshot, OutputSceneRenderer,
-        RenderTarget, SceneOutput, ViewImageCache, finish_capture_readback, output_geometry,
-        render_capture, take_presentation_feedback,
+        CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode, OutputSceneRenderer,
+        SceneOutput, ViewImageCache, finish_capture_readback, output_geometry, render_capture,
+        take_presentation_feedback,
     },
     shell::SceneElement,
 };
@@ -226,6 +226,7 @@ impl NestedBackend {
         self.presented_secure = false;
         if !powered {
             self.scene_renderer.release_optimized_blur();
+            self.scene_renderer.clear_damage_overlay();
         }
         if powered {
             self.damage_tracker = OutputDamageTracker::from_output(&self.output);
@@ -436,7 +437,7 @@ impl NestedBackend {
         &mut self,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
-        secure_scene: bool,
+        mode: DisplayMode,
     ) -> Result<NestedRenderStatus, Error> {
         if !self.powered {
             return Ok(NestedRenderStatus::default());
@@ -448,7 +449,7 @@ impl NestedBackend {
                 .bind()
                 .context("binding the nested framebuffer")?;
             let output_name = self.output.name();
-            let elements = self.scene_renderer.scene_elements(
+            let mut elements = self.scene_renderer.scene_elements(
                 renderer,
                 &self.view_images,
                 surfaces,
@@ -459,14 +460,12 @@ impl NestedBackend {
                     scale: self.scale.as_f64(),
                     transform: self.output.current_transform(),
                     clear_color: self.clear_color,
-                    target: if secure_scene {
-                        RenderTarget::SecureDisplay
-                    } else {
-                        RenderTarget::Display
-                    },
+                    target: mode.target(),
                     color: crate::color::description::ColorTarget::Sdr,
                 },
             );
+            self.scene_renderer
+                .add_damage_overlay(&self.output, mode, &mut elements);
 
             let result = self
                 .damage_tracker
@@ -509,7 +508,7 @@ impl NestedBackend {
                 &self.output.name(),
             );
             self.presentation_sequence = self.presentation_sequence.wrapping_add(1);
-            self.presented_secure = secure_scene;
+            self.presented_secure = mode == DisplayMode::Secure;
             let presented_at = Clock::<Monotonic>::new().now();
             feedback.presented::<_, Monotonic>(
                 presented_at,
@@ -538,7 +537,7 @@ impl NestedBackend {
             trace!("skipped nested output frame without damage");
         }
 
-        status.secure_presented = secure_scene && self.presented_secure;
+        status.secure_presented = mode == DisplayMode::Secure && self.presented_secure;
         Ok(status)
     }
 }

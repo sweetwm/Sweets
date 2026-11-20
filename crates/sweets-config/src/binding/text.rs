@@ -62,6 +62,7 @@ impl BindingAction {
             Self::ToggleOverview => "toggle_overview",
             Self::ToggleOverviewHints => "toggle_overview_hints",
             Self::ToggleGamingMode => "toggle_gaming_mode",
+            Self::ToggleDebugDamage => "toggle_debug_damage",
             Self::MonitorPower(..) => "monitor_power",
             Self::TogglePin => "toggle_pin",
             Self::Scratchpad { action, .. } => action.name(),

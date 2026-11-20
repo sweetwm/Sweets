@@ -196,6 +196,9 @@ sweets.tabs({
 -- sweets.bind("MOD+F12", "monitor_power", "toggle", { monitor = "all" })
 -- sweets.bind("MOD+Shift+F12", "monitor_power", "toggle", { monitor = "DP-2" })
 
+-- Tint regions red when the display redraws them.
+-- sweets.bind("MOD+Alt+D", "toggle_debug_damage")
+
 -- Maximize / minimize window
 sweets.bind("MOD+Shift+F", "toggle_maximize")
 sweets.bind("MOD+M", "minimize")

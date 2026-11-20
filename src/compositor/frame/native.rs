@@ -43,7 +43,7 @@ impl State {
         self.prepare_frame_round(now, &targets, &ready_outputs);
         let surfaces = self.scene_elements(crate::capture::ScenePurpose::Display);
         let cursor = self.cursor_snapshot();
-        let secure_scene = self.is_session_locked();
+        let mode = self.display_mode();
         let fullscreen_outputs = self.primary_scanout_candidate_outputs();
         let backend = self
             .backend
@@ -53,7 +53,7 @@ impl State {
             &selected_outputs,
             &surfaces,
             &cursor,
-            secure_scene,
+            mode,
             &fullscreen_outputs,
         ) {
             Ok(status) => status,

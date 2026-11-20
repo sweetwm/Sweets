@@ -878,6 +878,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::ToggleOpacity
     } else if name.eq_ignore_ascii_case("toggle_gaming_mode") {
         BindingAction::ToggleGamingMode
+    } else if name.eq_ignore_ascii_case("toggle_debug_damage") {
+        BindingAction::ToggleDebugDamage
     } else if name.eq_ignore_ascii_case("toggle_pin") {
         BindingAction::TogglePin
     } else if name.eq_ignore_ascii_case("workspace_previous") {

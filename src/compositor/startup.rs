@@ -457,6 +457,7 @@ impl Runtime {
             xwayland,
             active_config: ActiveConfig::from_startup(startup),
             gaming_mode: false,
+            debug_damage: false,
             config_watcher,
             config_reloader,
             geometry_writer,

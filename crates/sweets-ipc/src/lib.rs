@@ -53,7 +53,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 90;
+pub const PROTOCOL_VERSION: u16 = 91;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
@@ -258,6 +258,7 @@ pub enum Action {
     Reload,
     SetGamingMode(bool),
     ToggleGamingMode,
+    SetDebugDamage(bool),
     /// selects an exact mode name from the accepted configuration, or `default`.
     SetBindingMode(String),
     ResetBindingMode,

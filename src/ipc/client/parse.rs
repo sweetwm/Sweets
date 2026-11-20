@@ -257,6 +257,10 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["gaming-mode", "on"] => action(Action::SetGamingMode(true)),
         ["gaming-mode", "off"] => action(Action::SetGamingMode(false)),
         ["gaming-mode", "toggle"] => action(Action::ToggleGamingMode),
+        ["debug-damage", enabled] => action(Action::SetDebugDamage(parse_on_off(
+            enabled,
+            "debug damage",
+        )?)),
         ["set-binding-mode", name] => action(Action::SetBindingMode((*name).to_owned())),
         ["reset-binding-mode"] => action(Action::ResetBindingMode),
         ["output-transform", output, transform] => {
@@ -595,6 +599,7 @@ pub(super) fn help() -> &'static str {
         "  toggle-fullscreen | toggle-windowed-fullscreen | toggle-maximize\n",
         "  minimize | restore-minimized | reload | quit\n",
         "  gaming-mode on|off|toggle\n",
+        "  debug-damage on|off\n",
         "  set-binding-mode NAME\n",
         "  reset-binding-mode\n",
         "  overview open|close\n",

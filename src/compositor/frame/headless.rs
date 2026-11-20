@@ -40,13 +40,13 @@ impl State {
         self.prepare_frame_round(now, &targets, &ready_outputs);
         let surfaces = self.scene_elements(crate::capture::ScenePurpose::Display);
         let cursor = self.cursor_snapshot();
-        let secure_scene = self.is_session_locked();
+        let mode = self.display_mode();
         let Backend::Headless(backend) = &mut self.backend else {
             return Ok(());
         };
         let mut rendered = Vec::with_capacity(targets.len());
         for (output, _) in &targets {
-            match backend.render(&output.name(), &surfaces, &cursor, secure_scene) {
+            match backend.render(&output.name(), &surfaces, &cursor, mode) {
                 Ok(status) => rendered.push((output, status)),
                 Err(error) => {
                     self.settle_visual_presentation();
