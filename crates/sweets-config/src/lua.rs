@@ -736,6 +736,16 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_lock_restart(command);
             Ok(())
         }
+        "quit_timeout" => {
+            let seconds = integer_value(
+                value,
+                "general.quit_timeout",
+                1,
+                i32::from(crate::QUIT_TIMEOUT_MAX_SECS),
+            )?;
+            config.general_mut().set_quit_timeout(seconds as u16);
+            Ok(())
+        }
         "spawn_origin_placement" => {
             let enabled = boolean_value(value, "general.spawn_origin_placement")?;
             config.general_mut().spawn_origin_mut().set_enabled(enabled);

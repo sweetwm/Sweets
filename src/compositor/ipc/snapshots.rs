@@ -455,6 +455,7 @@ pub(super) fn capabilities() -> Capabilities {
             "scratchpads",
             "windows",
             "pick_window",
+            "quit_close_windows",
             "layers",
             "captures",
             "window",

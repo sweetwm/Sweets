@@ -33,6 +33,7 @@ sweets.xwayland({
 -- === General === --
 --
 sweets.general({
+    -- quit_timeout = 30, -- Seconds to wait for a polite quit.
     icon_theme = "hicolor",
     insert_hint = false,
     mod_key = "SUPER",

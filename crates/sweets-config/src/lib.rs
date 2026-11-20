@@ -68,7 +68,7 @@ pub use binding::{
     BindingTrigger, BindingsOverlayConfig, ColumnSide, ColumnTarget, CycleDirection,
     DEFAULT_BINDING_MODE, DirectCommand, Direction, FloatingGeometryPreset, GapsTarget,
     KeyboardLayoutTarget, LaunchOverride, LayoutResetScope, MasterCountChange, ModKey,
-    ModeIndicatorConfig, ModeIndicatorPosition, MonitorPower, MonitorPowerTarget,
+    ModeIndicatorConfig, ModeIndicatorPosition, MonitorPower, MonitorPowerTarget, QuitMode,
     RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis, ResizeCorner,
     ResizeDirection, ResizeMode, ScrollDirection, StackingToggle,
 };
@@ -107,9 +107,9 @@ pub use model::{
     Config, DEFAULT_WORKSPACE_COUNT, ExitCoverOnOpen, FLOATING_STEP_MAX, FLOATING_STEP_MIN,
     GAPS_STEP_MAX, GAPS_STEP_MIN, GeneralConfig, KeyboardConfig, KeyboardTrackLayout, LayoutConfig,
     LayoutKind, LidSwitch, MasterCount, MasterPosition, MaximizeMode, NativeRenderConfig,
-    NewWindowPlacement, PowerKey, RenderUnfocusedFps, ReorderRatio, Rgba, SpawnOrigin,
-    WORKSPACE_COUNT_MAX, WindowRuleDeprecation, WorkspaceMode, WorkspaceShownElsewhere,
-    XWaylandConfig,
+    NewWindowPlacement, PowerKey, QUIT_TIMEOUT_MAX_SECS, RenderUnfocusedFps, ReorderRatio, Rgba,
+    SpawnOrigin, WORKSPACE_COUNT_MAX, WindowRuleDeprecation, WorkspaceMode,
+    WorkspaceShownElsewhere, XWaylandConfig,
 };
 
 /// backend whose binding modifier should be resolved while loading config

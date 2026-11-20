@@ -227,6 +227,7 @@ impl State {
         self.input.cancel_pending_shortcut_sequence();
         self.input.cancel_binding_hold();
         self.clear_quit_confirmation();
+        self.cancel_quit_close_windows();
         self.reset_binding_mode(BindingModeReset::SessionLock);
         self.window_cycle = None;
         self.cancel_recent_windows(crate::switcher::SwitcherCancel::SessionLock);

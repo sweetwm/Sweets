@@ -227,6 +227,7 @@ impl State {
             focus_cross_monitor_changed = report.focus_cross_monitor_changed,
             focus_direction_only_overlap_changed = report.focus_direction_only_overlap_changed,
             exit_cover_on_open_changed = report.exit_cover_on_open_changed,
+            quit_timeout_changed = report.quit_timeout_changed,
             move_cross_monitor_changed = report.move_cross_monitor_changed,
             drag_center_cursor_changed = report.drag_center_cursor_changed,
             drag_toggle_floating_changed = report.drag_toggle_floating_changed,
@@ -375,6 +376,8 @@ impl State {
                 != previous.general().focus_direction_only_overlap();
         let exit_cover_on_open_changed =
             candidate.general().exit_cover_on_open() != previous.general().exit_cover_on_open();
+        let quit_timeout_changed =
+            candidate.general().quit_timeout() != previous.general().quit_timeout();
         let move_cross_monitor_changed =
             candidate.general().move_cross_monitor() != previous.general().move_cross_monitor();
         let drag_toggle_floating_changed =
@@ -784,6 +787,7 @@ impl State {
             focus_cross_monitor_changed,
             focus_direction_only_overlap_changed,
             exit_cover_on_open_changed,
+            quit_timeout_changed,
             move_cross_monitor_changed,
             drag_center_cursor_changed,
             drag_toggle_floating_changed,
@@ -868,6 +872,7 @@ struct ConfigApplyReport {
     focus_cross_monitor_changed: bool,
     focus_direction_only_overlap_changed: bool,
     exit_cover_on_open_changed: bool,
+    quit_timeout_changed: bool,
     move_cross_monitor_changed: bool,
     drag_center_cursor_changed: bool,
     drag_toggle_floating_changed: bool,
@@ -948,6 +953,7 @@ impl ConfigApplyReport {
             || self.focus_cross_monitor_changed
             || self.focus_direction_only_overlap_changed
             || self.exit_cover_on_open_changed
+            || self.quit_timeout_changed
             || self.move_cross_monitor_changed
             || self.drag_center_cursor_changed
             || self.drag_toggle_floating_changed

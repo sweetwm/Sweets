@@ -10,8 +10,8 @@ use smithay::{
         protocol::{
             Event,
             xproto::{
-                AtomEnum, ChangeWindowAttributesAux, ConnectionExt, CreateWindowAux, EventMask,
-                PropertyNotifyEvent, Window, WindowClass,
+                AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt,
+                CreateWindowAux, EventMask, PropertyNotifyEvent, Window, WindowClass,
             },
         },
         rust_connection::RustConnection,
@@ -33,10 +33,12 @@ const MAX_IMAGE_EDGE: u32 = 1024;
 /// bounds the parse itself, independently of how many images are retained
 const MAX_IMAGES: usize = 64;
 
-/// a client connection to Sweets' own XWayland, used only to read icons
+/// An auxiliary connection for icons and polite close messages.
 pub(super) struct X11IconReader {
     connection: Arc<RustConnection>,
     icon_atom: u32,
+    protocols_atom: u32,
+    delete_atom: u32,
     token: RegistrationToken,
 }
 
@@ -56,6 +58,15 @@ impl X11IconReader {
         let (icon_atom, close_atom, close_window) = prepare(&connection, screen)
             .map_err(|error| warn!(%error, display = %target, "icon reader could not initialize"))
             .ok()?;
+        let (protocols_atom, delete_atom) = (|| {
+            let protocols = connection.intern_atom(false, b"WM_PROTOCOLS")?;
+            let delete = connection.intern_atom(false, b"WM_DELETE_WINDOW")?;
+            Ok::<_, Box<dyn std::error::Error>>((protocols.reply()?.atom, delete.reply()?.atom))
+        })()
+        .map_err(
+            |error| warn!(%error, display = %target, "could not resolve X11 window protocol atoms"),
+        )
+        .ok()?;
         let source = X11Source::new(Arc::clone(&connection), close_window, close_atom);
         let token = handle
             .insert_source(source, |event, (), state| {
@@ -69,6 +80,8 @@ impl X11IconReader {
         Some(Self {
             connection,
             icon_atom,
+            protocols_atom,
+            delete_atom,
             token,
         })
     }
@@ -79,6 +92,21 @@ impl X11IconReader {
 
     pub(super) const fn owns(&self, atom: u32) -> bool {
         atom == self.icon_atom
+    }
+
+    fn request_close(
+        &self,
+        window: Window,
+    ) -> Result<(), smithay::reexports::x11rb::errors::ConnectionError> {
+        let event = ClientMessageEvent::new(
+            32,
+            window,
+            self.protocols_atom,
+            [self.delete_atom, 0, 0, 0, 0],
+        );
+        self.connection
+            .send_event(false, window, EventMask::NO_EVENT, event)?;
+        self.connection.flush()
     }
 
     /// selects property changes on one managed window. A window that has already
@@ -249,6 +277,17 @@ fn rgba(image: &[u32], premultiplied: bool) -> Arc<[u8]> {
 }
 
 impl State {
+    pub(crate) fn request_polite_x11_quit_close(&self, window: Window) {
+        let Some(reader) = self.xwayland.icon_reader.as_ref() else {
+            debug!(window, "polite X11 close unavailable during quit");
+            return;
+        };
+        // Smithay's ordinary close falls back to destroying the window.
+        if let Err(error) = reader.request_close(window) {
+            debug!(%error, window, "polite X11 close could not be sent during quit");
+        }
+    }
+
     fn x11_icon_property_changed(&mut self, event: &PropertyNotifyEvent) {
         let Some(reader) = self.xwayland.icon_reader.as_ref() else {
             return;

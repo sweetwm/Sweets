@@ -199,7 +199,7 @@ pub(crate) struct State {
     animation_profiler: crate::animation::AnimationProfiler,
     config_error_bars: crate::notify::ConfigErrorBars,
     mode_indicator: crate::notify::ModeIndicator,
-    quit_confirmation: quit::QuitConfirmation,
+    quit: quit::QuitState,
     bindings_overlay: crate::notify::BindingsOverlay,
     switcher: crate::switcher::RecentSwitcher,
     window_cycle: Option<focus_window::WindowCycle>,

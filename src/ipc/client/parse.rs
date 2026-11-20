@@ -288,6 +288,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             powered: parse_on_off(power, "output power")?,
         })),
         ["quit"] => action(Action::Quit),
+        ["quit", "--close-windows"] => RequestKind::QuitCloseWindows,
         _ => return Err(usage("unknown command or wrong number of arguments")),
     };
     let streaming = matches!(
@@ -597,7 +598,7 @@ pub(super) fn help() -> &'static str {
         "  set-window-maximized WINDOW_ID on|off\n",
         "  set-window-fullscreen WINDOW_ID on|off\n",
         "  toggle-fullscreen | toggle-windowed-fullscreen | toggle-maximize\n",
-        "  minimize | restore-minimized | reload | quit\n",
+        "  minimize | restore-minimized | reload | quit [--close-windows]\n",
         "  gaming-mode on|off|toggle\n",
         "  debug-damage on|off\n",
         "  set-binding-mode NAME\n",
