@@ -81,7 +81,10 @@ pub(crate) fn surface_client_scale(surface: &WlSurface) -> f64 {
 
 /// the connecting client's cached PID, for inspection
 pub(crate) fn surface_client_pid(surface: &WlSurface) -> Option<i32> {
-    let client = surface.client()?;
+    client_pid(&surface.client()?)
+}
+
+pub(super) fn client_pid(client: &Client) -> Option<i32> {
     let process = client.get_data::<ConnectionData>()?.process.as_ref()?;
     let pid = process.pid();
     (pid > 0).then_some(pid)

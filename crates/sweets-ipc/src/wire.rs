@@ -449,6 +449,27 @@ mod tests {
     }
 
     #[test]
+    fn a_full_capture_list_fits_with_escaped_output_ids() {
+        let captures = (1..=crate::MAX_CAPTURES)
+            .map(|id| crate::CaptureSnapshot {
+                id: id as u64,
+                target: crate::CaptureTarget::Output(crate::OutputId(
+                    "\0".repeat(crate::MAX_STRING_BYTES),
+                )),
+                protocol: crate::CaptureProtocol::WlrScreencopy,
+                continuing: Some(true),
+                pid: Some(i32::MAX),
+            })
+            .collect();
+        let response = Response::success(1, ResponseData::Captures(captures));
+        let encoded = encode_response(&response).expect("capture list fits in a response");
+        assert_eq!(
+            decode_response(&encoded).expect("capture list decodes"),
+            response
+        );
+    }
+
+    #[test]
     fn config_source_graphs_fit_the_frame_with_worst_case_escaping() {
         let source = crate::ConfigSourceSnapshot {
             path: "\u{1}".repeat(crate::MAX_CONFIG_SOURCE_PATH_BYTES),

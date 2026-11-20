@@ -113,6 +113,7 @@ impl State {
             .collect();
         Ok(ObservedState {
             scratchpads: self.ipc_scratchpads()?,
+            captures: self.ipc_captures()?,
             focus,
             windows,
             metadata,

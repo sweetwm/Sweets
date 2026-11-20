@@ -15,6 +15,8 @@ use smithay::{
     utils::{Logical, Rectangle},
 };
 
+use sweets_ipc::{CaptureProtocol, CaptureSnapshot, CaptureTarget as ObservedTarget, OutputId};
+
 use super::{CaptureBuffer, CaptureMode, CaptureRequest, CaptureTarget, State};
 use crate::{capture::CAPTURE_BYTES_PER_PIXEL, protocol::unhandled};
 
@@ -192,7 +194,7 @@ impl Dispatch<ZwlrScreencopyManagerV1, WlrManagerData> for State {
 impl Dispatch<ZwlrScreencopyFrameV1, WlrFrameData> for State {
     fn request(
         state: &mut Self,
-        _client: &Client,
+        client: &Client,
         frame: &ZwlrScreencopyFrameV1,
         request: zwlr_screencopy_frame_v1::Request,
         data: &WlrFrameData,
@@ -202,7 +204,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, WlrFrameData> for State {
         if matches!(request, zwlr_screencopy_frame_v1::Request::Destroy) {
             return;
         }
-        let Some(target) = data.target.clone() else {
+        let Some(target) = &data.target else {
             frame.failed();
             return;
         };
@@ -229,7 +231,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, WlrFrameData> for State {
         };
         let buffer = match CaptureBuffer::from_resource(
             resource,
-            &target,
+            target,
             state.capture_dma(&target.output_name),
         ) {
             Ok(buffer) => buffer,
@@ -246,9 +248,22 @@ impl Dispatch<ZwlrScreencopyFrameV1, WlrFrameData> for State {
             with_damage: matches!(mode, CaptureMode::Damage(_)),
             completed: false,
         };
-        let request = CaptureRequest::wlr(target, buffer, completion, mode);
+        let request = CaptureRequest::wlr(target.clone(), buffer, completion, mode);
         if let Some(request) = state.queue_capture(request) {
             request.fail(false);
+        } else if let CaptureMode::Damage(stream) = mode
+            && let Some(entry) = state.capture.wlr_stream_references.0.get_mut(&stream)
+            && entry.capture.as_ref().is_none_or(|capture| {
+                matches!(&capture.target, ObservedTarget::Output(id) if id.0 != target.output_name)
+            })
+        {
+            entry.capture = Some(CaptureSnapshot {
+                id: stream,
+                target: ObservedTarget::Output(OutputId(target.output_name.clone())),
+                protocol: CaptureProtocol::WlrScreencopy,
+                continuing: Some(true),
+                pid: crate::protocol::client::client_pid(client),
+            });
         }
     }
 

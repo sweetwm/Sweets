@@ -14,6 +14,10 @@ use smithay::{
     },
 };
 
+use sweets_ipc::{
+    CaptureProtocol, CaptureSnapshot, CaptureTarget as ObservedTarget, OutputId, WindowId,
+};
+
 use super::{CaptureBuffer, CaptureRequest, CaptureTarget, ModernOutput};
 use crate::protocol::State;
 
@@ -106,6 +110,7 @@ impl ImageCopyCaptureHandler for State {
 
     fn capture_constraints(&mut self, source: &ImageCaptureSource) -> Option<BufferConstraints> {
         if !self.capture_session_available() {
+            tracing::debug!("capture session refused by authorization or admission limit");
             return None;
         }
         constraints_for(self, source)
@@ -120,7 +125,26 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn new_session(&mut self, session: Session) {
-        self.redraw_requested |= source_view(&session.source()).is_some();
+        let source = session.source();
+        let target = if let Some(view) = source_view(&source) {
+            self.redraw_requested = true;
+            ObservedTarget::Window(WindowId(view.number()))
+        } else if let Some(output) = source_output(&source) {
+            ObservedTarget::Output(OutputId(output.name()))
+        } else {
+            tracing::debug!("capture session stopped because its source is gone");
+            return;
+        };
+        session.user_data().insert_if_missing(|| CaptureSnapshot {
+            id: self.capture.next_stream(),
+            target,
+            protocol: CaptureProtocol::ExtImageCopyCapture,
+            continuing: None,
+            pid: session
+                .client()
+                .as_ref()
+                .and_then(crate::protocol::client::client_pid),
+        });
         self.capture.modern_sessions.push(session);
     }
 

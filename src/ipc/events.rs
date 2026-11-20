@@ -14,6 +14,7 @@ pub(crate) struct ObservedState {
     pub(crate) windows: Vec<ObservedWindow>,
     pub(crate) metadata: Vec<ObservedWindowMetadata>,
     pub(crate) scratchpads: Vec<sweets_ipc::ScratchpadSnapshot>,
+    pub(crate) captures: Vec<sweets_ipc::CaptureSnapshot>,
     pub(crate) layers: Vec<LayerSnapshot>,
     pub(crate) workspaces: Vec<WorkspaceSnapshot>,
     pub(crate) outputs: Vec<OutputSnapshot>,
@@ -140,6 +141,9 @@ impl EventTracker {
         }
         if previous.scratchpads != current.scratchpads {
             kinds.push(EventKind::Scratchpad);
+        }
+        if previous.captures != current.captures {
+            kinds.push(EventKind::Capture);
         }
         if previous.metadata != current.metadata {
             let windows = changed_metadata(&previous.metadata, &current.metadata);
@@ -672,6 +676,7 @@ mod tests {
     fn observed() -> ObservedState {
         ObservedState {
             scratchpads: Vec::new(),
+            captures: Vec::new(),
             focus: Some(WindowId(1)),
             windows: vec![ObservedWindow {
                 toplevel_identifier: None,

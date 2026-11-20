@@ -17,6 +17,17 @@ use sweets_ipc::{
 use super::{State, bounded, bounded_count, validate_input_id, validate_output_id};
 
 impl State {
+    pub(super) fn ipc_captures(&self) -> Result<Vec<sweets_ipc::CaptureSnapshot>, IpcError> {
+        let mut captures = self.capture_snapshots();
+        bounded_count(captures.len(), sweets_ipc::MAX_CAPTURES, "live captures")?;
+        for capture in &mut captures {
+            if let sweets_ipc::CaptureTarget::Output(id) = &mut capture.target {
+                id.0 = bounded(&id.0);
+            }
+        }
+        Ok(captures)
+    }
+
     pub(super) fn ipc_window_appearance(
         &self,
         window: WindowId,
@@ -445,6 +456,7 @@ pub(super) fn capabilities() -> Capabilities {
             "windows",
             "pick_window",
             "layers",
+            "captures",
             "window",
             "window_rule",
             "window_appearance",
