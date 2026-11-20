@@ -620,6 +620,26 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
                 .set_focus_direction_only_overlap(enabled);
             Ok(())
         }
+        "exit_cover_on_open" => {
+            let Value::Table(table) = value else {
+                return Err(schema_error("general.exit_cover_on_open must be a table"));
+            };
+            let policy = config.general_mut().exit_cover_on_open_mut();
+            for_each_field(table, "general.exit_cover_on_open", |key, value| {
+                match key.as_str() {
+                    "maximized" => {
+                        policy.maximized =
+                            boolean_value(value, "general.exit_cover_on_open.maximized")?;
+                    }
+                    "fullscreen" => {
+                        policy.fullscreen =
+                            boolean_value(value, "general.exit_cover_on_open.fullscreen")?;
+                    }
+                    _ => return Err(unknown_field("general.exit_cover_on_open", &key)),
+                }
+                Ok(())
+            })
+        }
         "move_cross_monitor" => {
             let enabled = boolean_value(value, "general.move_cross_monitor")?;
             config.general_mut().set_move_cross_monitor(enabled);

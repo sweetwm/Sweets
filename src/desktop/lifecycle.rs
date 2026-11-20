@@ -105,7 +105,17 @@ impl DesktopState {
         self.map_view_with_focus(id, true)
     }
 
+    #[cfg(test)]
     pub(crate) fn map_view_with_focus(&mut self, id: ViewId, focus_new: bool) -> bool {
+        self.map_view_with_policy(id, focus_new, Default::default())
+    }
+
+    pub(crate) fn map_view_with_policy(
+        &mut self,
+        id: ViewId,
+        focus_new: bool,
+        cover_exit: sweets_config::ExitCoverOnOpen,
+    ) -> bool {
         let group_index = self.admit_opening_group(id);
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
@@ -151,9 +161,9 @@ impl DesktopState {
             && !minimized
             && self.special_allows_view(id)
             && self.special_parent_is_shown(id)
-            && self
-                .cover_for_workspace(workspace)
-                .is_none_or(|cover| cover == id)
+            && self.cover_for_workspace(workspace).is_none_or(|cover| {
+                cover == id || self.exit_cover_for_opening(id, cover, cover_exit)
+            })
         {
             self.remember_focus(workspace, id);
             if let Some(output) = self.output_id_for_workspace(workspace) {

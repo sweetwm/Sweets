@@ -450,7 +450,11 @@ impl State {
 
     fn finish_x11_surface_change(&mut self, root: &WlSurface, commit_existing: bool) {
         let transition = if commit_existing {
-            self.shell.handle_commit(root, self.opening_pointer())
+            self.shell.handle_commit(
+                root,
+                self.opening_pointer(),
+                !self.is_session_locked() && !self.input_method_is_suspended(),
+            )
         } else {
             SurfaceTransition::None
         };

@@ -183,6 +183,42 @@ impl DesktopState {
         self.set_presentation(id, ViewPresentation::Normal)
     }
 
+    pub(super) fn exit_cover_for_opening(
+        &mut self,
+        opening: ViewId,
+        cover: ViewId,
+        policy: sweets_config::ExitCoverOnOpen,
+    ) -> bool {
+        let enabled = match self.view(cover).map(|view| view.presentation) {
+            Some(ViewPresentation::Maximized) => policy.maximized,
+            Some(ViewPresentation::Fullscreen) => policy.fullscreen,
+            _ => false,
+        };
+        if !enabled {
+            tracing::debug!(
+                ?opening,
+                ?cover,
+                "opening kept the workspace cover: cover kind disabled"
+            );
+            return false;
+        }
+        if !self.is_on_shown_workspace(opening)
+            || self.special_obscures_view(opening)
+            || self.is_scratchpad(opening)
+            || self.is_pinned(opening)
+            || self.view(opening).is_some_and(|view| view.parent.is_some())
+        {
+            tracing::debug!(
+                ?opening,
+                ?cover,
+                "opening kept the workspace cover: window cannot take foreground focus"
+            );
+            return false;
+        }
+        tracing::debug!(?opening, ?cover, "new window exits the workspace cover");
+        self.set_presentation(cover, ViewPresentation::Normal)
+    }
+
     pub(super) fn normalize_other_covers(&mut self, workspace: WorkspaceRef, id: ViewId) {
         if !self.special_allows_view(id) || !self.special_parent_is_shown(id) {
             return;
