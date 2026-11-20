@@ -629,6 +629,13 @@ impl XWaylandConfig {
     }
 }
 
+/// which workspace covers a foreground window opening may release
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ExitCoverOnOpen {
+    pub maximized: bool,
+    pub fullscreen: bool,
+}
+
 /// general compositor settings
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GeneralConfig {
@@ -647,6 +654,7 @@ pub struct GeneralConfig {
     primary_selection: bool,
     focus_cross_monitor: bool,
     focus_direction_only_overlap: bool,
+    exit_cover_on_open: ExitCoverOnOpen,
     move_cross_monitor: bool,
     drag_center_cursor: bool,
     drag_toggle_floating: bool,
@@ -661,6 +669,15 @@ pub struct GeneralConfig {
 }
 
 impl GeneralConfig {
+    /// which cover kinds yield to an ordinary new window
+    pub fn exit_cover_on_open(&self) -> ExitCoverOnOpen {
+        self.exit_cover_on_open
+    }
+
+    pub(crate) fn exit_cover_on_open_mut(&mut self) -> &mut ExitCoverOnOpen {
+        &mut self.exit_cover_on_open
+    }
+
     /// Icon theme for application fallback, or none when fallback is disabled.
     pub fn icon_theme(&self) -> Option<&str> {
         self.icon_theme.as_deref()
@@ -923,6 +940,7 @@ impl Default for GeneralConfig {
             primary_selection: true,
             focus_cross_monitor: true,
             focus_direction_only_overlap: false,
+            exit_cover_on_open: ExitCoverOnOpen::default(),
             move_cross_monitor: true,
             drag_center_cursor: true,
             drag_toggle_floating: false,

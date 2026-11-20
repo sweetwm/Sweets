@@ -14,6 +14,10 @@ impl State {
         self.shell.set_gaming_mode(enabled);
     }
 
+    pub(crate) fn replace_exit_cover_on_open(&mut self, policy: sweets_config::ExitCoverOnOpen) {
+        self.shell.replace_exit_cover_on_open(policy);
+    }
+
     pub(crate) fn replace_keyboard_track_layout(
         &mut self,
         tracking: sweets_config::KeyboardTrackLayout,

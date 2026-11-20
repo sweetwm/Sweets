@@ -62,6 +62,7 @@ impl ShellState {
         &mut self,
         surface: &WlSurface,
         pointer: Option<(f64, f64)>,
+        allow_cover_exit: bool,
     ) -> SurfaceTransition {
         let Some(index) = self
             .views
@@ -209,7 +210,13 @@ impl ShellState {
                 let focus_new = self.desktop.auto_focus_on_map(id)
                     && !self.desktop.hidden_special_contains(id)
                     && !self.desktop.hidden_scratchpad_contains(id);
-                self.desktop.map_view_with_focus(id, focus_new);
+                let cover_exit =
+                    if allow_cover_exit && kind == ToplevelMapKind::Initial && !dialog_like {
+                        self.exit_cover_on_open
+                    } else {
+                        sweets_config::ExitCoverOnOpen::default()
+                    };
+                self.desktop.map_view_with_policy(id, focus_new, cover_exit);
                 if kind == ToplevelMapKind::Initial {
                     self.mark_initial_open_fade(id);
                 }

@@ -12,6 +12,28 @@ use sweets_config::{
 use xkbcommon::xkb::keysyms as key;
 
 #[test]
+fn exit_cover_on_open_enables_cover_kinds_independently() -> Result<(), sweets_config::ConfigError>
+{
+    let defaults = load_source(source(), b"")?.general().exit_cover_on_open();
+    assert!(!defaults.maximized && !defaults.fullscreen);
+    let maximized = load_source(
+        source(),
+        br#"sweets.general({ exit_cover_on_open = { maximized = true } })"#,
+    )?
+    .general()
+    .exit_cover_on_open();
+    assert!(maximized.maximized && !maximized.fullscreen);
+    let fullscreen = load_source(
+        source(),
+        br#"sweets.general({ exit_cover_on_open = { fullscreen = true } })"#,
+    )?
+    .general()
+    .exit_cover_on_open();
+    assert!(!fullscreen.maximized && fullscreen.fullscreen);
+    Ok(())
+}
+
+#[test]
 fn native_cursor_plane_veto_is_boolean_and_defaults_off() -> Result<(), sweets_config::ConfigError>
 {
     assert!(!load_source(source(), b"")?.native().disable_cursor_plane());
@@ -2130,6 +2152,10 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ workspace_skip_empty = 1 })"#,
         br#"sweets.general({ focus_direction_only_overlap = 1 })"#,
         br#"sweets.general({ focus_direction_only_overlap = "true" })"#,
+        br#"sweets.general({ exit_cover_on_open = true })"#,
+        br#"sweets.general({ exit_cover_on_open = { maximized = "true" } })"#,
+        br#"sweets.general({ exit_cover_on_open = { fullscreen = 1 } })"#,
+        br#"sweets.general({ exit_cover_on_open = { maximize = true } })"#,
         br#"sweets.general({ resize_on_border = 1 })"#,
         br#"sweets.general({ resize_border_grab = -1 })"#,
         br#"sweets.general({ resize_border_grab = 65 })"#,

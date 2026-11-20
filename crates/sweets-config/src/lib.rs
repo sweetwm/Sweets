@@ -102,10 +102,10 @@ pub use loader::{
     resolve_watch_paths,
 };
 pub use model::{
-    Config, DEFAULT_WORKSPACE_COUNT, FLOATING_STEP_MAX, FLOATING_STEP_MIN, GAPS_STEP_MAX,
-    GAPS_STEP_MIN, GeneralConfig, KeyboardConfig, KeyboardTrackLayout, LayoutConfig, LayoutKind,
-    LidSwitch, MasterCount, MasterPosition, NativeRenderConfig, NewWindowPlacement, PowerKey,
-    RenderUnfocusedFps, ReorderRatio, Rgba, SpawnOrigin, WORKSPACE_COUNT_MAX,
+    Config, DEFAULT_WORKSPACE_COUNT, ExitCoverOnOpen, FLOATING_STEP_MAX, FLOATING_STEP_MIN,
+    GAPS_STEP_MAX, GAPS_STEP_MIN, GeneralConfig, KeyboardConfig, KeyboardTrackLayout, LayoutConfig,
+    LayoutKind, LidSwitch, MasterCount, MasterPosition, NativeRenderConfig, NewWindowPlacement,
+    PowerKey, RenderUnfocusedFps, ReorderRatio, Rgba, SpawnOrigin, WORKSPACE_COUNT_MAX,
     WindowRuleDeprecation, WorkspaceMode, WorkspaceShownElsewhere, XWaylandConfig,
 };
 

@@ -58,6 +58,10 @@ impl ShellState {
         self.workspace_move_follow = follow;
     }
 
+    pub(crate) fn replace_exit_cover_on_open(&mut self, policy: sweets_config::ExitCoverOnOpen) {
+        self.exit_cover_on_open = policy;
+    }
+
     pub(crate) fn replace_workspace_back_and_forth(&mut self, enabled: bool) {
         self.workspace_back_and_forth = enabled;
     }
