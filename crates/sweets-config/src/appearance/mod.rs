@@ -225,6 +225,40 @@ impl BlockOutFrom {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum BlockOutStyle {
+    #[default]
+    Black,
+    Hide,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BlockOut {
+    pub from: BlockOutFrom,
+    pub style: BlockOutStyle,
+}
+
+impl BlockOut {
+    pub(crate) fn same_capture(self, other: Self) -> bool {
+        self.from == other.from && (self.from == BlockOutFrom::None || self.style == other.style)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct BlockOutOverride {
+    pub(crate) from: Option<BlockOutFrom>,
+    pub(crate) style: Option<BlockOutStyle>,
+}
+
+impl BlockOutOverride {
+    pub(crate) fn apply(self, base: BlockOut) -> BlockOut {
+        BlockOut {
+            from: self.from.unwrap_or(base.from),
+            style: self.style.unwrap_or(base.style),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CaptureKind {
     Stream,
@@ -400,7 +434,7 @@ pub struct ViewAppearance {
     shadow: Option<bool>,
     idle_inhibit: IdleInhibitMode,
     render_unfocused: bool,
-    block_out_from: BlockOutFrom,
+    block_out: BlockOut,
     popups: PopupAppearance,
 }
 
@@ -478,21 +512,25 @@ impl ViewAppearance {
     }
 
     pub fn block_out_from(self) -> BlockOutFrom {
-        self.block_out_from
+        self.block_out.from
+    }
+
+    pub fn block_out(self) -> BlockOut {
+        self.block_out
     }
 
     pub fn draws_identically(self, other: Self) -> bool {
         let visual = |appearance: Self| Self {
             idle_inhibit: IdleInhibitMode::None,
             render_unfocused: false,
-            block_out_from: BlockOutFrom::None,
+            block_out: BlockOut::default(),
             ..appearance
         };
         visual(self) == visual(other)
     }
 
     pub fn captures_identically(self, other: Self) -> bool {
-        self.block_out_from == other.block_out_from
+        self.block_out.same_capture(other.block_out)
     }
 
     pub fn idle_inhibit(self) -> IdleInhibitMode {
@@ -524,7 +562,7 @@ pub struct AppearancePolicy {
     shadow: Option<bool>,
     idle_inhibit: Option<IdleInhibitMode>,
     render_unfocused: Option<bool>,
-    block_out_from: Option<BlockOutFrom>,
+    block_out: BlockOutOverride,
 }
 
 impl AppearancePolicy {
@@ -541,7 +579,7 @@ impl AppearancePolicy {
         shadow: Option<bool>,
         idle_inhibit: Option<IdleInhibitMode>,
         render_unfocused: Option<bool>,
-        block_out_from: Option<BlockOutFrom>,
+        block_out: BlockOutOverride,
     ) -> Self {
         Self {
             opacity: opacity.focused,
@@ -556,7 +594,7 @@ impl AppearancePolicy {
             shadow,
             idle_inhibit,
             render_unfocused,
-            block_out_from,
+            block_out,
         }
     }
 
@@ -608,8 +646,8 @@ impl AppearancePolicy {
         self.shadow
     }
 
-    pub fn block_out_from(self) -> Option<BlockOutFrom> {
-        self.block_out_from
+    pub(crate) fn block_out(self) -> BlockOutOverride {
+        self.block_out
     }
 
     pub fn idle_inhibit(self) -> Option<IdleInhibitMode> {
@@ -633,7 +671,7 @@ impl AppearancePolicy {
             && self.shadow.is_none()
             && self.idle_inhibit.is_none()
             && self.render_unfocused.is_none()
-            && self.block_out_from.is_none()
+            && self.block_out == BlockOutOverride::default()
     }
 }
 
@@ -687,9 +725,7 @@ pub fn resolve_view_appearance(
             if let Some(render_unfocused) = policy.render_unfocused {
                 resolved.render_unfocused = render_unfocused;
             }
-            if let Some(block_out_from) = policy.block_out_from {
-                resolved.block_out_from = block_out_from;
-            }
+            resolved.block_out = policy.block_out.apply(resolved.block_out);
             resolved.popups.overlay(rule.popup_policy);
         }
     }

@@ -100,7 +100,8 @@ fn transformed_bounds(
 pub(super) struct ClosingRenderCache {
     active: HashMap<(ImageId, TransitionGeneration), String>,
     live: HashSet<(ImageId, TransitionGeneration)>,
-    objects: HashMap<(ImageId, TransitionGeneration), CachedCloseObject>,
+    // Transformed capture images exclude the display's retained backdrops.
+    objects: HashMap<(ImageId, TransitionGeneration, bool), CachedCloseObject>,
     /// shader closes already logged as drawn with the fade instead
     shader_fallbacks: HashSet<(ImageId, TransitionGeneration)>,
 }
@@ -131,7 +132,14 @@ impl ClosingRenderCache {
         if close.effect == sweets_config::WindowAnimationType::Fade
             && !matches!(close.image, ImageId::Layer(_))
         {
-            return snapshots.render(renderer, close.image, close.alpha, &output.into(), fill);
+            return snapshots.render(
+                renderer,
+                close.image,
+                close.alpha,
+                &output.into(),
+                fill,
+                output.target.is_capture(),
+            );
         }
 
         let key = (close.image, close.generation);
@@ -165,7 +173,7 @@ impl ClosingRenderCache {
         output: SceneOutput<'_>,
         fill: &FillPixel,
     ) -> Result<Vec<SceneRenderElement>, CloseRenderError> {
-        let key = (close.image, close.generation);
+        let key = (close.image, close.generation, false);
         let qualification = CloseObjectQualification {
             renderer_context: renderer.context_id().erased(),
             output_name: close.output_name.clone(),
@@ -216,6 +224,7 @@ impl ClosingRenderCache {
                 &output.into(),
                 close.alpha,
                 destination.loc - source.loc,
+                output.target.is_capture(),
             )
             .ok_or(CloseRenderError::Mapping)
     }
@@ -235,7 +244,8 @@ impl ClosingRenderCache {
         {
             return Err(CloseRenderError::InvalidGeometry);
         }
-        let key = (close.image, close.generation);
+        let capture = output.target.is_capture();
+        let key = (close.image, close.generation, capture);
         let qualification = CloseObjectQualification {
             renderer_context: renderer.context_id().erased(),
             output_name: close.output_name.clone(),
@@ -244,13 +254,13 @@ impl ClosingRenderCache {
             output_transform: output.transform,
             outer: close.outer,
         };
-        let rebuild = self
+        if self
             .objects
             .get(&key)
-            .is_none_or(|cached| cached.qualification != qualification);
-        if rebuild {
+            .is_none_or(|cached| cached.qualification != qualification)
+        {
             let elements = snapshots
-                .render(renderer, close.image, 1.0, &output.into(), fill)
+                .render(renderer, close.image, 1.0, &output.into(), fill, capture)
                 .ok_or(CloseRenderError::MissingSnapshot)?;
             if elements.is_empty() {
                 return Err(CloseRenderError::MissingSnapshot);
@@ -345,7 +355,8 @@ impl ClosingRenderCache {
         let retired = retired_close_objects(&self.active, &self.live, output_name);
         for key in retired {
             self.active.remove(&key);
-            self.objects.remove(&key);
+            self.objects.remove(&(key.0, key.1, false));
+            self.objects.remove(&(key.0, key.1, true));
             self.shader_fallbacks.remove(&key);
         }
     }

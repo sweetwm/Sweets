@@ -504,7 +504,7 @@ impl ShellState {
                 special,
                 captured,
                 super::transition::visibility::WindowVisibilityFade::new(generation, outer, None),
-                self.view_block_out_from(view_id),
+                self.view_block_out(view_id),
                 smithay::backend::renderer::element::Id::new(),
             ));
         true
@@ -614,7 +614,7 @@ impl ShellState {
             .unwrap_or_else(|| self.desktop.focused())
             == Some(view_id);
         let special = self.presented_is_special(view_id);
-        let block_out_from = self.view_block_out_from(view_id);
+        let block_out = self.view_block_out(view_id);
         let captured = self.capture_closing_visuals(view_id, &output_name, &opening)?;
         let close_spec = self.animations.window_close();
         let selected = self.view_animation_spec(
@@ -676,7 +676,7 @@ impl ShellState {
                     opening.visibility,
                 )
                 .with_transform_overshoot(),
-                block_out_from,
+                block_out,
                 smithay::backend::renderer::element::Id::new(),
             ));
         if begin_transaction {

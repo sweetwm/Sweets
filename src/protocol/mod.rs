@@ -55,7 +55,7 @@ mod capture;
 mod focus_window;
 mod overview;
 mod scratchpad;
-pub(crate) use capture::CaptureRequest;
+pub(crate) use capture::{CaptureRequest, CaptureScene};
 pub(crate) use output::management::rules_from_heads;
 pub(crate) use scratchpad::ScratchpadRequestError;
 mod client;

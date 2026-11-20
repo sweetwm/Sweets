@@ -57,6 +57,11 @@ impl CachedBlur {
             })
     }
 
+    // The displayed backdrop can outlive the surface it sampled.
+    pub(super) fn excluded_from(&self, capture: bool) -> bool {
+        capture && self.effect.mode == sweets_config::BlurMode::Optimized
+    }
+
     /// recreates the effect at the close's current opacity
     pub(super) fn render(
         &self,
@@ -152,21 +157,35 @@ mod tests {
         let fill = FillPixel::new();
         assert!(
             cache
-                .render(&mut renderer, image, 1.0, &space, &fill)
+                .render(&mut renderer, image, 1.0, &space, &fill, false)
                 .is_none()
+        );
+        assert_eq!(
+            cache
+                .render(&mut renderer, image, 1.0, &space, &fill, true)
+                .expect("redaction keeps the pixels and omits the display backdrop")
+                .len(),
+            1
         );
         let frozen = cache
             .freeze_layer(&mut renderer, image, &space, &fill)
             .expect("pixels freeze");
         assert!(
             frozen
-                .render(&mut renderer, &space, 1.0, (0, 0).into())
+                .render(&mut renderer, &space, 1.0, (0, 0).into(), false)
                 .is_none()
         );
         assert!(
             frozen
-                .render(&mut renderer, &space, 1.0, (20, 0).into())
+                .render(&mut renderer, &space, 1.0, (20, 0).into(), false)
                 .is_some()
+        );
+        assert_eq!(
+            frozen
+                .render(&mut renderer, &space, 1.0, (0, 0).into(), true)
+                .expect("redaction keeps the frozen pixels")
+                .len(),
+            1
         );
     }
 }

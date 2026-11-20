@@ -35,6 +35,13 @@ impl ScenePurpose {
         }
     }
 
+    pub(crate) fn block_out(
+        self,
+        rule: sweets_config::BlockOut,
+    ) -> Option<sweets_config::BlockOutStyle> {
+        self.blocks(rule.from).then_some(rule.style)
+    }
+
     pub(crate) const fn may_block(self) -> bool {
         matches!(self, Self::Capture(_))
     }

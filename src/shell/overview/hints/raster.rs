@@ -162,7 +162,7 @@ impl ShellState {
                 if !label.starts_with(&self.overview_hints.prefix) {
                     return None;
                 }
-                if purpose.blocks(self.view_block_out_from(target.view)) {
+                if purpose.blocks(self.view_block_out(target.view).from) {
                     return None;
                 }
                 let key = self.hint_key(target.view, &target.output)?;

@@ -555,6 +555,13 @@ impl RenderTarget {
         matches!(self, Self::Display | Self::SecureDisplay)
     }
 
+    fn is_capture(self) -> bool {
+        matches!(
+            self,
+            Self::Capture { .. } | Self::ViewCapture | Self::Projection { display: false }
+        )
+    }
+
     fn includes_cursor(self) -> bool {
         matches!(
             self,

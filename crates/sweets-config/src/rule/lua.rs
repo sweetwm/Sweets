@@ -141,7 +141,7 @@ fn parse_rule(
     let mut shadow = None;
     let mut idle_inhibit = None;
     let mut render_unfocused = None;
-    let mut block_out_from = None;
+    let mut block_out = crate::appearance::BlockOutOverride::default();
     let mut popup_policy = PopupAppearancePolicy::default();
     let mut opening_property = false;
     let mut appearance_property = false;
@@ -433,9 +433,17 @@ fn parse_rule(
                 )?);
                 Ok(())
             }
+            "block_out_style" if api.accepts_appearance() => {
+                appearance_property = true;
+                block_out.style = Some(crate::appearance::lua::parse_block_out_style(
+                    value,
+                    &format!("{} block_out_style", api.context()),
+                )?);
+                Ok(())
+            }
             "block_out_from" if api.accepts_appearance() => {
                 appearance_property = true;
-                block_out_from = Some(crate::appearance::lua::parse_block_out_from(
+                block_out.from = Some(crate::appearance::lua::parse_block_out_from(
                     value,
                     &format!("{} block_out_from", api.context()),
                 )?);
@@ -528,7 +536,7 @@ fn parse_rule(
         shadow,
         idle_inhibit,
         render_unfocused,
-        block_out_from,
+        block_out,
     )
     .with_dim_around(dim_around);
     debug_assert_eq!(

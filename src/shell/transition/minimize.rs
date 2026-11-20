@@ -133,7 +133,7 @@ impl ShellState {
             captured,
             WindowVisibilityFade::new(generation, opening.outer, Some(resolved))
                 .with_transform_overshoot(),
-            self.view_block_out_from(id),
+            self.view_block_out(id),
             smithay::backend::renderer::element::Id::new(),
         ));
         true
@@ -323,7 +323,7 @@ mod tests {
                     ),
                 ),
             ),
-            sweets_config::BlockOutFrom::None,
+            sweets_config::BlockOut::default(),
             smithay::backend::renderer::element::Id::new(),
         )
     }

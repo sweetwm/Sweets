@@ -86,7 +86,24 @@ impl State {
         })
     }
 
-    pub(in crate::protocol) fn input_method_scene_elements(&self) -> Vec<SceneElement> {
+    pub(in crate::protocol) fn input_method_scene_elements(
+        &self,
+        purpose: crate::capture::ScenePurpose,
+    ) -> Vec<SceneElement> {
+        if purpose.may_block()
+            && let Some(parent) = self
+                .input_method
+                .popup
+                .as_ref()
+                .and_then(|popup| popup.surface.get_parent())
+            && (self
+                .shell
+                .keyboard_focus_view(&parent.surface)
+                .is_some_and(|id| self.shell.preview_is_blocked(id, purpose))
+                || self.layers.capture_blocks_surface(&parent.surface, purpose))
+        {
+            return Vec::new();
+        }
         self.input_method_scene_surface()
             .map(SceneElement::Surface)
             .into_iter()

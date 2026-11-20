@@ -201,10 +201,21 @@ impl NativeOutput {
                     .export()
                     .ok()
                     .map(|buffer| DisplayFrameCapture {
-                        contains_preview: surfaces.iter().any(|element| {
-                            matches!(element, SceneElement::Projected(run)
-                                if run.output_name == output_name
-                                    && run.role.is_preview())
+                        needs_capture_composition: surfaces.iter().any(|element| {
+                            // Preview sources can disappear and frozen blur can outlive its source.
+                            match element {
+                                SceneElement::Projected(run) if run.output_name == output_name => {
+                                    run.role.is_preview()
+                                        || run
+                                            .elements
+                                            .iter()
+                                            .any(|node| matches!(node, SceneElement::CloseFade(_)))
+                                }
+                                SceneElement::CloseFade(_) => {
+                                    element.visible_on_output(&output_name, geometry)
+                                }
+                                _ => false,
+                            }
                         }),
                         buffer,
                         sync: primary.sync.clone(),
@@ -291,23 +302,23 @@ impl NativeOutput {
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "one capture needs the renderer and its images, the scene, the cursor, its own target, buffer and damage, and whether a block-out rule lets it reuse the composited display frame"
+        reason = "capture uses shared renderer resources and a client-owned destination"
     )]
     pub(in crate::backend::native) fn capture(
         &mut self,
         renderer: &mut GlesRenderer,
         views: &ViewImageCache,
-        surfaces: &[SceneElement],
+        scene: &crate::protocol::CaptureScene,
         cursor: &CursorSnapshot,
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
         damage_tracker: Option<&mut OutputDamageTracker>,
-        reuse_display_frame: bool,
     ) -> Result<CaptureOutcome, CaptureRenderError> {
-        if reuse_display_frame
+        if scene.may_reuse_display
+            && !self.redraw_pending
             && self.hdr.is_none()
             && let Some(display_frame) = &mut self.display_frame_capture
-            && !display_frame.contains_preview
+            && !display_frame.needs_capture_composition
             && let Some(outcome) = capture_display_frame(
                 renderer,
                 &mut display_frame.buffer,
@@ -334,7 +345,7 @@ impl NativeOutput {
             CaptureRenderContext {
                 scene_renderer: &self.scene_renderer,
                 view_images: views,
-                scene: surfaces,
+                scene: &scene.elements,
                 cursor,
                 output_geometry: geometry,
                 output_transform: self.output.current_transform(),

@@ -156,8 +156,9 @@ impl LayerScene {
             let layer = record.layer;
             let map_order = record.map_order;
             let mut push = |element| elements.push((layer, map_order, element));
-            if purpose.blocks(record.appearance.block_out_from()) {
-                if root_index.is_some()
+            if let Some(style) = purpose.block_out(record.appearance.block_out()) {
+                if style == sweets_config::BlockOutStyle::Black
+                    && root_index.is_some()
                     && let Some(outer) = Self::outer_of(record.geometry)
                     && let Some(output) = record.resolved_output.as_ref()
                 {
@@ -329,16 +330,20 @@ impl LayerScene {
         ))
     }
 
-    /// whether any layer root drawn on one output is replaced in this scene
-    pub(crate) fn output_has_block_out(&self, output_name: &str, purpose: ScenePurpose) -> bool {
-        self.records.iter().any(|record| {
-            record.mapped
-                && record
-                    .resolved_output
-                    .as_ref()
-                    .is_some_and(|output| output.name() == output_name)
-                && purpose.blocks(record.appearance.block_out_from())
-        }) || self.closing_blocks(output_name, purpose)
+    pub(crate) fn has_capture_block_out(&self, purpose: ScenePurpose) -> bool {
+        self.records
+            .iter()
+            .any(|record| record.mapped && purpose.blocks(record.appearance.block_out_from()))
+            || self.closing_blocks(purpose)
+    }
+
+    pub(crate) fn capture_blocks_surface(
+        &self,
+        surface: &WlSurface,
+        purpose: ScenePurpose,
+    ) -> bool {
+        self.record_index_for_surface(surface)
+            .is_some_and(|index| purpose.blocks(self.records[index].appearance.block_out_from()))
     }
 
     pub(crate) fn surface_is_visible(&self, surface: &WlSurface) -> bool {

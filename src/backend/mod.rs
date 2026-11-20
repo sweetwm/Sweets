@@ -24,7 +24,6 @@ use crate::desktop::{
 use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
     rendering::{CaptureRenderError, CursorSnapshot},
-    shell::SceneElement,
 };
 
 pub(crate) use headless::HeadlessBackend;
@@ -661,12 +660,11 @@ impl Backend {
 
     pub(crate) fn capture(
         &mut self,
-        scene: &[SceneElement],
+        scene: &crate::protocol::CaptureScene,
         cursor: &CursorSnapshot,
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
         damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
-        reuse_display_frame: bool,
     ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
         match self {
             Self::Headless(backend) => backend
@@ -676,14 +674,7 @@ impl Backend {
                 .capture(scene, cursor, target, buffer, damage_tracker)
                 .map(Some),
             Self::Nested(_) => Ok(None),
-            Self::Native(backend) => backend.capture(
-                scene,
-                cursor,
-                target,
-                buffer,
-                damage_tracker,
-                reuse_display_frame,
-            ),
+            Self::Native(backend) => backend.capture(scene, cursor, target, buffer, damage_tracker),
         }
     }
 

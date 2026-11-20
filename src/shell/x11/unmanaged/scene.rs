@@ -225,7 +225,7 @@ impl ShellState {
             .iter()
             .find(|view| view.x11_window_id() == Some(parent.raw()))
         {
-            return self.view_block_out_from(view.id());
+            return self.view_block_out(view.id()).from;
         }
         self.unmanaged_x11_block_out_from(parent, depth + 1)
     }

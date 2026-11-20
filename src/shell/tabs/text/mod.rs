@@ -224,7 +224,7 @@ impl ShellState {
     fn tab_block_rules(&self, bar: &TabBar) -> Vec<sweets_config::BlockOutFrom> {
         bar.all_members
             .iter()
-            .map(|id| self.view_block_out_from(*id))
+            .map(|id| self.view_block_out(*id).from)
             .collect()
     }
 

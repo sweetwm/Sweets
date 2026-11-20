@@ -389,6 +389,7 @@ fn layer_rules_resolve_block_out_and_a_later_none_releases_an_earlier_one()
         br#"
             sweets.layer_rule({ layer = "overlay", block_out_from = "screen_capture" })
             sweets.layer_rule({ namespace = "notifications", block_out_from = "screencast" })
+            sweets.layer_rule({ namespace = "notifications", block_out_style = "hide" })
             sweets.layer_rule({ namespace = "waybar", block_out_from = "none" })
         "#,
     )?;
@@ -405,6 +406,20 @@ fn layer_rules_resolve_block_out_and_a_later_none_releases_an_earlier_one()
     assert_eq!(
         resolve("notifications", LayerKind::Overlay),
         BlockOutFrom::Screencast
+    );
+    let appearance = |namespace: &str| {
+        config.resolve_layer_appearance(&LayerIdentity::new(
+            namespace.to_owned(),
+            LayerKind::Overlay,
+        ))
+    };
+    assert_eq!(
+        appearance("notifications").block_out().style,
+        sweets_config::BlockOutStyle::Hide
+    );
+    assert_eq!(
+        appearance("lockscreen").block_out().style,
+        sweets_config::BlockOutStyle::Black
     );
     assert_eq!(resolve("waybar", LayerKind::Overlay), BlockOutFrom::None);
     // a namespace the overlay rule cannot reach on another layer

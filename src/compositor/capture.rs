@@ -241,29 +241,21 @@ impl State {
                 icon.location += scene.cursor_offset;
             }
 
-            // a blocked scene is not the displayed one, so the reusable
-            // displayed frame must not serve it
-            let reuse_display = !scene.blocked;
             let render_started = Instant::now();
             let outcome = match request.mode {
-                CaptureMode::Immediate => self.backend.capture(
-                    &scene.elements,
-                    &capture_cursor,
-                    &target,
-                    &request.buffer,
-                    None,
-                    reuse_display,
-                ),
+                CaptureMode::Immediate => {
+                    self.backend
+                        .capture(&scene, &capture_cursor, &target, &request.buffer, None)
+                }
                 CaptureMode::Damage(stream) => {
                     let runtime = &mut **self;
                     let tracker = runtime.capture_engine.tracker(stream, &target);
                     runtime.backend.capture(
-                        &scene.elements,
+                        &scene,
                         &capture_cursor,
                         &target,
                         &request.buffer,
                         Some(tracker),
-                        reuse_display,
                     )
                 }
             };

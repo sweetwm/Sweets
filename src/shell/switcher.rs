@@ -19,10 +19,7 @@ impl ShellState {
     }
 
     pub(crate) fn preview_is_blocked(&self, id: ViewId, purpose: ScenePurpose) -> bool {
-        self.views
-            .iter()
-            .find(|view| view.id() == id)
-            .is_some_and(|view| purpose.blocks(view.appearance_decision().block_out_from()))
+        purpose.blocks(self.view_block_out(id).from)
     }
 
     /// a passive reader of committed content, independent of workspace visibility
@@ -46,7 +43,11 @@ impl ShellState {
         }
         let logical_size = Size::from(size);
         let rectangle = Rectangle::from_size(logical_size);
-        let blocked = self.preview_is_blocked(id, purpose);
+        let block_out = purpose.block_out(view.appearance_decision().block_out());
+        if block_out == Some(sweets_config::BlockOutStyle::Hide) {
+            return None;
+        }
+        let blocked = block_out.is_some();
         let mut elements = Vec::new();
         if !blocked {
             elements.push(SceneElement::Surface(SceneSurface {
