@@ -53,6 +53,7 @@ sweets.general({
 sweets.layout({
     master = 50,
     default = "tile",
+    -- maximize = "edges", -- Fill the work area without gaps or decorations.
     master_count = 1,
     center_when_single_stack = false,
     master_position = "left", -- "auto" puts the master at the top in portrait.

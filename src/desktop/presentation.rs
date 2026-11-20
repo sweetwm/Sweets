@@ -1,10 +1,32 @@
 use super::{DesktopState, ViewId, ViewLifecycle, ViewPresentation, WorkspaceRef};
 use crate::layout::LayoutRect;
+use sweets_config::MaximizeMode;
 
 impl DesktopState {
     pub(crate) fn is_maximized(&self, id: ViewId) -> bool {
         self.view(id)
             .is_some_and(|view| view.presentation == ViewPresentation::Maximized)
+    }
+
+    pub(crate) fn is_maximized_to_edges(&self, id: ViewId) -> bool {
+        self.maximize_mode == MaximizeMode::Edges && self.is_maximized(id)
+    }
+
+    pub(crate) fn replace_maximize_mode(&mut self, mode: MaximizeMode) -> bool {
+        if self.maximize_mode == mode {
+            return false;
+        }
+        self.maximize_mode = mode;
+        let workspaces = self
+            .views
+            .iter()
+            .filter(|view| view.presentation == ViewPresentation::Maximized)
+            .map(|view| view.workspace)
+            .collect::<std::collections::HashSet<_>>();
+        for workspace in workspaces {
+            self.retile_workspace(workspace);
+        }
+        true
     }
 
     pub(crate) fn is_minimized(&self, id: ViewId) -> bool {
@@ -149,8 +171,16 @@ impl DesktopState {
     }
 
     pub(super) fn maximized_target(&self, workspace: WorkspaceRef) -> Option<LayoutRect> {
-        self.bounds_for_workspace(workspace)
-            .map(|bounds| self.gaps_for_workspace(workspace).maximize_bounds(bounds))
+        match self.maximize_mode {
+            MaximizeMode::Gaps => self
+                .bounds_for_workspace(workspace)
+                .map(|bounds| self.gaps_for_workspace(workspace).maximize_bounds(bounds)),
+            MaximizeMode::Edges if workspace.is_special() => self
+                .output_id_for_workspace(workspace)
+                .and_then(|id| self.outputs.iter().find(|output| output.id == id))
+                .map(|output| output.work_area),
+            MaximizeMode::Edges => self.bounds_for_workspace(workspace),
+        }
     }
 
     /// returns another window covering `id`'s workspace to normal
@@ -306,6 +336,26 @@ mod tests {
         assert!(desktop.set_maximized(floating, false));
         assert_eq!(desktop.target(floating), floating_target);
         assert!(desktop.is_floating(floating));
+    }
+
+    #[test]
+    fn edge_maximize_uses_the_same_work_area_for_initial_and_live_content() {
+        let mut desktop = desktop_with_work_area();
+        let view = desktop.create_view(true).expect("floating view");
+        assert!(desktop.set_rule_border_width(view, Some(12)));
+        assert!(desktop.set_maximized(view, true));
+        let gapped = LayoutRect::new((20, 60), (960, 720));
+        assert_eq!(desktop.initial_content_target(view), Some(gapped));
+
+        let work_area = LayoutRect::new((0, 40), (1000, 760));
+        assert!(desktop.replace_maximize_mode(MaximizeMode::Edges));
+        assert_eq!(desktop.initial_content_target(view), Some(work_area));
+        assert!(desktop.map_view(view));
+        assert_eq!(desktop.content_target(view), Some(work_area));
+
+        assert!(desktop.replace_maximize_mode(MaximizeMode::Gaps));
+        assert_eq!(desktop.content_target(view), Some(gapped));
+        assert!(desktop.is_maximized(view));
     }
 
     #[test]

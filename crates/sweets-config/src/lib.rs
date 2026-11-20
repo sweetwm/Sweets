@@ -104,9 +104,10 @@ pub use loader::{
 pub use model::{
     Config, DEFAULT_WORKSPACE_COUNT, ExitCoverOnOpen, FLOATING_STEP_MAX, FLOATING_STEP_MIN,
     GAPS_STEP_MAX, GAPS_STEP_MIN, GeneralConfig, KeyboardConfig, KeyboardTrackLayout, LayoutConfig,
-    LayoutKind, LidSwitch, MasterCount, MasterPosition, NativeRenderConfig, NewWindowPlacement,
-    PowerKey, RenderUnfocusedFps, ReorderRatio, Rgba, SpawnOrigin, WORKSPACE_COUNT_MAX,
-    WindowRuleDeprecation, WorkspaceMode, WorkspaceShownElsewhere, XWaylandConfig,
+    LayoutKind, LidSwitch, MasterCount, MasterPosition, MaximizeMode, NativeRenderConfig,
+    NewWindowPlacement, PowerKey, RenderUnfocusedFps, ReorderRatio, Rgba, SpawnOrigin,
+    WORKSPACE_COUNT_MAX, WindowRuleDeprecation, WorkspaceMode, WorkspaceShownElsewhere,
+    XWaylandConfig,
 };
 
 /// backend whose binding modifier should be resolved while loading config

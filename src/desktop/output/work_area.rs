@@ -125,6 +125,12 @@ impl DesktopState {
 
         let mut affected = Vec::new();
         for (output, numbered, area) in changes {
+            if self.maximize_mode == sweets_config::MaximizeMode::Edges
+                && self.special_output() == Some(output)
+                && let Some(special) = self.visible_special_ref()
+            {
+                affected.push(special);
+            }
             let workspaces =
                 numbered
                     .map(WorkspaceRef::from)
