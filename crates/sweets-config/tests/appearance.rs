@@ -828,6 +828,15 @@ fn a_block_out_change_alone_is_a_capture_change_and_not_a_visual_one()
     assert!(before.draws_identically(after));
     assert!(!before.captures_identically(after));
 
+    let hide = resolve(br#"
+        sweets.window_rule({ app_id = "org.keepassxc.KeePassXC", opacity = 0.9, block_out_from = "screencast" })
+        sweets.window_rule({ app_id = "org.keepassxc.KeePassXC", block_out_style = "hide" })
+    "#)?;
+    assert_eq!(hide.block_out().style, sweets_config::BlockOutStyle::Hide);
+    assert_eq!(hide.block_out_from(), after.block_out_from());
+    assert!(hide.draws_identically(after));
+    assert!(!hide.captures_identically(after));
+
     let dimmer =
         resolve(br#"sweets.window_rule({ app_id = "org.keepassxc.KeePassXC", opacity = 0.5 })"#)?;
     assert!(!before.draws_identically(dimmer));
@@ -849,4 +858,17 @@ fn block_out_rejects_an_unknown_mode() {
             .contains("must be none, screencast, or screen_capture"),
         "{error}"
     );
+}
+
+#[test]
+fn block_out_style_rejects_non_styles() {
+    for source_text in [
+        r#"sweets.window_rule({ app_id = "foot", block_out_style = "transparent" })"#,
+        r#"sweets.layer_rule({ namespace = "notification", block_out_style = false })"#,
+    ] {
+        let error = load_source(source(), source_text.as_bytes())
+            .expect_err("an invalid redaction style must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+        assert!(error.to_string().contains("block_out_style"), "{error}");
+    }
 }

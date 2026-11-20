@@ -55,9 +55,9 @@ pub use animation::{
     WorkspaceAnimationDirection, WorkspaceAnimationSpec,
 };
 pub use appearance::{
-    AppearancePolicy, BlockOutFrom, CaptureKind, DimAround, DimState, IdleInhibitMode,
-    IdleInhibitState, OpacityState, OpacityStates, PopupAppearance, PopupAppearancePolicy,
-    ViewAppearance, ViewDim, ViewOpacity, resolve_view_appearance,
+    AppearancePolicy, BlockOut, BlockOutFrom, BlockOutStyle, CaptureKind, DimAround, DimState,
+    IdleInhibitMode, IdleInhibitState, OpacityState, OpacityStates, PopupAppearance,
+    PopupAppearancePolicy, ViewAppearance, ViewDim, ViewOpacity, resolve_view_appearance,
 };
 pub use binding::{
     BINDING_MODE_LIMIT, Binding, BindingAction, BindingButton, BindingContext, BindingCooldown,

@@ -470,7 +470,7 @@ impl HeadlessBackend {
 
     pub(crate) fn capture(
         &mut self,
-        scene: &[SceneElement],
+        scene: &crate::protocol::CaptureScene,
         cursor: &CursorSnapshot,
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
@@ -491,7 +491,7 @@ impl HeadlessBackend {
             CaptureRenderContext {
                 scene_renderer: &output.scene_renderer,
                 view_images: &self.view_images,
-                scene,
+                scene: &scene.elements,
                 cursor,
                 output_geometry: geometry,
                 output_transform: output.output.current_transform(),

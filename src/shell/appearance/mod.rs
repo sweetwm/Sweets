@@ -216,8 +216,8 @@ impl PresentedAppearance {
             .wrapping_add(self.decision.generation().rotate_left(32))
     }
 
-    pub(super) fn block_out_from(self) -> sweets_config::BlockOutFrom {
-        self.decision.block_out_from()
+    pub(super) fn block_out(self) -> sweets_config::BlockOut {
+        self.decision.block_out()
     }
 
     pub(super) fn corner_radius(self) -> sweets_config::CornerRadius {
@@ -290,10 +290,9 @@ impl AppearanceDecision {
         self.appearance.render_unfocused()
     }
 
-    /// which capture paths this view's rules replace it with a solid rectangle
-    /// in
-    pub(super) fn block_out_from(self) -> sweets_config::BlockOutFrom {
-        self.appearance.block_out_from()
+    /// Capture privacy resolved for this view.
+    pub(super) fn block_out(self) -> sweets_config::BlockOut {
+        self.appearance.block_out()
     }
 
     pub(super) fn popup_opacity(self) -> f32 {
@@ -460,7 +459,6 @@ impl ShellState {
         shadow::draws(self.shadow, rule, self.desktop.is_floating(view_id)).then_some(self.shadow)
     }
 
-    /// which capture paths replace one view with a solid rectangle
     /// the dimmer one view draws behind it, which only a floating view that
     /// does not cover its output may ask for
     pub(super) fn view_dim_around(
@@ -482,14 +480,14 @@ impl ShellState {
         super::DimAroundRequest::new(dim, output_name, bounds, special)
     }
 
-    pub(super) fn view_block_out_from(&self, view_id: ViewId) -> sweets_config::BlockOutFrom {
+    pub(super) fn view_block_out(&self, view_id: ViewId) -> sweets_config::BlockOut {
         self.views
             .iter()
             .find(|view| view.id() == view_id)
-            .map(|view| view.appearance_decision().block_out_from())
+            .map(|view| view.appearance_decision().block_out())
             .or_else(|| {
                 self.presented_appearance_for(view_id)
-                    .map(PresentedAppearance::block_out_from)
+                    .map(PresentedAppearance::block_out)
             })
             .unwrap_or_default()
     }
@@ -645,7 +643,8 @@ impl ShellState {
                     popup_corner_radius = ?decision.popup_corner_radius(),
                     idle_inhibit = decision.idle_inhibit().as_str(),
                     render_unfocused = decision.render_unfocused(),
-                    block_out_from = decision.block_out_from().as_str(),
+                    block_out_from = decision.block_out().from.as_str(),
+                    block_out_style = ?decision.block_out().style,
                     "updated live view appearance"
                 );
             }

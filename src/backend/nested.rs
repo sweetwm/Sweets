@@ -373,7 +373,7 @@ impl NestedBackend {
 
     pub(crate) fn capture(
         &mut self,
-        scene: &[SceneElement],
+        scene: &crate::protocol::CaptureScene,
         cursor: &CursorSnapshot,
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
@@ -388,7 +388,7 @@ impl NestedBackend {
             CaptureRenderContext {
                 scene_renderer: &self.scene_renderer,
                 view_images: &self.view_images,
-                scene,
+                scene: &scene.elements,
                 cursor,
                 output_geometry: geometry,
                 output_transform: self.output.current_transform(),

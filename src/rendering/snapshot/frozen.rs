@@ -116,6 +116,7 @@ impl FrozenLayerImage {
         target: &SnapshotOutputSpace,
         fade: f32,
         offset: Point<i32, Physical>,
+        capture: bool,
     ) -> Option<Vec<SceneRenderElement>> {
         self.planes.iter().try_fold(
             Vec::with_capacity(self.planes.len()),
@@ -130,7 +131,7 @@ impl FrozenLayerImage {
                             target.scale(),
                         )?);
                     }
-                    Plane::Backdrop(effect) => {
+                    Plane::Backdrop(effect) if !effect.excluded_from(capture) => {
                         let mut effect = effect.clone();
                         effect.translate(offset);
                         let element = effect.render(renderer, target, fade);
@@ -139,6 +140,7 @@ impl FrozenLayerImage {
                         }
                         elements.extend(element);
                     }
+                    Plane::Backdrop(_) => {}
                 }
                 Some(elements)
             },
@@ -253,11 +255,11 @@ mod tests {
             for (pixels, offset) in [(&black, (0, 0)), (&red, (1, 2))] {
                 let elements = if offset == (0, 0) {
                     cache
-                        .render(&mut renderer, image, 1.0, &space, &FillPixel::new())
+                        .render(&mut renderer, image, 1.0, &space, &FillPixel::new(), false)
                         .expect("updated live image")
                 } else {
                     frozen
-                        .render(&mut renderer, &space, 1.0, offset.into())
+                        .render(&mut renderer, &space, 1.0, offset.into(), false)
                         .expect("frozen image")
                 };
                 let mut target = bounds;

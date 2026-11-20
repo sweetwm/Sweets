@@ -1,4 +1,5 @@
 use smithay::utils::{Logical, Point, Size};
+use sweets_config::BlockOutStyle;
 
 use crate::desktop::ViewId;
 
@@ -10,24 +11,19 @@ pub(crate) struct ViewCaptureScene {
     pub(crate) logical_size: Size<i32, Logical>,
     pub(crate) cursor_offset: Point<f64, Logical>,
     pub(crate) elements: Vec<SceneElement>,
-    /// whether a block-out rule replaced this view's own content
     pub(crate) blocked: bool,
 }
 
 impl ShellState {
-    /// whether any view drawn on one output is replaced in this scene
-    pub(crate) fn output_has_block_out(
-        &self,
-        output_name: &str,
-        purpose: crate::capture::ScenePurpose,
-    ) -> bool {
+    pub(crate) fn has_capture_block_out(&self, purpose: crate::capture::ScenePurpose) -> bool {
+        // Popups and unconfined visuals can spill onto a neighbouring output.
         self.views.iter().any(|view| {
-            self.presented_output_name(view.id()) == Some(output_name)
-                && purpose.blocks(view.appearance_decision().block_out_from())
-        }) || self.outgoing_of(|_| true).any(|presentation| {
-            presentation.output_name() == output_name
-                && purpose.blocks(presentation.block_out_from())
-        }) || self.any_unmanaged_x11_blocked(purpose)
+            self.desktop.is_mapped(view.id())
+                && purpose.blocks(view.appearance_decision().block_out().from)
+        }) || self
+            .outgoing_of(|_| true)
+            .any(|presentation| purpose.blocks(presentation.block_out().from))
+            || self.any_unmanaged_x11_blocked(purpose)
     }
 
     /// one view's own capture scene, for one purpose
@@ -59,9 +55,10 @@ impl ShellState {
         if let Some(rounding) = &mut surface.rounding {
             rounding.geometry = smithay::utils::Rectangle::from_size(projection.logical_size);
         }
-        let blocked = purpose.blocks(frame.appearance().block_out_from());
-        let elements = if blocked {
-            vec![SceneElement::Border(
+        let block_out = purpose.block_out(frame.appearance().block_out());
+        let elements = match block_out {
+            Some(BlockOutStyle::Hide) => Vec::new(),
+            Some(BlockOutStyle::Black) => vec![SceneElement::Border(
                 crate::shell::appearance::visual::block_out_fill(
                     smithay::backend::renderer::element::Id::new(),
                     Default::default(),
@@ -70,9 +67,8 @@ impl ShellState {
                     false,
                     false,
                 ),
-            )]
-        } else {
-            vec![SceneElement::Surface(surface)]
+            )],
+            None => vec![SceneElement::Surface(surface)],
         };
         Some(ViewCaptureScene {
             view_id,
@@ -80,7 +76,7 @@ impl ShellState {
             logical_size: projection.logical_size,
             cursor_offset: projection.cursor_offset,
             elements,
-            blocked,
+            blocked: block_out.is_some(),
         })
     }
 }

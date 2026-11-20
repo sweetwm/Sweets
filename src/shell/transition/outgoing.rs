@@ -26,7 +26,7 @@ impl OutgoingPresentation {
         special: bool,
         captured: crate::shell::transaction::CapturedVisuals,
         fade: super::visibility::WindowVisibilityFade,
-        block_out_from: sweets_config::BlockOutFrom,
+        block_out: sweets_config::BlockOut,
         block_out_id: smithay::backend::renderer::element::Id,
     ) -> Self {
         Self {
@@ -42,14 +42,14 @@ impl OutgoingPresentation {
             shadow: captured.shadow,
             dim_around: captured.dim_around,
             fade,
-            block_out_from,
+            block_out,
             block_out_id,
         }
     }
 
     /// the block-out this image was captured under
-    pub(in crate::shell) const fn block_out_from(&self) -> sweets_config::BlockOutFrom {
-        self.block_out_from
+    pub(in crate::shell) const fn block_out(&self) -> sweets_config::BlockOut {
+        self.block_out
     }
 
     /// the rectangle that replaces this image in a blocked capture, at the
@@ -383,7 +383,7 @@ mod tests {
             tabs: Vec::new(),
             shadow: None,
             dim_around: None,
-            block_out_from: sweets_config::BlockOutFrom::None,
+            block_out: sweets_config::BlockOut::default(),
             block_out_id: smithay::backend::renderer::element::Id::new(),
             fade: WindowVisibilityFade::new(
                 TransitionGeneration::FIRST,

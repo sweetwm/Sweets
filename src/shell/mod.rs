@@ -236,7 +236,7 @@ pub(super) struct OutgoingPresentation {
     shadow: Option<SceneBorder>,
     dim_around: Option<DimAroundRequest>,
     fade: transition::visibility::WindowVisibilityFade,
-    block_out_from: sweets_config::BlockOutFrom,
+    block_out: sweets_config::BlockOut,
     block_out_id: smithay::backend::renderer::element::Id,
 }
 

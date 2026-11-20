@@ -1,7 +1,8 @@
 use mlua::Value;
 
 use crate::{
-    BlockOutFrom, BlurMode, DimAround, OpacityStates, PopupAppearancePolicy, ViewDim, ViewOpacity,
+    BlockOutFrom, BlockOutStyle, BlurMode, DimAround, OpacityStates, PopupAppearancePolicy,
+    ViewDim, ViewOpacity,
     lua::{boolean_value, for_each_field, number_value, schema_error, string_value},
     rule::lua::table_value,
     window::lua::parse_corner_radius,
@@ -86,6 +87,14 @@ pub(crate) fn parse_dim_around(value: Value, field: &str) -> mlua::Result<DimAro
     crate::lua::parse_color(&text)
         .map(DimAround::new)
         .ok_or_else(message)
+}
+
+pub(crate) fn parse_block_out_style(value: Value, field: &str) -> mlua::Result<BlockOutStyle> {
+    match string_value(value, field)?.as_str() {
+        "black" => Ok(BlockOutStyle::Black),
+        "hide" => Ok(BlockOutStyle::Hide),
+        _ => Err(schema_error(format!("{field} must be black or hide"))),
+    }
 }
 
 pub(crate) fn parse_block_out_from(value: Value, field: &str) -> mlua::Result<BlockOutFrom> {

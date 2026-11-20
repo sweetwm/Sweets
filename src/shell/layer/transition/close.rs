@@ -384,12 +384,11 @@ impl LayerScene {
     /// whether a close in flight on one output is replaced in this scene
     pub(in crate::shell::layer) fn closing_blocks(
         &self,
-        output_name: &str,
         purpose: crate::capture::ScenePurpose,
     ) -> bool {
         self.closing
             .iter()
-            .any(|close| close.output_name() == output_name && purpose.blocks(close.block_out_from))
+            .any(|close| purpose.blocks(close.block_out_from))
     }
 
     /// a closing layer surface's own elements, for one scene purpose

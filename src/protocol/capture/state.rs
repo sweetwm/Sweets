@@ -141,18 +141,19 @@ impl State {
         purpose: crate::capture::ScenePurpose,
     ) -> Option<CaptureScene> {
         let Some(view_id) = target.view_id() else {
-            let blocked = self.output_scene_is_blocked(&target.output_name, purpose);
+            let may_reuse_display = !self.redraw_requested
+                && !self.output_scene_is_blocked(&target.output_name, purpose);
             return Some(CaptureScene {
                 elements: self.scene_elements(purpose),
                 cursor_offset: (0.0, 0.0).into(),
-                blocked,
+                may_reuse_display,
             });
         };
         let scene = self.shell.view_capture_scene(view_id, purpose)?;
         let mut current = self.capture_target_for_view_scene(&scene)?;
         current.include_cursor = target.include_cursor;
         (current == *target).then_some(CaptureScene {
-            blocked: scene.blocked,
+            may_reuse_display: false,
             elements: scene.elements,
             cursor_offset: scene.cursor_offset,
         })
@@ -166,8 +167,8 @@ impl State {
         purpose: crate::capture::ScenePurpose,
     ) -> bool {
         purpose.may_block()
-            && (self.shell.output_has_block_out(output_name, purpose)
-                || self.layers.output_has_block_out(output_name, purpose)
+            && (self.shell.has_capture_block_out(purpose)
+                || self.layers.has_capture_block_out(purpose)
                 || self.switcher_preview_is_blocked(output_name, purpose))
     }
 

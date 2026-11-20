@@ -99,7 +99,7 @@ impl State {
         elements.extend(self.mode_indicator.scene_elements());
         elements.extend(self.quit_confirmation.scene_elements());
         elements.extend(self.switcher_scene_elements(purpose));
-        elements.extend(self.input_method_scene_elements());
+        elements.extend(self.input_method_scene_elements(purpose));
         elements.extend(self.layer_scene_elements(&[Layer::Overlay], purpose));
         elements.extend(special);
         elements.extend(self.shell.special_dim_element());

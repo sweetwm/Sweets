@@ -196,9 +196,11 @@ impl LayerScene {
                 continue;
             }
             update.effective_changed = true;
-            update.visible_changed |= record.mapped;
+            if !record.appearance.draws_identically(appearance) {
+                update.visible_changed |= record.mapped;
+                record.appearance_epoch = record.appearance_epoch.wrapping_add(1);
+            }
             record.appearance = appearance;
-            record.appearance_epoch = record.appearance_epoch.wrapping_add(1);
             debug!(
                 layer = ?record.id,
                 namespace = record.identity.namespace(),

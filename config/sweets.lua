@@ -287,3 +287,7 @@ sweets.bind("MOD+d", "spawn", { "rofi", "-show", "drun" })
 
 -- Slow touchpad scrolling in Firefox.
 -- sweets.window_rule({ app_id = "firefox", touchpad_scroll_factor = 0.6 })
+
+-- Omit sensitive windows or notifications from captures.
+-- sweets.window_rule({ app_id = "org.keepassxc.KeePassXC", block_out_from = "screen_capture", block_out_style = "hide" })
+-- sweets.layer_rule({ namespace = "mako", block_out_from = "screen_capture", block_out_style = "hide" })

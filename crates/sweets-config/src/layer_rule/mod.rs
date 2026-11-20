@@ -3,7 +3,7 @@ pub(crate) mod lua;
 use std::sync::Arc;
 
 use crate::{
-    AppearancePolicy, BlockOutFrom, BlurMode, CornerRadius, DimAround, PopupAppearance,
+    AppearancePolicy, BlockOut, BlockOutFrom, BlurMode, CornerRadius, DimAround, PopupAppearance,
     PopupAppearancePolicy, SlideDistance, SlideOrigin, StringMatch, ViewOpacity,
 };
 
@@ -206,7 +206,7 @@ pub struct LayerAppearance {
     animation: Option<bool>,
     animation_direction: Option<SlideOrigin>,
     animation_distance: Option<SlideDistance>,
-    block_out_from: BlockOutFrom,
+    block_out: BlockOut,
     popups: PopupAppearance,
 }
 
@@ -261,9 +261,21 @@ impl LayerAppearance {
         self.animation_distance
     }
 
-    /// which capture paths replace this layer root with a solid rectangle
+    /// Which capture paths redact this layer.
     pub fn block_out_from(self) -> BlockOutFrom {
-        self.block_out_from
+        self.block_out.from
+    }
+
+    pub fn block_out(self) -> BlockOut {
+        self.block_out
+    }
+
+    pub fn draws_identically(self, other: Self) -> bool {
+        let visual = |appearance: Self| Self {
+            block_out: BlockOut::default(),
+            ..appearance
+        };
+        visual(self) == visual(other)
     }
 
     /// effective appearance inherited by this layer root's XDG popups
@@ -285,7 +297,7 @@ impl Default for LayerAppearance {
             animation: None,
             animation_direction: None,
             animation_distance: None,
-            block_out_from: BlockOutFrom::None,
+            block_out: BlockOut::default(),
             popups: PopupAppearance::default(),
         }
     }
@@ -435,9 +447,7 @@ pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -
         if let Some(distance) = rule.animation.distance {
             resolved.animation_distance = Some(distance);
         }
-        if let Some(block_out_from) = policy.block_out_from() {
-            resolved.block_out_from = block_out_from;
-        }
+        resolved.block_out = policy.block_out().apply(resolved.block_out);
         resolved.popups.overlay(rule.popup_policy);
     }
     resolved

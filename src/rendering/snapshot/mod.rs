@@ -190,6 +190,7 @@ impl ViewImageCache {
         fade: f32,
         target: &SnapshotOutputSpace,
         fill_pixel: &super::upload::FillPixel,
+        capture: bool,
     ) -> Option<Vec<SceneRenderElement>> {
         let elements = {
             let snapshots = self.snapshots.borrow();
@@ -208,6 +209,9 @@ impl ViewImageCache {
             stats.reused = stats.reused.saturating_add(1);
         }
         elements.iter().try_fold(Vec::with_capacity(elements.len()), |mut rendered, element| {
+            if matches!(element, CachedRenderElement::Blur(effect) if effect.excluded_from(capture)) {
+                return Some(rendered);
+            }
             let node = element.render(renderer, target, fill_pixel, fade.clamp(0.0, 1.0));
             if node.is_none() && matches!(element, CachedRenderElement::Blur(effect) if effect.visible_on(target)) {
                 return None;

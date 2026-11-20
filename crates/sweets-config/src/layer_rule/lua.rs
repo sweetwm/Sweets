@@ -53,7 +53,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     let mut animation = None;
     let mut animation_direction = None;
     let mut animation_distance = None;
-    let mut block_out_from = None;
+    let mut block_out = crate::appearance::BlockOutOverride::default();
     let mut popup_policy = PopupAppearancePolicy::default();
 
     for_each_field(table, "layer rule", |key, value| match key.as_str() {
@@ -137,8 +137,15 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
             )?);
             Ok(())
         }
+        "block_out_style" => {
+            block_out.style = Some(crate::appearance::lua::parse_block_out_style(
+                value,
+                "layer rule block_out_style",
+            )?);
+            Ok(())
+        }
         "block_out_from" => {
-            block_out_from = Some(crate::appearance::lua::parse_block_out_from(
+            block_out.from = Some(crate::appearance::lua::parse_block_out_from(
                 value,
                 "layer rule block_out_from",
             )?);
@@ -167,7 +174,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         shadow,
         None,
         None,
-        block_out_from,
+        block_out,
     )
     .with_dim_around(dim_around);
     let animation = LayerAnimationPolicy::new(animation, animation_direction, animation_distance);

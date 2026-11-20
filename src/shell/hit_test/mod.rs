@@ -677,16 +677,21 @@ impl ShellState {
         scene
     }
 
-    /// the rectangle that replaces one outgoing image in a blocked scene, and
-    /// None when this scene is not blocked for it
-    fn blocked_outgoing_element(
+    fn outgoing_elements_for_capture(
         &self,
         presentation: &super::OutgoingPresentation,
         purpose: ScenePurpose,
-    ) -> Option<SceneElement> {
-        purpose
-            .blocks(presentation.block_out_from())
-            .then(|| SceneElement::Border(presentation.block_out_element()))
+        detached: bool,
+    ) -> Vec<SceneElement> {
+        match purpose.block_out(presentation.block_out()) {
+            Some(sweets_config::BlockOutStyle::Hide) => Vec::new(),
+            Some(sweets_config::BlockOutStyle::Black) => {
+                let mut elements = self.outgoing_tab_elements(presentation);
+                elements.push(SceneElement::Border(presentation.block_out_element()));
+                elements
+            }
+            None => self.outgoing_scene_elements(presentation, detached),
+        }
     }
 
     /// assembles the scene for one purpose
@@ -711,12 +716,7 @@ impl ShellState {
         detached.sort_by_key(|presentation| presentation.source_rank());
         for presentation in detached {
             let start = elements.len();
-            if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
-                elements.extend(self.outgoing_tab_elements(presentation));
-                elements.push(replacement);
-            } else {
-                elements.extend(self.outgoing_scene_elements(presentation, true));
-            }
+            elements.extend(self.outgoing_elements_for_capture(presentation, purpose, true));
             self.project_outgoing_run(
                 overview.as_ref(),
                 presentation,
@@ -746,13 +746,24 @@ impl ShellState {
             let content = geometry.content();
             let output_name = frame.output_name().to_owned();
             let appearance = frame.appearance();
+            let block_out = purpose.block_out(appearance.block_out());
+            if block_out == Some(sweets_config::BlockOutStyle::Hide) {
+                if insert_hint.as_ref().is_some_and(|(_, placement)| {
+                    matches!(placement,
+                        super::insert_hint::HintPlacement::AboveBar(owner)
+                        | super::insert_hint::HintPlacement::BelowWindow(owner) if *owner == id)
+                }) {
+                    insert_hint = None;
+                }
+                continue;
+            }
             let radius = appearance.corner_radius();
             let snapshot_owner = frame.snapshot_owner();
             let exclusive_output = frame.output_clip().is_some();
             let slide_clip = frame.slide_clip();
             let root = frame.root().clone();
             let special = frame.special();
-            let blocked = purpose.blocks(appearance.block_out_from());
+            let blocked = block_out.is_some();
             let run_start = elements.len();
             let bar = self.presented_tab_bar(id);
             let tab_placement = bar.as_ref().map(|bar| self.tab_placement(id, &frame, bar));
@@ -1359,12 +1370,7 @@ impl ShellState {
 
         for presentation in self.outgoing_of(super::OutgoingKind::is_vacated_slot) {
             let start = elements.len();
-            if let Some(replacement) = self.blocked_outgoing_element(presentation, purpose) {
-                elements.extend(self.outgoing_tab_elements(presentation));
-                elements.push(replacement);
-            } else {
-                elements.extend(self.outgoing_scene_elements(presentation, false));
-            }
+            elements.extend(self.outgoing_elements_for_capture(presentation, purpose, false));
             self.project_outgoing_run(
                 overview.as_ref(),
                 presentation,
