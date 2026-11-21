@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::{
-    Config, ConfigBackend, ConfigError, ConfigErrorKind, ConfigSourceGraph,
+    Config, ConfigBackend, ConfigError, ConfigErrorKind, ConfigSourceGraph, SettingsMetadata,
     include::MAX_SOURCE_BYTES,
     lua::{self, FileRoot},
     source::push_unique,
@@ -24,6 +24,7 @@ pub enum ConfigOrigin {
 pub struct ConfigLoad {
     path: PathBuf,
     config: Config,
+    settings: SettingsMetadata,
     origin: ConfigOrigin,
     watch_paths: Vec<PathBuf>,
     source_graph: ConfigSourceGraph,
@@ -38,6 +39,11 @@ impl ConfigLoad {
     /// fully owned, validated configuration.
     pub fn config(&self) -> &Config {
         &self.config
+    }
+
+    /// sources and managed overrides from this same evaluation
+    pub fn settings_metadata(&self) -> &SettingsMetadata {
+        &self.settings
     }
 
     /// whether the source was present.
@@ -167,15 +173,20 @@ pub fn load_explicit_attempt_for(
     backend: ConfigBackend,
 ) -> Result<ConfigLoadAttempt, ConfigError> {
     let path = absolute_path(path.as_ref())?;
-    let evaluation = lua::evaluate_files(&[FileRoot::Lua(&path)], backend);
+    let evaluation = lua::evaluate_files(&[FileRoot::User(&path)], backend);
     let mut watch_paths = vec![path.clone()];
     for source in evaluation.graph.watch_paths() {
         push_unique(&mut watch_paths, source);
     }
     let graph = evaluation.graph;
-    let outcome = evaluation
-        .outcome
-        .map(|config| file_load(path, config, watch_paths.clone(), graph.clone()));
+    let outcome = evaluation.outcome.map(|(config, settings)| ConfigLoad {
+        path,
+        config,
+        settings,
+        origin: ConfigOrigin::File,
+        watch_paths: watch_paths.clone(),
+        source_graph: graph.clone(),
+    });
     Ok(ConfigLoadAttempt {
         outcome,
         watch_paths,
@@ -234,12 +245,12 @@ fn load_paths_attempt(
     };
     let managed_path = user_path.with_file_name("managed.lua");
     let mut roots = Vec::with_capacity(3);
-    roots.extend(system.map(FileRoot::Lua));
+    roots.extend(system.map(FileRoot::Installed));
     roots.push(FileRoot::Managed {
         live: &managed_path,
         candidate: managed_candidate.as_deref(),
     });
-    roots.extend(user.map(FileRoot::Lua));
+    roots.extend(user.map(FileRoot::User));
     let evaluation = lua::evaluate_files(&roots, backend);
     for path in evaluation
         .managed_watch_paths
@@ -249,21 +260,25 @@ fn load_paths_attempt(
         push_unique(&mut watch_paths, path);
     }
     let graph = evaluation.graph;
-    let outcome = evaluation.outcome.map(|config| {
-        if graph.sources().is_empty() {
-            return missing_load(
-                user_path.clone(),
-                config,
-                watch_paths.clone(),
-                graph.clone(),
-            );
+    let outcome = evaluation.outcome.map(|(config, settings)| {
+        let (path, origin) = if graph.sources().is_empty() {
+            (user_path.clone(), ConfigOrigin::MissingDefaults)
+        } else {
+            // only the installed or user root can configure relative assets
+            let path = user
+                .or(system)
+                .map(Path::to_owned)
+                .unwrap_or_else(|| managed_candidate.unwrap_or(managed_path));
+            (path, ConfigOrigin::File)
+        };
+        ConfigLoad {
+            path,
+            config,
+            settings,
+            origin,
+            watch_paths: watch_paths.clone(),
+            source_graph: graph.clone(),
         }
-        // Only the installed or user root can configure relative assets.
-        let active_path = user
-            .or(system)
-            .map(Path::to_owned)
-            .unwrap_or_else(|| managed_candidate.unwrap_or(managed_path));
-        file_load(active_path, config, watch_paths.clone(), graph.clone())
     });
     ConfigLoadAttempt {
         outcome,
@@ -291,36 +306,6 @@ fn existing_source(path: Option<&Path>) -> Result<Option<&Path>, ConfigError> {
             Some(path.to_path_buf()),
             error,
         )),
-    }
-}
-
-fn file_load(
-    path: PathBuf,
-    config: Config,
-    watch_paths: Vec<PathBuf>,
-    source_graph: ConfigSourceGraph,
-) -> ConfigLoad {
-    ConfigLoad {
-        path,
-        config,
-        origin: ConfigOrigin::File,
-        watch_paths,
-        source_graph,
-    }
-}
-
-fn missing_load(
-    path: PathBuf,
-    config: Config,
-    watch_paths: Vec<PathBuf>,
-    source_graph: ConfigSourceGraph,
-) -> ConfigLoad {
-    ConfigLoad {
-        path,
-        config,
-        origin: ConfigOrigin::MissingDefaults,
-        watch_paths,
-        source_graph,
     }
 }
 
@@ -1351,6 +1336,11 @@ mod tests {
         assert_eq!(gaps.inner(), 30);
         assert_eq!(gaps.outer(), Edges::uniform(21));
         assert!(gaps.smart());
+        let settings = loaded.settings_metadata();
+        assert_eq!(settings.gaps_inner.source, crate::ConfigLayer::User);
+        assert_eq!(settings.gaps_inner.managed_value, Some(20));
+        assert_eq!(settings.gaps_outer.source, crate::ConfigLayer::Managed);
+        assert_eq!(settings.gaps_smart.source, crate::ConfigLayer::Installed);
         let sources = loaded
             .source_graph()
             .sources()

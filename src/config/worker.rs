@@ -182,12 +182,14 @@ fn load_candidate(
         let path = loaded.path().to_path_buf();
         let origin = loaded.origin();
         let candidate_sources = loaded.source_graph().clone();
+        let settings = loaded.settings_metadata().clone();
         let config = loaded.into_config();
         let artwork = super::artwork::load(&config, &path, &mut watch_paths)?;
         Ok(ReloadCandidate {
             path,
             origin,
             config,
+            settings,
             artwork,
             watch_paths: watch_paths.clone(),
             source_graph: candidate_sources,
