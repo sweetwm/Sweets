@@ -1,11 +1,20 @@
-use std::{cell::RefCell, path::Path, rc::Rc};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
 use crate::{
-    Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, Rgba, binding::BindingBuilder,
-    include::SourceLoader, layer_rule::LayerRuleBuilder, limits, output::OutputBuilder,
-    rule::WindowRuleBuilder, session::SessionBuilder,
+    Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, Rgba,
+    binding::BindingBuilder,
+    include::{SourceLoader, has_managed_marker},
+    layer_rule::LayerRuleBuilder,
+    limits,
+    output::OutputBuilder,
+    rule::WindowRuleBuilder,
+    session::SessionBuilder,
 };
 
 const TABLE_FIELD_LIMIT: usize = 32;
@@ -195,30 +204,89 @@ pub(crate) fn evaluate_layers(
 pub(crate) struct FileEvaluation {
     pub(crate) outcome: Result<Config, ConfigError>,
     pub(crate) graph: ConfigSourceGraph,
+    pub(crate) managed_watch_paths: Vec<PathBuf>,
 }
 
-pub(crate) fn evaluate_files(paths: &[&Path], backend: crate::ConfigBackend) -> FileEvaluation {
-    let Some(first_path) = paths.first().copied() else {
-        return FileEvaluation {
-            outcome: Ok(Config::default_for(backend)),
-            graph: ConfigSourceGraph::default(),
-        };
-    };
+#[derive(Clone, Copy)]
+pub(crate) enum FileRoot<'a> {
+    Lua(&'a Path),
+    Managed {
+        live: &'a Path,
+        candidate: Option<&'a Path>,
+    },
+}
+
+impl<'a> FileRoot<'a> {
+    fn path(self) -> &'a Path {
+        match self {
+            Self::Lua(path) => path,
+            Self::Managed { live, candidate } => candidate.unwrap_or(live),
+        }
+    }
+}
+
+pub(crate) fn evaluate_files(
+    roots: &[FileRoot<'_>],
+    backend: crate::ConfigBackend,
+) -> FileEvaluation {
     let sources = Rc::new(RefCell::new(SourceLoader::new()));
-    let outcome = evaluate_file_roots(paths, first_path, Rc::clone(&sources), backend);
-    let graph = sources.borrow().graph();
-    FileEvaluation { outcome, graph }
+    let selected = select_file_roots(roots, &mut sources.borrow_mut());
+    let outcome = selected.and_then(|selected| {
+        if let Some(first) = selected.first() {
+            evaluate_file_roots(&selected, first.path(), Rc::clone(&sources), backend)
+        } else {
+            if let Some(root) = roots.first() {
+                sources
+                    .borrow()
+                    .verify_unchanged()
+                    .map_err(|error| source_error(root.path(), error))?;
+            }
+            Ok(Config::default_for(backend))
+        }
+    });
+    let sources = sources.borrow();
+    FileEvaluation {
+        outcome,
+        graph: sources.graph(),
+        managed_watch_paths: sources.managed_watch_paths().to_vec(),
+    }
+}
+
+fn select_file_roots<'a>(
+    roots: &[FileRoot<'a>],
+    sources: &mut SourceLoader,
+) -> Result<Vec<FileRoot<'a>>, ConfigError> {
+    let mut selected = Vec::with_capacity(roots.len());
+    for root in roots.iter().copied() {
+        if let FileRoot::Managed { live, candidate } = root {
+            let marked = sources
+                .reserve_managed(live, false)
+                .map_err(|error| source_error(live, error))?;
+            if let Some(path) = candidate {
+                if path != live || !marked {
+                    sources
+                        .reserve_managed(path, true)
+                        .map_err(|error| source_error(path, error))?;
+                }
+            } else if !marked {
+                continue;
+            }
+        }
+        selected.push(root);
+    }
+    Ok(selected)
 }
 
 fn evaluate_file_roots(
-    paths: &[&Path],
+    roots: &[FileRoot<'_>],
     first_path: &Path,
     sources: Rc<RefCell<SourceLoader>>,
     backend: crate::ConfigBackend,
 ) -> Result<Config, ConfigError> {
     let (lua, candidate) = prepare(first_path, Some(Rc::clone(&sources)), backend)?;
-    let mut root_paths = Vec::with_capacity(paths.len());
-    for (index, path) in paths.iter().enumerate() {
+    let mut root_paths = Vec::with_capacity(roots.len());
+    for (index, root) in roots.iter().copied().enumerate() {
+        let path = root.path();
         if index > 0 {
             candidate.borrow_mut().begin_layer();
         }
@@ -227,11 +295,11 @@ fn evaluate_file_roots(
             .enter_root(path)
             .map_err(|error| source_error(path, error))?;
         root_paths.push(source.canonical.clone());
-        let execution = lua
-            .load(&source.bytes)
-            .set_name(source.canonical.to_string_lossy())
-            .set_mode(ChunkMode::Text)
-            .exec();
+        let execution = if matches!(root, FileRoot::Managed { .. }) {
+            evaluate_managed(&source.canonical, &source.bytes, Rc::clone(&candidate))
+        } else {
+            execute_chunk(&lua, &source.canonical, &source.bytes)
+        };
         if let Err(error) = execution {
             sources.borrow_mut().mark_failure(&source.canonical);
             sources.borrow_mut().leave();
@@ -267,17 +335,47 @@ fn evaluate_file_roots(
     Ok(config)
 }
 
+fn execute_chunk(lua: &Lua, path: &Path, bytes: &[u8]) -> mlua::Result<()> {
+    lua.load(bytes)
+        .set_name(path.to_string_lossy())
+        .set_mode(ChunkMode::Text)
+        .exec()
+}
+
+fn evaluate_managed(
+    path: &Path,
+    bytes: &[u8],
+    candidate: Rc<RefCell<Candidate>>,
+) -> mlua::Result<()> {
+    if !has_managed_marker(bytes) {
+        return Err(schema_error(
+            "managed header changed during evaluation; retry after saves settle",
+        ));
+    }
+    let lua = sandbox()?;
+    let sweets = lua.create_table()?;
+    crate::gaps::lua::install(&lua, &sweets, candidate, crate::gaps::lua::Fields::Managed)?;
+    let metatable = lua.create_table()?;
+    metatable.set(
+        "__index",
+        lua.create_function(|_, (_, key): (Table, mlua::String)| {
+            Err::<Value, _>(schema_error(format!(
+                "sweets.{} is unavailable in managed settings; use sweets.gaps",
+                key.display()
+            )))
+        })?,
+    )?;
+    sweets.set_metatable(Some(metatable))?;
+    lua.globals().set("sweets", sweets)?;
+    execute_chunk(&lua, path, bytes)
+}
+
 fn prepare(
     first_path: &Path,
     sources: Option<Rc<RefCell<SourceLoader>>>,
     backend: crate::ConfigBackend,
 ) -> Result<(Lua, Rc<RefCell<Candidate>>), ConfigError> {
-    let libraries = StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH;
-    let lua = Lua::new_with(libraries, LuaOptions::default())
-        .map_err(|error| invalid(first_path, error))?;
-    lua.set_memory_limit(limits::MEMORY_BYTES)
-        .map_err(|error| invalid(first_path, error))?;
-    constrain_base_library(&lua).map_err(|error| invalid(first_path, error))?;
+    let lua = sandbox().map_err(|error| invalid(first_path, error))?;
     let candidate = Rc::new(RefCell::new(Candidate {
         config: Config::default_for(backend),
         sources: sources.clone(),
@@ -285,9 +383,17 @@ fn prepare(
     }));
     install_api(&lua, Rc::clone(&candidate), sources)
         .map_err(|error| invalid(first_path, error))?;
-    limits::install(&lua).map_err(|error| invalid(first_path, error))?;
-    reject_unknown_global_reads(&lua).map_err(|error| invalid(first_path, error))?;
     Ok((lua, candidate))
+}
+
+fn sandbox() -> mlua::Result<Lua> {
+    let libraries = StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH;
+    let lua = Lua::new_with(libraries, LuaOptions::default())?;
+    lua.set_memory_limit(limits::MEMORY_BYTES)?;
+    constrain_base_library(&lua)?;
+    limits::install(&lua)?;
+    reject_unknown_global_reads(&lua)?;
+    Ok(lua)
 }
 
 fn finish_candidate<'a>(
@@ -437,7 +543,12 @@ fn install_api(
         })?,
     )?;
 
-    crate::gaps::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::gaps::lua::install(
+        lua,
+        &sweets,
+        Rc::clone(&candidate),
+        crate::gaps::lua::Fields::All,
+    )?;
     crate::border::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::blur::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::shadow::lua::install(lua, &sweets, Rc::clone(&candidate))?;

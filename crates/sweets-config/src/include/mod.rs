@@ -1,10 +1,12 @@
 pub(crate) mod lua;
+mod managed;
 mod path;
 
 use std::{
     collections::HashSet,
     fs::{self, File},
     io::{self, Read},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
@@ -14,6 +16,7 @@ use crate::{
 };
 
 use self::path::{PathStamp, SourceStamp, absolute_lexical, validate_relative};
+pub(crate) use managed::has_managed_marker;
 
 pub(crate) const MAX_SOURCE_BYTES: u64 = 256 * 1024;
 
@@ -23,6 +26,8 @@ pub(crate) struct SourceLoader {
     loaded: HashSet<PathBuf>,
     stamps: Vec<SourceStamp>,
     paths: Vec<PathStamp>,
+    managed_roots: Vec<PathBuf>,
+    managed_watch_paths: Vec<PathBuf>,
     aggregate_bytes: u64,
     failure_path: Option<PathBuf>,
     source_limit_failure: bool,
@@ -46,6 +51,8 @@ impl SourceLoader {
             loaded: HashSet::new(),
             stamps: Vec::new(),
             paths: Vec::new(),
+            managed_roots: Vec::new(),
+            managed_watch_paths: Vec::new(),
             aggregate_bytes: 0,
             failure_path: None,
             source_limit_failure: false,
@@ -94,6 +101,12 @@ impl SourceLoader {
         } else {
             self.require_source(observed, Some(&root))?
         };
+        if self.managed_roots.contains(&canonical) {
+            self.mark_failure(&canonical);
+            return Err(
+                "managed settings are loaded automatically and cannot be included".to_owned(),
+            );
+        }
         if self.loaded.contains(&canonical) {
             let cycle = self.stack.iter().any(|entry| entry.canonical == canonical);
             return Err(format!(
@@ -221,13 +234,18 @@ impl SourceLoader {
         } else {
             self.graph.mark_missing(graph_index);
         }
+        self.record_path(stamp)?;
+        Ok(canonical)
+    }
+
+    fn record_path(&mut self, stamp: PathStamp) -> Result<(), String> {
         if let Some(previous) = self
             .paths
             .iter()
             .find(|path| path.observed == stamp.observed)
         {
             if *previous != stamp {
-                self.mark_failure(&observed);
+                self.mark_failure(&stamp.observed);
                 return Err(
                     "configuration source changed during evaluation; retry after saves settle"
                         .to_owned(),
@@ -236,7 +254,7 @@ impl SourceLoader {
         } else {
             self.paths.push(stamp);
         }
-        Ok(canonical)
+        Ok(())
     }
 
     fn require_source(
@@ -263,7 +281,7 @@ impl SourceLoader {
             self.mark_failure(&canonical);
             return Err("configuration source must be a regular file".to_owned());
         }
-        let file = File::open(&canonical).map_err(|error| {
+        let file = open_source(&canonical).map_err(|error| {
             self.mark_failure(&canonical);
             format!("cannot open configuration source: {error}")
         })?;
@@ -336,6 +354,13 @@ impl SourceLoader {
             .collect::<Vec<_>>()
             .join(" -> ")
     }
+}
+
+fn open_source(path: &Path) -> io::Result<File> {
+    File::options()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .open(path)
 }
 
 fn read_bounded(file: File, limit: u64) -> io::Result<Vec<u8>> {

@@ -1,8 +1,8 @@
 -- Sweets configuration
 --
--- Sweets loads the installed defaults first, then this file. Add only the
--- settings you want to change. Everything you leave out keeps its default,
--- including defaults changed by later Sweets updates
+-- Add only the settings you want to change. This file overrides the installed
+-- defaults and any generated managed settings. Omitted fields keep the values
+-- from those layers.
 --
 -- Saving this file reloads it. Check it with `sweets --check-config`.
 --

@@ -100,7 +100,12 @@ fn init_config(path: Option<std::path::PathBuf>) -> ExitCode {
     match config::init::write(path) {
         Ok(path) => {
             println!("created {}", path.display());
-            check_config(explicit.then_some(path))
+            let check = if explicit {
+                cli::ConfigCheck::File(path)
+            } else {
+                cli::ConfigCheck::Resolved
+            };
+            check_config(check)
         }
         Err(error) => {
             eprintln!("{error}");
@@ -109,7 +114,7 @@ fn init_config(path: Option<std::path::PathBuf>) -> ExitCode {
     }
 }
 
-fn check_config(path: Option<std::path::PathBuf>) -> ExitCode {
+fn check_config(check: cli::ConfigCheck) -> ExitCode {
     let backend = match backend::BackendMode::from_env() {
         Ok(backend) => backend.into(),
         Err(error) => {
@@ -117,9 +122,10 @@ fn check_config(path: Option<std::path::PathBuf>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let attempt = match path {
-        Some(path) => sweets_config::load_explicit_attempt_for(&path, backend),
-        None => sweets_config::load_user_attempt_for(backend),
+    let attempt = match check {
+        cli::ConfigCheck::Resolved => sweets_config::load_user_attempt_for(backend),
+        cli::ConfigCheck::File(path) => sweets_config::load_explicit_attempt_for(path, backend),
+        cli::ConfigCheck::Managed(path) => sweets_config::load_managed_attempt_for(path, backend),
     };
     let attempt = match attempt {
         Ok(attempt) => attempt,

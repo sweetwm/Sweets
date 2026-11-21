@@ -2,13 +2,19 @@ use std::{ffi::OsString, fmt, path::PathBuf};
 
 pub(crate) enum Command {
     Run { socket: Option<String> },
-    CheckConfig(Option<PathBuf>),
+    CheckConfig(ConfigCheck),
     DumpConfigSchema,
     InitConfig(Option<PathBuf>),
     Msg(Vec<OsString>),
     Help,
     Version,
     SystemInfo { json: bool },
+}
+
+pub(crate) enum ConfigCheck {
+    Resolved,
+    File(PathBuf),
+    Managed(PathBuf),
 }
 
 pub(crate) fn parse() -> Result<Command, Error> {
@@ -36,12 +42,17 @@ fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, Error> {
             Ok(Command::SystemInfo { json: true })
         }
         [flag] if flag == "--dump-config-schema" => Ok(Command::DumpConfigSchema),
-        [flag] if flag == "--check-config" => Ok(Command::CheckConfig(None)),
-        [flag, option, ..] if flag == "--check-config" && option == "--socket" => {
+        [flag] if flag == "--check-config" => Ok(Command::CheckConfig(ConfigCheck::Resolved)),
+        [flag, option, path] if flag == "--check-config" && option == "--managed" => Ok(
+            Command::CheckConfig(ConfigCheck::Managed(PathBuf::from(path))),
+        ),
+        [flag, option, ..]
+            if flag == "--check-config" && (option == "--managed" || option == "--socket") =>
+        {
             Err(Error::Unexpected(option.clone()))
         }
         [flag, path] if flag == "--check-config" => {
-            Ok(Command::CheckConfig(Some(PathBuf::from(path))))
+            Ok(Command::CheckConfig(ConfigCheck::File(PathBuf::from(path))))
         }
         [flag, arguments @ ..] if flag == "--init-config" => parse_init_config(arguments),
         [subcommand, arguments @ ..] if subcommand == "msg" => Ok(Command::Msg(arguments.to_vec())),
@@ -79,6 +90,7 @@ pub(crate) fn help() -> &'static str {
         "Options:\n",
         "  --socket NAME         Listen on a named Wayland socket in XDG_RUNTIME_DIR\n",
         "  --check-config [PATH]  Validate a named or standard sweets.lua and exit\n",
+        "  --check-config --managed PATH  Validate a candidate managed.lua with the other layers\n",
         "  --dump-config-schema  Print the supported Lua fields and built-in defaults as JSON\n",
         "  --init-config [PATH]   Create a starter sweets.lua with commented examples\n",
         "  -h, --help             Print help\n",
