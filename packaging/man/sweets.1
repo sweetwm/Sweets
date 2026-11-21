@@ -1,4 +1,4 @@
-.Dd November 18, 2026
+.Dd November 21, 2026
 .Dt SWEETS 1
 .Os
 .Sh NAME
@@ -13,6 +13,8 @@
 .Op Fl -socket Ar name
 .Nm sweets
 .Fl -check-config Op Ar path
+.Nm sweets
+.Fl -dump-config-schema
 .Nm sweets
 .Fl -init-config Op Ar path
 .Nm sweets
@@ -44,6 +46,12 @@ Check the configuration and exit.
 Without
 .Ar path ,
 check the installed and personal files together.
+.It Fl -dump-config-schema
+Print a versioned JSON description of supported Lua configuration fields and
+built-in defaults, then exit.
+This currently covers
+.Li sweets.gaps .
+The command runs without reading configuration files or starting a session.
 .It Fl -init-config Op Ar path
 Create a personal
 .Pa sweets.lua
