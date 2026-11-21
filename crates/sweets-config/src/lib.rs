@@ -161,3 +161,12 @@ pub use string_match::{StringMatch, StringPredicate};
 pub use style::{BorderStyleOverride, GapsStyleOverride, StyleOverride, WindowStyleOverride};
 pub use switch::{SwitchBinding, SwitchTrigger};
 pub use window::{CornerRadius, ModalParentConfig, ModalParentFocus, WindowConfig};
+
+/// describes supported Lua fields and built-in defaults without reading configuration files
+pub fn config_schema(sweets_version: &str) -> serde_json::Value {
+    serde_json::json!({
+        "schema_version": 1,
+        "sweets_version": sweets_version,
+        "tables": { (gaps::lua::TABLE): gaps::lua::schema() },
+    })
+}

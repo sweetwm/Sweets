@@ -3,6 +3,7 @@ use std::{ffi::OsString, fmt, path::PathBuf};
 pub(crate) enum Command {
     Run { socket: Option<String> },
     CheckConfig(Option<PathBuf>),
+    DumpConfigSchema,
     InitConfig(Option<PathBuf>),
     Msg(Vec<OsString>),
     Help,
@@ -34,6 +35,7 @@ fn parse_arguments(arguments: Vec<OsString>) -> Result<Command, Error> {
         [flag, json] if flag == "--system-info" && json == "--json" => {
             Ok(Command::SystemInfo { json: true })
         }
+        [flag] if flag == "--dump-config-schema" => Ok(Command::DumpConfigSchema),
         [flag] if flag == "--check-config" => Ok(Command::CheckConfig(None)),
         [flag, option, ..] if flag == "--check-config" && option == "--socket" => {
             Err(Error::Unexpected(option.clone()))
@@ -77,6 +79,7 @@ pub(crate) fn help() -> &'static str {
         "Options:\n",
         "  --socket NAME         Listen on a named Wayland socket in XDG_RUNTIME_DIR\n",
         "  --check-config [PATH]  Validate a named or standard sweets.lua and exit\n",
+        "  --dump-config-schema  Print the supported Lua fields and built-in defaults as JSON\n",
         "  --init-config [PATH]   Create a starter sweets.lua with commented examples\n",
         "  -h, --help             Print help\n",
         "  --system-info [--json] Print local OS/build information without IPC\n",
