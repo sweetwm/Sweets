@@ -99,9 +99,9 @@ pub use layer_rule::{
 pub use layout_style::LayoutStylesConfig;
 pub use loader::{
     ConfigLoad, ConfigLoadAttempt, ConfigOrigin, load_explicit, load_explicit_attempt,
-    load_explicit_attempt_for, load_explicit_for, load_source, load_source_for, load_user,
-    load_user_attempt, load_user_attempt_for, load_user_for, resolve_user_path,
-    resolve_watch_paths,
+    load_explicit_attempt_for, load_explicit_for, load_managed_attempt_for, load_source,
+    load_source_for, load_user, load_user_attempt, load_user_attempt_for, load_user_for,
+    resolve_user_path, resolve_watch_paths,
 };
 pub use model::{
     Config, DEFAULT_WORKSPACE_COUNT, ExitCoverOnOpen, FLOATING_STEP_MAX, FLOATING_STEP_MIN,

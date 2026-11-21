@@ -13,5 +13,6 @@ workspace = true
 
 [dependencies]
 mlua.workspace = true
+rustix = { workspace = true, features = ["fs"] }
 serde_json.workspace = true
 xkbcommon.workspace = true

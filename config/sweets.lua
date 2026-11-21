@@ -5,7 +5,7 @@
 -- Put your changes in:
 --   ${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua
 --
--- Sweets loads this file first, then your user file.
+-- Sweets loads this file first, then generated managed settings, then your user file.
 -- To create your file with commented examples, run:
 --
 --   sweets --init-config

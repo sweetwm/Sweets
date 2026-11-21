@@ -5,15 +5,17 @@ use std::{
 
 use crate::{
     Config, ConfigBackend, ConfigError, ConfigErrorKind, ConfigSourceGraph,
-    include::MAX_SOURCE_BYTES, lua, source::push_unique,
+    include::MAX_SOURCE_BYTES,
+    lua::{self, FileRoot},
+    source::push_unique,
 };
 
 /// whether standard resolution used a file or the built-in defaults.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConfigOrigin {
-    /// one or both configuration files were evaluated.
+    /// a configuration file was evaluated.
     File,
-    /// no user or installed file existed, so authoritative defaults were used.
+    /// no configuration layer was present, so built-in defaults were used.
     MissingDefaults,
 }
 
@@ -28,7 +30,7 @@ pub struct ConfigLoad {
 }
 
 impl ConfigLoad {
-    /// highest-precedence source path, or the missing user path for defaults.
+    /// primary source path for diagnostics and relative assets.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -43,7 +45,7 @@ impl ConfigLoad {
         self.origin
     }
 
-    /// installed and user paths whose changes can affect a standard load.
+    /// paths whose changes can affect a standard load.
     pub fn watch_paths(&self) -> &[PathBuf] {
         &self.watch_paths
     }
@@ -101,9 +103,7 @@ pub fn resolve_watch_paths() -> Result<Vec<PathBuf>, ConfigError> {
     Ok(watch_paths(&user_path, resolve_system_path().as_deref()))
 }
 
-/// loads the installed defaults beside the binary, then applies the user file.
-///
-/// if neither file exists, the authoritative built-in defaults are returned.
+/// loads the installed, managed and user layers in that order when present
 pub fn load_user() -> Result<ConfigLoad, ConfigError> {
     load_user_for(ConfigBackend::Native)
 }
@@ -120,10 +120,23 @@ pub fn load_user_attempt() -> Result<ConfigLoadAttempt, ConfigError> {
 
 /// loads standard layers and retains attempted include paths for this backend.
 pub fn load_user_attempt_for(backend: ConfigBackend) -> Result<ConfigLoadAttempt, ConfigError> {
-    let user_path = resolve_user_path()?;
     Ok(load_paths_attempt(
-        user_path,
+        resolve_user_path()?,
         resolve_system_path(),
+        None,
+        backend,
+    ))
+}
+
+/// checks a candidate in place of the saved managed layer.
+pub fn load_managed_attempt_for(
+    path: impl AsRef<Path>,
+    backend: ConfigBackend,
+) -> Result<ConfigLoadAttempt, ConfigError> {
+    Ok(load_paths_attempt(
+        resolve_user_path()?,
+        resolve_system_path(),
+        Some(absolute_path(path.as_ref())?),
         backend,
     ))
 }
@@ -154,7 +167,7 @@ pub fn load_explicit_attempt_for(
     backend: ConfigBackend,
 ) -> Result<ConfigLoadAttempt, ConfigError> {
     let path = absolute_path(path.as_ref())?;
-    let evaluation = lua::evaluate_files(&[&path], backend);
+    let evaluation = lua::evaluate_files(&[FileRoot::Lua(&path)], backend);
     let mut watch_paths = vec![path.clone()];
     for source in evaluation.graph.watch_paths() {
         push_unique(&mut watch_paths, source);
@@ -200,75 +213,62 @@ fn system_path_from_executable(executable: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 fn load_paths(user_path: PathBuf, system_path: Option<PathBuf>) -> Result<ConfigLoad, ConfigError> {
-    load_paths_attempt(user_path, system_path, ConfigBackend::Native).into_result()
+    load_paths_attempt(user_path, system_path, None, ConfigBackend::Native).into_result()
 }
 
 fn load_paths_attempt(
     user_path: PathBuf,
     system_path: Option<PathBuf>,
+    managed_candidate: Option<PathBuf>,
     backend: ConfigBackend,
 ) -> ConfigLoadAttempt {
-    let base_watch_paths = watch_paths(&user_path, system_path.as_deref());
-    let system = system_path
-        .as_deref()
-        .map(source_exists)
-        .transpose()
-        .map(|exists| exists.unwrap_or(false));
-    let user = source_exists(&user_path);
-    let roots = match (system, user) {
-        (Ok(system), Ok(user)) => {
-            let mut roots = Vec::new();
-            if system && let Some(path) = system_path.as_ref() {
-                roots.push(path.as_path());
-            }
-            if user {
-                roots.push(user_path.as_path());
-            }
-            roots
-        }
+    let mut watch_paths = watch_paths(&user_path, system_path.as_deref());
+    let (system, user) = match (
+        existing_source(system_path.as_deref()),
+        existing_source(Some(&user_path)),
+    ) {
+        (Ok(system), Ok(user)) => (system, user),
         (Err(error), _) | (_, Err(error)) => {
-            return failed_attempt(base_watch_paths, ConfigSourceGraph::default(), error);
+            return failed_attempt(watch_paths, ConfigSourceGraph::default(), error);
         }
     };
-    if roots.is_empty() {
-        let load = missing_load(
-            user_path,
-            base_watch_paths.clone(),
-            ConfigSourceGraph::default(),
-            backend,
-        );
-        return ConfigLoadAttempt {
-            outcome: Ok(load),
-            watch_paths: base_watch_paths,
-            source_graph: ConfigSourceGraph::default(),
-        };
-    }
-
-    let active_path = roots
-        .last()
-        .map(|path| (*path).to_path_buf())
-        .unwrap_or_else(|| user_path.clone());
+    let managed_path = user_path.with_file_name("managed.lua");
+    let mut roots = Vec::with_capacity(3);
+    roots.extend(system.map(FileRoot::Lua));
+    roots.push(FileRoot::Managed {
+        live: &managed_path,
+        candidate: managed_candidate.as_deref(),
+    });
+    roots.extend(user.map(FileRoot::Lua));
     let evaluation = lua::evaluate_files(&roots, backend);
-    let mut attempted_watch_paths = base_watch_paths;
-    for path in evaluation.graph.watch_paths() {
-        push_unique(&mut attempted_watch_paths, path);
+    for path in evaluation
+        .managed_watch_paths
+        .into_iter()
+        .chain(evaluation.graph.watch_paths())
+    {
+        push_unique(&mut watch_paths, path);
     }
     let graph = evaluation.graph;
-    match evaluation.outcome {
-        Ok(config) => {
-            let load = file_load(
-                active_path,
+    let outcome = evaluation.outcome.map(|config| {
+        if graph.sources().is_empty() {
+            return missing_load(
+                user_path.clone(),
                 config,
-                attempted_watch_paths.clone(),
+                watch_paths.clone(),
                 graph.clone(),
             );
-            ConfigLoadAttempt {
-                outcome: Ok(load),
-                watch_paths: attempted_watch_paths,
-                source_graph: graph,
-            }
         }
-        Err(error) => failed_attempt(attempted_watch_paths, graph, error),
+        // Only the installed or user root can configure relative assets.
+        let active_path = user
+            .or(system)
+            .map(Path::to_owned)
+            .unwrap_or_else(|| managed_candidate.unwrap_or(managed_path));
+        file_load(active_path, config, watch_paths.clone(), graph.clone())
+    });
+    ConfigLoadAttempt {
+        outcome,
+        watch_paths,
+        source_graph: graph,
     }
 }
 
@@ -277,13 +277,15 @@ fn watch_paths(user_path: &Path, system_path: Option<&Path>) -> Vec<PathBuf> {
     if let Some(system_path) = system_path.filter(|path| *path != user_path) {
         paths.push(system_path.to_path_buf());
     }
+    push_unique(&mut paths, user_path.with_file_name("managed.lua"));
     paths
 }
 
-fn source_exists(path: &Path) -> Result<bool, ConfigError> {
+fn existing_source(path: Option<&Path>) -> Result<Option<&Path>, ConfigError> {
+    let Some(path) = path else { return Ok(None) };
     match fs::metadata(path) {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Ok(_) => Ok(Some(path)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(ConfigError::new(
             ConfigErrorKind::Read,
             Some(path.to_path_buf()),
@@ -309,13 +311,13 @@ fn file_load(
 
 fn missing_load(
     path: PathBuf,
+    config: Config,
     watch_paths: Vec<PathBuf>,
     source_graph: ConfigSourceGraph,
-    backend: ConfigBackend,
 ) -> ConfigLoad {
     ConfigLoad {
         path,
-        config: Config::default_for(backend),
+        config,
         origin: ConfigOrigin::MissingDefaults,
         watch_paths,
         source_graph,
@@ -799,7 +801,11 @@ mod tests {
             .unwrap_or_else(|error| panic!("installed config should load: {error}"));
 
         assert_eq!(loaded.path(), system_path);
-        assert_eq!(loaded.watch_paths().len(), 2);
+        assert!(
+            loaded
+                .watch_paths()
+                .contains(&directory.join("managed.lua"))
+        );
         assert_eq!(
             loaded
                 .config()
@@ -972,7 +978,11 @@ mod tests {
         assert_eq!(loaded.path(), user_path);
         assert_eq!(
             loaded.watch_paths(),
-            [directory.join("user.lua"), directory.join("system.lua")]
+            [
+                directory.join("user.lua"),
+                directory.join("system.lua"),
+                directory.join("managed.lua"),
+            ]
         );
         assert_eq!(
             config.general().background().clear_color().channels(),
@@ -1317,6 +1327,43 @@ mod tests {
         );
         assert_eq!(loaded.config().general().mod_key(), ModKey::Alt);
         assert_eq!(loaded.source_graph().sources().len(), 4);
+    }
+
+    #[test]
+    fn managed_gaps_overlay_installed_and_yield_to_user_fields()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory = test_directory();
+        let system = directory.join("installed.lua");
+        let managed = directory.join("managed.lua");
+        let user = directory.join("sweets.lua");
+        std::fs::write(
+            &system,
+            "user_gap = 30\nsweets.gaps({ inner = 10, outer = 11, smart = true })",
+        )?;
+        std::fs::write(
+            &managed,
+            "-- Generated by Sweets settings\nsweets.gaps({ inner = 20, outer = 21 })",
+        )?;
+        std::fs::write(&user, "sweets.gaps({ inner = user_gap })")?;
+
+        let loaded = load_paths(user.clone(), Some(system.clone()))?;
+        let gaps = loaded.config().gaps();
+        assert_eq!(gaps.inner(), 30);
+        assert_eq!(gaps.outer(), Edges::uniform(21));
+        assert!(gaps.smart());
+        let sources = loaded
+            .source_graph()
+            .sources()
+            .iter()
+            .map(crate::ConfigSource::observed)
+            .collect::<Vec<_>>();
+        assert_eq!(sources, [&system, &managed, &user]);
+
+        std::fs::remove_file(&user)?;
+        let loaded = load_paths(user, Some(system.clone()))?;
+        assert_eq!(loaded.config().gaps().inner(), 20);
+        assert_eq!(loaded.path(), system);
+        Ok(())
     }
 
     /// a per-test temporary directory, removed when the guard drops

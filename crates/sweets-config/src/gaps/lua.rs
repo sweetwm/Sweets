@@ -13,6 +13,13 @@ pub(crate) const TABLE: &str = "gaps";
 const INNER: &str = "inner";
 const OUTER: &str = "outer";
 const SMART: &str = "smart";
+const MANAGED_FIELDS: [&str; 3] = [INNER, OUTER, SMART];
+
+#[derive(Clone, Copy)]
+pub(crate) enum Fields {
+    All,
+    Managed,
+}
 
 pub(crate) fn schema() -> Value {
     let defaults = GapsConfig::default();
@@ -40,6 +47,7 @@ pub(crate) fn install(
     lua: &Lua,
     sweets: &Table,
     candidate: Rc<RefCell<Candidate>>,
+    fields: Fields,
 ) -> mlua::Result<()> {
     sweets.set(
         TABLE,
@@ -49,30 +57,32 @@ pub(crate) fn install(
                 return Err(schema_error("sweets.gaps may be declared only once"));
             }
             candidate.gaps_seen = true;
-            parse(table, &mut candidate.config)
+            parse(table, &mut candidate.config, fields)
         })?,
     )
 }
 
-fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
-    for_each_field(table, TABLE, |key, value| match key.as_str() {
-        INNER => {
-            let gap = integer_value(value, "gaps.inner", 0, i32::from(GapsConfig::MAX))?;
-            config.gaps_mut().set_inner(gap as u16);
-            Ok(())
+fn parse(table: Table, config: &mut crate::Config, fields: Fields) -> mlua::Result<()> {
+    for_each_field(table, TABLE, |key, value| {
+        let key = key.as_str();
+        if matches!(fields, Fields::Managed) && !MANAGED_FIELDS.contains(&key) {
+            return Err(schema_error(format!(
+                "gaps field `{key}` is unavailable in managed settings"
+            )));
         }
-        OUTER => {
-            config
+        match key {
+            INNER => {
+                let gap = integer_value(value, "gaps.inner", 0, i32::from(GapsConfig::MAX))?;
+                config.gaps_mut().set_inner(gap as u16);
+            }
+            OUTER => config
                 .gaps_mut()
-                .set_outer(edges_value(value, "gaps.outer")?);
-            Ok(())
-        }
-        SMART => {
-            config
+                .set_outer(edges_value(value, "gaps.outer")?),
+            SMART => config
                 .gaps_mut()
-                .set_smart(boolean_value(value, "gaps.smart")?);
-            Ok(())
+                .set_smart(boolean_value(value, "gaps.smart")?),
+            _ => return Err(schema_error(format!("unknown gaps field `{key}`"))),
         }
-        _ => Err(schema_error(format!("unknown gaps field `{key}`"))),
+        Ok(())
     })
 }
