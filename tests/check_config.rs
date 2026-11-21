@@ -54,6 +54,89 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn dump_config_schema_is_offline_and_matches_gap_validation() -> Result<(), Box<dyn Error>> {
+    let fixture = Fixture::new()?;
+    fixture.write(
+        "user-config/sweets/sweets.lua",
+        "sweets.gaps({ inner = -1 })",
+    )?;
+    let executable = Path::new(env!("CARGO_BIN_EXE_sweets"));
+    let check = fixture.run(executable, None)?;
+    assert!(!check.status.success());
+    assert!(String::from_utf8(check.stderr)?.contains("gaps.inner"));
+
+    let runtime_dir = fixture.0.join("runtime");
+    fs::create_dir(&runtime_dir)?;
+    let output = Command::new(executable)
+        .arg("--dump-config-schema")
+        .env("XDG_CONFIG_HOME", fixture.0.join("user-config"))
+        .env("XDG_RUNTIME_DIR", runtime_dir)
+        .env("SWEETS_BACKEND", "invalid")
+        .env_remove("SWEETS_SOCKET")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .env_remove("DISPLAY")
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+
+    let schema: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(schema["schema_version"], 1);
+    assert_eq!(schema["sweets_version"], env!("CARGO_PKG_VERSION"));
+    let fields = &schema["tables"]["gaps"]["fields"];
+    assert_eq!(fields["inner"]["type"], "integer");
+    assert_eq!(fields["outer"]["type"], "edges");
+    assert_eq!(fields["smart"]["type"], "boolean");
+    let defaults = sweets_config::GapsConfig::default();
+    let outer = defaults.outer();
+    assert_eq!(fields["inner"]["default"], defaults.inner());
+    assert_eq!(
+        fields["outer"]["default"],
+        serde_json::json!({
+            "top": outer.top(), "bottom": outer.bottom(), "left": outer.left(), "right": outer.right(),
+        })
+    );
+    assert_eq!(fields["smart"]["default"], defaults.smart());
+    assert_eq!(fields["inner"]["min"], 0);
+    assert_eq!(fields["outer"]["min"], 0);
+
+    let inner_max = fields["inner"]["max"]
+        .as_u64()
+        .ok_or("missing inner maximum")?;
+    let outer_max = fields["outer"]["max"]
+        .as_u64()
+        .ok_or("missing outer maximum")?;
+    let source = format!(
+        "sweets.gaps({{ inner = {inner_max}, outer = {{ top = 1, bottom = 2, left = 3, right = {outer_max} }}, smart = true }})"
+    );
+    let config = sweets_config::load_source("schema.lua", source.as_bytes())?;
+    let gaps = config.gaps();
+    let outer = gaps.outer();
+    assert_eq!(u64::from(gaps.inner()), inner_max);
+    assert_eq!([outer.top(), outer.bottom(), outer.left()], [1, 2, 3]);
+    assert_eq!(u64::from(outer.right()), outer_max);
+    assert!(gaps.smart());
+
+    for (edit, field) in [
+        (format!("inner = {}", inner_max + 1), "gaps.inner"),
+        (
+            format!("outer = {{ right = {} }}", outer_max + 1),
+            "gaps.outer.right",
+        ),
+    ] {
+        let source = format!("sweets.gaps({{ {edit} }})");
+        let error = sweets_config::load_source("schema.lua", source.as_bytes())
+            .expect_err("value above the schema maximum should fail");
+        assert!(error.to_string().contains(field), "{error}");
+    }
+    Ok(())
+}
+
+#[test]
 fn check_config_reports_layered_and_explicit_sources_and_failure_origin()
 -> Result<(), Box<dyn Error>> {
     let fixture = Fixture::new()?;

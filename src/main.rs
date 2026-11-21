@@ -56,6 +56,13 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         cli::Command::CheckConfig(path) => return check_config(path),
+        cli::Command::DumpConfigSchema => {
+            println!(
+                "{}",
+                sweets_config::config_schema(env!("CARGO_PKG_VERSION"))
+            );
+            return ExitCode::SUCCESS;
+        }
         cli::Command::InitConfig(path) => return init_config(path),
         cli::Command::Msg(arguments) => return ipc::client::run(arguments),
         cli::Command::Run { socket } => socket,
