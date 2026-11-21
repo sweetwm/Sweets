@@ -25,6 +25,7 @@ uniform float tint;
 #endif
 
 uniform float sweets_scale;
+uniform float behind_opaque_border;
 uniform vec2 shape_size;
 uniform vec4 corner_radius;
 uniform mat3 input_to_shape;
@@ -47,7 +48,8 @@ void main() {
     if (shape.x < 0.0 || 1.0 < shape.x || shape.y < 0.0 || 1.0 < shape.y) {
         color = vec4(0.0);
     } else {
-        color *= sweets_rounding_alpha(shape.xy * shape_size, shape_size, corner_radius);
+        float coverage = sweets_rounding_alpha(shape.xy * shape_size, shape_size, corner_radius);
+        color *= behind_opaque_border == 1.0 ? float(coverage > 0.0) : coverage;
     }
 
     color *= alpha;

@@ -21,6 +21,7 @@ uniform vec2 clip_offset;
 uniform vec2 clip_size;
 uniform vec4 clip_radius;
 uniform float sweets_scale;
+uniform float behind_opaque_border;
 uniform float noise;
 uniform float saturation;
 uniform float brightness;
@@ -62,6 +63,8 @@ void main() {
         return;
     }
     mask *= sweets_rounding_alpha(clip_local, clip_size, clip_radius);
+    if (behind_opaque_border == 1.0)
+        mask = float(mask > 0.0);
     // every step is linear in the colour, so it applies to premultiplied
     // values directly with half alpha as mid-grey
     if (color_enabled == 1.0 && color.a > 0.0) {

@@ -220,6 +220,61 @@ fn border_preparation_role(
     }
 }
 
+fn opaque_window_ring<'a>(
+    surface: &SceneSurface,
+    queue: &'a VecDeque<SceneElement>,
+    output: SceneOutput<'_>,
+) -> Option<&'a SceneBorder> {
+    let SceneViewImage::Refresh(owner) = surface.image else {
+        return None;
+    };
+    let rounding = surface.rounding?;
+    let below_surface = queue.front()?;
+    if (surface.protocol_blur.is_some() || matches!(below_surface, SceneElement::Blur(_)))
+        && !output.geometry.contains_rect(rounding.geometry)
+    {
+        return None;
+    }
+    let next = match below_surface {
+        SceneElement::Blur(blur)
+            if blur.geometry == rounding.geometry && blur.radius == rounding.radius =>
+        {
+            queue.get(1)?
+        }
+        next => next,
+    };
+    let SceneElement::Border(border) = next else {
+        return None;
+    };
+    let matched = border.snapshot_owner == Some(owner)
+        && border.primary
+        && border.kind == crate::shell::SceneFillKind::Ring
+        && border.clip.is_none()
+        && border.content == rounding.geometry
+        && border.content_radius == rounding.radius
+        && border.outer_radius.is_none()
+        && border.fill.stops().iter().all(|stop| stop[3] == 1.0)
+        && next.visible_on_output(output.name, output.geometry);
+    if !matched {
+        return None;
+    }
+    let inset = Point::from((border.width, border.width));
+    if border.shape.loc + inset != border.content.loc
+        || border.shape.size.to_point() - inset - inset != border.content.size.to_point()
+    {
+        return None;
+    }
+    let outer = physical_rect_from_rounded_edges(border.shape, output.geometry, output.scale);
+    let inner = physical_rect_from_rounded_edges(border.content, output.geometry, output.scale);
+    let near = inner.loc - outer.loc;
+    let far = outer.size.to_point() - near - inner.size.to_point();
+    let width = f64::from(border.width) * output.scale;
+    let x_deficit = (width - f64::from(near.x.min(far.x))).max(0.0);
+    let y_deficit = (width - f64::from(near.y.min(far.y))).max(0.0);
+    // Endpoint rounding can bring the two one-pixel ramps together.
+    (width - x_deficit.hypot(y_deficit) >= 1.0).then_some(border)
+}
+
 /// prepares one shaped fill
 fn prepare_border_element(
     renderer: &mut GlesRenderer,
@@ -728,6 +783,7 @@ impl OutputSceneRenderer {
         }
         let snapshot_space: SnapshotOutputSpace = output.into();
         let mut queue = scene.iter().cloned().collect::<VecDeque<_>>();
+        let mut foreground_ring = None;
         while let Some(element) = queue.pop_front() {
             // transition ownership survives output clipping, including a slide
             // whose curve can bring its frozen image back onto the output.
@@ -794,7 +850,11 @@ impl OutputSceneRenderer {
                             &snapshot_space,
                             optimized,
                         );
-                        elements.push(element.into());
+                        elements.push(
+                            element
+                                .behind_opaque_border(foreground_ring.is_some())
+                                .into(),
+                        );
                     }
                 }
                 SceneElement::CloseFade(close) => {
@@ -895,9 +955,17 @@ impl OutputSceneRenderer {
                         elements.push(wallpaper);
                         continue;
                     }
-                    if let Ok(Some(prepared)) =
-                        prepare_border_element(renderer, &self.fill_pixel, border, output)
-                    {
+                    let (insert_at, prepared) =
+                        match foreground_ring.take_if(|(id, _, _)| id == &border.id) {
+                            Some((_, index, prepared)) => (Some(index), Some(prepared)),
+                            None => (
+                                None,
+                                prepare_border_element(renderer, &self.fill_pixel, border, output)
+                                    .ok()
+                                    .flatten(),
+                            ),
+                        };
+                    if let Some(prepared) = prepared {
                         snapshot_refresh.cache_border(
                             border.snapshot_owner,
                             border.clone(),
@@ -907,7 +975,11 @@ impl OutputSceneRenderer {
                             prepared.outer_radius,
                             prepared.ring,
                         );
-                        elements.extend(clipped_fill(prepared.element, border.clip, output));
+                        if let Some(index) = insert_at {
+                            elements.insert(index, prepared.element.into());
+                        } else {
+                            elements.extend(clipped_fill(prepared.element, border.clip, output));
+                        }
                     }
                 }
                 SceneElement::Solid(solid) => elements.push(
@@ -953,6 +1025,7 @@ impl OutputSceneRenderer {
                     }
                 }
                 SceneElement::Surface(surface) => {
+                    foreground_ring = None;
                     let clip = surface
                         .clip
                         .unwrap_or(output.geometry)
@@ -1040,18 +1113,33 @@ impl OutputSceneRenderer {
                         );
                         (shape, fitted_radius(rounding.radius, shape.size))
                     });
-                    let (surface_shader, color_shader, _) = if rounding.is_some() {
+                    let (surface_shader, color_shader, border_shader) = if rounding.is_some() {
                         shaders(renderer)
                     } else {
                         (None, None, None)
                     };
-                    let converted_shader = if rounding.is_some()
-                        && surface_nodes.iter().any(|node| node.surface.is_converted())
-                    {
+                    let has_conversion = rounding.is_some()
+                        && surface_nodes.iter().any(|node| node.surface.is_converted());
+                    let converted_shader = if has_conversion {
                         color::ConvertPrograms::get(renderer).map(|programs| programs.rounded)
                     } else {
                         None
                     };
+                    // The opaque ring supplies the only antialiasing at the shared edge.
+                    foreground_ring = opaque_window_ring(surface, &queue, output)
+                        .filter(|_| {
+                            surface_shader.is_some()
+                                && color_shader.is_some()
+                                && border_shader.is_some()
+                                && (!has_conversion || converted_shader.is_some())
+                        })
+                        .and_then(|border| {
+                            let prepared =
+                                prepare_border_element(renderer, &self.fill_pixel, border, output)
+                                    .ok()??;
+                            Some((border.id.clone(), elements.len(), prepared))
+                        });
+                    let behind_opaque_border = foreground_ring.is_some();
                     for node in surface_nodes {
                         let element = node.surface;
                         let rendered = (|| {
@@ -1076,7 +1164,7 @@ impl OutputSceneRenderer {
                                         radius,
                                         shader,
                                         converted_shader.clone(),
-                                    );
+                                    ).behind_opaque_border(behind_opaque_border);
                                     if contained {
                                         return Some(if full_commit_damage {
                                             FullCommitDamage::new(rounded).into()
@@ -1120,7 +1208,7 @@ impl OutputSceneRenderer {
                                             radius,
                                             output.scale,
                                             shader,
-                                        );
+                                        ).behind_opaque_border(behind_opaque_border);
                                         if contained {
                                             return Some(rounded.into());
                                         }
@@ -1147,7 +1235,7 @@ impl OutputSceneRenderer {
                             elements.push(rendered);
                         }
                         if let Some(effect) = node.blur {
-                            elements.push(effect.into());
+                            elements.push(effect.behind_opaque_border(behind_opaque_border).into());
                         }
                     }
                 }
