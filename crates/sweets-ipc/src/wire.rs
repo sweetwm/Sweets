@@ -511,6 +511,46 @@ mod tests {
     }
 
     #[test]
+    fn config_settings_round_trip_preserves_masked_values_and_absence() {
+        let request = crate::Request {
+            version: crate::PROTOCOL_VERSION,
+            id: 4,
+            request: crate::RequestKind::ConfigSettings,
+        };
+        let request_json = encode_request(&request).expect("settings request should serialize");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&request_json).expect("valid JSON"),
+            serde_json::json!({"version": crate::PROTOCOL_VERSION, "id": 4, "request": "config_settings"}),
+        );
+        for settings in [
+            serde_json::json!({
+                "accepted_generation": 3,
+                "managed_revision": "ab".repeat(32),
+                "gaps": {
+                    "inner": {"value": 14, "source": "user", "managed_value": 10},
+                    "outer": {"value": {"top": 0, "bottom": 2, "left": 3, "right": 4}, "source": "installed", "managed_value": null},
+                    "smart": {"value": false, "source": "builtin", "managed_value": null}
+                }
+            }),
+            serde_json::Value::Null,
+        ] {
+            let payload = serde_json::json!({"type": "config_settings", "data": settings});
+            let value =
+                serde_json::from_value(payload.clone()).expect("settings fixture should decode");
+            let response = Response::success(4, value);
+            let response_json =
+                encode_response(&response).expect("settings response should serialize");
+            assert_eq!(
+                decode_response(&response_json).expect("settings response should decode"),
+                response
+            );
+            let encoded: serde_json::Value =
+                serde_json::from_slice(&response_json).expect("valid JSON");
+            assert_eq!(encoded["outcome"]["value"], payload);
+        }
+    }
+
+    #[test]
     fn window_appearance_round_trip_preserves_policy_and_rejects_nested_unknown_fields() {
         let snapshot: crate::WindowAppearanceSnapshot = serde_json::from_value(serde_json::json!({
             "window": 42, "generation": 7, "identity": null,

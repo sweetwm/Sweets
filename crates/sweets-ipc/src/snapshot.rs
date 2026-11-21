@@ -813,6 +813,50 @@ pub struct ConfigSnapshot {
     pub watch: ConfigWatchSnapshot,
 }
 
+/// settings from the last accepted configuration generation
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigSettingsSnapshot {
+    pub accepted_generation: u64,
+    /// lowercase SHA-256 of the accepted managed file bytes, or null if absent
+    pub managed_revision: Option<String>,
+    pub gaps: ConfigGapSettings,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigGapSettings {
+    pub inner: ConfigSetting<u16>,
+    pub outer: ConfigSetting<ConfigEdges>,
+    pub smart: ConfigSetting<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigEdges {
+    pub top: u16,
+    pub bottom: u16,
+    pub left: u16,
+    pub right: u16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigSetting<T> {
+    pub value: T,
+    pub source: ConfigSettingSource,
+    pub managed_value: Option<T>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfigSettingSource {
+    Builtin,
+    Installed,
+    Managed,
+    User,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigSourceSnapshot {

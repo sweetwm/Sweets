@@ -335,6 +335,9 @@ impl State {
                 self.active_config
                     .ipc_snapshot(self.config_watcher.ipc_snapshot()),
             )),
+            RequestKind::ConfigSettings => Ok(ResponseData::ConfigSettings(
+                self.active_config.ipc_settings(),
+            )),
             RequestKind::Status => {
                 let runtime = self.ipc_runtime_status();
                 Ok(ResponseData::Status(StatusSnapshot {

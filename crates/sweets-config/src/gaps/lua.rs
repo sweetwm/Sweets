@@ -57,12 +57,15 @@ pub(crate) fn install(
                 return Err(schema_error("sweets.gaps may be declared only once"));
             }
             candidate.gaps_seen = true;
-            parse(table, &mut candidate.config, fields)
+            parse(table, &mut candidate, fields)
         })?,
     )
 }
 
-fn parse(table: Table, config: &mut crate::Config, fields: Fields) -> mlua::Result<()> {
+fn parse(table: Table, candidate: &mut Candidate, fields: Fields) -> mlua::Result<()> {
+    let layer = candidate.layer;
+    let gaps = candidate.config.gaps_mut();
+    let settings = &mut candidate.settings;
     for_each_field(table, TABLE, |key, value| {
         let key = key.as_str();
         if matches!(fields, Fields::Managed) && !MANAGED_FIELDS.contains(&key) {
@@ -72,15 +75,20 @@ fn parse(table: Table, config: &mut crate::Config, fields: Fields) -> mlua::Resu
         }
         match key {
             INNER => {
-                let gap = integer_value(value, "gaps.inner", 0, i32::from(GapsConfig::MAX))?;
-                config.gaps_mut().set_inner(gap as u16);
+                let gap = integer_value(value, "gaps.inner", 0, i32::from(GapsConfig::MAX))? as u16;
+                gaps.set_inner(gap);
+                settings.gaps_inner.assign(layer, gap);
             }
-            OUTER => config
-                .gaps_mut()
-                .set_outer(edges_value(value, "gaps.outer")?),
-            SMART => config
-                .gaps_mut()
-                .set_smart(boolean_value(value, "gaps.smart")?),
+            OUTER => {
+                let outer = edges_value(value, "gaps.outer")?;
+                gaps.set_outer(outer);
+                settings.gaps_outer.assign(layer, outer);
+            }
+            SMART => {
+                let smart = boolean_value(value, "gaps.smart")?;
+                gaps.set_smart(smart);
+                settings.gaps_smart.assign(layer, smart);
+            }
             _ => return Err(schema_error(format!("unknown gaps field `{key}`"))),
         }
         Ok(())

@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
-use sweets_config::{Config, ConfigError, ConfigOrigin, ConfigSourceGraph};
+use sweets_config::{Config, ConfigError, ConfigOrigin, ConfigSourceGraph, SettingsMetadata};
 
 pub(crate) mod artwork;
 pub(crate) mod init;
+mod settings;
 mod watch;
 mod worker;
 
@@ -12,6 +13,7 @@ pub(crate) use worker::{ReloadResult, ReloadWorker};
 
 pub(crate) struct StartupConfig {
     config: Config,
+    settings: SettingsMetadata,
     artwork: Option<artwork::Artwork>,
     path: PathBuf,
     origin: ActiveConfigOrigin,
@@ -31,6 +33,7 @@ impl StartupConfig {
         let mut watch_paths = load.watch_paths().to_vec();
         let retry_paths = load.source_graph().retry_paths();
         let source_graph = load.source_graph().clone();
+        let settings = load.settings_metadata().clone();
         let config = load.into_config();
         let artwork = match artwork::load(&config, &path, &mut watch_paths) {
             Ok(artwork) => artwork,
@@ -41,6 +44,7 @@ impl StartupConfig {
         };
         Self {
             config,
+            settings,
             artwork,
             path,
             origin,
@@ -66,6 +70,7 @@ impl StartupConfig {
         });
         Self {
             config,
+            settings: SettingsMetadata::default(),
             artwork,
             path,
             origin: ActiveConfigOrigin::ErrorDefaults,
@@ -99,6 +104,7 @@ impl StartupConfig {
 
 pub(crate) struct ActiveConfig {
     current: Config,
+    settings: SettingsMetadata,
     artwork: Option<artwork::Artwork>,
     latest_requested: u64,
     completed_generation: u64,
@@ -119,6 +125,7 @@ impl ActiveConfig {
     pub(crate) fn new(current: Config) -> Self {
         Self {
             current,
+            settings: SettingsMetadata::default(),
             artwork: None,
             latest_requested: 0,
             completed_generation: 0,
@@ -138,6 +145,7 @@ impl ActiveConfig {
     pub(crate) fn from_startup(startup: &StartupConfig) -> Self {
         Self {
             current: startup.config.clone(),
+            settings: startup.settings.clone(),
             artwork: startup.artwork.clone(),
             latest_requested: 0,
             completed_generation: 0,
@@ -221,6 +229,7 @@ impl ActiveConfig {
         visible_desktop_changed: bool,
     ) {
         self.current = candidate.config;
+        self.settings = candidate.settings;
         self.artwork = candidate.artwork;
         self.accepted_generation = Some(generation);
         self.source_graph = candidate.source_graph;
@@ -366,6 +375,7 @@ pub(crate) struct ReloadCandidate {
     path: PathBuf,
     origin: ConfigOrigin,
     config: Config,
+    settings: SettingsMetadata,
     artwork: Option<artwork::Artwork>,
     watch_paths: Vec<PathBuf>,
     source_graph: ConfigSourceGraph,
@@ -400,7 +410,7 @@ impl ReloadCandidate {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use sweets_config::{ConfigErrorKind, ConfigOrigin, ConfigSourceGraph};
+    use sweets_config::{ConfigErrorKind, ConfigOrigin, ConfigSourceGraph, SettingsMetadata};
 
     use super::{ActiveConfig, ReloadCandidate, ReloadDecision, ReloadResult, StartupConfig};
 
@@ -419,6 +429,11 @@ mod tests {
             sweets_config::ConfigBackend::Native,
         );
 
+        assert!(
+            ActiveConfig::from_startup(&startup)
+                .ipc_settings()
+                .is_none()
+        );
         assert!(startup.config().general().focus_cross_monitor());
         assert!(startup.config().general().move_cross_monitor());
         assert!(startup.config().general().drag_center_cursor());
@@ -637,13 +652,12 @@ mod tests {
         );
 
         let equivalent = active.begin_reload();
+        let mut equivalent_candidate = animation_candidate(true, 480);
+        equivalent_candidate.settings.managed_revision = Some("ab".repeat(32));
         let ReloadDecision::Candidate {
             generation,
             candidate,
-        } = active.consider(ReloadResult::success(
-            equivalent,
-            animation_candidate(true, 480),
-        ))
+        } = active.consider(ReloadResult::success(equivalent, equivalent_candidate))
         else {
             panic!("equivalent valid candidate should still be offered");
         };
@@ -651,6 +665,9 @@ mod tests {
         let snapshot = active.ipc_snapshot(super::ConfigWatcher::disabled().ipc_snapshot());
         assert_eq!(snapshot.generation, equivalent);
         assert!(snapshot.last_error.is_none());
+        let settings = active.ipc_settings().expect("settings must be accepted");
+        assert_eq!(settings.accepted_generation, equivalent);
+        assert_eq!(settings.managed_revision, Some("ab".repeat(32)));
     }
 
     fn candidate(background: &str) -> ReloadCandidate {
@@ -661,6 +678,7 @@ mod tests {
             path: PathBuf::from("candidate.lua"),
             origin: ConfigOrigin::File,
             config,
+            settings: SettingsMetadata::default(),
             artwork: None,
             watch_paths: vec![PathBuf::from("candidate.lua")],
             source_graph: ConfigSourceGraph::default(),
@@ -677,6 +695,7 @@ mod tests {
             path: PathBuf::from("candidate.lua"),
             origin: ConfigOrigin::File,
             config,
+            settings: SettingsMetadata::default(),
             artwork: None,
             watch_paths: vec![PathBuf::from("candidate.lua")],
             source_graph: ConfigSourceGraph::default(),

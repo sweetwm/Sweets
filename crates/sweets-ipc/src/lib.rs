@@ -29,7 +29,8 @@ pub use event::{
 };
 pub use snapshot::{
     AccelCurve, AccelProfile, AdaptiveSyncMode, BackendSnapshot, BindingContext, BindingEdge,
-    BindingSnapshot, BindsSnapshot, Capabilities, ClickMethod, ConfigOrigin, ConfigSnapshot,
+    BindingSnapshot, BindsSnapshot, Capabilities, ClickMethod, ConfigEdges, ConfigGapSettings,
+    ConfigOrigin, ConfigSetting, ConfigSettingSource, ConfigSettingsSnapshot, ConfigSnapshot,
     ConfigSourceSnapshot, ConfigWatchCoverage, ConfigWatchSnapshot, CornerRadiusSnapshot,
     CursorPlane, ExcludedRuleSnapshot, ExplicitSyncSnapshot, FrameClockSnapshot,
     InputActivitySnapshot, InputCapabilities, InputEnabled, InputSettings, InputSnapshot,
@@ -53,7 +54,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 92;
+pub const PROTOCOL_VERSION: u16 = 93;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
@@ -138,6 +139,7 @@ pub enum RequestKind {
     Frames,
     Frame(OutputId),
     Config,
+    ConfigSettings,
     Status,
     Xwayland,
     Binds(BindsQuery),
@@ -518,6 +520,7 @@ pub enum ResponseData {
     Frames(Vec<FrameClockSnapshot>),
     Frame(FrameClockSnapshot),
     Config(ConfigSnapshot),
+    ConfigSettings(Option<ConfigSettingsSnapshot>),
     Status(StatusSnapshot),
     Xwayland(XWaylandSnapshot),
     Binds(BindsSnapshot),

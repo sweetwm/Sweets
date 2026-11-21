@@ -5,9 +5,10 @@ use std::{
 };
 
 use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
+use sha2::{Digest, Sha256};
 
 use crate::{
-    Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, Rgba,
+    Config, ConfigError, ConfigErrorKind, ConfigLayer, ConfigSourceGraph, Rgba, SettingsMetadata,
     binding::BindingBuilder,
     include::{SourceLoader, has_managed_marker},
     layer_rule::LayerRuleBuilder,
@@ -23,6 +24,8 @@ const STRING_LIMIT_BYTES: usize = 256;
 #[derive(Default)]
 pub(crate) struct Candidate {
     pub(crate) config: Config,
+    pub(crate) layer: ConfigLayer,
+    pub(crate) settings: SettingsMetadata,
     general_seen: bool,
     native_seen: bool,
     xwayland_seen: bool,
@@ -202,14 +205,15 @@ pub(crate) fn evaluate_layers(
 }
 
 pub(crate) struct FileEvaluation {
-    pub(crate) outcome: Result<Config, ConfigError>,
+    pub(crate) outcome: Result<(Config, SettingsMetadata), ConfigError>,
     pub(crate) graph: ConfigSourceGraph,
     pub(crate) managed_watch_paths: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum FileRoot<'a> {
-    Lua(&'a Path),
+    Installed(&'a Path),
+    User(&'a Path),
     Managed {
         live: &'a Path,
         candidate: Option<&'a Path>,
@@ -219,8 +223,16 @@ pub(crate) enum FileRoot<'a> {
 impl<'a> FileRoot<'a> {
     fn path(self) -> &'a Path {
         match self {
-            Self::Lua(path) => path,
+            Self::Installed(path) | Self::User(path) => path,
             Self::Managed { live, candidate } => candidate.unwrap_or(live),
+        }
+    }
+
+    fn layer(self) -> ConfigLayer {
+        match self {
+            Self::Installed(_) => ConfigLayer::Installed,
+            Self::User(_) => ConfigLayer::User,
+            Self::Managed { .. } => ConfigLayer::Managed,
         }
     }
 }
@@ -241,7 +253,7 @@ pub(crate) fn evaluate_files(
                     .verify_unchanged()
                     .map_err(|error| source_error(root.path(), error))?;
             }
-            Ok(Config::default_for(backend))
+            Ok((Config::default_for(backend), SettingsMetadata::default()))
         }
     });
     let sources = sources.borrow();
@@ -282,20 +294,25 @@ fn evaluate_file_roots(
     first_path: &Path,
     sources: Rc<RefCell<SourceLoader>>,
     backend: crate::ConfigBackend,
-) -> Result<Config, ConfigError> {
+) -> Result<(Config, SettingsMetadata), ConfigError> {
     let (lua, candidate) = prepare(first_path, Some(Rc::clone(&sources)), backend)?;
     let mut root_paths = Vec::with_capacity(roots.len());
     for (index, root) in roots.iter().copied().enumerate() {
         let path = root.path();
-        if index > 0 {
-            candidate.borrow_mut().begin_layer();
+        let layer = root.layer();
+        {
+            let mut candidate = candidate.borrow_mut();
+            if index > 0 {
+                candidate.begin_layer();
+            }
+            candidate.layer = layer;
         }
         let source = sources
             .borrow_mut()
             .enter_root(path)
             .map_err(|error| source_error(path, error))?;
         root_paths.push(source.canonical.clone());
-        let execution = if matches!(root, FileRoot::Managed { .. }) {
+        let execution = if layer == ConfigLayer::Managed {
             evaluate_managed(&source.canonical, &source.bytes, Rc::clone(&candidate))
         } else {
             execute_chunk(&lua, &source.canonical, &source.bytes)
@@ -315,6 +332,10 @@ fn evaluate_file_roots(
             };
             return Err(error_with_root(kind, first_path, &failure, error));
         }
+        if layer == ConfigLayer::Managed {
+            candidate.borrow_mut().settings.managed_revision =
+                Some(format!("{:x}", Sha256::digest(&source.bytes)));
+        }
         sources.borrow_mut().leave();
     }
     sources
@@ -332,7 +353,8 @@ fn evaluate_file_roots(
             .unwrap_or(fallback)
     })?;
     drop(lua);
-    Ok(config)
+    let settings = std::mem::take(&mut candidate.borrow_mut().settings);
+    Ok((config, settings))
 }
 
 fn execute_chunk(lua: &Lua, path: &Path, bytes: &[u8]) -> mlua::Result<()> {
@@ -378,6 +400,7 @@ fn prepare(
     let lua = sandbox().map_err(|error| invalid(first_path, error))?;
     let candidate = Rc::new(RefCell::new(Candidate {
         config: Config::default_for(backend),
+        layer: ConfigLayer::User,
         sources: sources.clone(),
         ..Candidate::default()
     }));

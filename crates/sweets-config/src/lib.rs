@@ -39,6 +39,7 @@ pub use tabs::{
 };
 mod scratchpad;
 mod session;
+mod settings;
 mod shadow;
 mod snap;
 mod source;
@@ -150,6 +151,7 @@ pub use scrolling::{
     ScrollingOverride, SingleColumn, StripDirection, StripDirectionPreference,
 };
 pub use session::EnvironmentVariable;
+pub use settings::{ConfigLayer, SettingMetadata, SettingsMetadata};
 pub use shadow::{ShadowConfig, ShadowOffset, ShadowPower, ShadowRange, ShadowScale};
 pub use snap::SnapConfig;
 pub use source::{

@@ -37,6 +37,8 @@ deny = []
 # Smithay and the icon raster dependencies select these older versions; keep newer
 # visible and remove skips as their dependency ranges converge.
 skip = [
+    # SHA-256 still uses the older CPU feature detector.
+    { name = "cpufeatures", version = "=0.2.17" },
     { name = "linux-raw-sys", version = "=0.4.15" },
     { name = "linux-raw-sys", version = "=0.9.4" },
     { name = "rustix", version = "=0.38.44" },

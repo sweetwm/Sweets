@@ -468,6 +468,7 @@ pub(super) fn capabilities() -> Capabilities {
             "frames",
             "frame",
             "config",
+            "config_settings",
             "status",
             "xwayland",
             "binds",
