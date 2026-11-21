@@ -14,6 +14,8 @@
 .Nm sweets
 .Fl -check-config Op Ar path
 .Nm sweets
+.Fl -check-config Fl -managed Ar path
+.Nm sweets
 .Fl -dump-config-schema
 .Nm sweets
 .Fl -init-config Op Ar path
@@ -45,7 +47,11 @@ The options are as follows:
 Check the configuration and exit.
 Without
 .Ar path ,
-check the installed and personal files together.
+check the installed, managed, and personal layers together.
+With a path, check that file on its own.
+.It Fl -check-config Fl -managed Ar path
+Check a generated settings file in place of the saved managed layer.
+This reads the installed and personal layers and leaves all files unchanged.
 .It Fl -dump-config-schema
 Print a versioned JSON description of supported Lua configuration fields and
 built-in defaults, then exit.
@@ -242,7 +248,9 @@ the deadline prints
 Selection keeps keyboard focus and the selected monitor unchanged.
 It is unavailable during screen lock or another input grab.
 .Sh CONFIGURATION
-Sweets loads the installed defaults first, then the personal file on top.
+Sweets loads the installed defaults, optional generated
+.Pa managed.lua ,
+and the personal file in that order.
 Put only the values you want to change in the personal file.
 Sweets reloads it on save.
 If it has an error, Sweets keeps the last working configuration and shows
