@@ -33,7 +33,7 @@ sweets.xwayland({
 -- === General === --
 --
 sweets.general({
-    -- quit_timeout = 30, -- Seconds to wait for a polite quit.
+    quit_timeout = 30,
     icon_theme = "hicolor",
     insert_hint = false,
     mod_key = "SUPER",
@@ -55,10 +55,10 @@ sweets.general({
 sweets.layout({
     master = 50,
     default = "tile",
-    -- maximize = "edges", -- Fill the work area without gaps or decorations.
+    maximize = "edges",
     master_count = 1,
     center_when_single_stack = false,
-    master_position = "left", -- "auto" puts the master at the top in portrait.
+    master_position = "left",
     new_window = "after_focused",
     reorder_ratio = 0.3,
     floating_placement = "center",
@@ -134,8 +134,6 @@ sweets.pointer({
     hide_when_following = false,
 })
 
--- sweets.hot_corner("top-left", "toggle_overview", nil, { delay = 300 })
-
 sweets.keyboard({
     repeat_delay = 200,
     repeat_rate = 25,
@@ -155,20 +153,11 @@ sweets.scrolling({
     drag_edge_scroll = false,
     single_column = "fill",
     narrow_strip = "center",
-    direction = "right", -- "auto" grows the strip down in portrait.
+    direction = "auto",
 })
-
--- sweets.bind("MOD+Alt+Home", "move_column_first")
--- sweets.bind("MOD+Ctrl+2", "focus_column", 2)
--- sweets.bind("MOD+Alt+C", "center_visible_columns")
--- sweets.bind_scroll("MOD+Alt+ScrollDown", "strip_step", "next")
--- sweets.bind_scroll("MOD+Alt+ScrollUp", "strip_step", "prev")
--- sweets.bind("MOD+Alt+F9", "strip_step", "next")
--- sweets.bind("MOD+Alt+F10", "strip_step", "prev")
 
 -- === Window groups and tabs ===
 sweets.tabs({
-    -- position = "bottom", -- Put the tab bar below the window.
     height = 34,
     new_window = "group",
     new_tab_position = "next",
@@ -193,16 +182,6 @@ sweets.tabs({
 
 -- === Bindings ===
 
--- Open new windows floating on the current numbered workspace
--- sweets.bind("MOD+Alt+F", "toggle_open_as_floating")
-
--- Temporarily turn all monitors or one connector off and back on.
--- sweets.bind("MOD+F12", "monitor_power", "toggle", { monitor = "all" })
--- sweets.bind("MOD+Shift+F12", "monitor_power", "toggle", { monitor = "DP-2" })
-
--- Tint regions red when the display redraws them.
--- sweets.bind("MOD+Alt+D", "toggle_debug_damage")
-
 -- Maximize / minimize window
 sweets.bind("MOD+Shift+F", "toggle_maximize")
 sweets.bind("MOD+M", "minimize")
@@ -223,12 +202,6 @@ sweets.bind("MOD+Shift+Up", "move_up")
 sweets.bind("MOD+Shift+Down", "move_down")
 
 -- Workspace
--- sweets.workspace(2, { layout = "tile", master = 65, master_count = 2, master_position = "top" })
--- sweets.workspace(5, { layout = "scrolling", direction = "down" })
--- sweets.workspace(7, { layout = "scrolling", direction = "auto" })
--- A workspace's scrolling fields override the monitor and global defaults.
--- sweets.monitor("DP-1", { scrolling = { column_width = 0.333, column_widths = { 0.25, 0.333, 0.5 } } })
--- sweets.workspace(8, { layout = "scrolling", scrolling = { column_width = 0.75, focus = "center" } })
 for _, binding in ipairs({
     { "H",     "left" },
     { "L",     "right" },
@@ -251,10 +224,6 @@ end
 
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
-
--- Override general.workspace_move_follow for one binding.
--- sweets.bind("MOD+Ctrl+3", "workspace_move", 3, { follow = true })
--- sweets.bind("MOD+Ctrl+Shift+3", "workspace_move", 3, { follow = false })
 
 -- Special Workspace
 sweets.bind("MOD+S", "special_toggle")
@@ -292,10 +261,3 @@ sweets.bind("Alt+Shift+Tab", "tab", "prev")
 
 -- Rofi
 sweets.bind("MOD+d", "spawn", { "rofi", "-show", "drun" })
-
--- Slow touchpad scrolling in Firefox.
--- sweets.window_rule({ app_id = "firefox", touchpad_scroll_factor = 0.6 })
-
--- Omit sensitive windows or notifications from captures.
--- sweets.window_rule({ app_id = "org.keepassxc.KeePassXC", block_out_from = "screen_capture", block_out_style = "hide" })
--- sweets.layer_rule({ namespace = "mako", block_out_from = "screen_capture", block_out_style = "hide" })
