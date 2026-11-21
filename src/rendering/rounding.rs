@@ -38,8 +38,9 @@ pub(super) struct RoundedRenderElement<E> {
     conversion: Option<crate::color::description::Conversion>,
     shape: Rectangle<f64, Logical>,
     radius: [f32; 4],
-    scale: f32,
+    scale: f64,
     input_to_shape: Mat3,
+    behind_opaque_border: bool,
 }
 
 pub(super) type RoundedSurfaceRenderElement =
@@ -56,8 +57,9 @@ pub(super) struct RoundedColorRenderElement {
     geometry: Rectangle<i32, Physical>,
     shape: Rectangle<f64, Logical>,
     radius: [f32; 4],
-    scale: f32,
+    scale: f64,
     program: GlesTexProgram,
+    behind_opaque_border: bool,
 }
 
 #[derive(Debug)]
@@ -71,7 +73,7 @@ pub(super) struct RoundedBorderRenderElement {
     inner_shape: Rectangle<f64, Logical>,
     outer_radius: [f32; 4],
     inner_radius: [f32; 4],
-    scale: f32,
+    scale: f64,
     program: GlesTexProgram,
 }
 
@@ -152,9 +154,15 @@ impl<E: Element> RoundedRenderElement<E> {
             conversion: None,
             shape,
             radius,
-            scale: scale as f32,
+            scale,
             input_to_shape,
+            behind_opaque_border: false,
         }
+    }
+
+    pub(super) fn behind_opaque_border(mut self, enabled: bool) -> Self {
+        self.behind_opaque_border = enabled;
+        self
     }
 }
 
@@ -182,9 +190,15 @@ impl RoundedColorRenderElement {
             geometry,
             shape,
             radius,
-            scale: scale as f32,
+            scale,
             program,
+            behind_opaque_border: false,
         }
+    }
+
+    pub(super) fn behind_opaque_border(mut self, enabled: bool) -> Self {
+        self.behind_opaque_border = enabled;
+        self
     }
 }
 
@@ -216,7 +230,7 @@ impl RoundedBorderRenderElement {
             inner_shape,
             outer_radius,
             inner_radius,
-            scale: scale as f32,
+            scale,
             program,
         }
     }
@@ -293,13 +307,28 @@ where
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let mut uniforms = vec![
-            Uniform::new("sweets_scale", self.scale),
-            Uniform::new(
-                "shape_size",
+        let (scale, size, radius) = if self.behind_opaque_border {
+            let physical = physical_rect_from_precise_rounded_edges(self.shape, self.scale);
+            (
+                1.0,
+                (physical.size.w as f32, physical.size.h as f32),
+                self.radius.map(|radius| radius * self.scale as f32),
+            )
+        } else {
+            (
+                self.scale as f32,
                 (self.shape.size.w as f32, self.shape.size.h as f32),
+                self.radius,
+            )
+        };
+        let mut uniforms = vec![
+            Uniform::new("sweets_scale", scale),
+            Uniform::new(
+                "behind_opaque_border",
+                f32::from(u8::from(self.behind_opaque_border)),
             ),
-            Uniform::new("corner_radius", self.radius),
+            Uniform::new("shape_size", size),
+            Uniform::new("corner_radius", radius),
             matrix_uniform("input_to_shape", self.input_to_shape),
         ];
         if let Some(conversion) = &self.conversion {
@@ -406,13 +435,17 @@ impl RenderElement<GlesRenderer> for RoundedColorRenderElement {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let shape = physical_rect_from_precise_rounded_edges(self.shape, f64::from(self.scale));
-        let element = self.geometry(f64::from(self.scale).into());
+        let shape = physical_rect_from_precise_rounded_edges(self.shape, self.scale);
+        let element = self.geometry(self.scale.into());
         let offset = element.loc - shape.loc;
         frame.override_default_tex_program(
             self.program.clone(),
             vec![
                 Uniform::new("sweets_scale", 1.0_f32),
+                Uniform::new(
+                    "behind_opaque_border",
+                    f32::from(u8::from(self.behind_opaque_border)),
+                ),
                 Uniform::new(
                     "element_size",
                     (element.size.w as f32, element.size.h as f32),
@@ -421,7 +454,7 @@ impl RenderElement<GlesRenderer> for RoundedColorRenderElement {
                 Uniform::new("shape_size", (shape.size.w as f32, shape.size.h as f32)),
                 Uniform::new(
                     "corner_radius",
-                    self.radius.map(|radius| radius * self.scale),
+                    self.radius.map(|radius| radius * self.scale as f32),
                 ),
             ]
             .into_iter()
@@ -450,9 +483,8 @@ impl RenderElement<GlesRenderer> for RoundedBorderRenderElement {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let scale = f64::from(self.scale);
-        let outer = physical_rect_from_precise_rounded_edges(self.outer_shape, scale);
-        let inner = physical_rect_from_precise_rounded_edges(self.inner_shape, scale);
+        let outer = physical_rect_from_precise_rounded_edges(self.outer_shape, self.scale);
+        let inner = physical_rect_from_precise_rounded_edges(self.inner_shape, self.scale);
         let element = self.geometry;
         let offset = element.loc - outer.loc;
         let inner_offset = inner.loc - outer.loc;
@@ -476,11 +508,11 @@ impl RenderElement<GlesRenderer> for RoundedBorderRenderElement {
                 ),
                 Uniform::new(
                     "outer_radius",
-                    self.outer_radius.map(|radius| radius * self.scale),
+                    self.outer_radius.map(|radius| radius * self.scale as f32),
                 ),
                 Uniform::new(
                     "inner_radius",
-                    self.inner_radius.map(|radius| radius * self.scale),
+                    self.inner_radius.map(|radius| radius * self.scale as f32),
                 ),
             ]
             .into_iter()
@@ -580,9 +612,10 @@ pub(super) fn fill_uniforms(fill: BorderFill) -> impl Iterator<Item = Uniform<'s
 }
 
 /// the rounded surface program's own uniforms
-pub(super) fn surface_uniform_names() -> [UniformName<'static>; 4] {
+pub(super) fn surface_uniform_names() -> [UniformName<'static>; 5] {
     [
         UniformName::new("sweets_scale", UniformType::_1f),
+        UniformName::new("behind_opaque_border", UniformType::_1f),
         UniformName::new("shape_size", UniformType::_2f),
         UniformName::new("corner_radius", UniformType::_4f),
         UniformName::new("input_to_shape", UniformType::Matrix3x3),
@@ -624,6 +657,7 @@ pub(super) fn shaders(
             ),
             &[
                 UniformName::new("sweets_scale", UniformType::_1f),
+                UniformName::new("behind_opaque_border", UniformType::_1f),
                 UniformName::new("element_size", UniformType::_2f),
                 UniformName::new("shape_offset", UniformType::_2f),
                 UniformName::new("shape_size", UniformType::_2f),

@@ -25,6 +25,18 @@ use smithay::utils::{Logical, Rectangle};
 
 use crate::shell::SceneBlur;
 
+impl BlurRenderElement {
+    pub(super) fn behind_opaque_border(mut self, enabled: bool) -> Self {
+        let geometry = match &mut self {
+            Self::Scene(element) => &mut element.geometry,
+            Self::Optimized(element) => &mut element.geometry,
+            _ => return self,
+        };
+        geometry.behind_opaque_border = enabled;
+        self
+    }
+}
+
 pub(super) fn visible_masks(
     blur: &SceneBlur,
     output_geometry: Rectangle<i32, Logical>,

@@ -38,6 +38,7 @@ sweets.general({
     insert_hint = false,
     mod_key = "SUPER",
     workspace_mode = "shared",
+    background_artwork = false,
     workspace_count = 10,
     focus_cross_monitor = true,
     focus_direction_only_overlap = false,

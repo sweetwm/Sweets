@@ -3,18 +3,19 @@ use smithay::utils::{Logical, Physical, Point, Rectangle, Size};
 use super::super::{geometry::physical_rect_from_rounded_edges, rounding::fitted_radius};
 use crate::shell::SceneBlur;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct BlurClip {
     pub(super) rect: Rectangle<i32, Physical>,
-    pub(super) radius: [i32; 4],
+    pub(super) radius: [f32; 4],
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct BlurGeometry {
     pub(super) capture: Rectangle<i32, Physical>,
     pub(super) masks: Vec<Rectangle<i32, Physical>>,
-    pub(super) mask_radius: [i32; 4],
+    pub(super) mask_radius: [f32; 4],
     pub(super) clip: Option<BlurClip>,
+    pub(super) behind_opaque_border: bool,
 }
 
 impl BlurGeometry {
@@ -61,7 +62,7 @@ impl BlurGeometry {
             })
             .collect();
         let logical_radius = fitted_radius(effect.radius, effect.geometry.size.to_f64());
-        let physical_radius = logical_radius.map(|value| (value * scale as f32).round() as i32);
+        let physical_radius = logical_radius.map(|value| value * scale as f32);
         let clip = match effect.clip {
             // a clip that removes the whole effect draws nothing, not an unclipped effect
             Some(clip) => {
@@ -70,7 +71,7 @@ impl BlurGeometry {
                     .filter(|rect| !rect.is_empty())?;
                 rect.loc -= capture.loc;
                 let radius = fitted_radius(clip.radius, clip.geometry.size.to_f64())
-                    .map(|value| (value * scale as f32).round() as i32);
+                    .map(|value| value * scale as f32);
                 Some(BlurClip { rect, radius })
             }
             None => None,
@@ -80,7 +81,16 @@ impl BlurGeometry {
             masks,
             mask_radius: physical_radius,
             clip,
+            behind_opaque_border: false,
         })
+    }
+
+    pub(super) fn drawing_radius(&self, radius: [f32; 4]) -> [f32; 4] {
+        if self.behind_opaque_border {
+            radius
+        } else {
+            radius.map(f32::round)
+        }
     }
 }
 
@@ -214,7 +224,7 @@ mod tests {
             geometry.masks[0],
             Rectangle::new((20, 20).into(), (10, 30).into())
         );
-        assert_eq!(geometry.mask_radius, [12; 4]);
+        assert_eq!(geometry.mask_radius, [12.0; 4]);
     }
 
     #[test]
@@ -295,7 +305,7 @@ mod tests {
             geometry.clip,
             Some(super::BlurClip {
                 rect: Rectangle::new((0, 0).into(), (90, 70).into()),
-                radius: [8; 4],
+                radius: [8.0; 4],
             })
         );
     }

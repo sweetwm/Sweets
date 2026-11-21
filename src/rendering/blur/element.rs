@@ -25,7 +25,7 @@ use super::{
 pub(crate) struct SceneBlurRenderElement {
     id: Id,
     commit: CommitCounter,
-    geometry: BlurGeometry,
+    pub(super) geometry: BlurGeometry,
     parameters: BlurParameters,
     finish: sweets_config::BlurFinish,
     alpha: f32,
@@ -261,7 +261,7 @@ impl RenderElement<GlesRenderer> for SceneBlurRenderElement {
             }
             let clip = self.geometry.clip.unwrap_or(super::geometry::BlurClip {
                 rect: Rectangle::from_size(self.geometry.capture.size),
-                radius: [0; 4],
+                radius: [0.0; 4],
             });
             let mut uniforms = source_mapping.uniforms().to_vec();
             uniforms.extend([
@@ -269,7 +269,7 @@ impl RenderElement<GlesRenderer> for SceneBlurRenderElement {
                 Uniform::new("shape_size", (mask.size.w as f32, mask.size.h as f32)),
                 Uniform::new(
                     "corner_radius",
-                    self.geometry.mask_radius.map(|value| value as f32),
+                    self.geometry.drawing_radius(self.geometry.mask_radius),
                 ),
                 Uniform::new(
                     "clip_offset",
@@ -279,8 +279,12 @@ impl RenderElement<GlesRenderer> for SceneBlurRenderElement {
                     "clip_size",
                     (clip.rect.size.w as f32, clip.rect.size.h as f32),
                 ),
-                Uniform::new("clip_radius", clip.radius.map(|value| value as f32)),
+                Uniform::new("clip_radius", self.geometry.drawing_radius(clip.radius)),
                 Uniform::new("sweets_scale", 1.0_f32),
+                Uniform::new(
+                    "behind_opaque_border",
+                    f32::from(u8::from(self.geometry.behind_opaque_border)),
+                ),
                 Uniform::new("alpha_mask", 1_i32),
                 Uniform::new(
                     "alpha_mask_enabled",
