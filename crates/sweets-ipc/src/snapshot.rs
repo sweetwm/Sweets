@@ -822,6 +822,18 @@ pub struct ConfigSettingsSnapshot {
     pub managed_revision: Option<String>,
     pub gaps: ConfigGapSettings,
     pub border: ConfigBorderSettings,
+    pub shadow: ConfigShadowSettings,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigShadowSettings {
+    pub enabled: ConfigSetting<bool>,
+    pub range: ConfigSetting<u16>,
+    pub floating_only: ConfigSetting<bool>,
+    pub color: ConfigSetting<ConfigPaint>,
+    /// null when inactive windows use the active paint
+    pub color_inactive: ConfigSetting<Option<ConfigPaint>, ConfigPaint>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

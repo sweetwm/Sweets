@@ -56,9 +56,10 @@ This reads the installed and personal layers and leaves all files unchanged.
 Print a versioned JSON description of supported Lua configuration fields and
 built-in defaults, then exit.
 This currently covers
-.Li sweets.gaps
+.Li sweets.gaps ,
+.Li sweets.border ,
 and
-.Li sweets.border .
+.Li sweets.shadow .
 The command runs without reading configuration files or starting a session.
 .It Fl -init-config Op Ar path
 Create a personal
@@ -114,8 +115,8 @@ prints compact output with the full response.
 .Dl $ sweets msg identify-input
 .Pp
 .Cm config-settings
-reports accepted gap and border values, their source layers, and any managed
-overrides.
+reports accepted gap, border, and shadow values, their source layers,
+and any managed overrides.
 .Pp
 Named tools support
 .Cm scratchpads ,

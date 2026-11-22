@@ -1,7 +1,7 @@
 use sweets_config::{BorderPaint, BorderState, ConfigLayer, Edges, SettingMetadata};
 use sweets_ipc::{
     ConfigBorderSettings, ConfigEdges, ConfigGapSettings, ConfigPaint, ConfigSetting,
-    ConfigSettingSource, ConfigSettingsSnapshot,
+    ConfigSettingSource, ConfigSettingsSnapshot, ConfigShadowSettings,
 };
 
 use super::ActiveConfig;
@@ -11,16 +11,11 @@ impl ActiveConfig {
         let accepted_generation = self.accepted_generation?;
         let gaps = self.current.gaps();
         let border = self.current.border();
+        let shadow = self.current.shadow();
         let settings = &self.settings;
         let required = |state, value| setting(value, settings.border.paint(state), paint);
-        let optional = |state| {
-            let metadata = settings.border.paint(state);
-            ConfigSetting {
-                value: border.paint_for(state).map(paint),
-                source: source(metadata.source),
-                managed_value: metadata.managed_value.map(paint),
-            }
-        };
+        let optional =
+            |state| optional_paint(border.paint_for(state), settings.border.paint(state));
         Some(Box::new(ConfigSettingsSnapshot {
             accepted_generation,
             managed_revision: settings.managed_revision.clone(),
@@ -48,7 +43,40 @@ impl ActiveConfig {
                 above: optional(BorderState::Above),
                 captured: optional(BorderState::Captured),
             },
+            shadow: ConfigShadowSettings {
+                enabled: setting(
+                    shadow.enabled(),
+                    settings.shadow.enabled,
+                    std::convert::identity,
+                ),
+                range: setting(
+                    shadow.range().value(),
+                    settings.shadow.range,
+                    std::convert::identity,
+                ),
+                floating_only: setting(
+                    shadow.floating_only(),
+                    settings.shadow.floating_only,
+                    std::convert::identity,
+                ),
+                color: setting(shadow.color(), settings.shadow.color, paint),
+                color_inactive: optional_paint(
+                    shadow.inactive_color_override(),
+                    settings.shadow.color_inactive,
+                ),
+            },
         }))
+    }
+}
+
+fn optional_paint(
+    value: Option<BorderPaint>,
+    metadata: SettingMetadata<BorderPaint>,
+) -> ConfigSetting<Option<ConfigPaint>, ConfigPaint> {
+    ConfigSetting {
+        value: value.map(paint),
+        source: source(metadata.source),
+        managed_value: metadata.managed_value.map(paint),
     }
 }
 

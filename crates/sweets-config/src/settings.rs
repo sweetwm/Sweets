@@ -1,5 +1,22 @@
 use crate::{BorderPaint, BorderState, Edges, border::lua::PAINT_FIELDS};
 
+pub(crate) fn paint_field(default: Option<BorderPaint>) -> serde_json::Value {
+    use serde_json::json;
+    let default = default.map(|paint| match paint.stops() {
+        [color] => json!(color.to_hex()),
+        stops => json!({
+            "stops": stops.iter().map(|color| color.to_hex()).collect::<Vec<_>>(),
+            "angle": paint.angle(),
+        }),
+    });
+    json!({
+        "type": "paint",
+        "max_stops": BorderPaint::MAX_STOPS,
+        "max_angle": BorderPaint::MAX_ANGLE,
+        "default": default,
+    })
+}
+
 /// layer that last assigned a setting during evaluation
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ConfigLayer {
@@ -35,6 +52,17 @@ pub struct SettingsMetadata {
     pub gaps_outer: SettingMetadata<Edges>,
     pub gaps_smart: SettingMetadata<bool>,
     pub border: BorderSettingsMetadata,
+    pub shadow: ShadowSettingsMetadata,
+}
+
+/// source and managed override for each editable shadow field
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ShadowSettingsMetadata {
+    pub enabled: SettingMetadata<bool>,
+    pub range: SettingMetadata<u16>,
+    pub floating_only: SettingMetadata<bool>,
+    pub color: SettingMetadata<BorderPaint>,
+    pub color_inactive: SettingMetadata<BorderPaint>,
 }
 
 /// source and managed override for each configurable border field
