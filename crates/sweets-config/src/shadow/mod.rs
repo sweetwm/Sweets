@@ -70,6 +70,11 @@ impl ShadowConfig {
         self.color_inactive.unwrap_or(self.color)
     }
 
+    /// the configured inactive paint before falling back to the active colour
+    pub const fn inactive_color_override(self) -> Option<BorderPaint> {
+        self.color_inactive
+    }
+
     /// the paint for one focus state, which is the whole of what the focus
     /// change this policy rides has to resolve
     pub fn paint_for(self, focused: bool) -> BorderPaint {

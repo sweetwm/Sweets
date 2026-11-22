@@ -151,7 +151,9 @@ pub use scrolling::{
     ScrollingOverride, SingleColumn, StripDirection, StripDirectionPreference,
 };
 pub use session::EnvironmentVariable;
-pub use settings::{BorderSettingsMetadata, ConfigLayer, SettingMetadata, SettingsMetadata};
+pub use settings::{
+    BorderSettingsMetadata, ConfigLayer, SettingMetadata, SettingsMetadata, ShadowSettingsMetadata,
+};
 pub use shadow::{ShadowConfig, ShadowOffset, ShadowPower, ShadowRange, ShadowScale};
 pub use snap::SnapConfig;
 pub use source::{
@@ -172,6 +174,7 @@ pub fn config_schema(sweets_version: &str) -> serde_json::Value {
         "tables": {
             (border::lua::TABLE): border::lua::schema(),
             (gaps::lua::TABLE): gaps::lua::schema(),
+            (shadow::lua::TABLE): shadow::lua::schema(),
         },
     })
 }

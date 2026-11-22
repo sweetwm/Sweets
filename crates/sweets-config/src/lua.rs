@@ -383,13 +383,14 @@ fn evaluate_managed(
     let lua = sandbox()?;
     let sweets = lua.create_table()?;
     crate::gaps::lua::install(&lua, &sweets, Rc::clone(&candidate), SettingFields::Managed)?;
-    crate::border::lua::install(&lua, &sweets, candidate, SettingFields::Managed)?;
+    crate::border::lua::install(&lua, &sweets, Rc::clone(&candidate), SettingFields::Managed)?;
+    crate::shadow::lua::install(&lua, &sweets, candidate, SettingFields::Managed)?;
     let metatable = lua.create_table()?;
     metatable.set(
         "__index",
         lua.create_function(|_, (_, key): (Table, mlua::String)| {
             Err::<Value, _>(schema_error(format!(
-                "sweets.{} is unavailable in managed settings; use sweets.gaps or sweets.border",
+                "sweets.{} is unavailable in managed settings; use sweets.gaps, sweets.border or sweets.shadow",
                 key.display()
             )))
         })?,
@@ -576,7 +577,7 @@ fn install_api(
     crate::gaps::lua::install(lua, &sweets, Rc::clone(&candidate), SettingFields::All)?;
     crate::border::lua::install(lua, &sweets, Rc::clone(&candidate), SettingFields::All)?;
     crate::blur::lua::install(lua, &sweets, Rc::clone(&candidate))?;
-    crate::shadow::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::shadow::lua::install(lua, &sweets, Rc::clone(&candidate), SettingFields::All)?;
     crate::animation::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::layout_style::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::window::lua::install(lua, &sweets, Rc::clone(&candidate))?;

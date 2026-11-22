@@ -111,6 +111,11 @@ fn check_config_managed_validates_replacement_under_the_restricted_api()
             marked("sweets.gaps({ invented = true })"),
             "gaps field `invented` is unavailable in managed settings",
         ),
+        (
+            marked("sweets.shadow({ offset = { 0, 6 } })"),
+            "shadow field `offset` is unavailable in managed settings",
+        ),
+        (marked("sweets.shadow({ range = 101 })"), "shadow.range"),
         ("sweets.gaps({ inner = 14 })".to_owned(), "must start with"),
     ] {
         fs::write(&staged, source)?;

@@ -8,6 +8,7 @@ use crate::{
         Candidate, SettingFields, boolean_value, for_each_field, integer_value, parse_color,
         schema_error, string_value,
     },
+    settings::paint_field,
 };
 
 pub(crate) const TABLE: &str = "border";
@@ -36,13 +37,11 @@ pub(crate) fn schema() -> serde_json::Value {
             json!({"type": "boolean", "default": defaults.smart()}),
         ),
     ]);
-    fields.extend(PAINT_FIELDS.into_iter().map(|(name, state)| {
-        let default = defaults.paint_for(state).map(|paint| match paint.stops() {
-            [color] => json!(color.to_hex()),
-            stops => json!({"stops": stops.iter().map(|color| color.to_hex()).collect::<Vec<_>>(), "angle": paint.angle()}),
-        });
-        (name.to_owned(), json!({"type": "paint", "max_stops": BorderPaint::MAX_STOPS, "max_angle": BorderPaint::MAX_ANGLE, "default": default}))
-    }));
+    fields.extend(
+        PAINT_FIELDS
+            .into_iter()
+            .map(|(name, state)| (name.to_owned(), paint_field(defaults.paint_for(state)))),
+    );
     json!({"fields": fields})
 }
 

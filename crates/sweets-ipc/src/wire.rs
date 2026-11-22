@@ -541,6 +541,13 @@ mod tests {
                     "pinned": {"value": null, "source": "builtin", "managed_value": null},
                     "above": {"value": "#123456ff", "source": "user", "managed_value": "#abcdef42"},
                     "captured": {"value": null, "source": "builtin", "managed_value": null}
+                },
+                "shadow": {
+                    "enabled": {"value": true, "source": "installed", "managed_value": null},
+                    "range": {"value": 20, "source": "user", "managed_value": 16},
+                    "floating_only": {"value": false, "source": "managed", "managed_value": false},
+                    "color": {"value": {"stops": ["#11223388", "#33445566"], "angle": 137}, "source": "managed", "managed_value": {"stops": ["#11223388", "#33445566"], "angle": 137}},
+                    "color_inactive": {"value": null, "source": "builtin", "managed_value": null}
                 }
             }),
             serde_json::Value::Null,
