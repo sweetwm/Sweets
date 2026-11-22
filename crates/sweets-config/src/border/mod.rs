@@ -132,32 +132,16 @@ impl BorderConfig {
         self.smart = smart;
     }
 
-    pub(crate) fn set_focused(&mut self, paint: BorderPaint) {
-        self.focused = paint;
-    }
-
-    pub(crate) fn set_unfocused(&mut self, paint: BorderPaint) {
-        self.unfocused = paint;
-    }
-
-    pub(crate) fn set_urgent(&mut self, paint: BorderPaint) {
-        self.urgent = paint;
-    }
-
-    pub(crate) fn set_unresponsive(&mut self, paint: BorderPaint) {
-        self.unresponsive = paint;
-    }
-
-    pub(crate) fn set_pinned(&mut self, paint: BorderPaint) {
-        self.pinned = Some(paint);
-    }
-
-    pub(crate) fn set_above(&mut self, paint: BorderPaint) {
-        self.above = Some(paint);
-    }
-
-    pub(crate) fn set_captured(&mut self, paint: BorderPaint) {
-        self.captured = Some(paint);
+    pub(crate) fn set_paint(&mut self, state: BorderState, paint: BorderPaint) {
+        match state {
+            BorderState::Focused => self.focused = paint,
+            BorderState::Unfocused => self.unfocused = paint,
+            BorderState::Urgent => self.urgent = paint,
+            BorderState::Unresponsive => self.unresponsive = paint,
+            BorderState::Pinned => self.pinned = Some(paint),
+            BorderState::Above => self.above = Some(paint),
+            BorderState::Captured => self.captured = Some(paint),
+        }
     }
 }
 

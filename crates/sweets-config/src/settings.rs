@@ -1,4 +1,4 @@
-use crate::Edges;
+use crate::{BorderPaint, BorderState, Edges, border::lua::PAINT_FIELDS};
 
 /// layer that last assigned a setting during evaluation
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -34,4 +34,28 @@ pub struct SettingsMetadata {
     pub gaps_inner: SettingMetadata<u16>,
     pub gaps_outer: SettingMetadata<Edges>,
     pub gaps_smart: SettingMetadata<bool>,
+    pub border: BorderSettingsMetadata,
+}
+
+/// source and managed override for each configurable border field
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BorderSettingsMetadata {
+    pub width: SettingMetadata<u16>,
+    pub smart: SettingMetadata<bool>,
+    paints: [SettingMetadata<BorderPaint>; PAINT_FIELDS.len()],
+}
+
+impl BorderSettingsMetadata {
+    pub fn paint(&self, state: BorderState) -> SettingMetadata<BorderPaint> {
+        self.paints[state as usize]
+    }
+
+    pub(crate) fn assign_paint(
+        &mut self,
+        state: BorderState,
+        layer: ConfigLayer,
+        paint: BorderPaint,
+    ) {
+        self.paints[state as usize].assign(layer, paint);
+    }
 }

@@ -1,4 +1,4 @@
-.Dd November 21, 2026
+.Dd November 22, 2026
 .Dt SWEETS 1
 .Os
 .Sh NAME
@@ -56,7 +56,9 @@ This reads the installed and personal layers and leaves all files unchanged.
 Print a versioned JSON description of supported Lua configuration fields and
 built-in defaults, then exit.
 This currently covers
-.Li sweets.gaps .
+.Li sweets.gaps
+and
+.Li sweets.border .
 The command runs without reading configuration files or starting a session.
 .It Fl -init-config Op Ar path
 Create a personal
@@ -112,7 +114,8 @@ prints compact output with the full response.
 .Dl $ sweets msg identify-input
 .Pp
 .Cm config-settings
-reports the accepted gaps, their source layers, and any managed overrides.
+reports accepted gap and border values, their source layers, and any managed
+overrides.
 .Pp
 Named tools support
 .Cm scratchpads ,

@@ -3,67 +3,108 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    BorderConfig, BorderOverride, BorderPaint, BorderWidthOverride, Rgba,
+    BorderConfig, BorderOverride, BorderPaint, BorderState, BorderWidthOverride, Rgba,
     lua::{
-        Candidate, boolean_value, for_each_field, integer_value, parse_color, schema_error,
-        string_value,
+        Candidate, SettingFields, boolean_value, for_each_field, integer_value, parse_color,
+        schema_error, string_value,
     },
 };
+
+pub(crate) const TABLE: &str = "border";
+const WIDTH: &str = "width";
+const SMART: &str = "smart";
+pub(crate) const PAINT_FIELDS: [(&str, BorderState); 7] = [
+    ("focused", BorderState::Focused),
+    ("unfocused", BorderState::Unfocused),
+    ("urgent", BorderState::Urgent),
+    ("unresponsive", BorderState::Unresponsive),
+    ("pinned", BorderState::Pinned),
+    ("above", BorderState::Above),
+    ("captured", BorderState::Captured),
+];
+
+pub(crate) fn schema() -> serde_json::Value {
+    use serde_json::{Map, json};
+    let defaults = BorderConfig::default();
+    let mut fields = Map::from_iter([
+        (
+            WIDTH.to_owned(),
+            json!({"type": "integer", "min": 0, "max": BorderConfig::MAX_WIDTH, "default": defaults.width()}),
+        ),
+        (
+            SMART.to_owned(),
+            json!({"type": "boolean", "default": defaults.smart()}),
+        ),
+    ]);
+    fields.extend(PAINT_FIELDS.into_iter().map(|(name, state)| {
+        let default = defaults.paint_for(state).map(|paint| match paint.stops() {
+            [color] => json!(color.to_hex()),
+            stops => json!({"stops": stops.iter().map(|color| color.to_hex()).collect::<Vec<_>>(), "angle": paint.angle()}),
+        });
+        (name.to_owned(), json!({"type": "paint", "max_stops": BorderPaint::MAX_STOPS, "max_angle": BorderPaint::MAX_ANGLE, "default": default}))
+    }));
+    json!({"fields": fields})
+}
 
 pub(crate) fn install(
     lua: &Lua,
     sweets: &Table,
     candidate: Rc<RefCell<Candidate>>,
+    fields: SettingFields,
 ) -> mlua::Result<()> {
     sweets.set(
-        "border",
+        TABLE,
         lua.create_function(move |_, table: Table| {
             let mut candidate = candidate.borrow_mut();
             if candidate.border_seen {
                 return Err(schema_error("sweets.border may be declared only once"));
             }
             candidate.border_seen = true;
-            parse(table, &mut candidate.config)
+            parse(table, &mut candidate, fields)
         })?,
     )
 }
 
-fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
-    for_each_field(table, "border", |key, value| match key.as_str() {
-        "width" => {
-            let width =
-                integer_value(value, "border.width", 0, i32::from(BorderConfig::MAX_WIDTH))?;
-            config.border_mut().set_width(width as u16);
-            Ok(())
+fn parse(table: Table, candidate: &mut Candidate, fields: SettingFields) -> mlua::Result<()> {
+    let layer = candidate.layer;
+    let border = candidate.config.border_mut();
+    let settings = &mut candidate.settings.border;
+    for_each_field(table, TABLE, |key, value| {
+        let key = key.as_str();
+        let state = PAINT_FIELDS
+            .iter()
+            .find_map(|(name, state)| (*name == key).then_some(*state));
+        if matches!(fields, SettingFields::Managed)
+            && !matches!(key, WIDTH | SMART)
+            && state.is_none()
+        {
+            return Err(schema_error(format!(
+                "border field `{key}` is unavailable in managed settings"
+            )));
         }
-        "smart" => {
-            config
-                .border_mut()
-                .set_smart(boolean_value(value, "border.smart")?);
-            Ok(())
+        match key {
+            WIDTH => {
+                let width =
+                    integer_value(value, "border.width", 0, i32::from(BorderConfig::MAX_WIDTH))?
+                        as u16;
+                border.set_width(width);
+                settings.width.assign(layer, width);
+            }
+            SMART => {
+                let smart = boolean_value(value, "border.smart")?;
+                border.set_smart(smart);
+                settings.smart.assign(layer, smart);
+            }
+            _ => {
+                let Some(state) = state else {
+                    return Err(schema_error(format!("unknown border field `{key}`")));
+                };
+                let paint = parse_paint(value, &format!("border.{key}"))?;
+                border.set_paint(state, paint);
+                settings.assign_paint(state, layer, paint);
+            }
         }
-        "focused" => set_paint(value, "border.focused", |paint| {
-            config.border_mut().set_focused(paint);
-        }),
-        "unfocused" => set_paint(value, "border.unfocused", |paint| {
-            config.border_mut().set_unfocused(paint);
-        }),
-        "urgent" => set_paint(value, "border.urgent", |paint| {
-            config.border_mut().set_urgent(paint);
-        }),
-        "unresponsive" => set_paint(value, "border.unresponsive", |paint| {
-            config.border_mut().set_unresponsive(paint);
-        }),
-        "pinned" => set_paint(value, "border.pinned", |paint| {
-            config.border_mut().set_pinned(paint);
-        }),
-        "above" => set_paint(value, "border.above", |paint| {
-            config.border_mut().set_above(paint);
-        }),
-        "captured" => set_paint(value, "border.captured", |paint| {
-            config.border_mut().set_captured(paint);
-        }),
-        _ => Err(schema_error(format!("unknown border field `{key}`"))),
+        Ok(())
     })
 }
 
@@ -134,11 +175,6 @@ pub(crate) fn parse_override(value: Value, field: &str) -> mlua::Result<BorderOv
         )));
     }
     Ok(resolved)
-}
-
-fn set_paint(value: Value, field: &str, set: impl FnOnce(BorderPaint)) -> mlua::Result<()> {
-    set(parse_paint(value, field)?);
-    Ok(())
 }
 
 /// parses a paint, which is either one colour string or a table listing

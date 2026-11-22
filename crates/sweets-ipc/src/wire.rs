@@ -530,6 +530,17 @@ mod tests {
                     "inner": {"value": 14, "source": "user", "managed_value": 10},
                     "outer": {"value": {"top": 0, "bottom": 2, "left": 3, "right": 4}, "source": "installed", "managed_value": null},
                     "smart": {"value": false, "source": "builtin", "managed_value": null}
+                },
+                "border": {
+                    "width": {"value": 6, "source": "user", "managed_value": 3},
+                    "smart": {"value": false, "source": "builtin", "managed_value": null},
+                    "focused": {"value": {"stops": ["#12345680", "#abcdef92"], "angle": 45}, "source": "installed", "managed_value": null},
+                    "unfocused": {"value": "#11223344", "source": "managed", "managed_value": "#11223344"},
+                    "urgent": {"value": "#f7768eff", "source": "builtin", "managed_value": null},
+                    "unresponsive": {"value": "#e0af68ff", "source": "builtin", "managed_value": null},
+                    "pinned": {"value": null, "source": "builtin", "managed_value": null},
+                    "above": {"value": "#123456ff", "source": "user", "managed_value": "#abcdef42"},
+                    "captured": {"value": null, "source": "builtin", "managed_value": null}
                 }
             }),
             serde_json::Value::Null,
