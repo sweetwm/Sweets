@@ -1705,4 +1705,10 @@ impl Rgba {
     pub const fn channels(self) -> [u8; 4] {
         self.channels
     }
+
+    /// formats the color as lowercase `#rrggbbaa`
+    pub fn to_hex(self) -> String {
+        let [red, green, blue, alpha] = self.channels;
+        format!("#{red:02x}{green:02x}{blue:02x}{alpha:02x}")
+    }
 }

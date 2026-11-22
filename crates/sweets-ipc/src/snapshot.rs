@@ -821,6 +821,29 @@ pub struct ConfigSettingsSnapshot {
     /// lowercase SHA-256 of the accepted managed file bytes, or null if absent
     pub managed_revision: Option<String>,
     pub gaps: ConfigGapSettings,
+    pub border: ConfigBorderSettings,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigBorderSettings {
+    pub width: ConfigSetting<u16>,
+    pub smart: ConfigSetting<bool>,
+    pub focused: ConfigSetting<ConfigPaint>,
+    pub unfocused: ConfigSetting<ConfigPaint>,
+    pub urgent: ConfigSetting<ConfigPaint>,
+    pub unresponsive: ConfigSetting<ConfigPaint>,
+    pub pinned: ConfigSetting<Option<ConfigPaint>, ConfigPaint>,
+    pub above: ConfigSetting<Option<ConfigPaint>, ConfigPaint>,
+    pub captured: ConfigSetting<Option<ConfigPaint>, ConfigPaint>,
+}
+
+/// a lowercase RGBA string or ordered gradient stops with a clockwise angle
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum ConfigPaint {
+    Solid(String),
+    Gradient { stops: Vec<String>, angle: u16 },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -842,10 +865,10 @@ pub struct ConfigEdges {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ConfigSetting<T> {
+pub struct ConfigSetting<T, M = T> {
     pub value: T,
     pub source: ConfigSettingSource,
-    pub managed_value: Option<T>,
+    pub managed_value: Option<M>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -30,6 +30,9 @@ impl BorderPaint {
         if stops.is_empty() || stops.len() > Self::MAX_STOPS || angle > Self::MAX_ANGLE {
             return None;
         }
+        if let [color] = stops {
+            return Some(Self::solid(*color));
+        }
         let last = *stops.last()?;
         let mut paint = Self {
             stops: [last; Self::MAX_STOPS],

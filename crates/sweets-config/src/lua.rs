@@ -21,6 +21,12 @@ use crate::{
 const TABLE_FIELD_LIMIT: usize = 32;
 const STRING_LIMIT_BYTES: usize = 256;
 
+#[derive(Clone, Copy)]
+pub(crate) enum SettingFields {
+    All,
+    Managed,
+}
+
 #[derive(Default)]
 pub(crate) struct Candidate {
     pub(crate) config: Config,
@@ -376,13 +382,14 @@ fn evaluate_managed(
     }
     let lua = sandbox()?;
     let sweets = lua.create_table()?;
-    crate::gaps::lua::install(&lua, &sweets, candidate, crate::gaps::lua::Fields::Managed)?;
+    crate::gaps::lua::install(&lua, &sweets, Rc::clone(&candidate), SettingFields::Managed)?;
+    crate::border::lua::install(&lua, &sweets, candidate, SettingFields::Managed)?;
     let metatable = lua.create_table()?;
     metatable.set(
         "__index",
         lua.create_function(|_, (_, key): (Table, mlua::String)| {
             Err::<Value, _>(schema_error(format!(
-                "sweets.{} is unavailable in managed settings; use sweets.gaps",
+                "sweets.{} is unavailable in managed settings; use sweets.gaps or sweets.border",
                 key.display()
             )))
         })?,
@@ -566,13 +573,8 @@ fn install_api(
         })?,
     )?;
 
-    crate::gaps::lua::install(
-        lua,
-        &sweets,
-        Rc::clone(&candidate),
-        crate::gaps::lua::Fields::All,
-    )?;
-    crate::border::lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::gaps::lua::install(lua, &sweets, Rc::clone(&candidate), SettingFields::All)?;
+    crate::border::lua::install(lua, &sweets, Rc::clone(&candidate), SettingFields::All)?;
     crate::blur::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::shadow::lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::animation::lua::install(lua, &sweets, Rc::clone(&candidate))?;

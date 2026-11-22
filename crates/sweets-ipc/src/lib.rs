@@ -29,16 +29,17 @@ pub use event::{
 };
 pub use snapshot::{
     AccelCurve, AccelProfile, AdaptiveSyncMode, BackendSnapshot, BindingContext, BindingEdge,
-    BindingSnapshot, BindsSnapshot, Capabilities, ClickMethod, ConfigEdges, ConfigGapSettings,
-    ConfigOrigin, ConfigSetting, ConfigSettingSource, ConfigSettingsSnapshot, ConfigSnapshot,
-    ConfigSourceSnapshot, ConfigWatchCoverage, ConfigWatchSnapshot, CornerRadiusSnapshot,
-    CursorPlane, ExcludedRuleSnapshot, ExplicitSyncSnapshot, FrameClockSnapshot,
-    InputActivitySnapshot, InputCapabilities, InputEnabled, InputSettings, InputSnapshot,
-    KeyboardSnapshot, KeyboardTrackLayout, LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy,
-    LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot,
-    MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, PointerSnapshot,
-    PrimaryPlane, RenderDeadlineStatus, RuleAnchor, RuleBackend, RuleDecorationPreference,
-    RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
+    BindingSnapshot, BindsSnapshot, Capabilities, ClickMethod, ConfigBorderSettings, ConfigEdges,
+    ConfigGapSettings, ConfigOrigin, ConfigPaint, ConfigSetting, ConfigSettingSource,
+    ConfigSettingsSnapshot, ConfigSnapshot, ConfigSourceSnapshot, ConfigWatchCoverage,
+    ConfigWatchSnapshot, CornerRadiusSnapshot, CursorPlane, ExcludedRuleSnapshot,
+    ExplicitSyncSnapshot, FrameClockSnapshot, InputActivitySnapshot, InputCapabilities,
+    InputEnabled, InputSettings, InputSnapshot, KeyboardSnapshot, KeyboardTrackLayout,
+    LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot,
+    LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot, MatchedRuleSnapshot,
+    ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, PointerSnapshot, PrimaryPlane,
+    RenderDeadlineStatus, RuleAnchor, RuleBackend, RuleDecorationPreference, RuleDiagnostic,
+    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot,
     RuleMonitorSelectorSnapshot, RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot,
     RuleStacking, RuleStringPredicate, ScrollFactor, ScrollMethod, SpecialWorkspaceSnapshot,
     StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState, TapButtonMap, Transform,
@@ -54,7 +55,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 93;
+pub const PROTOCOL_VERSION: u16 = 94;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
@@ -520,7 +521,7 @@ pub enum ResponseData {
     Frames(Vec<FrameClockSnapshot>),
     Frame(FrameClockSnapshot),
     Config(ConfigSnapshot),
-    ConfigSettings(Option<ConfigSettingsSnapshot>),
+    ConfigSettings(Option<Box<ConfigSettingsSnapshot>>),
     Status(StatusSnapshot),
     Xwayland(XWaylandSnapshot),
     Binds(BindsSnapshot),
