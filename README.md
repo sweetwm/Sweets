@@ -14,3 +14,49 @@ A dynamic Wayland compositor with a sweet tooth for clean frames: eight layouts 
 [< Wiki >](https://sweetwm.org/docs)
 
 </div>
+
+> [!IMPORTANT]
+> Sweets is in beta, so expect bugs and rough edges. It will stay in beta until it has been tested on a wide range of hardware and setups. If something breaks, please [open an issue](https://github.com/naurissteins/Sweets/issues). Your reports help get Sweets to a stable release.
+
+---
+
+## 🔥 Features
+
+- **Eight layouts** — tile, scrolling, dwindle, monocle, deck, grid and more, plus floating
+- **Groups and tabs** — stack windows into tabbed groups
+- **Scratchpads** — named scratchpads and special workspaces
+- **Workspace overview** — see every workspace at a glance
+- **Window switcher** — Alt+Tab through recent windows
+- **Window effects** — blur, shadows, rounded corners, gradient borders, opacity
+- **Smooth animations** — custom curves and GLSL shader animations
+- **Flicker-free** — smooth every frame
+- **Lua config** — hot-reloads on save, no restart needed
+- **Multi-monitor** — hotplug, mixed scaling, rotation
+- **Screen sharing** — per-window capture, hide private apps from captures
+- **XWayland** — run X11 apps and games side by side (EXPERIMENTAL)
+- **IPC** — control Sweets and subscribe to events from scripts and bars
+- **HDR10** — experimental HDR output (EXPERIMENTAL)
+- **No systemd required** — works with any init or session setup
+
+## Install
+
+### Arch Linux
+
+On Arch Linux, install Sweets from the AUR:
+
+```bash
+# prebuilt release package
+yay -S sweets-bin
+```
+
+### NixOS
+```nix
+coming soon
+```
+
+### Other distributions
+
+[FreeBSD](https://sweetwm.org/docs/installation/freebsd), [Debian/Ubuntu](https://sweetwm.org/docs/installation/debian), [Fedora](https://sweetwm.org/docs/installation/fedora) or [Build from source](https://sweetwm.org/docs/installation/build-from-source)
+
+## Acknowledgements
+Niri, Sway, kwin, labwc, mutter, cosmic-comp, hyprland, qtile
