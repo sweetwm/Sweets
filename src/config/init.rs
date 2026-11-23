@@ -144,7 +144,11 @@ mod tests {
                 let code = line.strip_prefix("-- ")?;
                 // Example declarations start at column zero; their table
                 // fields are indented. Keep surrounding prose commented.
-                (code.starts_with("sweets.") || code.starts_with("    ") || code == "})")
+                (code.starts_with("sweets.")
+                    || code.starts_with("local ")
+                    || code.starts_with("    ")
+                    || code == "})"
+                    || code == "}")
                     .then_some(code)
             })
             .collect::<Vec<_>>()

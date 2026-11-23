@@ -16,40 +16,516 @@
 --   sweets.include("parts/monitors.lua")
 --
 -- Examples. Remove the leading "-- " from a block to use it
+--
+-- Each settings block such as sweets.general() or sweets.gaps() may appear
+-- only once in this file, and each key may be bound only once. Keep the
+-- palette first: later blocks use colors.* and Lua needs it declared before
+-- use.
 
--- sweets.general({
---     mod_key = "SUPER",
--- })
-
--- sweets.gaps({
---     inner = 12,
---     outer = 12,
--- })
-
--- sweets.bind("MOD+D", "spawn", { "fuzzel" })
-
-
+-- === XWayland === --
+--
 -- Enable the private rootless XWayland server for X11 apps.
 -- Requires Xwayland 24.1.0+; changing enabled needs a restart.
+--
 -- sweets.xwayland({
---     enabled = false,
---     primary_output = "DP-2", -- Reloads live; false clears the preference.
+--     enabled = true,
 -- })
 
+-- === Color Palette === --
+--
+-- Colors use #RRGGBB[AA].
+--
+-- local colors = {
+--     magenta = "#C27AFF",
+--     gray = "#333338",
+--     red = "#F7768E",
+--     yellow = "#E0AF68",
+--     background = "#12121c",
+--     dim = "#000000A6",
+-- }
 
-
--- Optional examples
-
--- Set environment variables for future commands.
--- sweets.env("MOZ_ENABLE_WAYLAND", "1")
-
--- Run commands once after startup. Use direct argv only.
+-- === Startup === --
+--
+-- Run commands once after startup. Use direct argv only
+--
 -- sweets.exec_once({ "mako" })
 -- sweets.exec_once({ "waybar" })
 -- sweets.exec_once({ "veilad" })
 
+-- Set environment variables for future commands.
+--
+-- sweets.env("MOZ_ENABLE_WAYLAND", "1")
+-- sweets.env("QT_QPA_PLATFORMTHEME", "qt5ct")
+-- sweets.env("QT_QPA_PLATFORM", "wayland;xcb")
+-- sweets.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
+-- sweets.env("GDK_BACKEND", "wayland,x11,*")
+-- sweets.env("SDL_VIDEODRIVER", "wayland,x11")
+-- sweets.env("_JAVA_AWT_WM_NONREPARENTING", "1")
+
+-- Apps. These replace the default terminal and launcher.
+--
+-- sweets.bind("MOD+Return", "spawn", { "foot" }, { description = "Spawn foot terminal" })
+-- sweets.bind("MOD+D", "spawn", { "rofi", "-show", "drun" })
+
+-- === General === --
+-- https://sweetwm.org/docs/configuration/general
+--
+-- sweets.general({
+--     mod_key = "SUPER",
+--     quit_timeout = 30,
+--     icon_theme = "Papirus",
+--     insert_hint = false,
+--     background = { mode = "gradient", top_left = "#A85BFF", top_right = "#39B8FF", bottom_left = "#6FE2FF", bottom_right = "#6F4CFF" },
+--     workspace_mode = "shared",
+--     workspace_count = 10,
+--     resize_on_border = true,
+--     resize_border_grab = 8,
+--     focus_cross_monitor = true,
+--     focus_direction_only_overlap = false,
+--     exit_cover_on_open = { maximized = false, fullscreen = false },
+--     move_cross_monitor = true,
+--     drag_center_cursor = true,
+--     drag_toggle_floating = true,
+--     spawn_origin_placement = true,
+--     spawn_origin_timeout = 30,
+-- })
+
+-- === Monitors === --
+-- https://sweetwm.org/docs/configuration/monitors
+--
+-- Run `sweets msg outputs` to see connector names such as DP-1 or HDMI-A-1.
+-- Fields set here override the global gaps, border, window and scrolling
+-- settings on this monitor only.
+--
+-- sweets.monitor("DP-1", {
+--     enabled = true,
+--     mode = { 3840, 2160 },
+--     refresh_hz = 60,
+--     scale = 1.5,
+--     position = { 2560, 0 },
+--     transform = "normal",
+--     rgb_range = "limited",
+--     background = "#101018",
+--     focus_at_startup = true,
+--     gaps = { inner = 14, outer = 14 },
+--     border = { width = 22 },
+--     window = { corner_radius = 6 },
+--     scrolling = { column_width = 0.333, column_widths = { 0.25, 0.333, 0.5 } },
+-- })
+
+-- === Workspaces === --
+-- https://sweetwm.org/docs/configuration/workspaces
+--
+-- Pin workspaces to monitors.
+--
+-- sweets.workspace(1, { monitor = "DP-4" })
+-- sweets.workspace(2, { monitor = "DP-1" })
+-- sweets.workspace(3, { monitor = "DP-2" })
+
+-- Give a workspace its own layout. Its fields override the monitor and
+-- global defaults.
+--
+-- sweets.workspace(4, { layout = "tile", master = 65, master_count = 2, master_position = "top" })
+-- sweets.workspace(5, { layout = "scrolling", direction = "down" })
+-- sweets.workspace(8, { layout = "scrolling", scrolling = { column_width = 0.75, focus = "center" } })
+
+-- === Keyboard === --
+-- https://sweetwm.org/docs/configuration/input-devices
+--
+-- sweets.keyboard({
+--     layout = "us,lv",
+--     variant = ",apostrophe",
+--     options = "grp:alt_shift_toggle",
+--     numlock = true,
+--     repeat_delay = 200,
+--     repeat_rate = 25,
+-- })
+
+-- === Mouse and touchpad === --
+-- https://sweetwm.org/docs/configuration/input
+--
+-- sweets.input({
+--     natural_scroll = false,
+--     left_handed = false,
+--     middle_emulation = false,
+--     accel_speed = 0.0,
+--     accel_profile = "adaptive",
+-- })
+
+-- === Pointer focus === --
+-- https://sweetwm.org/docs/configuration/pointer
+--
+-- sweets.pointer({
+--     focus_follows_mouse = true,
+--     swallow_focus_click = false,
+--     follow_focus = true,
+--     follow_focus_restore = true,
+--     follow_workspace = true,
+--     follow_new_window = true,
+--     follow_new_window_dialogs = false,
+--     hide_when_following = false,
+-- })
+
+-- === Cursor === --
+-- https://sweetwm.org/docs/configuration/input-devices#sweetscursor
+--
+-- sweets.cursor({
+--     theme = "breeze_cursors",
+--     size = 24,
+--     hide_on_key_press = false,
+--     inactive_timeout = 0,
+-- })
+
+-- === Gaps === --
+-- https://sweetwm.org/docs/configuration/layout#sweetsgaps
+--
+-- sweets.gaps({
+--     inner = 8,
+--     outer = 8,
+--     smart = false,
+-- })
+
+-- === Borders === --
+-- https://sweetwm.org/docs/configuration/layout#sweetsborder
+--
+-- A list of colors draws a gradient; angle is in degrees.
+--
+-- sweets.border({
+--     width = 4,
+--     smart = false,
+--     focused = { "#C27AFF", "#7AA2F7", "#7DCFFF", angle = 45 },
+--     unfocused = colors.gray,
+--     urgent = colors.red,
+--     unresponsive = colors.yellow,
+-- })
+
+-- === Window decoration === --
+-- https://sweetwm.org/docs/configuration/layout#sweetswindow
+--
+-- sweets.window({
+--     corner_radius = 10,
+--     opacity = { dragged = 0.7 },
+-- })
+
+-- === Blur === --
+-- https://sweetwm.org/docs/configuration/visuals#backdrop-blur
+--
+-- Set blur = true in a window or layer rule (see Rules) to blur behind
+-- that app. The app must be translucent for the blur to show.
+--
+-- sweets.blur({
+--     enabled = true,
+--     mode = "optimized",
+--     strength = 15,
+--     noise = 0.01,
+-- })
+
+-- === Special Workspace === --
+-- https://sweetwm.org/docs/configuration/layout#sweetsspecial
+--
+-- sweets.special({
+--     dim = colors.dim,
+--     blur = true,
+--     hide_on_workspace_change = false,
+-- })
+
+-- === Animations === --
+-- https://sweetwm.org/docs/configuration/animations
+--
+-- Name cubic-bezier curves first, then use them by name below.
+--
+-- sweets.curve("standard", { 0.33, 1.0, 0.68, 1.0 })
+-- sweets.curve("easeOutExpo", { 0.19, 1.0, 0.22, 1.0 })
+-- sweets.curve("easeOutBack", { 0.43, 1.28, 0.47, 1.0 })
+
+-- Durations are in milliseconds. A family without a curve uses defaults.curve.
+--
+-- sweets.animations({
+--     enabled = true,
+--     defaults = { curve = "standard" },
+--     window_move = { enabled = true, duration = 420 },
+--     border = { enabled = true, duration = 260 },
+--     window_opacity = {
+--         enabled = true,
+--         duration = 420,
+--     },
+--     window_open = {
+--         enabled = true,
+--         type = "zoom",
+--         scale = 0.9,
+--         direction = "auto",
+--         distance = "auto",
+--         duration = 420,
+--         curve = "easeOutBack",
+--     },
+--     window_close = {
+--         enabled = true,
+--         type = "zoom",
+--         scale = 0.9,
+--         direction = "auto",
+--         distance = "auto",
+--         duration = 420,
+--         curve = "easeOutBack",
+--     },
+--     window_minimize = {
+--         enabled = true,
+--         type = "slide",
+--         scale = 0.8,
+--         direction = "auto",
+--         distance = "auto",
+--         duration = 420,
+--         curve = "easeOutBack",
+--     },
+--     layer_open = {
+--         enabled = true,
+--         type = "slide_fade",
+--         direction = "auto",
+--         distance = "auto",
+--         duration = 460,
+--         curve = "easeOutBack",
+--     },
+--     layer_close = {
+--         enabled = true,
+--         type = "slide_fade",
+--         direction = "auto",
+--         distance = "auto",
+--         duration = 460,
+--         curve = "easeOutBack",
+--     },
+--     workspace_switch = {
+--         enabled = true,
+--         duration = 420,
+--         direction = "vertical",
+--         curve = "easeOutBack",
+--     },
+--     special_workspace = {
+--         enabled = true,
+--         type = "slide_fade",
+--         scale = 0.8,
+--         direction = "down",
+--         distance = 148,
+--         duration = 420,
+--         curve = "easeOutBack",
+--     },
+-- })
+
+-- === Layout === --
+-- https://sweetwm.org/docs/configuration/layout
+--
+-- master is the master area's share of the screen in percent. cycle lists
+-- the layouts that cycle_layout steps through.
+--
+-- sweets.layout({
+--     default = "tile",
+--     cycle = { "tile", "monocle", "scrolling", "deck", "dwindle", "centered", "grid", "columns" },
+--     master = 50,
+--     master_count = 1,
+--     master_position = "auto",
+--     center_when_single_stack = false,
+--     new_window = "after_focused",
+--     reorder_ratio = 0.3,
+--     maximize = "edges",
+--     floating_placement = "center",
+--     floating_step = 50,
+--     gaps_step = 5,
+-- })
+
+-- === Scrolling layout === --
+-- https://sweetwm.org/docs/configuration/layout#scrolling
+--
+-- Widths and sizes are fractions of the monitor: 0.5 is half the screen.
+--
+-- sweets.scrolling({
+--     direction = "auto",
+--     column_width = 0.5,
+--     column_widths = { 0.333, 0.5, 0.667, 1.0 },
+--     member_sizes = { 0.3333, 0.5, 0.6667, 1.0 },
+--     resize_step = 0.1,
+--     focus = "center",
+--     follow_min_visible = 0.0,
+--     wrap_focus = false,
+--     drag_edge_scroll = false,
+--     single_column = "fill",
+--     narrow_strip = "center",
+-- })
+
+-- === Window groups and tabs === --
+-- https://sweetwm.org/docs/configuration/tabs
+--
+-- sweets.tabs({
+--     position = "top",
+--     height = 34,
+--     gap = 8,
+--     spacing = 6,
+--     corner_radius = 0,
+--     new_window = "group",
+--     new_tab_position = "next",
+--     hide_when_single = false,
+--     middle_click_close = false,
+--     scroll_to_switch = true,
+--     font = "Sans 10",
+--     align = "left",
+--     icons = false,
+--     border = { width = 4, color = colors.magenta },
+--     text = { focused = "#ffffff", active = "#ffffff", inactive = "#ffffff", urgent = "#ffffff" },
+--     colors = { focused = colors.magenta, active = "#585b70", inactive = "#28282800", urgent = "#f9e2af" },
+-- })
+
+-- === Overview === --
+-- https://sweetwm.org/docs/configuration/overview
+--
+-- sweets.overview({
+--     style = "scrolling",
+--     columns = 0,
+--     gap = 32,
+--     max_scale = 0.5,
+--     empty = "one",
+--     backdrop = colors.dim,
+--     tile = "wallpaper",
+--     hint_keys = "asdfghjklqwertyuiopzxcvbnm",
+--     numbers = false,
+--     shadow = true,
+--     corner_radius = 0,
+--     selected = colors.magenta,
+--     selected_width = 0,
+-- })
+
+-- Open the overview by resting the pointer in a screen corner for 300 ms.
+--
+-- sweets.hot_corner("top-left", "toggle_overview", nil, { delay = 300 })
+
+-- === Recent windows === --
+-- https://sweetwm.org/docs/configuration/recent-windows
+--
+-- The switcher itself is bound under Bindings > Recent windows.
+--
+-- sweets.recent_windows({
+--     style = "icons",
+--     previews = false,
+--     debounce = 750,
+--     open_delay = 150,
+--     max_windows = 12,
+--     icon_size = 128,
+--     corner_radius = 12,
+--     selection_corner_radius = 8,
+--     background = "#12121caa",
+--     text = "#E6E9F0",
+--     secondary = "#989FB0",
+--     selection = "#4C7DFF10",
+--     font = "Sans 11",
+-- })
+
+-- === Scratchpads === --
+-- https://sweetwm.org/docs/configuration/scratchpads
+--
+-- A scratchpad is a named floating window you show and hide with one key.
+-- Give its app a dedicated app ID so it does not capture your normal windows.
+-- Release turns the scratchpad window back into a normal window.
+--
+-- Terminal
+--
+-- sweets.scratchpad("terminal", {
+--     command = { "foot", "--app-id", "sweets-scratch-terminal" },
+--     match = { app_id = "sweets-scratch-terminal" },
+--     size = { 0.8, 0.5 },
+--     position = "center",
+--     hide_on_focus_loss = true,
+-- })
+-- sweets.bind("MOD+T", "scratchpad_toggle", "terminal")
+-- sweets.bind("MOD+Ctrl+T", "scratchpad_release", "terminal")
+
+-- File manager
+--
+-- sweets.scratchpad("nautilus", {
+--     command = { "nautilus", "--new-window" },
+--     match = { app_id = "org.gnome.Nautilus" },
+--     size = { 1920, 1080 },
+--     position = "center",
+--     hide_on_focus_loss = true,
+-- })
+-- sweets.bind("MOD+N", "scratchpad_toggle", "nautilus")
+-- sweets.bind("MOD+Ctrl+N", "scratchpad_release", "nautilus")
+
+-- === Rules === --
+--
+-- Run `sweets msg windows` to find a window's app_id and title, and
+-- `sweets msg layers` for a layer surface's namespace.
+
+-- Layer rules: panels, launchers, notifications and other shell surfaces.
+-- https://sweetwm.org/docs/configuration/layer-rules
+--
+-- sweets.layer_rule({ namespace = "rofi", layer = "overlay", opacity = 0.99, blur = true, blur_mode = "scene", blur_ignore_alpha = 0.35 })
+-- sweets.layer_rule({ namespace = "matuwall-preview", animation = false })
+-- sweets.layer_rule({ namespace = "sweetshot", animation = false })
+-- sweets.layer_rule({ namespace = "sweetcolor", animation = false })
+
+-- Keep notifications out of screen shares and screenshots.
+--
+-- sweets.layer_rule({ namespace = "notifications", block_out_from = "screencast" })
+-- sweets.layer_rule({ namespace = "mako", block_out_from = "screen_capture", block_out_style = "hide" })
+
+-- Window rules. One-line examples first, then larger ones.
+-- https://sweetwm.org/docs/configuration/window-rules
+--
+-- sweets.window_rule({ app_id = "dev.zed.Zed", opacity = 0.97, blur = true, blur_mode = "optimized" })
+-- sweets.window_rule({ app_id = "com.saivert.pwvucontrol", floating = true, size = { 1280, 720 } })
+-- sweets.window_rule({ app_id = { prefix = "org.mozilla." }, opacity = 0.95 })
+-- sweets.window_rule({ app_id = "mpv", idle_inhibit = "fullscreen" })
+
+-- Keep Sweets bindings working while this app has focus, even when it asks
+-- to grab every key (remote desktops, VMs, some games).
+--
+-- sweets.window_rule({ app_id = "chromium", shortcuts_inhibit = false })
+
+-- Hide a password manager from screen shares and screenshots.
+--
+-- sweets.window_rule({ app_id = "org.keepassxc.KeePassXC", block_out_from = "screen_capture", block_out_style = "hide" })
+
+-- sweets.window_rule({
+--     app_id = "org.gnome.Nautilus",
+--     floating = true,
+--     size = { 1920, 1080 },
+--     opacity = 0.88,
+--     blur = true,
+--     blur_mode = "scene",
+--     border = { focused = "#F7768E", unfocused = "#7D0D2D" },
+--     popups = { opacity = 0.8, blur = true, blur_mode = "scene", corner_radius = 20 },
+-- })
+
+-- Keep Picture-in-Picture video on every workspace in the bottom-right corner.
+-- pin works only on floating windows.
+--
+-- sweets.window_rule({
+--     title = "Picture-in-Picture",
+--     floating = true,
+--     pin = true,
+--     size = { 480, 270 },
+--     position = "bottom-right",
+--     keep_aspect_ratio = true,
+--     focus_on_hover = false,
+-- })
+
+-- sweets.window_rule({
+--     backend = "xwayland",
+--     app_id = "steam",
+--     adaptive_sync = true,
+--     block_out_from = "screen_capture",
+-- })
+
+-- Ignore close bindings for the first 5 seconds after the window opens.
+--
+-- sweets.window_rule({
+--     app_id = "Alacritty",
+--     blur = true,
+--     blur_mode = "optimized",
+--     close_protection_ms = 5000,
+-- })
+
+-- === Permissions === --
+--
 -- Limit screen capture, clipboard, and fake input to named programs.
 -- Allow your screen-sharing portal first. Changes need a restart.
+--
 -- sweets.permissions({ enforce = true })
 -- sweets.permission({
 --     program = "/usr/lib/xdg-desktop-portal-wlr",
@@ -58,8 +534,124 @@
 -- })
 -- sweets.permission({ program = "/usr/bin/grim", protocol = "screencopy", mode = "allow" })
 
+-- === Bindings === --
+--
+-- The installed defaults already bind focus and move (MOD+H/L, MOD+arrows),
+-- workspaces (MOD+1..0), monitors (MOD+Ctrl+arrows), layouts (MOD+C, MOD+R),
+-- the overview (MOD+O), groups (MOD+G T/L) and more. Run `sweets msg binds`
+-- to list them. Binding the same key here replaces the default, and
+-- unbinding it with sweets.unbind("KEY") removes it.
+
+-- Spawn with placement options: a floating terminal in the center.
+--
+-- sweets.bind("MOD+Alt+Return", "spawn", {
+--     command = { "alacritty" },
+--     floating = true,
+--     size = { 900, 600 },
+--     position = "center",
+-- })
+
+-- Lock screen with Sweetlock: https://sweetwm.org/docs/sweetlock
+--
+-- sweets.bind("MOD+X", "spawn", { "sweetlock" })
+
+-- Region screenshot with Sweetshot. Exit status 3 means you cancelled.
+--
+-- sweets.bind("MOD+Alt+S", "spawn", { "sh", "-c",
+--     'f=$(sweetshot region --edit) && notify-send -a sweetshot -i "$f" "Screenshot saved" "$f"'
+--     .. ' || [ $? -eq 3 ] || notify-send -a sweetshot -u critical "Screenshot failed"' })
+
+-- Windows
+--
+-- sweets.bind("MOD+Shift+O", "toggle_opacity")
+-- Open new windows floating on the current numbered workspace
+-- sweets.bind("MOD+Alt+F", "toggle_open_as_floating")
+
+-- Cursor
+--
+-- sweets.bind("MOD+Ctrl+O", "hide_cursor")
+-- sweets.bind("MOD+Ctrl+P", "show_cursor")
+
+-- Layouts. Extra reset keys beside the default Alt+R and Alt+Shift+R.
+--
+-- sweets.bind("MOD+U", "reset_layout")
+-- sweets.bind("MOD+Alt+Shift+R", "reset_all_layouts")
+
+-- Scrolling layout columns
+--
+-- sweets.bind("MOD+Alt+Home", "move_column_first")
+-- sweets.bind("MOD+Alt+2", "focus_column", 2)
+-- sweets.bind("MOD+Alt+C", "center_visible_columns")
+-- sweets.bind("MOD+Alt+F9", "strip_step", "next")
+-- sweets.bind("MOD+Alt+F10", "strip_step", "prev")
+-- sweets.bind_scroll("MOD+Alt+ScrollDown", "strip_step", "next")
+-- sweets.bind_scroll("MOD+Alt+ScrollUp", "strip_step", "prev")
+
+-- Workspaces. Override general.workspace_move_follow for one binding.
+--
+-- sweets.bind("MOD+Ctrl+3", "workspace_move", 3, { follow = true })
+-- sweets.bind("MOD+Ctrl+Shift+3", "workspace_move", 3, { follow = false })
+
+-- Recent-windows switcher. Alt+Tab switches tabs by default, so this moves
+-- tab switching to MOD+Tab.
+--
+-- sweets.bind("Alt+Tab", "recent_next")
+-- sweets.bind("Alt+Shift+Tab", "recent_previous")
+-- sweets.bind("Alt+Delete", "close_recent_selection")
+-- sweets.bind("MOD+Tab", "tab", "next")
+-- sweets.bind("MOD+Shift+Tab", "tab", "prev")
+
+-- Monitors. Temporarily turn all monitors or one connector off and back on.
+--
+-- sweets.bind("MOD+F12", "monitor_power", "toggle", { monitor = "all" })
+-- sweets.bind("MOD+Shift+F12", "monitor_power", "toggle", { monitor = "DP-2" })
+
+-- Mouse buttons and wheel. cooldown is in milliseconds between steps.
+--
+-- sweets.bind_scroll("MOD+ScrollDown", "focus_next", { cooldown = 150 })
+-- sweets.bind_scroll("MOD+ScrollUp", "focus_prev", { cooldown = 150 })
+-- sweets.bind_mouse("MOD+BTN_MIDDLE", "close")
+-- sweets.bind_mouse("MOD+BTN_SIDE", "move_window")
+
 -- Floating mouse resize modes: horizontal, vertical, or directional.
 -- Directional mode picks a side or corner from the pointer's starting position.
+--
 -- sweets.bind_mouse("MOD+BTN_RIGHT", "resize_window", { mode = "directional" })
 -- sweets.bind_mouse("MOD+Shift+BTN_RIGHT", "resize_window", { mode = "horizontal" })
 -- sweets.bind_mouse("MOD+Ctrl+BTN_RIGHT", "resize_window", { mode = "vertical" })
+
+-- Media keys. all_modes and allow_when_locked keep them working in binding
+-- modes and on the lock screen; repeating fires while the key is held.
+--
+-- sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause" }, { all_modes = true, allow_when_locked = true })
+-- sweets.bind("XF86AudioPause", "spawn", { "playerctl", "play-pause" }, { all_modes = true, allow_when_locked = true })
+-- sweets.bind("XF86AudioNext", "spawn", { "playerctl", "next" }, { all_modes = true, allow_when_locked = true })
+-- sweets.bind("XF86AudioPrev", "spawn", { "playerctl", "previous" }, { all_modes = true, allow_when_locked = true })
+-- sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop" }, { all_modes = true, allow_when_locked = true })
+
+-- sweets.bind("XF86AudioRaiseVolume", "spawn", { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+" },
+--     { all_modes = true, allow_when_locked = true, repeating = true })
+-- sweets.bind("XF86AudioLowerVolume", "spawn", { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-" },
+--     { all_modes = true, allow_when_locked = true, repeating = true })
+-- sweets.bind("XF86AudioMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle" },
+--     { all_modes = true, allow_when_locked = true })
+-- sweets.bind("XF86AudioMicMute", "spawn", { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle" },
+--     { all_modes = true, allow_when_locked = true })
+
+-- Backlight brightness: step 5%.
+--
+-- sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+" },
+--     { all_modes = true, allow_when_locked = true, repeating = true })
+-- sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-" },
+--     { all_modes = true, allow_when_locked = true, repeating = true })
+
+-- Turn the touchpad off and on again. A reload restores the configured value.
+--
+-- sweets.bind("XF86TouchpadToggle", "toggle_input", "touchpad")
+
+-- Session and debugging
+--
+-- Quit Sweets after asking every window to close.
+-- sweets.bind("MOD+Shift+Delete", "quit", "close_windows")
+-- Tint regions red when the display redraws them.
+-- sweets.bind("MOD+Alt+D", "toggle_debug_damage")
