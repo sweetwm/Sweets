@@ -89,7 +89,7 @@ impl BindingAction {
             Self::RestoreMinimized => "restore_minimized",
             Self::FocusCycle(CycleDirection::Next) => "focus_next",
             Self::FocusCycle(CycleDirection::Previous) => "focus_prev",
-            Self::FocusLast => "focus_last",
+            Self::FocusLast(_) => "focus_last",
             Self::RecentWindows {
                 direction: CycleDirection::Next,
                 ..
@@ -322,7 +322,7 @@ impl BindingAction {
                     }
                 })
             }
-            Self::RecentWindows { selection, .. } => {
+            Self::RecentWindows { selection, .. } | Self::FocusLast(Some(selection)) => {
                 let scope = match selection.scope {
                     super::RecentWindowsScope::Workspace => "workspace",
                     super::RecentWindowsScope::Monitor => "monitor",

@@ -766,7 +766,7 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
     for (name, expected) in [
         ("hide_cursor", BindingAction::HideCursor),
         ("show_cursor", BindingAction::ShowCursor),
-        ("focus_last", BindingAction::FocusLast),
+        ("focus_last", BindingAction::FocusLast(None)),
         (
             "focus_prev",
             BindingAction::FocusCycle(CycleDirection::Previous),
@@ -1043,6 +1043,78 @@ fn recent_window_bindings_accept_a_bounded_optional_scope() -> Result<(), sweets
     ] {
         let error = load_source(source(), invalid)
             .expect_err("an invalid recent-windows scope must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
+}
+
+#[test]
+fn focus_last_accepts_scopes_and_defaults_to_the_workspace()
+-> Result<(), sweets_config::ConfigError> {
+    use sweets_config::{RecentWindowsFilter, RecentWindowsSelection};
+
+    let loaded = load_source(
+        source(),
+        br#"
+        sweets.bind("F6", "focus_last", { cooldown = 250 })
+        sweets.bind("F7", "focus_last", "workspace")
+        sweets.bind("F8", "focus_last", "MONITOR")
+        sweets.bind("F9", "focus_last", "all")
+        sweets.bind("F10", "focus_last", { filter = "app_id" })
+        "#,
+    )?;
+    let bindings = loaded
+        .bindings()
+        .iter()
+        .filter_map(|binding| {
+            let BindingAction::FocusLast(selection) = binding.action() else {
+                return None;
+            };
+            Some((
+                *selection,
+                binding.action().argument_text(&[]),
+                binding.cooldown().interval(),
+            ))
+        })
+        .collect::<Vec<_>>();
+    let expected = [
+        (None, None, Duration::from_millis(250)),
+        (
+            Some((RecentWindowsScope::Workspace, RecentWindowsFilter::None)),
+            Some("workspace"),
+            Duration::ZERO,
+        ),
+        (
+            Some((RecentWindowsScope::Monitor, RecentWindowsFilter::None)),
+            Some("monitor"),
+            Duration::ZERO,
+        ),
+        (
+            Some((RecentWindowsScope::All, RecentWindowsFilter::None)),
+            Some("all"),
+            Duration::ZERO,
+        ),
+        (
+            Some((RecentWindowsScope::Workspace, RecentWindowsFilter::AppId)),
+            Some("workspace, app_id"),
+            Duration::ZERO,
+        ),
+    ]
+    .map(|(selection, text, cooldown)| {
+        (
+            selection.map(|(scope, filter)| RecentWindowsSelection { scope, filter }),
+            text.map(str::to_owned),
+            cooldown,
+        )
+    });
+    assert_eq!(bindings, expected);
+    for argument in [
+        r#""output""#,
+        r#"{ filter = "title" }"#,
+        r#"{ scope = "all", extra = true }"#,
+    ] {
+        let lua = format!(r#"sweets.bind("F7", "focus_last", {argument})"#);
+        let error = load_source(source(), lua.as_bytes()).expect_err("invalid focus_last argument");
         assert_eq!(error.kind(), ConfigErrorKind::Invalid);
     }
     Ok(())

@@ -45,6 +45,15 @@ pub(in crate::shell) struct ViewMetadata {
     pub(in crate::shell) icon: Option<super::icon::ViewIcon>,
 }
 
+impl ViewMetadata {
+    pub(in crate::shell) fn application_id(&self) -> Option<&str> {
+        self.app_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .or_else(|| self.class.as_deref().filter(|id| !id.is_empty()))
+    }
+}
+
 pub(super) enum ViewBackend {
     Xdg(Box<XdgView>),
     X11(Box<X11View>),
