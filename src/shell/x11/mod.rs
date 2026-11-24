@@ -202,7 +202,11 @@ impl ShellState {
         self.publish_x11(window)
     }
 
-    pub(crate) fn remove_x11_window(&mut self, window: u32) -> Option<WlSurface> {
+    pub(crate) fn remove_x11_window(
+        &mut self,
+        window: u32,
+        close_pointer: Option<smithay::utils::Point<f64, smithay::utils::Logical>>,
+    ) -> Option<WlSurface> {
         if let Some(root) = self.remove_unmanaged_x11(X11WindowId::new(window)) {
             return Some(root);
         }
@@ -220,7 +224,7 @@ impl ShellState {
             .iter()
             .position(|view| view.x11_window_id() == Some(window))?;
         let root = self.views[index].root_surface().clone();
-        self.handle_close_destroy(&root);
+        self.handle_close_destroy(&root, close_pointer);
         self.remember_closing_geometry(self.views[index].id());
         let view = self.views.remove(index);
         self.cancel_floating_resize(view.id());
@@ -257,7 +261,7 @@ impl ShellState {
             .collect::<Vec<_>>();
         let roots: Vec<WlSurface> = windows
             .into_iter()
-            .filter_map(|window| self.remove_x11_window(window))
+            .filter_map(|window| self.remove_x11_window(window, None))
             .collect();
         let pending = std::mem::take(&mut self.pending_x11);
         for view in pending {

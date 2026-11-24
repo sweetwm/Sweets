@@ -150,7 +150,7 @@ impl DesktopState {
             .filter(|view| {
                 view.workspace == workspace
                     && view.lifecycle == ViewLifecycle::Mapped
-                    && !view.closing
+                    && view.closing.is_none()
                     && !view.minimized
                     && self.special_allows_view(view.id)
                     && self.special_parent_is_shown(view.id)
@@ -160,7 +160,7 @@ impl DesktopState {
                 self.views.iter().find(|view| {
                     view.workspace == workspace
                         && view.lifecycle == ViewLifecycle::Mapped
-                        && !view.closing
+                        && view.closing.is_none()
                         && !view.minimized
                         && self.special_allows_view(view.id)
                         && self.special_parent_is_shown(view.id)

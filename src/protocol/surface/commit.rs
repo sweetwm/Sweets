@@ -16,7 +16,7 @@ use smithay::{
     },
 };
 
-use crate::shell::SurfaceTransition;
+use crate::shell::{SurfaceTransition, has_pending_buffer_removal};
 
 use super::super::{State, client::compositor_state_for_client};
 
@@ -50,10 +50,13 @@ impl CompositorHandler for State {
             {
                 add_blocker(surface, barrier);
             }
-            if let crate::shell::ResizeCommitAction::Block(barrier) =
-                state.shell.handle_close_pre_commit(surface)
-            {
-                add_blocker(surface, barrier);
+            if has_pending_buffer_removal(surface) {
+                let close_pointer = state.close_focus_pointer(surface);
+                if let crate::shell::ResizeCommitAction::Block(barrier) =
+                    state.shell.handle_close_pre_commit(surface, close_pointer)
+                {
+                    add_blocker(surface, barrier);
+                }
             }
         });
     }
@@ -170,6 +173,7 @@ impl CompositorHandler for State {
     }
 
     fn destroyed(&mut self, surface: &WlSurface) {
+        let close_pointer = self.close_focus_pointer(surface);
         let repair_pointer = self.surface_owns_pointer_target(surface);
         self.cancel_explicit_sync_surface(surface);
         self.forget_timing_surface(surface);
@@ -191,7 +195,7 @@ impl CompositorHandler for State {
             self.arm_layer_close_animations(work_area_changed);
             self.reconfigure_layer_popups();
         }
-        if self.shell.remove_surface(surface) || removed_layer {
+        if self.shell.remove_surface(surface, close_pointer) || removed_layer {
             self.leave_surface_outputs(surface);
             self.repair_keyboard_focus();
             self.sync_foreign_toplevel_protocol();

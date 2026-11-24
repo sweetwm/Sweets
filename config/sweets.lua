@@ -125,6 +125,7 @@ sweets.overview({
 
 sweets.pointer({
     focus_follows_mouse = true,
+    focus_under_pointer_on_close = false,
     swallow_focus_click = false,
     follow_focus = true,
     follow_focus_restore = true,

@@ -1,11 +1,14 @@
 use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    utils::{Logical, Point},
     wayland::{
         compositor::{get_parent, is_sync_subsurface},
         shell::xdg::{PopupSurface, ToplevelSurface},
     },
 };
 use tracing::{debug, error, info, trace};
+
+use crate::desktop::ViewId;
 
 use super::{ShellState, SurfaceTransition, View};
 
@@ -22,6 +25,40 @@ pub(crate) struct MappedToplevel {
 }
 
 impl ShellState {
+    pub(super) fn begin_close_reflow(
+        &mut self,
+        id: ViewId,
+        pointer: Option<Point<f64, Logical>>,
+    ) -> bool {
+        if !self.desktop.begin_close_reflow(id) {
+            return false;
+        }
+        let successor = pointer
+            .and_then(|point| self.close_reflow_window_under(point))
+            .filter(|view| self.accepts_pointer_focus_on_close(id, view))
+            .map(View::id);
+        if pointer.is_some() && successor.is_none() {
+            debug!(
+                ?id,
+                "declined pointer focus on close without an eligible window"
+            );
+        }
+        self.desktop.prepare_close_focus(id, successor);
+        true
+    }
+
+    fn accepts_pointer_focus_on_close(&self, closing: ViewId, view: &View) -> bool {
+        let id = view.id();
+        let surface = view.root_surface();
+        surface.is_alive()
+            && self.desktop.workspace_for_view(id) == self.desktop.workspace_for_view(closing)
+            && self.focus_on_hover_allowed(surface)
+            && view.x11_surface().is_none_or(|surface| {
+                super::x11::X11FocusIntent::from_icccm(surface.input_model(), surface.window_type())
+                    .accepts_automatic_focus()
+            })
+    }
+
     pub(crate) fn add_toplevel(&mut self, surface: ToplevelSurface) {
         let parent = View::xdg_parent_surface(&surface);
         let floating = parent.is_some();
@@ -292,8 +329,12 @@ impl ShellState {
         }
     }
 
-    pub(crate) fn remove_toplevel(&mut self, surface: &ToplevelSurface) -> Option<WlSurface> {
-        self.handle_close_destroy(surface.wl_surface());
+    pub(crate) fn remove_toplevel(
+        &mut self,
+        surface: &ToplevelSurface,
+        close_pointer: Option<Point<f64, Logical>>,
+    ) -> Option<WlSurface> {
+        self.handle_close_destroy(surface.wl_surface(), close_pointer);
         let index = self
             .views
             .iter()
@@ -334,14 +375,18 @@ impl ShellState {
         Some(wl_surface)
     }
 
-    pub(crate) fn remove_surface(&mut self, surface: &WlSurface) -> bool {
+    pub(crate) fn remove_surface(
+        &mut self,
+        surface: &WlSurface,
+        close_pointer: Option<Point<f64, Logical>>,
+    ) -> bool {
         let mut removed = self.remove_pending_x11_surface(surface);
         if let Some(index) = self
             .views
             .iter()
             .position(|view| view.root_surface() == surface)
         {
-            self.handle_close_destroy(surface);
+            self.handle_close_destroy(surface, close_pointer);
             let id = self.views[index].id();
             self.remember_closing_geometry(id);
             let view = self.views.remove(index);
@@ -380,7 +425,10 @@ impl ShellState {
         removed
     }
 
-    pub(crate) fn prune_dead(&mut self) -> bool {
+    pub(crate) fn prune_dead(
+        &mut self,
+        close_pointer: Option<(&WlSurface, Point<f64, Logical>)>,
+    ) -> bool {
         let mut removed_view = false;
         let mut index = 0;
         while index < self.views.len() {
@@ -390,7 +438,10 @@ impl ShellState {
             }
 
             let surface = self.views[index].root_surface().clone();
-            self.handle_close_destroy(&surface);
+            let pointer = close_pointer
+                .filter(|(closing, _)| *closing == &surface)
+                .map(|(_, point)| point);
+            self.handle_close_destroy(&surface, pointer);
             let id = self.views[index].id();
             self.remember_closing_geometry(id);
             let view = self.views.remove(index);

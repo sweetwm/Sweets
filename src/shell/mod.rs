@@ -120,7 +120,9 @@ use opening::{OpeningDecision, OpeningRuleSet};
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;
 use relayout::LayoutRepositionPolicy;
-pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
+pub(crate) use transaction::{
+    ResizeCommitAction, ResizeTransactionTimerUpdate, has_pending_buffer_removal,
+};
 use view::View;
 pub(crate) use view::{
     IconAdmission, IconBudget, ViewIcon, ViewIconBuffer, ViewIconPixels, ViewKind,

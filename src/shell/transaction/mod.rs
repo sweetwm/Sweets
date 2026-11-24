@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use smithay::{
     reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
-    utils::Rectangle,
+    utils::{Logical, Point, Rectangle},
     wayland::compositor::{Barrier, BufferAssignment, SurfaceAttributes, with_states},
 };
 use tracing::{debug, info, trace};
@@ -510,16 +510,17 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn handle_close_pre_commit(&mut self, surface: &WlSurface) -> ResizeCommitAction {
-        if !has_pending_buffer_removal(surface) {
-            return ResizeCommitAction::None;
-        }
+    pub(crate) fn handle_close_pre_commit(
+        &mut self,
+        surface: &WlSurface,
+        close_pointer: Option<Point<f64, Logical>>,
+    ) -> ResizeCommitAction {
         let block_commit = self
             .views
             .iter()
             .find(|view| view.root_surface() == surface)
             .is_some_and(|view| !view.is_x11());
-        let barrier = self.begin_close_presentation(surface, block_commit);
+        let barrier = self.begin_close_presentation(surface, block_commit, close_pointer);
         if block_commit {
             if let Some(id) = self
                 .views
@@ -574,14 +575,19 @@ impl ShellState {
         }
     }
 
-    pub(super) fn handle_close_destroy(&mut self, surface: &WlSurface) {
-        self.begin_close_presentation(surface, false);
+    pub(super) fn handle_close_destroy(
+        &mut self,
+        surface: &WlSurface,
+        close_pointer: Option<Point<f64, Logical>>,
+    ) {
+        self.begin_close_presentation(surface, false, close_pointer);
     }
 
     fn begin_close_presentation(
         &mut self,
         surface: &WlSurface,
         block_commit: bool,
+        close_pointer: Option<Point<f64, Logical>>,
     ) -> Option<Barrier> {
         let view_id = self
             .views
@@ -598,7 +604,7 @@ impl ShellState {
         {
             // an entering view has no image to retain, but its removal still reflows the target
             self.capture_resize_presentation();
-            if self.desktop.begin_close_reflow(view_id) {
+            if self.begin_close_reflow(view_id, close_pointer) {
                 self.stage_resize_transaction();
             }
             return None;
@@ -633,7 +639,7 @@ impl ShellState {
             selected.map(|(spec, _)| self.resolve_visibility(spec, outer, &output_name, view_id));
         let generation = self.next_generation();
 
-        if !self.desktop.begin_close_reflow(view_id) {
+        if !self.begin_close_reflow(view_id, close_pointer) {
             self.finish_resize_transactions();
             return None;
         }
@@ -2323,7 +2329,7 @@ fn x11_covering_target(held: LayoutRect, target: LayoutRect) -> LayoutRect {
     )
 }
 
-fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
+pub(crate) fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
     with_states(surface, |states| {
         let mut attributes = states.cached_state.get::<SurfaceAttributes>();
         matches!(

@@ -170,7 +170,11 @@ impl State {
     }
 
     pub(crate) fn x11_remove_window(&mut self, window: u32) {
-        if let Some(root) = self.shell.remove_x11_window(window) {
+        let close_pointer = self
+            .shell
+            .x11_surface_root(window)
+            .and_then(|root| self.close_focus_pointer(&root));
+        if let Some(root) = self.shell.remove_x11_window(window, close_pointer) {
             self.finish_removed_x11_surface(&root);
         }
     }
@@ -180,7 +184,12 @@ impl State {
         let root = if self.shell.has_unmanaged_x11(id) {
             self.shell.unmap_unmanaged_x11(id)
         } else {
-            self.shell.remove_x11_window(surface.window_id())
+            let close_pointer = self
+                .shell
+                .x11_surface_root(surface.window_id())
+                .and_then(|root| self.close_focus_pointer(&root));
+            self.shell
+                .remove_x11_window(surface.window_id(), close_pointer)
         };
         if let Some(root) = root {
             self.finish_removed_x11_surface(&root);

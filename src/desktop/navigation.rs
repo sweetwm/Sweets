@@ -65,7 +65,7 @@ impl DesktopState {
     pub(crate) fn urgent_focus_target(&self) -> Option<ViewId> {
         self.views
             .iter()
-            .filter(|view| view.lifecycle == super::ViewLifecycle::Mapped && !view.closing)
+            .filter(|view| view.lifecycle == super::ViewLifecycle::Mapped && view.closing.is_none())
             .filter_map(|view| view.urgent.map(|mark| (mark, view.id)))
             .min_by_key(|(mark, _)| *mark)
             .map(|(_, id)| id)
