@@ -1,5 +1,6 @@
 use super::{DesktopState, ViewId, scrolling::StripStep};
 use crate::layout::LayoutRect;
+use sweets_config::RecentWindowsScope;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CycleDirection {
@@ -47,18 +48,27 @@ impl DesktopState {
         self.focus_and_reveal(next)
     }
 
-    /// socuses the previously focused window on the selected workspace
-    pub(crate) fn focus_last_excluding(&mut self, excluded: &[ViewId]) -> bool {
-        let Some(current) = self.focused() else {
-            return false;
-        };
-        if self.is_covering(current) {
-            return false;
+    pub(crate) fn previous_focus_target(
+        &self,
+        scope: RecentWindowsScope,
+        mut allows: impl FnMut(ViewId) -> bool,
+    ) -> Option<ViewId> {
+        let current = self.focused();
+        if scope == RecentWindowsScope::Workspace {
+            let current = current?;
+            if self.is_covering(current) {
+                tracing::debug!(?current, "focus_last refused on a covered workspace");
+                return None;
+            }
         }
-        let Some(previous) = self.previous_focus_target(current, excluded) else {
-            return false;
-        };
-        self.focus_and_reveal(previous)
+        self.recent_views_in(scope)
+            .into_iter()
+            .find(|&id| Some(id) != current && !self.is_closing(id) && allows(id))
+    }
+
+    pub(crate) fn focus_previous_on_workspace(&mut self, id: ViewId) -> bool {
+        self.retain_departing_focus();
+        self.focus_and_reveal(id)
     }
 
     /// urgent window that has waited longest, if any
@@ -115,15 +125,6 @@ impl DesktopState {
             return self.most_recent(stack.into_iter());
         }
         self.most_recent(masters.into_iter())
-    }
-
-    fn previous_focus_target(&self, current: ViewId, excluded: &[ViewId]) -> Option<ViewId> {
-        let selected = self.selected_workspace_id()?;
-        self.recent_views().into_iter().find(|id| {
-            *id != current
-                && !excluded.contains(id)
-                && self.workspace_for_view(*id) == Some(selected)
-        })
     }
 
     pub(crate) fn replace_focus_direction_only_overlap(&mut self, enabled: bool) {
@@ -506,7 +507,13 @@ mod tests {
         },
         layout::LayoutRect,
     };
-    use sweets_config::LayoutKind;
+    use sweets_config::{LayoutKind, RecentWindowsScope};
+
+    fn focus_last(desktop: &mut DesktopState, excluded: &[ViewId]) -> bool {
+        desktop
+            .previous_focus_target(RecentWindowsScope::Workspace, |id| !excluded.contains(&id))
+            .is_some_and(|id| desktop.focus_previous_on_workspace(id))
+    }
 
     #[test]
     fn cycling_skips_a_modal_parent_without_trapping_focus_on_its_dialog() {
@@ -529,7 +536,7 @@ mod tests {
         assert!(desktop.focus(parent));
         assert!(desktop.focus(dialog));
 
-        assert!(desktop.focus_last_excluding(&[parent]));
+        assert!(focus_last(&mut desktop, &[parent]));
         assert_eq!(desktop.focused(), Some(earlier));
     }
 
@@ -1061,22 +1068,38 @@ mod tests {
         let third = mapped(&mut desktop);
         assert_eq!(desktop.focused(), Some(third));
 
-        assert!(desktop.focus_last_excluding(&[]));
+        assert!(focus_last(&mut desktop, &[]));
         assert_eq!(desktop.focused(), Some(second));
-        assert!(desktop.focus_last_excluding(&[]));
+        assert!(focus_last(&mut desktop, &[]));
         assert_eq!(desktop.focused(), Some(third));
-        assert!(desktop.focus_last_excluding(&[]));
+        assert!(focus_last(&mut desktop, &[]));
         assert_eq!(desktop.focused(), Some(second));
 
         select(&mut desktop, first);
         assert!(desktop.set_minimized(third, true));
-        assert!(desktop.focus_last_excluding(&[]));
+        assert!(focus_last(&mut desktop, &[]));
         assert_eq!(desktop.focused(), Some(second));
 
         // unmapped entry stops resolving. view IDs are never reused
         select(&mut desktop, first);
         assert!(desktop.unmap_view(second));
-        assert!(!desktop.focus_last_excluding(&[]));
+        assert!(!focus_last(&mut desktop, &[]));
+        assert_eq!(desktop.focused(), Some(first));
+    }
+
+    #[test]
+    fn focus_last_toggles_back_to_a_focus_still_in_debounce() {
+        let mut desktop = desktop_with_output();
+        desktop.replace_focus_debounce(std::time::Duration::ZERO);
+        let first = mapped(&mut desktop);
+        mapped(&mut desktop);
+        let recent = mapped(&mut desktop);
+        select(&mut desktop, first);
+        desktop.replace_focus_debounce(std::time::Duration::from_secs(60));
+
+        assert!(focus_last(&mut desktop, &[]));
+        assert_eq!(desktop.focused(), Some(recent));
+        assert!(focus_last(&mut desktop, &[]));
         assert_eq!(desktop.focused(), Some(first));
     }
 

@@ -436,9 +436,7 @@ impl State {
                 input::Action::FocusCycle(direction) => {
                     self.cycle_focus(direction);
                 }
-                input::Action::FocusLast => {
-                    self.focus_last();
-                }
+                input::Action::FocusLast(selection) => self.focus_last(selection),
                 input::Action::RecentWindows(direction, selection) => {
                     self.advance_recent_windows(direction, selection);
                 }

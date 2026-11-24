@@ -36,6 +36,13 @@ impl DesktopState {
         }
     }
 
+    pub(crate) fn retain_departing_focus(&mut self) {
+        if let Some(current) = self.focused() {
+            self.open_focus_debounce(current, Instant::now());
+            self.retain_focus_choice(current);
+        }
+    }
+
     /// replaces the delay a focus must survive to be recorded
     pub(crate) fn replace_focus_debounce(&mut self, debounce: Duration) -> bool {
         if self.focus_debounce == debounce {
@@ -46,6 +53,7 @@ impl DesktopState {
     }
 
     /// windows in most-recently-used order, newest first
+    #[cfg(test)]
     pub(crate) fn recent_views(&self) -> Vec<ViewId> {
         self.recent_views_in(RecentWindowsScope::All)
     }
@@ -70,7 +78,7 @@ impl DesktopState {
             .collect()
     }
 
-    fn view_is_in_recent_scope(&self, id: ViewId, scope: RecentWindowsScope) -> bool {
+    pub(crate) fn view_is_in_recent_scope(&self, id: ViewId, scope: RecentWindowsScope) -> bool {
         let Some(workspace) = self.workspace_for_view(id) else {
             return false;
         };

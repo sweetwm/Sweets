@@ -351,7 +351,7 @@ pub enum BindingAction {
     Minimize,
     RestoreMinimized,
     FocusCycle(CycleDirection),
-    FocusLast,
+    FocusLast(Option<RecentWindowsSelection>),
     RecentWindows {
         direction: CycleDirection,
         selection: RecentWindowsSelection,

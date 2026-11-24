@@ -6,6 +6,7 @@ use smithay::{
     wayland::compositor::Barrier,
     xwayland::X11Surface,
 };
+use sweets_config::{RecentWindowsFilter, RecentWindowsSelection};
 use tracing::{debug, info};
 
 use crate::{
@@ -877,51 +878,23 @@ impl ShellState {
 
     pub(crate) fn recent_window_entries(
         &self,
-        selection: sweets_config::RecentWindowsSelection,
+        selection: RecentWindowsSelection,
         limit: usize,
     ) -> Vec<crate::switcher::SwitcherEntry> {
-        let app_id = match selection.filter {
-            sweets_config::RecentWindowsFilter::None => None,
-            sweets_config::RecentWindowsFilter::AppId => {
-                let Some(focused) = self.desktop.focused() else {
-                    debug!("recent-windows app filter refused: no focused window");
-                    return Vec::new();
-                };
-                let Some(view) = self.views.iter().find(|view| view.id() == focused) else {
-                    debug!("recent-windows app filter refused: focused view is unavailable");
-                    return Vec::new();
-                };
-                let metadata = view.metadata();
-                let Some(id) = metadata
-                    .app_id
-                    .filter(|id| !id.is_empty())
-                    .or_else(|| metadata.class.filter(|id| !id.is_empty()))
-                else {
-                    debug!(
-                        "recent-windows app filter refused: focused window has no application ID"
-                    );
-                    return Vec::new();
-                };
-                Some(id)
-            }
-        };
-        let recent = self.desktop.recent_views_in(selection.scope);
-        if app_id.is_some() && recent.first().copied() != self.desktop.focused() {
-            debug!(
-                "recent-windows app filter refused: focused window is outside the selected scope"
-            );
+        let Ok(app_id) = self
+            .recent_window_app_filter(selection)
+            .inspect_err(|reason| debug!(reason, "recent-windows app filter refused"))
+        else {
             return Vec::new();
-        }
-        recent
+        };
+        self.desktop
+            .recent_views_in(selection.scope)
             .into_iter()
             .filter_map(|id| {
                 let view = self.views.iter().find(|view| view.id() == id)?;
-                let metadata = view.metadata();
-                let identity = metadata
-                    .app_id
-                    .as_deref()
-                    .filter(|id| !id.is_empty())
-                    .or_else(|| metadata.class.as_deref().filter(|id| !id.is_empty()));
+                let mut metadata = view.metadata();
+                let icon = metadata.icon.take();
+                let identity = metadata.application_id();
                 if app_id
                     .as_deref()
                     .is_some_and(|expected| identity != Some(expected))
@@ -932,11 +905,60 @@ impl ShellState {
                     id,
                     metadata.title.as_deref(),
                     identity,
-                    metadata.icon,
+                    icon,
                 ))
             })
             .take(limit)
             .collect()
+    }
+
+    fn recent_window_app_filter(
+        &self,
+        selection: RecentWindowsSelection,
+    ) -> Result<Option<String>, &'static str> {
+        if selection.filter == RecentWindowsFilter::None {
+            return Ok(None);
+        }
+        let focused = self.desktop.focused().ok_or("no focused window")?;
+        if !self
+            .desktop
+            .view_is_in_recent_scope(focused, selection.scope)
+        {
+            return Err("focused window is outside the selected scope");
+        }
+        let view = self
+            .views
+            .iter()
+            .find(|view| view.id() == focused)
+            .ok_or("focused view is unavailable")?;
+        view.metadata()
+            .application_id()
+            .map(|id| Some(id.to_owned()))
+            .ok_or("focused window has no application ID")
+    }
+
+    pub(crate) fn previous_focus_target(
+        &self,
+        selection: RecentWindowsSelection,
+    ) -> Option<ViewId> {
+        let app_id = self
+            .recent_window_app_filter(selection)
+            .inspect_err(|reason| debug!(reason, "focus_last app filter refused"))
+            .ok()?;
+        let excluded = self.modal_focus_exclusions();
+        self.desktop.previous_focus_target(selection.scope, |id| {
+            !excluded.contains(&id)
+                && app_id.as_deref().is_none_or(|expected| {
+                    self.views
+                        .iter()
+                        .find(|view| view.id() == id)
+                        .is_some_and(|view| view.metadata().application_id() == Some(expected))
+                })
+        })
+    }
+
+    pub(crate) fn retain_departing_focus(&mut self) {
+        self.desktop.retain_departing_focus();
     }
 
     pub(crate) fn toplevel_snapshot(&self, number: u64) -> Option<ToplevelSnapshot> {
@@ -1018,14 +1040,19 @@ impl ShellState {
         self.deliver_explicit_modal_focus()
     }
 
-    pub(crate) fn focus_last(&mut self) -> Option<KeyboardFocusChange> {
-        let excluded = self.modal_focus_exclusions();
+    pub(crate) fn focus_previous_on_workspace(
+        &mut self,
+        target: Option<ViewId>,
+    ) -> Option<KeyboardFocusChange> {
+        let Some(target) = target else {
+            return self.deliver_explicit_modal_focus();
+        };
         let shared_slot =
-            self.focus_change_is_visual(|desktop| desktop.focus_last_excluding(&excluded));
+            self.focus_change_is_visual(|desktop| desktop.focus_previous_on_workspace(target));
         if shared_slot {
             self.capture_resize_presentation();
         }
-        if self.desktop.focus_last_excluding(&excluded) {
+        if self.desktop.focus_previous_on_workspace(target) {
             if shared_slot {
                 self.stage_resize_transaction();
             }

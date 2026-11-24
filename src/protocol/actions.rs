@@ -4,9 +4,11 @@ use crate::desktop::{
     ColumnCenter, ColumnMove, ColumnSide, ColumnSizing, CycleDirection, Direction,
     LayoutResetScope, OutputMoveWorkspace, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
 };
-use crate::shell::CloseOutcome;
+use crate::shell::{CloseOutcome, CoverPolicy, ShellState};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use sweets_config::FocusUrgentFallback;
+use sweets_config::{
+    FocusUrgentFallback, RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection,
+};
 use tracing::debug;
 
 use super::State;
@@ -57,7 +59,16 @@ impl State {
         }
     }
 
-    pub(crate) fn focus_view(&mut self, id: ViewId, cover: crate::shell::CoverPolicy) -> bool {
+    pub(crate) fn focus_view(&mut self, id: ViewId, cover: CoverPolicy) -> bool {
+        self.focus_view_prepared(id, cover, |_| {})
+    }
+
+    fn focus_view_prepared(
+        &mut self,
+        id: ViewId,
+        cover: CoverPolicy,
+        prepare: impl FnOnce(&mut ShellState),
+    ) -> bool {
         if self.is_session_locked() {
             return false;
         }
@@ -67,6 +78,7 @@ impl State {
         {
             return false;
         }
+        prepare(&mut self.shell);
         let (managed, change) = self.shell.activate_toplevel_by_id(id, cover);
         if !managed {
             return false;
@@ -101,12 +113,39 @@ impl State {
         }
     }
 
-    pub(crate) fn focus_last(&mut self) {
+    pub(crate) fn focus_last(&mut self, selection: Option<RecentWindowsSelection>) {
         if self.is_session_locked() {
+            debug!("focus_last refused: session is locked");
+            return;
+        }
+        let selection = selection.unwrap_or(RecentWindowsSelection {
+            scope: RecentWindowsScope::Workspace,
+            filter: RecentWindowsFilter::None,
+        });
+        let target = self.shell.previous_focus_target(selection);
+        if target.is_none() {
+            debug!(
+                ?selection,
+                "focus_last refused: no eligible previous window"
+            );
+        }
+        if selection.scope != RecentWindowsScope::Workspace {
+            if let Some(target) = target
+                && !self.focus_view_prepared(
+                    target,
+                    CoverPolicy::Exit,
+                    ShellState::retain_departing_focus,
+                )
+            {
+                debug!(
+                    ?target,
+                    "focus_last refused: previous window activation failed"
+                );
+            }
             return;
         }
         self.layers.clear_on_demand_focus();
-        let change = self.shell.focus_last();
+        let change = self.shell.focus_previous_on_workspace(target);
         let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
         self.sync_workspace_protocol();
@@ -133,7 +172,7 @@ impl State {
             }
         } else if fallback == FocusUrgentFallback::Last {
             debug!("focus_urgent falling back to focus_last");
-            self.focus_last();
+            self.focus_last(None);
         } else {
             debug!("focus_urgent refused: no urgent window");
         }

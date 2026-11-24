@@ -19,7 +19,7 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 19] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 20] = [
     "spawn",
     "focus_window",
     "focus_output",
@@ -35,6 +35,7 @@ const ACTIONS_WITH_ARGUMENT: [&str; 19] = [
     "mode",
     "toggle_input",
     "monitor_power",
+    "focus_last",
     "recent_next",
     "recent_previous",
     "resize_window",
@@ -260,7 +261,8 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
     let takes_argument = ACTIONS_WITH_ARGUMENT
         .iter()
         .any(|name| action.eq_ignore_ascii_case(name));
-    let recent_action = action.eq_ignore_ascii_case("recent_next")
+    let recent_action = action.eq_ignore_ascii_case("focus_last")
+        || action.eq_ignore_ascii_case("recent_next")
         || action.eq_ignore_ascii_case("recent_previous");
     let resize_action = action.eq_ignore_ascii_case("resize_window");
     let argument = if takes_argument {
@@ -783,16 +785,27 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         })?;
         return Ok(DeclaredAction::Action(BindingAction::SetLayout(layout)));
     }
+    if name.eq_ignore_ascii_case("focus_last") {
+        let selection = if argument.is_nil() {
+            None
+        } else {
+            Some(recent_windows_selection(
+                argument,
+                RecentWindowsScope::Workspace,
+            )?)
+        };
+        return Ok(DeclaredAction::Action(BindingAction::FocusLast(selection)));
+    }
     if name.eq_ignore_ascii_case("recent_next") {
         return Ok(DeclaredAction::Action(BindingAction::RecentWindows {
             direction: CycleDirection::Next,
-            selection: recent_windows_selection(argument)?,
+            selection: recent_windows_selection(argument, RecentWindowsScope::All)?,
         }));
     }
     if name.eq_ignore_ascii_case("recent_previous") {
         return Ok(DeclaredAction::Action(BindingAction::RecentWindows {
             direction: CycleDirection::Previous,
-            selection: recent_windows_selection(argument)?,
+            selection: recent_windows_selection(argument, RecentWindowsScope::All)?,
         }));
     }
     if name.eq_ignore_ascii_case("gaps_grow") {
@@ -922,8 +935,6 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::FocusCycle(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("focus_prev") {
         BindingAction::FocusCycle(CycleDirection::Previous)
-    } else if name.eq_ignore_ascii_case("focus_last") {
-        BindingAction::FocusLast
     } else if name.eq_ignore_ascii_case("swap_with_master") {
         BindingAction::SwapWithMaster
     } else if name.eq_ignore_ascii_case("rotate_next") {
@@ -1223,12 +1234,18 @@ fn workspace(value: Value) -> mlua::Result<u8> {
     Ok(number as u8)
 }
 
-fn recent_windows_selection(value: Value) -> mlua::Result<RecentWindowsSelection> {
+fn recent_windows_selection(
+    value: Value,
+    default_scope: RecentWindowsScope,
+) -> mlua::Result<RecentWindowsSelection> {
+    let mut selection = RecentWindowsSelection {
+        scope: default_scope,
+        filter: RecentWindowsFilter::None,
+    };
     if value.is_nil() {
-        return Ok(RecentWindowsSelection::default());
+        return Ok(selection);
     }
     if let Value::Table(table) = value {
-        let mut selection = RecentWindowsSelection::default();
         for_each_field(
             table,
             "recent-windows binding argument",
@@ -1251,12 +1268,10 @@ fn recent_windows_selection(value: Value) -> mlua::Result<RecentWindowsSelection
                 ))),
             },
         )?;
-        return Ok(selection);
+    } else {
+        selection.scope = recent_windows_scope(value)?;
     }
-    Ok(RecentWindowsSelection {
-        scope: recent_windows_scope(value)?,
-        ..Default::default()
-    })
+    Ok(selection)
 }
 
 fn recent_windows_scope(value: Value) -> mlua::Result<RecentWindowsScope> {
