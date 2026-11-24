@@ -3,11 +3,11 @@ use std::{cell::RefCell, num::NonZeroUsize, rc::Rc};
 use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
-    BindingAction, ColumnSide, ColumnTarget, CycleDirection, DirectCommand, Direction, GapsTarget,
-    InputSelector, KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange,
-    MonitorPower, MonitorPowerTarget, RecentWindowsFilter, RecentWindowsScope,
-    RecentWindowsSelection, ResizeAxis, ResizeCorner, ResizeDirection, ResizeMode, SpecialName,
-    StackingToggle,
+    BindingAction, ColumnSide, ColumnTarget, CycleDirection, DirectCommand, Direction,
+    FocusUrgentFallback, GapsTarget, InputSelector, KeyboardLayoutTarget, LayoutKind,
+    LayoutResetScope, MasterCountChange, MonitorPower, MonitorPowerTarget, RecentWindowsFilter,
+    RecentWindowsScope, RecentWindowsSelection, ResizeAxis, ResizeCorner, ResizeDirection,
+    ResizeMode, SpecialName, StackingToggle,
     binding::{
         BINDING_ACTION_LIMIT, BindOptions, BindingContext, BindingCooldown, BindingDescription,
         BindingLayout, BindingOptions, DeclaredAction,
@@ -649,6 +649,16 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
             spawn: None,
         }));
     }
+    if name.eq_ignore_ascii_case("focus_urgent") {
+        let fallback = match argument {
+            Value::Nil => FocusUrgentFallback::None,
+            Value::String(value) if value.to_str()?.as_ref() == "or_last" => {
+                FocusUrgentFallback::Last
+            }
+            _ => return Err(schema_error("focus_urgent argument must be or_last")),
+        };
+        return Ok(DeclaredAction::Action(BindingAction::FocusUrgent(fallback)));
+    }
     if name.eq_ignore_ascii_case("workspace") {
         return Ok(DeclaredAction::Action(BindingAction::SwitchWorkspace {
             number: workspace(argument)?,
@@ -914,8 +924,6 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::FocusCycle(CycleDirection::Previous)
     } else if name.eq_ignore_ascii_case("focus_last") {
         BindingAction::FocusLast
-    } else if name.eq_ignore_ascii_case("focus_urgent") {
-        BindingAction::FocusUrgent
     } else if name.eq_ignore_ascii_case("swap_with_master") {
         BindingAction::SwapWithMaster
     } else if name.eq_ignore_ascii_case("rotate_next") {

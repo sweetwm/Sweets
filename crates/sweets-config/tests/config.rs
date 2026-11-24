@@ -3,9 +3,9 @@ use std::{collections::HashSet, path::Path, time::Duration};
 use sweets_config::{
     AccelProfile, AdaptiveSyncMode, BindingAction, BindingButton, BindingKey, BindingModifiers,
     BindingScroll, BindingTrigger, ClickMethod, ColumnSide, ColumnTarget, Config, ConfigErrorKind,
-    CornerRadius, CycleDirection, Direction, Edges, FollowFocusBehavior, InputEnabled,
-    InputSelector, LayoutKind, LayoutResetScope, MasterCountChange, MasterPosition, ModKey,
-    MonitorSelector, MonitorTransform, NewWindowPlacement, RecentWindowsScope, ResizeAxis,
+    CornerRadius, CycleDirection, Direction, Edges, FocusUrgentFallback, FollowFocusBehavior,
+    InputEnabled, InputSelector, LayoutKind, LayoutResetScope, MasterCountChange, MasterPosition,
+    ModKey, MonitorSelector, MonitorTransform, NewWindowPlacement, RecentWindowsScope, ResizeAxis,
     ResizeDirection, ResizeMode, ScrollButton, ScrollDirection, ScrollMethod, SpecialName,
     SwitchTrigger, TapButtonMap, WorkspaceMode, load_source,
 };
@@ -771,7 +771,10 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
             "focus_prev",
             BindingAction::FocusCycle(CycleDirection::Previous),
         ),
-        ("focus_urgent", BindingAction::FocusUrgent),
+        (
+            "focus_urgent",
+            BindingAction::FocusUrgent(FocusUrgentFallback::None),
+        ),
         ("swap_with_master", BindingAction::SwapWithMaster),
         ("focus_master", BindingAction::FocusMaster),
         (
@@ -913,6 +916,40 @@ fn focus_and_placement_actions_bind_without_an_argument() -> Result<(), sweets_c
     ] {
         let error = load_source(source(), invalid)
             .expect_err("an unknown action name or a stray argument must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
+}
+
+#[test]
+fn focus_urgent_accepts_only_or_last_as_an_argument() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.bind("F7", "focus_urgent", "or_last", { description = "Urgent or last" })
+            sweets.bind("F8", "focus_urgent", { description = "Urgent only" })
+        "#,
+    )?;
+    for (fallback, argument, description) in [
+        (FocusUrgentFallback::Last, Some("or_last"), "Urgent or last"),
+        (FocusUrgentFallback::None, None, "Urgent only"),
+    ] {
+        let binding = config
+            .bindings()
+            .iter()
+            .find(|binding| binding.action() == &BindingAction::FocusUrgent(fallback))
+            .expect("focus_urgent binding");
+        assert_eq!(binding.action().name(), "focus_urgent");
+        assert_eq!(binding.action().argument_text(&[]).as_deref(), argument);
+        assert_eq!(
+            binding.description().map(|text| text.as_str()),
+            Some(description)
+        );
+    }
+    for argument in ["true", r#""last""#, r#"{ "or_last" }"#] {
+        let lua = format!(r#"sweets.bind("F7", "focus_urgent", {argument})"#);
+        let error =
+            load_source(source(), lua.as_bytes()).expect_err("invalid focus_urgent argument");
         assert_eq!(error.kind(), ConfigErrorKind::Invalid);
     }
     Ok(())

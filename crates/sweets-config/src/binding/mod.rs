@@ -159,6 +159,13 @@ pub enum CycleDirection {
     Previous,
 }
 
+/// action to take when there is no urgent window
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FocusUrgentFallback {
+    None,
+    Last,
+}
+
 /// candidate set offered by the recent-windows switcher
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum RecentWindowsScope {
@@ -349,7 +356,7 @@ pub enum BindingAction {
         direction: CycleDirection,
         selection: RecentWindowsSelection,
     },
-    FocusUrgent,
+    FocusUrgent(FocusUrgentFallback),
     /// focuses a live match, or launches its command when none exists
     FocusWindow {
         matcher: Arc<crate::RuleMatcher>,
