@@ -246,23 +246,35 @@ fn opaque_window_ring<'a>(
     let SceneElement::Border(border) = next else {
         return None;
     };
-    let matched = border.snapshot_owner == Some(owner)
-        && border.primary
+    (border.snapshot_owner == Some(owner)
+        && window_ring_matches(border, rounding.geometry, rounding.radius, output))
+    .then_some(border)
+}
+
+fn window_ring_matches(
+    border: &SceneBorder,
+    content: Rectangle<i32, Logical>,
+    radius: sweets_config::CornerRadius,
+    output: SceneOutput<'_>,
+) -> bool {
+    if !(border.primary
         && border.kind == crate::shell::SceneFillKind::Ring
         && border.clip.is_none()
-        && border.content == rounding.geometry
-        && border.content_radius == rounding.radius
+        && border.content == content
+        && border.content_radius == radius
+        && !radius.is_zero()
         && border.outer_radius.is_none()
         && border.fill.stops().iter().all(|stop| stop[3] == 1.0)
-        && next.visible_on_output(output.name, output.geometry);
-    if !matched {
-        return None;
+        && (!border.exclusive_output || border.output_name == output.name)
+        && border.shape.overlaps(output.geometry))
+    {
+        return false;
     }
     let inset = Point::from((border.width, border.width));
     if border.shape.loc + inset != border.content.loc
         || border.shape.size.to_point() - inset - inset != border.content.size.to_point()
     {
-        return None;
+        return false;
     }
     let outer = physical_rect_from_rounded_edges(border.shape, output.geometry, output.scale);
     let inner = physical_rect_from_rounded_edges(border.content, output.geometry, output.scale);
@@ -272,7 +284,35 @@ fn opaque_window_ring<'a>(
     let x_deficit = (width - f64::from(near.x.min(far.x))).max(0.0);
     let y_deficit = (width - f64::from(near.y.min(far.y))).max(0.0);
     // Endpoint rounding can bring the two one-pixel ramps together.
-    (width - x_deficit.hypot(y_deficit) >= 1.0).then_some(border)
+    width - x_deficit.hypot(y_deficit) >= 1.0
+}
+
+fn prepare_resize_ring(
+    renderer: &mut GlesRenderer,
+    fill: &FillPixel,
+    resize: &SceneResize,
+    texture: &mut RoundedTextureRenderElement,
+    output: SceneOutput<'_>,
+) -> Option<(smithay::backend::renderer::element::Id, PreparedBorder)> {
+    let content = Rectangle::new(
+        resize.geometry_content.location.into(),
+        resize.geometry_content.size.into(),
+    );
+    if (resize.blur.is_some() || !resize.protocol_blurs.is_empty())
+        && !output.geometry.contains_rect(content)
+    {
+        return None;
+    }
+    let border = resize
+        .borders
+        .iter()
+        .find(|border| window_ring_matches(border, content, resize.radius, output))?;
+    let prepared = prepare_border_element(renderer, fill, border, output).ok()??;
+    let (shape, radius) = prepared.ring?;
+    // Screencopy can be drawing the last accepted texture.
+    texture
+        .pair_with_border(shape, radius)
+        .then(|| (border.id.clone(), prepared))
 }
 
 /// prepares one shaped fill
@@ -941,7 +981,17 @@ impl OutputSceneRenderer {
                             (&mut *snapshot_refresh, &snapshot_space),
                         );
                     }
-                    if succeeded && let Some(rendered) = rendered {
+                    if succeeded && let Some(mut rendered) = rendered {
+                        if let SceneRenderElement::RoundedSnapshotTexture(texture) = &mut rendered {
+                            foreground_ring = prepare_resize_ring(
+                                renderer,
+                                &self.fill_pixel,
+                                resize,
+                                texture,
+                                output,
+                            )
+                            .map(|(id, ring)| (id, elements.len(), ring));
+                        }
                         elements.push(rendered);
                     }
                     TransitionSupport::of_resize(resize).queue(succeeded, &mut queue);

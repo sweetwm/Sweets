@@ -726,10 +726,14 @@ pub(super) fn resize_texture_element(
 
     let physical = physical_rect_from_rounded_edges(content, output.geometry, output.scale);
     let crop = texture_crop(content, clip, output)?;
+    let local_shape = Rectangle::new(
+        (content.loc - output.geometry.loc).to_f64(),
+        content.size.to_f64(),
+    );
     let texture_size = texture.size();
     let buffer = TextureBuffer::from_texture(renderer, texture, 1, Transform::Normal, None);
     let element = TextureRenderElement::from_texture_buffer(
-        physical.loc.to_f64(),
+        local_shape.loc.to_physical(output.scale),
         &buffer,
         Some(opacity.clamp(0.0, 1.0)),
         Some(Rectangle::from_size(Size::<f64, Logical>::from((
@@ -745,10 +749,6 @@ pub(super) fn resize_texture_element(
     let (Some(shader), _, _) = shaders(renderer) else {
         return None;
     };
-    let local_shape = Rectangle::new(
-        (content.loc - output.geometry.loc).to_f64(),
-        content.size.to_f64(),
-    );
     let mapping = TextureRoundingMapping {
         buffer_size: (texture_size.w, texture_size.h).into(),
         view_src: Rectangle::from_size(Size::<f64, Logical>::from((

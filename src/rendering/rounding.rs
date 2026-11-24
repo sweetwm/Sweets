@@ -136,6 +136,15 @@ impl RoundedTextureRenderElement {
     ) -> Self {
         Self::new(inner, scale, shape, radius, mapping, program)
     }
+
+    pub(super) fn pair_with_border(
+        &mut self,
+        shape: Rectangle<f64, Logical>,
+        radius: [f32; 4],
+    ) -> bool {
+        self.behind_opaque_border = self.shape == shape && self.radius == radius;
+        self.behind_opaque_border
+    }
 }
 
 impl<E: Element> RoundedRenderElement<E> {
