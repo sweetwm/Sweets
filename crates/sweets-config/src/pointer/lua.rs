@@ -36,6 +36,13 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
                 .set_focus_follows_mouse_threshold(threshold as u16);
             Ok(())
         }
+        "focus_under_pointer_on_close" => {
+            let enabled = boolean_value(value, "pointer.focus_under_pointer_on_close")?;
+            config
+                .pointer_mut()
+                .set_focus_under_pointer_on_close(enabled);
+            Ok(())
+        }
         "follow_focus" => {
             let follow = boolean_value(value, "pointer.follow_focus")?;
             config.pointer_mut().set_follow_focus(follow);

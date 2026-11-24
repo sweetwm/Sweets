@@ -67,7 +67,8 @@ impl DesktopState {
         for tile in tiles {
             let start = candidates.len();
             for view in tile.views.iter().copied().filter(|view| {
-                self.is_visible(*view) && self.view(*view).is_some_and(|view| !view.closing)
+                self.is_visible(*view)
+                    && self.view(*view).is_some_and(|view| view.closing.is_none())
             }) {
                 let Some((_, rectangle)) = geometry.iter().find(|(id, _)| *id == view) else {
                     continue;

@@ -6,6 +6,11 @@ use super::{
 };
 use crate::layout::LayoutRect;
 
+#[derive(Clone, Copy)]
+pub(super) struct CloseReflow {
+    focus_successor: Option<ViewId>,
+}
+
 impl DesktopState {
     pub(crate) fn create_view(&mut self, floating: bool) -> Option<ViewId> {
         self.create_view_on_workspace_ref(floating, self.active_workspace_id())
@@ -45,7 +50,7 @@ impl DesktopState {
             keyboard_layout: 0,
             workspace,
             lifecycle: ViewLifecycle::Unmapped,
-            closing: false,
+            closing: None,
             mode,
             presentation: ViewPresentation::Normal,
             minimized: false,
@@ -91,12 +96,7 @@ impl DesktopState {
         }
         self.forget_pending_focus(id);
         self.minimized_order.retain(|candidate| *candidate != id);
-        self.remove_from_workspace(view.workspace, id);
-        self.repair_workspace_focus(view.workspace);
-        self.retile_workspace(view.workspace);
-        if view.workspace.is_special() {
-            self.retire_empty_special_workspaces();
-        }
+        self.finish_view_removal(view.workspace, id, view.closing);
         view.lifecycle == ViewLifecycle::Mapped
     }
 
@@ -124,7 +124,7 @@ impl DesktopState {
             return false;
         }
         view.lifecycle = ViewLifecycle::Mapped;
-        view.closing = false;
+        view.closing = None;
         let workspace = view.workspace;
         let mode = view.mode;
         let minimized = view.minimized;
@@ -205,7 +205,7 @@ impl DesktopState {
             return false;
         }
         view.lifecycle = ViewLifecycle::Unmapped;
-        view.closing = false;
+        let closing = view.closing.take();
         view.urgent = None;
         if view.mode == ViewMode::Floating
             && view.presentation == ViewPresentation::Normal
@@ -223,13 +223,29 @@ impl DesktopState {
         let workspace = view.workspace;
 
         self.minimized_order.retain(|candidate| *candidate != id);
+        self.finish_view_removal(workspace, id, closing);
+        true
+    }
+
+    fn finish_view_removal(
+        &mut self,
+        workspace: WorkspaceRef,
+        id: ViewId,
+        closing: Option<CloseReflow>,
+    ) {
+        let preferred = closing
+            .and_then(|close| close.focus_successor)
+            .filter(|_| self.selected_workspace_id() == Some(workspace))
+            .filter(|_| {
+                self.workspace(workspace)
+                    .is_some_and(|record| record.focused == Some(id))
+            });
         self.remove_from_workspace(workspace, id);
-        self.repair_workspace_focus(workspace);
+        self.repair_workspace_focus_preferring(workspace, preferred);
         self.retile_workspace(workspace);
         if workspace.is_special() {
             self.retire_empty_special_workspaces();
         }
-        true
     }
 
     pub(crate) fn begin_close_reflow(&mut self, id: ViewId) -> bool {
@@ -242,14 +258,16 @@ impl DesktopState {
             ViewPresentation::Maximized | ViewPresentation::Fullscreen
         );
         if view.lifecycle != ViewLifecycle::Mapped
-            || view.closing
+            || view.closing.is_some()
             || view.minimized
             || (!normal && !covering)
         {
             return false;
         }
 
-        view.closing = true;
+        view.closing = Some(CloseReflow {
+            focus_successor: None,
+        });
         let grouped = view.group.take().is_some();
         let workspace = view.workspace;
         // A closing member is no longer part of the run. Removing its order
@@ -259,15 +277,34 @@ impl DesktopState {
             record.tiled_order.retain(|candidate| *candidate != id);
         }
         self.retile_workspace(workspace);
+        true
+    }
+
+    pub(crate) fn prepare_close_focus(&mut self, id: ViewId, preferred: Option<ViewId>) {
+        let Some(workspace) = self.workspace_for_view(id) else {
+            return;
+        };
         // focus stays until unmap, but a strip scrolls now so the close round
         // animates the camera and the unmap has nothing left to move
-        let focused = self
+        if !self
             .workspace(workspace)
-            .is_some_and(|record| record.focused == Some(id));
-        if focused && let Some(successor) = self.most_recent_focusable(workspace, Some(id)) {
+            .is_some_and(|record| record.focused == Some(id))
+        {
+            return;
+        }
+        if let Some(successor) = self.eligible_close_successor(workspace, preferred) {
+            // The pointer already hits this slot, so a reveal could move it away.
+            if let Some(close) = self
+                .views
+                .iter_mut()
+                .find(|view| view.id == id)
+                .and_then(|view| view.closing.as_mut())
+            {
+                close.focus_successor = Some(successor);
+            }
+        } else if let Some(successor) = self.most_recent_focusable(workspace, Some(id)) {
             self.reveal_view(successor);
         }
-        true
     }
 
     pub(crate) fn repair_focus(&mut self) {
@@ -289,6 +326,14 @@ impl DesktopState {
     }
 
     pub(super) fn repair_workspace_focus(&mut self, workspace_id: WorkspaceRef) {
+        self.repair_workspace_focus_preferring(workspace_id, None);
+    }
+
+    fn repair_workspace_focus_preferring(
+        &mut self,
+        workspace_id: WorkspaceRef,
+        preferred: Option<ViewId>,
+    ) {
         self.refresh_special_selection(workspace_id);
         if let Some(cover) = self.cover_for_workspace(workspace_id) {
             if let Some(workspace) = self.workspace_mut(workspace_id) {
@@ -302,9 +347,15 @@ impl DesktopState {
         let previous = self
             .workspace(workspace_id)
             .and_then(|workspace| workspace.focused);
+        let preferred = self.eligible_close_successor(workspace_id, preferred);
         let candidate = previous
             .filter(|id| self.is_focusable(*id))
+            .or(preferred)
             .or_else(|| self.most_recent_focusable(workspace_id, None));
+        if let Some(id) = preferred.filter(|id| Some(*id) == candidate) {
+            self.remember_focus(workspace_id, id);
+            return;
+        }
         if let Some(workspace) = self.workspace_mut(workspace_id) {
             workspace.focused = candidate;
         }
@@ -318,6 +369,16 @@ impl DesktopState {
         if let Some(candidate) = candidate.filter(|candidate| previous != Some(*candidate)) {
             self.reveal_view(candidate);
         }
+    }
+
+    fn eligible_close_successor(
+        &self,
+        workspace: WorkspaceRef,
+        preferred: Option<ViewId>,
+    ) -> Option<ViewId> {
+        preferred.filter(|id| {
+            self.workspace_for_view(*id) == Some(workspace) && self.participates_in_layout(*id)
+        })
     }
 
     /// window focus repair falls back to, ignoring "excluding"
@@ -433,7 +494,7 @@ fn target_for_view(
     if view.lifecycle != ViewLifecycle::Mapped || view.minimized {
         return None;
     }
-    if view.closing {
+    if view.closing.is_some() {
         return view.target;
     }
     if let Some(target) = tiled

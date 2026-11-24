@@ -287,9 +287,10 @@ impl XdgShellHandler for State {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         let was_visible = self.shell.surface_is_visible(surface.wl_surface());
+        let close_pointer = self.close_focus_pointer(surface.wl_surface());
         self.cancel_window_grab_for_surface(surface.wl_surface());
         self.dismiss_popups_for_root(surface.wl_surface());
-        if let Some(surface) = self.shell.remove_toplevel(&surface) {
+        if let Some(surface) = self.shell.remove_toplevel(&surface, close_pointer) {
             self.leave_surface_outputs(&surface);
             self.repair_keyboard_focus();
             self.sync_foreign_toplevel_protocol();

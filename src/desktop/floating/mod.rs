@@ -113,7 +113,7 @@ impl DesktopState {
         for view in self.views.iter().filter(|view| {
             view.workspace == workspace
                 && view.lifecycle == ViewLifecycle::Mapped
-                && !view.closing
+                && view.closing.is_none()
                 && !view.minimized
         }) {
             if self.is_covering(view.id) {
@@ -289,7 +289,7 @@ impl DesktopState {
         let index = self
             .views
             .iter()
-            .position(|view| view.id == id && !view.closing)?;
+            .position(|view| view.id == id && view.closing.is_none())?;
         let bounds = self.bounds_for_view(id)?;
         let target = self.views[index].target?;
         Some((index, target, bounds))

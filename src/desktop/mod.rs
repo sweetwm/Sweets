@@ -425,7 +425,7 @@ struct ViewRecord {
     keyboard_layout: u32,
     workspace: WorkspaceRef,
     lifecycle: ViewLifecycle,
-    closing: bool,
+    closing: Option<lifecycle::CloseReflow>,
     mode: ViewMode,
     presentation: ViewPresentation,
     minimized: bool,
@@ -801,7 +801,7 @@ impl DesktopState {
         let Some(view) = self.views.iter().find(|view| {
             view.id == id
                 && view.lifecycle == ViewLifecycle::Mapped
-                && !view.closing
+                && view.closing.is_none()
                 && !view.minimized
                 && self.special_allows_view(view.id)
                 && self.special_parent_is_shown(view.id)
@@ -924,7 +924,7 @@ impl DesktopState {
     }
 
     pub(crate) fn is_closing(&self, id: ViewId) -> bool {
-        self.view(id).is_some_and(|view| view.closing)
+        self.view(id).is_some_and(|view| view.closing.is_some())
     }
 
     pub(crate) fn mapped_view_id(&self, number: u64) -> Option<ViewId> {
@@ -944,7 +944,7 @@ impl DesktopState {
     pub(crate) fn is_mapped_on_visible_workspace(&self, id: ViewId) -> bool {
         self.view(id).is_some_and(|view| {
             view.lifecycle == ViewLifecycle::Mapped
-                && !view.closing
+                && view.closing.is_none()
                 && !view.minimized
                 && self.special_allows_view(id)
                 && self.special_parent_is_shown(id)
@@ -1532,7 +1532,7 @@ impl DesktopState {
     }
 
     fn participates_in_layout(&self, id: ViewId) -> bool {
-        self.is_focusable(id) && self.view(id).is_some_and(|view| !view.closing)
+        self.is_focusable(id) && !self.is_closing(id)
     }
 
     fn monocle_tiled_top(&self, workspace_id: WorkspaceRef) -> Option<ViewId> {

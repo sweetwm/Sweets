@@ -1564,6 +1564,70 @@ impl ShellState {
         self.managed_surface_under(point, |_| true)
     }
 
+    pub(in crate::shell) fn close_reflow_window_under(
+        &self,
+        point: Point<f64, Logical>,
+    ) -> Option<&super::View> {
+        let unmanaged = if self.special_workspace_presented_at(point) {
+            self.special_unmanaged_x11_under(point)
+        } else {
+            self.unmanaged_x11_under(point)
+        };
+        if unmanaged.is_some() {
+            return None;
+        }
+        let contains = |rect: LayoutRect| {
+            Rectangle::<i32, Logical>::new(rect.location.into(), rect.size.into())
+                .to_f64()
+                .contains(point)
+        };
+        for id in self.desktop.stacking_top_to_bottom() {
+            if self.desktop.is_closing(id) || !self.desktop.is_visible(id) {
+                continue;
+            }
+            let Some(outer) = self.desktop.target(id) else {
+                continue;
+            };
+            let Some(view) = self.views.iter().find(|view| view.id() == id) else {
+                continue;
+            };
+            if self
+                .desktop
+                .tab_bar(id)
+                .is_some_and(|bar| contains(bar.reservation.bar_for(outer)))
+            {
+                return None;
+            }
+            if contains(outer) {
+                return Some(view);
+            }
+            if let Some(content) = self.desktop.content_target(id) {
+                let geometry = super::appearance::window::WindowVisualGeometry::new(
+                    outer,
+                    content,
+                    view.surface_location(content),
+                );
+                let popup_hit = PopupManager::popups_for_surface(view.root_surface())
+                    .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
+                    .any(|(popup, offset)| {
+                        let projection =
+                            geometry.popup_projection(offset, effective_geometry(&popup));
+                        under_from_surface_tree(
+                            popup.wl_surface(),
+                            point,
+                            projection.surface_location,
+                            WindowSurfaceType::ALL,
+                        )
+                        .is_some()
+                    });
+                if popup_hit {
+                    return Some(view);
+                }
+            }
+        }
+        None
+    }
+
     pub(in crate::shell) fn drop_tab_under(
         &self,
         point: impl Into<crate::desktop::MovePoint>,

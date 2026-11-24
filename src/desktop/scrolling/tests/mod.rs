@@ -489,6 +489,7 @@ fn closing_the_focused_column_scrolls_in_the_close_reflow_not_at_unmap() {
         let inserted = open(&mut desktop);
 
         assert!(desktop.begin_close_reflow(inserted));
+        desktop.prepare_close_focus(inserted, None);
         let reflow = geometry(&desktop, &views);
         assert!(desktop.unmap_view(inserted));
         assert_eq!(desktop.focused(), Some(views[0]), "direction {direction}");

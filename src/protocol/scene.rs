@@ -331,44 +331,57 @@ impl State {
         if self.is_session_locked() {
             return self.session_lock_surface_under(point);
         }
+        self.overlay_pointer_target(point).or_else(|| {
+            if self.overview_owns_input() {
+                return (self.overview_presented() || !self.shell.fullscreen_at(point))
+                    .then(|| {
+                        self.layers
+                            .surface_under(point, &[Layer::Top], LayerScenePart::All)
+                    })
+                    .flatten();
+            }
+            if self.shell.special_workspace_presented_at(point) {
+                return self.shell.special_surface_under(point);
+            }
+            if self.shell.fullscreen_at(point) {
+                self.shell.surface_under(point)
+            } else {
+                self.layer_above_windows_under(point)
+                    .or_else(|| self.shell.surface_under(point))
+                    .or_else(|| {
+                        self.layers.surface_under(
+                            point,
+                            &[Layer::Bottom, Layer::Background],
+                            LayerScenePart::Roots,
+                        )
+                    })
+            }
+        })
+    }
+
+    pub(super) fn overlay_pointer_target(
+        &self,
+        point: Point<f64, Logical>,
+    ) -> Option<PointerTarget> {
         self.input_method_surface_under(point).or_else(|| {
             self.layers
                 .surface_under(point, &[Layer::Overlay], LayerScenePart::All)
-                .or_else(|| {
-                    if self.overview_owns_input() {
-                        return (self.overview_presented() || !self.shell.fullscreen_at(point))
-                            .then(|| {
-                                self.layers
-                                    .surface_under(point, &[Layer::Top], LayerScenePart::All)
-                            })
-                            .flatten();
-                    }
-                    if self.shell.special_workspace_presented_at(point) {
-                        return self.shell.special_surface_under(point);
-                    }
-                    if self.shell.fullscreen_at(point) {
-                        self.shell.surface_under(point)
-                    } else {
-                        self.layers
-                            .surface_under(point, &[Layer::Top], LayerScenePart::All)
-                            .or_else(|| {
-                                self.layers.surface_under(
-                                    point,
-                                    &[Layer::Bottom, Layer::Background],
-                                    LayerScenePart::Popups,
-                                )
-                            })
-                            .or_else(|| self.shell.surface_under(point))
-                            .or_else(|| {
-                                self.layers.surface_under(
-                                    point,
-                                    &[Layer::Bottom, Layer::Background],
-                                    LayerScenePart::Roots,
-                                )
-                            })
-                    }
-                })
         })
+    }
+
+    pub(super) fn layer_above_windows_under(
+        &self,
+        point: Point<f64, Logical>,
+    ) -> Option<PointerTarget> {
+        self.layers
+            .surface_under(point, &[Layer::Top], LayerScenePart::All)
+            .or_else(|| {
+                self.layers.surface_under(
+                    point,
+                    &[Layer::Bottom, Layer::Background],
+                    LayerScenePart::Popups,
+                )
+            })
     }
 
     pub(in crate::protocol) fn pointer_binding_context(

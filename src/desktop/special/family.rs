@@ -94,7 +94,7 @@ impl DesktopState {
             if view.workspace != workspace {
                 return true;
             }
-            if view.lifecycle != ViewLifecycle::Mapped || view.closing || view.minimized {
+            if view.lifecycle != ViewLifecycle::Mapped || view.closing.is_some() || view.minimized {
                 return false;
             }
             current = view.parent;
@@ -173,7 +173,7 @@ impl DesktopState {
                         self.view(*id).is_some_and(|member| {
                             member.lifecycle == ViewLifecycle::Mapped
                                 && !member.minimized
-                                && !member.closing
+                                && member.closing.is_none()
                         })
                     }));
                 if shown.is_some_and(|shown| shown != candidate.id) {

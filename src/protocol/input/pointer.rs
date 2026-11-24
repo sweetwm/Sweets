@@ -823,6 +823,49 @@ impl State {
         self.update_pointer_focus_inner(self.input.pointer_time(), false);
     }
 
+    pub(in crate::protocol) fn close_focus_pointer(
+        &self,
+        closing: &WlSurface,
+    ) -> Option<Point<f64, Logical>> {
+        if !self.input.pointer_config().focus_under_pointer_on_close()
+            || !self.shell.is_focused_toplevel(closing)
+        {
+            return None;
+        }
+        if self.is_session_locked()
+            || self.overview_owns_input()
+            || self.ipc_pick_active()
+            || self.pointer().is_grabbed()
+            || self.keyboard.is_grabbed()
+            || self
+                .keyboard
+                .current_focus()
+                .is_some_and(|focus| focus.wl_surface_owned().as_ref() != Some(closing))
+        {
+            debug!("declined pointer focus on close during another seat interaction");
+            return None;
+        }
+        let point = self.input.pointer_location;
+        let on_selected_output = self.outputs.iter().any(|output| {
+            self.shell.selected_output_name() == Some(output.output.name().as_str())
+                && Rectangle::new(output.output.current_location(), output.size)
+                    .to_f64()
+                    .contains(point)
+        });
+        if !on_selected_output {
+            debug!("declined pointer focus on close outside the selected output");
+            return None;
+        }
+        if self.overlay_pointer_target(point).is_some()
+            || (!self.shell.special_workspace_presented_at(point)
+                && self.layer_above_windows_under(point).is_some())
+        {
+            debug!("declined pointer focus on close over a layer");
+            return None;
+        }
+        Some(point)
+    }
+
     fn update_pointer_focus_inner(
         &mut self,
         time: InputTime,

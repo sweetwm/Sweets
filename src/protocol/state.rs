@@ -15,7 +15,7 @@ use smithay::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::WmCapabilities,
         wayland_server::{DisplayHandle, protocol::wl_surface::WlSurface},
     },
-    utils::{ClockSource, SERIAL_COUNTER},
+    utils::{ClockSource, IsAlive, SERIAL_COUNTER},
     wayland::{
         alpha_modifier::AlphaModifierState,
         commit_timing::CommitTimingManagerState,
@@ -385,10 +385,17 @@ impl State {
         self.prune_input_method_popup();
         self.finish_dnd_pointer_repair(self.input.pointer_time());
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
+            let closing = self
+                .shell
+                .keyboard_focus_surface()
+                .filter(|surface| !surface.alive());
+            let close_pointer = closing
+                .as_ref()
+                .and_then(|surface| self.close_focus_pointer(surface));
             self.cancel_window_grab_for_dead_surface();
             self.cancel_dnd_grab_for_dead_owner();
             self.prune_responsiveness();
-            let shell_removed = self.shell.prune_dead();
+            let shell_removed = self.shell.prune_dead(closing.as_ref().zip(close_pointer));
             let layer_removed = self.layers.prune_dead();
             if layer_removed {
                 let work_area_changed = self.sync_layer_work_areas();
