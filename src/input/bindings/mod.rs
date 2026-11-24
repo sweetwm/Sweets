@@ -57,7 +57,7 @@ pub(crate) enum Action {
     RecentWindows(CycleDirection, RecentWindowsSelection),
     CommitRecentWindows,
     CancelRecentWindows,
-    FocusUrgent,
+    FocusUrgent(sweets_config::FocusUrgentFallback),
     FocusWindow {
         matcher: Arc<sweets_config::RuleMatcher>,
         spawn: Option<sweets_config::DirectCommand>,
@@ -179,7 +179,7 @@ impl Action {
             Self::RecentWindows(CycleDirection::Previous, _) => "recent-previous",
             Self::CommitRecentWindows => "recent-commit",
             Self::CancelRecentWindows => "recent-cancel",
-            Self::FocusUrgent => "focus-urgent",
+            Self::FocusUrgent(_) => "focus-urgent",
             Self::FocusWindow { .. } => "focus-window",
             Self::SwapWithMaster => "swap-with-master",
             Self::RotateStack(_) => "rotate-stack",
@@ -1589,7 +1589,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
             direction,
             selection,
         } => Action::RecentWindows(runtime_cycle(*direction), *selection),
-        BindingAction::FocusUrgent => Action::FocusUrgent,
+        BindingAction::FocusUrgent(fallback) => Action::FocusUrgent(*fallback),
         BindingAction::FocusWindow { matcher, spawn } => Action::FocusWindow {
             matcher: Arc::clone(matcher),
             spawn: spawn.clone(),

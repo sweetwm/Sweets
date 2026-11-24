@@ -6,6 +6,7 @@ use crate::desktop::{
 };
 use crate::shell::CloseOutcome;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use sweets_config::FocusUrgentFallback;
 use tracing::debug;
 
 use super::State;
@@ -116,15 +117,26 @@ impl State {
         }
     }
 
-    /// focuses the urgent window that has waited longest
-    pub(crate) fn focus_urgent(&mut self) -> bool {
+    pub(crate) fn focus_urgent(&mut self, fallback: FocusUrgentFallback) {
         if self.is_session_locked() {
-            return false;
+            debug!("focus_urgent refused: session is locked");
+            return;
         }
-        let Some(target) = self.shell.urgent_focus_target() else {
-            return false;
-        };
-        self.focus_view(target, crate::shell::CoverPolicy::Exit)
+        if let Some(target) = self.shell.urgent_focus_target() {
+            if self.focus_view(target, crate::shell::CoverPolicy::Exit) {
+                debug!(?target, "focus_urgent activated an urgent window");
+            } else {
+                debug!(
+                    ?target,
+                    "focus_urgent refused: urgent window activation failed"
+                );
+            }
+        } else if fallback == FocusUrgentFallback::Last {
+            debug!("focus_urgent falling back to focus_last");
+            self.focus_last();
+        } else {
+            debug!("focus_urgent refused: no urgent window");
+        }
     }
 
     pub(crate) fn swap_with_master(&mut self) -> bool {

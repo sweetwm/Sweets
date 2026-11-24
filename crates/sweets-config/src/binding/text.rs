@@ -98,7 +98,7 @@ impl BindingAction {
                 direction: CycleDirection::Previous,
                 ..
             } => "recent_previous",
-            Self::FocusUrgent => "focus_urgent",
+            Self::FocusUrgent(_) => "focus_urgent",
             Self::FocusWindow { .. } => "focus_window",
             Self::SwapWithMaster => "swap_with_master",
             Self::RotateStack(CycleDirection::Next) => "rotate_next",
@@ -279,6 +279,7 @@ impl BindingAction {
             Self::Quit(super::QuitMode::CloseWindows) => Some("close_windows".to_owned()),
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
             Self::FocusWindow { matcher, .. } => Some(without_control(&matcher_text(matcher))),
+            Self::FocusUrgent(super::FocusUrgentFallback::Last) => Some("or_last".to_owned()),
             Self::SwitchWorkspace { number, .. }
             | Self::MoveToWorkspace(number, _)
             | Self::MoveColumnToWorkspace(number, _) => Some(number.to_string()),

@@ -195,6 +195,7 @@ sweets.bind("MOD+Left", "focus_left")
 sweets.bind("MOD+Right", "focus_right")
 sweets.bind("MOD+Up", "focus_up")
 sweets.bind("MOD+Down", "focus_down")
+sweets.bind("MOD+Ctrl+U", "focus_urgent", "or_last")
 
 -- Move window
 sweets.bind("MOD+Shift+Left", "move_left")

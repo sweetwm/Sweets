@@ -460,9 +460,7 @@ impl State {
                         }
                     }
                 }
-                input::Action::FocusUrgent => {
-                    self.focus_urgent();
-                }
+                input::Action::FocusUrgent(fallback) => self.focus_urgent(fallback),
                 input::Action::SwapWithMaster => {
                     self.swap_with_master();
                 }

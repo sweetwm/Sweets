@@ -567,6 +567,8 @@
 -- sweets.bind("MOD+Shift+O", "toggle_opacity")
 -- Open new windows floating on the current numbered workspace
 -- sweets.bind("MOD+Alt+F", "toggle_open_as_floating")
+-- Focus an urgent window or go back to the previous one on this workspace.
+-- sweets.bind("MOD+Ctrl+U", "focus_urgent", "or_last")
 
 -- Cursor
 --
