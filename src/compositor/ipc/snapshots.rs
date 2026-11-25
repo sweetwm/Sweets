@@ -907,21 +907,25 @@ fn string_match_snapshot(matcher: &sweets_config::StringMatch) -> StringMatchSna
 fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPolicySnapshot {
     OpeningPolicySnapshot {
         workspace: policy.workspace().map(WorkspaceId),
-        monitor: policy.monitor().and_then(|selector| match selector {
-            sweets_config::MonitorSelector::Connector(name) => {
-                Some(RuleMonitorSelectorSnapshot::Connector {
-                    connector: OutputId(bounded(name)),
-                })
-            }
-            sweets_config::MonitorSelector::Description(description) => {
-                Some(RuleMonitorSelectorSnapshot::Description {
-                    make: description.make().map(bounded),
-                    model: description.model().map(bounded),
-                    serial: description.serial().map(bounded),
-                })
-            }
-            sweets_config::MonitorSelector::Fallback => None,
-        }),
+        monitor: policy
+            .monitors()
+            .iter()
+            .filter_map(|selector| match selector {
+                sweets_config::MonitorSelector::Connector(name) => {
+                    Some(RuleMonitorSelectorSnapshot::Connector {
+                        connector: OutputId(bounded(name)),
+                    })
+                }
+                sweets_config::MonitorSelector::Description(description) => {
+                    Some(RuleMonitorSelectorSnapshot::Description {
+                        make: description.make().map(bounded),
+                        model: description.model().map(bounded),
+                        serial: description.serial().map(bounded),
+                    })
+                }
+                sweets_config::MonitorSelector::Fallback => None,
+            })
+            .collect(),
         floating: policy.floating(),
         group: policy.group(),
         focus: policy.focus(),
@@ -1165,17 +1169,17 @@ mod tests {
             .expect("rule resolves");
         assert_eq!(
             opening_policy_snapshot(&policy).monitor,
-            Some(sweets_ipc::RuleMonitorSelectorSnapshot::Connector {
+            vec![sweets_ipc::RuleMonitorSelectorSnapshot::Connector {
                 connector: sweets_ipc::OutputId("DP-1".to_owned()),
-            })
+            }]
         );
     }
 
     #[test]
-    fn description_rule_diagnostic_retains_the_unresolved_selector() {
+    fn monitor_rule_diagnostic_retains_the_unresolved_list_in_order() {
         let config = sweets_config::load_source(
             Path::new("/test/rule-monitor-description-ipc.lua"),
-            br#"sweets.window_rule({ app_id = "app", monitor = { make = "DEL", serial = "B" } })"#,
+            br#"sweets.window_rule({ app_id = "app", monitor = { "DP-2", { make = "DEL", serial = "B" } } })"#,
         )
         .expect("description rule loads");
         let policy = config
@@ -1188,11 +1192,16 @@ mod tests {
             .expect("rule resolves");
         assert_eq!(
             opening_policy_snapshot(&policy).monitor,
-            Some(sweets_ipc::RuleMonitorSelectorSnapshot::Description {
-                make: Some("DEL".to_owned()),
-                model: None,
-                serial: Some("B".to_owned()),
-            })
+            vec![
+                sweets_ipc::RuleMonitorSelectorSnapshot::Connector {
+                    connector: sweets_ipc::OutputId("DP-2".to_owned()),
+                },
+                sweets_ipc::RuleMonitorSelectorSnapshot::Description {
+                    make: Some("DEL".to_owned()),
+                    model: None,
+                    serial: Some("B".to_owned()),
+                },
+            ]
         );
     }
 

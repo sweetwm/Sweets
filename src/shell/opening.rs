@@ -131,7 +131,7 @@ impl OpeningDecision {
             .find(|rule| {
                 rule.matcher().matches(&identity)
                     && (rule.policy().workspace().is_some()
-                        || rule.policy().monitor().is_some()
+                        || !rule.policy().monitors().is_empty()
                         || rule.policy().special().is_some())
             })
             .is_some_and(|rule| {
@@ -227,7 +227,7 @@ impl OpeningDecision {
     /// origin must not override
     pub(super) fn places_window(&self) -> bool {
         self.policy.workspace().is_some()
-            || self.policy.monitor().is_some()
+            || !self.policy.monitors().is_empty()
             || self.policy.special().is_some()
             || self.policy.pinned() == Some(true)
     }
@@ -480,7 +480,7 @@ impl ShellState {
         if report.monitor_missing {
             warn!(
                 ?view,
-                monitor = ?decision.policy().monitor(),
+                monitors = ?decision.policy().monitors(),
                 "opening-rule monitor is unavailable; retaining fallback workspace"
             );
         }

@@ -263,7 +263,7 @@ fn parse_adaptive_sync(value: Value) -> mlua::Result<AdaptiveSyncMode> {
     }
 }
 
-fn parse_workspace_monitors(value: Value) -> mlua::Result<Vec<MonitorSelector>> {
+pub(crate) fn parse_monitor_preferences(value: Value) -> mlua::Result<Vec<MonitorSelector>> {
     let Value::Table(table) = value else {
         return parse_selector(value).map(|selector| vec![selector]);
     };
@@ -349,7 +349,7 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
             Ok(())
         }
         "monitor" => {
-            monitors = parse_workspace_monitors(value)
+            monitors = parse_monitor_preferences(value)
                 .map_err(|error| schema_error(format!("workspace {number} monitor: {error}")))?;
             Ok(())
         }

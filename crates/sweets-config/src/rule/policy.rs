@@ -1,4 +1,4 @@
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, sync::Arc};
 
 use crate::{CornerRadius, SpecialName};
 
@@ -182,7 +182,7 @@ impl OnActivate {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct OpeningPolicy {
     pub(crate) workspace: Option<u8>,
-    pub(crate) monitor: Option<crate::MonitorSelector>,
+    pub(crate) monitors: Arc<[crate::MonitorSelector]>,
     pub(crate) special: Option<SpecialName>,
     pub(crate) floating: Option<bool>,
     pub(crate) group: Option<bool>,
@@ -221,9 +221,9 @@ impl OpeningPolicy {
         self.workspace
     }
 
-    /// requested output selector
-    pub fn monitor(&self) -> Option<&crate::MonitorSelector> {
-        self.monitor.as_ref()
+    /// requested output selectors in preference order
+    pub fn monitors(&self) -> &[crate::MonitorSelector] {
+        &self.monitors
     }
 
     /// requested named special workspace
@@ -392,13 +392,13 @@ impl OpeningPolicy {
             self.workspace = later.workspace;
             self.special = None;
         }
-        if later.monitor.is_some() {
-            self.monitor.clone_from(&later.monitor);
+        if !later.monitors.is_empty() {
+            self.monitors.clone_from(&later.monitors);
             self.special = None;
         }
         if later.special.is_some() {
             self.workspace = None;
-            self.monitor = None;
+            self.monitors = Arc::default();
             self.special.clone_from(&later.special);
         }
         if later.group.is_some() {
@@ -489,7 +489,7 @@ impl OpeningPolicy {
     }
 
     fn validate(&self) -> Result<(), RuleResolutionError> {
-        if self.workspace.is_some() && self.monitor.is_some() {
+        if self.workspace.is_some() && !self.monitors.is_empty() {
             return Err(RuleResolutionError::WorkspaceMonitorConflict);
         }
         if self.floating == Some(false) && (self.size.is_some() || self.position.is_some()) {
@@ -539,9 +539,10 @@ impl OpeningPolicy {
     }
 
     pub(super) fn owned_bytes(&self) -> usize {
-        self.monitor
-            .as_ref()
-            .map_or(0, crate::MonitorSelector::owned_bytes)
+        self.monitors
+            .iter()
+            .map(crate::MonitorSelector::owned_bytes)
+            .sum::<usize>()
             + self.special.as_ref().map_or(0, |name| name.as_str().len())
     }
 }

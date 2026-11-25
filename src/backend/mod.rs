@@ -516,55 +516,21 @@ impl Backend {
         workspace_rules: &[sweets_config::WorkspaceRule],
         window_rules: &[sweets_config::WindowRule],
     ) {
-        let mut outputs = self.connected_for_resolution();
-        outputs.sort_by(|left, right| left.name.cmp(&right.name));
-        let report = |kind: &str, number: usize, selector: &sweets_config::MonitorSelector| {
-            let matched = outputs
-                .iter()
-                .find(|output| selector.matches(&output.monitor_identity()));
-            match matched {
-                Some(output) => tracing::info!(
-                    kind,
-                    number,
-                    ?selector,
-                    output = output.name,
-                    "policy monitor selector resolved"
-                ),
-                None => tracing::warn!(
-                    kind,
-                    number,
-                    ?selector,
-                    "policy monitor selector matches no connected output"
-                ),
-            }
-        };
-        self.log_workspace_preference_resolutions(workspace_rules, &outputs);
-        for (index, rule) in window_rules.iter().enumerate() {
-            if let Some(selector) = rule.policy().monitor() {
-                report("window_rule", index + 1, selector);
-            }
-        }
-    }
-
-    fn log_workspace_preference_resolutions(
-        &self,
-        rules: &[sweets_config::WorkspaceRule],
-        connected: &[output_config::ConnectedOutput],
-    ) {
-        let active = self.outputs();
-        for rule in rules.iter().filter(|rule| !rule.monitors().is_empty()) {
-            let output = sweets_config::resolve_monitor_preference(
-                rule.monitors(),
-                connected
-                    .iter()
-                    .filter(|output| {
-                        active
-                            .iter()
-                            .any(|(active, _)| active.name() == output.name)
-                    })
-                    .map(|output| output.monitor_identity()),
-            );
-            match output {
+        let connected = self.connected_for_resolution();
+        let active = self
+            .outputs()
+            .into_iter()
+            .map(|(output, _)| output.name())
+            .collect::<Vec<_>>();
+        let identities = connected
+            .iter()
+            .filter(|output| active.contains(&output.name))
+            .map(output_config::ConnectedOutput::monitor_identity);
+        for rule in workspace_rules
+            .iter()
+            .filter(|rule| !rule.monitors().is_empty())
+        {
+            match sweets_config::resolve_monitor_preference(rule.monitors(), identities.clone()) {
                 Some(output) => tracing::info!(
                     number = rule.number(), monitors = ?rule.monitors(), output,
                     "workspace monitor preference resolved"
@@ -572,6 +538,26 @@ impl Backend {
                 None => tracing::warn!(
                     number = rule.number(), monitors = ?rule.monitors(),
                     "workspace monitor preference matches no active output"
+                ),
+            }
+        }
+        for (index, rule) in window_rules.iter().enumerate() {
+            let monitors = rule.policy().monitors();
+            if monitors.is_empty() {
+                continue;
+            }
+            let number = index + 1;
+            match sweets_config::resolve_monitor_preference(monitors, identities.clone()) {
+                Some(output) => tracing::info!(
+                    number,
+                    ?monitors,
+                    output,
+                    "window rule monitor preference resolved"
+                ),
+                None => tracing::warn!(
+                    number,
+                    ?monitors,
+                    "window rule monitor preference matches no active output"
                 ),
             }
         }

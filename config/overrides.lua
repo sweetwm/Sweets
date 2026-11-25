@@ -472,6 +472,7 @@
 -- sweets.window_rule({ app_id = "com.saivert.pwvucontrol", floating = true, size = { 1280, 720 } })
 -- sweets.window_rule({ app_id = { prefix = "org.mozilla." }, opacity = 0.95 })
 -- sweets.window_rule({ app_id = "mpv", idle_inhibit = "fullscreen" })
+-- sweets.window_rule({ app_id = "steam", monitor = { { make = "DEL", serial = "HOME1" }, "DP-1", "eDP-1" } })
 
 -- Keep Sweets bindings working while this app has focus, even when it asks
 -- to grab every key (remote desktops, VMs, some games).
