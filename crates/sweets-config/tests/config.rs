@@ -4221,6 +4221,52 @@ fn the_power_key_is_seen_wherever_it_is_bound() -> Result<(), sweets_config::Con
 }
 
 #[test]
+fn set_column_width_uses_scrolling_lengths_in_bindings() -> Result<(), sweets_config::ConfigError> {
+    use sweets_config::{BindingAction, ColumnWidth};
+
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind("MOD+Alt+4", "set_column_width", 0.333, { description = "One third" })
+            sweets.bind("MOD+Alt+5", "set_column_width", 1)
+            sweets.bind_scroll("MOD+ScrollUp", "set_column_width", 1200)
+            sweets.bind("MOD+Alt+6", { { "set_column_width", 0.5 } })
+        "#,
+    )?;
+    for (width, text) in [
+        (ColumnWidth::Proportion(3_330), "0.333"),
+        (ColumnWidth::Proportion(10_000), "1"),
+        (ColumnWidth::Fixed(1_200), "1200"),
+    ] {
+        let action = loaded
+            .bindings()
+            .iter()
+            .map(|binding| binding.action())
+            .find(|action| **action == BindingAction::SetColumnWidth(width))
+            .expect("width is retained in the binding");
+        assert_eq!(action.name(), "set_column_width");
+        assert_eq!(
+            action.argument_text(loaded.binding_modes()).as_deref(),
+            Some(text)
+        );
+    }
+    assert!(loaded.bindings().iter().any(|binding| {
+        matches!(binding.action(), BindingAction::Actions(actions)
+            if actions.as_ref() == [BindingAction::SetColumnWidth(ColumnWidth::Proportion(5_000))])
+    }));
+
+    for invalid in ["nil", "0.01", "1.5", "16385", "0/0", "'0.5'", "{}"] {
+        let config = format!(r#"sweets.bind("MOD+Alt+4", "set_column_width", {invalid})"#);
+        let error = load_source(source(), config.as_bytes()).expect_err("invalid width");
+        assert!(
+            error.to_string().contains("set_column_width argument"),
+            "{error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(source(), br##"
         sweets.tabs({ new_window = "group", new_tab_position = "end", height = 30, gap = 6, spacing = 8, corner_radius = 8, hide_when_single = true,

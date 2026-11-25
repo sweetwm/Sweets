@@ -123,6 +123,7 @@ impl BindingAction {
             Self::CycleMemberSize(CycleDirection::Next) => "cycle_member_size",
             Self::CycleMemberSize(CycleDirection::Previous) => "cycle_member_size_reverse",
             Self::ResetMemberSize => "reset_member_size",
+            Self::SetColumnWidth(_) => "set_column_width",
             Self::CycleColumnWidth(CycleDirection::Next) => "cycle_column_width",
             Self::CycleColumnWidth(CycleDirection::Previous) => "cycle_column_width_reverse",
             Self::ToggleFullWidth => "toggle_full_width",
@@ -274,6 +275,12 @@ impl BindingAction {
                 }
             }
             Self::SetFloatingGeometry(preset) => Some(preset.describe()),
+            Self::SetColumnWidth(width) => Some(match width {
+                crate::ColumnWidth::Fixed(pixels) => pixels.to_string(),
+                crate::ColumnWidth::Proportion(basis) => (f64::from(*basis)
+                    / f64::from(crate::ColumnWidth::PROPORTION_DENOMINATOR))
+                .to_string(),
+            }),
             Self::MoveFloatingToEdge(_) | Self::GrowFloatingToEdge(_) => Some("edge".to_owned()),
             Self::Quit(super::QuitMode::Now) => Some("now".to_owned()),
             Self::Quit(super::QuitMode::CloseWindows) => Some("close_windows".to_owned()),

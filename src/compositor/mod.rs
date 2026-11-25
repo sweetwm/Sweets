@@ -498,6 +498,9 @@ impl State {
                 input::Action::ResetMemberSize => {
                     self.size_column(crate::desktop::ColumnSizing::ResetMember);
                 }
+                input::Action::SetColumnWidth(width) => {
+                    self.size_column(crate::desktop::ColumnSizing::Set(width));
+                }
                 input::Action::CycleColumnWidth(direction) => {
                     self.size_column(crate::desktop::ColumnSizing::Cycle(direction));
                 }

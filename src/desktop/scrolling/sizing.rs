@@ -13,6 +13,7 @@ use crate::layout::{self, StripWidth};
 /// a sizing action on the focused scrolling column or slot
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ColumnSizing {
+    Set(ColumnWidth),
     Cycle(CycleDirection),
     CycleMember(CycleDirection),
     ResetMember,
@@ -23,6 +24,7 @@ pub(crate) enum ColumnSizing {
 impl ColumnSizing {
     fn name(self) -> &'static str {
         match self {
+            Self::Set(_) => "set_column_width",
             Self::Cycle(_) => "cycle_column_width",
             Self::CycleMember(_) => "cycle_member_size",
             Self::ResetMember => "reset_member_size",
@@ -54,6 +56,13 @@ impl DesktopState {
                 };
                 let state = desktop.column_width_of(current);
                 let next = match sizing {
+                    ColumnSizing::Set(width) => {
+                        let requested = ColumnWidthState::explicit(width);
+                        if requested == state {
+                            return false;
+                        }
+                        requested
+                    }
                     ColumnSizing::CycleMember(_) | ColumnSizing::ResetMember => {
                         return desktop.change_member_size(current, &position, resolved, sizing);
                     }
