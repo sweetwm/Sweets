@@ -4226,7 +4226,8 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
         sweets.tabs({ new_window = "group", new_tab_position = "end", height = 30, gap = 6, spacing = 8, corner_radius = 8, hide_when_single = true,
             middle_click_close = false, scroll_to_switch = false,
             border = { width = 3, color = {"#00FFFF80", "#FF00FF80", angle = 45} },
-            colors = { focused = {"#FF000080", "#00FF0080", angle = 90}, active = "#aaaaaa", inactive = "#222222", urgent = "#ffff00" } })
+            colors = { focused = {"#FF000080", "#00FF0080", angle = 90}, active = "#aaaaaa", inactive = "#222222", urgent = "#ffff00" },
+            locked = { focused = {"#F7768E", "#7D0D2D", angle = 45}, active = "#7D0D2D" } })
         sweets.bind("MOD+G", "group_toggle")
         sweets.bind("MOD+Alt+G", "group_leave")
         sweets.bind("MOD+Alt+Left", "group_join_left")
@@ -4254,7 +4255,14 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
     assert!(sweets_config::TabsConfig::default().scroll_to_switch());
     assert!(sweets_config::TabsConfig::default().middle_click_close());
     assert_eq!(sweets_config::TabsConfig::default().spacing(), 0);
-    assert_eq!(loaded.tabs().focused().stops().len(), 2);
+    assert_eq!(loaded.tabs().focused(false).angle(), 90);
+    assert_eq!(loaded.tabs().focused(true).angle(), 45);
+    assert_eq!(loaded.tabs().focused(true).stops().len(), 2);
+    assert_eq!(
+        stops(loaded.tabs().active(true)),
+        vec![[0x7d, 0x0d, 0x2d, 0xff]]
+    );
+    assert_eq!(loaded.tabs().inactive(true), loaded.tabs().inactive(false));
     assert_eq!(loaded.tabs().border_width(), 3);
     assert_eq!(loaded.tabs().border_color().stops().len(), 2);
     assert_eq!(loaded.tabs().border_color().angle(), 45);
@@ -4294,6 +4302,9 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
         "sweets.tabs({middle_click_close = 'false'})",
         "sweets.tabs({unknown = true})",
         "sweets.tabs({colors = {foo = '#ffffff'}})",
+        "sweets.tabs({locked = true})",
+        "sweets.tabs({locked = {urgent = '#ffffff'}})",
+        "sweets.tabs({locked = {inactive = false}})",
         "sweets.tabs({}); sweets.tabs({})",
         "sweets.bind('MOD+Tab', 'tab', 0)",
         "sweets.bind('MOD+Tab', 'tab_move', 2)",

@@ -35,6 +35,14 @@ pub struct TabsConfig {
     pub(crate) active: BorderPaint,
     pub(crate) inactive: BorderPaint,
     pub(crate) urgent: BorderPaint,
+    pub(crate) locked: Option<Arc<LockedTabPaints>>,
+}
+
+#[derive(Debug, Default, Eq, PartialEq, Clone)]
+pub(crate) struct LockedTabPaints {
+    focused: Option<BorderPaint>,
+    active: Option<BorderPaint>,
+    inactive: Option<BorderPaint>,
 }
 
 /// vertical edge reserved for the tab bar
@@ -142,20 +150,30 @@ impl TabsConfig {
         self.hide_when_single
     }
     /// Paint of the shown tab in the focused group.
-    pub fn focused(&self) -> BorderPaint {
-        self.focused
+    pub fn focused(&self, locked: bool) -> BorderPaint {
+        self.locked_paints(locked)
+            .and_then(|paints| paints.focused)
+            .unwrap_or(self.focused)
     }
     /// Paint of the shown tab in an unfocused group.
-    pub fn active(&self) -> BorderPaint {
-        self.active
+    pub fn active(&self, locked: bool) -> BorderPaint {
+        self.locked_paints(locked)
+            .and_then(|paints| paints.active)
+            .unwrap_or(self.active)
     }
     /// Paint of a hidden tab.
-    pub fn inactive(&self) -> BorderPaint {
-        self.inactive
+    pub fn inactive(&self, locked: bool) -> BorderPaint {
+        self.locked_paints(locked)
+            .and_then(|paints| paints.inactive)
+            .unwrap_or(self.inactive)
     }
     /// Paint of a tab requesting attention.
     pub fn urgent(&self) -> BorderPaint {
         self.urgent
+    }
+
+    fn locked_paints(&self, locked: bool) -> Option<&LockedTabPaints> {
+        self.locked.as_deref().filter(|_| locked)
     }
 }
 
@@ -183,6 +201,7 @@ impl Default for TabsConfig {
             active: border.unfocused(),
             inactive: BorderPaint::solid(crate::Rgba::new(40, 40, 40, 255)),
             urgent: border.urgent(),
+            locked: None,
         }
     }
 }

@@ -3,7 +3,7 @@ use crate::lua::{
     string_value,
 };
 use mlua::{Lua, Table, Value};
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 pub(crate) fn install(
     lua: &Lua,
@@ -156,6 +156,30 @@ pub(crate) fn install(
                                     )));
                                 }
                             }
+                            Ok(())
+                        })?;
+                    }
+                    "locked" => {
+                        let Value::Table(locked) = value else {
+                            return Err(schema_error("tabs.locked must be a table"));
+                        };
+                        for_each_field(locked, "tabs.locked", |state, value| {
+                            let paints =
+                                Arc::make_mut(config.locked.get_or_insert_with(Arc::default));
+                            let paint = match state.as_str() {
+                                "focused" => &mut paints.focused,
+                                "active" => &mut paints.active,
+                                "inactive" => &mut paints.inactive,
+                                _ => {
+                                    return Err(schema_error(format!(
+                                        "unknown tabs.locked field `{state}`"
+                                    )));
+                                }
+                            };
+                            *paint = Some(crate::border::lua::parse_paint(
+                                value,
+                                &format!("tabs.locked.{state}"),
+                            )?);
                             Ok(())
                         })?;
                     }

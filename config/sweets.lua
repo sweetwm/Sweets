@@ -179,6 +179,7 @@ sweets.tabs({
         inactive = "#28282800",
         urgent = "#f9e2af",
     },
+    locked = { focused = "#F7768E", active = "#7D0D2D" },
 })
 
 -- === Bindings ===
