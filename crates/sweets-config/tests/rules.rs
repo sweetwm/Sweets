@@ -57,7 +57,9 @@ fn client_decorations_are_an_opening_rule_with_explicit_server_override() {
 }
 
 #[test]
-fn opening_monitor_accepts_a_description_and_rejects_an_empty_one() {
+fn opening_monitor_accepts_single_selectors_and_replaces_whole_preference_lists() {
+    use sweets_config::MonitorSelector;
+
     let configured = load_source(
         source(),
         br#"sweets.window_rule({ app_id = "app", monitor = { make = "DEL" } })"#,
@@ -72,17 +74,43 @@ fn opening_monitor_accepts_a_description_and_rejects_an_empty_one() {
         ))
         .expect("rule resolves");
     assert!(matches!(
-        policy.monitor(),
-        Some(sweets_config::MonitorSelector::Description(description))
+        policy.monitors(),
+        [MonitorSelector::Description(description)]
             if description.make() == Some("DEL")
     ));
-    assert!(
-        load_source(
-            source(),
-            br#"sweets.window_rule({ app_id = "app", monitor = {} })"#
-        )
-        .is_err()
-    );
+    let configured = load_source(
+        source(),
+        br#"
+            sweets.window_rule({ app_id = "app", monitor = { "DP-3", "DP-4" } })
+            sweets.window_rule({ app_id = "app", monitor = { { make = "DEL", serial = "B" }, "DP-1" } })
+        "#,
+    )
+    .expect("ordered opening selectors are valid");
+    let policy = configured
+        .resolve_opening_policy(&ViewIdentity::xdg(
+            Some("app".to_owned()),
+            None,
+            false,
+            false,
+        ))
+        .expect("later rule resolves");
+    assert!(matches!(
+        policy.monitors(),
+        [MonitorSelector::Description(description), MonitorSelector::Connector(connector)]
+            if description.serial() == Some("B") && connector == "DP-1"
+    ));
+
+    for invalid in [
+        "{}",
+        r#"{ [2] = "DP-1" }"#,
+        r#"{ make = "DEL", "DP-1" }"#,
+        r#"{ "DP-1", "DP-1" }"#,
+        r#"{ "1", "2", "3", "4", "5", "6", "7", "8", "9" }"#,
+        r#"{ "DP-1" }, workspace = 2"#,
+    ] {
+        let lua = format!(r#"sweets.window_rule({{ app_id = "app", monitor = {invalid} }})"#);
+        assert!(load_source(source(), lua.as_bytes()).is_err(), "{invalid}");
+    }
 }
 
 #[test]
@@ -228,7 +256,7 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
         .resolve_opening_policy(&identity)
         .expect("matching rule combination is valid");
     assert_eq!(policy.workspace(), Some(2));
-    assert_eq!(policy.monitor(), None);
+    assert!(policy.monitors().is_empty());
     assert_eq!(policy.floating(), Some(true));
     assert_eq!(policy.focus(), Some(true));
     let size = policy.size().expect("later size override is retained");
@@ -296,7 +324,8 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
         .expect("X11 class normalization matches the XWayland rule");
     assert_eq!(
         policy
-            .monitor()
+            .monitors()
+            .first()
             .and_then(sweets_config::MonitorSelector::connector),
         Some("DP-1")
     );

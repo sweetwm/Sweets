@@ -543,7 +543,7 @@ pub enum RuleBackend {
 #[serde(deny_unknown_fields)]
 pub struct OpeningPolicySnapshot {
     pub workspace: Option<WorkspaceId>,
-    pub monitor: Option<RuleMonitorSelectorSnapshot>,
+    pub monitor: Vec<RuleMonitorSelectorSnapshot>,
     pub floating: Option<bool>,
     pub group: Option<bool>,
     pub focus: Option<bool>,
@@ -1018,8 +1018,8 @@ mod tests {
     use crate::{InputId, OutputId};
 
     #[test]
-    fn tagged_monitor_selectors_round_trip_without_changing_policy_meaning() {
-        for selector in [
+    fn window_rule_monitor_preferences_round_trip_in_order() {
+        let monitor = vec![
             super::RuleMonitorSelectorSnapshot::Connector {
                 connector: OutputId("DP-1".to_owned()),
             },
@@ -1028,22 +1028,21 @@ mod tests {
                 model: Some("Panel".to_owned()),
                 serial: None,
             },
+        ];
+        let policy = OpeningPolicySnapshot {
+            monitor,
+            ..OpeningPolicySnapshot::default()
+        };
+        let encoded = serde_json::to_string(&policy).expect("encode preferences");
+        let decoded: OpeningPolicySnapshot =
+            serde_json::from_str(&encoded).expect("decode preferences");
+        assert_eq!(decoded, policy);
+        for malformed in [
+            r#"{"monitor":{"kind":"connector","connector":"DP-1"}}"#,
+            r#"{"monitor":[{"kind":"connector","connector":"DP-1","extra":true}]}"#,
         ] {
-            let policy = OpeningPolicySnapshot {
-                monitor: Some(selector),
-                ..OpeningPolicySnapshot::default()
-            };
-            let encoded = serde_json::to_string(&policy).expect("encode selector");
-            let decoded: OpeningPolicySnapshot =
-                serde_json::from_str(&encoded).expect("decode selector");
-            assert_eq!(decoded, policy);
+            assert!(serde_json::from_str::<OpeningPolicySnapshot>(malformed).is_err());
         }
-        assert!(
-            serde_json::from_str::<OpeningPolicySnapshot>(
-                r#"{"monitor":{"kind":"connector","connector":"DP-1","extra":true}}"#,
-            )
-            .is_err()
-        );
     }
 
     #[test]

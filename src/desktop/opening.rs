@@ -101,34 +101,24 @@ impl DesktopState {
 
         let target_workspace = allow_workspace_reassignment
             .then(|| {
-                let monitor_output = policy.monitor().and_then(|monitor| {
-                    let output = self
-                        .outputs
+                let monitor = sweets_config::resolve_monitor_preference(
+                    policy.monitors(),
+                    self.outputs
                         .iter()
-                        .filter(|output| monitor.matches(&output.monitor_identity.borrowed()))
-                        .min_by(|left, right| left.name.cmp(&right.name))
-                        .map(|output| output.id);
-                    report.monitor_missing = output.is_none();
-                    output
-                });
+                        .map(|output| output.monitor_identity.borrowed()),
+                )
+                .and_then(|connector| self.outputs.iter().find(|output| output.name == connector));
+                report.monitor_missing = !policy.monitors().is_empty() && monitor.is_none();
                 policy
                     .workspace()
                     .and_then(WorkspaceId::from_number)
                     .and_then(|workspace| {
                         self.resolve_workspace_request(
                             workspace,
-                            monitor_output.or(self.selected_output),
+                            monitor.map(|output| output.id).or(self.selected_output),
                         )
                     })
-                    .or_else(|| {
-                        let monitor = policy.monitor()?;
-                        let output = self
-                            .outputs
-                            .iter()
-                            .filter(|output| monitor.matches(&output.monitor_identity.borrowed()))
-                            .min_by(|left, right| left.name.cmp(&right.name))?;
-                        self.workspace_for_output_name(&output.name)
-                    })
+                    .or_else(|| monitor.and_then(|output| output.workspace))
             })
             .flatten();
         if let Some(workspace) =
@@ -230,13 +220,6 @@ impl DesktopState {
             self.set_initial_floating_size(id, target.size);
         }
         Some(reason)
-    }
-
-    fn workspace_for_output_name(&self, name: &str) -> Option<WorkspaceId> {
-        self.outputs
-            .iter()
-            .find(|output| output.name == name)
-            .and_then(|output| output.workspace)
     }
 
     pub(super) fn set_unmapped_workspace(

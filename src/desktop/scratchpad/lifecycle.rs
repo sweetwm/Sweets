@@ -14,7 +14,7 @@ impl DesktopState {
             || identity.is_transient()
             || policy.workspace().is_some()
             || policy.special().is_some()
-            || policy.monitor().is_some()
+            || !policy.monitors().is_empty()
             || policy.pinned() == Some(true)
             || policy.floating() == Some(false)
             || policy.group() == Some(true)

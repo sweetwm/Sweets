@@ -101,7 +101,7 @@ fn parse_rule(
 ) -> mlua::Result<WindowRule> {
     let mut matcher = MatcherBuilder::default();
     let mut workspace = None;
-    let mut monitor = None;
+    let mut monitors = Vec::new();
     let mut special = None;
     let mut floating = None;
     let mut group = None;
@@ -162,7 +162,7 @@ fn parse_rule(
             }
             "monitor" if api.accepts_opening() => {
                 opening_property = true;
-                monitor = Some(crate::output::lua::parse_selector(value)?);
+                monitors = crate::output::lua::parse_monitor_preferences(value)?;
                 Ok(())
             }
             "special" if api.accepts_opening() => {
@@ -474,14 +474,14 @@ fn parse_rule(
     }
 
     let matcher = matcher.finish(api.context())?;
-    if special.is_some() && (workspace.is_some() || monitor.is_some()) {
+    if special.is_some() && (workspace.is_some() || !monitors.is_empty()) {
         return Err(schema_error(
             "window rule special cannot be combined with workspace or monitor",
         ));
     }
     let opening_policy = OpeningPolicy {
         workspace,
-        monitor,
+        monitors: monitors.into(),
         special,
         floating,
         group,
