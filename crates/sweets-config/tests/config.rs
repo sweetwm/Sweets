@@ -2941,15 +2941,16 @@ fn allow_when_locked_is_rejected_outside_a_single_key_spawn() {
 }
 
 #[test]
-fn after_focused_is_a_valid_new_window_placement() -> Result<(), sweets_config::ConfigError> {
-    let loaded = load_source(
-        source(),
-        br#"sweets.layout({ new_window = "after_focused" })"#,
-    )?;
-    assert_eq!(
-        loaded.layout().new_window(),
-        NewWindowPlacement::AfterFocused
-    );
+fn new_window_placement_accepts_after_focused_and_stack_top()
+-> Result<(), sweets_config::ConfigError> {
+    for (name, placement) in [
+        ("after_focused", NewWindowPlacement::AfterFocused),
+        ("stack_top", NewWindowPlacement::StackTop),
+    ] {
+        let lua = format!(r#"sweets.layout({{ new_window = "{name}" }})"#);
+        let loaded = load_source(source(), lua.as_bytes())?;
+        assert_eq!(loaded.layout().new_window(), placement);
+    }
     Ok(())
 }
 

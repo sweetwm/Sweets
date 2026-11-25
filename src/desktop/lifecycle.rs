@@ -133,18 +133,21 @@ impl DesktopState {
             ViewPresentation::Maximized | ViewPresentation::Fullscreen
         );
 
-        let scrolling_index = group_index.or_else(|| self.scrolling_insertion_index(workspace));
-        let insertion_index = group_index.or_else(|| self.new_tiled_insertion_index(workspace));
+        let insertion_index = if mode == ViewMode::Tiled {
+            group_index
+                .or_else(|| self.scrolling_insertion_index(workspace))
+                .or_else(|| self.new_tiled_insertion_index(workspace))
+        } else {
+            None
+        };
         if let Some(record) = self.workspace_mut(workspace) {
             match mode {
-                ViewMode::Tiled if let Some(index) = scrolling_index => {
+                ViewMode::Tiled => {
+                    let end = record.tiled_order.len();
                     record
                         .tiled_order
-                        .insert(index.min(record.tiled_order.len()), id);
+                        .insert(insertion_index.unwrap_or(end).min(end), id);
                 }
-                ViewMode::Tiled => record
-                    .tiled_order
-                    .insert(insertion_index.unwrap_or(record.tiled_order.len()), id),
                 ViewMode::Floating => record.floating_stack.push(id),
             }
         }
@@ -185,6 +188,10 @@ impl DesktopState {
         let index = match self.new_window {
             sweets_config::NewWindowPlacement::Master => 0,
             sweets_config::NewWindowPlacement::Stack => record.tiled_order.len(),
+            sweets_config::NewWindowPlacement::StackTop => {
+                let projection = self.tiled_projection(workspace);
+                projection.insertion_index(self.master_area_len(workspace, projection.len()))
+            }
             sweets_config::NewWindowPlacement::AfterFocused => record
                 .focused
                 .filter(|id| self.is_normal_tiled_participant(*id))
