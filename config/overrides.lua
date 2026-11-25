@@ -323,7 +323,7 @@
 --     master_count = 1,
 --     master_position = "auto",
 --     center_when_single_stack = false,
---     new_window = "after_focused",
+--     new_window = "after_focused", -- master, stack, stack_top, or after_focused
 --     reorder_ratio = 0.3,
 --     maximize = "edges",
 --     floating_placement = "center",

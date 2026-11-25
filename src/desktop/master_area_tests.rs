@@ -62,6 +62,38 @@ fn centered_single_stack_prospective_slot_matches_the_mapped_target() {
 }
 
 #[test]
+fn stack_top_previews_the_first_stack_slot_after_the_visible_masters() {
+    let (mut desktop, views) = desktop_with_views(5);
+    let [_, first_stack, second_master, minimized, first_master] = views.as_slice() else {
+        panic!("five mapped views");
+    };
+    assert!(desktop.update_default_master_count(MasterCount::new(2)));
+    assert!(desktop.set_minimized(*minimized, true));
+    let master_targets = [
+        target(&desktop, *first_master),
+        target(&desktop, *second_master),
+    ];
+    desktop.replace_new_window(sweets_config::NewWindowPlacement::StackTop);
+
+    let entering = desktop.create_view(false).expect("available view id");
+    let preview = desktop.initial_tiled_target(entering);
+    assert_eq!(preview, Some(LayoutRect::new((500, 0), (500, 200))));
+    assert!(desktop.map_view(entering));
+    assert_eq!(target(&desktop, entering), preview);
+    assert_eq!(
+        target(&desktop, *first_stack),
+        Some(LayoutRect::new((500, 200), (500, 200)))
+    );
+    assert_eq!(
+        [
+            target(&desktop, *first_master),
+            target(&desktop, *second_master)
+        ],
+        master_targets
+    );
+}
+
+#[test]
 fn every_accepted_press_changes_the_drawn_master_area() {
     let (mut desktop, views) = desktop_with_views(3);
     let [stack_low, stack_high, master] = views.as_slice() else {
