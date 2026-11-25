@@ -26,7 +26,7 @@ impl NotifyRequest {
                         label.icon = icons.resolve(
                             lookup,
                             label.key.theme.as_deref(),
-                            (label.key.height - 8).clamp(0, 32),
+                            label.key.icon_edge(),
                             label.key.scale,
                         );
                     }

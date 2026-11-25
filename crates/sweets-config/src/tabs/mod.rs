@@ -22,6 +22,7 @@ pub struct TabsConfig {
     pub(crate) font: Arc<str>,
     pub(crate) text: [Rgba; 4],
     pub(crate) align: TabAlign,
+    pub(crate) titles: bool,
     pub(crate) icons: bool,
     pub(crate) position: TabBarPosition,
     pub(crate) height: u16,
@@ -112,6 +113,9 @@ impl TabsConfig {
     pub fn align(&self) -> TabAlign {
         self.align
     }
+    pub fn titles(&self) -> bool {
+        self.titles
+    }
     pub fn icons(&self) -> bool {
         self.icons
     }
@@ -188,6 +192,7 @@ impl Default for TabsConfig {
             font: Arc::from("Sans 10"),
             text: [Rgba::new(255, 255, 255, 255); 4],
             align: TabAlign::Left,
+            titles: true,
             icons: true,
             position: TabBarPosition::default(),
             height: 24,

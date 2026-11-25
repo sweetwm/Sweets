@@ -170,6 +170,7 @@ sweets.tabs({
     hide_when_single = false,
     font = "Sans 10",
     align = "left",
+    titles = true,
     icons = false,
     border = { width = 4, color = "#C27AFF" },
     text = { focused = "#ffffff", active = "#ffffff", inactive = "#ffffff", urgent = "#ffffff" },

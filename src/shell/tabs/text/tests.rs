@@ -22,10 +22,12 @@ fn request() -> TabRasterRequest {
             output: "test".into(),
         },
         key: TabRasterKey {
-            title: "old".into(),
-            font: "Sans 10".into(),
-            color: sweets_config::TabsConfig::default().text()[0],
-            align: sweets_config::TabAlign::Left,
+            title: Some(TabTitle {
+                text: "old".into(),
+                font: "Sans 10".into(),
+                color: sweets_config::TabsConfig::default().text()[0],
+                align: sweets_config::TabAlign::Left,
+            }),
             width: 1,
             height: 1,
             scale: 1,
@@ -64,7 +66,7 @@ fn stale_and_failed_rasters_keep_the_installed_pixels_and_do_not_rearm() {
     };
     assert!(cache.apply(result(first.clone(), Some(vec![255; 4]))));
     let entry = cache.entries.get_mut(&id).expect("entry");
-    entry.desired.key.title = "new".into();
+    entry.desired.key.title = None;
     let second = entry.desired.key.clone();
     assert!(!cache.apply(result(first.clone(), Some(vec![0; 4]))));
     assert_eq!(cache.entries[&id].installed.as_ref(), Some(&first));

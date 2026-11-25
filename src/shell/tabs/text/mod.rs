@@ -4,7 +4,7 @@ use crate::{
     layout::LayoutRect,
     notify::{
         SwitcherIcon,
-        tabs::{TabRasterId, TabRasterKey, TabRasterRequest, TabsRequest, TabsResult},
+        tabs::{TabRasterId, TabRasterKey, TabRasterRequest, TabTitle, TabsRequest, TabsResult},
         worker::OutputSpec,
     },
     rendering::upload::UploadLatch,
@@ -98,7 +98,13 @@ impl ShellState {
         let bars = self
             .visual_presentation_order()
             .into_iter()
-            .filter_map(|id| Some((self.presented_tab_bar(id)?, self.presented_target(id)?.0)))
+            .filter_map(|id| {
+                let bar = self.presented_tab_bar(id)?;
+                if !bar.config.titles() && !bar.config.icons() {
+                    return None;
+                }
+                Some((bar, self.presented_target(id)?.0))
+            })
             .collect::<Vec<_>>();
         let mut wanted = Vec::new();
         let mut bytes = 0;
@@ -119,21 +125,33 @@ impl ShellState {
                     }
                     bytes += cost;
                     let metadata = view.metadata();
-                    let title = metadata
-                        .title
-                        .as_deref()
-                        .filter(|title| !title.is_empty())
-                        .or(metadata.app_id.as_deref())
-                        .unwrap_or("Window");
-                    let title = crate::notify::bounded_text(title, 512, "…")
-                        .chars()
-                        .map(|c| if c.is_control() { ' ' } else { c })
-                        .collect::<String>();
-                    let title = if bar.locked && *member == bar.shown {
-                        format!("[locked] {title}")
-                    } else {
-                        title
-                    };
+                    let title = bar.config.titles().then(|| {
+                        let text = metadata
+                            .title
+                            .as_deref()
+                            .filter(|title| !title.is_empty())
+                            .or(metadata.app_id.as_deref())
+                            .unwrap_or("Window");
+                        let mut text = crate::notify::bounded_text(text, 512, "…")
+                            .chars()
+                            .map(|c| if c.is_control() { ' ' } else { c })
+                            .collect::<String>();
+                        if bar.locked && *member == bar.shown {
+                            text.insert_str(0, "[locked] ");
+                        }
+                        let state = super::tab_state(
+                            &bar,
+                            *member,
+                            focused,
+                            self.desktop.is_urgent(*member),
+                        );
+                        TabTitle {
+                            text,
+                            font: bar.config.font().to_owned(),
+                            color: bar.config.text()[state],
+                            align: bar.config.align(),
+                        }
+                    });
                     let icon = bar
                         .config
                         .icons()
@@ -151,8 +169,6 @@ impl ShellState {
                             })
                             .min_by_key(|icon| (icon.edge - height * scale).abs())
                     });
-                    let state =
-                        super::tab_state(&bar, *member, focused, self.desktop.is_urgent(*member));
                     wanted.push(TabRasterRequest {
                         id: TabRasterId {
                             group: bar.group,
@@ -161,9 +177,6 @@ impl ShellState {
                         },
                         key: TabRasterKey {
                             title,
-                            font: bar.config.font().to_owned(),
-                            color: bar.config.text()[state],
-                            align: bar.config.align(),
                             width,
                             height,
                             scale,
@@ -242,6 +255,9 @@ impl ShellState {
         clip: Option<Rectangle<i32, Logical>>,
         transform: Option<(LayoutRect, f64, (i32, i32), f32)>,
     ) -> Vec<SceneElement> {
+        if !bar.config.titles() && !bar.config.icons() {
+            return Vec::new();
+        }
         let blocked = self.tab_block_rules(bar);
         self.tab_text
             .entries

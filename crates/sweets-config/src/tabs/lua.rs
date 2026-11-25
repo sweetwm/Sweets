@@ -47,6 +47,7 @@ pub(crate) fn install(
                         }
                         config.font = font.into();
                     }
+                    "titles" => config.titles = boolean_value(value, "tabs.titles")?,
                     "icons" => config.icons = boolean_value(value, "tabs.icons")?,
                     "middle_click_close" => {
                         config.middle_click_close = boolean_value(value, "tabs.middle_click_close")?
