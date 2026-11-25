@@ -366,6 +366,7 @@
 --     scroll_to_switch = true,
 --     font = "Sans 10",
 --     align = "left",
+--     titles = true, -- false for an icon-only bar or a plain color strip
 --     icons = false,
 --     border = { width = 4, color = colors.magenta },
 --     text = { focused = "#ffffff", active = "#ffffff", inactive = "#ffffff", urgent = "#ffffff" },

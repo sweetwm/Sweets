@@ -4270,7 +4270,7 @@ fn set_column_width_uses_scrolling_lengths_in_bindings() -> Result<(), sweets_co
 fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(source(), br##"
         sweets.tabs({ new_window = "group", new_tab_position = "end", height = 30, gap = 6, spacing = 8, corner_radius = 8, hide_when_single = true,
-            middle_click_close = false, scroll_to_switch = false,
+            middle_click_close = false, scroll_to_switch = false, titles = false,
             border = { width = 3, color = {"#00FFFF80", "#FF00FF80", angle = 45} },
             colors = { focused = {"#FF000080", "#00FF0080", angle = 90}, active = "#aaaaaa", inactive = "#222222", urgent = "#ffff00" },
             locked = { focused = {"#F7768E", "#7D0D2D", angle = 45}, active = "#7D0D2D" } })
@@ -4298,6 +4298,8 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
     assert_eq!(loaded.tabs().spacing(), 8);
     assert!(!loaded.tabs().middle_click_close());
     assert!(!loaded.tabs().scroll_to_switch());
+    assert!(!loaded.tabs().titles());
+    assert!(sweets_config::TabsConfig::default().titles());
     assert!(sweets_config::TabsConfig::default().scroll_to_switch());
     assert!(sweets_config::TabsConfig::default().middle_click_close());
     assert_eq!(sweets_config::TabsConfig::default().spacing(), 0);
@@ -4344,6 +4346,7 @@ fn tabs_validate_geometry_paints_and_typed_actions() -> Result<(), sweets_config
         "sweets.tabs({hide_when_single = 1})",
         "sweets.tabs({scroll_to_switch = 0})",
         "sweets.tabs({scroll_to_switch = 'false'})",
+        "sweets.tabs({titles = 'false'})",
         "sweets.tabs({middle_click_close = 0})",
         "sweets.tabs({middle_click_close = 'false'})",
         "sweets.tabs({unknown = true})",
