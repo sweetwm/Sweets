@@ -270,8 +270,16 @@ impl DesktopState {
         &mut self,
         action: &str,
     ) -> Option<(ViewId, StripPosition)> {
-        let current = self.focused()?;
+        let Some(current) = self.focused() else {
+            debug!(action, "column action ignored: no window is focused");
+            return None;
+        };
         if self.is_covering(current) {
+            debug!(
+                action,
+                view = current.number(),
+                "column action ignored: the focused window covers its workspace"
+            );
             return None;
         }
         let position = self.strip_position(current);

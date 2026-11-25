@@ -48,9 +48,10 @@ impl DesktopState {
                 };
                 choices[index].0
             }
-            ColumnSizing::Cycle(_) | ColumnSizing::ToggleFullWidth | ColumnSizing::Expand => {
-                return false;
-            }
+            ColumnSizing::Set(_)
+            | ColumnSizing::Cycle(_)
+            | ColumnSizing::ToggleFullWidth
+            | ColumnSizing::Expand => return false,
         };
         let Some(view) = self.views.iter_mut().find(|view| view.id == current) else {
             return false;

@@ -73,6 +73,7 @@ pub(crate) enum Action {
     MoveColumn(ColumnMove),
     FocusColumn(ColumnTarget),
     StripStep(ConfigCycleDirection),
+    SetColumnWidth(sweets_config::ColumnWidth),
     CycleColumnWidth(CycleDirection),
     CycleMemberSize(CycleDirection),
     ResetMemberSize,
@@ -199,6 +200,7 @@ impl Action {
             Self::MoveColumn(_) => "move-column",
             Self::FocusColumn(_) => "focus-column",
             Self::StripStep(_) => "strip-step",
+            Self::SetColumnWidth(_) => "set-column-width",
             Self::CycleColumnWidth(_) => "cycle-column-width",
             Self::CycleMemberSize(_) => "cycle-member-size",
             Self::ResetMemberSize => "reset-member-size",
@@ -1610,6 +1612,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::MoveColumnTo(target) => Action::MoveColumn(ColumnMove::To(*target)),
         BindingAction::FocusColumn(target) => Action::FocusColumn(*target),
         BindingAction::StripStep(direction) => Action::StripStep(*direction),
+        BindingAction::SetColumnWidth(width) => Action::SetColumnWidth(*width),
         BindingAction::CycleMemberSize(direction) => {
             Action::CycleMemberSize(runtime_cycle(*direction))
         }

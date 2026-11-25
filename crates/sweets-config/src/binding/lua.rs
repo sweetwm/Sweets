@@ -19,7 +19,7 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 20] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 21] = [
     "spawn",
     "focus_window",
     "focus_output",
@@ -29,6 +29,7 @@ const ACTIONS_WITH_ARGUMENT: [&str; 20] = [
     "workspace_move_column",
     "move_column_to",
     "focus_column",
+    "set_column_width",
     "strip_step",
     "layout",
     "keyboard_layout",
@@ -833,6 +834,11 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
     if name.eq_ignore_ascii_case("set_floating_geometry") {
         return Ok(DeclaredAction::Action(BindingAction::SetFloatingGeometry(
             std::sync::Arc::new(super::FloatingGeometryPreset::parse(argument)?),
+        )));
+    }
+    if name.eq_ignore_ascii_case("set_column_width") {
+        return Ok(DeclaredAction::Action(BindingAction::SetColumnWidth(
+            crate::scrolling::lua::column_width_value(argument, "set_column_width argument")?,
         )));
     }
     if name.eq_ignore_ascii_case("resize_window") {
