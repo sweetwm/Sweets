@@ -370,6 +370,7 @@
 --     border = { width = 4, color = colors.magenta },
 --     text = { focused = "#ffffff", active = "#ffffff", inactive = "#ffffff", urgent = "#ffffff" },
 --     colors = { focused = colors.magenta, active = "#585b70", inactive = "#28282800", urgent = "#f9e2af" },
+--     locked = { focused = "#F7768E", active = "#7D0D2D" },
 -- })
 
 -- === Overview === --

@@ -214,9 +214,9 @@ fn tab_paint(
     urgent: bool,
 ) -> sweets_config::BorderPaint {
     match tab_state(bar, member, focused, urgent) {
-        0 => bar.config.focused(),
-        1 => bar.config.active(),
+        0 => bar.config.focused(bar.locked),
+        1 => bar.config.active(bar.locked),
         3 => bar.config.urgent(),
-        _ => bar.config.inactive(),
+        _ => bar.config.inactive(bar.locked),
     }
 }
