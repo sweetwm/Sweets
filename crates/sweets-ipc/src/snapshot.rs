@@ -539,13 +539,21 @@ pub enum RuleBackend {
     Xwayland,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleGroupPolicy {
+    Never,
+    Join,
+    New,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct OpeningPolicySnapshot {
     pub workspace: Option<WorkspaceId>,
     pub monitor: Vec<RuleMonitorSelectorSnapshot>,
     pub floating: Option<bool>,
-    pub group: Option<bool>,
+    pub group: Option<RuleGroupPolicy>,
     pub focus: Option<bool>,
     pub decorations: Option<RuleDecorationPreference>,
     pub size: Option<RuleSizeSnapshot>,
@@ -1016,6 +1024,28 @@ mod tests {
         SwitchKind, SwitchSnapshot, SwitchState, Transform,
     };
     use crate::{InputId, OutputId};
+
+    #[test]
+    fn window_rule_group_policy_uses_named_values() {
+        use super::RuleGroupPolicy;
+
+        for (group, name) in [
+            (RuleGroupPolicy::Never, "never"),
+            (RuleGroupPolicy::Join, "join"),
+            (RuleGroupPolicy::New, "new"),
+        ] {
+            let policy = OpeningPolicySnapshot {
+                group: Some(group),
+                ..OpeningPolicySnapshot::default()
+            };
+            let encoded = serde_json::to_value(&policy).expect("encode policy");
+            assert_eq!(encoded["group"], name);
+            let decoded: OpeningPolicySnapshot =
+                serde_json::from_value(encoded).expect("decode policy");
+            assert_eq!(decoded.group, Some(group));
+        }
+        assert!(serde_json::from_str::<OpeningPolicySnapshot>(r#"{"group":true}"#).is_err());
+    }
 
     #[test]
     fn window_rule_monitor_preferences_round_trip_in_order() {

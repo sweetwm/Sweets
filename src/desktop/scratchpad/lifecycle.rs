@@ -17,7 +17,10 @@ impl DesktopState {
             || !policy.monitors().is_empty()
             || policy.pinned() == Some(true)
             || policy.floating() == Some(false)
-            || policy.group() == Some(true)
+            || matches!(
+                policy.group(),
+                Some(sweets_config::WindowGroupRule::Join | sweets_config::WindowGroupRule::New)
+            )
             || policy.fullscreen() == Some(true)
             || policy.maximized() == Some(true)
         {

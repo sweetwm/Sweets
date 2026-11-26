@@ -927,7 +927,11 @@ fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPoli
             })
             .collect(),
         floating: policy.floating(),
-        group: policy.group(),
+        group: policy.group().map(|group| match group {
+            sweets_config::WindowGroupRule::Never => sweets_ipc::RuleGroupPolicy::Never,
+            sweets_config::WindowGroupRule::Join => sweets_ipc::RuleGroupPolicy::Join,
+            sweets_config::WindowGroupRule::New => sweets_ipc::RuleGroupPolicy::New,
+        }),
         focus: policy.focus(),
         decorations: policy.decorations().map(|preference| match preference {
             sweets_config::DecorationPreference::Server => {

@@ -14,7 +14,7 @@ pub use matcher::{RuleMatcher, RulePredicates};
 pub use policy::{
     CLOSE_PROTECTION_MAX_MS, DecorationPreference, OnActivate, OpeningPolicy, RuleLength,
     RulePosition, RuleResolutionError, RuleSize, WINDOW_RULE_GEOMETRY_MAX, WindowAnchor,
-    WindowStacking,
+    WindowGroupRule, WindowStacking,
 };
 
 /// maximum number of window rules retained by one resolved configuration

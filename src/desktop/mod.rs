@@ -866,33 +866,29 @@ impl DesktopState {
         let projection = self.tiled_projection(view.workspace);
         let mapped_count = projection.len();
         let workspace = self.workspace(view.workspace)?;
-        if workspace.layout == LayoutKind::Scrolling {
-            return self.scrolling_initial_target(
-                view.workspace,
+        let slot = if workspace.layout == LayoutKind::Scrolling {
+            self.scrolling_initial_target(view.workspace, bounds, mapped_count, view.column_width)
+        } else {
+            // a view that has never mapped is placed by the unweighted layout
+            let targets = arrange::TiledArrangement {
                 bounds,
-                mapped_count,
-                view.column_width,
-            );
-        }
-        // a view that has never mapped is placed by the unweighted layout
-        let targets = arrange::TiledArrangement {
-            bounds,
-            count: mapped_count.saturating_add(1),
-            layout: workspace.layout,
-            master_ratio: workspace.master_ratio,
-            master_count: workspace.master_count,
-            center_when_single_stack: self.center_when_single_stack,
-            master_position: workspace.master_position,
-            gaps: self.gaps_for(workspace),
-            weights: &[],
-            grid_weights: &[],
-            grid_row_weights: &[],
-            dwindle_ratios: &[],
-        }
-        .slots();
-        let insertion = self.new_tiled_insertion_index(view.workspace)?;
-        let slot = projection.index_before(insertion);
-        targets.into_iter().nth(slot)
+                count: mapped_count.saturating_add(1),
+                layout: workspace.layout,
+                master_ratio: workspace.master_ratio,
+                master_count: workspace.master_count,
+                center_when_single_stack: self.center_when_single_stack,
+                master_position: workspace.master_position,
+                gaps: self.gaps_for(workspace),
+                weights: &[],
+                grid_weights: &[],
+                grid_row_weights: &[],
+                dwindle_ratios: &[],
+            }
+            .slots();
+            let insertion = self.new_tiled_insertion_index(view.workspace)?;
+            targets.into_iter().nth(projection.index_before(insertion))
+        }?;
+        Some(self.reserve_new_opening_group(id, slot))
     }
 
     pub(crate) fn focused(&self) -> Option<ViewId> {
