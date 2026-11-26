@@ -45,6 +45,7 @@ pub(crate) struct ObservedWindow {
     pub(crate) output: Option<OutputId>,
     pub(crate) focus_recency: Option<u64>,
     pub(crate) floating: bool,
+    pub(crate) scrolling: Option<sweets_ipc::WindowScrollingSnapshot>,
     pub(crate) group: Option<sweets_ipc::WindowGroupSnapshot>,
     pub(crate) pinned: bool,
     pub(crate) maximized: bool,
@@ -507,6 +508,25 @@ mod tests {
     }
 
     #[test]
+    fn scrolling_position_change_invalidates_the_window_without_a_geometry_change() {
+        let mut tracker = EventTracker::default();
+        let mut state = observed();
+        state.windows[0].scrolling =
+            Some(sweets_ipc::WindowScrollingSnapshot { column: 2, row: 1 });
+        tracker.seed(state.clone());
+
+        state.windows[0].scrolling =
+            Some(sweets_ipc::WindowScrollingSnapshot { column: 1, row: 1 });
+        let events = tracker.observe(state.clone());
+        assert_eq!(events.len(), 1);
+        let EventKind::Window(event) = &events[0].event else {
+            panic!("expected a window event");
+        };
+        assert_eq!(event.windows, vec![WindowId(1)]);
+        assert!(tracker.observe(state).is_empty());
+    }
+
+    #[test]
     fn scratchpad_startup_and_retirement_invalidate_without_window_changes() {
         let mut tracker = EventTracker::default();
         let mut state = observed();
@@ -686,6 +706,7 @@ mod tests {
                 output: None,
                 focus_recency: None,
                 floating: false,
+                scrolling: None,
                 group: None,
                 pinned: false,
                 maximized: false,

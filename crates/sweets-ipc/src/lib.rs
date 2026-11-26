@@ -46,8 +46,8 @@ pub use snapshot::{
     TapButtonMap, Transform, WindowAppearanceSnapshot, WindowBlurMode, WindowBlurSnapshot,
     WindowBorderSnapshot, WindowGeometrySnapshot, WindowGroupSnapshot, WindowIconBufferSnapshot,
     WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind,
-    WindowOpacitySnapshot, WindowRuleSnapshot, WindowShadowSnapshot, WindowSnapshot,
-    WorkspaceSnapshot,
+    WindowOpacitySnapshot, WindowRuleSnapshot, WindowScrollingSnapshot, WindowShadowSnapshot,
+    WindowSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -56,7 +56,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 97;
+pub const PROTOCOL_VERSION: u16 = 98;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;

@@ -268,6 +268,7 @@ pub(super) use actions::StripStep;
 pub(crate) use actions::{ColumnMove, ColumnSide};
 pub(super) use camera::ScrollCamera;
 pub(crate) use camera::{ColumnCenter, RevealIntent};
+pub(crate) use columns::ScrollingPosition;
 use columns::{ColumnRun, ResolvedStrip};
 pub(super) use drop::{StripEntry, StripTarget};
 pub(crate) use resize::StripResize;

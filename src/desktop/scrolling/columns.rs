@@ -1,12 +1,23 @@
 //! a workspaces columns
 
+use std::collections::HashMap;
+
 use sweets_config::{ColumnWidth, ScrollingConfig};
 
 use super::{ColumnId, ColumnWidthState};
-use crate::desktop::{DesktopState, ViewId, WorkspaceRef, order};
-use crate::layout::{
-    LayoutRect, Strip, StripAxes, StripColumn, StripMember, StripWidth, WidthBounds,
+use crate::desktop::{
+    DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation, WorkspaceRecord, WorkspaceRef,
+    order,
 };
+use crate::layout::{
+    LayoutKind, LayoutRect, Strip, StripAxes, StripColumn, StripMember, StripWidth, WidthBounds,
+};
+
+#[derive(Clone, Copy)]
+pub(crate) struct ScrollingPosition {
+    pub(crate) column: usize,
+    pub(crate) row: usize,
+}
 
 /// one column of a workspace, found in its tiled order
 pub(in crate::desktop) struct ColumnRun {
@@ -138,6 +149,73 @@ impl DesktopState {
                 }
             })
             .collect()
+    }
+
+    pub(crate) fn scrolling_position(&self, id: ViewId) -> Option<ScrollingPosition> {
+        let workspace = self.workspace(self.workspace_for_view(id)?)?;
+        self.workspace_scrolling_positions(workspace)
+            .into_iter()
+            .find_map(|(view, position)| (view == id).then_some(position))
+    }
+
+    pub(crate) fn scrolling_positions(&self) -> HashMap<ViewId, ScrollingPosition> {
+        self.workspaces
+            .iter()
+            .chain(self.specials.iter().map(|special| &special.workspace))
+            .flat_map(|workspace| self.workspace_scrolling_positions(workspace))
+            .collect()
+    }
+
+    fn workspace_scrolling_positions(
+        &self,
+        workspace: &WorkspaceRecord,
+    ) -> Vec<(ViewId, ScrollingPosition)> {
+        if workspace.layout != LayoutKind::Scrolling
+            || workspace.tiled_order.is_empty()
+            || self.cover_for_workspace(workspace.id).is_some()
+        {
+            return Vec::new();
+        }
+        let order = &workspace.tiled_order;
+        let entries = self.order_entries(order);
+        let mut positions = Vec::new();
+        for (column, run) in order::runs(&entries).into_iter().enumerate() {
+            let mut row = 0;
+            let mut previous_group = None;
+            for (&id, entry) in order[run.start..=run.end]
+                .iter()
+                .zip(&entries[run.start..=run.end])
+            {
+                if !entry.participates && (run.id.is_none() || entry.id != run.id) {
+                    continue;
+                }
+                let Some(view) = self.view(id).filter(|view| {
+                    view.lifecycle == ViewLifecycle::Mapped
+                        && view.closing.is_none()
+                        && view.mode == ViewMode::Tiled
+                        && view.presentation == ViewPresentation::Normal
+                        && if view.minimized {
+                            self.special_allows_view(id) && self.special_parent_is_shown(id)
+                        } else {
+                            self.participates_in_tiled_layout(id)
+                        }
+                }) else {
+                    continue;
+                };
+                if view.group.is_none() || view.group != previous_group {
+                    row += 1;
+                }
+                previous_group = view.group;
+                positions.push((
+                    id,
+                    ScrollingPosition {
+                        column: column + 1,
+                        row,
+                    },
+                ));
+            }
+        }
+        positions
     }
 
     pub(super) fn raw_column_runs(&self, order: &[ViewId]) -> Vec<order::Run<ColumnId>> {

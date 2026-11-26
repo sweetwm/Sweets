@@ -1134,6 +1134,10 @@ mod tests {
                 position: (i32::MIN, i32::MIN),
                 size: (i32::MAX, i32::MAX),
             }),
+            scrolling: Some(crate::WindowScrollingSnapshot {
+                column: usize::MAX,
+                row: usize::MAX,
+            }),
             group: Some(crate::WindowGroupSnapshot {
                 id: u64::MAX,
                 index: usize::MAX,
