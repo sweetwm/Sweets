@@ -178,6 +178,15 @@ impl OnActivate {
     }
 }
 
+/// how a new tiled window participates in tab groups
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WindowGroupRule {
+    #[default]
+    Never,
+    Join,
+    New,
+}
+
 /// optional opening properties resolved from all matching rules
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct OpeningPolicy {
@@ -185,7 +194,7 @@ pub struct OpeningPolicy {
     pub(crate) monitors: Arc<[crate::MonitorSelector]>,
     pub(crate) special: Option<SpecialName>,
     pub(crate) floating: Option<bool>,
-    pub(crate) group: Option<bool>,
+    pub(crate) group: Option<WindowGroupRule>,
     pub(crate) pinned: Option<bool>,
     pub(crate) focus: Option<bool>,
     pub(crate) focus_on_hover: Option<bool>,
@@ -231,8 +240,8 @@ impl OpeningPolicy {
         self.special.as_ref()
     }
 
-    /// Override automatic joining of the destination's focused tiled group.
-    pub fn group(&self) -> Option<bool> {
+    /// override the default tab-group policy for the new window
+    pub fn group(&self) -> Option<WindowGroupRule> {
         self.group
     }
 

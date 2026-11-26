@@ -141,7 +141,8 @@ impl DesktopState {
             }
             return view
                 .opening_group
-                .is_some_and(|group| special.selected_members.contains(&group.anchor));
+                .and_then(crate::desktop::OpeningGroup::anchor)
+                .is_some_and(|anchor| special.selected_members.contains(&anchor));
         }
         false
     }

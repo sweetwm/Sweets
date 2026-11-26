@@ -2,11 +2,15 @@ use super::{DesktopState, GroupId};
 use sweets_config::TabBarAction;
 
 impl DesktopState {
+    pub(in crate::desktop) fn default_group_tab_bar_visible(&self, members: usize) -> bool {
+        !(self.tabs.hide_when_single() && members == 1)
+    }
+
     pub(in crate::desktop) fn group_tab_bar_visible(&self, group: GroupId, members: usize) -> bool {
         self.group_tab_bars
             .get(&group)
             .copied()
-            .unwrap_or_else(|| !(self.tabs.hide_when_single() && members == 1))
+            .unwrap_or_else(|| self.default_group_tab_bar_visible(members))
     }
 
     pub(crate) fn set_group_tab_bar(&mut self, action: TabBarAction) -> bool {

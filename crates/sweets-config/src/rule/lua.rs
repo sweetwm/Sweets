@@ -5,7 +5,7 @@ use mlua::{Lua, MultiValue, Table, Value};
 use crate::{
     AppearancePolicy, BlurMode, DecorationPreference, IdleInhibitMode, OnActivate, OpeningPolicy,
     PopupAppearancePolicy, RuleLength, RuleMatcher, RulePosition, RulePredicates, RuleSize,
-    SpecialName, ViewBackend, WindowAnchor, WindowRule, WindowStacking,
+    SpecialName, ViewBackend, WindowAnchor, WindowGroupRule, WindowRule, WindowStacking,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
     string_match::string_match_value,
     window::lua::parse_corner_radius,
@@ -175,7 +175,16 @@ fn parse_rule(
             }
             "group" if api.accepts_opening() => {
                 opening_property = true;
-                group = Some(boolean_value(value, "window rule group")?);
+                group = Some(match value {
+                    Value::Boolean(false) => WindowGroupRule::Never,
+                    Value::Boolean(true) => WindowGroupRule::Join,
+                    Value::String(text) if text.to_str()?.as_ref() == "new" => WindowGroupRule::New,
+                    _ => {
+                        return Err(schema_error(
+                            "window rule group must be true, false, or new",
+                        ));
+                    }
+                });
                 Ok(())
             }
             "floating" if api.accepts_opening() => {

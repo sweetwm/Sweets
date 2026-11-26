@@ -6,13 +6,13 @@ use std::{
     time::{Duration, Instant},
 };
 use sweets_config::{
-    OnActivate, OpeningPolicy, RuleResolutionError, ViewIdentity, WindowRule,
+    OnActivate, OpeningPolicy, RuleResolutionError, ViewIdentity, WindowGroupRule, WindowRule,
     resolve_opening_policy,
 };
 use tracing::{debug, warn};
 
 use super::ShellState;
-use crate::desktop::WorkspaceFloatingDefaults;
+use crate::desktop::{OpeningGroup, WorkspaceFloatingDefaults};
 
 #[derive(Clone, Debug)]
 pub(crate) struct OpeningRuleSnapshot {
@@ -86,7 +86,7 @@ pub(super) struct OpeningDecision {
     /// a remembered rectangle floated this window, which counts as explicit
     pub(super) geometry_restored: bool,
     pub(super) workspace_floating_default: Option<u8>,
-    pub(super) group_enabled: bool,
+    group_policy: WindowGroupRule,
     group_position: sweets_config::NewTabPosition,
     pub(super) group_target: Option<crate::desktop::OpeningGroup>,
     pub(super) workspace_floating_defaults: WorkspaceFloatingDefaults,
@@ -152,7 +152,7 @@ impl OpeningDecision {
                     geometry_deferred: false,
                     geometry_restored: false,
                     workspace_floating_default: None,
-                    group_enabled: false,
+                    group_policy: WindowGroupRule::Never,
                     group_position: Default::default(),
                     group_target: None,
                     workspace_floating_defaults: WorkspaceFloatingDefaults::default(),
@@ -172,7 +172,7 @@ impl OpeningDecision {
                     geometry_deferred: false,
                     geometry_restored: false,
                     workspace_floating_default: None,
-                    group_enabled: false,
+                    group_policy: WindowGroupRule::Never,
                     group_position: Default::default(),
                     group_target: None,
                     workspace_floating_defaults: WorkspaceFloatingDefaults::default(),
@@ -262,8 +262,8 @@ impl ShellState {
             monitor_missing: decision.monitor_missing(),
             geometry_deferred: decision.geometry_deferred(),
             workspace_floating_default: decision.workspace_floating_default,
-            group_enabled: decision.group_enabled,
-            group_after: decision.group_target.map(|target| target.anchor),
+            group_enabled: decision.group_policy != WindowGroupRule::Never,
+            group_after: decision.group_target.and_then(OpeningGroup::anchor),
         })
     }
 
@@ -399,26 +399,30 @@ impl ShellState {
         &self,
         id: crate::desktop::ViewId,
         decision: &OpeningDecision,
-    ) -> Option<crate::desktop::OpeningGroup> {
-        let reason = if !decision.group_enabled {
-            Some("policy disabled")
+    ) -> Option<OpeningGroup> {
+        let (target, reason) = if decision.group_policy == WindowGroupRule::Never {
+            (None, "policy disabled")
         } else if decision.identity().is_dialog() || decision.identity().is_transient() {
-            Some("dialog or transient")
-        } else if decision.places_window() {
-            Some("explicit placement")
+            (None, "dialog or transient")
         } else if self.desktop.is_floating(id) {
-            Some("floating opening")
+            (None, "floating opening")
+        } else if decision.group_policy == WindowGroupRule::New {
+            if self.desktop.can_open_new_group(id) {
+                (Some(OpeningGroup::New), "new group")
+            } else {
+                (None, "no fresh group or non-tiled opening")
+            }
+        } else if decision.places_window() {
+            (None, "explicit placement")
+        } else if let Some(join) = self
+            .desktop
+            .resolve_opening_group(id, decision.group_position)
+        {
+            (Some(join), "joined")
         } else {
-            None
+            (None, "no eligible focused group")
         };
-        let target = reason
-            .is_none()
-            .then(|| {
-                self.desktop
-                    .resolve_opening_group(id, decision.group_position)
-            })
-            .flatten();
-        tracing::debug!(?id, enabled = decision.group_enabled, anchor = ?target.map(|target| target.anchor), reason = reason.unwrap_or(if target.is_some() { "joined" } else { "no eligible focused group" }), "resolved opening group placement");
+        debug!(?id, policy = ?decision.group_policy, anchor = ?target.and_then(OpeningGroup::anchor), reason, "resolved opening group placement");
         target
     }
 
@@ -445,10 +449,15 @@ impl ShellState {
             decision.allows_workspace_reassignment(),
             pointer,
         );
-        decision.group_enabled = decision
-            .policy()
-            .group()
-            .unwrap_or(self.desktop.opening_group_enabled());
+        decision.group_policy =
+            decision
+                .policy()
+                .group()
+                .unwrap_or(if self.desktop.opening_group_enabled() {
+                    WindowGroupRule::Join
+                } else {
+                    WindowGroupRule::Never
+                });
         decision.group_position = self.desktop.opening_group_position();
         let adopts_mapped_children = self.desktop.scratchpad_claim_has_mapped_children(view)
             && self.desktop.clone().claim_scratchpad(
