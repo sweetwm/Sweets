@@ -10,6 +10,8 @@ mod lid;
 mod native;
 mod native_recovery;
 mod outputs;
+#[cfg(target_os = "linux")]
+mod power_key;
 mod readback;
 mod remembered_geometry;
 mod render_deadline;

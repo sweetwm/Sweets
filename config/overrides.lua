@@ -88,6 +88,7 @@
 --     drag_toggle_floating = true,
 --     spawn_origin_placement = true,
 --     spawn_origin_timeout = 30,
+--     power_key = "system", -- Use "compositor" with an XF86PowerOff binding.
 -- })
 
 -- === Monitors === --
