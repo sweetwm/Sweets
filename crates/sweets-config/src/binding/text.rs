@@ -90,6 +90,7 @@ impl BindingAction {
             Self::FocusCycle(CycleDirection::Next) => "focus_next",
             Self::FocusCycle(CycleDirection::Previous) => "focus_prev",
             Self::FocusLast(_) => "focus_last",
+            Self::FocusWindowMode(mode) => mode.action_name(),
             Self::RecentWindows {
                 direction: CycleDirection::Next,
                 ..

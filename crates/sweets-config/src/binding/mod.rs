@@ -166,6 +166,24 @@ pub enum FocusUrgentFallback {
     Last,
 }
 
+/// Selects which kind of window a workspace focus binding should reach.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FocusWindowMode {
+    Floating,
+    Tiled,
+    Toggle,
+}
+
+impl FocusWindowMode {
+    pub const fn action_name(self) -> &'static str {
+        match self {
+            Self::Floating => "focus_floating",
+            Self::Tiled => "focus_tiled",
+            Self::Toggle => "focus_floating_toggle",
+        }
+    }
+}
+
 /// candidate set offered by the recent-windows switcher
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum RecentWindowsScope {
@@ -352,6 +370,7 @@ pub enum BindingAction {
     RestoreMinimized,
     FocusCycle(CycleDirection),
     FocusLast(Option<RecentWindowsSelection>),
+    FocusWindowMode(FocusWindowMode),
     RecentWindows {
         direction: CycleDirection,
         selection: RecentWindowsSelection,

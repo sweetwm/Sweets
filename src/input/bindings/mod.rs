@@ -54,6 +54,7 @@ pub(crate) enum Action {
     CloseRecentSelection,
     FocusCycle(CycleDirection),
     FocusLast(Option<RecentWindowsSelection>),
+    FocusWindowMode(sweets_config::FocusWindowMode),
     RecentWindows(CycleDirection, RecentWindowsSelection),
     CommitRecentWindows,
     CancelRecentWindows,
@@ -176,6 +177,7 @@ impl Action {
             Self::CloseRecentSelection => "close-recent-selection",
             Self::FocusCycle(_) => "focus-cycle",
             Self::FocusLast(_) => "focus-last",
+            Self::FocusWindowMode(mode) => mode.action_name(),
             Self::RecentWindows(CycleDirection::Next, _) => "recent-next",
             Self::RecentWindows(CycleDirection::Previous, _) => "recent-previous",
             Self::CommitRecentWindows => "recent-commit",
@@ -1587,6 +1589,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::Minimize => Action::Minimize,
         BindingAction::RestoreMinimized => Action::RestoreMinimized,
         BindingAction::FocusLast(selection) => Action::FocusLast(*selection),
+        BindingAction::FocusWindowMode(mode) => Action::FocusWindowMode(*mode),
         BindingAction::RecentWindows {
             direction,
             selection,

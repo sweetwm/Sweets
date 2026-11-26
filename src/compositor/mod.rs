@@ -437,6 +437,7 @@ impl State {
                     self.cycle_focus(direction);
                 }
                 input::Action::FocusLast(selection) => self.focus_last(selection),
+                input::Action::FocusWindowMode(mode) => self.focus_window_mode(mode),
                 input::Action::RecentWindows(direction, selection) => {
                     self.advance_recent_windows(direction, selection);
                 }
