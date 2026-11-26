@@ -4,7 +4,7 @@ use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::{
     animation::{AnimationFrameSample, TransitionGeneration, interpolate_position_i32},
-    desktop::ViewId,
+    desktop::{CycleDirection, ViewId},
     layout::LayoutRect,
 };
 
@@ -75,23 +75,35 @@ impl WorkspaceTransition {
         if distance <= 0 {
             return None;
         }
-        let sign = if intent.target.number() > intent.source.number() {
-            1
-        } else {
-            -1
+        let sign = match intent.step {
+            Some(CycleDirection::Next) => 1,
+            Some(CycleDirection::Previous) => -1,
+            None if intent.target.number() > intent.source.number() => 1,
+            None => -1,
         };
         let incoming = axis_offset(vertical, sign * distance);
         let outgoing = axis_offset(vertical, -sign * distance);
         let source = source
             .into_iter()
-            .map(|(id, outer, content)| WorkspaceVisual {
-                id,
-                outer,
-                content,
-                from: previous
-                    .and_then(|old| old.accepted_offset(id))
-                    .unwrap_or_default(),
-                to: outgoing,
+            .map(|(id, outer, content)| {
+                // the captured source already includes the accepted offset
+                let (outer, content, from) = previous
+                    .and_then(|old| {
+                        let visual = old.visual(id)?;
+                        Some((
+                            visual.outer,
+                            visual.content,
+                            visual.offset(old.accepted_progress),
+                        ))
+                    })
+                    .unwrap_or((outer, content, Point::default()));
+                WorkspaceVisual {
+                    id,
+                    outer,
+                    content,
+                    from,
+                    to: outgoing,
+                }
             })
             .collect();
         let target = target

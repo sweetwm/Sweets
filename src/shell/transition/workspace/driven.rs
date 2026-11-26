@@ -5,7 +5,7 @@ use tracing::debug;
 use super::{Progress, WorkspaceSwitchIntent};
 use crate::{
     animation::TransitionGeneration,
-    desktop::{ViewId, WorkspaceId},
+    desktop::{CycleDirection, ViewId, WorkspaceId},
     layout::LayoutRect,
     shell::ShellState,
 };
@@ -17,13 +17,14 @@ impl ShellState {
         workspace: WorkspaceId,
     ) -> Option<TransitionGeneration> {
         let output = self.desktop.selected_output_name()?.to_owned();
-        self.begin_driven_workspace_on(&output, workspace)
+        self.begin_driven_workspace_on(&output, workspace, None)
     }
 
     pub(crate) fn begin_driven_workspace_on(
         &mut self,
         output_name: &str,
         workspace: WorkspaceId,
+        step: Option<CycleDirection>,
     ) -> Option<TransitionGeneration> {
         if self.overview_open() {
             debug!("workspace preview refused: overview owns the presentation");
@@ -55,6 +56,7 @@ impl ShellState {
                 output_bounds: preview.bounds,
                 spec: spec.animation(),
                 direction: spec.direction(),
+                step,
                 progress: Progress::Driven(0.0),
                 preview: Some(preview),
                 generation: Some(generation),

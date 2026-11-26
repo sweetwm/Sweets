@@ -793,7 +793,7 @@ mod tests {
 
         assert!(
             shell
-                .switch_workspace(target, sweets_config::WorkspaceShownElsewhere::Select)
+                .switch_workspace(target, sweets_config::WorkspaceShownElsewhere::Select, None)
                 .switched
         );
 

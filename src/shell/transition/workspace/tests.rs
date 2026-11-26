@@ -22,6 +22,7 @@ fn intent(source: u8, target: u8) -> WorkspaceSwitchIntent {
         output_bounds: LayoutRect::new((0, 0), (100, 80)),
         spec: animations.workspace_switch().animation(),
         direction: sweets_config::WorkspaceAnimationDirection::Horizontal,
+        step: None,
         progress: super::state::Progress::default(),
         preview: None,
         generation: None,
@@ -64,15 +65,21 @@ fn switch_starts_exactly_and_reverse_retargets_from_accepted_pixels() {
         Some(50)
     );
 
+    let (captured_outer, captured_content, ..) =
+        forward.geometry(second, false).expect("accepted source");
     let mut reverse = WorkspaceTransition::new(
         TransitionGeneration::FIRST.next(),
         intent(2, 1),
-        vec![(second, geometry, geometry)],
+        vec![(second, captured_outer, captured_content)],
         vec![(first, geometry, geometry)],
         Some(&forward),
     )
     .expect("reverse switch");
     assert!(reverse.prepare(Duration::from_millis(50)));
+    assert_eq!(
+        reverse.geometry(second, true).map(|value| value.0),
+        Some(captured_outer)
+    );
     assert_eq!(
         reverse.accepted_offset(second).map(|point| point.x),
         Some(50)
