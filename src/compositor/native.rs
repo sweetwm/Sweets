@@ -28,6 +28,8 @@ pub(super) struct NativeSourceTokens {
     session: Option<RegistrationToken>,
     udev: Option<RegistrationToken>,
     input: Option<RegistrationToken>,
+    #[cfg(target_os = "linux")]
+    pub(super) power_key_wake: Option<super::power_key::PowerKeyWake>,
 }
 
 impl NativeSourceTokens {
@@ -36,6 +38,8 @@ impl NativeSourceTokens {
             session: Some(session),
             udev: None,
             input: None,
+            #[cfg(target_os = "linux")]
+            power_key_wake: None,
         }
     }
 
@@ -47,6 +51,10 @@ impl NativeSourceTokens {
         info!("native shutdown phase: removing libinput event source");
         if let Some(token) = self.input.take() {
             loop_handle.remove(token);
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(wake) = self.power_key_wake.take() {
+            loop_handle.remove(wake.token);
         }
         info!("native shutdown phase complete: removed libinput event source");
 
@@ -149,12 +157,23 @@ pub(super) fn install_sources(
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    {
+        tokens.power_key_wake = super::power_key::install(&loop_handle);
+    }
+    #[cfg(not(target_os = "linux"))]
+    debug!("wake power-key filtering is available on Linux");
     Ok(tokens)
 }
 
 impl State {
     fn handle_native_input_event(&mut self, event: InputEvent<LibinputInputBackend>) {
         self.observe_native_input_activity(&event);
+        #[cfg(target_os = "linux")]
+        if self.suppress_waking_power_key(&event) {
+            self.notify_user_activity(input::InputOrigin::Physical);
+            return;
+        }
         match event {
             event @ (InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) => {
                 if matches!(&event, InputEvent::DeviceRemoved { .. }) {
