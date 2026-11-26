@@ -99,7 +99,10 @@ fn a_return_through_a_third_output_restores_the_scrolling_slot_it_left() {
         Direction::Right,
         Direction::Right,
     ] {
-        assert!(desktop.move_tiled_focused_across_output(direction));
+        let source = desktop.output_name_for_view(travelling).map(str::to_owned);
+        let geometry = super::geometry(&desktop, &[travelling]);
+        assert!(desktop.move_focused(direction, &geometry, true));
+        assert_ne!(desktop.output_name_for_view(travelling), source.as_deref());
     }
 
     let after = desktop

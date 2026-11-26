@@ -612,11 +612,10 @@ impl State {
             }
             return;
         }
-        let relative = match direction {
-            Direction::Left | Direction::Up => CycleDirection::Previous,
-            Direction::Right | Direction::Down => CycleDirection::Next,
-        };
-        if let Some(target) = self.shell.relative_workspace_target(relative) {
+        if let Some(target) = self
+            .shell
+            .relative_workspace_target(direction.workspace_cycle())
+        {
             self.switch_workspace(target);
         }
     }
@@ -707,21 +706,28 @@ impl State {
         self.redraw_requested = true;
     }
 
-    pub(crate) fn move_focused(&mut self, direction: Direction) {
+    pub(crate) fn move_focused(&mut self, direction: Direction, workspace_follow: Option<bool>) {
         if self.is_session_locked() {
+            debug!(?direction, "directional move refused: session is locked");
             return;
         }
         let time = InputTime::now();
         self.suspend_pointer_interactions(PointerSuspension::Topology, time);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
-        if self.shell.move_focused(direction) {
+        let outcome = self.shell.move_focused(direction, workspace_follow);
+        let switched = outcome.as_ref().is_some_and(|outcome| outcome.switched);
+        if let Some(outcome) = outcome {
+            self.apply_keyboard_focus(outcome.focus);
             self.sync_workspace_protocol();
             self.sync_surface_output_membership();
             self.repair_pointer();
             self.redraw_requested = true;
         }
         self.resume_pointer_interactions(PointerSuspension::Topology, time);
+        if switched {
+            self.follow_workspace();
+        }
     }
 
     pub(crate) fn resize_focused(&mut self, axis: ResizeAxis, direction: ResizeDirection) -> bool {

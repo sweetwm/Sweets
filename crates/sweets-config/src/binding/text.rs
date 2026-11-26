@@ -188,6 +188,15 @@ impl BindingAction {
                 *direction,
                 ["move_left", "move_right", "move_up", "move_down"],
             ),
+            Self::MoveOrWorkspace(direction, _) => by_direction(
+                *direction,
+                [
+                    "move_or_workspace_left",
+                    "move_or_workspace_right",
+                    "move_or_workspace_up",
+                    "move_or_workspace_down",
+                ],
+            ),
             Self::MoveToOutput(direction) => by_direction(
                 *direction,
                 [

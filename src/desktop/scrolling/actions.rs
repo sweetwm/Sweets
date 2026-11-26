@@ -136,31 +136,55 @@ impl DesktopState {
         Some(target)
     }
 
-    pub(in crate::desktop) fn strip_move(
-        &mut self,
+    pub(in crate::desktop) fn plan_strip_move(
+        &self,
+        workspace: WorkspaceRef,
         current: ViewId,
         direction: Direction,
-    ) -> StripStep<()> {
-        let Some(position) = self.strip_position(current) else {
+    ) -> StripStep<crate::desktop::navigation::TileOrderEdit> {
+        use crate::desktop::navigation::TileOrderEdit::{Expel, Swap};
+
+        let Some(record) = self
+            .workspace(workspace)
+            .filter(|record| record.layout == LayoutKind::Scrolling)
+        else {
             return StripStep::OffStrip;
         };
-        let moved = match StripHeading::of(self.strip_axes(position.workspace), direction) {
+        let order = &record.tiled_order;
+        let runs = self.raw_column_runs(order);
+        let Some((column, member)) = runs.iter().enumerate().find_map(|(column, run)| {
+            run.members
+                .iter()
+                .position(|index| order.get(*index) == Some(&current))
+                .map(|member| (column, member))
+        }) else {
+            return StripStep::OffStrip;
+        };
+        let own = &runs[column];
+        let edit = match StripHeading::of(self.strip_axes(workspace), direction) {
             StripHeading::Along(side) => {
                 if self.view(current).is_none_or(|view| view.group.is_none())
-                    && position.runs[position.column].members.len() > 1
+                    && own.members.len() > 1
                 {
-                    self.expel(&position, current, side)
+                    Some(Expel((own.start, own.end), side))
                 } else {
-                    self.swap_columns(&position, side)
+                    neighbor(column, side, runs.len())
+                        .and_then(|index| runs.get(index))
+                        .map(|other| Swap((own.start, own.end), (other.start, other.end)))
                 }
             }
-            StripHeading::Across { after } => self.swap_members(&position, after),
+            StripHeading::Across { after } => member_neighbor(member, after)
+                .and_then(|index| own.members.get(index))
+                .and_then(|index| order.get(*index))
+                .and_then(|other| {
+                    let projection = self.tiled_projection(workspace);
+                    Some(Swap(
+                        projection.span_for(current)?,
+                        projection.span_for(*other)?,
+                    ))
+                }),
         };
-        if !moved {
-            return StripStep::End;
-        }
-        self.settle_strip_change(position.workspace, current);
-        StripStep::Done(())
+        edit.map_or(StripStep::End, StripStep::Done)
     }
 
     pub(crate) fn consume_or_expel(&mut self, side: ColumnSide) -> bool {
@@ -170,7 +194,8 @@ impl DesktopState {
         let changed = if position.runs[position.column].members.len() > 1
             || self.group_members(current).len() > 1
         {
-            self.expel(&position, current, side)
+            let run = &position.runs[position.column];
+            self.expel_from_column(position.workspace, current, (run.start, run.end), side)
         } else {
             self.consume(&position, current, side)
         };
@@ -315,61 +340,24 @@ impl DesktopState {
         })
     }
 
-    fn swap_columns(&mut self, position: &StripPosition, side: ColumnSide) -> bool {
-        let Some(other) = neighbor(position.column, side, position.runs.len())
-            .and_then(|index| position.runs.get(index))
-        else {
-            return false;
-        };
-        let own = &position.runs[position.column];
-        let Some(workspace) = self.workspace_mut(position.workspace) else {
-            return false;
-        };
-        order::swap_spans(
-            &mut workspace.tiled_order,
-            (own.start, own.end),
-            (other.start, other.end),
-        );
-        true
-    }
-
-    fn swap_members(&mut self, position: &StripPosition, after: bool) -> bool {
-        let members = &position.runs[position.column].members;
-        let (Some(own), Some(other)) = (
-            members.get(position.member).copied(),
-            member_neighbor(position.member, after)
-                .and_then(|index| members.get(index))
-                .copied(),
-        ) else {
-            return false;
-        };
-        let projection = self.tiled_projection(position.workspace);
-        let (Some(first), Some(second)) = (projection.span_for(own), projection.span_for(other))
-        else {
-            return false;
-        };
-        let Some(workspace) = self.workspace_mut(position.workspace) else {
-            return false;
-        };
-        order::swap_spans(&mut workspace.tiled_order, first, second);
-        true
-    }
-
-    /// takes "current" out of its column into a new column beside it
-    fn expel(&mut self, position: &StripPosition, current: ViewId, side: ColumnSide) -> bool {
-        let run = &position.runs[position.column];
+    /// Takes the view out of its column into a new column beside it.
+    pub(in crate::desktop) fn expel_from_column(
+        &mut self,
+        workspace: WorkspaceRef,
+        current: ViewId,
+        span: (usize, usize),
+        side: ColumnSide,
+    ) -> bool {
         self.detach_group(current);
         let column = self.next_column();
         if let Some(view) = self.views.iter_mut().find(|view| view.id == current) {
             view.column = Some(column);
         }
-        // current lies inside its own columns span, so removing it shifts
-        // only the spans end
         let destination = match side {
-            ColumnSide::Left => run.start,
-            ColumnSide::Right => run.end,
+            ColumnSide::Left => span.0,
+            ColumnSide::Right => span.1,
         };
-        self.reinsert(position.workspace, current, destination)
+        self.reinsert(workspace, current, destination)
     }
 
     fn consume(&mut self, position: &StripPosition, current: ViewId, side: ColumnSide) -> bool {

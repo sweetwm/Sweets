@@ -4520,6 +4520,10 @@ fn workspace_move_actions_keep_their_follow_override() -> Result<(), Box<dyn std
                 r#""workspace_move_relative_prev""#,
                 BindingAction::MoveToRelativeWorkspace(CycleDirection::Previous, follow),
             ),
+            (
+                r#""move_or_workspace_left""#,
+                BindingAction::MoveOrWorkspace(Direction::Left, follow),
+            ),
         ] {
             let lua = format!(r#"sweets.bind("F10", {action}{options})"#);
             let config = load_source(source(), lua.as_bytes())?;

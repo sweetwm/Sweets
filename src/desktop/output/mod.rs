@@ -2,7 +2,6 @@ use tracing::debug;
 
 #[cfg(test)]
 use super::OutputDescriptor;
-use super::workspace::FloatingMigration;
 use super::{
     CycleDirection, DesktopState, Direction, OutputId, ViewId, ViewLifecycle, WorkspaceId,
 };
@@ -342,35 +341,6 @@ impl DesktopState {
         self.outputs
             .iter()
             .any(|output| output.name == output_name && output.workspace.is_some())
-    }
-
-    pub(super) fn move_tiled_focused_across_output(&mut self, direction: Direction) -> bool {
-        let Some(view_id) = self.focused().filter(|id| !self.is_floating(*id)) else {
-            return false;
-        };
-        let Some(output_id) = self.adjacent_output(direction) else {
-            return false;
-        };
-        let Some(workspace) = self
-            .outputs
-            .iter()
-            .find(|output| output.id == output_id)
-            .and_then(|output| output.workspace)
-        else {
-            return false;
-        };
-        let entry = self.entry_index(view_id, workspace.into(), Some(direction));
-        let moved = self.move_view_between_workspaces_at(
-            view_id,
-            workspace.into(),
-            Some(super::workspace::WorkspaceOutput::Follow(output_id)),
-            self.carry_group_entry(view_id, entry),
-            FloatingMigration::Translate,
-        );
-        if moved {
-            self.reveal_view(view_id);
-        }
-        moved
     }
 
     pub(super) fn focus_across_output(

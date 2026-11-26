@@ -532,7 +532,8 @@ fn with_action_options(
                 BindingAction::MoveToWorkspace(_, choice)
                 | BindingAction::MoveColumnToWorkspace(_, choice)
                 | BindingAction::MoveToRelativeWorkspace(_, choice)
-                | BindingAction::MoveToEmptyWorkspace(choice),
+                | BindingAction::MoveToEmptyWorkspace(choice)
+                | BindingAction::MoveOrWorkspace(_, choice),
             ) => *choice = follow,
             DeclaredAction::Actions(_) => {
                 return Err(schema_error(
@@ -541,7 +542,7 @@ fn with_action_options(
             }
             _ => {
                 return Err(schema_error(
-                    "binding option follow is accepted only by workspace_move, workspace_move_column, workspace_move_empty, workspace_move_relative_next, or workspace_move_relative_prev",
+                    "binding option follow is accepted only by workspace move or move_or_workspace bindings",
                 ));
             }
         }
@@ -1057,6 +1058,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::MoveToOutputKeepNumber(direction)
     } else if let Some(direction) = named_direction(name, "move_output_") {
         BindingAction::MoveToOutput(direction)
+    } else if let Some(direction) = named_direction(name, "move_or_workspace_") {
+        BindingAction::MoveOrWorkspace(direction, None)
     } else if let Some(direction) = named_direction(name, "move_") {
         BindingAction::MoveDirection(direction)
     } else if name.eq_ignore_ascii_case("resize_grow") {

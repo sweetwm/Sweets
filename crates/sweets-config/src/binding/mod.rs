@@ -417,6 +417,7 @@ pub enum BindingAction {
     SwapWorkspaceOutput(Direction),
     SwapWorkspaceOutputCycle(CycleDirection),
     MoveDirection(Direction),
+    MoveOrWorkspace(Direction, Option<bool>),
     MoveToOutput(Direction),
     MoveToOutputTarget(crate::MonitorSelector),
     MoveToOutputCycle(CycleDirection),
