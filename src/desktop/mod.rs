@@ -54,7 +54,7 @@ pub(crate) use workspace::{WorkspaceMoveError, WorkspaceMoveTarget, WorkspacePre
 
 pub(crate) use floating::{AspectRatio, FloatingMove, FloatingPresetError, GrabKind, ResizeEdge};
 pub(crate) use layout_config::WorkspaceLayoutUpdate;
-pub(crate) use navigation::{CycleDirection, Direction};
+pub(crate) use navigation::{CycleDirection, Direction, DirectionalMoveRefusal};
 pub(crate) use opening::WorkspaceFloatingDefaults;
 pub(crate) use output::{
     OutputMoveWorkspace, OutputPlacement, OutputPlacementError, OutputPlacementInput,

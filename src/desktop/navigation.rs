@@ -1,4 +1,6 @@
-use super::{DesktopState, ViewId, ViewMode, scrolling::StripStep};
+use super::{
+    DesktopState, OutputId, ViewId, ViewMode, WorkspaceId, WorkspaceRef, scrolling::StripStep,
+};
 use crate::layout::LayoutRect;
 use sweets_config::{FocusWindowMode, RecentWindowsScope};
 
@@ -26,6 +28,31 @@ pub(crate) enum Direction {
     Right,
     Up,
     Down,
+}
+
+pub(crate) struct DirectionalMovePlan {
+    view: ViewId,
+    target: DirectionalMoveTarget,
+}
+
+enum DirectionalMoveTarget {
+    Reorder {
+        workspace: WorkspaceRef,
+        edit: TileOrderEdit,
+        reveal: bool,
+    },
+    Output(WorkspaceId, OutputId, Direction),
+}
+
+pub(super) enum TileOrderEdit {
+    Swap((usize, usize), (usize, usize)),
+    Expel((usize, usize), super::ColumnSide),
+}
+
+#[derive(Debug)]
+pub(crate) enum DirectionalMoveRefusal {
+    Edge,
+    Ineligible,
 }
 
 impl DesktopState {
@@ -236,55 +263,120 @@ impl DesktopState {
         neighbor.is_some_and(|(next, _)| self.focus_and_reveal(next))
     }
 
+    pub(crate) fn plan_directional_move(
+        &self,
+        direction: Direction,
+        geometry: &[(ViewId, LayoutRect)],
+        move_cross_monitor: bool,
+    ) -> Result<DirectionalMovePlan, DirectionalMoveRefusal> {
+        use DirectionalMoveRefusal::{Edge, Ineligible};
+        use DirectionalMoveTarget::{Output, Reorder};
+
+        let view = self
+            .focused()
+            .filter(|id| self.is_normal_tiled_participant(*id))
+            .ok_or(Ineligible)?;
+        let workspace = self.workspace_for_view(view).ok_or(Ineligible)?;
+        if self.cover_for_workspace(workspace).is_some()
+            || self.scratchpad_cover_obscuring(view).is_some()
+        {
+            return Err(Ineligible);
+        }
+        let plan = |target| DirectionalMovePlan { view, target };
+        let output = || {
+            if !move_cross_monitor {
+                return None;
+            }
+            let output = self.adjacent_output(direction)?;
+            let target = self
+                .outputs
+                .iter()
+                .find(|candidate| candidate.id == output)?
+                .workspace?;
+            (WorkspaceRef::from(target) != workspace && self.workspace_enabled(target))
+                .then(|| plan(Output(target, output, direction)))
+        };
+        match self.plan_strip_move(workspace, view, direction) {
+            StripStep::Done(edit) => {
+                return Ok(plan(Reorder {
+                    workspace,
+                    edit,
+                    reveal: true,
+                }));
+            }
+            StripStep::End => {
+                return output().ok_or(Edge);
+            }
+            StripStep::OffStrip => {}
+        }
+        geometry_for(geometry, view).ok_or(Ineligible)?;
+        let neighbor =
+            self.directional_neighbor(view, direction, geometry, NeighborPreference::TileOrder);
+        if !matches!(neighbor, Some((_, Alignment::Inline)))
+            && let Some(output) = output()
+        {
+            return Ok(output);
+        }
+        let (neighbor, _) = neighbor.ok_or(Edge)?;
+        let projection = self.tiled_projection(workspace);
+        let edit = TileOrderEdit::Swap(
+            projection.span_for(view).ok_or(Ineligible)?,
+            projection.span_for(neighbor).ok_or(Ineligible)?,
+        );
+        Ok(plan(Reorder {
+            workspace,
+            edit,
+            reveal: false,
+        }))
+    }
+
+    pub(crate) fn apply_directional_move(&mut self, plan: DirectionalMovePlan) -> bool {
+        if self.focused() != Some(plan.view) {
+            return false;
+        }
+        let (workspace, edit, reveal) = match plan.target {
+            DirectionalMoveTarget::Reorder {
+                workspace,
+                edit,
+                reveal,
+            } => (workspace, edit, reveal),
+            DirectionalMoveTarget::Output(workspace, output, entering) => {
+                return self.move_focused_between_workspaces_entering(
+                    workspace.into(),
+                    Some(output),
+                    Some(entering),
+                );
+            }
+        };
+        match edit {
+            TileOrderEdit::Swap(from, to) => {
+                let Some(record) = self.workspace_mut(workspace) else {
+                    return false;
+                };
+                super::order::swap_spans(&mut record.tiled_order, from, to);
+            }
+            TileOrderEdit::Expel(span, side) => {
+                if !self.expel_from_column(workspace, plan.view, span, side) {
+                    return false;
+                }
+            }
+        }
+        self.retile_workspace(workspace);
+        if reveal {
+            self.reveal_view(plan.view);
+        }
+        true
+    }
+
+    #[cfg(test)]
     pub(crate) fn move_focused(
         &mut self,
         direction: Direction,
         geometry: &[(ViewId, LayoutRect)],
         move_cross_monitor: bool,
     ) -> bool {
-        let Some(current) = self.focused() else {
-            return false;
-        };
-        if self.is_covering(current) || self.is_floating(current) {
-            return false;
-        }
-        match self.strip_move(current, direction) {
-            StripStep::Done(()) => return true,
-            StripStep::End => {
-                return move_cross_monitor && self.move_tiled_focused_across_output(direction);
-            }
-            StripStep::OffStrip => {}
-        }
-        if geometry_for(geometry, current).is_none() {
-            return false;
-        }
-        let neighbor =
-            self.directional_neighbor(current, direction, geometry, NeighborPreference::TileOrder);
-        if !matches!(neighbor, Some((_, Alignment::Inline)))
-            && move_cross_monitor
-            && self.move_tiled_focused_across_output(direction)
-        {
-            return true;
-        }
-        // no monitor that way: fall back to the off-axis swap
-        let Some((neighbor, _)) = neighbor else {
-            return false;
-        };
-        let Some(workspace_id) = self.workspace_for_view(current) else {
-            return false;
-        };
-        let projection = self.tiled_projection(workspace_id);
-        let (Some(current_span), Some(target_span)) =
-            (projection.span_for(current), projection.span_for(neighbor))
-        else {
-            return false;
-        };
-        let Some(workspace) = self.workspace_mut(workspace_id) else {
-            return false;
-        };
-        super::order::swap_spans(&mut workspace.tiled_order, current_span, target_span);
-        self.retile_workspace(workspace_id);
-        true
+        self.plan_directional_move(direction, geometry, move_cross_monitor)
+            .is_ok_and(|plan| self.apply_directional_move(plan))
     }
 
     pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) -> bool {
@@ -454,6 +546,13 @@ impl DesktopState {
 }
 
 impl Direction {
+    pub(crate) fn workspace_cycle(self) -> CycleDirection {
+        match self {
+            Self::Left | Self::Up => CycleDirection::Previous,
+            Self::Right | Self::Down => CycleDirection::Next,
+        }
+    }
+
     /// returns the off-axis flag and distance key for a candidate in this direction
     pub(crate) fn rank(self, current: LayoutRect, candidate: LayoutRect) -> Option<(bool, i64)> {
         let current_center = center(current);
@@ -1044,6 +1143,23 @@ mod tests {
         let geometry = target_geometry(&desktop, views);
         assert!(desktop.move_focused(Direction::Right, &geometry, true));
         assert_eq!(desktop.output_name_for_view(master), Some("left"));
+    }
+
+    #[test]
+    fn a_window_awaiting_geometry_has_no_workspace_edge_move() {
+        use super::DirectionalMoveRefusal::{Edge, Ineligible};
+
+        let mut desktop = desktop_with_output();
+        let view = mapped(&mut desktop);
+        assert!(matches!(
+            desktop.plan_directional_move(Direction::Right, &[], true),
+            Err(Ineligible)
+        ));
+        let geometry = [(view, desktop.target(view).expect("mapped tile target"))];
+        assert!(matches!(
+            desktop.plan_directional_move(Direction::Right, &geometry, true),
+            Err(Edge)
+        ));
     }
 
     #[test]

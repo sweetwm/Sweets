@@ -98,6 +98,7 @@ pub(crate) enum Action {
     SwapWorkspaceOutput(Direction),
     SwapWorkspaceOutputCycle(CycleDirection),
     MoveDirection(Direction),
+    MoveOrWorkspace(Direction, Option<bool>),
     MoveToOutput(Direction),
     MoveToOutputTarget(sweets_config::MonitorSelector),
     MoveToOutputCycle(CycleDirection),
@@ -228,6 +229,7 @@ impl Action {
             Self::SwapWorkspaceOutput(_) => "workspace-swap-output",
             Self::SwapWorkspaceOutputCycle(_) => "workspace-swap-output-cycle",
             Self::MoveDirection(_) => "move-direction",
+            Self::MoveOrWorkspace(..) => "move-or-workspace",
             Self::MoveToOutput(_) => "move-to-output",
             Self::MoveToOutputTarget(_) => "move-to-output-target",
             Self::MoveToOutputCycle(_) => "move-to-output-cycle",
@@ -1673,6 +1675,9 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         }
         BindingAction::MoveDirection(direction) => {
             Action::MoveDirection(runtime_direction(*direction))
+        }
+        BindingAction::MoveOrWorkspace(direction, follow) => {
+            Action::MoveOrWorkspace(runtime_direction(*direction), *follow)
         }
         BindingAction::MoveToOutput(direction) => {
             Action::MoveToOutput(runtime_direction(*direction))

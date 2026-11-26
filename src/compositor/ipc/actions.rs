@@ -159,7 +159,7 @@ impl State {
                 None
             }
             Action::Move(direction) => {
-                self.move_focused(direction.into());
+                self.move_focused(direction.into(), None);
                 None
             }
             Action::MoveToOutput(direction) => {

@@ -584,7 +584,10 @@ impl State {
                     self.swap_workspace_with_cycled_output(direction);
                 }
                 input::Action::MoveDirection(direction) => {
-                    self.move_focused(direction);
+                    self.move_focused(direction, None);
+                }
+                input::Action::MoveOrWorkspace(direction, follow) => {
+                    self.move_focused(direction, Some(follow.unwrap_or(true)));
                 }
                 input::Action::MoveToOutput(direction) => {
                     self.move_focused_to_output(

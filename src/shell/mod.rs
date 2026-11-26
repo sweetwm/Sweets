@@ -1371,23 +1371,61 @@ impl ShellState {
         std::mem::replace(&mut self.presentation_redraw, false)
     }
 
-    pub(crate) fn move_focused(&mut self, direction: Direction) -> bool {
+    pub(crate) fn move_focused(
+        &mut self,
+        direction: Direction,
+        workspace_follow: Option<bool>,
+    ) -> Option<WorkspaceActionOutcome> {
+        use crate::desktop::DirectionalMoveRefusal;
+
+        let geometry = self.committed_tiled_geometry();
+        let plan =
+            match self
+                .desktop
+                .plan_directional_move(direction, &geometry, self.move_cross_monitor)
+            {
+                Ok(plan) => plan,
+                Err(DirectionalMoveRefusal::Edge) if let Some(follow) = workspace_follow => {
+                    if self
+                        .desktop
+                        .focused()
+                        .and_then(|id| self.desktop.workspace_for_view(id))
+                        .and_then(crate::desktop::WorkspaceRef::numbered)
+                        .is_none()
+                    {
+                        debug!(
+                            ?direction,
+                            "directional workspace move refused: source is not numbered"
+                        );
+                        return None;
+                    }
+                    let target = self.relative_workspace_target(direction.workspace_cycle())?;
+                    return Some(self.move_focused_to_workspace(target, Some(follow)));
+                }
+                Err(reason) => {
+                    debug!(?direction, ?reason, "directional move refused");
+                    return None;
+                }
+            };
         let moved = self.desktop.focused();
         let source_output = moved
             .and_then(|id| self.desktop.output_name_for_view(id))
             .map(str::to_owned);
-        let geometry = self.committed_tiled_geometry();
         self.capture_resize_presentation();
-        if !self
-            .desktop
-            .move_focused(direction, &geometry, self.move_cross_monitor)
-        {
+        if !self.desktop.apply_directional_move(plan) {
             self.finish_resize_transactions();
-            return false;
+            debug!(
+                ?direction,
+                "directional move refused: target no longer available"
+            );
+            return None;
         }
         self.qualify_keyboard_output_move(moved, source_output);
         self.stage_resize_transaction();
-        true
+        Some(WorkspaceActionOutcome {
+            focus: None,
+            switched: false,
+        })
     }
 
     fn qualify_keyboard_output_move(
