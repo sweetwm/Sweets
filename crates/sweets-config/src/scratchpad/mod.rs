@@ -46,7 +46,7 @@ impl ScratchpadAction {
     }
 }
 
-/// one named tool's launch, association and initial floating placement
+/// one named tool's launch, association, placement and visibility policy
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScratchpadConfig {
     name: ScratchpadName,
@@ -55,6 +55,7 @@ pub struct ScratchpadConfig {
     size: RuleSize,
     position: RulePosition,
     hide_on_focus_loss: bool,
+    exclusive: bool,
 }
 
 impl ScratchpadConfig {
@@ -80,6 +81,11 @@ impl ScratchpadConfig {
 
     pub fn hide_on_focus_loss(&self) -> bool {
         self.hide_on_focus_loss
+    }
+
+    /// whether showing this tool displaces the other tools on its monitor
+    pub fn exclusive(&self) -> bool {
+        self.exclusive
     }
 }
 

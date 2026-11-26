@@ -1,4 +1,4 @@
-use super::{DesktopState, ScratchpadId};
+use super::{DesktopState, ScratchpadId, visibility::ScratchpadShow};
 use crate::desktop::{ViewId, ViewLifecycle, ViewMode, WorkspaceId, WorkspaceRef};
 use sweets_config::{OpeningPolicy, ViewIdentity};
 
@@ -135,10 +135,9 @@ impl DesktopState {
             .take()
             .filter(|reveal| Some(*reveal) == context);
         self.scratchpads[index].pending = None;
-        if let Some(reveal) = reveal
-            && self.special_output() == Some(reveal.output)
-        {
-            self.hide_special_workspace();
+        if let Some(reveal) = reveal {
+            self.resolve_scratchpad_conflicts(index, reveal.output, ScratchpadShow::Now);
+            self.exit_special_over_host(reveal.output);
         }
         self.scratchpads[index].host = reveal.map(|reveal| reveal.host());
         self.set_auto_focus_on_map(id, reveal.is_some());

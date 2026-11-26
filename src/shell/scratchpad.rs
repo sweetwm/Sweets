@@ -68,35 +68,28 @@ impl ShellState {
         now: Instant,
         lifetime: Duration,
     ) -> (WorkspaceActionOutcome, ScratchpadRequestOutcome) {
-        // admission is pure with respect to live presentation. A refused/no-op
-        // request cannot settle motion, capture pixels or reserve a launch
-        let changed = self
+        // A request that only changes launch intent must leave the held frame alone.
+        let preview = self
             .desktop
             .clone()
-            .request_scratchpad(name, action, now, lifetime)
-            .0;
-        if !changed {
+            .request_scratchpad(name, action, now, lifetime);
+        if !preview.changed {
+            tracing::debug!(%name, action = action.name(), "scratchpad request made no change");
             return (
                 WorkspaceActionOutcome {
                     focus: None,
                     switched: false,
                 },
-                ScratchpadRequestOutcome {
-                    changed: false,
-                    launch: None,
-                },
+                preview,
             );
         }
-        let visible = self.desktop.scratchpad_has_mapped_root(name);
+        let visible = preview.visible;
         if visible {
             self.capture_resize_presentation();
         }
         let special_visible = self.desktop.special_workspace_visible();
-        let (switched, launch) = self.desktop.request_scratchpad(name, action, now, lifetime);
-        if visible
-            && switched
-            && let Some(focused) = self.desktop.focused()
-        {
+        let result = self.desktop.request_scratchpad(name, action, now, lifetime);
+        if visible && let Some(focused) = self.desktop.focused() {
             let target = self.explicit_modal_focus_target(focused);
             self.desktop.focus(target);
         }
@@ -106,7 +99,7 @@ impl ShellState {
             self.reconfigure_popups_if_transaction_idle();
         }
         self.sync_toplevel_configures();
-        tracing::info!(%name, action = action.name(), launching = launch.is_some(), "applied scratchpad request");
+        tracing::info!(%name, action = action.name(), launching = result.launch.is_some(), "applied scratchpad request");
         (
             WorkspaceActionOutcome {
                 focus: if visible {
@@ -114,12 +107,9 @@ impl ShellState {
                 } else {
                     None
                 },
-                switched: switched && visible,
+                switched: visible,
             },
-            ScratchpadRequestOutcome {
-                changed: switched,
-                launch,
-            },
+            result,
         )
     }
 

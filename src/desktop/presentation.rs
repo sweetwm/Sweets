@@ -75,7 +75,7 @@ impl DesktopState {
                         std::time::Instant::now(),
                         std::time::Duration::ZERO,
                     )
-                    .0;
+                    .changed;
         }
         let Some(index) = self.views.iter().position(|view| view.id == id) else {
             return false;

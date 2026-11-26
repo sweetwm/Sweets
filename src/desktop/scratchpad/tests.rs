@@ -48,12 +48,14 @@ fn named_tool_reserves_startup_and_retains_window_through_visibility_and_release
     let ordinary = desktop.create_view(false).expect("ordinary view");
     desktop.map_view(ordinary);
     let now = Instant::now();
-    let (_, launch) = desktop.request_scratchpad(&name, Action::Show, now, Duration::from_secs(10));
+    let launch = desktop
+        .request_scratchpad(&name, Action::Show, now, Duration::from_secs(10))
+        .launch;
     assert!(launch.is_some());
     assert!(
         desktop
             .request_scratchpad(&name, Action::Show, now, Duration::from_secs(10))
-            .1
+            .launch
             .is_none()
     );
     let root = attach(&mut desktop);
@@ -65,7 +67,7 @@ fn named_tool_reserves_startup_and_retains_window_through_visibility_and_release
     assert!(
         desktop
             .request_scratchpad(&name, Action::Toggle, now, Duration::ZERO)
-            .0
+            .changed
     );
     assert!(!desktop.is_visible(root));
     assert!(desktop.is_mapped(root));
@@ -74,19 +76,19 @@ fn named_tool_reserves_startup_and_retains_window_through_visibility_and_release
     assert!(
         desktop
             .request_scratchpad(&name, Action::Show, now, Duration::ZERO)
-            .0
+            .changed
     );
     assert!(
         desktop
             .request_scratchpad(&name, Action::Release, now, Duration::ZERO)
-            .0
+            .changed
     );
     assert!(!desktop.is_scratchpad(root));
     assert!(desktop.is_visible(root) && desktop.is_floating(root));
     assert!(
         desktop
             .request_scratchpad(&name, Action::Show, now, Duration::from_secs(10))
-            .1
+            .launch
             .is_some()
     );
 }
@@ -97,25 +99,25 @@ fn pending_toggle_failure_expiry_and_context_changes_never_reuse_old_authority()
     let now = Instant::now();
     let launch = desktop
         .request_scratchpad(&name, Action::Show, now, Duration::from_secs(1))
-        .1
+        .launch
         .expect("launch");
     desktop.expire_scratchpad_launches(now + Duration::from_secs(2));
     let next = desktop
         .request_scratchpad(&name, Action::Show, now, Duration::from_secs(10))
-        .1
+        .launch
         .expect("retry");
     desktop.fail_scratchpad_launch(&name, launch.generation);
     assert!(
         desktop
             .request_scratchpad(&name, Action::Show, now, Duration::ZERO)
-            .1
+            .launch
             .is_none()
     );
     desktop.fail_scratchpad_launch(&name, next.generation);
     assert!(
         desktop
             .request_scratchpad(&name, Action::Show, now, Duration::from_secs(10))
-            .1
+            .launch
             .is_some()
     );
     desktop.switch_workspace(WorkspaceId::from_number(2).expect("workspace"));
@@ -135,17 +137,17 @@ fn accepted_removal_preserves_a_recoverable_retired_tool_and_cancels_launch_clai
     assert!(
         desktop
             .request_scratchpad(&name, Action::Show, now, Duration::ZERO)
-            .0
+            .changed
     );
     assert!(
         desktop
             .request_scratchpad(&name, Action::Release, now, Duration::ZERO)
-            .0
+            .changed
     );
     assert!(
         !desktop
             .request_scratchpad(&name, Action::Show, now, Duration::ZERO)
-            .0
+            .changed
     );
     desktop.replace_scratchpads(config.scratchpads());
     desktop.request_scratchpad(&name, Action::Show, now, Duration::from_secs(10));
@@ -165,7 +167,7 @@ fn withdrawal_retires_membership_and_stale_process_failure_cannot_detach_a_root(
     let now = Instant::now();
     let launch = desktop
         .request_scratchpad(&name, Action::Show, now, Duration::from_secs(10))
-        .1
+        .launch
         .expect("launch");
     let root = attach(&mut desktop);
     desktop.fail_scratchpad_launch(&name, launch.generation);
@@ -175,7 +177,7 @@ fn withdrawal_retires_membership_and_stale_process_failure_cannot_detach_a_root(
     assert!(
         desktop
             .request_scratchpad(&name, Action::Show, now, Duration::from_secs(10))
-            .1
+            .launch
             .is_some()
     );
     assert!(!desktop.is_minimized(root));
@@ -202,7 +204,7 @@ fn outputless_withdrawal_releases_surviving_children_without_revealing_them() {
     assert!(
         desktop
             .request_scratchpad(&name, Action::Show, Instant::now(), Duration::from_secs(10))
-            .1
+            .launch
             .is_some()
     );
 }

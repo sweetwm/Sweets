@@ -54,6 +54,7 @@ fn parse(name: ScratchpadName, table: Table) -> mlua::Result<ScratchpadConfig> {
     );
     let mut position = RulePosition::Anchor(WindowAnchor::Center);
     let mut hide_on_focus_loss = false;
+    let mut exclusive = false;
     for_each_field(table, "scratchpad", |field, value| {
         match field.as_str() {
             "command" => command = Some(parse_direct_command(value, "scratchpad.command")?),
@@ -64,6 +65,7 @@ fn parse(name: ScratchpadName, table: Table) -> mlua::Result<ScratchpadConfig> {
                 hide_on_focus_loss =
                     crate::lua::boolean_value(value, "scratchpad.hide_on_focus_loss")?
             }
+            "exclusive" => exclusive = crate::lua::boolean_value(value, "scratchpad.exclusive")?,
             _ => return Err(schema_error(format!("unknown scratchpad field `{field}`"))),
         }
         Ok(())
@@ -75,5 +77,6 @@ fn parse(name: ScratchpadName, table: Table) -> mlua::Result<ScratchpadConfig> {
         size,
         position,
         hide_on_focus_loss,
+        exclusive,
     })
 }
