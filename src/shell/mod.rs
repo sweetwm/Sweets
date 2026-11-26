@@ -1399,8 +1399,9 @@ impl ShellState {
                         );
                         return None;
                     }
-                    let target = self.relative_workspace_target(direction.workspace_cycle())?;
-                    return Some(self.move_focused_to_workspace(target, Some(follow)));
+                    let step = direction.workspace_cycle();
+                    let target = self.relative_workspace_target(step)?;
+                    return Some(self.move_focused_to_workspace(target, Some(follow), Some(step)));
                 }
                 Err(reason) => {
                     debug!(?direction, ?reason, "directional move refused");
@@ -1674,6 +1675,7 @@ impl ShellState {
         &mut self,
         workspace: WorkspaceId,
         shown_elsewhere: sweets_config::WorkspaceShownElsewhere,
+        step: Option<CycleDirection>,
     ) -> WorkspaceActionOutcome {
         let workspace = self.back_and_forth_target(workspace);
         if shown_elsewhere == sweets_config::WorkspaceShownElsewhere::Swap
@@ -1691,7 +1693,7 @@ impl ShellState {
         if switched {
             self.finish_special_workspace_change(special_was_visible);
             self.settle_window_close_fades();
-            self.finish_workspace_switch_intent();
+            self.finish_workspace_switch_intent(step);
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
             if !self.presentation.is_active() {
@@ -1862,8 +1864,9 @@ impl ShellState {
         &mut self,
         workspace: WorkspaceId,
         follow: Option<bool>,
+        step: Option<CycleDirection>,
     ) -> WorkspaceActionOutcome {
-        self.move_to_workspace(workspace, WorkspaceMove::Window, follow)
+        self.move_to_workspace(workspace, WorkspaceMove::Window, follow, step)
     }
 
     pub(crate) fn can_move_focused_column_to_workspace(&self, workspace: WorkspaceId) -> bool {
@@ -1881,7 +1884,7 @@ impl ShellState {
                 switched: false,
             };
         }
-        self.move_to_workspace(workspace, WorkspaceMove::Column, follow)
+        self.move_to_workspace(workspace, WorkspaceMove::Column, follow, None)
     }
 
     fn move_to_workspace(
@@ -1889,6 +1892,7 @@ impl ShellState {
         workspace: WorkspaceId,
         scope: WorkspaceMove,
         follow: Option<bool>,
+        step: Option<CycleDirection>,
     ) -> WorkspaceActionOutcome {
         let follow = follow.unwrap_or(self.workspace_move_follow);
         if follow {
@@ -1920,7 +1924,7 @@ impl ShellState {
         if follow {
             self.settle_window_close_fades();
             self.finish_special_workspace_change(special_was_visible);
-            self.finish_workspace_switch_intent();
+            self.finish_workspace_switch_intent(step);
         }
         self.stage_resize_transaction();
         info!(

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::{
-    desktop::{ViewId, WorkspaceId},
+    desktop::{CycleDirection, ViewId, WorkspaceId},
     layout::LayoutRect,
 };
 
@@ -24,6 +24,7 @@ pub(in crate::shell) struct WorkspaceSwitchIntent {
     output_bounds: LayoutRect,
     spec: sweets_config::AnimationSpec,
     direction: sweets_config::WorkspaceAnimationDirection,
+    step: Option<CycleDirection>,
     progress: Progress,
     preview: Option<crate::desktop::WorkspacePreview>,
     generation: Option<crate::animation::TransitionGeneration>,
@@ -70,6 +71,7 @@ impl ShellState {
                     output_bounds,
                     spec: spec.animation(),
                     direction: spec.direction(),
+                    step: None,
                     progress: Progress::default(),
                     preview: None,
                     generation: None,
@@ -79,23 +81,26 @@ impl ShellState {
 
     /// keeps the armed outputs whose visible workspace the switch actually
     /// changed, and drops the rest
-    pub(in crate::shell) fn finish_workspace_switch_intent(&mut self) -> bool {
+    pub(in crate::shell) fn finish_workspace_switch_intent(
+        &mut self,
+        step: Option<CycleDirection>,
+    ) -> bool {
         let contexts = self.desktop.workspace_contexts();
-        let mut changed = false;
-        for intent in &mut self.presentation.pending_workspaces {
-            if let Some(target) = switched_workspace(intent, &contexts) {
+        self.presentation.pending_workspaces.retain_mut(|intent| {
+            let Some(target) = switched_workspace(intent, &contexts) else {
+                return false;
+            };
+            // A switch on another output can share the pending handoff.
+            if intent.target != target {
                 intent.target = target;
-                changed = true;
+                intent.step = step;
             }
-        }
-        if !changed {
+            true
+        });
+        if self.presentation.pending_workspaces.is_empty() {
             debug!("workspace switch did not animate: no output changed the workspace it shows");
-            self.discard_workspace_switch_intents();
             return false;
         }
-        self.presentation
-            .pending_workspaces
-            .retain(|intent| intent.target != intent.source);
         true
     }
 
@@ -312,7 +317,7 @@ mod intent_tests {
     use super::{Progress, WorkspaceSwitchIntent, WorkspaceTransition, switched_workspace};
     use crate::{
         animation::TransitionGeneration,
-        desktop::{OutputDescriptor, OutputIdentity, WorkspaceId},
+        desktop::{CycleDirection, OutputDescriptor, OutputIdentity, WorkspaceId},
         layout::LayoutRect,
         shell::ShellState,
     };
@@ -342,6 +347,7 @@ mod intent_tests {
             output_bounds: bounds,
             spec: spec.animation(),
             direction: spec.direction(),
+            step: None,
             progress: Progress::default(),
             preview: None,
             generation: None,
@@ -374,7 +380,7 @@ mod intent_tests {
         );
 
         shell.prepare_workspace_switch_intent();
-        assert!(!shell.finish_workspace_switch_intent());
+        assert!(!shell.finish_workspace_switch_intent(None));
 
         assert!(shell.presentation.pending_workspaces.is_empty());
         assert_eq!(
@@ -385,6 +391,44 @@ mod intent_tests {
                 .map(WorkspaceTransition::output_name)
                 .collect::<Vec<_>>(),
             vec!["left"],
+        );
+    }
+
+    #[test]
+    fn a_coalesced_numbered_switch_keeps_the_other_outputs_step_direction() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/ws.lua"),
+            b"sweets.animations({ enabled = true })",
+        )
+        .expect("valid animation config");
+        let mut shell = ShellState::new(&config);
+        shell.desktop.sync_outputs(vec![
+            descriptor("left", LayoutRect::new((0, 0), (1_000, 600))),
+            descriptor("right", LayoutRect::new((1_000, 0), (800, 600))),
+        ]);
+        assert!(shell.desktop.select_output_named("left"));
+        assert!(shell.desktop.switch_workspace(workspace(10)));
+
+        shell.prepare_workspace_switch_intent();
+        assert!(shell.desktop.switch_workspace(workspace(1)));
+        assert!(shell.finish_workspace_switch_intent(Some(CycleDirection::Next)));
+        shell.prepare_workspace_switch_intent();
+        assert!(shell.desktop.select_output_named("right"));
+        assert!(shell.desktop.switch_workspace(workspace(3)));
+        assert!(shell.finish_workspace_switch_intent(None));
+
+        let directions: Vec<_> = shell
+            .presentation
+            .pending_workspaces
+            .iter()
+            .map(|intent| (intent.output_name.as_str(), intent.target, intent.step))
+            .collect();
+        assert_eq!(
+            directions,
+            vec![
+                ("left", workspace(1), Some(CycleDirection::Next)),
+                ("right", workspace(3), None),
+            ]
         );
     }
 

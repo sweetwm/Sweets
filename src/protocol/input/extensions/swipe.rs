@@ -174,11 +174,17 @@ impl State {
                     self.pointer_extensions.compositor_swipe = Some(CompositorSwipe::Unavailable);
                     return;
                 };
-                let Some(generation) = self.shell.begin_driven_workspace_on(output, target) else {
+                let Some(generation) =
+                    self.shell
+                        .begin_driven_workspace_on(output, target, Some(direction))
+                else {
                     self.pointer_extensions.compositor_swipe = Some(CompositorSwipe::Unavailable);
                     return;
                 };
-                CompositorSwipe::Workspace { generation, target }
+                CompositorSwipe::Workspace {
+                    generation,
+                    direction,
+                }
             }
             sweets_config::GestureAction::ScrollStrip => self
                 .shell
@@ -272,12 +278,15 @@ impl State {
                     self.finish_overview_change();
                 }
             }
-            Some(CompositorSwipe::Workspace { generation, target }) => {
+            Some(CompositorSwipe::Workspace {
+                generation,
+                direction,
+            }) => {
                 let commit = !cancelled
                     && (progress >= settings.cancel_ratio()
                         || velocity >= settings.min_speed_to_force());
-                if self.shell.release_driven_workspace(generation, commit) == Some(target) {
-                    self.switch_workspace(target);
+                if let Some(target) = self.shell.release_driven_workspace(generation, commit) {
+                    self.switch_workspace_with_step(target, Some(direction));
                 } else {
                     self.redraw_requested = true;
                 }

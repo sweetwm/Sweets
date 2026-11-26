@@ -37,6 +37,7 @@ impl ShellState {
                 .switch_workspace(
                     tile.workspace,
                     sweets_config::WorkspaceShownElsewhere::Select,
+                    None,
                 )
                 .focus
                 .or(focus);

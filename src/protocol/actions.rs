@@ -612,12 +612,7 @@ impl State {
             }
             return;
         }
-        if let Some(target) = self
-            .shell
-            .relative_workspace_target(direction.workspace_cycle())
-        {
-            self.switch_workspace(target);
-        }
+        self.switch_relative_workspace(direction.workspace_cycle());
     }
 
     pub(crate) fn focus_output_target(&mut self, selector: &sweets_config::MonitorSelector) {
@@ -1100,7 +1095,7 @@ impl State {
         let Some(target) = self.shell.relative_workspace_target(direction) else {
             return;
         };
-        self.switch_workspace(target);
+        self.switch_workspace_with_step(target, Some(direction));
     }
 
     pub(crate) fn move_focused_to_relative_workspace(
@@ -1111,7 +1106,7 @@ impl State {
         let Some(target) = self.shell.relative_workspace_target(direction) else {
             return;
         };
-        self.move_focused_to_workspace(target, follow);
+        self.move_focused_to_workspace_with_step(target, follow, Some(direction));
     }
 
     pub(crate) fn selected_output_shows_empty_workspace(&self, workspace: WorkspaceId) -> bool {
@@ -1153,6 +1148,14 @@ impl State {
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) {
+        self.switch_workspace_with_step(workspace, None);
+    }
+
+    pub(super) fn switch_workspace_with_step(
+        &mut self,
+        workspace: WorkspaceId,
+        step: Option<CycleDirection>,
+    ) {
         if self.is_session_locked() || !self.shell.workspace_enabled(workspace) {
             return;
         }
@@ -1163,20 +1166,7 @@ impl State {
             debug!("workspace swap policy refused: workspace_mode is per_monitor");
             return;
         }
-        let time = InputTime::now();
-        self.suspend_pointer_interactions(PointerSuspension::Topology, time);
-        self.cancel_window_grab();
-        self.layers.clear_on_demand_focus();
-        let outcome = self.shell.switch_workspace(workspace, policy);
-        self.apply_keyboard_focus(outcome.focus);
-        self.sync_workspace_protocol();
-        self.sync_surface_output_membership();
-        self.repair_pointer();
-        self.resume_pointer_interactions(PointerSuspension::Topology, time);
-        if outcome.switched {
-            self.follow_workspace();
-        }
-        self.redraw_requested = true;
+        self.run_workspace_action(|shell| shell.switch_workspace(workspace, policy, step));
     }
 
     pub(crate) fn swap_workspace_with_adjacent_output(&mut self, direction: Direction) {
@@ -1215,8 +1205,19 @@ impl State {
         workspace: WorkspaceId,
         follow: Option<bool>,
     ) {
+        self.move_focused_to_workspace_with_step(workspace, follow, None);
+    }
+
+    fn move_focused_to_workspace_with_step(
+        &mut self,
+        workspace: WorkspaceId,
+        follow: Option<bool>,
+        step: Option<CycleDirection>,
+    ) {
         if self.shell.workspace_enabled(workspace) {
-            self.run_workspace_action(|shell| shell.move_focused_to_workspace(workspace, follow));
+            self.run_workspace_action(|shell| {
+                shell.move_focused_to_workspace(workspace, follow, step)
+            });
         }
     }
 

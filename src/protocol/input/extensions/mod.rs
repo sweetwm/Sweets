@@ -78,7 +78,7 @@ enum CompositorSwipe {
     Overview(crate::animation::TransitionGeneration),
     Workspace {
         generation: crate::animation::TransitionGeneration,
-        target: crate::desktop::WorkspaceId,
+        direction: crate::desktop::CycleDirection,
     },
     Strip(crate::desktop::StripGesture),
     Discrete {
