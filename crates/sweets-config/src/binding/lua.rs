@@ -4,10 +4,10 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
     BindingAction, ColumnSide, ColumnTarget, CycleDirection, DirectCommand, Direction,
-    FocusUrgentFallback, GapsTarget, InputSelector, KeyboardLayoutTarget, LayoutKind,
-    LayoutResetScope, MasterCountChange, MonitorPower, MonitorPowerTarget, RecentWindowsFilter,
-    RecentWindowsScope, RecentWindowsSelection, ResizeAxis, ResizeCorner, ResizeDirection,
-    ResizeMode, SpecialName, StackingToggle,
+    FocusUrgentFallback, FocusWindowMode, GapsTarget, InputSelector, KeyboardLayoutTarget,
+    LayoutKind, LayoutResetScope, MasterCountChange, MonitorPower, MonitorPowerTarget,
+    RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis, ResizeCorner,
+    ResizeDirection, ResizeMode, SpecialName, StackingToggle,
     binding::{
         BINDING_ACTION_LIMIT, BindOptions, BindingContext, BindingCooldown, BindingDescription,
         BindingLayout, BindingOptions, DeclaredAction,
@@ -941,6 +941,12 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::FocusCycle(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("focus_prev") {
         BindingAction::FocusCycle(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("focus_floating") {
+        BindingAction::FocusWindowMode(FocusWindowMode::Floating)
+    } else if name.eq_ignore_ascii_case("focus_tiled") {
+        BindingAction::FocusWindowMode(FocusWindowMode::Tiled)
+    } else if name.eq_ignore_ascii_case("focus_floating_toggle") {
+        BindingAction::FocusWindowMode(FocusWindowMode::Toggle)
     } else if name.eq_ignore_ascii_case("swap_with_master") {
         BindingAction::SwapWithMaster
     } else if name.eq_ignore_ascii_case("rotate_next") {

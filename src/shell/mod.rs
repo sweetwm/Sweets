@@ -1040,19 +1040,26 @@ impl ShellState {
         self.deliver_explicit_modal_focus()
     }
 
-    pub(crate) fn focus_previous_on_workspace(
+    pub(crate) fn focus_mode_target(
+        &self,
+        selection: sweets_config::FocusWindowMode,
+    ) -> Option<ViewId> {
+        self.desktop
+            .focus_mode_target(selection, &self.modal_focus_exclusions())
+    }
+
+    pub(crate) fn focus_local_window(
         &mut self,
         target: Option<ViewId>,
     ) -> Option<KeyboardFocusChange> {
         let Some(target) = target else {
             return self.deliver_explicit_modal_focus();
         };
-        let shared_slot =
-            self.focus_change_is_visual(|desktop| desktop.focus_previous_on_workspace(target));
+        let shared_slot = self.focus_change_is_visual(|desktop| desktop.focus_local_window(target));
         if shared_slot {
             self.capture_resize_presentation();
         }
-        if self.desktop.focus_previous_on_workspace(target) {
+        if self.desktop.focus_local_window(target) {
             if shared_slot {
                 self.stage_resize_transaction();
             }

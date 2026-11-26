@@ -7,7 +7,8 @@ use crate::desktop::{
 use crate::shell::{CloseOutcome, CoverPolicy, ShellState};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use sweets_config::{
-    FocusUrgentFallback, RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection,
+    FocusUrgentFallback, FocusWindowMode, RecentWindowsFilter, RecentWindowsScope,
+    RecentWindowsSelection,
 };
 use tracing::debug;
 
@@ -144,8 +145,30 @@ impl State {
             }
             return;
         }
+        self.focus_local_window(target);
+    }
+
+    pub(crate) fn focus_window_mode(&mut self, selection: FocusWindowMode) {
+        if self.is_session_locked() {
+            debug!(
+                ?selection,
+                "focus by window mode refused: session is locked"
+            );
+            return;
+        }
+        let Some(target) = self.shell.focus_mode_target(selection) else {
+            debug!(
+                ?selection,
+                "focus by window mode skipped: no eligible focus change"
+            );
+            return;
+        };
+        self.focus_local_window(Some(target));
+    }
+
+    fn focus_local_window(&mut self, target: Option<ViewId>) {
         self.layers.clear_on_demand_focus();
-        let change = self.shell.focus_previous_on_workspace(target);
+        let change = self.shell.focus_local_window(target);
         let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
         self.sync_workspace_protocol();

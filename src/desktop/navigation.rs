@@ -1,6 +1,6 @@
-use super::{DesktopState, ViewId, scrolling::StripStep};
+use super::{DesktopState, ViewId, ViewMode, scrolling::StripStep};
 use crate::layout::LayoutRect;
-use sweets_config::RecentWindowsScope;
+use sweets_config::{FocusWindowMode, RecentWindowsScope};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CycleDirection {
@@ -66,7 +66,58 @@ impl DesktopState {
             .find(|&id| Some(id) != current && !self.is_closing(id) && allows(id))
     }
 
-    pub(crate) fn focus_previous_on_workspace(&mut self, id: ViewId) -> bool {
+    pub(crate) fn focus_mode_target(
+        &self,
+        selection: FocusWindowMode,
+        excluded: &[ViewId],
+    ) -> Option<ViewId> {
+        let output = self.selected_output?;
+        let selected = self.selected_workspace_id()?;
+        let workspace = if selected.is_scratchpad() {
+            self.selected_numbered_workspace_id()?.into()
+        } else {
+            selected
+        };
+        if self.cover_for_workspace(workspace).is_some()
+            || self.scratchpad_cover_on_output(output).is_some()
+        {
+            tracing::debug!(
+                ?workspace,
+                "focus by window mode refused on a covered workspace"
+            );
+            return None;
+        }
+
+        let current = self.focused().and_then(|id| self.view(id));
+        let mode = match selection {
+            FocusWindowMode::Floating => ViewMode::Floating,
+            FocusWindowMode::Tiled => ViewMode::Tiled,
+            FocusWindowMode::Toggle => match current?.mode {
+                ViewMode::Floating => ViewMode::Tiled,
+                ViewMode::Tiled => ViewMode::Floating,
+            },
+        };
+        if current.is_some_and(|view| {
+            view.mode == mode && view.closing.is_none() && !excluded.contains(&view.id)
+        }) {
+            return None;
+        }
+
+        self.most_recent(self.views.iter().filter_map(|view| {
+            (view.mode == mode
+                && (view.workspace == workspace
+                    || (view.workspace.is_scratchpad()
+                        && self.output_id_for_workspace(view.workspace) == Some(output)))
+                && self.participates_in_layout(view.id)
+                && !excluded.contains(&view.id)
+                && self
+                    .group_shown(view.id)
+                    .is_none_or(|shown| shown == view.id))
+            .then_some(view.id)
+        }))
+    }
+
+    pub(crate) fn focus_local_window(&mut self, id: ViewId) -> bool {
         self.retain_departing_focus();
         self.focus_and_reveal(id)
     }
@@ -507,12 +558,12 @@ mod tests {
         },
         layout::LayoutRect,
     };
-    use sweets_config::{LayoutKind, RecentWindowsScope};
+    use sweets_config::{FocusWindowMode, LayoutKind, RecentWindowsScope};
 
     fn focus_last(desktop: &mut DesktopState, excluded: &[ViewId]) -> bool {
         desktop
             .previous_focus_target(RecentWindowsScope::Workspace, |id| !excluded.contains(&id))
-            .is_some_and(|id| desktop.focus_previous_on_workspace(id))
+            .is_some_and(|id| desktop.focus_local_window(id))
     }
 
     #[test]
@@ -538,6 +589,18 @@ mod tests {
 
         assert!(focus_last(&mut desktop, &[parent]));
         assert_eq!(desktop.focused(), Some(earlier));
+    }
+
+    #[test]
+    fn focus_tiled_skips_the_focused_tile_during_its_close_reflow() {
+        let (mut desktop, [_, _, previous, closing]) = four_view_desktop();
+        assert_eq!(desktop.focused(), Some(closing));
+        assert!(desktop.begin_close_reflow(closing));
+        assert_eq!(desktop.focused(), Some(closing));
+        assert_eq!(
+            desktop.focus_mode_target(FocusWindowMode::Tiled, &[]),
+            Some(previous)
+        );
     }
 
     #[test]

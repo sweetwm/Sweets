@@ -68,10 +68,10 @@ pub use binding::{
     BindingModeName, BindingModeSet, BindingModeUnmatched, BindingModifiers, BindingScroll,
     BindingTrigger, BindingsOverlayConfig, ColumnSide, ColumnTarget, CycleDirection,
     DEFAULT_BINDING_MODE, DirectCommand, Direction, FloatingGeometryPreset, FocusUrgentFallback,
-    GapsTarget, KeyboardLayoutTarget, LaunchOverride, LayoutResetScope, MasterCountChange, ModKey,
-    ModeIndicatorConfig, ModeIndicatorPosition, MonitorPower, MonitorPowerTarget, QuitMode,
-    RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis, ResizeCorner,
-    ResizeDirection, ResizeMode, ScrollDirection, StackingToggle,
+    FocusWindowMode, GapsTarget, KeyboardLayoutTarget, LaunchOverride, LayoutResetScope,
+    MasterCountChange, ModKey, ModeIndicatorConfig, ModeIndicatorPosition, MonitorPower,
+    MonitorPowerTarget, QuitMode, RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection,
+    ResizeAxis, ResizeCorner, ResizeDirection, ResizeMode, ScrollDirection, StackingToggle,
 };
 pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
 pub use border::{
