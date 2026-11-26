@@ -157,6 +157,19 @@ impl State {
         self.shell.group_memberships()
     }
 
+    pub(crate) fn ipc_scrolling_position(
+        &self,
+        id: crate::desktop::ViewId,
+    ) -> Option<crate::desktop::ScrollingPosition> {
+        self.shell.scrolling_position(id)
+    }
+
+    pub(crate) fn ipc_scrolling_positions(
+        &self,
+    ) -> std::collections::HashMap<crate::desktop::ViewId, crate::desktop::ScrollingPosition> {
+        self.shell.scrolling_positions()
+    }
+
     pub(crate) fn ipc_layer_snapshots(&self) -> Vec<crate::shell::LayerShellSnapshot> {
         self.layers.snapshots()
     }

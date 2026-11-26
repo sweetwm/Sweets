@@ -860,6 +860,19 @@ impl ShellState {
         self.desktop.group_memberships()
     }
 
+    pub(crate) fn scrolling_position(
+        &self,
+        id: ViewId,
+    ) -> Option<crate::desktop::ScrollingPosition> {
+        self.desktop.scrolling_position(id)
+    }
+
+    pub(crate) fn scrolling_positions(
+        &self,
+    ) -> std::collections::HashMap<ViewId, crate::desktop::ScrollingPosition> {
+        self.desktop.scrolling_positions()
+    }
+
     /// this view can still take keyboard focus
     pub(crate) fn can_focus(&self, id: crate::desktop::ViewId) -> bool {
         self.desktop.can_focus(id)

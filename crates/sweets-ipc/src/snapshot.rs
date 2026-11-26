@@ -224,6 +224,8 @@ pub struct WindowSnapshot {
     pub floating: bool,
     /// global logical outer target, including borders but excluding tab chrome and gaps
     pub target_geometry: Option<WindowGeometrySnapshot>,
+    /// logical strip position, including rows retained by minimized members
+    pub scrolling: Option<WindowScrollingSnapshot>,
     /// logical raw-run membership, including minimized members, not a render sample
     pub group: Option<WindowGroupSnapshot>,
     pub pinned: bool,
@@ -248,6 +250,14 @@ pub struct WindowGeometrySnapshot {
     pub position: (i32, i32),
     /// outer logical dimensions, including compositor borders
     pub size: (i32, i32),
+}
+
+/// one-based position from the start of the scrolling strip, shared by tabs in one row
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowScrollingSnapshot {
+    pub column: usize,
+    pub row: usize,
 }
 
 /// one window's place in its logical tab group

@@ -249,12 +249,14 @@ impl State {
         let snapshots = self.ipc_view_snapshots();
         bounded_count(snapshots.len(), sweets_ipc::MAX_WINDOWS, "windows")?;
         let groups = self.ipc_group_memberships();
+        let scrolling = self.ipc_scrolling_positions();
         Ok(snapshots
             .into_iter()
             .map(|snapshot| {
                 let group = groups.get(&snapshot.id).copied();
+                let position = scrolling.get(&snapshot.id).copied();
                 let identifier = self.ipc_toplevel_identifier(snapshot.id);
-                window_snapshot(snapshot, group, identifier)
+                window_snapshot(snapshot, group, position, identifier)
             })
             .collect())
     }
@@ -274,8 +276,9 @@ impl State {
         self.ipc_view_snapshot(window.0)
             .map(|snapshot| {
                 let group = self.ipc_group_membership(snapshot.id);
+                let position = self.ipc_scrolling_position(snapshot.id);
                 let identifier = self.ipc_toplevel_identifier(snapshot.id);
-                window_snapshot(snapshot, group, identifier)
+                window_snapshot(snapshot, group, position, identifier)
             })
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))
     }
@@ -622,6 +625,7 @@ pub(super) fn window_group_snapshot(
 fn window_snapshot(
     snapshot: crate::shell::ToplevelSnapshot,
     group: Option<crate::desktop::GroupMembership>,
+    scrolling: Option<crate::desktop::ScrollingPosition>,
     toplevel_identifier: Option<&str>,
 ) -> WindowSnapshot {
     let (kind, pid) = match snapshot.kind {
@@ -658,6 +662,7 @@ fn window_snapshot(
                 position: target.location,
                 size: target.size,
             }),
+        scrolling: scrolling.map(Into::into),
         group: group.map(window_group_snapshot),
         pinned: snapshot.pinned,
         maximized: snapshot.maximized,
@@ -669,6 +674,15 @@ fn window_snapshot(
         idle_inhibit: snapshot.idle_inhibit,
         keep_awake: snapshot.keep_awake,
         icon: snapshot.icon.as_ref().map(window_icon_snapshot),
+    }
+}
+
+impl From<crate::desktop::ScrollingPosition> for sweets_ipc::WindowScrollingSnapshot {
+    fn from(position: crate::desktop::ScrollingPosition) -> Self {
+        Self {
+            column: position.column,
+            row: position.row,
+        }
     }
 }
 

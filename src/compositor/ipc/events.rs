@@ -97,12 +97,14 @@ impl State {
             .find(|view| view.active)
             .map(|view| sweets_ipc::WindowId(view.id.number()));
         let groups = self.ipc_group_memberships();
+        let scrolling = self.ipc_scrolling_positions();
         let windows = view_snapshots
             .iter()
             .map(|view| {
                 observed_window(
                     view,
                     groups.get(&view.id).copied(),
+                    scrolling.get(&view.id).copied(),
                     self.ipc_toplevel_identifier(view.id),
                 )
             })
@@ -133,6 +135,7 @@ impl State {
 fn observed_window(
     view: &ToplevelSnapshot,
     group: Option<crate::desktop::GroupMembership>,
+    scrolling: Option<crate::desktop::ScrollingPosition>,
     toplevel_identifier: Option<&str>,
 ) -> ObservedWindow {
     ObservedWindow {
@@ -152,6 +155,7 @@ fn observed_window(
             .map(|name| sweets_ipc::OutputId(super::bounded(name))),
         focus_recency: view.focus_recency,
         floating: view.floating,
+        scrolling: scrolling.map(Into::into),
         group: group.map(super::snapshots::window_group_snapshot),
         pinned: view.pinned,
         maximized: view.maximized,
