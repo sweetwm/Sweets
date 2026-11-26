@@ -433,6 +433,7 @@
 --     size = { 0.8, 0.5 },
 --     position = "center",
 --     hide_on_focus_loss = true,
+--     exclusive = false, -- Show this tool by itself on its monitor.
 -- })
 -- sweets.bind("MOD+T", "scratchpad_toggle", "terminal")
 -- sweets.bind("MOD+Ctrl+T", "scratchpad_release", "terminal")

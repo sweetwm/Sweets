@@ -1,15 +1,57 @@
 use super::{
-    DesktopState, OutputId, RevealContext, ScratchpadConfig, ScratchpadId, ScratchpadName, ViewId,
-    WorkspaceRef,
+    DesktopState, OutputId, RevealContext, ScratchpadConfig, ScratchpadId, ScratchpadName,
+    ScratchpadRequestOutcome, ViewId, WorkspaceRef,
 };
 
+#[derive(Clone, Copy)]
+pub(super) enum ScratchpadShow {
+    OnMap,
+    Now,
+}
+
 impl DesktopState {
-    pub(crate) fn scratchpad_has_mapped_root(&self, name: &ScratchpadName) -> bool {
-        self.scratchpads
-            .iter()
-            .find(|entry| &entry.name == name)
-            .and_then(|entry| entry.root)
-            .is_some_and(|root| self.is_mapped(root))
+    pub(super) fn resolve_scratchpad_conflicts(
+        &mut self,
+        index: usize,
+        output: OutputId,
+        show: ScratchpadShow,
+    ) -> ScratchpadRequestOutcome {
+        let exclusive = self.scratchpads[index].exclusive();
+        let mut outcome = ScratchpadRequestOutcome::default();
+        for peer in 0..self.scratchpads.len() {
+            if peer == index || !(exclusive || self.scratchpads[peer].exclusive()) {
+                continue;
+            }
+            let entry = &mut self.scratchpads[peer];
+            if entry.reveal.is_some_and(|reveal| reveal.output == output) {
+                entry.reveal = None;
+                outcome.changed = true;
+            }
+            if matches!(show, ScratchpadShow::Now)
+                && entry.host.is_some_and(|host| host.output == output)
+            {
+                let workspace = entry.workspace.id;
+                self.hide_scratchpad_at(peer);
+                self.retile_workspace(workspace);
+                outcome.changed = true;
+                outcome.visible = true;
+            }
+        }
+        outcome
+    }
+
+    pub(super) fn set_scratchpad_reveal(
+        &mut self,
+        index: usize,
+        reveal: Option<RevealContext>,
+    ) -> ScratchpadRequestOutcome {
+        // Keep the shown tool until its replacement has a buffer to present.
+        let mut outcome = reveal.map_or_else(ScratchpadRequestOutcome::default, |reveal| {
+            self.resolve_scratchpad_conflicts(index, reveal.output, ScratchpadShow::OnMap)
+        });
+        outcome.changed |= self.scratchpads[index].reveal != reveal;
+        self.scratchpads[index].reveal = reveal;
+        outcome
     }
 
     pub(crate) fn scratchpad_reload_hides_views(&self, definitions: &[ScratchpadConfig]) -> bool {

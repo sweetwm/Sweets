@@ -17,8 +17,10 @@ use super::{DesktopState, OutputId, ViewId, WorkspaceId, WorkspaceRecord, Worksp
 pub(crate) use inspection::{ScratchpadSnapshot, ScratchpadStartup};
 
 /// logical request result; a startup change need not change visible placement
+#[derive(Default)]
 pub(crate) struct ScratchpadRequestOutcome {
     pub(crate) changed: bool,
+    pub(crate) visible: bool,
     pub(crate) launch: Option<ScratchpadLaunch>,
 }
 
@@ -70,6 +72,14 @@ pub(super) struct Scratchpad {
     focus_loss_armed: bool,
     geometry_output: Option<OutputId>,
     placements: Vec<geometry::Placement>,
+}
+
+impl Scratchpad {
+    fn exclusive(&self) -> bool {
+        self.definition
+            .as_ref()
+            .is_some_and(ScratchpadConfig::exclusive)
+    }
 }
 
 /// one reserved startup, passed to the existing process launcher

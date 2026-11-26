@@ -1,5 +1,5 @@
 //! output movement preserves tool membership; explicit workspace movement releases it
-use super::{DesktopState, RevealContext, ViewId};
+use super::{DesktopState, RevealContext, ViewId, visibility::ScratchpadShow};
 use crate::desktop::WorkspaceId;
 
 impl DesktopState {
@@ -33,6 +33,12 @@ impl DesktopState {
             focused: self.focused(),
             special: None,
         };
+        if self.scratchpads[index]
+            .root
+            .is_some_and(|root| self.is_mapped(root))
+        {
+            self.resolve_scratchpad_conflicts(index, output, ScratchpadShow::Now);
+        }
         self.exit_special_over_host(output);
         self.normalize_scratchpad_covers(index);
         // the grab already moved live geometry across the seam. Its pre-grab
