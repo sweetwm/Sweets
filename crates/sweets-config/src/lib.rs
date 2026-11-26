@@ -94,8 +94,8 @@ pub use input::{
 };
 pub use layer_rule::{
     BlurIgnoreAlpha, LAYER_RULE_AGGREGATE_BYTES, LAYER_RULE_EXCLUDE_LIMIT, LAYER_RULE_LIMIT,
-    LayerAppearance, LayerIdentity, LayerKind, LayerRule, LayerRuleMatcher, LayerRulePredicates,
-    resolve_layer_appearance,
+    LayerAnimationFamily, LayerAnimationOverride, LayerAppearance, LayerIdentity, LayerKind,
+    LayerRule, LayerRuleMatcher, LayerRulePredicates, resolve_layer_appearance,
 };
 pub use layout_style::LayoutStylesConfig;
 pub use loader::{

@@ -1,10 +1,14 @@
+mod animation;
 pub(crate) mod lua;
+
+use animation::LayerAnimationPolicy;
+pub use animation::{LayerAnimationFamily, LayerAnimationOverride};
 
 use std::sync::Arc;
 
 use crate::{
     AppearancePolicy, BlockOut, BlockOutFrom, BlurMode, CornerRadius, DimAround, PopupAppearance,
-    PopupAppearancePolicy, SlideDistance, SlideOrigin, StringMatch, ViewOpacity,
+    PopupAppearancePolicy, StringMatch, ViewOpacity,
 };
 
 const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
@@ -203,9 +207,7 @@ pub struct LayerAppearance {
     shadow: Option<bool>,
     dim_around: DimAround,
     corner_radius: Option<CornerRadius>,
-    animation: Option<bool>,
-    animation_direction: Option<SlideOrigin>,
-    animation_distance: Option<SlideDistance>,
+    animation: LayerAnimationPolicy,
     block_out: BlockOut,
     popups: PopupAppearance,
 }
@@ -246,19 +248,9 @@ impl LayerAppearance {
         self.corner_radius
     }
 
-    /// whether matching rules turned this surface's own animation off
-    pub fn animation(self) -> Option<bool> {
-        self.animation
-    }
-
-    /// where matching rules say this surface's slide travels from
-    pub fn animation_direction(self) -> Option<SlideOrigin> {
-        self.animation_direction
-    }
-
-    /// how far matching rules say this surface's slide travels
-    pub fn animation_distance(self) -> Option<SlideDistance> {
-        self.animation_distance
+    /// Animation fields selected by matching rules for this phase.
+    pub fn animation(self, family: LayerAnimationFamily) -> LayerAnimationOverride {
+        self.animation.for_family(family)
     }
 
     /// Which capture paths redact this layer.
@@ -294,38 +286,10 @@ impl Default for LayerAppearance {
             shadow: None,
             dim_around: DimAround::NONE,
             corner_radius: None,
-            animation: None,
-            animation_direction: None,
-            animation_distance: None,
+            animation: LayerAnimationPolicy::default(),
             block_out: BlockOut::default(),
             popups: PopupAppearance::default(),
         }
-    }
-}
-
-/// transition properties one rule contributes
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct LayerAnimationPolicy {
-    enabled: Option<bool>,
-    direction: Option<SlideOrigin>,
-    distance: Option<SlideDistance>,
-}
-
-impl LayerAnimationPolicy {
-    pub(crate) const fn new(
-        enabled: Option<bool>,
-        direction: Option<SlideOrigin>,
-        distance: Option<SlideDistance>,
-    ) -> Self {
-        Self {
-            enabled,
-            direction,
-            distance,
-        }
-    }
-
-    pub(crate) const fn is_empty(self) -> bool {
-        self.enabled.is_none() && self.direction.is_none() && self.distance.is_none()
     }
 }
 
@@ -341,7 +305,7 @@ pub struct LayerRule {
 }
 
 impl LayerRule {
-    pub(crate) fn new(
+    fn new(
         matcher: LayerRuleMatcher,
         policy: AppearancePolicy,
         blur_ignore_alpha: Option<BlurIgnoreAlpha>,
@@ -438,15 +402,7 @@ pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -
         if let Some(radius) = rule.corner_radius {
             resolved.corner_radius = Some(radius);
         }
-        if let Some(animation) = rule.animation.enabled {
-            resolved.animation = Some(animation);
-        }
-        if let Some(direction) = rule.animation.direction {
-            resolved.animation_direction = Some(direction);
-        }
-        if let Some(distance) = rule.animation.distance {
-            resolved.animation_distance = Some(distance);
-        }
+        resolved.animation.overlay(rule.animation);
         resolved.block_out = policy.block_out().apply(resolved.block_out);
         resolved.popups.overlay(rule.popup_policy);
     }
