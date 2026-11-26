@@ -402,7 +402,7 @@ pub struct WindowAnimationPatch {
 }
 
 impl WindowAnimationPatch {
-    fn overlay(&mut self, later: Self) {
+    pub(crate) fn overlay(&mut self, later: Self) {
         if later.effect.is_some() {
             self.effect = later.effect;
         }
@@ -423,7 +423,7 @@ impl WindowAnimationPatch {
         }
     }
 
-    fn apply(self, mut spec: WindowAnimationSpec) -> WindowAnimationSpec {
+    pub(crate) fn apply(self, mut spec: WindowAnimationSpec) -> WindowAnimationSpec {
         if let Some((effect, slide_fades)) = self.effect {
             spec.set_effect(effect);
             spec.set_slide_fades(slide_fades);
@@ -564,6 +564,12 @@ pub struct LayerAnimationSpec {
 }
 
 impl LayerAnimationSpec {
+    pub(crate) fn with_patch(self, patch: WindowAnimationPatch) -> Self {
+        Self {
+            visual: patch.apply(self.visual),
+        }
+    }
+
     pub const fn origin(self) -> SlideOrigin {
         self.visual.origin()
     }

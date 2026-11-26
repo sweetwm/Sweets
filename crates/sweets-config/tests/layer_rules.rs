@@ -1,13 +1,98 @@
 use std::path::Path;
 
 use sweets_config::{
-    BlurIgnoreAlpha, BlurMode, ConfigErrorKind, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity,
-    LayerKind, SlideDistance, SlideOrigin, ViewOpacity, WindowAnimationDirection,
-    WindowAnimationDistance, load_source, resolve_layer_appearance,
+    BlurIgnoreAlpha, BlurMode, ConfigErrorKind, LAYER_RULE_LIMIT,
+    LayerAnimationFamily::{Close, Open},
+    LayerAppearance, LayerIdentity, LayerKind, SlideDistance, SlideOrigin, ViewOpacity,
+    WindowAnimationDirection, WindowAnimationDistance, load_source, resolve_layer_appearance,
 };
 
 fn source() -> &'static Path {
     Path::new("/test/layer-rules.lua")
+}
+
+#[test]
+fn layer_rules_merge_animation_fields_in_order_for_each_phase()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.curve("easeOutBack", { 0.34, 1.56, 0.64, 1 })
+            sweets.layer_rule({ layer = "overlay", animation = false, animation_direction = "down" })
+        sweets.layer_rule({ namespace = "launcher", animation = {
+            open = { type = "slide_fade", duration = 300, curve = "easeOutBack", direction = "up" },
+            close = { type = "fade", duration = 90 },
+        } })
+        sweets.layer_rule({ namespace = "launcher", animation_distance = 120, animation = {
+            open = { duration = 120 }, close = false,
+        } })
+        sweets.layer_rule({ namespace = "launcher", animation_direction = "left" })
+    "#,
+    )?;
+    let appearance = resolve_layer_appearance(
+        config.layer_rules(),
+        &LayerIdentity::new("launcher".into(), LayerKind::Overlay),
+    );
+    let open = appearance.animation(Open);
+    let spec = open.apply(config.animations().layer_open());
+    assert_eq!(open.enabled(), Some(true));
+    assert_eq!(spec.effect(), sweets_config::WindowAnimationType::Slide);
+    assert!(spec.slide_fades());
+    assert_eq!(spec.duration().milliseconds(), 120);
+    assert_ne!(spec.curve(), config.animations().layer_open().curve());
+    assert_eq!(
+        open.origin(),
+        Some(SlideOrigin::Fixed(WindowAnimationDirection::Left))
+    );
+    assert_eq!(
+        open.distance(),
+        WindowAnimationDistance::new(120).map(SlideDistance::Fixed)
+    );
+    let close = appearance.animation(Close);
+    assert_eq!(close.enabled(), Some(false));
+    assert_eq!(close.origin(), open.origin());
+    assert_eq!(close.distance(), open.distance());
+    assert_eq!(
+        close.duration().map(|duration| duration.milliseconds()),
+        Some(90)
+    );
+    Ok(())
+}
+
+#[test]
+fn layer_rule_animation_reports_unsupported_effects_and_ambiguous_fields() {
+    for (fields, expected) in [
+        (
+            r#"animation = { open = { type = "zoom" } }"#,
+            "fade, slide, or slide_fade",
+        ),
+        (
+            r#"animation = { close = { type = "shader" } }"#,
+            "cannot be shader",
+        ),
+        (r#"animation = { open = { scale = 0.5 } }"#, "has no scale"),
+        (
+            r#"animation = { open = { direction = "up" } }, animation_direction = "up""#,
+            "animation_direction conflicts",
+        ),
+        (
+            r#"animation_distance = 90, animation = { close = { distance = 90 } }"#,
+            "animation_distance conflicts",
+        ),
+        (
+            "animation = { minimize = false }",
+            "unknown layer rule animation field",
+        ),
+        ("animation = {}", "requires open or close"),
+        (
+            "animation = { open = {} }",
+            "requires at least one style field",
+        ),
+    ] {
+        let input = format!(r#"sweets.layer_rule({{ namespace = "launcher", {fields} }})"#);
+        let error = load_source(source(), input.as_bytes()).expect_err(fields);
+        assert!(error.to_string().contains(expected), "{error}");
+    }
 }
 
 #[test]
@@ -199,19 +284,35 @@ fn layer_rule_animation_opts_out_and_stands_alone() -> Result<(), sweets_config:
     };
 
     // a rule carrying nothing but `animation` is valid on its own.
-    assert_eq!(resolve("waybar", LayerKind::Top).animation(), Some(false));
+    assert_eq!(
+        resolve("waybar", LayerKind::Top).animation(Open).enabled(),
+        Some(false)
+    );
     // absent is not the same as `Some(true)`.
     assert_eq!(
-        LayerAppearance::default().animation(),
+        LayerAppearance::default().animation(Open).enabled(),
         None,
         "the built-in default defers to animations.layer_open"
     );
     // a rule that says nothing about animation leaves it absent
-    assert_eq!(resolve("mako", LayerKind::Top).animation(), None);
+    assert_eq!(
+        resolve("mako", LayerKind::Top).animation(Open).enabled(),
+        None
+    );
     // later rules win: the overlay opt-out is overridden by the rofi opt-in
-    assert_eq!(resolve("rofi", LayerKind::Overlay).animation(), Some(true));
+    assert_eq!(
+        resolve("rofi", LayerKind::Overlay)
+            .animation(Open)
+            .enabled(),
+        Some(true)
+    );
     // and still applies to an overlay surface no later rule names
-    assert_eq!(resolve("mako", LayerKind::Overlay).animation(), Some(false));
+    assert_eq!(
+        resolve("mako", LayerKind::Overlay)
+            .animation(Open)
+            .enabled(),
+        Some(false)
+    );
     Ok(())
 }
 
@@ -238,27 +339,32 @@ fn layer_rule_animation_direction_overrides_the_resolved_origin()
 
     // a rule carrying nothing but `animation_direction` is valid on its own
     assert_eq!(
-        resolve("sweetwall", LayerKind::Top).animation_direction(),
+        resolve("sweetwall", LayerKind::Top)
+            .animation(Open)
+            .origin(),
         Some(SlideOrigin::Fixed(WindowAnimationDirection::Left))
     );
     // absent is not the same as `auto`: it defers rather than forcing anchor
     // derivation over a globally fixed direction
     assert_eq!(
-        LayerAppearance::default().animation_direction(),
+        LayerAppearance::default().animation(Open).origin(),
         None,
         "the built-in default defers to animations.layer_open"
     );
     // a rule that says nothing about direction leaves it absent
-    assert_eq!(resolve("mako", LayerKind::Top).animation_direction(), None);
+    assert_eq!(
+        resolve("mako", LayerKind::Top).animation(Open).origin(),
+        None
+    );
     // later rules win, and `auto` is a value that overrides rather than a way
     // of saying nothing
     assert_eq!(
-        resolve("rofi", LayerKind::Overlay).animation_direction(),
+        resolve("rofi", LayerKind::Overlay).animation(Open).origin(),
         Some(SlideOrigin::Auto)
     );
     // the layer-wide rule still applies to an overlay no later rule names
     assert_eq!(
-        resolve("mako", LayerKind::Overlay).animation_direction(),
+        resolve("mako", LayerKind::Overlay).animation(Open).origin(),
         Some(SlideOrigin::Fixed(WindowAnimationDirection::Up))
     );
     Ok(())
@@ -287,7 +393,7 @@ fn layer_rule_animation_distance_overrides_the_resolved_distance()
 
     // a rule carrying nothing but `animation_distance` is valid on its own
     assert_eq!(
-        resolve("mako", LayerKind::Top).animation_distance(),
+        resolve("mako", LayerKind::Top).animation(Open).distance(),
         Some(SlideDistance::Fixed(
             WindowAnimationDistance::new(64).expect("64 is within bounds")
         ))
@@ -295,19 +401,26 @@ fn layer_rule_animation_distance_overrides_the_resolved_distance()
     // absent is not the same as `auto`: it defers rather than forcing the
     // measurement over a globally fixed number
     assert_eq!(
-        LayerAppearance::default().animation_distance(),
+        LayerAppearance::default().animation(Open).distance(),
         None,
         "the built-in default defers to animations.layer_open"
     );
-    assert_eq!(resolve("waybar", LayerKind::Top).animation_distance(), None);
+    assert_eq!(
+        resolve("waybar", LayerKind::Top).animation(Open).distance(),
+        None
+    );
     // later rules win, and `auto` overrides rather than saying nothing
     assert_eq!(
-        resolve("rofi", LayerKind::Overlay).animation_distance(),
+        resolve("rofi", LayerKind::Overlay)
+            .animation(Open)
+            .distance(),
         Some(SlideDistance::Edge)
     );
     // the layer-wide rule still applies to an overlay no later rule names
     assert_eq!(
-        resolve("waybar", LayerKind::Overlay).animation_distance(),
+        resolve("waybar", LayerKind::Overlay)
+            .animation(Open)
+            .distance(),
         Some(SlideDistance::Fixed(
             WindowAnimationDistance::new(200).expect("200 is within bounds")
         ))
@@ -334,7 +447,7 @@ fn namespace_patterns_select_layer_roots() -> Result<(), sweets_config::ConfigEr
         &LayerIdentity::new("mako-notifications".to_owned(), LayerKind::Overlay),
     );
     assert_eq!(
-        appearance.animation_distance(),
+        appearance.animation(Open).distance(),
         Some(SlideDistance::Fixed(
             WindowAnimationDistance::new(60).unwrap_or_else(|| panic!("60 is a valid distance"))
         ))
@@ -346,7 +459,7 @@ fn namespace_patterns_select_layer_roots() -> Result<(), sweets_config::ConfigEr
         &LayerIdentity::new("waybar-top".to_owned(), LayerKind::Top),
     );
     assert_eq!(appearance.blur(), Some(true));
-    assert_eq!(appearance.animation_distance(), None);
+    assert_eq!(appearance.animation(Open).distance(), None);
 
     // a bare string keeps its exact meaning, so it must not match a superstring.
     let config = load_source(

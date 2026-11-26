@@ -292,38 +292,7 @@ pub(crate) fn parse_window_rule_animation(
             }
         };
         let section = format!("window rule animation.{key}");
-        let family_rule = if let Value::Table(fields) = value {
-            let mut patch = WindowAnimationPatch::default();
-            let mut spec = crate::WindowAnimationSpec::default();
-            for_each_field(fields, &section, |field, value| {
-                if field == "enabled" {
-                    return Err(schema_error(format!("unknown {section} field `enabled`")));
-                }
-                parse_effect_field(&field, value, &section, EffectSet::Whole, &mut spec, curves)?;
-                match field.as_str() {
-                    "type" => patch.effect = Some((spec.effect(), spec.slide_fades())),
-                    "scale" => patch.scale = Some(spec.scale()),
-                    "direction" => patch.origin = Some(spec.origin()),
-                    "distance" => patch.distance = Some(spec.distance()),
-                    "duration" => patch.duration = Some(spec.duration()),
-                    "curve" => patch.curve = Some(spec.curve()),
-                    _ => unreachable!("parse_effect_field validated the key"),
-                }
-                Ok(())
-            })?;
-            if patch.is_empty() {
-                return Err(schema_error(format!(
-                    "{section} requires at least one style field"
-                )));
-            }
-            WindowAnimationFamilyRule::Style(patch)
-        } else if !boolean_value(value, &section)? {
-            WindowAnimationFamilyRule::Disabled
-        } else {
-            return Err(schema_error(format!(
-                "{section} must be false or a style table"
-            )));
-        };
+        let family_rule = parse_rule_effect(value, &section, EffectSet::Whole, curves)?;
         rule.set_family(family, family_rule);
         Ok(())
     })?;
@@ -333,6 +302,54 @@ pub(crate) fn parse_window_rule_animation(
         ));
     }
     Ok(rule)
+}
+
+pub(crate) fn parse_layer_rule_effect(
+    value: Value,
+    section: &str,
+    curves: &CurveRegistry,
+) -> mlua::Result<WindowAnimationFamilyRule> {
+    parse_rule_effect(value, section, EffectSet::Translatable, curves)
+}
+
+fn parse_rule_effect(
+    value: Value,
+    section: &str,
+    effects: EffectSet,
+    curves: &CurveRegistry,
+) -> mlua::Result<WindowAnimationFamilyRule> {
+    let Value::Table(fields) = value else {
+        if !boolean_value(value, section)? {
+            return Ok(WindowAnimationFamilyRule::Disabled);
+        }
+        return Err(schema_error(format!(
+            "{section} must be false or a style table"
+        )));
+    };
+    let mut patch = WindowAnimationPatch::default();
+    let mut spec = crate::WindowAnimationSpec::default();
+    for_each_field(fields, section, |field, value| {
+        if field == "enabled" {
+            return Err(schema_error(format!("unknown {section} field `enabled`")));
+        }
+        parse_effect_field(&field, value, section, effects, &mut spec, curves)?;
+        match field.as_str() {
+            "type" => patch.effect = Some((spec.effect(), spec.slide_fades())),
+            "scale" => patch.scale = Some(spec.scale()),
+            "direction" => patch.origin = Some(spec.origin()),
+            "distance" => patch.distance = Some(spec.distance()),
+            "duration" => patch.duration = Some(spec.duration()),
+            "curve" => patch.curve = Some(spec.curve()),
+            _ => unreachable!("parse_effect_field validated the key"),
+        }
+        Ok(())
+    })?;
+    if patch.is_empty() {
+        return Err(schema_error(format!(
+            "{section} requires at least one style field"
+        )));
+    }
+    Ok(WindowAnimationFamilyRule::Style(patch))
 }
 
 /// layer section, which differs from a window section only in refusing

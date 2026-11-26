@@ -88,10 +88,25 @@ impl LayerRecord {
         self.id
     }
 
-    /// whether this record's renderer image is worth keeping
-    fn wants_close_image(&self) -> bool {
-        matches!(self.layer, Layer::Top | Layer::Overlay)
-            && self.appearance.animation() != Some(false)
+    fn animation_rule(
+        &self,
+        family: sweets_config::LayerAnimationFamily,
+    ) -> Result<sweets_config::LayerAnimationOverride, transition::LayerAnimationRefusal> {
+        use transition::LayerAnimationRefusal;
+        let rule = self.appearance.animation(family);
+        if rule.enabled() == Some(false) {
+            return Err(LayerAnimationRefusal::Rule);
+        }
+        if !matches!(self.layer, Layer::Top | Layer::Overlay) {
+            return Err(LayerAnimationRefusal::Layer);
+        }
+        if rule
+            .duration()
+            .is_some_and(sweets_config::AnimationDuration::is_zero)
+        {
+            return Err(LayerAnimationRefusal::ZeroDuration);
+        }
+        Ok(rule)
     }
 }
 

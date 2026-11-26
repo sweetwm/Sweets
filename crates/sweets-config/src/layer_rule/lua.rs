@@ -1,11 +1,12 @@
 use std::{cell::RefCell, rc::Rc};
 
-use mlua::{Lua, MultiValue, Table};
+use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
     AppearancePolicy, BlurIgnoreAlpha, BlurMode, LayerKind, LayerRule, LayerRuleMatcher,
     LayerRulePredicates, PopupAppearancePolicy, SlideOrigin, ViewOpacity,
-    layer_rule::LayerAnimationPolicy,
+    animation::{WindowAnimationFamilyRule, curve::CurveRegistry, lua::parse_layer_rule_effect},
+    layer_rule::{LayerAnimationOverride, LayerAnimationPolicy},
     lua::{Candidate, boolean_value, for_each_field, number_value, schema_error, string_value},
     rule::lua::{parse_clauses, table_value},
     string_match::string_match_value,
@@ -30,7 +31,7 @@ pub(crate) fn install(
                     .ok_or_else(|| schema_error("sweets.layer_rule requires a rule table"))?,
                 "layer rule",
             )?;
-            let rule = parse_rule(table)?;
+            let rule = parse_rule(table, &candidate.borrow().curves)?;
             candidate
                 .borrow_mut()
                 .layer_rule_builder_mut()
@@ -40,7 +41,7 @@ pub(crate) fn install(
     )
 }
 
-fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
+fn parse_rule(table: Table, curves: &CurveRegistry) -> mlua::Result<LayerRule> {
     let mut require = LayerRulePredicates::default();
     let mut exclude = Vec::new();
     let mut opacity = None;
@@ -50,7 +51,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     let mut shadow = None;
     let mut dim_around = None;
     let mut corner_radius = None;
-    let mut animation = None;
+    let mut animation = LayerAnimationPolicy::default();
     let mut animation_direction = None;
     let mut animation_distance = None;
     let mut block_out = crate::appearance::BlockOutOverride::default();
@@ -118,7 +119,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
             Ok(())
         }
         "animation" => {
-            animation = Some(boolean_value(value, "layer rule animation")?);
+            animation = parse_animation(value, curves)?;
             Ok(())
         }
         "animation_direction" => {
@@ -177,7 +178,20 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         block_out,
     )
     .with_dim_around(dim_around);
-    let animation = LayerAnimationPolicy::new(animation, animation_direction, animation_distance);
+    for phase in [&mut animation.open, &mut animation.close] {
+        if animation_direction.is_some() && phase.origin().is_some() {
+            return Err(schema_error(
+                "layer rule animation_direction conflicts with animation.open or animation.close direction",
+            ));
+        }
+        if animation_distance.is_some() && phase.distance().is_some() {
+            return Err(schema_error(
+                "layer rule animation_distance conflicts with animation.open or animation.close distance",
+            ));
+        }
+        phase.patch.origin = phase.origin().or(animation_direction);
+        phase.patch.distance = phase.distance().or(animation_distance);
+    }
     if policy.is_empty()
         && blur_ignore_alpha.is_none()
         && corner_radius.is_none()
@@ -196,6 +210,47 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
         animation,
         popup_policy,
     ))
+}
+
+fn parse_animation(value: Value, curves: &CurveRegistry) -> mlua::Result<LayerAnimationPolicy> {
+    let Value::Table(table) = value else {
+        let phase = LayerAnimationOverride {
+            enabled: Some(boolean_value(value, "layer rule animation")?),
+            ..LayerAnimationOverride::default()
+        };
+        return Ok(LayerAnimationPolicy {
+            open: phase,
+            close: phase,
+        });
+    };
+    let mut policy = LayerAnimationPolicy::default();
+    for_each_field(table, "layer rule animation", |key, value| {
+        let phase = match key.as_str() {
+            "open" => &mut policy.open,
+            "close" => &mut policy.close,
+            _ => {
+                return Err(schema_error(format!(
+                    "unknown layer rule animation field `{key}`"
+                )));
+            }
+        };
+        let section = format!("layer rule animation.{key}");
+        *phase = match parse_layer_rule_effect(value, &section, curves)? {
+            WindowAnimationFamilyRule::Disabled => LayerAnimationOverride {
+                enabled: Some(false),
+                ..LayerAnimationOverride::default()
+            },
+            WindowAnimationFamilyRule::Style(patch) => LayerAnimationOverride {
+                enabled: Some(true),
+                patch,
+            },
+        };
+        Ok(())
+    })?;
+    if policy.is_empty() {
+        return Err(schema_error("layer rule animation requires open or close"));
+    }
+    Ok(policy)
 }
 
 /// parses one layer-rule predicate into `target`.

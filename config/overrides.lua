@@ -458,6 +458,7 @@
 -- https://sweetwm.org/docs/configuration/layer-rules
 --
 -- sweets.layer_rule({ namespace = "rofi", layer = "overlay", opacity = 0.99, blur = true, blur_mode = "scene", blur_ignore_alpha = 0.35 })
+-- sweets.layer_rule({ namespace = "rofi", animation = { open = { type = "fade", duration = 120 }, close = false } })
 -- sweets.layer_rule({ namespace = "matuwall-preview", animation = false })
 -- sweets.layer_rule({ namespace = "sweetshot", animation = false })
 -- sweets.layer_rule({ namespace = "sweetcolor", animation = false })

@@ -6,14 +6,14 @@ use smithay::{
     wayland::shell::wlr_layer::Layer,
 };
 use sweets_config::{
-    SlideDistance, SlideOrigin, WindowAnimationDirection, WindowAnimationDistance,
-    WindowAnimationSpec,
+    LayerAnimationFamily, LayerAnimationOverride, SlideDistance, SlideOrigin,
+    WindowAnimationDirection, WindowAnimationDistance, WindowAnimationSpec,
 };
 use tracing::debug;
 
 use super::{
     LayerAnimationRefusal, LayerOpenTransition, LayerSlideBounds, LayerSlideResolution,
-    LayerSlideRule, SlideTravel, resolve_layer_slide,
+    SlideTravel, resolve_layer_slide,
 };
 use crate::{
     animation::TransitionGeneration,
@@ -43,8 +43,7 @@ pub(crate) struct PendingLayerClose {
     travel: WindowAnimationDistance,
     resolution: LayerSlideResolution,
     distance: SlideDistance,
-    rule_direction: Option<&'static str>,
-    rule_distance: Option<&'static str>,
+    rule: LayerAnimationOverride,
     interrupted_open: bool,
     block_out_from: sweets_config::BlockOutFrom,
 }
@@ -172,7 +171,7 @@ impl LayerScene {
             debug!(
                 layer = ?self.records[index].id,
                 current_layer = ?self.records[index].layer,
-                rule_animation = ?self.records[index].appearance.animation(),
+                rule_animation = ?self.records[index].appearance.animation(LayerAnimationFamily::Close).enabled(),
                 reason = refusal.reason(),
                 "declined a layer close animation"
             );
@@ -192,10 +191,7 @@ impl LayerScene {
         let Some(output) = record.resolved_output.clone() else {
             return;
         };
-        let rule = LayerSlideRule {
-            origin: record.appearance.animation_direction(),
-            distance: record.appearance.animation_distance(),
-        };
+        let rule = record.appearance.animation(LayerAnimationFamily::Close);
         let bounds = LayerSlideBounds::new(outer, &output);
         let resolved = resolve_layer_slide(configured, rule, record.anchor, bounds);
         self.pending_closes.push(PendingLayerClose {
@@ -212,8 +208,7 @@ impl LayerScene {
             travel: resolved.travel,
             resolution: resolved.resolution,
             distance: resolved.distance,
-            rule_direction: rule.origin.map(SlideOrigin::name),
-            rule_distance: rule.distance.map(SlideDistance::kind),
+            rule,
             interrupted_open: offset.is_some(),
             block_out_from: record.appearance.block_out_from(),
         });
@@ -230,11 +225,8 @@ impl LayerScene {
         if geometry.is_none() || record.resolved_output.is_none() {
             return Some(LayerAnimationRefusal::Unplaced);
         }
-        if record.appearance.animation() == Some(false) {
-            return Some(LayerAnimationRefusal::Rule);
-        }
-        if !record.wants_close_image() {
-            return Some(LayerAnimationRefusal::Layer);
+        if let Err(refusal) = record.animation_rule(LayerAnimationFamily::Close) {
+            return Some(refusal);
         }
         if interrupted.is_some_and(|open| open.accepted_offset().is_none()) {
             return Some(LayerAnimationRefusal::Undrawn);
@@ -276,13 +268,18 @@ impl LayerScene {
             output = pending.output_name,
             generation = generation.get(),
             effect = spec.effect().name(),
+            duration_ms = spec.duration().milliseconds(),
+            curve = ?spec.curve(),
+            rule_effect = ?pending.rule.effect(),
+            rule_duration_ms = pending.rule.duration().map(|duration| duration.milliseconds()),
+            rule_curve = ?pending.rule.curve(),
             slide_fades = spec.slide_fades(),
             direction = travel.direction,
             origin = pending.resolution.name(),
             distance = travel.distance,
             distance_origin = travel.distance_origin,
-            rule_direction = pending.rule_direction,
-            rule_distance = pending.rule_distance,
+            rule_direction = pending.rule.origin().map(SlideOrigin::name),
+            rule_distance = pending.rule.distance().map(SlideDistance::kind),
             interrupted_open = pending.interrupted_open,
             frozen = ?pending.outer,
             "started a layer close animation"
@@ -415,19 +412,16 @@ impl LayerScene {
         &self,
         record: &crate::shell::layer::LayerRecord,
     ) -> SceneViewImage {
-        if self.close_spec.is_none() || !record.wants_close_image() {
-            return SceneViewImage::Unrelated;
-        }
         let image = ImageId::Layer(record.id());
-        let outgoing = self.closing.iter().any(|close| close.id() == record.id())
-            || self
-                .pending_closes
-                .iter()
-                .any(|pending| pending.id() == record.id());
-        if outgoing {
+        // An outgoing image keeps its owner even if the remapped root now opts out.
+        if self.close_holds_image(record.id()) {
             SceneViewImage::Retain(image)
-        } else {
+        } else if self.close_spec.is_some()
+            && record.animation_rule(LayerAnimationFamily::Close).is_ok()
+        {
             SceneViewImage::Refresh(image)
+        } else {
+            SceneViewImage::Unrelated
         }
     }
 }

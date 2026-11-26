@@ -2,15 +2,11 @@
 
 use std::time::Duration;
 
-use smithay::{
-    reexports::wayland_server::protocol::wl_surface::WlSurface, wayland::shell::wlr_layer::Layer,
-};
-use sweets_config::{LayerAnimationSpec, SlideDistance, SlideOrigin};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use sweets_config::{LayerAnimationFamily, LayerAnimationSpec, SlideDistance, SlideOrigin};
 use tracing::debug;
 
-use super::{
-    LayerAnimationRefusal, LayerSlideBounds, LayerSlideRule, SlideTravel, resolve_layer_slide,
-};
+use super::{LayerAnimationRefusal, LayerSlideBounds, SlideTravel, resolve_layer_slide};
 use crate::shell::layer::LayerScene;
 use crate::{
     animation::TransitionGeneration,
@@ -102,20 +98,17 @@ impl LayerScene {
         &self,
         surface: &WlSurface,
     ) -> Option<LayerAnimationRefusal> {
-        let record = self
+        let Some(record) = self
             .records
             .iter()
-            .find(|record| record.surface.wl_surface() == surface)?;
+            .find(|record| record.surface.wl_surface() == surface)
+        else {
+            return Some(LayerAnimationRefusal::Unplaced);
+        };
         if !record.mapped || record.geometry.is_none() || record.resolved_output.is_none() {
             return Some(LayerAnimationRefusal::Unplaced);
         }
-        if record.appearance.animation() == Some(false) {
-            return Some(LayerAnimationRefusal::Rule);
-        }
-        if !matches!(record.layer, Layer::Top | Layer::Overlay) {
-            return Some(LayerAnimationRefusal::Layer);
-        }
-        None
+        record.animation_rule(LayerAnimationFamily::Open).err()
     }
 
     pub(crate) fn begin_open_transition(
@@ -140,10 +133,7 @@ impl LayerScene {
         };
         let output_name = output.name();
         let anchor = record.anchor;
-        let rule = LayerSlideRule {
-            origin: record.appearance.animation_direction(),
-            distance: record.appearance.animation_distance(),
-        };
+        let rule = record.appearance.animation(LayerAnimationFamily::Open);
         let resolved =
             resolve_layer_slide(spec, rule, anchor, LayerSlideBounds::new(geometry, output));
         let spec = resolved.spec;
@@ -166,13 +156,18 @@ impl LayerScene {
             output = output_name,
             generation = generation.get(),
             effect = spec.effect().name(),
+            duration_ms = spec.duration().milliseconds(),
+            curve = ?spec.curve(),
+            rule_effect = ?rule.effect(),
+            rule_duration_ms = rule.duration().map(|duration| duration.milliseconds()),
+            rule_curve = ?rule.curve(),
             slide_fades = spec.slide_fades(),
             direction = travel.direction,
             origin = resolved.resolution.name(),
             distance = travel.distance,
             distance_origin = travel.distance_origin,
-            rule_direction = rule.origin.map(SlideOrigin::name),
-            rule_distance = rule.distance.map(SlideDistance::kind),
+            rule_direction = rule.origin().map(SlideOrigin::name),
+            rule_distance = rule.distance().map(SlideDistance::kind),
             anchor = ?anchor,
             "started a layer open animation"
         );

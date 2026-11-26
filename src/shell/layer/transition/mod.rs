@@ -2,8 +2,8 @@
 
 use smithay::{output::Output, wayland::shell::wlr_layer::Anchor};
 use sweets_config::{
-    LayerAnimationSpec, SlideDistance, SlideOrigin, WindowAnimationDirection,
-    WindowAnimationDistance, WindowAnimationSpec, WindowAnimationType,
+    LayerAnimationOverride, LayerAnimationSpec, SlideDistance, SlideOrigin,
+    WindowAnimationDirection, WindowAnimationDistance, WindowAnimationSpec, WindowAnimationType,
 };
 
 use crate::layout::LayoutRect;
@@ -21,6 +21,7 @@ pub(crate) enum LayerAnimationRefusal {
     Layer,
     Rule,
     Disabled,
+    ZeroDuration,
     Undrawn,
     Outgoing,
 }
@@ -32,6 +33,7 @@ impl LayerAnimationRefusal {
             Self::Layer => "the surface is not on the top or overlay layer",
             Self::Rule => "a layer_rule turned this surface's animation off",
             Self::Disabled => "layer_close is disabled or has a zero duration",
+            Self::ZeroDuration => "a layer_rule set the animation duration to zero",
             Self::Undrawn => "the surface left before its open animation drew a frame",
             Self::Outgoing => "a close for this surface is already travelling",
         }
@@ -75,13 +77,6 @@ impl LayerSlideResolution {
     }
 }
 
-/// the `layer_rule` overrides one record contributes to its own slide
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) struct LayerSlideRule {
-    pub(super) origin: Option<SlideOrigin>,
-    pub(super) distance: Option<SlideDistance>,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct LayerSlideBounds {
     surface: LayoutRect,
@@ -121,14 +116,11 @@ pub(super) struct ResolvedLayerSlide {
 /// its geometry
 pub(super) fn resolve_layer_slide(
     spec: LayerAnimationSpec,
-    rule: LayerSlideRule,
+    rule: LayerAnimationOverride,
     anchor: Anchor,
     bounds: LayerSlideBounds,
 ) -> ResolvedLayerSlide {
-    let spec = rule.origin.map_or(spec, |origin| spec.with_origin(origin));
-    let spec = rule
-        .distance
-        .map_or(spec, |distance| spec.with_distance(distance));
+    let spec = rule.apply(spec);
     let edge = anchor_direction(anchor);
     let resolution = match spec.origin() {
         SlideOrigin::Fixed(_) => LayerSlideResolution::Fixed,
