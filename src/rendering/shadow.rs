@@ -12,7 +12,7 @@ use smithay::{
     utils::{Buffer, Logical, Physical, Rectangle, Scale, Transform, user_data::UserDataMap},
 };
 
-use super::{geometry::physical_rect_from_precise_rounded_edges, rounding::fill_uniforms};
+use super::{geometry::physical_rect_from_precise_rounded_edges, gradient::fill_uniforms};
 use crate::shell::BorderFill;
 
 #[derive(Debug)]

@@ -8,6 +8,7 @@ mod settings;
 mod watch;
 mod worker;
 
+pub(crate) use settings::ipc_gradient_space;
 pub(crate) use watch::{ConfigWatchEvent, ConfigWatcher};
 pub(crate) use worker::{ReloadResult, ReloadWorker};
 

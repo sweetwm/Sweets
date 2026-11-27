@@ -50,6 +50,8 @@ mod feedback;
 #[cfg(test)]
 mod framebuffer_effect_contract;
 mod geometry;
+mod gradient;
+pub(crate) use gradient::sample_gradient_segment;
 mod opening;
 mod optimized_source;
 mod primary;

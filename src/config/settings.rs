@@ -107,7 +107,17 @@ fn paint(value: BorderPaint) -> ConfigPaint {
         stops => ConfigPaint::Gradient {
             stops: stops.iter().map(|color| color.to_hex()).collect(),
             angle: value.angle(),
+            space: ipc_gradient_space(value.space()),
         },
+    }
+}
+
+pub(crate) fn ipc_gradient_space(space: sweets_config::GradientSpace) -> sweets_ipc::GradientSpace {
+    use sweets_config::GradientSpace;
+    match space {
+        GradientSpace::Srgb => sweets_ipc::GradientSpace::Srgb,
+        GradientSpace::Linear => sweets_ipc::GradientSpace::Linear,
+        GradientSpace::Oklab => sweets_ipc::GradientSpace::Oklab,
     }
 }
 
@@ -135,18 +145,28 @@ mod tests {
         };
         for value in [
             r##""#1209Af8E""##,
-            r##"{"#1209Af8E", angle = 72}"##,
+            r##"{"#1209Af8E", angle = 72, space = "oklab"}"##,
             r##"{"#1209Af8E", "#ab005FC3", angle = 137}"##,
+            r##"{"#1209Af8E", "#ab005FC3", angle = 137, space = "oklab"}"##,
+            r##"{"#1209Af8E", "#ab005FC3", angle = 137, space = "linear"}"##,
         ] {
             let original = parse(value);
             let lua = match paint(original) {
                 ConfigPaint::Solid(color) => format!("{color:?}"),
-                ConfigPaint::Gradient { stops, angle } => {
+                ConfigPaint::Gradient {
+                    stops,
+                    angle,
+                    space,
+                } => {
                     let stops = stops
                         .iter()
                         .map(|stop| format!("{stop:?}"))
                         .collect::<Vec<_>>();
-                    format!("{{ {}, angle = {angle} }}", stops.join(", "))
+                    let space = serde_json::to_string(&space).expect("serialize space");
+                    format!(
+                        "{{ {}, angle = {angle}, space = {space} }}",
+                        stops.join(", ")
+                    )
                 }
             };
             assert_eq!(parse(&lua), original, "exported as {lua}");

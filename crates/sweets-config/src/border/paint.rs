@@ -1,11 +1,33 @@
 use crate::Rgba;
 
-/// one border colour: a single colour, or an evenly spaced linear gradient
+/// color space used to interpolate a paint's stops
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum GradientSpace {
+    #[default]
+    Srgb,
+    Linear,
+    Oklab,
+}
+
+impl GradientSpace {
+    pub(crate) const ALL: [Self; 3] = [Self::Srgb, Self::Linear, Self::Oklab];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Srgb => "srgb",
+            Self::Linear => "linear",
+            Self::Oklab => "oklab",
+        }
+    }
+}
+
+/// one color or a gradient with evenly spaced stops
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BorderPaint {
     stops: [Rgba; Self::MAX_STOPS],
     count: u8,
     angle: u16,
+    space: GradientSpace,
 }
 
 impl BorderPaint {
@@ -21,12 +43,13 @@ impl BorderPaint {
             stops: [color; Self::MAX_STOPS],
             count: 1,
             angle: 0,
+            space: GradientSpace::Srgb,
         }
     }
 
     /// a gradient over `stops`, travelling `angle` degrees clockwise from left
     /// to right
-    pub(crate) fn gradient(stops: &[Rgba], angle: u16) -> Option<Self> {
+    pub(crate) fn gradient(stops: &[Rgba], angle: u16, space: GradientSpace) -> Option<Self> {
         if stops.is_empty() || stops.len() > Self::MAX_STOPS || angle > Self::MAX_ANGLE {
             return None;
         }
@@ -38,6 +61,7 @@ impl BorderPaint {
             stops: [last; Self::MAX_STOPS],
             count: stops.len() as u8,
             angle,
+            space,
         };
         paint.stops[..stops.len()].copy_from_slice(stops);
         Some(paint)
@@ -51,6 +75,10 @@ impl BorderPaint {
     /// degrees clockwise from left-to-right. Meaningless for a solid colour
     pub fn angle(self) -> u16 {
         self.angle
+    }
+
+    pub fn space(self) -> GradientSpace {
+        self.space
     }
 
     /// whether this paint is one colour rather than a gradient
@@ -67,7 +95,7 @@ impl Default for BorderPaint {
 
 #[cfg(test)]
 mod tests {
-    use super::BorderPaint;
+    use super::{BorderPaint, GradientSpace};
     use crate::Rgba;
 
     const RED: Rgba = Rgba::new(0xff, 0, 0, 0xff);
@@ -81,17 +109,20 @@ mod tests {
     }
 
     #[test]
-    fn a_gradient_keeps_its_stops_and_angle() {
-        let paint = BorderPaint::gradient(&[RED, BLUE], 45).expect("two stops are accepted");
+    fn a_gradient_keeps_its_stops_angle_and_space() {
+        let paint = BorderPaint::gradient(&[RED, BLUE], 45, GradientSpace::Oklab)
+            .expect("two stops are accepted");
         assert!(!paint.is_solid());
         assert_eq!(paint.stops(), &[RED, BLUE]);
         assert_eq!(paint.angle(), 45);
+        assert_eq!(paint.space(), GradientSpace::Oklab);
     }
 
     #[test]
     fn out_of_range_stop_counts_and_angles_are_rejected() {
-        assert!(BorderPaint::gradient(&[], 0).is_none());
-        assert!(BorderPaint::gradient(&[RED; BorderPaint::MAX_STOPS + 1], 0).is_none());
-        assert!(BorderPaint::gradient(&[RED, BLUE], 360).is_none());
+        let space = GradientSpace::default();
+        assert!(BorderPaint::gradient(&[], 0, space).is_none());
+        assert!(BorderPaint::gradient(&[RED; BorderPaint::MAX_STOPS + 1], 0, space).is_none());
+        assert!(BorderPaint::gradient(&[RED, BLUE], 360, space).is_none());
     }
 }

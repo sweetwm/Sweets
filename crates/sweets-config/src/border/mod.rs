@@ -2,7 +2,7 @@ pub(crate) mod lua;
 mod paint;
 mod rule;
 
-pub use paint::BorderPaint;
+pub use paint::{BorderPaint, GradientSpace};
 pub use rule::{BorderOverride, BorderWidthOverride};
 
 use crate::Rgba;
