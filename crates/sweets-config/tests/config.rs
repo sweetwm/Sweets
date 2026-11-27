@@ -5,9 +5,10 @@ use sweets_config::{
     BindingScroll, BindingTrigger, ClickMethod, ColumnSide, ColumnTarget, Config, ConfigErrorKind,
     CornerRadius, CycleDirection, Direction, Edges, FocusUrgentFallback, FollowFocusBehavior,
     InputEnabled, InputSelector, LayoutKind, LayoutResetScope, MasterCountChange, MasterPosition,
-    ModKey, MonitorSelector, MonitorTransform, NewWindowPlacement, RecentWindowsScope, ResizeAxis,
-    ResizeDirection, ResizeMode, ScrollButton, ScrollDirection, ScrollMethod, SpecialName,
-    SwitchTrigger, TapButtonMap, WorkspaceMode, load_source,
+    ModKey, MonitorAlignment, MonitorPosition, MonitorSelector, MonitorTransform,
+    NewWindowPlacement, RecentWindowsScope, ResizeAxis, ResizeDirection, ResizeMode, ScrollButton,
+    ScrollDirection, ScrollMethod, SpecialName, SwitchTrigger, TapButtonMap, WorkspaceMode,
+    load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -2127,7 +2128,10 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     );
     assert_eq!(loaded.monitor_rules().len(), 2);
     assert_eq!(loaded.monitor_rules()[0].connector(), Some("DP-1"));
-    assert_eq!(loaded.monitor_rules()[0].position(), Some((-2560, 0)));
+    assert_eq!(
+        loaded.monitor_rules()[0].position(),
+        Some(&MonitorPosition::Absolute((-2560, 0)))
+    );
     let mode = loaded.monitor_rules()[0].mode().expect("configured mode");
     let mode = mode
         .exact()
@@ -2159,7 +2163,10 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         Some(AdaptiveSyncMode::Always)
     );
     assert_eq!(loaded.monitor_rules()[1].connector(), Some("eDP-1"));
-    assert_eq!(loaded.monitor_rules()[1].position(), Some((0, 320)));
+    assert_eq!(
+        loaded.monitor_rules()[1].position(),
+        Some(&MonitorPosition::Absolute((0, 320)))
+    );
     assert_eq!(loaded.monitor_rules()[1].enabled(), Some(false));
     assert_eq!(loaded.monitor_rules()[1].adaptive_sync(), None);
     let panel = loaded.monitor_rules()[1].style();
@@ -2195,6 +2202,62 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(sixth.style().window().corner_radius().is_some());
     assert_eq!(sixth.style().gaps(), Default::default());
     Ok(())
+}
+
+#[test]
+fn monitor_positions_accept_relative_selectors_and_reject_cycles() {
+    let config = load_source(
+        source(),
+        br#"
+        sweets.monitor("DP-2", {
+            position = { right_of = { make = "DEL", serial = "A" }, align = "center" },
+        })
+    "#,
+    )
+    .expect("relative monitor position");
+    let Some(MonitorPosition::Relative {
+        anchor: MonitorSelector::Description(anchor),
+        direction: Direction::Right,
+        align: MonitorAlignment::Center,
+    }) = config.monitor_rules()[0].position()
+    else {
+        panic!("typed relative monitor position")
+    };
+    assert_eq!((anchor.make(), anchor.serial()), (Some("DEL"), Some("A")));
+
+    let invalid: &[(&[u8], &str)] = &[
+        (
+            br#"sweets.monitor("A", { position = { left_of = "A" } })"#,
+            "cannot reference itself",
+        ),
+        (
+            br#"
+            sweets.monitor("A", { position = { right_of = "B" } })
+            sweets.monitor("B", { position = { left_of = "A" } })
+        "#,
+            "monitor position cycle: A -> B -> A",
+        ),
+        (
+            br#"sweets.monitor("A", { position = { right_of = "B", below = "C" } })"#,
+            "exactly one direction",
+        ),
+        (
+            br#"sweets.monitor("A", { position = { right_of = "B", align = "middle" } })"#,
+            "align must be",
+        ),
+        (
+            br#"sweets.monitor("A", { position = { right_of = "*" } })"#,
+            "cannot reference the fallback rule",
+        ),
+        (
+            br#"sweets.monitor("*", { position = { right_of = "B" } })"#,
+            "fallback monitor rule may not set",
+        ),
+    ];
+    for &(text, expected) in invalid {
+        let error = load_source(source(), text).expect_err("invalid monitor position");
+        assert!(error.to_string().contains(expected), "{error}");
+    }
 }
 
 #[test]

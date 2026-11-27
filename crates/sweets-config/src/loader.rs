@@ -1065,7 +1065,10 @@ mod tests {
         assert_eq!(config.startup_commands()[0].program(), "system-command");
         assert_eq!(config.startup_commands()[1].program(), "user-command");
         assert_eq!(config.monitor_rules().len(), 1);
-        assert_eq!(config.monitor_rules()[0].position(), Some((100, 0)));
+        assert_eq!(
+            config.monitor_rules()[0].position(),
+            Some(&crate::MonitorPosition::Absolute((100, 0)))
+        );
         assert_eq!(config.monitor_rules()[0].enabled(), None);
         assert_eq!(config.workspace_rules().len(), 1);
         assert_eq!(

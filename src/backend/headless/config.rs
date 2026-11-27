@@ -2,7 +2,7 @@ use super::HeadlessBackend;
 use crate::{
     backend::{
         BackendOutputConfigError,
-        output_config::{logical_output_size, smithay_transform},
+        output_config::{ConnectedOutput, logical_output_size, smithay_transform},
     },
     desktop::{
         OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
@@ -33,7 +33,12 @@ impl HeadlessBackend {
                 Ok(OutputPlacementInput::new(output.output.name(), size))
             })
             .collect::<Result<Vec<_>, OutputPlacementError>>()?;
-        resolve_output_placements(inputs, rules)
+        let connected = self.connected_for_resolution();
+        resolve_output_placements(
+            inputs,
+            rules,
+            connected.iter().map(ConnectedOutput::monitor_identity),
+        )
     }
 
     fn transform_for(

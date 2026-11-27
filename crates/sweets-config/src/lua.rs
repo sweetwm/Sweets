@@ -200,7 +200,7 @@ pub(crate) fn evaluate_layers(
             .exec()
             .map_err(|error| invalid(path, error))?;
     }
-    let config = finish_candidate(&candidate, backend, |layer| {
+    let config = finish_candidate(&candidate, backend, last_path, |layer| {
         sources
             .get(layer)
             .map(|(path, _)| *path)
@@ -352,7 +352,7 @@ fn evaluate_file_roots(
         .last()
         .map(std::path::PathBuf::as_path)
         .unwrap_or(first_path);
-    let config = finish_candidate(&candidate, backend, |layer| {
+    let config = finish_candidate(&candidate, backend, fallback, |layer| {
         root_paths
             .get(layer)
             .map(std::path::PathBuf::as_path)
@@ -430,6 +430,7 @@ fn sandbox() -> mlua::Result<Lua> {
 fn finish_candidate<'a>(
     candidate: &Rc<RefCell<Candidate>>,
     backend: crate::ConfigBackend,
+    last_path: &Path,
     layer_path: impl Fn(usize) -> &'a Path,
 ) -> Result<Config, ConfigError> {
     let mut candidate = candidate.borrow_mut();
@@ -460,6 +461,9 @@ fn finish_candidate<'a>(
     let (environment, startup_commands) = session.finish();
     candidate.config.set_session(environment, startup_commands);
     let output = std::mem::take(&mut candidate.output_builder);
+    output
+        .validate_positions()
+        .map_err(|error| invalid(last_path, error))?;
     let (monitor_rules, workspace_rules) = output.finish();
     candidate
         .config

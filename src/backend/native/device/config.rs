@@ -108,7 +108,12 @@ impl NativeDrmDevice {
                         rules
                             .iter()
                             .find(|rule| rule.connector() == Some(candidate.name.as_str()))
-                            .and_then(sweets_config::MonitorRule::position)
+                            .and_then(|rule| match rule.position() {
+                                Some(sweets_config::MonitorPosition::Absolute(position)) => {
+                                    Some(*position)
+                                }
+                                _ => None,
+                            })
                             .unwrap_or_default()
                     },
                     |output| {

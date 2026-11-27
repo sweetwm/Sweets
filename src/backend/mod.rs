@@ -341,12 +341,13 @@ impl Backend {
         &self,
         rules: &[sweets_config::MonitorRule],
     ) -> Result<Vec<OutputPlacement>, OutputPlacementError> {
-        let inputs = match self {
-            Self::Nested(backend) => backend.placement_inputs(),
-            Self::Headless(backend) => return backend.monitor_placements(rules),
-            Self::Native(backend) => backend.placement_inputs(),
-        };
-        resolve_output_placements(inputs, rules)
+        match self {
+            Self::Nested(backend) => {
+                resolve_output_placements(backend.placement_inputs(), rules, std::iter::empty())
+            }
+            Self::Headless(backend) => backend.monitor_placements(rules),
+            Self::Native(backend) => backend.current_placements(),
+        }
     }
 
     pub(crate) fn apply_output_placements(&mut self, placements: &[OutputPlacement]) -> bool {
@@ -758,7 +759,13 @@ fn nested_monitor_candidate(
         .filter(|output| output.enabled)
         .map(|output| OutputPlacementInput::new(output.name.clone(), output.logical_size()))
         .collect();
-    let placements = resolve_output_placements(inputs, &resolved.rules)
-        .map_err(BackendOutputConfigError::Placement)?;
+    let placements = resolve_output_placements(
+        inputs,
+        &resolved.rules,
+        connected
+            .iter()
+            .map(output_config::ConnectedOutput::monitor_identity),
+    )
+    .map_err(BackendOutputConfigError::Placement)?;
     Ok((resolved.desired, placements))
 }

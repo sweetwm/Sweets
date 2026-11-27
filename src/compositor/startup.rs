@@ -13,7 +13,6 @@ use crate::{
     capture::CaptureEngine,
     config::{ActiveConfig, ConfigWatcher, ReloadWorker},
     cursor::{CursorThemeState, CursorWorker},
-    desktop::resolve_output_placements,
     ipc::IpcServer,
     notify::{ConfigErrorBarContent, NotifyResult, NotifyWorker},
     protocol::State,
@@ -224,9 +223,9 @@ impl Runtime {
                     config.native(),
                 )
                 .context("creating the native backend foundation")?;
-                let placements =
-                    resolve_output_placements(backend.placement_inputs(), config.monitor_rules())
-                        .context("resolving configured output positions")?;
+                let placements = backend
+                    .current_placements()
+                    .context("resolving configured output positions")?;
                 backend.apply_output_placements(&placements);
                 compositor.replace_startup_focus_output(
                     backend.startup_focus_output(config.monitor_rules()),

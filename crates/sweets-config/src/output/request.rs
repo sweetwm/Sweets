@@ -1,6 +1,26 @@
 //! the typed values a monitor rule asks for
 
-use super::{FRACTIONAL_SCALE_DENOMINATOR, MODE_DIMENSION_MAX};
+use super::{FRACTIONAL_SCALE_DENOMINATOR, MODE_DIMENSION_MAX, MonitorSelector};
+
+/// Logical placement of a monitor in the desktop.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MonitorPosition {
+    Absolute((i32, i32)),
+    Relative {
+        anchor: MonitorSelector,
+        direction: crate::Direction,
+        align: MonitorAlignment,
+    },
+}
+
+/// Alignment along the shared edge of two monitors.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum MonitorAlignment {
+    #[default]
+    Start,
+    Center,
+    End,
+}
 
 /// advertised physical mode requested for one connector
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

@@ -875,25 +875,31 @@ mod tests {
                 hdr_supported: false,
             },
         ];
-        let configured = rules(
-            br#"
-                sweets.monitor("DP-1", { position = { 0, 0 } })
-                sweets.monitor("DP-2", { scale = 1.5, transform = "90" })
-            "#,
-        );
-        let desired = resolve_desired_outputs(&connected, &configured, PanelPolicy::Unchanged)
-            .unwrap_or_default()
-            .desired;
-        let placements = resolve_output_placements(
-            desired
-                .iter()
-                .map(|output| OutputPlacementInput::new(output.name.clone(), output.logical_size()))
-                .collect(),
-            &configured,
-        )
-        .unwrap_or_default();
-        assert_eq!(placements[0].location(), (0, 0));
-        assert_eq!(placements[1].location(), (1920, 0));
+        for (scale, expected_x) in [(1.0, 1920), (1.5, 1280)] {
+            let source = format!(
+                r#"
+                    sweets.monitor("DP-1", {{ position = {{ 0, 90 }}, scale = {scale} }})
+                    sweets.monitor("DP-2", {{ position = {{ right_of = "DP-1" }}, scale = 1.5, transform = "90" }})
+                "#,
+            );
+            let configured = rules(source.as_bytes());
+            let desired = resolve_desired_outputs(&connected, &configured, PanelPolicy::Unchanged)
+                .expect("desired output sizes")
+                .desired;
+            let placements = resolve_output_placements(
+                desired
+                    .iter()
+                    .map(|output| {
+                        OutputPlacementInput::new(output.name.clone(), output.logical_size())
+                    })
+                    .collect(),
+                &configured,
+                connected.iter().map(ConnectedOutput::monitor_identity),
+            )
+            .expect("relative placement from scaled geometry");
+            assert_eq!(placements[0].location(), (0, 90));
+            assert_eq!(placements[1].location(), (expected_x, 90));
+        }
 
         let overlapping = rules(
             br#"
@@ -917,6 +923,7 @@ mod tests {
                     })
                     .collect(),
                 &overlapping,
+                connected.iter().map(ConnectedOutput::monitor_identity),
             ),
             Err(OutputPlacementError::Overlap { .. })
         ));
