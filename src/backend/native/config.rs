@@ -13,11 +13,20 @@ use crate::{
 };
 
 impl NativeBackend {
-    pub(crate) fn placement_inputs(&self) -> Vec<OutputPlacementInput> {
-        self.outputs()
+    pub(crate) fn current_placements(
+        &self,
+    ) -> Result<Vec<OutputPlacement>, crate::desktop::OutputPlacementError> {
+        let connected = self.connected_for_resolution();
+        let inputs = self
+            .outputs()
             .into_iter()
             .map(|(output, size)| OutputPlacementInput::new(output.name(), (size.w, size.h)))
-            .collect()
+            .collect();
+        crate::desktop::resolve_output_placements(
+            inputs,
+            &self.effective_monitor_rules(),
+            connected.iter().map(ConnectedOutput::monitor_identity),
+        )
     }
 
     pub(crate) fn apply_output_placements(&mut self, placements: &[OutputPlacement]) -> bool {
@@ -84,11 +93,11 @@ impl NativeBackend {
     ) -> Result<bool, NativeBackendError> {
         let previous_rules = self.effective_monitor_rules();
         let previous_handles = self.output_handles();
-        let resolved =
-            resolve_desired_outputs(&self.connected_outputs()?, rules, self.panel_policy)?;
+        let connected = self.connected_outputs()?;
+        let resolved = resolve_desired_outputs(&connected, rules, self.panel_policy)?;
         let desired = resolved.desired;
         self.reject_forced_hdr(&desired)?;
-        let placements = placements_for(&desired, &resolved.rules)?;
+        let placements = placements_for(&desired, &resolved.rules, &connected)?;
         for device in self.devices.values() {
             device.validate_crtc_allocation(&desired)?;
         }
@@ -163,8 +172,8 @@ impl NativeBackend {
         &self,
         rules: &[sweets_config::MonitorRule],
     ) -> Result<(), NativeBackendError> {
-        let resolved =
-            resolve_desired_outputs(&self.connected_outputs()?, rules, self.panel_policy)?;
+        let connected = self.connected_outputs()?;
+        let resolved = resolve_desired_outputs(&connected, rules, self.panel_policy)?;
         self.reject_forced_hdr(&resolved.desired)?;
         for desired in &resolved.desired {
             if let Some(budget) = desired.max_render_time {
@@ -182,7 +191,7 @@ impl NativeBackend {
                 }
             }
         }
-        placements_for(&resolved.desired, &resolved.rules)?;
+        placements_for(&resolved.desired, &resolved.rules, &connected)?;
         for device in self.devices.values() {
             device.validate_crtc_allocation(&resolved.desired)?;
         }
@@ -327,9 +336,9 @@ impl NativeBackend {
         rules: &[sweets_config::MonitorRule],
         preserved_handles: &HashMap<String, Output>,
     ) -> Result<(), NativeBackendError> {
-        let resolved =
-            resolve_desired_outputs(&self.connected_outputs()?, rules, self.panel_policy)?;
-        let placements = placements_for(&resolved.desired, &resolved.rules)?;
+        let connected = self.connected_outputs()?;
+        let resolved = resolve_desired_outputs(&connected, rules, self.panel_policy)?;
+        let placements = placements_for(&resolved.desired, &resolved.rules, &connected)?;
         self.rebuild_to(&resolved.desired, Some(preserved_handles))?;
         self.apply_desired_output_states(&resolved.desired)?;
         self.apply_output_placements(&placements);
@@ -394,13 +403,9 @@ impl NativeBackend {
                             %error,
                             "configured monitor rules leave no recovery output; enabling backend defaults"
                         );
-                        let resolved = resolve_desired_outputs(
-                            &self.connected_outputs()?,
-                            &[],
-                            self.panel_policy,
-                        )?;
+                        let resolved = resolve_desired_outputs(&connected, &[], self.panel_policy)?;
                         let desired = resolved.desired;
-                        let placements = placements_for(&desired, &[])?;
+                        let placements = placements_for(&desired, &[], &connected)?;
                         let changed = self.rebuild_to(&desired, None)?;
                         let state_changed = self.apply_desired_output_states(&desired)?;
                         let changed =
@@ -516,13 +521,18 @@ fn adaptive_sync_enabled(mode: sweets_config::AdaptiveSyncMode, eligible: bool) 
 fn placements_for(
     desired: &[DesiredOutputState],
     rules: &[sweets_config::MonitorRule],
+    connected: &[ConnectedOutput],
 ) -> Result<Vec<OutputPlacement>, crate::desktop::OutputPlacementError> {
     let inputs = desired
         .iter()
         .filter(|output| output.enabled)
         .map(|output| OutputPlacementInput::new(output.name.clone(), output.logical_size()))
         .collect();
-    crate::desktop::resolve_output_placements(inputs, rules)
+    crate::desktop::resolve_output_placements(
+        inputs,
+        rules,
+        connected.iter().map(ConnectedOutput::monitor_identity),
+    )
 }
 
 fn merge_monitor_rules(

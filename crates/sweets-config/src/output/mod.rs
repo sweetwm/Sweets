@@ -5,8 +5,8 @@ pub use render_time::MaxRenderTime;
 mod selector;
 
 pub use request::{
-    AdaptiveSyncMode, MonitorMode, MonitorModeRequest, MonitorScale, MonitorScaleRequest,
-    MonitorTransform, RefreshRate, RgbRange, SdrBrightness,
+    AdaptiveSyncMode, MonitorAlignment, MonitorMode, MonitorModeRequest, MonitorPosition,
+    MonitorScale, MonitorScaleRequest, MonitorTransform, RefreshRate, RgbRange, SdrBrightness,
 };
 pub use selector::{
     MonitorDescription, MonitorIdentity, MonitorSelector, applicable_monitor_rule,
@@ -26,7 +26,7 @@ pub const FRACTIONAL_SCALE_DENOMINATOR: u16 = 120;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MonitorRule {
     selector: MonitorSelector,
-    position: Option<(i32, i32)>,
+    position: Option<MonitorPosition>,
     mode: Option<MonitorModeRequest>,
     refresh: Option<RefreshRate>,
     scale: Option<MonitorScaleRequest>,
@@ -68,7 +68,7 @@ impl MonitorRule {
         };
         Self::with_selector(
             MonitorSelector::Connector(name),
-            position,
+            position.map(MonitorPosition::Absolute),
             mode,
             refresh_millihertz,
             scale,
@@ -80,7 +80,7 @@ impl MonitorRule {
     /// creates a fully typed monitor rule for any selector
     pub fn with_selector(
         selector: MonitorSelector,
-        position: Option<(i32, i32)>,
+        position: Option<MonitorPosition>,
         mode: Option<MonitorModeRequest>,
         refresh_millihertz: Option<i32>,
         scale: Option<MonitorScaleRequest>,
@@ -216,9 +216,9 @@ impl MonitorRule {
         self.selector.connector()
     }
 
-    /// requested logical `(x, y)` position
-    pub fn position(&self) -> Option<(i32, i32)> {
-        self.position
+    /// Requested absolute or relative logical placement.
+    pub fn position(&self) -> Option<&MonitorPosition> {
+        self.position.as_ref()
     }
 
     /// requested advertised physical mode, or backend policy when omitted
@@ -379,6 +379,14 @@ impl OutputBuilder {
         if rule.selector.connector().is_some_and(str::is_empty) {
             return Err("monitor name must not be empty".to_owned());
         }
+        if let Some(MonitorPosition::Relative { anchor, .. }) = rule.position()
+            && anchor == rule.selector()
+        {
+            return Err(format!(
+                "monitor position for `{}` cannot reference itself",
+                describe(rule.selector())
+            ));
+        }
         if !self.layer_monitors.insert(rule.selector.clone()) {
             return Err(format!(
                 "duplicate monitor rule `{}`",
@@ -463,6 +471,37 @@ impl OutputBuilder {
     pub(crate) fn begin_layer(&mut self) {
         self.layer_monitors.clear();
         self.layer_workspaces.clear();
+    }
+
+    pub(crate) fn validate_positions(&self) -> Result<(), String> {
+        let edges: std::collections::HashMap<_, _> = self
+            .monitors
+            .iter()
+            .filter_map(|rule| {
+                let MonitorPosition::Relative { anchor, .. } = rule.position()? else {
+                    return None;
+                };
+                Some((rule.connector()?, anchor.connector()?))
+            })
+            .collect();
+        for rule in &self.monitors {
+            let Some(mut name) = rule.connector() else {
+                continue;
+            };
+            let mut path = Vec::new();
+            while let Some(&next) = edges.get(name) {
+                if let Some(first) = path.iter().position(|&seen| seen == name) {
+                    path.push(name);
+                    return Err(format!(
+                        "monitor position cycle: {}",
+                        path[first..].join(" -> ")
+                    ));
+                }
+                path.push(name);
+                name = next;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn finish(self) -> (Arc<[MonitorRule]>, Arc<[WorkspaceRule]>) {

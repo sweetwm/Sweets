@@ -114,6 +114,7 @@
 --     window = { corner_radius = 6 },
 --     scrolling = { column_width = 0.333, column_widths = { 0.25, 0.333, 0.5 } },
 -- })
+-- sweets.monitor("DP-2", { position = { right_of = "DP-1", align = "center" } })
 
 -- === Workspaces === --
 -- https://sweetwm.org/docs/configuration/workspaces

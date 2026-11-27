@@ -1,5 +1,10 @@
 use std::{error::Error, fmt};
 
+use sweets_config::{
+    Direction, MonitorAlignment, MonitorIdentity, MonitorPosition, MonitorRule,
+    applicable_monitor_rule, resolve_monitor_preference,
+};
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct OutputPlacementInput {
     name: String,
@@ -89,18 +94,14 @@ impl fmt::Display for OverlappingOutput {
 
 impl Error for OutputPlacementError {}
 
-pub(crate) fn resolve_output_placements(
-    inputs: Vec<OutputPlacementInput>,
-    rules: &[sweets_config::MonitorRule],
+pub(crate) fn resolve_output_placements<'a>(
+    mut inputs: Vec<OutputPlacementInput>,
+    rules: &[MonitorRule],
+    identities: impl Iterator<Item = MonitorIdentity<'a>> + Clone,
 ) -> Result<Vec<OutputPlacement>, OutputPlacementError> {
-    let mut inputs = inputs;
     inputs.sort_by(|first, second| first.name.cmp(&second.name));
-    if let Some(duplicate) = inputs
-        .windows(2)
-        .find(|pair| pair[0].name == pair[1].name)
-        .map(|pair| pair[0].name.clone())
-    {
-        return Err(OutputPlacementError::DuplicateOutput(duplicate));
+    if let Some(pair) = inputs.windows(2).find(|pair| pair[0].name == pair[1].name) {
+        return Err(OutputPlacementError::DuplicateOutput(pair[0].name.clone()));
     }
     for input in &inputs {
         if input.size.0 <= 0 || input.size.1 <= 0 {
@@ -110,97 +111,232 @@ pub(crate) fn resolve_output_placements(
             });
         }
     }
-    inputs.sort_by_key(|input| {
-        rule_for(rules, &input.name)
-            .and_then(|rule| rule.position())
-            .is_none()
-    });
-
-    let mut placements = Vec::with_capacity(inputs.len());
-    let mut explicit_rectangles: Vec<(String, CheckedRectangle)> = Vec::new();
-    let mut automatic_x = None;
-    for input in inputs {
-        if let Some(position) = rule_for(rules, &input.name).and_then(|rule| rule.position()) {
-            let rectangle = CheckedRectangle::new(&input.name, position, input.size)?;
-            if let Some((other, overlapped)) = explicit_rectangles
-                .iter()
-                .find(|(_, candidate)| rectangle.overlaps(*candidate))
-            {
-                return Err(OutputPlacementError::Overlap {
-                    first: OverlappingOutput {
-                        name: other.clone(),
-                        location: (overlapped.left, overlapped.top),
-                        size: overlapped.size(),
-                    },
-                    second: OverlappingOutput {
-                        name: input.name,
-                        location: position,
-                        size: input.size,
-                    },
-                });
+    let active = inputs
+        .iter()
+        .map(|input| {
+            identities
+                .clone()
+                .find(|identity| identity.connector == input.name)
+                .unwrap_or(MonitorIdentity {
+                    connector: &input.name,
+                    make: None,
+                    model: None,
+                    serial: None,
+                })
+        })
+        .collect::<Vec<_>>();
+    let mut requests = inputs
+        .iter()
+        .zip(&active)
+        .map(|(input, identity)| {
+            let position = applicable_monitor_rule(rules, identity).and_then(MonitorRule::position);
+            let anchor = match position {
+                Some(MonitorPosition::Relative { anchor, .. }) => {
+                    let resolved = resolve_monitor_preference(
+                        std::slice::from_ref(anchor),
+                        active.iter().copied(),
+                    );
+                    if resolved.is_none() {
+                        tracing::debug!(
+                            output = input.name,
+                            ?anchor,
+                            "relative monitor reference is unavailable; using automatic placement"
+                        );
+                    }
+                    resolved.and_then(|name| {
+                        active
+                            .iter()
+                            .position(|identity| identity.connector == name)
+                    })
+                }
+                _ => None,
+            };
+            PlacementRequest {
+                input,
+                position,
+                anchor,
             }
-            automatic_x =
-                Some(automatic_x.map_or(rectangle.right, |right: i32| right.max(rectangle.right)));
-            explicit_rectangles.push((input.name.clone(), rectangle));
-            placements.push(OutputPlacement {
-                name: input.name,
-                location: position,
-            });
-            continue;
-        }
-
-        let x = automatic_x.unwrap_or(0);
-        let rectangle = CheckedRectangle::new(&input.name, (x, 0), input.size)?;
-        automatic_x = Some(rectangle.right);
-        placements.push(OutputPlacement {
-            name: input.name,
-            location: (x, 0),
-        });
-    }
-    Ok(placements)
+        })
+        .collect::<Vec<_>>();
+    break_cycles(&mut requests);
+    place_outputs(&requests)
 }
 
-fn rule_for<'a>(
-    rules: &'a [sweets_config::MonitorRule],
-    name: &str,
-) -> Option<&'a sweets_config::MonitorRule> {
-    rules.iter().find(|rule| rule.connector() == Some(name))
+struct PlacementRequest<'a> {
+    input: &'a OutputPlacementInput,
+    position: Option<&'a MonitorPosition>,
+    anchor: Option<usize>,
+}
+
+fn break_cycles(requests: &mut [PlacementRequest<'_>]) {
+    // Anchor indices come from the same active list as the requests.
+    for start in 0..requests.len() {
+        let mut path = Vec::<usize>::new();
+        let mut current = start;
+        while let Some(next) = requests[current].anchor {
+            if let Some(first) = path.iter().position(|&seen| seen == current) {
+                let cycle = &path[first..];
+                let names = cycle
+                    .iter()
+                    .map(|&index| requests[index].input.name.as_str())
+                    .collect::<Vec<_>>();
+                tracing::warn!(outputs = ?names, "relative monitor positions form a cycle; using automatic placement for its members");
+                for &index in cycle {
+                    requests[index].anchor = None;
+                }
+                break;
+            }
+            path.push(current);
+            current = next;
+        }
+    }
+}
+
+fn place_outputs(
+    requests: &[PlacementRequest<'_>],
+) -> Result<Vec<OutputPlacement>, OutputPlacementError> {
+    let mut placed = Vec::with_capacity(requests.len());
+    for (index, request) in requests.iter().enumerate() {
+        if let Some(MonitorPosition::Absolute(location)) = request.position {
+            place_group(requests, index, *location, false, &mut placed)?;
+        }
+    }
+    for (index, request) in requests.iter().enumerate() {
+        if request.anchor.is_none()
+            && !matches!(request.position, Some(MonitorPosition::Absolute(_)))
+        {
+            place_group(requests, index, (0, 0), true, &mut placed)?;
+        }
+    }
+    Ok(placed
+        .into_iter()
+        .map(|(index, rect)| OutputPlacement {
+            name: requests[index].input.name.clone(),
+            location: rect.location(),
+        })
+        .collect())
+}
+
+fn place_group(
+    requests: &[PlacementRequest<'_>],
+    root: usize,
+    location: (i32, i32),
+    automatic: bool,
+    placed: &mut Vec<(usize, PlacementRectangle)>,
+) -> Result<(), OutputPlacementError> {
+    let mut group = vec![(
+        root,
+        PlacementRectangle::new(
+            (i64::from(location.0), i64::from(location.1)),
+            requests[root].input.size,
+        ),
+    )];
+    let mut cursor = 0;
+    while let Some((parent, rectangle)) = group.get(cursor).copied() {
+        for (index, request) in requests.iter().enumerate() {
+            if request.anchor == Some(parent)
+                && let Some(MonitorPosition::Relative {
+                    direction, align, ..
+                }) = request.position
+            {
+                let size = request.input.size;
+                group.push((index, rectangle.adjacent(size, *direction, *align)));
+            }
+        }
+        cursor += 1;
+    }
+    // Reserve the whole group before placing the next automatic output.
+    let offset = if automatic {
+        let right_edge = placed.iter().map(|(_, rect)| rect.right).max();
+        let left_edge = group
+            .iter()
+            .map(|(_, rect)| rect.left)
+            .min()
+            .unwrap_or_default();
+        right_edge.map_or(0, |right| right - left_edge)
+    } else {
+        0
+    };
+    for (index, mut rect) in group {
+        rect.left += offset;
+        rect.right += offset;
+        let input = requests[index].input;
+        if !rect.fits() {
+            return Err(OutputPlacementError::CoordinateOverflow {
+                output: input.name.clone(),
+            });
+        }
+        if let Some((other, overlapped)) = placed
+            .iter()
+            .find(|(_, candidate)| rect.overlaps(*candidate))
+        {
+            return Err(OutputPlacementError::Overlap {
+                first: OverlappingOutput {
+                    name: requests[*other].input.name.clone(),
+                    location: overlapped.location(),
+                    size: requests[*other].input.size,
+                },
+                second: OverlappingOutput {
+                    name: input.name.clone(),
+                    location: rect.location(),
+                    size: input.size,
+                },
+            });
+        }
+        placed.push((index, rect));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
-struct CheckedRectangle {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
+struct PlacementRectangle {
+    left: i64,
+    top: i64,
+    right: i64,
+    bottom: i64,
 }
 
-impl CheckedRectangle {
-    fn size(self) -> (i32, i32) {
-        (self.right - self.left, self.bottom - self.top)
+impl PlacementRectangle {
+    fn new((left, top): (i64, i64), size: (i32, i32)) -> Self {
+        Self {
+            left,
+            top,
+            right: left + i64::from(size.0),
+            bottom: top + i64::from(size.1),
+        }
     }
 
-    fn new(
-        output: &str,
-        location: (i32, i32),
-        size: (i32, i32),
-    ) -> Result<Self, OutputPlacementError> {
-        let right = location.0.checked_add(size.0).ok_or_else(|| {
-            OutputPlacementError::CoordinateOverflow {
-                output: output.to_owned(),
-            }
-        })?;
-        let bottom = location.1.checked_add(size.1).ok_or_else(|| {
-            OutputPlacementError::CoordinateOverflow {
-                output: output.to_owned(),
-            }
-        })?;
-        Ok(Self {
-            left: location.0,
-            top: location.1,
-            right,
-            bottom,
-        })
+    fn adjacent(self, size: (i32, i32), direction: Direction, align: MonitorAlignment) -> Self {
+        let along_edge = |start, available: i64, length| {
+            let spare = available - i64::from(length);
+            start
+                + match align {
+                    MonitorAlignment::Start => 0,
+                    MonitorAlignment::Center => spare.div_euclid(2),
+                    MonitorAlignment::End => spare,
+                }
+        };
+        let x = along_edge(self.left, self.right - self.left, size.0);
+        let y = along_edge(self.top, self.bottom - self.top, size.1);
+        let origin = match direction {
+            Direction::Left => (self.left - i64::from(size.0), y),
+            Direction::Right => (self.right, y),
+            Direction::Up => (x, self.top - i64::from(size.1)),
+            Direction::Down => (x, self.bottom),
+        };
+        Self::new(origin, size)
+    }
+
+    fn fits(self) -> bool {
+        self.left >= i64::from(i32::MIN)
+            && self.top >= i64::from(i32::MIN)
+            && self.right <= i64::from(i32::MAX)
+            && self.bottom <= i64::from(i32::MAX)
+    }
+
+    fn location(self) -> (i32, i32) {
+        // Every rectangle in the final layout has passed fits().
+        (self.left as i32, self.top as i32)
     }
 
     fn overlaps(self, other: Self) -> bool {
@@ -238,6 +374,7 @@ mod tests {
                 OutputPlacementInput::new("top".to_owned(), (800, 600)),
             ],
             config.monitor_rules(),
+            std::iter::empty(),
         )
         .unwrap_or_else(|error| panic!("placement must resolve: {error}"));
 
@@ -276,7 +413,8 @@ mod tests {
             OutputPlacementInput::new("one".to_owned(), (800, 600)),
             OutputPlacementInput::new("two".to_owned(), (800, 600)),
         ];
-        let rejected = resolve_output_placements(inputs, overlapping.monitor_rules());
+        let rejected =
+            resolve_output_placements(inputs, overlapping.monitor_rules(), std::iter::empty());
         assert!(matches!(
             rejected,
             Err(OutputPlacementError::Overlap { .. })
@@ -295,8 +433,118 @@ mod tests {
             resolve_output_placements(
                 vec![OutputPlacementInput::new("one".to_owned(), (1, 1))],
                 overflow.monitor_rules(),
+                std::iter::empty(),
             ),
             Err(OutputPlacementError::CoordinateOverflow { .. })
         ));
+    }
+
+    type NamedPosition = (String, (i32, i32));
+
+    fn positions(
+        source: &[u8],
+        inputs: &[(&str, (i32, i32))],
+        identities: &[MonitorIdentity<'_>],
+    ) -> Result<Vec<NamedPosition>, OutputPlacementError> {
+        resolve_output_placements(
+            inputs
+                .iter()
+                .map(|&(name, size)| OutputPlacementInput::new(name.to_owned(), size))
+                .collect(),
+            rules(source).monitor_rules(),
+            identities.iter().copied(),
+        )
+        .map(|positions| {
+            positions
+                .into_iter()
+                .map(|position| (position.name, position.location))
+                .collect()
+        })
+    }
+
+    #[test]
+    fn relative_chains_align_to_the_actual_logical_edges() {
+        let actual = positions(
+            br#"
+                sweets.monitor("c", { position = { above = "b", align = "end" } })
+                sweets.monitor("b", { position = { right_of = "z", align = "center" } })
+                sweets.monitor("z", { position = { 100, -20 } })
+            "#,
+            &[("c", (400, 350)), ("b", (600, 601)), ("z", (1000, 800))],
+            &[],
+        )
+        .expect("relative chain");
+        assert_eq!(
+            actual,
+            [
+                ("z".to_owned(), (100, -20)),
+                ("b".to_owned(), (1100, 79)),
+                ("c".to_owned(), (1300, -271)),
+            ]
+        );
+    }
+
+    #[test]
+    fn automatic_placement_reserves_the_width_of_a_relative_group() {
+        let actual = positions(
+            br#"sweets.monitor("a", { position = { left_of = "z" } })"#,
+            &[("a", (400, 350)), ("b", (600, 600)), ("z", (1000, 800))],
+            &[],
+        )
+        .expect("automatic group");
+        assert_eq!(
+            actual,
+            [
+                ("b".to_owned(), (0, 0)),
+                ("z".to_owned(), (1000, 0)),
+                ("a".to_owned(), (600, 0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn description_cycles_fall_back_and_keep_dependents_attached() {
+        let actual = positions(
+            br#"
+                sweets.monitor("a", { position = { right_of = { serial = "B" } } })
+                sweets.monitor("b", { position = { left_of = "a" } })
+                sweets.monitor("c", { position = { below = "a" } })
+            "#,
+            &[("c", (400, 350)), ("b", (600, 600)), ("a", (800, 600))],
+            &[MonitorIdentity {
+                connector: "b",
+                make: None,
+                model: None,
+                serial: Some("B"),
+            }],
+        )
+        .expect("cyclic outputs recover");
+        assert_eq!(
+            actual,
+            [
+                ("a".to_owned(), (0, 0)),
+                ("c".to_owned(), (0, 600)),
+                ("b".to_owned(), (800, 0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_relative_overlap_reports_the_actual_rectangles() {
+        let error = positions(
+            br#"
+                sweets.monitor("a", { position = { 0, 0 } })
+                sweets.monitor("b", { position = { right_of = "a" } })
+                sweets.monitor("c", { position = { right_of = "a" } })
+            "#,
+            &[("c", (400, 350)), ("b", (600, 600)), ("a", (800, 600))],
+            &[],
+        )
+        .expect_err("two monitors request the same edge");
+        assert_eq!(
+            error.to_string(),
+            "configured output `b` at (800, 0) sized 600x600 logical \
+             overlaps configured output `c` at (800, 0) sized 400x350 logical"
+        );
     }
 }

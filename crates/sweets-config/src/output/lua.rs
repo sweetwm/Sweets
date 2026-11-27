@@ -3,9 +3,10 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    AdaptiveSyncMode, LayoutKind, MonitorDescription, MonitorMode, MonitorModeRequest, MonitorRule,
-    MonitorScale, MonitorScaleRequest, MonitorSelector, MonitorTransform, RgbRange, SdrBrightness,
-    StyleOverride, WorkspaceLayoutOverride, WorkspaceRule,
+    AdaptiveSyncMode, Direction, LayoutKind, MonitorAlignment, MonitorDescription, MonitorMode,
+    MonitorModeRequest, MonitorPosition, MonitorRule, MonitorScale, MonitorScaleRequest,
+    MonitorSelector, MonitorTransform, RgbRange, SdrBrightness, StyleOverride,
+    WorkspaceLayoutOverride, WorkspaceRule,
     edges::edges_value,
     lua::{
         Candidate, boolean_value, integer_value, master_count_value, master_percent_value,
@@ -401,8 +402,11 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
     ))
 }
 
-fn parse_position(value: Value) -> mlua::Result<(i32, i32)> {
+fn parse_position(value: Value) -> mlua::Result<MonitorPosition> {
     let table = table_value(value, "monitor position")?;
+    if table.raw_len() == 0 {
+        return parse_relative_position(table);
+    }
     validate_pair_shape(&table, "monitor position")?;
     let x = integer_value(
         table.raw_get::<Value>(1)?,
@@ -416,7 +420,58 @@ fn parse_position(value: Value) -> mlua::Result<(i32, i32)> {
         i32::MIN,
         i32::MAX,
     )?;
-    Ok((x, y))
+    Ok(MonitorPosition::Absolute((x, y)))
+}
+
+fn parse_relative_position(table: Table) -> mlua::Result<MonitorPosition> {
+    let mut placement = None;
+    let mut align = MonitorAlignment::default();
+    for_each_string_field(table, "monitor position", |key, value| {
+        let direction = match key.as_str() {
+            "left_of" => Direction::Left,
+            "right_of" => Direction::Right,
+            "above" => Direction::Up,
+            "below" => Direction::Down,
+            "align" => {
+                align = match string_value(value, "monitor position align")?.as_str() {
+                    "start" => MonitorAlignment::Start,
+                    "center" => MonitorAlignment::Center,
+                    "end" => MonitorAlignment::End,
+                    _ => {
+                        return Err(schema_error(
+                            "monitor position align must be start, center, or end",
+                        ));
+                    }
+                };
+                return Ok(());
+            }
+            _ => {
+                return Err(schema_error(format!(
+                    "unknown monitor position field `{key}`"
+                )));
+            }
+        };
+        if placement.is_some() {
+            return Err(schema_error(
+                "monitor position requires exactly one direction",
+            ));
+        }
+        let anchor = parse_selector(value)?;
+        if anchor.connector() == Some("*") {
+            return Err(schema_error(
+                "monitor position cannot reference the fallback rule",
+            ));
+        }
+        placement = Some((direction, anchor));
+        Ok(())
+    })?;
+    let (direction, anchor) =
+        placement.ok_or_else(|| schema_error("monitor position requires exactly one direction"))?;
+    Ok(MonitorPosition::Relative {
+        anchor,
+        direction,
+        align,
+    })
 }
 
 fn validate_pair_shape(table: &Table, field: &str) -> mlua::Result<()> {
