@@ -106,11 +106,13 @@ impl ShellState {
         &self,
         id: ViewId,
         visually_focused: Option<ViewId>,
+        output: &str,
     ) -> BorderFill {
         let view = self.views.iter().find(|view| view.id() == id);
         let resolved =
             BorderFill::from_config(self.border_target_paint(id, view, visually_focused));
         view.map_or(resolved, |view| view.border_fade.fill(resolved))
+            .on_monitor(|| self.desktop.output_bounds(output))
     }
 
     /// border paint selected by policy, before its animation crossfade
@@ -139,12 +141,14 @@ impl ShellState {
         &self,
         id: ViewId,
         visually_focused: Option<ViewId>,
+        output: &str,
     ) -> BorderFill {
         let resolved = BorderFill::from_config(self.shadow.paint_for(visually_focused == Some(id)));
         self.views
             .iter()
             .find(|view| view.id() == id)
             .map_or(resolved, |view| view.shadow_fade.fill(resolved))
+            .on_monitor(|| self.desktop.output_bounds(output))
     }
 
     /// advances every live border and shadow crossfade, once per compositor

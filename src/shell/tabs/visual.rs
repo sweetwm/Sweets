@@ -140,7 +140,10 @@ impl ShellState {
                 id: visual.id.clone(),
                 commit: visual.commit,
                 kind: SceneFillKind::Whole,
-                fill: visual.fade.fill(BorderFill::from_config(paint)),
+                fill: visual
+                    .fade
+                    .fill(BorderFill::from_config(paint))
+                    .on_monitor(|| self.desktop.output_bounds(output)),
                 geometry: rect,
                 shape: rect,
                 content: rect,
@@ -161,7 +164,8 @@ impl ShellState {
                 SceneBorder {
                     id: visual.outline.clone(),
                     kind: SceneFillKind::Ring,
-                    fill: BorderFill::from_config(bar.config.border_color()),
+                    fill: BorderFill::from_config(bar.config.border_color())
+                        .on_monitor(|| self.desktop.output_bounds(output)),
                     geometry: shape,
                     shape,
                     outer_radius: Some(sweets_config::CornerRadius::uniform(radius)),

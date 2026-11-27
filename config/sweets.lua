@@ -77,6 +77,7 @@ sweets.gaps({
 
 -- Borders
 --
+-- Add span = "monitor" to share a gradient across the monitor.
 sweets.border({
     width = 4,
     smart = false,

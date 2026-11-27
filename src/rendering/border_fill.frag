@@ -7,6 +7,7 @@ uniform vec3 fill_oklab_stops[SWEETS_BORDER_STOPS];
 uniform float fill_count;
 uniform vec2 fill_axis;
 uniform vec2 fill_spaces;
+uniform vec4 fill_monitor;
 
 vec3 sweets_gradient_srgb(vec3 linear) {
     linear = clamp(linear, 0.0, 1.0);
@@ -42,6 +43,10 @@ vec4 sweets_border_fill(vec2 coords, vec2 size) {
     float reach = abs(middle.x * fill_axis.x) + abs(middle.y * fill_axis.y);
     float position = reach > 0.0
         ? (dot(coords - middle, fill_axis) + reach) / (2.0 * reach) : 0.0;
+    if (fill_monitor.w > 0.0) {
+        float monitor_position = dot(vec3(coords, 1.0), fill_monitor.xyz);
+        position = mix(position, monitor_position, fill_monitor.w);
+    }
 
     float scaled = clamp(position, 0.0, 1.0) * segments;
     vec4 color = fill_stops[0];

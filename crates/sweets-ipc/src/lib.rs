@@ -33,7 +33,7 @@ pub use snapshot::{
     ConfigGapSettings, ConfigOrigin, ConfigPaint, ConfigSetting, ConfigSettingSource,
     ConfigSettingsSnapshot, ConfigShadowSettings, ConfigSnapshot, ConfigSourceSnapshot,
     ConfigWatchCoverage, ConfigWatchSnapshot, CornerRadiusSnapshot, CursorPlane,
-    ExcludedRuleSnapshot, ExplicitSyncSnapshot, FrameClockSnapshot, GradientSpace,
+    ExcludedRuleSnapshot, ExplicitSyncSnapshot, FrameClockSnapshot, GradientSpace, GradientSpan,
     InputActivitySnapshot, InputCapabilities, InputEnabled, InputSettings, InputSnapshot,
     KeyboardSnapshot, KeyboardTrackLayout, LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy,
     LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot,
@@ -56,7 +56,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 99;
+pub const PROTOCOL_VERSION: u16 = 100;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;

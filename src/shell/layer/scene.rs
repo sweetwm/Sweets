@@ -622,7 +622,10 @@ fn layer_shadow_element(
     // a layer root has no border, so its outer and content rectangles are the
     // same and the assumed radius needs no expansion
     let resolved = crate::shell::appearance::shadow::geometry(outer, outer, radius, shadow);
-    let fill = crate::shell::BorderFill::from_config(shadow.paint_for(false));
+    let fill = crate::shell::BorderFill::from_config(shadow.paint_for(false)).on_monitor(|| {
+        let bounds = output_bounds(output);
+        Some(LayoutRect::new(bounds.loc.into(), bounds.size.into()))
+    });
     let parameters = super::LayerShadowParameters {
         radius: resolved.radius,
         hole_radius: resolved.hole_radius,

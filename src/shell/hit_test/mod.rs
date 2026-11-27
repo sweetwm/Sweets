@@ -806,7 +806,7 @@ impl ShellState {
                             effect
                         })
                         .collect();
-                    let fill = self.border_fill(id, visually_focused);
+                    let fill = self.border_fill(id, visually_focused, &output_name);
                     let borders = self.views[index]
                         .border_elements(
                             sample.drawn.outer,
@@ -887,7 +887,7 @@ impl ShellState {
                         sample.target.content,
                         appearance.corner_radius(),
                         appearance.shadow(),
-                        self.shadow_fill(id, visually_focused),
+                        self.shadow_fill(id, visually_focused, &output_name),
                         &output_name,
                         special,
                     );
@@ -960,7 +960,7 @@ impl ShellState {
                         project_window_blur(effect, sample.outer, sample.scale, sample.offset);
                         clip_blur(effect, slide_clip);
                     }
-                    let fill = self.border_fill(id, visually_focused);
+                    let fill = self.border_fill(id, visually_focused, &output_name);
                     let fallback_borders = self.views[index]
                         .border_elements(outer, content, fill, &output_name, radius)
                         .into_iter()
@@ -1075,7 +1075,7 @@ impl ShellState {
                         effect.alpha *= sample.fade;
                         project_window_blur(effect, sample.outer, sample.scale, sample.offset);
                     }
-                    let fill = self.border_fill(id, visually_focused);
+                    let fill = self.border_fill(id, visually_focused, &output_name);
                     let fallback_borders = self.views[index]
                         .border_elements(outer, content, fill, &output_name, radius)
                         .into_iter()
@@ -1259,7 +1259,7 @@ impl ShellState {
                     clip_blur(&mut blur, slide_clip);
                     elements.push(SceneElement::Blur(blur));
                 }
-                let fill = self.border_fill(id, visually_focused);
+                let fill = self.border_fill(id, visually_focused, &output_name);
                 elements.extend(
                     self.views[index]
                         .border_elements(outer, content, fill, &output_name, radius)
@@ -1448,7 +1448,7 @@ impl ShellState {
         visually_focused: Option<ViewId>,
     ) -> Option<SceneBorder> {
         let id = self.views.get(index)?.id();
-        let fill = self.shadow_fill(id, visually_focused);
+        let fill = self.shadow_fill(id, visually_focused, output_name);
         let special = self.presented_is_special(id);
         let config = appearance.shadow();
         let geometry = config
