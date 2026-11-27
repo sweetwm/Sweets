@@ -439,6 +439,7 @@ pub struct WindowBorderSnapshot {
     pub colors: Vec<[u8; 4]>,
     pub angle: u16,
     pub space: GradientSpace,
+    pub span: GradientSpan,
     /// null when the mapped window has no current layout target
     pub corner_radius: Option<CornerRadiusSnapshot>,
 }
@@ -878,6 +879,7 @@ pub enum ConfigPaint {
         stops: Vec<String>,
         angle: u16,
         space: GradientSpace,
+        span: GradientSpan,
     },
 }
 
@@ -887,6 +889,13 @@ pub enum GradientSpace {
     Srgb,
     Linear,
     Oklab,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GradientSpan {
+    Window,
+    Monitor,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

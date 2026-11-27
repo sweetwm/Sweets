@@ -108,6 +108,7 @@ fn paint(value: BorderPaint) -> ConfigPaint {
             stops: stops.iter().map(|color| color.to_hex()).collect(),
             angle: value.angle(),
             space: ipc_gradient_space(value.space()),
+            span: ipc_gradient_span(value.span()),
         },
     }
 }
@@ -118,6 +119,14 @@ pub(crate) fn ipc_gradient_space(space: sweets_config::GradientSpace) -> sweets_
         GradientSpace::Srgb => sweets_ipc::GradientSpace::Srgb,
         GradientSpace::Linear => sweets_ipc::GradientSpace::Linear,
         GradientSpace::Oklab => sweets_ipc::GradientSpace::Oklab,
+    }
+}
+
+pub(crate) fn ipc_gradient_span(span: sweets_config::GradientSpan) -> sweets_ipc::GradientSpan {
+    use sweets_config::GradientSpan;
+    match span {
+        GradientSpan::Window => sweets_ipc::GradientSpan::Window,
+        GradientSpan::Monitor => sweets_ipc::GradientSpan::Monitor,
     }
 }
 
@@ -149,6 +158,7 @@ mod tests {
             r##"{"#1209Af8E", "#ab005FC3", angle = 137}"##,
             r##"{"#1209Af8E", "#ab005FC3", angle = 137, space = "oklab"}"##,
             r##"{"#1209Af8E", "#ab005FC3", angle = 137, space = "linear"}"##,
+            r##"{"#1209Af8E", "#ab005FC3", angle = 137, space = "oklab", span = "monitor"}"##,
         ] {
             let original = parse(value);
             let lua = match paint(original) {
@@ -157,14 +167,16 @@ mod tests {
                     stops,
                     angle,
                     space,
+                    span,
                 } => {
                     let stops = stops
                         .iter()
                         .map(|stop| format!("{stop:?}"))
                         .collect::<Vec<_>>();
                     let space = serde_json::to_string(&space).expect("serialize space");
+                    let span = serde_json::to_string(&span).expect("serialize span");
                     format!(
-                        "{{ {}, angle = {angle}, space = {space} }}",
+                        "{{ {}, angle = {angle}, space = {space}, span = {span} }}",
                         stops.join(", ")
                     )
                 }

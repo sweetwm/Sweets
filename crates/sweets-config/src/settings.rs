@@ -1,4 +1,6 @@
-use crate::{BorderPaint, BorderState, Edges, GradientSpace, border::lua::PAINT_FIELDS};
+use crate::{
+    BorderPaint, BorderState, Edges, GradientSpace, GradientSpan, border::lua::PAINT_FIELDS,
+};
 
 pub(crate) fn paint_field(default: Option<BorderPaint>) -> serde_json::Value {
     use serde_json::json;
@@ -8,6 +10,7 @@ pub(crate) fn paint_field(default: Option<BorderPaint>) -> serde_json::Value {
             "stops": stops.iter().map(|color| color.to_hex()).collect::<Vec<_>>(),
             "angle": paint.angle(),
             "space": paint.space().as_str(),
+            "span": paint.span().as_str(),
         }),
     });
     json!({
@@ -15,6 +18,7 @@ pub(crate) fn paint_field(default: Option<BorderPaint>) -> serde_json::Value {
         "max_stops": BorderPaint::MAX_STOPS,
         "max_angle": BorderPaint::MAX_ANGLE,
         "spaces": GradientSpace::ALL.map(GradientSpace::as_str),
+        "spans": GradientSpan::ALL.map(GradientSpan::as_str),
         "default": default,
     })
 }

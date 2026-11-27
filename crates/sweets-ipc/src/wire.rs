@@ -534,7 +534,7 @@ mod tests {
                 "border": {
                     "width": {"value": 6, "source": "user", "managed_value": 3},
                     "smart": {"value": false, "source": "builtin", "managed_value": null},
-                    "focused": {"value": {"stops": ["#12345680", "#abcdef92"], "angle": 45, "space": "oklab"}, "source": "installed", "managed_value": null},
+                    "focused": {"value": {"stops": ["#12345680", "#abcdef92"], "angle": 45, "space": "oklab", "span": "monitor"}, "source": "installed", "managed_value": null},
                     "unfocused": {"value": "#11223344", "source": "managed", "managed_value": "#11223344"},
                     "urgent": {"value": "#f7768eff", "source": "builtin", "managed_value": null},
                     "unresponsive": {"value": "#e0af68ff", "source": "builtin", "managed_value": null},
@@ -546,7 +546,7 @@ mod tests {
                     "enabled": {"value": true, "source": "installed", "managed_value": null},
                     "range": {"value": 20, "source": "user", "managed_value": 16},
                     "floating_only": {"value": false, "source": "managed", "managed_value": false},
-                    "color": {"value": {"stops": ["#11223388", "#33445566"], "angle": 137, "space": "linear"}, "source": "managed", "managed_value": {"stops": ["#11223388", "#33445566"], "angle": 137, "space": "linear"}},
+                    "color": {"value": {"stops": ["#11223388", "#33445566"], "angle": 137, "space": "linear", "span": "window"}, "source": "managed", "managed_value": {"stops": ["#11223388", "#33445566"], "angle": 137, "space": "linear", "span": "window"}},
                     "color_inactive": {"value": null, "source": "builtin", "managed_value": null}
                 }
             }),
@@ -578,7 +578,7 @@ mod tests {
             "blur": {"rule": null, "mode": "optimized", "global_enabled": true,
                 "forced": false, "protocol_allowed": true},
             "border": {"width": 3, "rule_width": null,
-                "colors": [[255,0,0,255],[0,0,255,255]], "angle": 90, "space": "oklab",
+                "colors": [[255,0,0,255],[0,0,255,255]], "angle": 90, "space": "oklab", "span": "monitor",
                 "corner_radius": null},
             "shadow": {"rule": false, "global_enabled": true, "effective": null}
         }))

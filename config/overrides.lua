@@ -190,12 +190,12 @@
 -- === Borders === --
 -- https://sweetwm.org/docs/configuration/layout#sweetsborder
 --
--- Set the gradient's angle in degrees and choose srgb, linear, or oklab.
+-- Set the gradient's angle in degrees, its blend space, and its span.
 --
 -- sweets.border({
 --     width = 4,
 --     smart = false,
---     focused = { "#C27AFF", "#7AA2F7", "#7DCFFF", angle = 45, space = "oklab" },
+--     focused = { "#C27AFF", "#7AA2F7", "#7DCFFF", angle = 45, space = "oklab", span = "monitor" },
 --     unfocused = colors.gray,
 --     urgent = colors.red,
 --     unresponsive = colors.yellow,

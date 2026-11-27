@@ -470,7 +470,7 @@ impl RenderElement<GlesRenderer> for RoundedColorRenderElement {
                 ),
             ]
             .into_iter()
-            .chain(fill_uniforms(self.fill))
+            .chain(fill_uniforms(self.fill, shape, self.scale))
             .collect(),
         );
         let result = self
@@ -528,7 +528,7 @@ impl RenderElement<GlesRenderer> for RoundedBorderRenderElement {
                 ),
             ]
             .into_iter()
-            .chain(fill_uniforms(self.fill))
+            .chain(fill_uniforms(self.fill, outer, self.scale))
             .collect(),
         );
         let result = self

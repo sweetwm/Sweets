@@ -4,7 +4,7 @@ use mlua::{Lua, Table, Value};
 
 use crate::{
     BorderConfig, BorderOverride, BorderPaint, BorderState, BorderWidthOverride, GradientSpace,
-    Rgba,
+    GradientSpan, Rgba,
     lua::{
         Candidate, SettingFields, boolean_value, for_each_field, integer_value, parse_color,
         schema_error, string_value,
@@ -177,7 +177,7 @@ pub(crate) fn parse_override(value: Value, field: &str) -> mlua::Result<BorderOv
     Ok(resolved)
 }
 
-/// parses a colour or a gradient with optional angle and interpolation space
+/// parses a solid color or a gradient
 pub(crate) fn parse_paint(value: Value, field: &str) -> mlua::Result<BorderPaint> {
     let Value::Table(table) = value else {
         return Ok(BorderPaint::solid(parse_stop(value, field)?));
@@ -185,10 +185,11 @@ pub(crate) fn parse_paint(value: Value, field: &str) -> mlua::Result<BorderPaint
     let mut stops: Vec<Option<Rgba>> = Vec::new();
     let mut angle = None;
     let mut space = GradientSpace::default();
+    let mut span = GradientSpan::default();
     let mut seen = 0usize;
     table.for_each::<Value, Value>(|key, value| {
         seen += 1;
-        if seen > BorderPaint::MAX_STOPS + 2 {
+        if seen > BorderPaint::MAX_STOPS + 3 {
             return Err(stop_count_error(field));
         }
         match key {
@@ -222,8 +223,18 @@ pub(crate) fn parse_paint(value: Value, field: &str) -> mlua::Result<BorderPaint
                     })?;
                 Ok(())
             }
+            Value::String(key) if key.as_bytes().as_ref() == b"span" => {
+                let name = string_value(value, &format!("{field}.span"))?;
+                span = GradientSpan::ALL
+                    .into_iter()
+                    .find(|span| span.as_str() == name)
+                    .ok_or_else(|| {
+                        schema_error(format!("{field}.span must be window or monitor"))
+                    })?;
+                Ok(())
+            }
             _ => Err(schema_error(format!(
-                "{field} takes gradient stops, angle, and space"
+                "{field} takes gradient stops, angle, space, and span"
             ))),
         }
     })?;
@@ -236,12 +247,13 @@ pub(crate) fn parse_paint(value: Value, field: &str) -> mlua::Result<BorderPaint
                 "{field} gradient stops must be a dense list of colors"
             ))
         })?;
-    BorderPaint::gradient(&stops, angle.unwrap_or(0), space).ok_or_else(|| stop_count_error(field))
+    BorderPaint::gradient(&stops, angle.unwrap_or(0), space, span)
+        .ok_or_else(|| stop_count_error(field))
 }
 
 fn stop_count_error(field: &str) -> mlua::Error {
     schema_error(format!(
-        "{field} takes 1 to {} gradient stops with optional angle and space",
+        "{field} takes 1 to {} gradient stops with optional angle, space, and span",
         BorderPaint::MAX_STOPS
     ))
 }
@@ -253,18 +265,19 @@ fn parse_stop(value: Value, field: &str) -> mlua::Result<Rgba> {
 
 #[cfg(test)]
 mod tests {
-    use crate::GradientSpace;
+    use crate::{GradientSpace, GradientSpan};
 
     #[test]
-    fn space_accepts_a_full_gradient_and_rejects_unknown_names() {
+    fn a_full_gradient_accepts_all_fields_and_rejects_unknown_space_or_span() {
         let source = r##"sweets.border({ focused = {
             "#111111", "#222222", "#333333", "#444444",
             "#555555", "#666666", "#777777", "#888888",
-            angle = 359, space = "oklab",
+            angle = 359, space = "oklab", span = "monitor",
         } })"##;
         let config = crate::load_source("border.lua", source.as_bytes())
             .expect("eight stops may use both named fields");
         assert_eq!(config.border().focused().space(), GradientSpace::Oklab);
+        assert_eq!(config.border().focused().span(), GradientSpan::Monitor);
 
         for invalid in [r#""hsl""#, "true", "1"] {
             let source = source.replace(r#""oklab""#, invalid);
@@ -274,6 +287,12 @@ mod tests {
                 error.to_string().contains("border.focused.space"),
                 "{error}"
             );
+        }
+        for invalid in [r#""output""#, "true", "1"] {
+            let source = source.replace(r#""monitor""#, invalid);
+            let error = crate::load_source("border.lua", source.as_bytes())
+                .expect_err("invalid gradient span");
+            assert!(error.to_string().contains("border.focused.span"), "{error}");
         }
     }
 }

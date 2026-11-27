@@ -168,6 +168,12 @@ impl ShellState {
     pub(super) fn insert_hint_element(&self) -> Option<(SceneBorder, HintPlacement)> {
         self.insert_hint
             .element(self.desktop.dragged_view())
+            .map(|mut element| {
+                element.fill = element
+                    .fill
+                    .on_monitor(|| self.desktop.output_bounds(&element.output_name));
+                element
+            })
             .zip(self.insert_hint.shown.as_ref().map(|shown| shown.placement))
     }
 }

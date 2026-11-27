@@ -129,7 +129,9 @@ impl OverviewVisuals {
                         shadow,
                     ),
                     shadow.power().value(),
-                    BorderFill::from_config(shadow.paint_for(tile.selected)).scaled(alpha),
+                    BorderFill::from_config(shadow.paint_for(tile.selected))
+                        .on_monitor(|| Some(rect))
+                        .scaled(alpha),
                     &tile.output_name,
                     false,
                 );

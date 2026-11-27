@@ -1,5 +1,9 @@
-use smithay::backend::renderer::gles::{Uniform, UniformName, UniformType};
+use smithay::{
+    backend::renderer::gles::{Uniform, UniformName, UniformType},
+    utils::{Physical, Rectangle},
+};
 
+use super::geometry::physical_rect_from_precise_rounded_edges;
 use crate::shell::BorderFill;
 
 const STOP_UNIFORMS: [[&str; 3]; BorderFill::MAX_STOPS] = [
@@ -59,10 +63,15 @@ pub(super) fn fill_uniform_names() -> impl Iterator<Item = UniformName<'static>>
             UniformName::new("fill_count", UniformType::_1f),
             UniformName::new("fill_axis", UniformType::_2f),
             UniformName::new("fill_spaces", UniformType::_2f),
+            UniformName::new("fill_monitor", UniformType::_4f),
         ])
 }
 
-pub(super) fn fill_uniforms(fill: BorderFill) -> impl Iterator<Item = Uniform<'static>> {
+pub(super) fn fill_uniforms(
+    fill: BorderFill,
+    shape: Rectangle<i32, Physical>,
+    scale: f64,
+) -> impl Iterator<Item = Uniform<'static>> {
     let count = fill.stops().len();
     let [x, y] = fill.axis();
     let [linear_weight, oklab_weight] = fill.space_weights();
@@ -85,7 +94,32 @@ pub(super) fn fill_uniforms(fill: BorderFill) -> impl Iterator<Item = Uniform<'s
             Uniform::new("fill_count", count as f32),
             Uniform::new("fill_axis", (x, y)),
             Uniform::new("fill_spaces", (linear_weight, oklab_weight)),
+            Uniform::new(
+                "fill_monitor",
+                monitor_projection(fill, shape, scale, [x, y]),
+            ),
         ])
+}
+
+fn monitor_projection(
+    fill: BorderFill,
+    shape: Rectangle<i32, Physical>,
+    scale: f64,
+    [x, y]: [f32; 2],
+) -> [f32; 4] {
+    let Some((frame, weight)) = fill.monitor_frame() else {
+        return [0.0; 4];
+    };
+    let frame = physical_rect_from_precise_rounded_edges(frame.to_f64(), scale);
+    let extent = frame.size.w as f32 * x.abs() + frame.size.h as f32 * y.abs();
+    if extent <= 0.0 {
+        return [0.0; 4];
+    }
+    let offset = shape.loc - frame.loc;
+    let corner_x = if x < 0.0 { frame.size.w } else { 0 };
+    let corner_y = if y < 0.0 { frame.size.h } else { 0 };
+    let start = ((offset.x - corner_x) as f32 * x + (offset.y - corner_y) as f32 * y) / extent;
+    [x / extent, y / extent, start, weight]
 }
 
 fn encode_stop(stop: [f32; 4], [linear, lab]: [f32; 2]) -> [Option<[f32; 3]>; 2] {

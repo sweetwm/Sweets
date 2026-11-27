@@ -149,7 +149,7 @@ impl RenderElement<GlesRenderer> for ShadowRenderElement {
                 Uniform::new("power", self.power),
             ]
             .into_iter()
-            .chain(fill_uniforms(self.fill))
+            .chain(fill_uniforms(self.fill, shape, f64::from(self.scale)))
             .collect(),
         );
         let result = self

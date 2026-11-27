@@ -1,5 +1,10 @@
-use smithay::backend::renderer::Color32F;
-use sweets_config::GradientSpace;
+use smithay::{
+    backend::renderer::Color32F,
+    utils::{Logical, Point, Rectangle},
+};
+use sweets_config::{GradientSpace, GradientSpan};
+
+use crate::layout::LayoutRect;
 
 /// one configured colour in the space the renderer blends in
 pub(crate) fn premultiplied(color: sweets_config::Rgba) -> [f32; 4] {
@@ -14,6 +19,8 @@ pub(crate) struct BorderFill {
     count: u8,
     angle: f32,
     space_weights: [f32; 2],
+    monitor_weight: f32,
+    monitor_frame: Option<Rectangle<i32, Logical>>,
 }
 
 impl BorderFill {
@@ -26,6 +33,8 @@ impl BorderFill {
             count: 1,
             angle: 0.0,
             space_weights: [0.0, 0.0],
+            monitor_weight: 0.0,
+            monitor_frame: None,
         }
     }
 
@@ -42,6 +51,8 @@ impl BorderFill {
                 GradientSpace::Linear => [1.0, 0.0],
                 GradientSpace::Oklab => [0.0, 1.0],
             },
+            monitor_weight: f32::from(u8::from(paint.span() == GradientSpan::Monitor)),
+            monitor_frame: None,
         }
     }
 
@@ -63,6 +74,30 @@ impl BorderFill {
     /// Linear-sRGB and Oklab weights. The remaining weight is sRGB
     pub(crate) fn space_weights(&self) -> [f32; 2] {
         self.space_weights
+    }
+
+    pub(in crate::shell) fn on_monitor(
+        mut self,
+        bounds: impl FnOnce() -> Option<LayoutRect>,
+    ) -> Self {
+        if self.monitor_weight > 0.0 {
+            self.monitor_frame = bounds()
+                .filter(|bounds| bounds.size.0 > 0 && bounds.size.1 > 0)
+                .map(|bounds| Rectangle::new(bounds.location.into(), bounds.size.into()));
+        }
+        self
+    }
+
+    /// express the retained monitor frame in the same coordinates as the draw
+    pub(crate) fn relative_to(mut self, origin: Point<i32, Logical>) -> Self {
+        if let Some(frame) = &mut self.monitor_frame {
+            frame.loc -= origin;
+        }
+        self
+    }
+
+    pub(crate) fn monitor_frame(&self) -> Option<(Rectangle<i32, Logical>, f32)> {
+        self.monitor_frame.map(|frame| (frame, self.monitor_weight))
     }
 
     /// the colour every path that cannot draw a gradient falls back to
@@ -163,11 +198,18 @@ impl BorderFill {
                 start + (to.space_weights[index] - start) * progress
             }),
         };
+        let monitor_weight = match solid {
+            (true, false) => to.monitor_weight,
+            (false, true) => from.monitor_weight,
+            _ => from.monitor_weight + (to.monitor_weight - from.monitor_weight) * progress,
+        };
         Self {
             stops,
             count,
             angle,
             space_weights,
+            monitor_weight,
+            monitor_frame: None,
         }
     }
 }
@@ -197,6 +239,8 @@ mod tests {
             count: stops.len() as u8,
             angle,
             space_weights: [0.0, 0.0],
+            monitor_weight: 0.0,
+            monitor_frame: None,
         }
     }
 

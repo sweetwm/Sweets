@@ -894,6 +894,7 @@ impl CachedRenderElement {
                 radius,
                 ring,
             } => {
+                let fill = fill.scaled(fade).relative_to(target.geometry().loc);
                 // a held image and the fills around it are one object, so the
                 // shadow behind a closing window is re-rendered beside it
                 // rather than baked into the texture
@@ -916,7 +917,7 @@ impl CachedRenderElement {
                                 inner,
                                 id.clone(),
                                 *commit,
-                                fill.scaled(fade),
+                                fill,
                                 *geometry,
                                 *shape,
                                 fitted_radius(*shape_radius, shape.size),
@@ -940,7 +941,7 @@ impl CachedRenderElement {
                             inner,
                             id.clone(),
                             *commit,
-                            fill.scaled(fade),
+                            fill,
                             *geometry,
                             *shape,
                             *inner_shape,
@@ -965,7 +966,7 @@ impl CachedRenderElement {
                             inner,
                             id.clone(),
                             *commit,
-                            fill.scaled(fade),
+                            fill,
                             *geometry,
                             *shape,
                             *radius,
@@ -980,7 +981,7 @@ impl CachedRenderElement {
                         id.clone(),
                         *geometry,
                         *commit,
-                        fill.solid_color() * fade,
+                        fill.solid_color(),
                         Kind::Unspecified,
                     )
                     .into(),

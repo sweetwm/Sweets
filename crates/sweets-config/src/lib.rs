@@ -76,7 +76,7 @@ pub use binding::{
 pub use blur::{BlurConfig, BlurFinish, BlurMode, BlurNoise, BlurStrength};
 pub use border::{
     BorderConfig, BorderFacts, BorderOverride, BorderPaint, BorderState, BorderWidthOverride,
-    GradientSpace,
+    GradientSpace, GradientSpan,
 };
 pub use border_resize::BorderResize;
 pub use cursor::CursorConfig;
