@@ -75,7 +75,7 @@ impl ShellState {
             view_id: id,
             output_name: output_name.to_owned(),
             logical_size,
-            cursor_offset: Default::default(),
+            cursor_offset: None,
             elements,
             blocked,
         })

@@ -78,6 +78,7 @@
 --     background = { mode = "gradient", top_left = "#A85BFF", top_right = "#39B8FF", bottom_left = "#6FE2FF", bottom_right = "#6F4CFF" },
 --     workspace_mode = "shared",
 --     workspace_count = 10,
+--     render_unfocused_fps = 15, -- Caps active window shares and the render_unfocused rule.
 --     resize_on_border = true,
 --     resize_border_grab = 8,
 --     focus_cross_monitor = true,

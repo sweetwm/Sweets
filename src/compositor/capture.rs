@@ -236,9 +236,13 @@ impl State {
                 continue;
             };
             let mut capture_cursor = cursor.clone();
-            capture_cursor.location += scene.cursor_offset;
-            if let Some(icon) = capture_cursor.dnd_icon.as_mut() {
-                icon.location += scene.cursor_offset;
+            if let Some(offset) = scene.cursor_offset {
+                capture_cursor.location += offset;
+                if let Some(icon) = capture_cursor.dnd_icon.as_mut() {
+                    icon.location += offset;
+                }
+            } else {
+                target.include_cursor = false;
             }
 
             let render_started = Instant::now();

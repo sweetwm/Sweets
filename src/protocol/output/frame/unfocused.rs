@@ -1,4 +1,4 @@
-//! capped frame pacing for surfaces the `render_unfocused` rule keeps alive
+//! capped frame pacing for windows drawn on no output
 
 use std::time::Duration;
 
@@ -129,21 +129,17 @@ impl State {
         Some(delay)
     }
 
-    /// every surface the rule paces right now, with the output it is stamped
-    /// against. One predicate answers both the registration and the send, so
-    /// the two can never disagree about what is paced
+    /// registration and delivery share the same live eligibility check
     fn render_unfocused_paced_surfaces(
         &self,
         session_presenting: bool,
     ) -> Vec<(WlSurface, Output)> {
-        // a locked session shows no window, and a session that is not
-        // presenting is not driving the display at all, so no rule may keep a
-        // client drawing in either state
         if !session_presenting || self.is_session_locked() {
             return Vec::new();
         }
+        let capture_demand = self.window_capture_demand(self.render_unfocused.cap.interval());
         self.shell
-            .render_unfocused_surfaces()
+            .render_unfocused_surfaces(&capture_demand)
             .into_iter()
             .filter_map(|paced| {
                 let output = self.render_unfocused_output(paced.output_name.as_deref())?;

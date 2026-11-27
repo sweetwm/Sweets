@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use smithay::{output::Output, reexports::wayland_server::protocol::wl_output::WlOutput};
 
 use super::{
@@ -107,6 +109,27 @@ impl State {
             .collect()
     }
 
+    pub(in crate::protocol) fn window_capture_demand(
+        &self,
+        interval: Duration,
+    ) -> Vec<crate::desktop::ViewId> {
+        if self.capture.modern_sessions.is_empty() || !self.capture.authorized() {
+            return Vec::new();
+        }
+        let now = Instant::now();
+        self.capture
+            .modern_sessions
+            .iter()
+            .filter(|session| {
+                session
+                    .user_data()
+                    .get::<modern::WindowCaptureDemand>()
+                    .is_some_and(|demand| demand.requested(now, interval))
+            })
+            .filter_map(|session| modern::source_view(&session.source()))
+            .collect()
+    }
+
     pub(crate) fn stop_capture_after_renderer_stall(&mut self) {
         self.redraw_requested |= !self.capture.modern_sessions.is_empty();
         self.capture.authorization.renderer_healthy = false;
@@ -145,7 +168,7 @@ impl State {
                 && !self.output_scene_is_blocked(&target.output_name, purpose);
             return Some(CaptureScene {
                 elements: self.scene_elements(purpose),
-                cursor_offset: (0.0, 0.0).into(),
+                cursor_offset: Some((0.0, 0.0).into()),
                 may_reuse_display,
             });
         };
