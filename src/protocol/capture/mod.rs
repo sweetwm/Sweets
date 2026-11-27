@@ -57,7 +57,7 @@ impl WlrStreamReferences {
 
 pub(crate) struct CaptureScene {
     pub(crate) elements: Vec<crate::shell::SceneElement>,
-    pub(crate) cursor_offset: smithay::utils::Point<f64, smithay::utils::Logical>,
+    pub(crate) cursor_offset: Option<smithay::utils::Point<f64, smithay::utils::Logical>>,
     pub(crate) may_reuse_display: bool,
 }
 

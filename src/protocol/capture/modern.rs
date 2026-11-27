@@ -1,3 +1,8 @@
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
+
 use smithay::{
     output::Output,
     reexports::wayland_server::protocol::wl_pointer::WlPointer,
@@ -23,6 +28,31 @@ use crate::protocol::State;
 
 #[derive(Debug)]
 pub(in crate::protocol) struct ModernView(pub(in crate::protocol) crate::desktop::ViewId);
+
+#[derive(Clone, Copy, Default)]
+enum Demand {
+    #[default]
+    Empty,
+    Primed,
+    Requested(Instant),
+}
+
+#[derive(Default)]
+pub(super) struct WindowCaptureDemand(Cell<Demand>);
+
+impl WindowCaptureDemand {
+    fn request(&self, now: Instant) {
+        self.0.set(match self.0.get() {
+            Demand::Empty => Demand::Primed,
+            Demand::Primed | Demand::Requested(_) => Demand::Requested(now),
+        });
+    }
+
+    pub(super) fn requested(&self, now: Instant, interval: Duration) -> bool {
+        // leave one interval for the shared timer and one for dispatch latency
+        matches!(self.0.get(), Demand::Requested(at) if now.duration_since(at) < interval * 2)
+    }
+}
 
 pub(in crate::protocol) fn source_output(source: &ImageCaptureSource) -> Option<Output> {
     source.user_data().get::<ModernOutput>()?.0.upgrade()
@@ -127,6 +157,9 @@ impl ImageCopyCaptureHandler for State {
     fn new_session(&mut self, session: Session) {
         let source = session.source();
         let target = if let Some(view) = source_view(&source) {
+            session
+                .user_data()
+                .insert_if_missing(WindowCaptureDemand::default);
             self.redraw_requested = true;
             ObservedTarget::Window(WindowId(view.number()))
         } else if let Some(output) = source_output(&source) {
@@ -170,6 +203,8 @@ impl ImageCopyCaptureHandler for State {
         let request = CaptureRequest::modern(target, buffer, frame);
         if let Some(request) = self.queue_capture(request) {
             request.fail(false);
+        } else if let Some(demand) = session.user_data().get::<WindowCaptureDemand>() {
+            demand.request(Instant::now());
         }
     }
 
@@ -198,5 +233,25 @@ impl ImageCopyCaptureHandler for State {
             .modern_sessions
             .retain(|owned| owned != &session);
         self.capture.image_copy.cleanup();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_repeated_admitted_requests_keep_capture_pacing_live() {
+        let demand = WindowCaptureDemand::default();
+        let now = Instant::now();
+        let interval = Duration::from_millis(100);
+        demand.request(now);
+        assert!(!demand.requested(now, interval));
+
+        demand.request(now + interval);
+        assert!(demand.requested(now + interval * 2, interval));
+        assert!(!demand.requested(now + interval * 3, interval));
+        demand.request(now + interval * 3);
+        assert!(demand.requested(now + interval * 3, interval));
     }
 }

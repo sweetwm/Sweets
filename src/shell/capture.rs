@@ -9,7 +9,7 @@ pub(crate) struct ViewCaptureScene {
     pub(crate) view_id: ViewId,
     pub(crate) output_name: String,
     pub(crate) logical_size: Size<i32, Logical>,
-    pub(crate) cursor_offset: Point<f64, Logical>,
+    pub(crate) cursor_offset: Option<Point<f64, Logical>>,
     pub(crate) elements: Vec<SceneElement>,
     pub(crate) blocked: bool,
 }
@@ -32,10 +32,11 @@ impl ShellState {
         view_id: ViewId,
         purpose: crate::capture::ScenePurpose,
     ) -> Option<ViewCaptureScene> {
-        if !self.desktop.is_mapped(view_id) {
+        if !self.desktop.is_mapped(view_id) || self.desktop.is_minimized(view_id) {
             return None;
         }
-        let frame = self.window_visual_frame(view_id)?;
+        let presented = self.window_visual_frame(view_id);
+        let frame = presented.or_else(|| self.committed_window_capture_frame(view_id))?;
         if !frame.has_root_buffer() {
             return None;
         }
@@ -74,7 +75,7 @@ impl ShellState {
             view_id,
             output_name: frame.output_name().to_owned(),
             logical_size: projection.logical_size,
-            cursor_offset: projection.cursor_offset,
+            cursor_offset: presented.is_some().then_some(projection.cursor_offset),
             elements,
             blocked: block_out.is_some(),
         })

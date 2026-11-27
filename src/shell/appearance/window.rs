@@ -187,6 +187,34 @@ impl ShellState {
         self.window_visual_frame_with_projection(id, false)
     }
 
+    /// isolated capture can use committed content after its display projection is retired
+    pub(in crate::shell) fn committed_window_capture_frame(
+        &self,
+        id: ViewId,
+    ) -> Option<WindowVisualFrame<'_>> {
+        let view = self.views.iter().find(|view| view.id() == id)?;
+        let content = LayoutRect::new((0, 0), view.committed_size()?);
+        let output_name = self
+            .desktop
+            .pacing_output_name_for_view(id)
+            .or_else(|| self.desktop.selected_output_name())?;
+        Some(WindowVisualFrame {
+            root: view.root_surface(),
+            geometry: WindowVisualGeometry::new(content, content, view.surface_location(content)),
+            output_name,
+            output_clip: None,
+            slide_clip: None,
+            appearance: self.presented_appearance(view),
+            damage_policy: if view.is_x11() {
+                SurfaceDamagePolicy::FullOnFractionalScale
+            } else {
+                SurfaceDamagePolicy::Tracked
+            },
+            image: SceneViewImage::Unrelated,
+            special: false,
+        })
+    }
+
     pub(in crate::shell) fn window_visual_frame_for_scene(
         &self,
         id: ViewId,
