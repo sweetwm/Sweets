@@ -1,4 +1,5 @@
 use smithay::backend::renderer::Color32F;
+use sweets_config::GradientSpace;
 
 /// one configured colour in the space the renderer blends in
 pub(crate) fn premultiplied(color: sweets_config::Rgba) -> [f32; 4] {
@@ -6,12 +7,13 @@ pub(crate) fn premultiplied(color: sweets_config::Rgba) -> [f32; 4] {
     [red * alpha, green * alpha, blue * alpha, alpha]
 }
 
-/// the paint one border ring is drawn with: a colour, or an evenly spaced
+/// premultiplied sRGB stops and the modes used to draw the gradient between them
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct BorderFill {
     stops: [[f32; 4]; sweets_config::BorderPaint::MAX_STOPS],
     count: u8,
     angle: f32,
+    space_weights: [f32; 2],
 }
 
 impl BorderFill {
@@ -23,11 +25,11 @@ impl BorderFill {
             stops: [color.components(); Self::MAX_STOPS],
             count: 1,
             angle: 0.0,
+            space_weights: [0.0, 0.0],
         }
     }
 
-    /// the paint one configured colour resolves to, premultiplied here
-    /// because this is the one boundary a straight colour crosses
+    /// keep sRGB stops for solid fallback, fades and renderer alpha
     pub(crate) fn from_config(paint: sweets_config::BorderPaint) -> Self {
         let configured = paint.stops();
         let last = configured.len().saturating_sub(1);
@@ -35,6 +37,11 @@ impl BorderFill {
             stops: std::array::from_fn(|index| premultiplied(configured[index.min(last)])),
             count: configured.len().clamp(1, Self::MAX_STOPS) as u8,
             angle: f32::from(paint.angle()),
+            space_weights: match paint.space() {
+                GradientSpace::Srgb => [0.0, 0.0],
+                GradientSpace::Linear => [1.0, 0.0],
+                GradientSpace::Oklab => [0.0, 1.0],
+            },
         }
     }
 
@@ -51,6 +58,11 @@ impl BorderFill {
 
     pub(crate) fn is_solid(&self) -> bool {
         self.count <= 1
+    }
+
+    /// Linear-sRGB and Oklab weights. The remaining weight is sRGB
+    pub(crate) fn space_weights(&self) -> [f32; 2] {
+        self.space_weights
     }
 
     /// the colour every path that cannot draw a gradient falls back to
@@ -75,7 +87,7 @@ impl BorderFill {
         }
     }
 
-    /// this fill resampled to count evenly spaced stops
+    /// resample stops for the existing focus fade when stop counts differ
     fn resampled(&self, count: u8) -> Self {
         let count = count.clamp(1, Self::MAX_STOPS as u8);
         if count == self.count {
@@ -93,11 +105,11 @@ impl BorderFill {
         Self {
             stops,
             count,
-            angle: self.angle,
+            ..*self
         }
     }
 
-    /// the colour this fill reaches at position along its axis, in `0.0..=1.0`
+    /// sample the rendered gradient along the axis
     fn sample(&self, position: f32) -> [f32; 4] {
         let stops = self.stops();
         let Some(segments) = stops.len().checked_sub(1).filter(|count| *count > 0) else {
@@ -105,14 +117,28 @@ impl BorderFill {
         };
         let scaled = position.clamp(0.0, 1.0) * segments as f32;
         let index = (scaled.floor() as usize).min(segments - 1);
-        let local = scaled - index as f32;
-        std::array::from_fn(|channel| {
-            let (from, to) = (stops[index][channel], stops[index + 1][channel]);
-            from + (to - from) * local
-        })
+        let amount = scaled - index as f32;
+        if amount == 0.0 {
+            return stops[index];
+        }
+        if amount == 1.0 {
+            return stops[index + 1];
+        }
+        crate::rendering::sample_gradient_segment(
+            stops[index],
+            stops[index + 1],
+            amount,
+            self.space_weights,
+        )
     }
 
     pub(crate) fn blend(self, to: Self, progress: f32) -> Self {
+        if progress <= 0.0 {
+            return self;
+        }
+        if progress >= 1.0 {
+            return to;
+        }
         let count = self.count.max(to.count);
         let solid = (self.is_solid(), to.is_solid());
         let (from, to) = (self.resampled(count), to.resampled(count));
@@ -128,10 +154,20 @@ impl BorderFill {
                 (from + (to - from) * progress).clamp(0.0, 1.0)
             });
         }
+        // a solid has no gradient to fade from or to
+        let space_weights = match solid {
+            (true, false) => to.space_weights,
+            (false, true) => from.space_weights,
+            _ => std::array::from_fn(|index| {
+                let start = from.space_weights[index];
+                start + (to.space_weights[index] - start) * progress
+            }),
+        };
         Self {
             stops,
             count,
             angle,
+            space_weights,
         }
     }
 }
@@ -160,6 +196,7 @@ mod tests {
             stops: std::array::from_fn(|index| stops[index.min(last)]),
             count: stops.len() as u8,
             angle,
+            space_weights: [0.0, 0.0],
         }
     }
 
@@ -244,6 +281,32 @@ mod tests {
         let to = gradient(&[BLUE, RED], 10.0);
         assert!((from.blend(to, 0.5).angle - 0.0).abs() < 1e-4);
         assert!((to.blend(from, 0.5).angle - 0.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn focus_fades_retarget_from_the_sampled_interpolation_mix() {
+        let config = sweets_config::load_source(
+            "border.lua",
+            br##"sweets.border({
+                focused = { "#FF0000", "#0000FF", space = "oklab" },
+                unfocused = { "#FF0000", "#0000FF", space = "linear" },
+            })"##,
+        )
+        .expect("gradient configuration should load");
+        let from = BorderFill::from_config(config.border().focused());
+        let to = BorderFill::from_config(config.border().unfocused());
+        let sample = from.blend(to, 0.5);
+        assert_eq!(sample.space_weights(), [0.5, 0.5]);
+        assert_eq!(sample.blend(from, 0.0), sample);
+        assert_eq!(sample.blend(from, 0.5).space_weights(), [0.25, 0.75]);
+        assert_eq!(sample.blend(from, 1.0), from);
+
+        let extra_stop = gradient(&[RED, RED, BLUE], 0.0);
+        let nearly_from = from.blend(extra_stop, 0.001);
+        let rgb = nearly_from.stops()[1];
+        for (value, expected) in rgb.into_iter().zip([0.55, 0.325, 0.637, 1.0]) {
+            assert!((value - expected).abs() < 0.005, "{rgb:?}");
+        }
     }
 
     #[test]

@@ -438,6 +438,7 @@ pub struct WindowBorderSnapshot {
     /// straight RGBA bytes, at most eight gradient stops
     pub colors: Vec<[u8; 4]>,
     pub angle: u16,
+    pub space: GradientSpace,
     /// null when the mapped window has no current layout target
     pub corner_radius: Option<CornerRadiusSnapshot>,
 }
@@ -868,12 +869,24 @@ pub struct ConfigBorderSettings {
     pub captured: ConfigSetting<Option<ConfigPaint>, ConfigPaint>,
 }
 
-/// a lowercase RGBA string or ordered gradient stops with a clockwise angle
+/// a lowercase RGBA string or a gradient with ordered stops
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum ConfigPaint {
     Solid(String),
-    Gradient { stops: Vec<String>, angle: u16 },
+    Gradient {
+        stops: Vec<String>,
+        angle: u16,
+        space: GradientSpace,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GradientSpace {
+    Srgb,
+    Linear,
+    Oklab,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

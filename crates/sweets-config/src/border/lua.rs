@@ -3,7 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    BorderConfig, BorderOverride, BorderPaint, BorderState, BorderWidthOverride, Rgba,
+    BorderConfig, BorderOverride, BorderPaint, BorderState, BorderWidthOverride, GradientSpace,
+    Rgba,
     lua::{
         Candidate, SettingFields, boolean_value, for_each_field, integer_value, parse_color,
         schema_error, string_value,
@@ -176,18 +177,18 @@ pub(crate) fn parse_override(value: Value, field: &str) -> mlua::Result<BorderOv
     Ok(resolved)
 }
 
-/// parses a paint, which is either one colour string or a table listing
-/// its gradient stops with an optional `angle`
+/// parses a colour or a gradient with optional angle and interpolation space
 pub(crate) fn parse_paint(value: Value, field: &str) -> mlua::Result<BorderPaint> {
     let Value::Table(table) = value else {
         return Ok(BorderPaint::solid(parse_stop(value, field)?));
     };
     let mut stops: Vec<Option<Rgba>> = Vec::new();
     let mut angle = None;
+    let mut space = GradientSpace::default();
     let mut seen = 0usize;
     table.for_each::<Value, Value>(|key, value| {
         seen += 1;
-        if seen > BorderPaint::MAX_STOPS + 1 {
+        if seen > BorderPaint::MAX_STOPS + 2 {
             return Err(stop_count_error(field));
         }
         match key {
@@ -211,8 +212,18 @@ pub(crate) fn parse_paint(value: Value, field: &str) -> mlua::Result<BorderPaint
                 )? as u16);
                 Ok(())
             }
+            Value::String(key) if key.as_bytes().as_ref() == b"space" => {
+                let name = string_value(value, &format!("{field}.space"))?;
+                space = GradientSpace::ALL
+                    .into_iter()
+                    .find(|space| space.as_str() == name)
+                    .ok_or_else(|| {
+                        schema_error(format!("{field}.space must be srgb, linear, or oklab"))
+                    })?;
+                Ok(())
+            }
             _ => Err(schema_error(format!(
-                "{field} takes gradient stops and an optional angle"
+                "{field} takes gradient stops, angle, and space"
             ))),
         }
     })?;
@@ -225,12 +236,12 @@ pub(crate) fn parse_paint(value: Value, field: &str) -> mlua::Result<BorderPaint
                 "{field} gradient stops must be a dense list of colors"
             ))
         })?;
-    BorderPaint::gradient(&stops, angle.unwrap_or(0)).ok_or_else(|| stop_count_error(field))
+    BorderPaint::gradient(&stops, angle.unwrap_or(0), space).ok_or_else(|| stop_count_error(field))
 }
 
 fn stop_count_error(field: &str) -> mlua::Error {
     schema_error(format!(
-        "{field} takes 1 to {} gradient stops and an optional angle",
+        "{field} takes 1 to {} gradient stops with optional angle and space",
         BorderPaint::MAX_STOPS
     ))
 }
@@ -238,4 +249,31 @@ fn stop_count_error(field: &str) -> mlua::Error {
 fn parse_stop(value: Value, field: &str) -> mlua::Result<Rgba> {
     let text = string_value(value, field)?;
     parse_color(&text).ok_or_else(|| schema_error(format!("{field} must be #RRGGBB or #RRGGBBAA")))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::GradientSpace;
+
+    #[test]
+    fn space_accepts_a_full_gradient_and_rejects_unknown_names() {
+        let source = r##"sweets.border({ focused = {
+            "#111111", "#222222", "#333333", "#444444",
+            "#555555", "#666666", "#777777", "#888888",
+            angle = 359, space = "oklab",
+        } })"##;
+        let config = crate::load_source("border.lua", source.as_bytes())
+            .expect("eight stops may use both named fields");
+        assert_eq!(config.border().focused().space(), GradientSpace::Oklab);
+
+        for invalid in [r#""hsl""#, "true", "1"] {
+            let source = source.replace(r#""oklab""#, invalid);
+            let error = crate::load_source("border.lua", source.as_bytes())
+                .expect_err("invalid gradient space");
+            assert!(
+                error.to_string().contains("border.focused.space"),
+                "{error}"
+            );
+        }
+    }
 }

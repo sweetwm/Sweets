@@ -70,6 +70,7 @@ impl State {
                     .map(|color| color.channels())
                     .collect(),
                 angle: state.border_paint.angle(),
+                space: crate::config::ipc_gradient_space(state.border_paint.space()),
                 corner_radius: state.corner_radius.map(corner_radius_snapshot),
             },
             shadow: sweets_ipc::WindowShadowSnapshot {

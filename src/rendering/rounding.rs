@@ -19,7 +19,10 @@ use smithay::backend::renderer::element::{
 
 use crate::shell::BorderFill;
 
-use super::geometry::physical_rect_from_precise_rounded_edges;
+use super::{
+    geometry::physical_rect_from_precise_rounded_edges,
+    gradient::{fill_uniform_names, fill_uniforms},
+};
 
 /// texture-to-window mapping retained by the close-snapshot cache.
 #[derive(Clone, Copy, Debug)]
@@ -577,47 +580,6 @@ impl RenderElement<GlesRenderer> for ExtraDamage {
     ) -> Result<(), GlesError> {
         Ok(())
     }
-}
-
-/// the gradient-stop uniform names, one per accepted stop
-const FILL_STOP_UNIFORMS: [&str; BorderFill::MAX_STOPS] = [
-    "fill_stops[0]",
-    "fill_stops[1]",
-    "fill_stops[2]",
-    "fill_stops[3]",
-    "fill_stops[4]",
-    "fill_stops[5]",
-    "fill_stops[6]",
-    "fill_stops[7]",
-];
-
-fn fill_uniform_names() -> impl Iterator<Item = UniformName<'static>> {
-    FILL_STOP_UNIFORMS
-        .into_iter()
-        .map(|name| UniformName::new(name, UniformType::_4f))
-        .chain([
-            UniformName::new("fill_count", UniformType::_1f),
-            UniformName::new("fill_axis", UniformType::_2f),
-        ])
-}
-
-/// only the stops the fill actually has are written. A stale value left in a
-/// higher element by an earlier draw is never read, because `fill_count`
-/// bounds the shader's loop
-pub(super) fn fill_uniforms(fill: BorderFill) -> impl Iterator<Item = Uniform<'static>> {
-    let count = fill.stops().len();
-    let [x, y] = fill.axis();
-    let mut stops = [[0.0_f32; 4]; BorderFill::MAX_STOPS];
-    stops[..count].copy_from_slice(fill.stops());
-    FILL_STOP_UNIFORMS
-        .into_iter()
-        .zip(stops)
-        .take(count)
-        .map(|(name, stop)| Uniform::new(name, stop))
-        .chain([
-            Uniform::new("fill_count", count as f32),
-            Uniform::new("fill_axis", (x, y)),
-        ])
 }
 
 /// the rounded surface program's own uniforms
