@@ -247,6 +247,7 @@
 -- sweets.animations({
 --     enabled = true,
 --     defaults = { curve = "standard" },
+--     overlay = { duration = 120 },
 --     window_move = { enabled = true, duration = 420 },
 --     border = { enabled = true, duration = 260 },
 --     window_opacity = {

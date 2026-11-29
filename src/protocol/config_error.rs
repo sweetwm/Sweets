@@ -10,30 +10,21 @@ impl State {
         style: &sweets_config::NotifyConfig,
     ) {
         if self.config_error_bars.show(content, style) {
-            self.mode_indicator_outputs_changed();
-            self.quit.outputs_changed();
-            self.bindings_overlay_bar_changed();
-            self.switcher_overlay.bar_changed();
+            self.overlay_bar_placement_changed();
             self.redraw_requested = true;
         }
     }
 
     pub(crate) fn clear_config_error(&mut self) {
         if self.config_error_bars.clear() {
-            self.mode_indicator_outputs_changed();
-            self.quit.outputs_changed();
-            self.bindings_overlay_bar_changed();
-            self.switcher_overlay.bar_changed();
+            self.overlay_bar_placement_changed();
             self.redraw_requested = true;
         }
     }
 
     pub(crate) fn dismiss_config_error(&mut self) {
         if self.config_error_bars.dismiss() {
-            self.mode_indicator_outputs_changed();
-            self.quit.outputs_changed();
-            self.bindings_overlay_bar_changed();
-            self.switcher_overlay.bar_changed();
+            self.overlay_bar_placement_changed();
             self.redraw_requested = true;
         }
     }
@@ -61,11 +52,15 @@ impl State {
     pub(crate) fn apply_config_error_bar_result(&mut self, result: ConfigErrorBarResult) {
         if self.config_error_bars.apply(result) {
             // re-place adjacent overlays once the painted bar height is known
-            self.mode_indicator_outputs_changed();
-            self.quit.outputs_changed();
-            self.bindings_overlay_bar_changed();
-            self.switcher_overlay.bar_changed();
+            self.overlay_bar_placement_changed();
             self.redraw_requested = true;
         }
+    }
+
+    pub(super) fn overlay_bar_placement_changed(&mut self) {
+        self.mode_indicator.bar_changed();
+        self.quit.bar_changed();
+        self.bindings_overlay_bar_changed();
+        self.switcher_overlay.bar_changed();
     }
 }

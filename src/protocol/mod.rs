@@ -73,6 +73,7 @@ mod quit;
 mod remembered_geometry;
 mod responsiveness;
 pub(crate) use responsiveness::{ForceCloseOutcome, PING_TIMEOUT, TERMINATE_GRACE};
+mod overlay_fades;
 mod scene;
 mod session;
 mod shell;
@@ -198,6 +199,7 @@ pub(crate) struct State {
     pub(crate) test_lid: Option<crate::backend::test_lid::TestLid>,
     animation_profiler: crate::animation::AnimationProfiler,
     config_error_bars: crate::notify::ConfigErrorBars,
+    overlay_fades: overlay_fades::OverlayFades,
     mode_indicator: crate::notify::ModeIndicator,
     quit: quit::QuitState,
     bindings_overlay: crate::notify::BindingsOverlay,

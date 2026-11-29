@@ -158,7 +158,7 @@ impl OverlayUploads {
             renderer,
             location,
             &memory.buffer,
-            None,
+            Some(memory.alpha),
             None,
             None,
             Kind::Unspecified,

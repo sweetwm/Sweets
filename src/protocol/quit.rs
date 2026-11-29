@@ -110,6 +110,14 @@ impl QuitState {
         self.notice.outputs_changed();
     }
 
+    pub(super) fn bar_changed(&mut self) {
+        self.notice.bar_changed();
+    }
+
+    pub(super) fn notice_is_open(&self) -> bool {
+        self.notice.is_open()
+    }
+
     pub(super) fn contains_point(
         &self,
         point: smithay::utils::Point<f64, smithay::utils::Logical>,

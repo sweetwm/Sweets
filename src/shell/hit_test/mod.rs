@@ -307,6 +307,7 @@ pub(crate) struct SceneMemory {
     pub(crate) buffer: MemoryRenderBuffer,
     pub(crate) location: Point<i32, Logical>,
     pub(crate) output_name: String,
+    pub(crate) alpha: f32,
 }
 
 #[derive(Clone)]

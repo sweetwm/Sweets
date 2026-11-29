@@ -101,6 +101,10 @@ struct Panel {
 }
 
 impl SwitcherOverlay {
+    pub(crate) fn output(&self) -> Option<&str> {
+        self.output.as_deref()
+    }
+
     pub(crate) fn new(style: sweets_config::RecentWindowsConfig) -> Self {
         Self {
             revision: 0,
@@ -197,6 +201,7 @@ impl SwitcherOverlay {
         if result.revision != self.revision || self.content.is_none() {
             return false;
         }
+        let had_pixels = self.panel.is_some();
         self.panel = result.panel.map(|panel| Panel {
             preview_background: smithay::backend::renderer::element::Id::new(),
             preview: self
@@ -226,7 +231,7 @@ impl SwitcherOverlay {
                 "accepted switcher preview placement"
             );
         }
-        self.panel.is_some()
+        had_pixels || self.panel.is_some()
     }
 
     pub(crate) fn preview(
@@ -264,6 +269,7 @@ impl SwitcherOverlay {
                     buffer: panel.buffer.clone(),
                     location: panel.location,
                     output_name: panel.output_name.clone(),
+                    alpha: 1.0,
                 })
             })
             .collect()

@@ -361,6 +361,7 @@ impl State {
             test_lid: None,
             animation_profiler: crate::animation::AnimationProfiler::new(),
             config_error_bars: crate::notify::ConfigErrorBars::new(config.notify().clone()),
+            overlay_fades: super::overlay_fades::OverlayFades::default(),
             mode_indicator: crate::notify::ModeIndicator::new(config.mode_indicator().clone()),
             quit: super::quit::QuitState::new(config.mode_indicator().clone()),
             bindings_overlay: crate::notify::BindingsOverlay::new(
@@ -515,8 +516,10 @@ impl State {
         &mut self,
         animations: sweets_config::AnimationsConfig,
     ) -> bool {
+        let previous_overlay_animation = self.overlay_animation();
         let owned = self.overview_owns_input();
         let shell = self.shell.replace_animations_config(animations);
+        let overlays = self.replace_overlay_animation(previous_overlay_animation);
         if owned && !self.overview_owns_input() {
             self.finish_overview_change();
         } else if shell {
@@ -528,7 +531,7 @@ impl State {
         let layers = self
             .layers
             .replace_close_animation(layer_close_animation(animations));
-        shell || layers
+        shell || layers || overlays
     }
 
     pub(crate) fn prepare_window_move_frame(
@@ -702,12 +705,13 @@ impl State {
         let shell = self.shell.settle_visual_presentation();
         let open = self.layers.settle_open_transitions();
         let close = self.layers.settle_close_transitions();
+        let overlays = self.settle_overlay_fades();
         if owned && !self.overview_owns_input() {
             self.finish_overview_change();
         } else if shell {
             self.sync_surface_output_membership();
         }
-        shell || open || close
+        shell || open || close || overlays
     }
 
     pub(crate) fn settle_window_open_fades(&mut self) -> bool {
