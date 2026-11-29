@@ -888,6 +888,7 @@ impl State {
         self.apply_keyboard_focus(focus);
         self.sync_foreign_toplevel_protocol();
         if changed {
+            self.sync_workspace_protocol();
             self.sync_surface_output_membership();
             self.repair_popup_grab();
             self.repair_pointer();
@@ -905,6 +906,7 @@ impl State {
         self.apply_keyboard_focus(focus);
         self.sync_foreign_toplevel_protocol();
         if changed {
+            self.sync_workspace_protocol();
             self.sync_surface_output_membership();
             self.repair_popup_grab();
             self.repair_pointer();
@@ -925,6 +927,7 @@ impl State {
         }
         self.apply_keyboard_focus(focus);
         self.sync_foreign_toplevel_protocol();
+        self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_popup_grab();
         self.repair_pointer();
@@ -947,6 +950,7 @@ impl State {
         self.apply_keyboard_focus(focus);
         if outcome == crate::shell::WindowedFullscreen::LeftFullscreen {
             self.sync_foreign_toplevel_protocol();
+            self.sync_workspace_protocol();
             self.sync_surface_output_membership();
             self.repair_popup_grab();
             self.repair_pointer();
@@ -966,6 +970,7 @@ impl State {
         }
         self.apply_keyboard_focus(focus);
         self.sync_foreign_toplevel_protocol();
+        self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_popup_grab();
         self.repair_pointer();
@@ -1056,6 +1061,7 @@ impl State {
         if !changed {
             return;
         }
+        self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_popup_grab();
         self.repair_pointer();
@@ -1077,6 +1083,7 @@ impl State {
         if !changed {
             return;
         }
+        self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_popup_grab();
         self.repair_pointer();

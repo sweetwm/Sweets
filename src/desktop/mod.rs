@@ -447,7 +447,8 @@ struct ViewRecord {
     stacking: StackingClass,
     stacking_override: Option<StackingClass>,
     auto_focus_on_map: bool,
-    pinned: Option<OutputId>,
+    /// the pin anchor is retained while fullscreen or maximized
+    pin: Option<OutputId>,
     slot_memories: Vec<SlotMemory>,
     group: Option<GroupId>,
     opening_group: Option<groups::OpeningGroup>,

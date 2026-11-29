@@ -177,7 +177,7 @@ impl DesktopState {
             view.group = group;
             // a pin carries one floating rectangle; a tiled view has a slot in
             // each workspace's layout instead, so tiling drops the pin
-            if view.pinned.take().is_some() {
+            if view.pin.take().is_some() {
                 tracing::debug!(?id, "pin cleared: the view is tiled again");
             }
             if let Some(workspace) = self.workspace_mut(workspace_id) {

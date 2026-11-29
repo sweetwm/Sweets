@@ -229,7 +229,7 @@ impl DesktopState {
         self.views.iter().any(|view| {
             view.lifecycle == ViewLifecycle::Mapped
                 && view.workspace == workspace.into()
-                && view.pinned.is_none()
+                && view.active_pin().is_none()
         })
     }
 

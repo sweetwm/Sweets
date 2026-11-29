@@ -127,9 +127,8 @@ impl DesktopState {
 
         let workspace = self.views[index].workspace;
         if presentation != ViewPresentation::Normal {
-            if self.views[index].pinned.is_some() {
-                tracing::debug!(?id, "pin cleared: the view now covers its workspace");
-                self.views[index].pinned = None;
+            if self.views[index].active_pin().is_some() {
+                tracing::debug!(?id, "pin suspended: the view now covers its workspace");
             }
             if self.views[index].lifecycle == ViewLifecycle::Mapped && !self.views[index].minimized
             {
@@ -139,6 +138,9 @@ impl DesktopState {
             }
         }
         self.views[index].presentation = presentation;
+        if presentation == ViewPresentation::Normal {
+            self.restore_pin(id);
+        }
         self.retile_workspace(workspace);
         self.repair_workspace_focus(workspace);
         true
@@ -253,6 +255,7 @@ impl DesktopState {
         if !self.special_allows_view(id) || !self.special_parent_is_shown(id) {
             return;
         }
+        let mut restored_pins = Vec::new();
         for view in self.views.iter_mut().filter(|view| {
             view.workspace == workspace
                 && view.id != id
@@ -263,6 +266,12 @@ impl DesktopState {
                 )
         }) {
             view.presentation = ViewPresentation::Normal;
+            if view.active_pin().is_some() {
+                restored_pins.push(view.id);
+            }
+        }
+        for view in restored_pins {
+            self.restore_pin(view);
         }
     }
 }

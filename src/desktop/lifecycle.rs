@@ -70,7 +70,7 @@ impl DesktopState {
             stacking: super::StackingClass::Normal,
             stacking_override: None,
             auto_focus_on_map: true,
-            pinned: None,
+            pin: None,
             slot_memories: Vec::new(),
             group: None,
             opening_group: None,
@@ -219,6 +219,9 @@ impl DesktopState {
             && !view.minimized
         {
             view.floating_geometry = view.target;
+        }
+        if view.presentation != ViewPresentation::Normal {
+            view.pin = None;
         }
         view.presentation = ViewPresentation::Normal;
         view.minimized = false;
