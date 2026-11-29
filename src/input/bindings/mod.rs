@@ -1,5 +1,7 @@
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
+    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -295,6 +297,13 @@ pub(crate) struct DispatchedAction {
     /// original shared list; later members begin at index one
     remaining: Option<Arc<[Action]>>,
     pub(crate) lock_authority: LockAuthority,
+    pub(crate) paired: Option<PairedDispatch>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum PairedDispatch {
+    Press(Rc<Cell<bool>>),
+    Release(Rc<Cell<bool>>),
 }
 
 impl DispatchedAction {
@@ -303,6 +312,7 @@ impl DispatchedAction {
             action,
             remaining: None,
             lock_authority: LockAuthority::Deny,
+            paired: None,
         }
     }
 
@@ -311,6 +321,7 @@ impl DispatchedAction {
             action,
             remaining: None,
             lock_authority: LockAuthority::Allow,
+            paired: None,
         }
     }
 
@@ -319,6 +330,7 @@ impl DispatchedAction {
         Some(Self {
             action,
             remaining: (actions.len() > 1).then_some(actions),
+            paired: None,
             lock_authority: if locked {
                 LockAuthority::Allow
             } else {
@@ -405,10 +417,41 @@ struct ModeTrie {
     uses_current_layout: bool,
 }
 
-#[derive(Clone, Copy)]
 enum SuppressedKey {
     Binding,
     Hold,
+    Paired(PairedRelease),
+    PairedReleased,
+}
+
+impl SuppressedKey {
+    fn finish_pair(&mut self) -> Option<DispatchedAction> {
+        if !matches!(self, Self::Paired(_)) {
+            return None;
+        }
+        let Self::Paired(release) = std::mem::replace(self, Self::PairedReleased) else {
+            return None;
+        };
+        Some(release.dispatch())
+    }
+}
+
+struct PairedRelease {
+    action: Action,
+    press_ran: Rc<Cell<bool>>,
+    device: Option<String>,
+}
+
+impl PairedRelease {
+    fn dispatch(self) -> DispatchedAction {
+        let mut dispatched = if matches!(self.action, Action::Spawn(_)) {
+            DispatchedAction::allowed(self.action)
+        } else {
+            DispatchedAction::denied(self.action)
+        };
+        dispatched.paired = Some(PairedDispatch::Release(self.press_ran));
+        dispatched
+    }
 }
 
 pub(super) struct ShortcutState {
@@ -493,6 +536,7 @@ struct ShortcutNode {
     repeats: bool,
     on_release: bool,
     hold: Option<(Duration, Arc<[Action]>)>,
+    release: Option<Action>,
 }
 
 impl ShortcutNode {
@@ -780,6 +824,17 @@ fn build_trie(
         trie.nodes[node].cooldown = binding.cooldown().interval();
         trie.nodes[node].repeats = binding.repeats();
         trie.nodes[node].on_release = binding.on_release();
+        trie.nodes[node].release = binding.release().and_then(|release| {
+            let Some(BoundAction::Queued(actions)) = bound_action(release) else {
+                error!("discarding an invalid paired release action");
+                return None;
+            };
+            let mut action = actions.first()?.clone();
+            if let Action::Quit { trigger, .. } = &mut action {
+                *trigger = Some(binding.display_trigger_text());
+            }
+            Some(action)
+        });
         trie.nodes[node].hold = binding
             .hold()
             .and_then(|hold| match bound_action(hold.action()) {
@@ -1066,12 +1121,70 @@ impl ShortcutState {
         self.cancel_tap_candidate();
         self.hold.cancel();
         self.repeat.cancel(BindingRepeatCancel::InputCleared);
-        self.suppressed_keys.clear();
+        self.suppressed_keys
+            .retain(|_, key| matches!(key, SuppressedKey::PairedReleased));
         self.suppressed_buttons.clear();
     }
 
     pub(super) fn cancel_pending_sequence(&mut self) {
         self.pending = None;
+    }
+
+    pub(super) fn set_paired_press_device(
+        &mut self,
+        key: Keycode,
+        device: impl FnOnce() -> String,
+    ) {
+        if let Some(SuppressedKey::Paired(release)) = self.suppressed_keys.get_mut(&key)
+            && release.device.is_none()
+        {
+            release.device = Some(device());
+        }
+    }
+
+    pub(super) fn finish_paired_key(&mut self, key: Keycode) -> Option<DispatchedAction> {
+        let action = self.suppressed_keys.get_mut(&key)?.finish_pair()?;
+        self.cancel_repeat_for_key(key);
+        Some(action)
+    }
+
+    pub(super) fn retire_paired_release(&mut self, key: Keycode) -> bool {
+        if matches!(
+            self.suppressed_keys.get(&key),
+            Some(SuppressedKey::PairedReleased)
+        ) {
+            self.suppressed_keys.remove(&key);
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn finish_paired_inputs(
+        &mut self,
+        device: Option<&str>,
+    ) -> Vec<(Keycode, DispatchedAction)> {
+        let releases: Vec<_> = self
+            .suppressed_keys
+            .iter_mut()
+            .filter_map(|(key, held)| match held {
+                SuppressedKey::Paired(release)
+                    if device.is_none() || release.device.as_deref() == device =>
+                {
+                    held.finish_pair().map(|action| (*key, action))
+                }
+                _ => None,
+            })
+            .collect();
+        for (key, _) in &releases {
+            self.cancel_repeat_for_key(*key);
+        }
+        releases
+    }
+
+    fn cancel_repeat_for_key(&mut self, key: Keycode) {
+        if self.repeat.held().is_some_and(|held| held.keycode == key) {
+            self.repeat.cancel(BindingRepeatCancel::Released);
+        }
     }
 
     pub(super) fn held_repeat(&self) -> Option<HeldRepeat> {
@@ -1243,20 +1356,16 @@ impl ShortcutState {
         if event.state == KeyState::Pressed
             && matches!(
                 self.suppressed_keys.get(&event.keycode),
-                Some(SuppressedKey::Hold)
+                Some(
+                    SuppressedKey::Hold | SuppressedKey::Paired(_) | SuppressedKey::PairedReleased
+                )
             )
         {
             return FilterResult::Intercept(None);
         }
         if event.state == KeyState::Released {
-            if self
-                .repeat
-                .held()
-                .is_some_and(|held| held.keycode == event.keycode)
-            {
-                self.repeat.cancel(BindingRepeatCancel::Released);
-            }
-            if self.suppressed_keys.remove(&event.keycode).is_some() {
+            self.cancel_repeat_for_key(event.keycode);
+            if let Some(held) = self.suppressed_keys.remove(&event.keycode) {
                 if self
                     .tap_candidate
                     .is_some_and(|tap| tap.keycode == event.keycode)
@@ -1264,9 +1373,10 @@ impl ShortcutState {
                     self.cancel_tap_candidate();
                     self.hold.cancel();
                 }
-                return FilterResult::Intercept(
-                    hold_action.and_then(|dispatch| self.dispatch_hold(dispatch, now)),
-                );
+                return FilterResult::Intercept(match held {
+                    SuppressedKey::Paired(release) => Some(release.dispatch()),
+                    _ => hold_action.and_then(|dispatch| self.dispatch_hold(dispatch, now)),
+                });
             }
             if let Some(tap) = self
                 .tap_candidate
@@ -1435,7 +1545,7 @@ impl ShortcutState {
             return FilterResult::Intercept(None);
         }
         let runs = node.try_run(now);
-        let held = node.repeats.then_some(HeldBinding {
+        let held = (node.repeats && (runs || node.release.is_none())).then_some(HeldBinding {
             keycode: event.keycode,
             mode,
             node: node_index,
@@ -1449,7 +1559,23 @@ impl ShortcutState {
             debug!(keycode = ?event.keycode, "declined a key binding inside its cooldown");
             return FilterResult::Intercept(None);
         }
-        FilterResult::Intercept(self.dispatched(actions, event.locked))
+        let release = node.release.clone();
+        let dispatched = DispatchedAction::from_actions(actions, event.locked).map(|mut press| {
+            if let Some(action) = release {
+                let press_ran = Rc::new(Cell::new(false));
+                press.paired = Some(PairedDispatch::Press(press_ran.clone()));
+                self.suppressed_keys.insert(
+                    event.keycode,
+                    SuppressedKey::Paired(PairedRelease {
+                        action,
+                        press_ran,
+                        device: None,
+                    }),
+                );
+            }
+            press
+        });
+        FilterResult::Intercept(dispatched)
     }
 
     fn consume_mismatch(

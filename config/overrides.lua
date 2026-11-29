@@ -617,6 +617,11 @@
 -- sweets.bind("Alt+Shift+Tab", "recent_previous")
 -- sweets.bind("Alt+Delete", "close_recent_selection")
 -- sweets.bind("MOD+Tab", "tab", "next")
+
+-- Run a second action on release of a matched keyboard press.
+-- sweets.bind("MOD+Alt+F8", "spawn", { "notify-send", "Key pressed" }, {
+--     release = { action = "spawn", argument = { "notify-send", "Key released" } },
+-- })
 -- sweets.bind("MOD+Shift+Tab", "tab", "prev")
 
 -- Monitors. Temporarily turn all monitors or one connector off and back on.

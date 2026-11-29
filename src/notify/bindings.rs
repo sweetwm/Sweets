@@ -58,6 +58,9 @@ fn action_text(binding: &Binding, modes: &[BindingModeSet]) -> String {
         None => action.name().to_owned(),
     };
     let short = describe(binding.action());
+    if let Some(release) = binding.release() {
+        return format!("{short} / release: {}", describe(release));
+    }
     match binding.hold() {
         Some(hold) => format!(
             "{short} / hold {} ms: {}",

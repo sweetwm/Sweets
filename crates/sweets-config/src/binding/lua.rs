@@ -54,6 +54,7 @@ enum BindEntry {
 struct ParsedBindingOptions {
     common: BindingOptions,
     hold: Option<Box<super::hold::DeclaredHold>>,
+    release: Option<Box<DeclaredAction>>,
     spawn: Option<DirectCommand>,
     follow: Option<bool>,
     monitor: Option<MonitorPowerTarget>,
@@ -250,6 +251,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
                     action,
                     options: options.common,
                     hold: options.hold,
+                    release: options.release,
                     all_modes_declared: options.all_modes_declared,
                 },
             ));
@@ -304,6 +306,7 @@ fn parse_bind(entry: BindEntry, mut arguments: MultiValue) -> mlua::Result<(Stri
             action,
             options: options.common,
             hold: options.hold,
+            release: options.release,
             all_modes_declared: options.all_modes_declared,
         },
     ))
@@ -464,6 +467,32 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
                 ));
             }
             options.hold = Some(Box::new(super::hold::parse(value)?));
+            Ok(())
+        }
+        "release" => {
+            if entry != BindEntry::Key {
+                return Err(schema_error(
+                    "binding option release is accepted only by sweets.bind",
+                ));
+            }
+            let Value::Table(table) = value else {
+                return Err(schema_error("binding release must be a table"));
+            };
+            let (mut action, mut argument) = (Value::Nil, Value::Nil);
+            for_each_field(table, "binding release", |key, value| {
+                match key.as_str() {
+                    "action" => action = value,
+                    "argument" => argument = value,
+                    _ => {
+                        return Err(schema_error(format!(
+                            "unknown binding release field `{key}`"
+                        )));
+                    }
+                }
+                Ok(())
+            })?;
+            let name = string_value(action, "binding release action")?;
+            options.release = Some(Box::new(parse_action(&name, argument)?));
             Ok(())
         }
         "repeating" => {

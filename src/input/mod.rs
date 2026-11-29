@@ -5,19 +5,19 @@ use std::{
 
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
+        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Device, Event, GestureBeginEvent,
         GestureEndEvent, GesturePinchUpdateEvent, GestureSwipeUpdateEvent, InputBackend,
         InputEvent, InputTime, KeyState, KeyboardKeyEvent, Keycode, PointerAxisEvent,
         PointerButtonEvent, PointerMotionEvent,
     },
     input::{
-        keyboard::FilterResult,
+        keyboard::{FilterResult, KeyboardSource},
         pointer::{AxisFrame, CursorImageStatus},
     },
     reexports::wayland_server::backend::ObjectId,
     utils::{Logical, Point, SERIAL_COUNTER, Serial},
 };
-use tracing::{info, trace};
+use tracing::{debug, info, trace};
 
 use crate::protocol::State;
 
@@ -28,8 +28,8 @@ mod repeat;
 mod scroll;
 
 pub(crate) use bindings::{
-    Action, ButtonMatch, DispatchedAction, GrabRequest, HeldRepeat, LockAuthority, RepeatTick,
-    dispatched_from_binding,
+    Action, ButtonMatch, DispatchedAction, GrabRequest, HeldRepeat, LockAuthority, PairedDispatch,
+    RepeatTick, dispatched_from_binding,
 };
 use bindings::{ShortcutState, binding_modifiers};
 
@@ -429,6 +429,10 @@ impl InputState {
         self.scroll_ticks.reset();
     }
 
+    pub(crate) fn retire_paired_release(&mut self, key: Keycode) -> bool {
+        self.shortcuts.retire_paired_release(key)
+    }
+
     /// resolves one mouse button press against configured bindings
     pub(crate) fn match_pointer_button(
         &mut self,
@@ -722,8 +726,9 @@ fn handle_event_with_transform<I: InputBackend>(
             state.pointer_gesture_hold_end(event.cancelled(), event.time());
             None
         }
-        InputEvent::DeviceRemoved { .. } => {
+        InputEvent::DeviceRemoved { device } => {
             state.input_state().cancel_binding_hold();
+            keyboard_device_removed(state, &device);
             state.pointer_device_removed();
             None
         }
@@ -759,6 +764,38 @@ fn axis_frame<I: InputBackend>(event: &I::PointerAxisEvent) -> AxisFrame {
         }
     }
     frame
+}
+
+pub(crate) fn keyboard_device_removed(state: &mut State, device: &impl Device) {
+    if device.has_capability(smithay::backend::input::DeviceCapability::Keyboard) {
+        finish_paired_keys(state, Some(&device.id()));
+    }
+}
+
+pub(crate) fn finish_paired_keys(state: &mut State, device: Option<&str>) {
+    let releases = state.input_state().shortcuts.finish_paired_inputs(device);
+    let keyboard = state.keyboard();
+    let mut modifiers_changed = false;
+    for (key, action) in releases {
+        debug!(
+            ?key,
+            "finished paired binding after losing its physical key"
+        );
+        if let Some(((), changed)) = keyboard.input_intercept(
+            KeyboardSource::MAIN,
+            state,
+            key,
+            KeyState::Released,
+            |_, _, _| (),
+        ) {
+            state.input_state().retire_paired_release(key);
+            modifiers_changed |= changed;
+        }
+        state.queue_action(action);
+    }
+    if modifiers_changed && !keyboard.is_grabbed() {
+        keyboard.advertise_modifier_state(state);
+    }
 }
 
 fn handle_keyboard_event<I: InputBackend>(
@@ -866,8 +903,18 @@ fn handle_keyboard_event<I: InputBackend>(
         // A new focus can inherit modifiers whose releases the filter consumes.
         keyboard.advertise_modifier_state(state);
     }
+    let paired_release = if key_state == KeyState::Released {
+        state.input_state().shortcuts.finish_paired_key(keycode)
+    } else {
+        state
+            .input_state()
+            .shortcuts
+            .set_paired_press_device(keycode, || event.device().id());
+        None
+    };
     let action = outcome
         .flatten()
+        .or(paired_release)
         .or_else(|| state.input_state().take_release_action());
     if let Some(dispatched) = &action {
         info!(action = dispatched.log_name(), "shortcut matched");
