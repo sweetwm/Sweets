@@ -176,8 +176,9 @@ impl State {
         }
         match event {
             event @ (InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) => {
-                if matches!(&event, InputEvent::DeviceRemoved { .. }) {
+                if let InputEvent::DeviceRemoved { device } = &event {
                     self.input_state().cancel_binding_hold();
+                    input::keyboard_device_removed(self, device);
                     self.pointer_device_removed();
                 }
                 let leds = self.keyboard_led_state();

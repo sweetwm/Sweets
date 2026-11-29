@@ -557,6 +557,7 @@ pub(crate) struct BindingOptions {
     pub(crate) cooldown: BindingCooldown,
     pub(crate) repeat: bool,
     pub(crate) hold: Option<Arc<BindingHold>>,
+    pub(crate) release: Option<Arc<BindingAction>>,
     pub(crate) on_release: bool,
     pub(crate) show_in_overlay: bool,
     pub(crate) description: Option<BindingDescription>,
@@ -574,6 +575,7 @@ impl Default for BindingOptions {
             cooldown: BindingCooldown::default(),
             repeat: false,
             hold: None,
+            release: None,
             on_release: false,
             show_in_overlay: true,
             description: None,
@@ -653,6 +655,11 @@ impl Binding {
         self.options.hold.as_deref()
     }
 
+    /// action paired with the consumed release of a keyboard press
+    pub fn release(&self) -> Option<&BindingAction> {
+        self.options.release.as_deref()
+    }
+
     pub fn on_release(&self) -> bool {
         self.options.on_release
     }
@@ -716,6 +723,7 @@ impl DeclaredAction {
 pub(crate) struct BindOptions {
     pub(crate) action: DeclaredAction,
     hold: Option<Box<hold::DeclaredHold>>,
+    release: Option<Box<DeclaredAction>>,
     pub(crate) options: BindingOptions,
     pub(crate) all_modes_declared: bool,
 }
@@ -1005,11 +1013,17 @@ fn build_set(
                         action,
                     }));
                 }
+                if let Some(release) = bind.release {
+                    let action = resolve_action(&declaration, *release, names, owner)
+                        .map_err(|error| (pending.layer, error))?;
+                    bind.options.release = Some(Arc::new(action));
+                }
                 let action = resolve_action(&declaration, bind.action, names, owner)
                     .map_err(|error| (pending.layer, error))?;
                 if bind.options.all_modes
                     && std::iter::once(&action)
                         .chain(bind.options.hold.iter().map(|hold| hold.action()))
+                        .chain(bind.options.release.as_deref())
                         .flat_map(BindingAction::members).any(|action| {
                         matches!(action, BindingAction::SetMode(index) if !index.is_default())
                     })
@@ -1021,6 +1035,7 @@ fn build_set(
                 }
                 leaves_mode |= std::iter::once(&action)
                     .chain(bind.options.hold.iter().map(|hold| hold.action()))
+                    .chain(bind.options.release.as_deref())
                     .any(|action| {
                         action
                             .members()
@@ -1101,6 +1116,7 @@ fn build_set(
             && bindings.iter().any(|binding| {
                 std::iter::once(binding.action())
                     .chain(binding.hold().map(BindingHold::action))
+                    .chain(binding.release())
                     .any(|action| {
                         action
                             .members()
@@ -1189,6 +1205,28 @@ fn validate(
         ));
     }
     let options = &bind.options;
+    if let Some(release) = &options.release {
+        if !matches!(
+            sequence,
+            [BindingTrigger::Key(_) | BindingTrigger::KeyCode(_)]
+        ) || options.on_release
+            || options.hold.is_some()
+        {
+            return Err(format!(
+                "{declaration}: release requires a single keyboard press binding without hold or on = \"release\""
+            ));
+        }
+        if release.requires_button() {
+            return Err(format!(
+                "{declaration}: release cannot start an interactive pointer action"
+            ));
+        }
+        if options.allow_when_locked && !matches!(release.as_ref(), BindingAction::Spawn(_)) {
+            return Err(format!(
+                "{declaration}: release must be spawn with allow_when_locked"
+            ));
+        }
+    }
     if let Some(hold) = &options.hold {
         if !matches!(
             sequence,
@@ -1306,6 +1344,29 @@ fn validate(
 fn sequences_are_ambiguous(left: &[BindingTrigger], right: &[BindingTrigger]) -> bool {
     left.len() < right.len() && right.starts_with(left)
         || right.len() < left.len() && left.starts_with(right)
+}
+
+#[cfg(test)]
+mod paired_release_tests {
+    #[test]
+    fn paired_release_rejects_conflicting_triggers_and_lock_authority() {
+        for declaration in [
+            r#"sweets.bind_mouse("BTN_SIDE","close",{release={action="close"}})"#,
+            r#"sweets.bind("F8 F9","close",{release={action="close"}})"#,
+            r#"sweets.bind("F9","close",{on="release",release={action="close"}})"#,
+            r#"sweets.bind("F9","close",{hold={after=100,action="close"},release={action="close"}})"#,
+            r#"sweets.bind("F9","close",{release={action="move_window"}})"#,
+            r#"sweets.bind("F9","spawn",{"true"},{allow_when_locked=true,release={action="close"}})"#,
+            r#"sweets.bind("F9","close",{release={action="close",typo=true}})"#,
+        ] {
+            assert!(
+                crate::load_source("test.lua", declaration.as_bytes()).is_err(),
+                "{declaration}"
+            );
+        }
+        let spawn = br#"sweets.bind("F9","spawn",{"true"},{allow_when_locked=true,release={action="spawn",argument={"true"}}})"#;
+        assert!(crate::load_source("test.lua", spawn).is_ok());
+    }
 }
 
 #[cfg(test)]

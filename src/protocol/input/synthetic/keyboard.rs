@@ -482,6 +482,14 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
                     ) else {
                         return;
                     };
+                    if backend_state == BackendKeyState::Released
+                        && state.input_state().retire_paired_release(keycode)
+                    {
+                        if modifiers_changed && !keyboard.is_grabbed() {
+                            keyboard.advertise_modifier_state(state);
+                        }
+                        return;
+                    }
                     let delivery = match backend_state {
                         BackendKeyState::Pressed => {
                             state
@@ -619,6 +627,12 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
                 ) else {
                     continue;
                 };
+                if state.input_state().retire_paired_release(key) {
+                    if modifiers_changed && !keyboard.is_grabbed() {
+                        keyboard.advertise_modifier_state(state);
+                    }
+                    continue;
+                }
                 let delivery = state
                     .virtual_keyboard
                     .delivery

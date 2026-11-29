@@ -349,7 +349,8 @@ impl State {
                     self.queue_action(action);
                 }
             }
-            WinitEvent::Resized { .. } | WinitEvent::Focus(_) => {}
+            WinitEvent::Focus(false) => input::finish_paired_keys(self, None),
+            WinitEvent::Resized { .. } | WinitEvent::Focus(true) => {}
             WinitEvent::Redraw => {
                 if let Err(error) = self.render_nested_output() {
                     error!(%error, "nested output rendering failed");
@@ -365,6 +366,15 @@ impl State {
 
     fn process_pending_actions(&mut self) {
         while let Some(queued) = self.pending_actions.pop_front() {
+            if matches!(&queued.paired, Some(input::PairedDispatch::Release(press))
+                if !press.get() || self.shutdown_requested)
+            {
+                debug!(
+                    action = queued.action.log_name(),
+                    "declined paired release without a dispatched press or during shutdown"
+                );
+                continue;
+            }
             if self.is_session_locked() {
                 if queued.lock_authority == input::LockAuthority::Deny {
                     debug!(
@@ -378,6 +388,9 @@ impl State {
                     action = queued.action.log_name(),
                     "ran an authorized compositor action while the session is locked"
                 );
+            }
+            if let Some(input::PairedDispatch::Press(press)) = queued.paired {
+                press.set(true);
             }
             match queued.action {
                 input::Action::Noop => {}
@@ -401,6 +414,7 @@ impl State {
                         .change_vt(vt.number());
                     match result {
                         Ok(()) => {
+                            input::finish_paired_keys(self, None);
                             self.input_state().clear_suppressed_input();
                             info!(vt = vt.number(), "requested native VT switch");
                         }
@@ -799,6 +813,7 @@ impl State {
         let requested_at = Instant::now();
         let grouped = !dispatched.remaining().is_empty();
         let lock_authority = dispatched.lock_authority;
+        let mut paired = dispatched.paired.clone();
         dispatched.for_each_member(|action| {
             if grouped {
                 debug!(
@@ -810,6 +825,7 @@ impl State {
                 action,
                 requested_at,
                 lock_authority,
+                paired: paired.take(),
             });
         });
     }
@@ -833,6 +849,7 @@ impl State {
             action: input::Action::Spawn(command),
             requested_at: Instant::now(),
             lock_authority: input::LockAuthority::Allow,
+            paired: None,
         });
     }
 
@@ -907,6 +924,7 @@ impl State {
     }
 
     fn suspend_native_session_policy(&mut self) {
+        input::finish_paired_keys(self, None);
         self.settle_visual_presentation();
         self.suspend_capture();
         self.capture_engine.invalidate();
@@ -1520,6 +1538,7 @@ struct QueuedAction {
     action: input::Action,
     requested_at: Instant,
     lock_authority: input::LockAuthority,
+    paired: Option<input::PairedDispatch>,
 }
 
 #[derive(Debug)]
