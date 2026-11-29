@@ -295,6 +295,9 @@ impl DesktopState {
         self.retile_workspace(workspace.into());
         self.carry_pinned_views();
         self.hide_special_on_changed_outputs(&[target]);
+        if let Some(displaced) = displaced {
+            self.carry_sticky_scratchpads(target, displaced, workspace);
+        }
         self.hide_stale_scratchpads();
         self.repair_workspace_focus(workspace.into());
         self.remember_output_assignments_from_active();
@@ -396,6 +399,7 @@ impl DesktopState {
         self.retile_workspace(source_workspace.into());
         self.retile_workspace(target_workspace.into());
         self.hide_special_on_changed_outputs(&[source, target]);
+        self.hide_stale_scratchpads();
         self.repair_workspace_focus(source_workspace.into());
         self.repair_workspace_focus(target_workspace.into());
         self.remember_output_assignments_from_active();

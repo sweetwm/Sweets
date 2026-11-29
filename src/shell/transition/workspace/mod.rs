@@ -268,7 +268,16 @@ impl ShellState {
             ready
                 .iter()
                 .copied()
-                .filter(|id| self.desktop.is_pinned(*id))
+                .filter(|id| {
+                    self.desktop.is_pinned(*id)
+                        || self.desktop.is_scratchpad(*id)
+                            && self.presented_output_name(*id).is_some_and(|output| {
+                                self.presentation
+                                    .workspaces
+                                    .iter()
+                                    .any(|slide| slide.output_name() == output)
+                            })
+                })
                 .collect::<Vec<_>>()
         };
         self.special_workspace_transition_order()

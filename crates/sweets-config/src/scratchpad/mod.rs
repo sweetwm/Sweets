@@ -56,6 +56,7 @@ pub struct ScratchpadConfig {
     position: RulePosition,
     hide_on_focus_loss: bool,
     exclusive: bool,
+    sticky: bool,
 }
 
 impl ScratchpadConfig {
@@ -86,6 +87,11 @@ impl ScratchpadConfig {
     /// whether showing this tool displaces the other tools on its monitor
     pub fn exclusive(&self) -> bool {
         self.exclusive
+    }
+
+    /// whether the shown tool follows numbered workspace switches on its monitor
+    pub fn sticky(&self) -> bool {
+        self.sticky
     }
 }
 
