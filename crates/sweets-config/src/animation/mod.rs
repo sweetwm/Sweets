@@ -784,6 +784,7 @@ pub struct AnimationsConfig {
     special_workspace: SpecialWorkspaceAnimationSpec,
     workspace_switch: WorkspaceAnimationSpec,
     overview: AnimationSpec,
+    overlay: AnimationSpec,
 }
 
 impl AnimationsConfig {
@@ -839,6 +840,14 @@ impl AnimationsConfig {
 
     pub(crate) fn overview_mut(&mut self) -> &mut AnimationSpec {
         &mut self.overview
+    }
+
+    pub const fn overlay(self) -> AnimationSpec {
+        self.overlay
+    }
+
+    pub(crate) fn overlay_mut(&mut self) -> &mut AnimationSpec {
+        &mut self.overlay
     }
 
     pub const fn workspace_switch(self) -> WorkspaceAnimationSpec {
@@ -906,9 +915,10 @@ impl AnimationsConfig {
     }
 
     /// the common timing of every family, listed once beside the fields
-    fn common_mut(&mut self) -> [&mut AnimationSpec; 11] {
+    fn common_mut(&mut self) -> [&mut AnimationSpec; 12] {
         [
             &mut self.overview,
+            &mut self.overlay,
             &mut self.window_move,
             &mut self.border,
             &mut self.window_opacity,
@@ -940,6 +950,7 @@ impl Default for AnimationsConfig {
             special_workspace: SpecialWorkspaceAnimationSpec::default(),
             workspace_switch: WorkspaceAnimationSpec::default(),
             overview: AnimationSpec::with_duration(220),
+            overlay: AnimationSpec::with_duration(120),
         }
     }
 }

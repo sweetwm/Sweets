@@ -258,20 +258,19 @@ impl State {
         sequence: Option<u64>,
         planes: Option<PlaneAssignment>,
     ) {
-        let drag_paces = self.drag_scroll_paces_output(&output.name());
+        let name = output.name();
+        let needs_next_frame =
+            self.drag_scroll_paces_output(&name) || self.overlay_fade_paces_output(&name);
         if let Some(registered) = self
             .outputs
             .iter_mut()
             .find(|registered| registered.output == *output)
         {
-            registered
-                .frame
-                .presented(&output.name(), at, sequence, planes);
-            if drag_paces {
-                registered.frame.schedule_no_damage(&output.name(), at);
+            registered.frame.presented(&name, at, sequence, planes);
+            if needs_next_frame {
+                registered.frame.schedule_no_damage(&name, at);
             }
-            self.frame_diagnostics
-                .record_output_presentation(&output.name());
+            self.frame_diagnostics.record_output_presentation(&name);
         }
     }
 
@@ -286,6 +285,7 @@ impl State {
         if !self.output_has_pending_callbacks(output)
             && !self.has_fifo_barrier_for_output(output)
             && !self.drag_scroll_paces_output(&output.name())
+            && !self.overlay_fade_paces_output(&output.name())
             && !self.shell.resize_transaction_paces_output(&output.name())
             && !self.shell.window_move_paces_output(&output.name())
             && !self.shell.window_resize_paces_output(&output.name())

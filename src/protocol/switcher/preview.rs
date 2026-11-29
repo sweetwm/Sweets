@@ -28,30 +28,22 @@ impl State {
             })
     }
 
-    pub(crate) fn switcher_scene_elements(
+    pub(crate) fn switcher_preview_element(
         &self,
         purpose: crate::capture::ScenePurpose,
-    ) -> Vec<crate::shell::SceneElement> {
+    ) -> Option<crate::shell::SceneElement> {
         use crate::{
             desktop::overview::TileProjection,
             layout::LayoutRect,
             shell::{SceneElement, SceneProjectedRun},
         };
         use smithay::utils::Rectangle;
-        let mut elements = self.switcher_overlay.scene_elements();
-        let Some((id, name, area, background)) = self.switcher_overlay.preview() else {
-            return elements;
-        };
-        let Some(output) = self
+        let (id, name, area, background) = self.switcher_overlay.preview()?;
+        let output = self
             .outputs
             .iter()
-            .find(|output| output.output.name() == name)
-        else {
-            return elements;
-        };
-        let Some(scene) = self.shell.window_preview_scene(id, name, purpose) else {
-            return elements;
-        };
+            .find(|output| output.output.name() == name)?;
+        let scene = self.shell.window_preview_scene(id, name, purpose)?;
         let scale = output.output.current_scale().fractional_scale();
         let origin = output.output.current_location();
         let tile = Rectangle::new(area.loc - origin, area.size).to_physical_precise_round(scale);
@@ -62,19 +54,15 @@ impl State {
             scale,
         )
         .with_max_scale(1.0);
-        elements.insert(
-            0,
-            SceneElement::Projected(Box::new(SceneProjectedRun {
-                role: crate::shell::ProjectionRole::Preview {
-                    purpose,
-                    background: background.clone(),
-                    blocked: scene.blocked,
-                },
-                output_name: name.to_owned(),
-                projection,
-                elements: scene.elements,
-            })),
-        );
-        elements
+        Some(SceneElement::Projected(Box::new(SceneProjectedRun {
+            role: crate::shell::ProjectionRole::Preview {
+                purpose,
+                background: background.clone(),
+                blocked: scene.blocked,
+            },
+            output_name: name.to_owned(),
+            projection,
+            elements: scene.elements,
+        })))
     }
 }

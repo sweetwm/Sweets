@@ -80,11 +80,6 @@ impl State {
         self.refresh_bindings_overlay_content();
     }
 
-    /// output geometry or the space occupied by its error bar changed
-    pub(crate) fn mode_indicator_outputs_changed(&mut self) {
-        self.mode_indicator.outputs_changed();
-    }
-
     pub(crate) fn take_mode_indicator_request(&mut self) -> Option<ModeIndicatorRequest> {
         let outputs = self.inset_output_specs();
         self.mode_indicator.take_render_request(outputs)
@@ -96,7 +91,7 @@ impl State {
             .iter()
             .map(|output| {
                 let name = output.output.name();
-                let (top_inset, bottom_inset) = self.config_error_bars.insets_on(&name);
+                let (top_inset, bottom_inset) = self.overlay_bar_insets_on(&name);
                 IndicatorOutputSpec {
                     output: output_spec(
                         name,

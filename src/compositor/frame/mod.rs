@@ -64,6 +64,9 @@ impl State {
         self.prepare_window_relayout_frame(now, ready_outputs);
         self.prepare_border_frame(now);
         self.prepare_opacity_frame(now);
+        if !ready_outputs.is_empty() && self.prepare_overlay_frame(now) {
+            self.request_notify_overlay_renders();
+        }
         for (output, target) in output_targets {
             let name = output.name();
             self.prepare_output_timing(output, *target);
@@ -142,6 +145,9 @@ impl State {
 
     fn accept_output_samples(&mut self, output: &Output, failures: &FrameFailures) {
         let name = output.name();
+        if self.overlay_fade_paces_output(&name) {
+            self.request_redraw();
+        }
         if self.accept_window_move_frame(&name) {
             self.request_redraw();
         }

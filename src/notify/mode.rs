@@ -103,7 +103,9 @@ impl ModeIndicator {
         self.revision = next_revision(self.revision);
         self.render_needed = content.is_some();
         let had_pixels = !self.indicators.is_empty();
-        self.indicators.clear();
+        if content.is_none() {
+            self.indicators.clear();
+        }
         self.content = content;
         self.render_needed || had_pixels
     }
@@ -135,13 +137,19 @@ impl ModeIndicator {
     pub(crate) fn outputs_changed(&mut self) {
         if self.content.is_some() {
             self.invalidate();
+            self.indicators.clear();
+        }
+    }
+
+    pub(crate) fn bar_changed(&mut self) {
+        if self.content.is_some() {
+            self.invalidate();
         }
     }
 
     fn invalidate(&mut self) {
         self.revision = next_revision(self.revision);
         self.render_needed = true;
-        self.indicators.clear();
     }
 
     pub(crate) fn take_render_request(
@@ -176,6 +184,7 @@ impl ModeIndicator {
             self.retry_render();
             return false;
         }
+        let had_pixels = !self.indicators.is_empty();
         self.indicators = result
             .indicators
             .into_iter()
@@ -195,7 +204,7 @@ impl ModeIndicator {
                 ),
             })
             .collect();
-        !self.indicators.is_empty()
+        had_pixels || !self.indicators.is_empty()
     }
 
     pub(crate) fn contains_point(&self, point: Point<f64, Logical>) -> bool {
@@ -219,9 +228,14 @@ impl ModeIndicator {
                     buffer: indicator.buffer.clone(),
                     location: indicator.location,
                     output_name: indicator.output_name.clone(),
+                    alpha: 1.0,
                 })
             })
             .collect()
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.content.is_some()
     }
 }
 

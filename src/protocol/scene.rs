@@ -52,6 +52,7 @@ impl State {
             .filter(|output| !self.shell.window_open_paces_output(output))
             .filter(|output| !self.shell.window_close_paces_output(output))
             .filter(|output| !self.shell.workspace_transition_owns_output(output))
+            .filter(|output| !self.overlay_fade_paces_output(output))
             .map(str::to_owned)
             .collect()
     }
@@ -94,11 +95,13 @@ impl State {
             .scene_elements(purpose)
             .into_iter()
             .partition(SceneElement::is_special);
-        let mut elements = self.config_error_bars.scene_elements();
-        elements.extend(self.bindings_overlay.scene_elements());
-        elements.extend(self.mode_indicator.scene_elements());
-        elements.extend(self.quit.scene_elements());
-        elements.extend(self.switcher_scene_elements(purpose));
+        let mut elements = self.overlay_scene_elements();
+        if let Some(index) = elements.iter().position(|element| {
+            matches!(element, SceneElement::Memory(memory) if memory.overlay == crate::shell::SceneOverlay::Switcher)
+        }) && let Some(preview) = self.switcher_preview_element(purpose)
+        {
+            elements.insert(index, preview);
+        }
         elements.extend(self.input_method_scene_elements(purpose));
         elements.extend(self.layer_scene_elements(&[Layer::Overlay], purpose));
         elements.extend(special);

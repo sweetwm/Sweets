@@ -42,10 +42,12 @@ impl ConfigErrorBars {
     ) -> bool {
         self.revision = next_revision(self.revision);
         self.content = Some(content);
+        if self.style.position() != style.position() {
+            self.bars.clear();
+        }
         self.style = style.clone();
         self.dismissed = false;
         self.render_needed = true;
-        self.bars.clear();
         true
     }
 
@@ -105,6 +107,7 @@ impl ConfigErrorBars {
             self.retry_render();
             return false;
         }
+        let had_pixels = !self.bars.is_empty();
         self.bars = result
             .bars
             .into_iter()
@@ -128,12 +131,12 @@ impl ConfigErrorBars {
                 ),
             })
             .collect();
-        !self.bars.is_empty()
+        had_pixels || !self.bars.is_empty()
     }
 
     /// logical space occupied at each output edge by the currently painted bar
     pub(crate) fn insets_on(&self, output_name: &str) -> (i32, i32) {
-        if self.dismissed || self.content.is_none() {
+        if !self.is_open() {
             return (0, 0);
         }
         let height = self
@@ -158,7 +161,7 @@ impl ConfigErrorBars {
     }
 
     pub(crate) fn scene_elements(&self) -> Vec<SceneElement> {
-        if self.dismissed || self.content.is_none() {
+        if !self.is_open() {
             return Vec::new();
         }
         self.bars
@@ -169,9 +172,14 @@ impl ConfigErrorBars {
                     buffer: bar.buffer.clone(),
                     location: bar.location,
                     output_name: bar.output_name.clone(),
+                    alpha: 1.0,
                 })
             })
             .collect()
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.content.is_some() && !self.dismissed
     }
 }
 

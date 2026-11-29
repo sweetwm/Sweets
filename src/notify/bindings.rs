@@ -238,6 +238,7 @@ impl BindingsOverlay {
                     buffer: panel.buffer.clone(),
                     location: panel.location,
                     output_name: panel.output_name.clone(),
+                    alpha: 1.0,
                 })
             })
             .collect()

@@ -125,6 +125,12 @@ fn parse(
             next.overview_mut(),
             curves,
         ),
+        "overlay" => parse_common(
+            table_value(value, "animations.overlay")?,
+            "animations.overlay",
+            next.overlay_mut(),
+            curves,
+        ),
         "workspace_switch" => parse_workspace(
             table_value(value, "animations.workspace_switch")?,
             next.workspace_switch_mut(),

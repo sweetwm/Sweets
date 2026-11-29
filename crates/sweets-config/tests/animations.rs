@@ -34,6 +34,8 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
     assert!(defaults.window_minimize().enabled());
     assert!(defaults.special_workspace().enabled());
     assert!(defaults.workspace_switch().enabled());
+    assert!(defaults.overlay().enabled());
+    assert_eq!(defaults.overlay().duration().milliseconds(), 120);
     assert_eq!(defaults.window_move().duration().milliseconds(), 220);
     assert_eq!(defaults.window_open().duration().milliseconds(), 160);
     assert_eq!(defaults.window_open().effect(), WindowAnimationType::Fade);
@@ -507,6 +509,7 @@ fn defaults_seed_every_family_beneath_its_own_section() -> Result<(), sweets_con
             defaults = { duration = 200, curve = "house" },
             window_open = { duration = 90 },
             layer_close = { curve = "linear" },
+            overlay = { enabled = false },
         })
         "#,
     )?;
@@ -520,6 +523,7 @@ fn defaults_seed_every_family_beneath_its_own_section() -> Result<(), sweets_con
         animations.layer_open().curve(),
         animations.special_workspace().curve(),
         animations.workspace_switch().curve(),
+        animations.overlay().curve(),
     ] {
         assert_eq!(curve.control_points(), seeded);
     }
@@ -531,11 +535,13 @@ fn defaults_seed_every_family_beneath_its_own_section() -> Result<(), sweets_con
         animations.layer_close().duration(),
         animations.special_workspace().duration(),
         animations.workspace_switch().duration(),
+        animations.overlay().duration(),
     ] {
         assert_eq!(duration.milliseconds(), 200);
     }
     // a section field wins over its layer's defaults, whatever the table order.
     assert_eq!(animations.window_open().duration().milliseconds(), 90);
+    assert!(!animations.overlay().enabled());
     assert_eq!(
         animations.layer_close().curve().control_points(),
         [0.0, 0.0, 1.0, 1.0]
