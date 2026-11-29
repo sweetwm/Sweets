@@ -1,6 +1,6 @@
 use super::{
     DesktopState, OutputId, RevealContext, ScratchpadConfig, ScratchpadId, ScratchpadName,
-    ScratchpadRequestOutcome, ViewId, WorkspaceRef,
+    ScratchpadRequestOutcome, ViewId, WorkspaceId, WorkspaceRef,
 };
 
 #[derive(Clone, Copy)]
@@ -144,6 +144,28 @@ impl DesktopState {
         for index in 0..self.scratchpads.len() {
             if stale.contains(&self.scratchpads[index].id) {
                 self.hide_scratchpad_at(index);
+            }
+        }
+    }
+
+    pub(in crate::desktop) fn carry_sticky_scratchpads(
+        &mut self,
+        output: OutputId,
+        from: WorkspaceId,
+        to: WorkspaceId,
+    ) {
+        for entry in &mut self.scratchpads {
+            if let Some(host) = &mut entry.host
+                && host.output == output
+                && host.workspace == from
+                && entry
+                    .definition
+                    .as_ref()
+                    .is_some_and(ScratchpadConfig::sticky)
+            {
+                host.workspace = to;
+                entry.last_host = Some(to);
+                tracing::debug!(name = %entry.name, workspace = to.number(), "carried sticky scratchpad");
             }
         }
     }
