@@ -184,17 +184,20 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         };
         let maximized = !self.desktop.is_maximized(focused);
-        let changed =
-            if maximized || self.presentation.is_active() || self.geometry_animation_enabled() {
-                self.set_maximized_transactional(focused, maximized)
-            } else {
-                let changed = self.desktop.set_maximized(focused, false);
-                if changed {
-                    self.sync_toplevel_configures();
-                    self.reconfigure_popups_for_output();
-                }
-                changed
-            };
+        let changed = if maximized
+            || self.desktop.has_suspended_pin(focused)
+            || self.presentation.is_active()
+            || self.geometry_animation_enabled()
+        {
+            self.set_maximized_transactional(focused, maximized)
+        } else {
+            let changed = self.desktop.set_maximized(focused, false);
+            if changed {
+                self.sync_toplevel_configures();
+                self.reconfigure_popups_for_output();
+            }
+            changed
+        };
         (changed, self.deliver_keyboard_focus())
     }
 
@@ -214,7 +217,10 @@ impl ShellState {
         };
         let state_changed = maximized != self.desktop.is_maximized(id);
         if state_changed
-            && (maximized || self.presentation.is_active() || self.geometry_animation_enabled())
+            && (maximized
+                || self.desktop.has_suspended_pin(id)
+                || self.presentation.is_active()
+                || self.geometry_animation_enabled())
         {
             let changed = self.set_maximized_transactional(id, maximized);
             return (changed, self.deliver_keyboard_focus());

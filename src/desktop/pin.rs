@@ -1,6 +1,9 @@
 use tracing::debug;
 
-use super::{DesktopState, OutputId, ViewId, ViewMode, ViewPresentation, WorkspaceRef};
+use super::{
+    DesktopState, OutputId, ViewId, ViewLifecycle, ViewMode, ViewPresentation, ViewRecord,
+    WorkspaceRef,
+};
 
 /// what one pin request did, so its caller can report a refusal it cannot see
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -38,10 +41,22 @@ impl PinOutcome {
     }
 }
 
+impl ViewRecord {
+    pub(super) fn active_pin(&self) -> Option<OutputId> {
+        self.pin
+            .filter(|_| self.presentation == ViewPresentation::Normal)
+    }
+}
+
 impl DesktopState {
     /// whether this view is carried onto every numbered workspace its output shows
     pub(crate) fn is_pinned(&self, id: ViewId) -> bool {
-        self.view(id).is_some_and(|view| view.pinned.is_some())
+        self.view(id).and_then(ViewRecord::active_pin).is_some()
+    }
+
+    pub(crate) fn has_suspended_pin(&self, id: ViewId) -> bool {
+        self.view(id)
+            .is_some_and(|view| view.pin.is_some() && view.active_pin().is_none())
     }
 
     /// sets one view's pin, refusing the states a pin cannot describe
@@ -49,12 +64,15 @@ impl DesktopState {
         let Some(view) = self.view(id) else {
             return PinOutcome::Unknown;
         };
-        if view.pinned.is_some() == pinned {
-            return PinOutcome::Unchanged;
-        }
         if !pinned {
+            if view.pin.is_none() {
+                return PinOutcome::Unchanged;
+            }
             self.clear_pin(id);
             return PinOutcome::Unpinned;
+        }
+        if view.active_pin().is_some() {
+            return PinOutcome::Unchanged;
         }
         if view.mode != ViewMode::Floating {
             return PinOutcome::NotFloating;
@@ -72,7 +90,7 @@ impl DesktopState {
             return PinOutcome::NoOutput;
         };
         if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
-            view.pinned = Some(output);
+            view.pin = Some(output);
         }
         PinOutcome::Pinned
     }
@@ -80,7 +98,7 @@ impl DesktopState {
     /// drops one view's pin without reporting an outcome
     pub(crate) fn clear_pin(&mut self, id: ViewId) {
         if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
-            view.pinned = None;
+            view.pin = None;
         }
     }
 
@@ -109,28 +127,44 @@ impl DesktopState {
         let pinned: Vec<(ViewId, OutputId)> = self
             .views
             .iter()
-            .filter_map(|view| view.pinned.map(|output| (view.id, output)))
+            .filter_map(|view| view.active_pin().map(|output| (view.id, output)))
             .collect();
         for (id, anchor) in pinned {
-            let Some(anchor) = self.live_anchor(id, anchor) else {
-                continue;
-            };
-            let Some(target) = self
-                .outputs
-                .iter()
-                .find(|output| output.id == anchor)
-                .and_then(|output| output.workspace)
-                .map(WorkspaceRef::Numbered)
-            else {
-                continue;
-            };
-            let Some(source) = self.workspace_for_view(id) else {
-                continue;
-            };
-            if source != target {
-                self.carry_pinned_view(id, source, target);
-            }
+            self.carry_pin(id, anchor);
         }
+    }
+
+    /// rejoins the anchor's current workspace inside the existing cover transaction
+    pub(super) fn restore_pin(&mut self, id: ViewId) {
+        let Some(anchor) = self
+            .view(id)
+            .filter(|view| view.lifecycle == ViewLifecycle::Mapped)
+            .and_then(ViewRecord::active_pin)
+        else {
+            return;
+        };
+        if let Some(target) = self.carry_pin(id, anchor) {
+            self.retile_workspace(target);
+        }
+        if self.is_pinned(id) {
+            debug!(?id, workspace = ?self.workspace_for_view(id), "restored window pin after leaving its cover");
+        }
+    }
+
+    fn carry_pin(&mut self, id: ViewId, anchor: OutputId) -> Option<WorkspaceRef> {
+        let anchor = self.live_anchor(id, anchor)?;
+        let target = self
+            .outputs
+            .iter()
+            .find(|output| output.id == anchor)?
+            .workspace?;
+        let target = WorkspaceRef::Numbered(target);
+        let source = self.workspace_for_view(id)?;
+        if source == target {
+            return None;
+        }
+        self.carry_pinned_view(id, source, target);
+        Some(target)
     }
 
     /// one pin's anchor, replaced in place when the output it names is gone
@@ -148,7 +182,7 @@ impl DesktopState {
         };
         debug!(?id, "pin re-homed: the output holding it disappeared");
         if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
-            view.pinned = Some(replacement);
+            view.pin = Some(replacement);
         }
         Some(replacement)
     }
@@ -160,10 +194,12 @@ impl DesktopState {
         target: WorkspaceRef,
         target_output: Option<OutputId>,
     ) {
-        if !self.is_pinned(id) {
+        if self.view(id).is_none_or(|view| view.pin.is_none()) {
             return;
         }
-        let anchor = (!target.is_special())
+        let anchor = target
+            .numbered()
+            .is_some()
             .then_some(target_output)
             .flatten()
             .filter(|output| self.outputs.iter().any(|live| live.id == *output));
@@ -171,7 +207,7 @@ impl DesktopState {
             Some(output) => {
                 debug!(?id, "pin re-homed to the output the view moved to");
                 if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
-                    view.pinned = Some(output);
+                    view.pin = Some(output);
                 }
             }
             None => {
@@ -338,18 +374,61 @@ mod tests {
     }
 
     #[test]
-    fn covering_and_tiling_clear_a_pin_rather_than_refusing_the_request() {
+    fn a_pin_suspends_through_both_covers_and_returns_to_its_original_output() {
         let mut desktop = two_output_desktop();
         let view = floating_view(&mut desktop);
         assert_eq!(desktop.set_view_pinned(view, true), PinOutcome::Pinned);
         // a client's own fullscreen request must never be silently denied
         assert!(desktop.set_presentation(view, ViewPresentation::Fullscreen));
         assert!(!desktop.is_pinned(view));
+        let home = desktop.workspace_for_view(view);
+        assert!(desktop.switch_workspace(workspace(4)));
+        assert_eq!(desktop.workspace_for_view(view), home);
+        assert!(desktop.switch_workspace(workspace(2)));
 
-        assert!(desktop.set_presentation(view, ViewPresentation::Normal));
-        assert_eq!(desktop.set_view_pinned(view, true), PinOutcome::Pinned);
+        assert!(desktop.set_maximized(view, true));
+        assert!(!desktop.is_pinned(view));
+        assert!(desktop.set_maximized(view, false));
+        assert!(desktop.is_pinned(view));
+        assert_eq!(desktop.output_name_for_view(view), Some("left"));
+        assert_eq!(desktop.workspace_for_view(view), Some(workspace(4).into()));
+        assert!(desktop.is_visible(view));
         assert!(desktop.set_view_floating(view, false, (400, 300)));
         assert!(!desktop.is_pinned(view));
+    }
+
+    #[test]
+    fn explicit_unpin_and_unmap_discard_a_suspended_pin() {
+        let mut desktop = two_output_desktop();
+        let view = floating_view(&mut desktop);
+        assert_eq!(desktop.set_view_pinned(view, true), PinOutcome::Pinned);
+        assert!(desktop.set_maximized(view, true));
+        assert_eq!(desktop.set_view_pinned(view, false), PinOutcome::Unpinned);
+        assert!(desktop.set_maximized(view, false));
+        assert!(!desktop.is_pinned(view));
+
+        assert_eq!(desktop.set_view_pinned(view, true), PinOutcome::Pinned);
+        assert!(desktop.set_maximized(view, true));
+        assert!(desktop.unmap_view(view));
+        assert!(desktop.map_view(view));
+        assert!(!desktop.is_pinned(view));
+    }
+
+    #[test]
+    fn superseding_a_cover_restores_its_pin_even_when_its_workspace_is_hidden() {
+        let mut desktop = two_output_desktop();
+        let pinned = floating_view(&mut desktop);
+        let other = floating_view(&mut desktop);
+        assert_eq!(desktop.set_view_pinned(pinned, true), PinOutcome::Pinned);
+        assert!(desktop.set_maximized(pinned, true));
+        assert!(desktop.switch_workspace(workspace(4)));
+        assert!(desktop.set_maximized(other, true));
+        assert!(desktop.is_pinned(pinned));
+        assert_eq!(
+            desktop.workspace_for_view(pinned),
+            Some(workspace(4).into())
+        );
+        assert!(desktop.is_visible(pinned));
     }
 
     #[test]
