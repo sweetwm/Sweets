@@ -262,6 +262,7 @@ mod drop;
 mod entry;
 mod member;
 mod migration;
+pub(crate) use migration::ColumnOutputMove;
 mod pan;
 mod resize;
 mod sizing;

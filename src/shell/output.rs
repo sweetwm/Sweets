@@ -1,8 +1,46 @@
 //! output movement resolves its destination before changing input or presentation
-use super::{KeyboardFocusChange, ShellState};
-use crate::desktop::{CycleDirection, Direction, OutputMoveWorkspace, ViewId};
+use super::{
+    KeyboardFocusChange, ShellState, WorkspaceActionOutcome, relayout::LayoutRepositionPolicy,
+};
+use crate::desktop::{ColumnOutputMove, CycleDirection, Direction, OutputMoveWorkspace, ViewId};
 
 impl ShellState {
+    pub(crate) fn plan_column_output_move(
+        &self,
+        target: &sweets_config::ColumnOutputTarget,
+    ) -> Option<(&str, ColumnOutputMove)> {
+        self.desktop.plan_column_output_move(target)
+    }
+
+    pub(crate) fn move_focused_column_to_output(
+        &mut self,
+        plan: ColumnOutputMove,
+    ) -> WorkspaceActionOutcome {
+        let source = self.desktop.selected_output_name().map(str::to_owned);
+        if let Some(source_output) = source
+            && self.desktop.column_output_move_is_current(&plan)
+        {
+            self.capture_resize_presentation();
+            if self.desktop.move_focused_column_to_output(&plan) {
+                self.pending_layout_reposition = LayoutRepositionPolicy::KeyboardOutputMove {
+                    members: plan.members,
+                    source_output,
+                };
+                self.stage_resize_transaction();
+                return WorkspaceActionOutcome {
+                    focus: self.deliver_keyboard_focus(),
+                    switched: true,
+                };
+            }
+            self.finish_resize_transactions();
+        }
+        tracing::debug!("column output move refused: source or destination changed");
+        WorkspaceActionOutcome {
+            focus: None,
+            switched: false,
+        }
+    }
+
     /// resolve movement on a policy copy before cancelling grabs or changing focus
     pub(crate) fn output_move_destination(
         &self,

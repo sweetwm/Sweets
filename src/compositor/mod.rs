@@ -635,6 +635,9 @@ impl State {
                 input::Action::MoveColumnToWorkspace(workspace, follow) => {
                     self.move_focused_column_to_workspace(workspace, follow);
                 }
+                input::Action::MoveColumnToOutput(target) => {
+                    self.move_focused_column_to_output(&target);
+                }
                 input::Action::MoveToWorkspace(workspace, follow) => {
                     self.move_focused_to_workspace(workspace, follow);
                 }

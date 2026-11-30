@@ -144,6 +144,13 @@ pub enum ColumnSide {
     Right,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ColumnOutputTarget {
+    Direction(Direction),
+    Cycle(CycleDirection),
+    Monitor(crate::MonitorSelector),
+}
+
 /// a position in scrolling strip order
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ColumnTarget {
@@ -430,6 +437,7 @@ pub enum BindingAction {
     SwitchToEmptyWorkspace,
     MoveToWorkspace(u8, Option<bool>),
     MoveColumnToWorkspace(u8, Option<bool>),
+    MoveColumnToOutput(ColumnOutputTarget),
     MoveToEmptyWorkspace(Option<bool>),
     ResizeFocused {
         axis: ResizeAxis,

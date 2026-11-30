@@ -108,6 +108,7 @@ pub(crate) enum Action {
     MoveToOutputCycleKeepNumber(CycleDirection),
     MoveToWorkspace(WorkspaceId, Option<bool>),
     MoveColumnToWorkspace(WorkspaceId, Option<bool>),
+    MoveColumnToOutput(sweets_config::ColumnOutputTarget),
     MoveToRelativeWorkspace(CycleDirection, Option<bool>),
     Quit {
         mode: sweets_config::QuitMode,
@@ -239,6 +240,7 @@ impl Action {
             Self::MoveToOutputCycleKeepNumber(_) => "move-to-output-cycle-keep-number",
             Self::MoveToWorkspace(..) => "move-to-workspace",
             Self::MoveColumnToWorkspace(..) => "move-column-to-workspace",
+            Self::MoveColumnToOutput(_) => "move-column-to-output",
             Self::MoveToRelativeWorkspace(..) => "move-to-relative-workspace",
             Self::Quit { .. } => "quit",
             Self::ReloadConfig => "reload-config",
@@ -1836,6 +1838,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::MoveColumnToWorkspace(number, follow) => {
             Action::MoveColumnToWorkspace(WorkspaceId::from_number(*number)?, *follow)
         }
+        BindingAction::MoveColumnToOutput(target) => Action::MoveColumnToOutput(target.clone()),
         BindingAction::MoveToWorkspace(number, follow) => {
             Action::MoveToWorkspace(WorkspaceId::from_number(*number)?, *follow)
         }
@@ -1884,19 +1887,11 @@ pub(crate) fn dispatched_from_binding(action: &BindingAction) -> Option<Dispatch
 }
 
 fn runtime_cycle(direction: ConfigCycleDirection) -> CycleDirection {
-    match direction {
-        ConfigCycleDirection::Next => CycleDirection::Next,
-        ConfigCycleDirection::Previous => CycleDirection::Previous,
-    }
+    direction.into()
 }
 
 fn runtime_direction(direction: ConfigDirection) -> Direction {
-    match direction {
-        ConfigDirection::Left => Direction::Left,
-        ConfigDirection::Right => Direction::Right,
-        ConfigDirection::Up => Direction::Up,
-        ConfigDirection::Down => Direction::Down,
-    }
+    direction.into()
 }
 
 #[cfg(test)]
