@@ -1344,6 +1344,13 @@ impl ShellState {
             .into_iter()
     }
 
+    pub(super) fn held_presentation_contains(&self, id: ViewId) -> bool {
+        self.presentation
+            .presented
+            .order()
+            .is_some_and(|order| order.contains(&id))
+    }
+
     pub(super) fn presented_cover_state(&self) -> Option<&[PresentedCover]> {
         self.presentation.presented.covers()
     }
@@ -1567,11 +1574,19 @@ impl ShellState {
             let x11_protocol_target = view
                 .filter(|view| view.is_x11())
                 .map(|_| x11_covering_target(presented.1, target.content));
+            let visible = self.view_is_drawn(*view_id, true)
+                || self.workspace_preview_target(*view_id).is_some();
             let opening_configure_pending = self
                 .views
                 .iter_mut()
                 .find(|view| view.id() == *view_id)
-                .and_then(|view| view.take_opening_configure())
+                .and_then(|view| {
+                    if visible {
+                        // wake the destination before sending a configure that can require a buffer
+                        view.set_xdg_suspended(false);
+                    }
+                    view.take_opening_configure()
+                })
                 .is_some();
             let required_size = x11_protocol_target
                 .map(|target| target.size)
@@ -1609,8 +1624,6 @@ impl ShellState {
                 );
             }
             // destination outside the visible presentation cannot answer a fence
-            let visible = self.view_is_drawn(*view_id, true)
-                || self.workspace_preview_target(*view_id).is_some();
             if !visible {
                 unfenced.push(*view_id);
             }

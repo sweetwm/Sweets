@@ -32,13 +32,37 @@ impl ShellState {
     }
 
     fn view_is_paced_unfocused(&self, view: &View, capture_demand: &[ViewId]) -> bool {
-        let appearance = view.appearance_decision();
-        (appearance.render_unfocused()
-            || (capture_demand.contains(&view.id())
-                && !ScenePurpose::Capture(sweets_config::CaptureKind::Stream)
-                    .blocks(appearance.block_out().from)))
+        needs_unfocused_frames(view, capture_demand)
             && self.desktop.is_mapped(view.id())
             && !self.desktop.is_minimized(view.id())
             && !self.view_is_drawn(view.id(), false)
     }
+
+    pub(crate) fn refresh_xdg_suspension(&mut self, capture_demand: &[ViewId]) {
+        for index in 0..self.views.len() {
+            let view = &self.views[index];
+            let id = view.id();
+            if view.is_x11() {
+                continue;
+            }
+            let Some(hidden) = self.desktop.xdg_hidden_membership(id) else {
+                continue;
+            };
+            let suspended = hidden
+                && (self.desktop.is_minimized(id) || !needs_unfocused_frames(view, capture_demand))
+                && !self.held_presentation_contains(id)
+                && self.workspace_preview_target(id).is_none()
+                && !self.view_is_drawn(id, true)
+                && !self.view_is_drawn(id, false);
+            self.views[index].set_xdg_suspended(suspended);
+        }
+    }
+}
+
+fn needs_unfocused_frames(view: &View, capture_demand: &[ViewId]) -> bool {
+    let appearance = view.appearance_decision();
+    appearance.render_unfocused()
+        || (capture_demand.contains(&view.id())
+            && !ScenePurpose::Capture(sweets_config::CaptureKind::Stream)
+                .blocks(appearance.block_out().from))
 }

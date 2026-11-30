@@ -958,6 +958,23 @@ impl DesktopState {
                 .is_some_and(|view| self.cover_for_workspace(view.workspace).is_none())
     }
 
+    /// Hidden membership for XDG suspension. A cover alone leaves the client awake.
+    pub(crate) fn xdg_hidden_membership(&self, id: ViewId) -> Option<bool> {
+        let view = self
+            .view(id)
+            .filter(|view| view.lifecycle == ViewLifecycle::Mapped && view.closing.is_none())?;
+        Some(
+            view.minimized
+                || self.output_id_for_workspace(view.workspace).is_none()
+                || !self.special_allows_view(id)
+                || !self.special_parent_is_shown(id)
+                || (view.mode == ViewMode::Tiled
+                    && view.presentation == ViewPresentation::Normal
+                    && view.group.is_some()
+                    && self.group_shown(id).is_some_and(|shown| shown != id)),
+        )
+    }
+
     pub(crate) fn is_visible(&self, id: ViewId) -> bool {
         self.is_shown_in_workspace(id)
             && self.scratchpad_cover_obscuring(id).is_none()

@@ -177,6 +177,12 @@ impl View {
         self.backend.xdg_toplevel()
     }
 
+    pub(super) fn set_xdg_suspended(&mut self, suspended: bool) {
+        if let ViewBackend::Xdg(view) = &mut self.backend {
+            view.set_suspended(suspended);
+        }
+    }
+
     pub(super) fn is_x11(&self) -> bool {
         self.kind() == ViewKind::X11
     }
