@@ -964,7 +964,6 @@ impl State {
         self.enforce_input_method_suspension();
         self.repair_x11_keyboard_grab();
         self.refresh_idle_inhibition();
-        self.refresh_render_unfocused_pacing(self.backend.rendering_active());
         self.refresh_recent_windows(self.backend.rendering_active());
         self.refresh_bindings_overlay(self.backend.rendering_active());
         self.refresh_binding_hold(self.backend.rendering_active());
@@ -984,7 +983,6 @@ impl State {
         self.update_binding_hold_timer(loop_handle)?;
         self.update_dnd_overview_timer(loop_handle)?;
         self.update_binding_repeat_timer(loop_handle)?;
-        self.update_render_unfocused_timer(loop_handle)?;
         self.update_resize_transaction_timer(loop_handle)?;
         if let Some((generation, delay)) = self.take_switcher_reveal_deadline() {
             loop_handle
@@ -1078,6 +1076,8 @@ impl State {
             self.release_deferred_commits();
             self.service_redraw(loop_handle)?;
         }
+        self.refresh_render_unfocused_pacing(self.backend.rendering_active());
+        self.update_render_unfocused_timer(loop_handle)?;
         self.update_frame_timers(loop_handle);
         self.update_render_timers(loop_handle);
         self.update_commit_timing_timer(loop_handle);

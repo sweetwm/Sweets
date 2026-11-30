@@ -51,6 +51,7 @@ struct XdgConfiguration {
 pub(super) struct XdgView {
     surface: ToplevelSurface,
     configured: Option<XdgConfiguration>,
+    suspended: bool,
     icon: ToplevelIcon,
     windowed_fullscreen: bool,
 }
@@ -60,6 +61,7 @@ impl XdgView {
         Self {
             surface,
             configured: None,
+            suspended: false,
             icon: ToplevelIcon::default(),
             windowed_fullscreen: false,
         }
@@ -107,6 +109,9 @@ impl XdgView {
         }
         let configuration = self.configuration(configuration);
         self.apply_pending_state(configuration);
+        if self.suspended {
+            self.set_pending_suspended(false);
+        }
         let serial = self.surface.send_configure();
         trace!(
             surface = ?self.surface.wl_surface().id(),
@@ -114,6 +119,25 @@ impl XdgView {
             size = ?configuration.size,
             "sent initial XDG toplevel configure"
         );
+    }
+
+    pub(super) fn set_suspended(&mut self, suspended: bool) {
+        if self.suspended == suspended
+            || !self.surface.is_initial_configure_sent()
+            || self.surface.version() < 6
+        {
+            return;
+        }
+        self.set_pending_suspended(suspended);
+        self.surface.send_pending_configure();
+        tracing::debug!(surface = ?self.surface.wl_surface().id(), suspended, "changed XDG suspension");
+    }
+
+    fn set_pending_suspended(&mut self, suspended: bool) {
+        self.suspended = suspended;
+        self.surface.with_pending_state(|state| {
+            set_state(&mut state.states, xdg_toplevel::State::Suspended, suspended);
+        });
     }
 
     pub(super) fn sync_configure(&mut self, configuration: ViewConfiguration) -> Option<Serial> {

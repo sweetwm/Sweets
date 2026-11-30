@@ -90,8 +90,10 @@ impl RenderUnfocusedPacing {
 impl State {
     /// recomputes hidden-surface pacing from live state
     pub(crate) fn refresh_render_unfocused_pacing(&mut self, session_presenting: bool) {
+        let capture_demand = self.window_capture_demand(self.render_unfocused.cap.interval());
+        self.shell.refresh_xdg_suspension(&capture_demand);
         let paced = self
-            .render_unfocused_paced_surfaces(session_presenting)
+            .render_unfocused_paced_surfaces(session_presenting, &capture_demand)
             .len();
         if self.render_unfocused.refresh(paced > 0) {
             info!(
@@ -122,7 +124,10 @@ impl State {
         session_presenting: bool,
     ) -> Option<Duration> {
         let delay = self.render_unfocused.tick(revision)?;
-        for (surface, output) in self.render_unfocused_paced_surfaces(session_presenting) {
+        let capture_demand = self.window_capture_demand(self.render_unfocused.cap.interval());
+        for (surface, output) in
+            self.render_unfocused_paced_surfaces(session_presenting, &capture_demand)
+        {
             let callbacks = send_paced_surface_tree(&surface, &output, time, PacedFrame::Unfocused);
             self.frame_diagnostics.record_callbacks(&surface, callbacks);
         }
@@ -133,13 +138,13 @@ impl State {
     fn render_unfocused_paced_surfaces(
         &self,
         session_presenting: bool,
+        capture_demand: &[crate::desktop::ViewId],
     ) -> Vec<(WlSurface, Output)> {
         if !session_presenting || self.is_session_locked() {
             return Vec::new();
         }
-        let capture_demand = self.window_capture_demand(self.render_unfocused.cap.interval());
         self.shell
-            .render_unfocused_surfaces(&capture_demand)
+            .render_unfocused_surfaces(capture_demand)
             .into_iter()
             .filter_map(|paced| {
                 let output = self.render_unfocused_output(paced.output_name.as_deref())?;
