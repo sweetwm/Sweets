@@ -561,6 +561,8 @@
 --     size = { 900, 600 },
 --     position = "center",
 -- })
+--
+-- sweets.bind("MOD+Ctrl+B", "spawn", { command = { "foot" }, workspace = 2 })
 
 -- Lock screen with Sweetlock: https://sweetwm.org/docs/sweetlock
 --

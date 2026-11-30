@@ -22,6 +22,7 @@ pub(crate) struct MappedToplevel {
     pub(crate) surface: WlSurface,
     pub(crate) kind: ToplevelMapKind,
     pub(crate) dialog_like: bool,
+    pub(super) keep_selection: bool,
 }
 
 impl ShellState {
@@ -132,7 +133,20 @@ impl ShellState {
             && let Some(identity) = self.views[index].opening_identity()
         {
             let (mut decision, error) = self.opening_rules.resolve(identity);
-            decision.launch = self.views[index].pending_launch.take();
+            if let Some(launch) = self.views[index].pending_launch.take() {
+                decision.launch = Some(launch.opening);
+                decision.launch_workspace = super::spawn_origin::place_launch_workspace(
+                    &mut self.desktop,
+                    id,
+                    launch,
+                    &decision,
+                    false,
+                )
+                .map(|(workspace, _)| workspace);
+                if decision.launch_workspace.is_some() {
+                    self.views[index].spawn_origin = None;
+                }
+            }
             self.apply_opening_decision(id, &mut decision, error, pointer);
             self.views[index].set_opening_decision(decision);
         }
@@ -244,7 +258,13 @@ impl ShellState {
                 }
                 self.capture_resize_presentation();
                 self.desktop.prepare_scratchpad_map(id);
+                let keep_selection = kind == ToplevelMapKind::Initial
+                    && self.views[index]
+                        .opening_decision()
+                        .is_some_and(|decision| decision.launch_workspace.is_some())
+                    && self.desktop.selected_workspace_id() != self.desktop.workspace_for_view(id);
                 let focus_new = self.desktop.auto_focus_on_map(id)
+                    && !keep_selection
                     && !self.desktop.hidden_special_contains(id)
                     && !self.desktop.hidden_scratchpad_contains(id);
                 let cover_exit =
@@ -281,6 +301,7 @@ impl ShellState {
                     surface: surface.clone(),
                     kind,
                     dialog_like,
+                    keep_selection,
                 })
             }
             (true, false) => {

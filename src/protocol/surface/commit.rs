@@ -107,7 +107,7 @@ impl CompositorHandler for State {
             }
             SurfaceTransition::Mapped(mapped) => {
                 if !self.is_session_locked() {
-                    let change = self.shell.focus_toplevel_automatically(&mapped.surface);
+                    let change = self.shell.focus_mapped_toplevel(&mapped);
                     self.apply_keyboard_focus(change);
                     let mapped_has_keyboard_focus = self
                         .keyboard

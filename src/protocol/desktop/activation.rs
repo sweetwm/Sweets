@@ -12,6 +12,7 @@ use tracing::debug;
 
 use super::State;
 use crate::desktop::WorkspaceRef;
+use crate::shell::LaunchContribution;
 
 const TOKEN_MAX_AGE: Duration = Duration::from_secs(10);
 const TOKEN_LIMIT: usize = 64;
@@ -24,7 +25,7 @@ struct UrgentOnlyMarker;
 #[derive(Clone, Copy, Debug)]
 struct SpawnOrigin {
     workspace: Option<WorkspaceRef>,
-    opening: Option<LaunchOverride>,
+    opening: Option<LaunchContribution>,
     lifetime: Duration,
 }
 
@@ -95,6 +96,7 @@ impl State {
             return None;
         }
         let workspace = origin_enabled.then(|| self.shell.spawn_origin_workspace());
+        let opening = opening.map(|opening| self.shell.launch_contribution(opening));
         let data = XdgActivationTokenData::default();
         data.user_data.insert_if_missing(|| UrgentOnlyMarker);
         data.user_data.insert_if_missing(|| SpawnOrigin {
@@ -105,6 +107,7 @@ impl State {
         let (token, _) = self.activation.create_external_token(data);
         debug!(
             ?workspace,
+            launch_workspace = ?opening.and_then(|launch| launch.workspace),
             lifetime_s = lifetime.as_secs(),
             "minted a spawn activation token"
         );

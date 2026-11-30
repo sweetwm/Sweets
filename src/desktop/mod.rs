@@ -1432,7 +1432,7 @@ impl DesktopState {
         }
     }
 
-    fn selected_workspace_id(&self) -> Option<WorkspaceRef> {
+    pub(crate) fn selected_workspace_id(&self) -> Option<WorkspaceRef> {
         if self.special_workspace_active() {
             return self
                 .visible_special

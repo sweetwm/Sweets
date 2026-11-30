@@ -1,4 +1,4 @@
-use super::{DesktopState, ViewId, ViewLifecycle, ViewMode, WorkspaceRef, floating};
+use super::{DesktopState, ViewId, ViewLifecycle, ViewMode, WorkspaceId, WorkspaceRef, floating};
 
 /// what a spawn origin did to a window that has not mapped yet
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -15,6 +15,36 @@ impl DesktopState {
     /// the workspace a window created right now would open on
     pub(crate) fn spawn_origin_workspace(&self) -> WorkspaceRef {
         self.active_workspace_id()
+    }
+
+    pub(crate) fn launch_workspace(&self, number: u8) -> Option<WorkspaceId> {
+        let workspace = WorkspaceId::from_number(number)?;
+        let workspace = match self.workspace_mode {
+            sweets_config::WorkspaceMode::Shared => workspace,
+            sweets_config::WorkspaceMode::PerMonitor => {
+                WorkspaceId::for_output(number, self.selected_output?)
+            }
+        };
+        self.origin_is_live(workspace.into()).then_some(workspace)
+    }
+
+    pub(crate) fn place_unmapped_on_launch_workspace(
+        &mut self,
+        view: ViewId,
+        workspace: WorkspaceId,
+    ) -> Option<OriginPlacement> {
+        let current = self.view(view)?;
+        if current.lifecycle != ViewLifecycle::Unmapped || current.workspace.is_scratchpad() {
+            return None;
+        }
+        if !self.origin_is_live(workspace.into()) {
+            return Some(OriginPlacement::Stale);
+        }
+        Some(if self.set_unmapped_workspace(view, workspace.into()) {
+            OriginPlacement::Moved
+        } else {
+            OriginPlacement::AlreadyThere
+        })
     }
 
     /// moves a pending view onto the workspace its launch recorded

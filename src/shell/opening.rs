@@ -12,7 +12,7 @@ use sweets_config::{
 use tracing::{debug, warn};
 
 use super::ShellState;
-use crate::desktop::{OpeningGroup, WorkspaceFloatingDefaults};
+use crate::desktop::{OpeningGroup, WorkspaceFloatingDefaults, WorkspaceId};
 
 #[derive(Clone, Debug)]
 pub(crate) struct OpeningRuleSnapshot {
@@ -78,6 +78,7 @@ pub(super) struct OpeningDecision {
     identity: ViewIdentity,
     policy: OpeningPolicy,
     pub(super) launch: Option<sweets_config::LaunchOverride>,
+    pub(super) launch_workspace: Option<WorkspaceId>,
     rules: Arc<[WindowRule]>,
     allow_transient_reassignment: bool,
     resolution_error: Option<RuleResolutionError>,
@@ -145,6 +146,7 @@ impl OpeningDecision {
                     identity,
                     policy,
                     launch: None,
+                    launch_workspace: None,
                     rules,
                     allow_transient_reassignment,
                     resolution_error: None,
@@ -165,6 +167,7 @@ impl OpeningDecision {
                     identity,
                     policy: OpeningPolicy::default(),
                     launch: None,
+                    launch_workspace: None,
                     rules,
                     allow_transient_reassignment,
                     resolution_error: Some(error),
@@ -223,10 +226,10 @@ impl OpeningDecision {
         self.geometry_deferred
     }
 
-    /// whether a rule already decided where this window opens, which a spawn
-    /// origin must not override
+    /// whether the opening has an explicit destination
     pub(super) fn places_window(&self) -> bool {
-        self.policy.workspace().is_some()
+        self.launch_workspace.is_some()
+            || self.policy.workspace().is_some()
             || !self.policy.monitors().is_empty()
             || self.policy.special().is_some()
             || self.policy.pinned() == Some(true)
@@ -446,7 +449,7 @@ impl ShellState {
         let report = self.desktop.apply_opening_policy(
             view,
             &decision.effective_policy(),
-            decision.allows_workspace_reassignment(),
+            decision.launch_workspace.is_none() && decision.allows_workspace_reassignment(),
             pointer,
         );
         decision.group_policy =
@@ -472,6 +475,13 @@ impl ShellState {
         let scratchpad =
             self.desktop
                 .claim_scratchpad(view, decision.identity(), decision.policy(), pointer);
+        if scratchpad && let Some(workspace) = decision.launch_workspace.take() {
+            debug!(
+                ?view,
+                ?workspace,
+                "scratchpad took precedence over the launch workspace"
+            );
+        }
         if adopts_mapped_children && scratchpad {
             self.stage_resize_transaction();
         }
@@ -512,10 +522,18 @@ impl ShellState {
             );
         }
         if report.geometry_deferred {
-            warn!(
-                ?view,
-                "opening-rule geometry could not resolve without an output work area"
-            );
+            if let Some(workspace) = decision.launch_workspace {
+                debug!(
+                    ?view,
+                    ?workspace,
+                    "launch geometry deferred without a workspace work area"
+                );
+            } else {
+                warn!(
+                    ?view,
+                    "opening-rule geometry could not resolve without an output work area"
+                );
+            }
         }
         let identity = decision.identity();
         debug!(
@@ -528,6 +546,7 @@ impl ShellState {
             at_startup = identity.is_at_startup(),
             policy = ?decision.policy(),
             launch = ?decision.launch,
+            launch_workspace = ?decision.launch_workspace,
             effective = ?decision.launch.map(|launch| launch.apply(decision.policy())),
             workspace_floating_default = decision.workspace_floating_default,
             "resolved immutable opening policy"

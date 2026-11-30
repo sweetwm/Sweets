@@ -50,7 +50,7 @@ pub(super) struct View {
     mapped_once: bool,
     // Late pre-map configures use the ordinary transaction fence at first map.
     opening_configure: Option<ConfigureFence>,
-    pub(super) pending_launch: Option<sweets_config::LaunchOverride>,
+    pub(super) pending_launch: Option<super::LaunchContribution>,
     close_protected_until: Option<Instant>,
     pub(super) pending_open_fade: bool,
     pub(super) pending_restore_fade: bool,
@@ -269,6 +269,10 @@ impl View {
 
     pub(super) fn set_size_hint_floating_reason(&mut self, reason: SizeHintFloatingReason) {
         self.size_hint_floating_reason.get_or_insert(reason);
+    }
+
+    pub(super) fn take_size_hint_floating_reason(&mut self) -> Option<SizeHintFloatingReason> {
+        self.size_hint_floating_reason.take()
     }
 
     pub(super) fn is_dialog_like_for_pointer_focus(&self) -> bool {

@@ -121,6 +121,7 @@ use opening::{OpeningDecision, OpeningRuleSet};
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;
 use relayout::LayoutRepositionPolicy;
+pub(crate) use spawn_origin::LaunchContribution;
 pub(crate) use transaction::{
     ResizeCommitAction, ResizeTransactionTimerUpdate, has_pending_buffer_removal,
 };
@@ -574,6 +575,17 @@ impl ShellState {
             return (false, None);
         };
         self.activate_toplevel(&surface, cover)
+    }
+
+    pub(crate) fn focus_mapped_toplevel(
+        &mut self,
+        mapped: &MappedToplevel,
+    ) -> Option<KeyboardFocusChange> {
+        if mapped.keep_selection {
+            self.deliver_keyboard_focus()
+        } else {
+            self.focus_toplevel_automatically(&mapped.surface)
+        }
     }
 
     pub(crate) fn focus_toplevel_automatically(
