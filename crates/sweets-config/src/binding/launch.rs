@@ -1,8 +1,8 @@
 use mlua::Value;
 
 use crate::{
-    OpeningPolicy, RulePosition, RuleSize,
-    lua::{boolean_value, for_each_field, schema_error},
+    OpeningPolicy, RulePosition, RuleSize, WORKSPACE_COUNT_MAX,
+    lua::{boolean_value, for_each_field, integer_value, schema_error},
     rule::lua::{parse_position, parse_size},
 };
 
@@ -11,12 +11,17 @@ use super::{DirectCommand, lua::parse_direct_command};
 /// immutable opening values carried by one spawn activation token
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LaunchOverride {
+    workspace: Option<u8>,
     floating: Option<bool>,
     size: Option<RuleSize>,
     position: Option<RulePosition>,
 }
 
 impl LaunchOverride {
+    pub fn workspace(self) -> Option<u8> {
+        self.workspace
+    }
+
     /// compose launch geometry without changing the retained rule decision
     pub fn apply(self, rule: &OpeningPolicy) -> OpeningPolicy {
         if rule.pinned() == Some(true) && self.floating == Some(false) {
@@ -43,6 +48,7 @@ pub(super) fn parse_spawn(value: Value) -> mlua::Result<DirectCommand> {
     }
     let mut command = None;
     let mut opening = LaunchOverride {
+        workspace: None,
         floating: None,
         size: None,
         position: None,
@@ -50,6 +56,13 @@ pub(super) fn parse_spawn(value: Value) -> mlua::Result<DirectCommand> {
     for_each_field(table.clone(), "spawn", |key, value| {
         match key.as_str() {
             "command" => command = Some(parse_direct_command(value, "spawn command")?),
+            "workspace" => {
+                opening.workspace =
+                    Some(
+                        integer_value(value, "spawn workspace", 1, i32::from(WORKSPACE_COUNT_MAX))?
+                            as u8,
+                    );
+            }
             "floating" => opening.floating = Some(boolean_value(value, "spawn floating")?),
             "size" => opening.size = Some(parse_size(value, "spawn size")?),
             "position" => opening.position = Some(parse_position(value, "spawn position")?),
@@ -67,9 +80,9 @@ pub(super) fn parse_spawn(value: Value) -> mlua::Result<DirectCommand> {
     if geometry {
         opening.floating = Some(true);
     }
-    if opening.floating.is_none() {
+    if opening.floating.is_none() && opening.workspace.is_none() {
         return Err(schema_error(
-            "named spawn requires floating, size, or position",
+            "named spawn requires workspace, floating, size, or position",
         ));
     }
     command.opening = Some(opening);
@@ -90,7 +103,10 @@ mod tests {
             "command = { 'foot' }, size = { 0, 600 }",
             "command = { 'foot' }, size = { 0/0, 600 }",
             "command = { 'foot' }, floating = 'yes'",
-            "command = { 'foot' }, workspace = 2",
+            "command = { 'foot' }, workspace = 0",
+            "command = { 'foot' }, workspace = 11",
+            "command = { 'foot' }, workspace = 2.5",
+            "command = { 'foot' }, workspace = '2'",
             "command = { 'foot' }",
             "floating = true",
             "'foot', floating = true",
@@ -106,6 +122,13 @@ mod tests {
                 );
             }
         }
+        let source = b"sweets.bind('MOD+F12', 'spawn', { command = { 'foot' }, workspace = 2 })";
+        let config =
+            load_source(Path::new("/test/spawn.lua"), source).expect("workspace-only launch");
+        assert!(config.bindings().iter().any(|binding| {
+            matches!(binding.action(), BindingAction::Spawn(command)
+                if command.opening().and_then(crate::LaunchOverride::workspace) == Some(2))
+        }));
         for choice in ["floating = false", "size = { 900, 600 }"] {
             let source = format!(
                 "sweets.bind('MOD+F12', 'spawn', {{ command = {{ 'foot' }}, {choice} }})\n\

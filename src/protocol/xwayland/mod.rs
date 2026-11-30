@@ -470,7 +470,7 @@ impl State {
         let mut mapped_toplevel = None;
         if let SurfaceTransition::Mapped(mapped) = transition {
             if !self.is_session_locked() && !self.input_method_is_suspended() {
-                let change = self.shell.focus_toplevel_automatically(&mapped.surface);
+                let change = self.shell.focus_mapped_toplevel(&mapped);
                 self.apply_keyboard_focus(change);
             }
             mapped_toplevel = Some(mapped);

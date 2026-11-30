@@ -244,7 +244,7 @@ impl DesktopState {
         true
     }
 
-    pub(in crate::desktop) fn set_unmapped_floating(&mut self, id: ViewId, floating: bool) -> bool {
+    pub(crate) fn set_unmapped_floating(&mut self, id: ViewId, floating: bool) -> bool {
         let geometry = floating
             .then(|| {
                 self.bounds_for_view(id)

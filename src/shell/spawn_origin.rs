@@ -1,8 +1,15 @@
 use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
+use sweets_config::LaunchOverride;
 use tracing::debug;
 
 use super::{OpeningDecision, ShellState};
-use crate::desktop::{OriginPlacement, ViewId, WorkspaceRef};
+use crate::desktop::{DesktopState, OriginPlacement, ViewId, WorkspaceId, WorkspaceRef};
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LaunchContribution {
+    pub(super) opening: LaunchOverride,
+    pub(crate) workspace: Option<WorkspaceId>,
+}
 
 /// what a spawn origin did to the window that redeemed it
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -34,12 +41,21 @@ impl ShellState {
         self.desktop.spawn_origin_workspace()
     }
 
+    pub(crate) fn launch_contribution(&self, opening: LaunchOverride) -> LaunchContribution {
+        LaunchContribution {
+            workspace: opening
+                .workspace()
+                .and_then(|number| self.desktop.launch_workspace(number)),
+            opening,
+        }
+    }
+
     /// redeem origin and explicit opening values for a never-mapped XDG window
     pub(crate) fn claim_spawn_origin(
         &mut self,
         surface: &WlSurface,
         origin: Option<WorkspaceRef>,
-        launch: Option<sweets_config::LaunchOverride>,
+        launch: Option<LaunchContribution>,
         pointer: Option<(f64, f64)>,
     ) -> Option<SpawnPlacement> {
         let index = self
@@ -59,12 +75,11 @@ impl ShellState {
             return Some(SpawnPlacement::AlreadyThere);
         }
         self.views[index].spawn_origin = origin;
-        let placement = self.apply_held_spawn_origin(index, pointer);
-        if let Some(launch) = launch {
-            self.views[index].pending_launch = Some(launch);
-            self.apply_held_launch(index, pointer);
-        }
-        if placement == SpawnPlacement::Moved || launch.is_some() {
+        self.views[index].pending_launch = launch;
+        let placement = self.apply_held_launch(index, pointer);
+        if placement == SpawnPlacement::Moved
+            || (launch.is_some() && self.views[index].opening_decision().is_some())
+        {
             self.sync_toplevel_configure(self.views[index].id());
         }
         debug!(
@@ -77,39 +92,122 @@ impl ShellState {
         Some(placement)
     }
 
-    fn apply_held_launch(&mut self, index: usize, pointer: Option<(f64, f64)>) {
+    fn apply_held_launch(&mut self, index: usize, pointer: Option<(f64, f64)>) -> SpawnPlacement {
         if self.views[index].opening_decision().is_none() {
-            return;
+            return SpawnPlacement::Deferred;
         }
         let Some(launch) = self.views[index].pending_launch.take() else {
-            return;
+            return self.apply_held_spawn_origin(index, pointer);
         };
         let id = self.views[index].id();
-        let Some(decision) = self.views[index].opening_decision_mut() else {
-            return;
+        let Some(decision) = self.views[index].opening_decision() else {
+            return SpawnPlacement::Deferred;
         };
-        decision.launch = Some(launch);
+        let explicit = place_launch_workspace(
+            &mut self.desktop,
+            id,
+            launch,
+            decision,
+            self.views[index].parent_surface().is_some(),
+        );
+        let placement = if let Some((_, placement)) = explicit {
+            self.views[index].spawn_origin = None;
+            placement
+        } else {
+            self.apply_held_spawn_origin(index, pointer)
+        };
+        let Some(decision) = self.views[index].opening_decision_mut() else {
+            return placement;
+        };
+        decision.launch = Some(launch.opening);
+        decision.launch_workspace = explicit.map(|(workspace, _)| workspace);
         let policy = decision.effective_policy();
         decision.geometry_restored &= policy.floating() != Some(false)
             && policy.size().is_none()
             && policy.position().is_none();
-        decision.workspace_floating_default = None;
         let deferred = self.desktop.apply_opening_geometry(id, &policy, pointer);
+        if explicit.is_some() {
+            self.refresh_launch_workspace_geometry(index, placement, pointer);
+        }
         let Some(decision) = self.views[index].opening_decision() else {
-            return;
+            return placement;
         };
         let group = self.resolve_tab_opening(id, decision);
+        let launch_workspace = decision.launch_workspace;
         if let Some(decision) = self.views[index].opening_decision_mut() {
             decision.group_target = group;
+            if launch_workspace.is_none() && policy.floating().is_some() {
+                decision.workspace_floating_default = None;
+            }
         }
+        self.desktop.stage_opening_group(id, group);
         debug!(
             ?id,
             ?launch,
+            ?launch_workspace,
             ?policy,
             deferred,
             target = ?self.desktop.initial_content_target(id),
             "retained launch opening contribution"
         );
+        placement
+    }
+
+    fn refresh_launch_workspace_geometry(
+        &mut self,
+        index: usize,
+        placement: SpawnPlacement,
+        pointer: Option<(f64, f64)>,
+    ) {
+        let floated_by_old_hints = placement == SpawnPlacement::Moved
+            && self.views[index].take_size_hint_floating_reason().is_some();
+        let view = &self.views[index];
+        let id = view.id();
+        let Some(decision) = view.opening_decision() else {
+            return;
+        };
+        let policy = decision.effective_policy();
+        let previous_restore = decision.geometry_restored;
+        let restored = if placement == SpawnPlacement::Moved {
+            self.remembered_rect(id, decision)
+                .is_some_and(|rect| self.desktop.restore_floating_geometry(id, rect))
+        } else {
+            decision.geometry_restored
+        };
+        if (previous_restore || floated_by_old_hints) && !restored && policy.floating().is_none() {
+            self.desktop.set_unmapped_floating(id, false);
+        }
+        let explicit_floating = policy.floating().or(restored.then_some(true));
+        let source = self.desktop.reconcile_workspace_opening_floating(
+            id,
+            decision.workspace_floating_default,
+            explicit_floating,
+            &decision.workspace_floating_defaults,
+        );
+        let Some(decision) = self.views[index].opening_decision_mut() else {
+            return;
+        };
+        decision.geometry_restored = restored;
+        decision.workspace_floating_default = source;
+        if placement == SpawnPlacement::Moved {
+            if let Some(maximized) = policy.maximized() {
+                self.desktop.set_maximized(id, maximized);
+            }
+            self.desktop
+                .refresh_pointer_opening_position(id, policy.position(), pointer);
+            if let Some(reason) = self
+                .desktop
+                .apply_size_hint_opening_policy(id, explicit_floating)
+            {
+                self.views[index].set_size_hint_floating_reason(reason);
+            }
+            let Some(decision) = self.views[index].opening_decision() else {
+                return;
+            };
+            if decision.allows_cascade() {
+                self.desktop.place_opening_floating(id);
+            }
+        }
     }
 
     /// applies an origin held from before the opening rules resolved
@@ -183,6 +281,39 @@ impl ShellState {
             Some(OriginPlacement::Stale) => SpawnPlacement::Stale,
         }
     }
+}
+
+pub(super) fn place_launch_workspace(
+    desktop: &mut DesktopState,
+    id: ViewId,
+    launch: LaunchContribution,
+    decision: &OpeningDecision,
+    has_parent: bool,
+) -> Option<(WorkspaceId, SpawnPlacement)> {
+    let number = launch.opening.workspace()?;
+    let refusal = if has_parent || decision.identity().is_transient() {
+        "transient"
+    } else if decision.policy().special().is_some() || decision.policy().pinned() == Some(true) {
+        "special or pinned window"
+    } else if let Some(workspace) = launch.workspace {
+        match desktop.place_unmapped_on_launch_workspace(id, workspace) {
+            Some(OriginPlacement::Moved) => return Some((workspace, SpawnPlacement::Moved)),
+            Some(OriginPlacement::AlreadyThere) => {
+                return Some((workspace, SpawnPlacement::AlreadyThere));
+            }
+            Some(OriginPlacement::Stale) => "workspace no longer available",
+            None => "window already placed",
+        }
+    } else {
+        "workspace unavailable at launch"
+    };
+    debug!(
+        ?id,
+        workspace = number,
+        refusal,
+        "refused explicit launch workspace"
+    );
+    None
 }
 
 /// a rule is a statement by the user and a token only an inference, rule
