@@ -18,6 +18,8 @@ fn free_pan_keeps_focus_clamps_and_rejects_a_rotated_lane() {
         let (end, _) = desktop.drag_strip("test").expect("end camera");
         assert!(!desktop.strip_can_pan(end, 1));
         assert!(desktop.strip_can_pan(end, -1));
+        assert!(!desktop.strip_gesture_would_pan(gesture, 100_000.0));
+        assert!(desktop.strip_gesture_would_pan(gesture, 100.0));
         assert!(desktop.cancel_strip_gesture(gesture));
         assert!(desktop.is_visible(views[0]));
         desktop.cycle_strip_direction(gesture.workspace, CycleDirection::Next);

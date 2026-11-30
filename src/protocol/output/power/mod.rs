@@ -171,6 +171,7 @@ impl State {
             released_output |= !powered;
         }
         if released_output {
+            self.cancel_unpowered_strip_pan();
             let names = modes
                 .iter()
                 .filter(|(_, powered)| !powered)
@@ -193,6 +194,7 @@ impl State {
         if powered {
             self.redraw_requested = true;
         } else {
+            self.cancel_unpowered_strip_pan();
             self.shell
                 .hide_scratchpads_on_outputs(&[output_name.to_owned()]);
             self.settle_visual_presentation();

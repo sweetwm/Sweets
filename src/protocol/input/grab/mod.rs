@@ -1,6 +1,6 @@
 use smithay::{
     backend::input::InputTime,
-    input::pointer::{CursorIcon, CursorImageStatus, Focus, GrabStartData},
+    input::pointer::{CursorIcon, CursorImageStatus, Focus, GrabStartData, PointerGrab},
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -19,6 +19,7 @@ use super::State;
 use super::pointer_extensions::PointerSuspension;
 
 mod pointer;
+mod strip;
 mod x11;
 
 #[cfg(test)]
@@ -294,12 +295,16 @@ impl State {
 
     pub(in crate::protocol) fn window_grab_active(&self) -> bool {
         self.pointer
-            .with_grab(|_, grab| grab.as_any().is::<WindowGrab>())
+            .with_grab(|_, grab| {
+                grab.as_any().is::<WindowGrab>() || grab.as_any().is::<strip::StripPanGrab>()
+            })
             .unwrap_or(false)
     }
 
     pub(crate) fn cancel_window_grab(&mut self) {
-        self.cancel_window_grab_matching(|_| true);
+        self.cancel_pointer_grab_matching(|_, grab| {
+            grab.as_any().is::<WindowGrab>() || grab.as_any().is::<strip::StripPanGrab>()
+        });
     }
 
     pub(in crate::protocol) fn cancel_window_grab_for_surface(&mut self, surface: &WlSurface) {
@@ -311,16 +316,35 @@ impl State {
     }
 
     fn cancel_window_grab_matching(&mut self, predicate: impl FnOnce(&WindowGrab) -> bool) {
+        self.cancel_pointer_grab_matching(|_, grab| {
+            grab.as_any()
+                .downcast_ref::<WindowGrab>()
+                .is_some_and(predicate)
+        });
+    }
+
+    pub(crate) fn cancel_strip_pan(&mut self) {
+        self.cancel_pointer_grab_matching(|_, grab| grab.as_any().is::<strip::StripPanGrab>());
+    }
+
+    pub(crate) fn cancel_unpowered_strip_pan(&mut self) {
+        self.cancel_pointer_grab_matching(|state, grab| {
+            grab.as_any()
+                .downcast_ref::<strip::StripPanGrab>()
+                .is_some_and(|grab| !state.output_is_powered(&grab.output))
+        });
+    }
+
+    fn cancel_pointer_grab_matching(
+        &mut self,
+        predicate: impl FnOnce(&Self, &dyn PointerGrab<State>) -> bool,
+    ) {
         let pointer = self.pointer.clone();
         let active = pointer
-            .with_grab(|_, grab| {
-                grab.as_any()
-                    .downcast_ref::<WindowGrab>()
-                    .is_some_and(predicate)
-            })
-            .unwrap_or(false);
-        if active {
-            self.window_grab_cancelled = true;
+            .with_grab(|_, grab| predicate(self, grab).then(|| grab.as_any().is::<WindowGrab>()))
+            .flatten();
+        if let Some(window_grab) = active {
+            self.window_grab_cancelled = window_grab;
             let time = InputTime::now();
             pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
             self.window_grab_ended = false;
@@ -331,7 +355,9 @@ impl State {
     pub(in crate::protocol) fn finish_window_grab_pointer_repair(&mut self, time: InputTime) {
         if std::mem::take(&mut self.window_grab_ended) {
             self.update_pointer_focus(time);
-            self.resume_pointer_interactions(PointerSuspension::Grab, time);
+            if !self.pointer.is_grabbed() {
+                self.resume_pointer_interactions(PointerSuspension::Grab, time);
+            }
             self.redraw_requested = true;
         }
     }
@@ -343,6 +369,7 @@ impl State {
     ) -> Option<GrabKind> {
         match request {
             GrabRequest::Move => Some(GrabKind::Move),
+            GrabRequest::PanStrip => None,
             GrabRequest::Resize { mode, .. } => {
                 let (geometry, floating) =
                     self.shell.grab_target_for_surface(&target.focus_surface)?;

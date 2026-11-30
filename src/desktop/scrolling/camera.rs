@@ -48,10 +48,11 @@ impl ScrollCamera {
     }
 
     pub(super) fn can_pan(self, delta: i32) -> bool {
-        self.viewport
-            .saturating_add(delta)
-            .clamp(self.limits.0, self.limits.1)
-            != self.viewport
+        self.would_pan_to(self.viewport.saturating_add(delta))
+    }
+
+    pub(super) fn would_pan_to(self, requested: i32) -> bool {
+        requested.clamp(self.limits.0, self.limits.1) != self.viewport
     }
 }
 

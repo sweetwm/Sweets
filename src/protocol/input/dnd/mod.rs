@@ -129,7 +129,7 @@ impl State {
         };
         let Some(start_data) = pointer
             .grab_start_data()
-            .filter(|_| pointer.has_grab(serial))
+            .filter(|_| pointer.has_grab(serial) && !self.strip_pan_active())
         else {
             source.cancel();
             debug!(

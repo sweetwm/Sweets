@@ -634,7 +634,7 @@
 --
 -- sweets.bind_scroll("MOD+ScrollDown", "focus_next", { cooldown = 150 })
 -- sweets.bind_scroll("MOD+ScrollUp", "focus_prev", { cooldown = 150 })
--- sweets.bind_mouse("MOD+BTN_MIDDLE", "close")
+-- sweets.bind_mouse("MOD+BTN_MIDDLE", "pan_strip") -- Drag the scrolling strip.
 -- sweets.bind_mouse("MOD+BTN_SIDE", "move_window")
 
 -- Floating mouse resize modes: horizontal, vertical, or directional.

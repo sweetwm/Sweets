@@ -49,19 +49,19 @@ mod tests {
         let modifiers = Some(BindingModifiers::new(false, false, false, false));
         let now = Instant::now();
         assert!(
-            matches!(shortcuts.match_button(0x111, modifiers, false, BindingContext::Desktop, now),
+            matches!(shortcuts.match_button(0x111, modifiers, false, BindingContext::Desktop, false, now),
             Some(ButtonMatch::Action(action)) if action.action == Action::ToggleFloating)
         );
         assert!(shortcuts.release_suppressed_button(0x111));
         assert_eq!(
-            shortcuts.match_button(0x111, modifiers, false, BindingContext::Desktop, now),
+            shortcuts.match_button(0x111, modifiers, false, BindingContext::Desktop, false, now),
             Some(ButtonMatch::CoolingDown)
         );
         shortcuts.replace_bindings(&sweets_config::Config::default());
         assert!(shortcuts.release_suppressed_button(0x111));
         shortcuts.replace_bindings(&config);
         assert!(
-            matches!(shortcuts.match_button(0x111, modifiers, false, BindingContext::All, now),
+            matches!(shortcuts.match_button(0x111, modifiers, false, BindingContext::All, false, now),
             Some(ButtonMatch::Action(action)) if action.action == Action::Close)
         );
         assert!(!shortcuts.scroll_is_bound(modifiers, false, BindingContext::All));

@@ -380,6 +380,7 @@ impl VirtualTerminal {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GrabRequest {
     Move,
+    PanStrip,
     Resize {
         keep_aspect: bool,
         mode: sweets_config::ResizeMode,
@@ -1075,6 +1076,7 @@ impl ShortcutState {
         modifiers: Option<BindingModifiers>,
         locked: bool,
         context: BindingContext,
+        over_tab: bool,
         now: Instant,
     ) -> Option<ButtonMatch> {
         let modifiers = modifiers?;
@@ -1084,6 +1086,10 @@ impl ShortcutState {
         let node = trie.pointer_child(trigger, context)?;
         let node = trie.nodes.get_mut(node)?;
         if locked && !node.allows_when_locked {
+            return None;
+        }
+        // tab chrome keeps its own button actions except for an explicit strip pan
+        if over_tab && node.action != Some(BoundAction::Grab(GrabRequest::PanStrip)) {
             return None;
         }
         match node.action.clone()? {
@@ -1651,6 +1657,9 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
     if let BindingAction::MoveWindow = action {
         return Some(BoundAction::Grab(GrabRequest::Move));
     }
+    if let BindingAction::PanStrip = action {
+        return Some(BoundAction::Grab(GrabRequest::PanStrip));
+    }
     if let BindingAction::ResizeWindow { keep_aspect, mode } = action {
         return Some(BoundAction::Grab(GrabRequest::Resize {
             keep_aspect: *keep_aspect,
@@ -1848,7 +1857,11 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
             Action::ResizeFloating(runtime_axis(*axis), runtime_resize(*direction))
         }
         // both are answered above, before any queued action is built
-        BindingAction::MoveWindow | BindingAction::ResizeWindow { .. } => return None,
+        BindingAction::MoveWindow
+        | BindingAction::ResizeWindow { .. }
+        | BindingAction::PanStrip => {
+            return None;
+        }
     };
     Some(BoundAction::Queued(Arc::from([action])))
 }
@@ -2952,9 +2965,14 @@ mod tests {
         assert_eq!(dispatched.remaining(), [Action::CenterWindow]);
         assert_eq!(dispatched.log_name(), "actions");
 
-        let Some(ButtonMatch::Action(dispatched)) =
-            shortcuts.match_button(0x112, SUPER, false, sweets_config::BindingContext::All, now)
-        else {
+        let Some(ButtonMatch::Action(dispatched)) = shortcuts.match_button(
+            0x112,
+            SUPER,
+            false,
+            sweets_config::BindingContext::All,
+            false,
+            now,
+        ) else {
             panic!("mouse list did not dispatch");
         };
         assert_eq!(dispatched.action, Action::ToggleFloating);
@@ -3021,6 +3039,7 @@ mod tests {
                 SUPER,
                 false,
                 sweets_config::BindingContext::All,
+                false,
                 Instant::now()
             ),
             Some(ButtonMatch::Grab(GrabRequest::Move)),
@@ -3032,6 +3051,7 @@ mod tests {
                 SUPER,
                 false,
                 sweets_config::BindingContext::All,
+                false,
                 Instant::now()
             ),
             Some(ButtonMatch::Grab(GrabRequest::Resize {
@@ -3045,6 +3065,7 @@ mod tests {
                 SUPER,
                 false,
                 sweets_config::BindingContext::All,
+                false,
                 Instant::now()
             ),
             Some(ButtonMatch::Action(DispatchedAction::denied(Action::Close)))
@@ -3064,6 +3085,7 @@ mod tests {
                 None,
                 false,
                 sweets_config::BindingContext::All,
+                false,
                 Instant::now()
             ),
             None
@@ -3074,6 +3096,7 @@ mod tests {
                 Some(BindingModifiers::new(true, false, false, false)),
                 false,
                 sweets_config::BindingContext::All,
+                false,
                 Instant::now()
             ),
             None
@@ -3090,6 +3113,7 @@ mod tests {
                 SUPER,
                 true,
                 sweets_config::BindingContext::All,
+                false,
                 Instant::now()
             ),
             None
@@ -3100,6 +3124,7 @@ mod tests {
                 SUPER,
                 true,
                 sweets_config::BindingContext::All,
+                false,
                 Instant::now()
             ),
             None,
@@ -3110,6 +3135,7 @@ mod tests {
             SUPER,
             true,
             sweets_config::BindingContext::All,
+            false,
             Instant::now(),
         ) else {
             panic!("an authorized mouse spawn should match while locked");
@@ -3218,6 +3244,7 @@ mod tests {
                 SUPER,
                 false,
                 sweets_config::BindingContext::All,
+                false,
                 Instant::now()
             ),
             Some(ButtonMatch::Action(DispatchedAction::denied(Action::Close)))
@@ -4035,6 +4062,7 @@ mod repeat_tests {
                 SUPER,
                 false,
                 sweets_config::BindingContext::All,
+                false,
                 start
             ),
             Some(ButtonMatch::Action(_))
@@ -4046,6 +4074,7 @@ mod repeat_tests {
                 SUPER,
                 false,
                 sweets_config::BindingContext::All,
+                false,
                 soon
             ),
             Some(ButtonMatch::CoolingDown)
@@ -4057,6 +4086,7 @@ mod repeat_tests {
                 SUPER,
                 false,
                 sweets_config::BindingContext::All,
+                false,
                 start + Duration::from_millis(300)
             ),
             Some(ButtonMatch::Action(_))

@@ -439,12 +439,14 @@ impl InputState {
         button: u32,
         modifiers: &smithay::input::keyboard::ModifiersState,
         locked: bool,
+        over_tab: bool,
     ) -> Option<ButtonMatch> {
         self.shortcuts.match_button(
             button,
             binding_modifiers(modifiers),
             locked,
             self.pointer_context,
+            over_tab,
             Instant::now(),
         )
     }
