@@ -4,7 +4,6 @@ use mlua::{Lua, MultiValue, Table, Value};
 
 use super::{Corner, HOT_CORNER_LIMIT, HotCorner, HotCornerConfig};
 use crate::{
-    BindingAction,
     binding::DeclaredAction,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
@@ -101,12 +100,7 @@ pub(crate) fn install(
                     "noop requires a press-triggered keyboard binding",
                 ));
             }
-            if matches!(
-                action,
-                DeclaredAction::Action(
-                    BindingAction::MoveWindow | BindingAction::ResizeWindow { .. }
-                )
-            ) {
+            if matches!(&action, DeclaredAction::Action(action) if action.requires_button()) {
                 return Err(schema_error(
                     "hot_corner actions cannot start an interactive pointer grab",
                 ));

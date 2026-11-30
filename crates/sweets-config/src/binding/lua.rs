@@ -326,10 +326,7 @@ pub(crate) fn parse_action_list(table: Table) -> mlua::Result<DeclaredAction> {
             Value::Nil
         };
         let action = parse_action(&name, argument)?;
-        if matches!(
-            action,
-            DeclaredAction::Action(BindingAction::MoveWindow | BindingAction::ResizeWindow { .. })
-        ) {
+        if matches!(&action, DeclaredAction::Action(action) if action.requires_button()) {
             return Err(schema_error(format!(
                 "binding action list member {index} cannot start an interactive pointer grab"
             )));
@@ -1011,6 +1008,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::CenterVisibleColumns
     } else if name.eq_ignore_ascii_case("move_window") {
         BindingAction::MoveWindow
+    } else if name.eq_ignore_ascii_case("pan_strip") {
+        BindingAction::PanStrip
     } else if name.eq_ignore_ascii_case("cycle_layout") {
         BindingAction::CycleLayout(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_layout_reverse") {

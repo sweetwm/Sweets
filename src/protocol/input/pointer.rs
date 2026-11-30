@@ -12,7 +12,7 @@ use tracing::{debug, info, trace};
 
 use crate::{
     cursor::{CursorLoadResult, CursorTimerUpdate},
-    input::{ButtonMatch, DispatchedAction},
+    input::{ButtonMatch, DispatchedAction, GrabRequest},
     rendering::CursorSnapshot,
     shell::PointerTarget,
 };
@@ -195,7 +195,7 @@ impl State {
             trace!(button, "consumed the release of a pointer button");
             return None;
         }
-        if self.ipc_pick_active() && !self.is_session_locked() {
+        if !self.is_session_locked() && (self.ipc_pick_active() || self.strip_pan_active()) {
             self.dispatch_pointer_button(&ButtonEvent {
                 button,
                 state,
@@ -212,8 +212,18 @@ impl State {
             self.request_redraw();
         }
         let target = self.update_pointer_focus(time);
+        let tab = target.as_ref().and_then(|target| target.tab);
+        let matched = (state == ButtonState::Pressed)
+            .then(|| self.match_pointer_button(button, tab.is_some()))
+            .flatten();
+        let serial = SERIAL_COUNTER.next_serial();
+        if let Some(ButtonMatch::Grab(GrabRequest::PanStrip)) = matched {
+            self.input.suppress_button(button);
+            self.try_strip_pan_grab(button, serial, time);
+            return None;
+        }
         if !self.pointer.is_grabbed()
-            && let Some(hit) = target.as_ref().and_then(|target| target.tab)
+            && let Some(hit) = tab
         {
             if state == ButtonState::Pressed {
                 if let Some(tab) = hit.member() {
@@ -221,9 +231,10 @@ impl State {
                         self.layers.clear_on_demand_focus();
                         let change = self.shell.focus_tab(tab);
                         self.apply_keyboard_focus(change);
-                        if !target.as_ref().is_some_and(|target| {
-                            self.start_tab_grab(target, SERIAL_COUNTER.next_serial())
-                        }) {
+                        if !target
+                            .as_ref()
+                            .is_some_and(|target| self.start_tab_grab(target, serial))
+                        {
                             self.input.suppress_button(button);
                         }
                     } else {
@@ -239,13 +250,10 @@ impl State {
             }
             return None;
         }
-        let serial = SERIAL_COUNTER.next_serial();
         if let Some(surface) = target.as_ref().and_then(|target| target.surface.as_ref()) {
             self.input.record_serial(serial, surface.id());
         }
-        if state == ButtonState::Pressed
-            && let Some(matched) = self.match_pointer_button(button)
-        {
+        if let Some(matched) = matched {
             match matched {
                 ButtonMatch::Grab(request) => {
                     if let Some(target) = target.as_ref()
@@ -393,13 +401,14 @@ impl State {
     }
 
     /// resolves mouse button against the configured bindings
-    fn match_pointer_button(&mut self, button: u32) -> Option<ButtonMatch> {
+    fn match_pointer_button(&mut self, button: u32, over_tab: bool) -> Option<ButtonMatch> {
         if self.pointer.is_grabbed() {
             return None;
         }
         let locked = self.is_session_locked();
         let modifiers = self.keyboard.modifier_state();
-        self.input.match_pointer_button(button, &modifiers, locked)
+        self.input
+            .match_pointer_button(button, &modifiers, locked, over_tab)
     }
 
     /// gives keyboard focus to whatever a press landed on
@@ -450,7 +459,9 @@ impl State {
         self.reveal_cursor_after_pointer_activity(origin);
         self.note_bindings_overlay_input();
         let target = self.update_pointer_focus_inner(frame.time, false).target;
-        if let Some(hit) = target.as_ref().and_then(|target| target.tab) {
+        if !self.pointer.is_grabbed()
+            && let Some(hit) = target.as_ref().and_then(|target| target.tab)
+        {
             if !self.shell.tab_scroll_to_switch() {
                 self.input.forget_tab_scroll();
                 debug!("tab wheel switching is disabled");
@@ -777,10 +788,11 @@ impl State {
             }
         }
         let focus = self.update_pointer_focus_inner(time, true);
-        if matches!(relocation, PointerRelocation::Input(_))
-            || (self.input.pointer_config().focus_follows_mouse_threshold() == 0
-                && focus.target_root_changed
-                && !relocation.preserves_explicit_focus())
+        if !self.window_grab_ended
+            && (matches!(relocation, PointerRelocation::Input(_))
+                || (self.input.pointer_config().focus_follows_mouse_threshold() == 0
+                    && focus.target_root_changed
+                    && !relocation.preserves_explicit_focus()))
         {
             self.focus_toplevel_on_pointer_motion(focus.target.as_ref(), focus.target_root_changed);
         }
@@ -902,7 +914,7 @@ impl State {
             .and_then(|hit| hit.member());
         let tab_changed = self.input.set_tab_cursor(tab, member);
         self.sync_border_resize_cursor_for(target.as_ref().and_then(|target| target.resize_edge));
-        if tab && tab_changed {
+        if tab && tab_changed && !self.pointer.is_grabbed() {
             self.set_cursor_image(CursorImageStatus::default_named());
         }
         let target_root = target.as_ref().map(|target| target.focus_surface.id());

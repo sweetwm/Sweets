@@ -232,6 +232,7 @@ impl State {
     }
 
     pub(crate) fn pointer_device_removed(&mut self) {
+        self.cancel_strip_pan();
         self.cancel_compositor_swipe();
         self.cancel_pointer_gesture(InputTime::now());
     }

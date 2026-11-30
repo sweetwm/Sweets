@@ -259,6 +259,7 @@ impl BindingAction {
                 (Vertical, Shrink) => "resize_floating_shrink_vertical",
             },
             Self::MoveWindow => "move_window",
+            Self::PanStrip => "pan_strip",
             Self::ResizeWindow { .. } => "resize_window",
         }
     }

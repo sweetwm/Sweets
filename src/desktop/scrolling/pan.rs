@@ -1,9 +1,9 @@
 use sweets_config::CycleDirection;
 use tracing::debug;
 
-use super::{DesktopState, StripGesture};
+use super::{DesktopState, StripGesture, camera::ScrollCamera};
 use crate::desktop::WorkspaceRef;
-use crate::layout::{LayoutRect, StripAxes};
+use crate::layout::StripAxes;
 
 impl StripGesture {
     pub(crate) fn same_lane(self, other: Self) -> bool {
@@ -18,6 +18,10 @@ impl DesktopState {
         if !self.scrolling.drag_edge_scroll() {
             return None;
         }
+        self.pointer_strip(output)
+    }
+
+    pub(crate) fn pointer_strip(&self, output: &str) -> Option<(StripGesture, StripAxes)> {
         let workspace = self
             .outputs
             .iter()
@@ -38,21 +42,27 @@ impl DesktopState {
     }
 
     pub(crate) fn strip_can_pan(&self, gesture: StripGesture, delta: i32) -> bool {
-        let Some(record) = self.workspace(gesture.workspace) else {
-            return false;
-        };
-        if record.last_bounds != Some(gesture.bounds)
-            || self.strip_direction(gesture.workspace) != gesture.direction
-        {
-            return false;
-        }
-        record
-            .scroll_camera
+        self.strip_gesture_camera(gesture)
             .is_some_and(|camera| camera.can_pan(delta))
     }
 
-    pub(crate) fn drag_strip_bounds(&self, output: &str) -> Option<LayoutRect> {
-        self.output_bounds(output)
+    pub(crate) fn strip_gesture_would_pan(&self, gesture: StripGesture, displacement: f64) -> bool {
+        gesture
+            .viewport_after(displacement)
+            .is_some_and(|requested| {
+                self.strip_gesture_camera(gesture)
+                    .is_some_and(|camera| camera.would_pan_to(requested))
+            })
+    }
+
+    fn strip_gesture_camera(&self, gesture: StripGesture) -> Option<ScrollCamera> {
+        let record = self.workspace(gesture.workspace)?;
+        if record.last_bounds != Some(gesture.bounds)
+            || self.strip_direction(gesture.workspace) != gesture.direction
+        {
+            return None;
+        }
+        record.scroll_camera
     }
 
     pub(crate) fn plan_strip_step(&self, direction: CycleDirection) -> Option<StripGesture> {

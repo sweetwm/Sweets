@@ -25,6 +25,14 @@ pub(crate) struct StripGesture {
     direction: sweets_config::StripDirection,
 }
 
+impl StripGesture {
+    fn viewport_after(self, displacement: f64) -> Option<i32> {
+        displacement
+            .is_finite()
+            .then(|| self.viewport.saturating_add(displacement.round() as i32))
+    }
+}
+
 impl ColumnWidthState {
     pub(crate) fn explicit(width: ColumnWidth) -> Self {
         Self {
@@ -69,14 +77,9 @@ impl DesktopState {
         gesture: StripGesture,
         displacement: f64,
     ) -> bool {
-        if !displacement.is_finite() {
+        let Some(requested) = gesture.viewport_after(displacement) else {
             return false;
-        }
-        let requested = gesture.viewport.saturating_add(
-            displacement
-                .round()
-                .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
-        );
+        };
         self.pan_strip_to(gesture, |_| requested)
     }
 

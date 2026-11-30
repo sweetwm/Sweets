@@ -443,6 +443,7 @@ pub enum BindingAction {
         direction: ResizeDirection,
     },
     MoveWindow,
+    PanStrip,
     ResizeWindow {
         keep_aspect: bool,
         mode: ResizeMode,
@@ -489,8 +490,11 @@ impl BindingAction {
         }
     }
 
-    const fn requires_button(&self) -> bool {
-        matches!(self, Self::MoveWindow | Self::ResizeWindow { .. })
+    pub(crate) const fn requires_button(&self) -> bool {
+        matches!(
+            self,
+            Self::MoveWindow | Self::PanStrip | Self::ResizeWindow { .. }
+        )
     }
 }
 
@@ -1534,6 +1538,22 @@ mod action_list_tests {
                 .is_err()
             );
             assert!(load(&format!(r#"sweets.bind("F7", {action})"#)).is_ok());
+        }
+    }
+
+    #[test]
+    fn pan_strip_requires_a_single_held_mouse_button() {
+        assert!(load(r#"sweets.bind_mouse("MOD+BTN_MIDDLE", "pan_strip")"#).is_ok());
+        for source in [
+            r#"sweets.bind("MOD+F1", "pan_strip")"#,
+            r#"sweets.bind_scroll("ScrollDown", "pan_strip")"#,
+            r#"sweets.bind_mouse("BTN_MIDDLE", "pan_strip", { cooldown = 50 })"#,
+            r#"sweets.bind_mouse("BTN_MIDDLE", "pan_strip", { allow_when_locked = true })"#,
+            r#"sweets.bind_mouse("BTN_MIDDLE", { { "pan_strip" } })"#,
+            r#"sweets.hot_corner("top-left", "pan_strip")"#,
+            r#"sweets.gesture({ fingers = 4, direction = "up", action = "pan_strip" })"#,
+        ] {
+            assert!(load(source).is_err(), "accepted {source}");
         }
     }
 
