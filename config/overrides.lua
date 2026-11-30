@@ -564,6 +564,10 @@
 --
 -- sweets.bind("MOD+Ctrl+B", "spawn", { command = { "foot" }, workspace = 2 })
 
+-- Move a whole scrolling column to the workspace on the monitor to the right.
+--
+-- sweets.bind("MOD+Alt+Shift+Right", "move_column_output_right")
+
 -- Lock screen with Sweetlock: https://sweetwm.org/docs/sweetlock
 --
 -- sweets.bind("MOD+X", "spawn", { "sweetlock" })

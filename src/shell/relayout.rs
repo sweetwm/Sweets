@@ -39,7 +39,7 @@ pub(super) enum LayoutRepositionPolicy {
         cross_output: bool,
     },
     KeyboardOutputMove {
-        view_id: ViewId,
+        members: Vec<ViewId>,
         source_output: String,
     },
 }
@@ -65,9 +65,9 @@ impl LayoutRepositionPolicy {
     pub(in crate::shell) fn keyboard_source_output(&self, view_id: ViewId) -> Option<&str> {
         match self {
             Self::KeyboardOutputMove {
-                view_id: owner,
+                members,
                 source_output,
-            } if *owner == view_id => Some(source_output),
+            } if members.contains(&view_id) => Some(source_output),
             Self::Disabled
             | Self::DirectManipulation
             | Self::Fallback
@@ -77,10 +77,9 @@ impl LayoutRepositionPolicy {
         }
     }
 
-    /// true while this member is the window a keyboard output move is
-    /// carrying across the seam
+    /// true for members a keyboard output move carries across the seam
     fn migrates_across_outputs(&self, view_id: ViewId) -> bool {
-        matches!(self, Self::KeyboardOutputMove { view_id: owner, .. } if *owner == view_id)
+        self.keyboard_source_output(view_id).is_some()
     }
 
     fn permits_output_transfer(&self, view_id: ViewId, source: &str, target: Option<&str>) -> bool {
@@ -121,7 +120,7 @@ pub(super) fn keyboard_output_reposition(
     match (view_id, source_output, target_output) {
         (Some(view_id), Some(source), Some(target)) if source != target => {
             LayoutRepositionPolicy::KeyboardOutputMove {
-                view_id,
+                members: vec![view_id],
                 source_output: source.to_owned(),
             }
         }
@@ -1046,14 +1045,16 @@ mod tests {
     }
 
     #[test]
-    fn a_keyboard_output_move_carries_its_own_window_and_animates_survivors_naturally() {
+    fn a_keyboard_output_move_carries_its_members_and_keeps_survivors_confined() {
         let moved = crate::desktop::ViewId::for_test(1);
-        let survivor = crate::desktop::ViewId::for_test(2);
+        let other_moved = crate::desktop::ViewId::for_test(2);
+        let survivor = crate::desktop::ViewId::for_test(3);
         let policy = LayoutRepositionPolicy::KeyboardOutputMove {
-            view_id: moved,
+            members: vec![moved, other_moved],
             source_output: "DP-1".to_owned(),
         };
         assert!(policy.migrates_across_outputs(moved));
+        assert!(policy.migrates_across_outputs(other_moved));
         assert!(!policy.migrates_across_outputs(survivor));
         assert!(!LayoutRepositionPolicy::Fallback.migrates_across_outputs(moved));
     }
@@ -1068,7 +1069,7 @@ mod tests {
             cross_output: true,
         };
         let keyboard_move = LayoutRepositionPolicy::KeyboardOutputMove {
-            view_id: moved,
+            members: vec![moved],
             source_output: "DP-4".to_owned(),
         };
         assert!(candidate_output_ownership_is_valid(
@@ -1122,7 +1123,7 @@ mod tests {
         assert_eq!(
             keyboard_output_reposition(Some(moved), Some("DP-4"), Some("DP-1")),
             LayoutRepositionPolicy::KeyboardOutputMove {
-                view_id: moved,
+                members: vec![moved],
                 source_output: "DP-4".to_owned(),
             }
         );

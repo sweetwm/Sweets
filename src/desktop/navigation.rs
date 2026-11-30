@@ -10,6 +10,15 @@ pub(crate) enum CycleDirection {
     Previous,
 }
 
+impl From<sweets_config::CycleDirection> for CycleDirection {
+    fn from(direction: sweets_config::CycleDirection) -> Self {
+        match direction {
+            sweets_config::CycleDirection::Next => Self::Next,
+            sweets_config::CycleDirection::Previous => Self::Previous,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Alignment {
     Inline,
@@ -28,6 +37,17 @@ pub(crate) enum Direction {
     Right,
     Up,
     Down,
+}
+
+impl From<sweets_config::Direction> for Direction {
+    fn from(direction: sweets_config::Direction) -> Self {
+        match direction {
+            sweets_config::Direction::Left => Self::Left,
+            sweets_config::Direction::Right => Self::Right,
+            sweets_config::Direction::Up => Self::Up,
+            sweets_config::Direction::Down => Self::Down,
+        }
+    }
 }
 
 pub(crate) struct DirectionalMovePlan {

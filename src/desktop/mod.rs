@@ -65,8 +65,8 @@ pub(crate) use remembered_geometry::ClosingGeometry;
 pub(crate) use reset::LayoutResetScope;
 pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};
 pub(crate) use scrolling::{
-    ColumnCenter, ColumnMove, ColumnSide, ColumnSizing, RevealIntent, ScrollingPosition,
-    StripGesture,
+    ColumnCenter, ColumnMove, ColumnOutputMove, ColumnSide, ColumnSizing, RevealIntent,
+    ScrollingPosition, StripGesture,
 };
 pub(crate) use spawn_origin::OriginPlacement;
 pub(crate) use special::SpecialSelection;

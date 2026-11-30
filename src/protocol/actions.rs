@@ -1246,6 +1246,28 @@ impl State {
         }
     }
 
+    pub(crate) fn move_focused_column_to_output(
+        &mut self,
+        target: &sweets_config::ColumnOutputTarget,
+    ) {
+        if self.is_session_locked() || self.window_grab_active() {
+            debug!("column output move refused while input is owned");
+            return;
+        }
+        let Some((output, plan)) = self.shell.plan_column_output_move(target) else {
+            debug!(
+                ?target,
+                "column output move refused: no column or usable destination"
+            );
+            return;
+        };
+        if !self.output_is_powered(output) {
+            debug!(output, "column output move refused: monitor is powered off");
+            return;
+        }
+        self.run_workspace_action(|shell| shell.move_focused_column_to_output(plan));
+    }
+
     pub(crate) fn move_view_to_workspace(
         &mut self,
         id: ViewId,

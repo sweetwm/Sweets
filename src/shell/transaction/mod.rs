@@ -2560,7 +2560,7 @@ mod tests {
         );
         shell.presentation.queue_latest();
         let authority = LayoutRepositionPolicy::KeyboardOutputMove {
-            view_id: crate::desktop::ViewId::for_test(1),
+            members: vec![crate::desktop::ViewId::for_test(1)],
             source_output: "right".to_owned(),
         };
         shell.pending_layout_reposition = authority.clone();

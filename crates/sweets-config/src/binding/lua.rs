@@ -3,11 +3,11 @@ use std::{cell::RefCell, num::NonZeroUsize, rc::Rc};
 use mlua::{Function, Lua, MultiValue, Table, Value};
 
 use crate::{
-    BindingAction, ColumnSide, ColumnTarget, CycleDirection, DirectCommand, Direction,
-    FocusUrgentFallback, FocusWindowMode, GapsTarget, InputSelector, KeyboardLayoutTarget,
-    LayoutKind, LayoutResetScope, MasterCountChange, MonitorPower, MonitorPowerTarget,
-    RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection, ResizeAxis, ResizeCorner,
-    ResizeDirection, ResizeMode, SpecialName, StackingToggle,
+    BindingAction, ColumnOutputTarget, ColumnSide, ColumnTarget, CycleDirection, DirectCommand,
+    Direction, FocusUrgentFallback, FocusWindowMode, GapsTarget, InputSelector,
+    KeyboardLayoutTarget, LayoutKind, LayoutResetScope, MasterCountChange, MonitorPower,
+    MonitorPowerTarget, RecentWindowsFilter, RecentWindowsScope, RecentWindowsSelection,
+    ResizeAxis, ResizeCorner, ResizeDirection, ResizeMode, SpecialName, StackingToggle,
     binding::{
         BINDING_ACTION_LIMIT, BindOptions, BindingContext, BindingCooldown, BindingDescription,
         BindingLayout, BindingOptions, DeclaredAction,
@@ -19,11 +19,12 @@ const ARGV_COUNT_LIMIT: usize = 32;
 const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
 
 /// actions whose Lua form consumes a third positional argument
-const ACTIONS_WITH_ARGUMENT: [&str; 21] = [
+const ACTIONS_WITH_ARGUMENT: [&str; 22] = [
     "spawn",
     "focus_window",
     "focus_output",
     "move_output",
+    "move_column_output",
     "workspace",
     "workspace_move",
     "workspace_move_column",
@@ -858,6 +859,11 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
             monitor_target(argument, "move_output")?,
         )));
     }
+    if name.eq_ignore_ascii_case("move_column_output") {
+        return Ok(DeclaredAction::Action(BindingAction::MoveColumnToOutput(
+            ColumnOutputTarget::Monitor(monitor_target(argument, "move_column_output")?),
+        )));
+    }
     if name.eq_ignore_ascii_case("set_floating_geometry") {
         return Ok(DeclaredAction::Action(BindingAction::SetFloatingGeometry(
             std::sync::Arc::new(super::FloatingGeometryPreset::parse(argument)?),
@@ -998,6 +1004,10 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::MoveToOutputCycle(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("move_output_prev") {
         BindingAction::MoveToOutputCycle(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("move_column_output_next") {
+        BindingAction::MoveColumnToOutput(ColumnOutputTarget::Cycle(CycleDirection::Next))
+    } else if name.eq_ignore_ascii_case("move_column_output_prev") {
+        BindingAction::MoveColumnToOutput(ColumnOutputTarget::Cycle(CycleDirection::Previous))
     } else if name.eq_ignore_ascii_case("move_output_keep_number_next") {
         BindingAction::MoveToOutputCycleKeepNumber(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("move_output_keep_number_prev") {
@@ -1086,6 +1096,8 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::MoveToOutputKeepNumber(direction)
     } else if let Some(direction) = named_direction(name, "move_output_") {
         BindingAction::MoveToOutput(direction)
+    } else if let Some(direction) = named_direction(name, "move_column_output_") {
+        BindingAction::MoveColumnToOutput(ColumnOutputTarget::Direction(direction))
     } else if let Some(direction) = named_direction(name, "move_or_workspace_") {
         BindingAction::MoveOrWorkspace(direction, None)
     } else if let Some(direction) = named_direction(name, "move_") {

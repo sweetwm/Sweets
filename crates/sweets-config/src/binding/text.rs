@@ -208,6 +208,22 @@ impl BindingAction {
             ),
             Self::MoveToOutputCycle(CycleDirection::Next) => "move_output_next",
             Self::MoveToOutputCycle(CycleDirection::Previous) => "move_output_prev",
+            Self::MoveColumnToOutput(target) => match target {
+                super::ColumnOutputTarget::Direction(direction) => by_direction(
+                    *direction,
+                    [
+                        "move_column_output_left",
+                        "move_column_output_right",
+                        "move_column_output_up",
+                        "move_column_output_down",
+                    ],
+                ),
+                super::ColumnOutputTarget::Cycle(CycleDirection::Next) => "move_column_output_next",
+                super::ColumnOutputTarget::Cycle(CycleDirection::Previous) => {
+                    "move_column_output_prev"
+                }
+                super::ColumnOutputTarget::Monitor(_) => "move_column_output",
+            },
             Self::MoveToOutputKeepNumber(direction) => by_direction(
                 *direction,
                 [
@@ -314,7 +330,9 @@ impl BindingAction {
                 .to_owned(),
             ),
             Self::SetLayout(layout) => Some(layout.name().to_owned()),
-            Self::FocusOutputTarget(selector) | Self::MoveToOutputTarget(selector) => {
+            Self::FocusOutputTarget(selector)
+            | Self::MoveToOutputTarget(selector)
+            | Self::MoveColumnToOutput(super::ColumnOutputTarget::Monitor(selector)) => {
                 Some(without_control(&crate::output::describe(selector)))
             }
             Self::ToggleInput(selector) => Some(without_control(selector.as_str())),
