@@ -473,6 +473,81 @@ fn tiled_drag_rehomes_into_the_workspace_under_the_drop() {
 }
 
 #[test]
+fn tiled_drag_leaves_special_workspace_only_on_another_output() {
+    for occupied in [false, true] {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 600))),
+            OutputDescriptor::test("right", LayoutRect::new((800, 0), (1000, 700))),
+        ]);
+        if occupied {
+            assert!(desktop.focus_output(Direction::Right));
+            let resident = desktop.create_view(false).expect("numbered resident");
+            assert!(desktop.map_view(resident));
+            assert!(desktop.focus_output(Direction::Left));
+        }
+        assert!(desktop.toggle_special_workspace(&sweets_config::SpecialName::default()));
+        let survivor = desktop.create_view(false).expect("special resident");
+        let dragged = desktop.create_view(false).expect("dragged view");
+        assert!(desktop.map_view(survivor));
+        assert!(desktop.map_view(dragged));
+        let special = desktop
+            .workspace_for_view(dragged)
+            .expect("special workspace");
+        assert!(special.is_special());
+
+        let grab = desktop
+            .begin_tiled_move(dragged, TiledMoveAnchor::Preserve)
+            .expect("same-output grab");
+        assert!(desktop.mark_move_overlay_moved(dragged));
+        assert!(desktop.update_tiled_move(&grab, (400, 0)));
+        let finish = desktop
+            .finish_tiled_move(&grab, (600.0, 300.0), None)
+            .expect("same-output drop");
+        assert!(!finish.workspace_changed);
+        assert_eq!(desktop.workspace_for_view(dragged), Some(special));
+        assert_eq!(
+            desktop.target(dragged).expect("reordered tile").location.0,
+            400
+        );
+
+        let grab = desktop
+            .begin_tiled_move(dragged, TiledMoveAnchor::Preserve)
+            .expect("cross-output grab");
+        assert!(desktop.mark_move_overlay_moved(dragged));
+        assert!(desktop.update_tiled_move(&grab, (950, 0)));
+        let point = (1550.0, 300.0);
+        let expected = if occupied {
+            LayoutRect::new((1300, 0), (500, 700))
+        } else {
+            LayoutRect::new((800, 0), (1000, 700))
+        };
+        assert_eq!(
+            desktop.tiled_drop_hint(&grab, point, None),
+            Some(("right".to_owned(), expected)),
+            "occupied destination: {occupied}",
+        );
+        let finish = desktop
+            .finish_tiled_move(&grab, point, None)
+            .expect("cross-output drop");
+        assert!(finish.workspace_changed);
+        assert_eq!(desktop.target(dragged), Some(expected));
+        assert_eq!(desktop.output_name_for_view(dragged), Some("right"));
+        assert!(
+            desktop
+                .workspace_for_view(dragged)
+                .expect("destination workspace")
+                .numbered()
+                .is_some()
+        );
+        assert!(!desktop.is_floating(dragged));
+        assert_eq!(desktop.focused(), Some(dragged));
+        assert_eq!(desktop.workspace_for_view(survivor), Some(special));
+        assert_eq!(desktop.special_workspace_output_name(), Some("left"));
+    }
+}
+
+#[test]
 fn cross_output_drop_lands_where_the_prospective_layout_puts_it() {
     // the destination holds one window covering its whole work area, so every
     // drop point is inside that window's current slot. Only the prospective

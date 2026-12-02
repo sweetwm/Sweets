@@ -60,7 +60,11 @@ impl DesktopState {
         }
         if let Some((output, workspace, _)) = self.move_destination(point)
             && WorkspaceRef::from(workspace) != grab.workspace
-            && !grab.workspace.is_special()
+            && (!grab.workspace.is_special()
+                || (travelled
+                    && self
+                        .output_id_for_workspace(grab.workspace)
+                        .is_some_and(|host| host != output)))
         {
             let entry = match self
                 .strip_target(workspace.into(), point.location)
