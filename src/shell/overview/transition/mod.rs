@@ -133,7 +133,7 @@ impl ShellState {
             if !showing {
                 self.clear_settled_overview();
             }
-            if self.overview.style() == sweets_config::OverviewStyle::Scrolling
+            if self.overview_style() == sweets_config::OverviewStyle::Scrolling
                 && self.overview_open()
             {
                 self.retain_settled_overview(Some(transition.tiles(false)));
@@ -153,7 +153,7 @@ impl ShellState {
 
     pub(crate) fn settle_overview_transition(&mut self) -> bool {
         let transition = self.presentation.overview.take();
-        if self.overview.style() == sweets_config::OverviewStyle::Scrolling
+        if self.overview_style() == sweets_config::OverviewStyle::Scrolling
             && self.overview_open()
             && let Some(transition) = &transition
         {
@@ -248,7 +248,7 @@ impl ShellState {
             .overview
             .as_mut()
             .is_some_and(|transition| transition.accept(output));
-        if accepted && self.overview.style() == sweets_config::OverviewStyle::Scrolling {
+        if accepted && self.overview_style() == sweets_config::OverviewStyle::Scrolling {
             let tiles = self
                 .presentation
                 .overview
@@ -263,7 +263,7 @@ impl ShellState {
             .is_some_and(OverviewTransition::completed)
         {
             tracing::debug!("overview zoom accepted on every output");
-            if self.overview.style() == sweets_config::OverviewStyle::Scrolling {
+            if self.overview_style() == sweets_config::OverviewStyle::Scrolling {
                 let tiles = self.overview_open().then(|| {
                     self.presentation
                         .overview

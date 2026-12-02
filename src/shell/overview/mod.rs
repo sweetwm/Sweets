@@ -24,6 +24,7 @@ pub(super) use chrome::OverviewVisuals;
 pub(crate) use viewport::OverviewScroll;
 
 use smithay::utils::{Logical, Point};
+use sweets_config::OverviewStyle;
 
 use super::{SceneElement, ShellState};
 use crate::desktop::{ViewId, WorkspaceId, overview::OverviewTile};
@@ -76,18 +77,24 @@ impl ShellState {
         self.desktop.overview_open()
     }
 
+    fn overview_style(&self) -> OverviewStyle {
+        self.presentation
+            .overview_style_override
+            .unwrap_or(self.overview.style())
+    }
+
     pub(crate) fn set_overview_output_scales(&mut self, scales: Vec<(String, f64)>) {
         self.overview_scales = scales;
     }
 
     pub(crate) fn replace_overview_config(&mut self, config: sweets_config::OverviewConfig) {
         self.cancel_overview_hints();
-        let style_changed = self.overview.style() != config.style();
+        let previous_style = self.overview_style();
         self.settle_overview_transition();
         self.capture_resize_presentation();
         self.forget_overview_scroll();
         self.overview = config;
-        if style_changed {
+        if previous_style != self.overview_style() {
             self.clear_settled_overview();
         }
         self.queue_overview_config_rebase();
@@ -106,7 +113,7 @@ impl ShellState {
         self.presented_overview_is_open()
     }
 
-    pub(crate) fn set_overview_open(&mut self, open: bool) -> bool {
+    pub(crate) fn set_overview_open(&mut self, open: bool, style: Option<OverviewStyle>) -> bool {
         if open == self.overview_open() {
             return false;
         }
@@ -125,6 +132,7 @@ impl ShellState {
         }
         self.forget_overview_scroll();
         if open {
+            self.presentation.overview_style_override = style;
             self.desktop.hide_all_scratchpads();
         }
         self.desktop.set_overview_open(open);
@@ -136,7 +144,7 @@ impl ShellState {
         self.stage_resize_transaction();
         self.sync_toplevel_configures();
         self.deliver_keyboard_focus();
-        tracing::debug!(open, "changed overview state");
+        tracing::debug!(open, style = ?self.overview_style(), "changed overview state");
         true
     }
 

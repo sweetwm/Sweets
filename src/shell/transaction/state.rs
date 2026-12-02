@@ -243,6 +243,7 @@ pub(crate) struct Presentation {
     pub(in crate::shell) special:
         Option<crate::shell::transition::special::SpecialWorkspaceTransition>,
     pub(in crate::shell) overview: Option<crate::shell::overview::transition::OverviewTransition>,
+    pub(in crate::shell) overview_style_override: Option<sweets_config::OverviewStyle>,
     pub(in crate::shell) pending_overview:
         Option<crate::shell::overview::transition::OverviewIntent>,
     pub(in crate::shell) pending_special:
@@ -268,6 +269,7 @@ impl Default for Presentation {
             pending_workspaces: Vec::new(),
             special: None,
             overview: None,
+            overview_style_override: None,
             pending_overview: None,
             pending_special: None,
             next_transition_generation: crate::animation::TransitionGeneration::FIRST,

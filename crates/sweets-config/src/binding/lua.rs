@@ -690,6 +690,16 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         };
         return Ok(DeclaredAction::Action(BindingAction::FocusUrgent(fallback)));
     }
+    if name.eq_ignore_ascii_case("toggle_overview") {
+        let style = match argument {
+            Value::Nil => None,
+            value => Some(crate::overview::lua::parse_style(
+                value,
+                "toggle_overview argument",
+            )?),
+        };
+        return Ok(DeclaredAction::Action(BindingAction::ToggleOverview(style)));
+    }
     if name.eq_ignore_ascii_case("workspace") {
         return Ok(DeclaredAction::Action(BindingAction::SwitchWorkspace {
             number: workspace(argument)?,
@@ -934,8 +944,6 @@ pub(crate) fn parse_action(name: &str, argument: Value) -> mlua::Result<Declared
         BindingAction::ToggleStacking(StackingToggle::Above)
     } else if name.eq_ignore_ascii_case("toggle_below") {
         BindingAction::ToggleStacking(StackingToggle::Below)
-    } else if name.eq_ignore_ascii_case("toggle_overview") {
-        BindingAction::ToggleOverview
     } else if name.eq_ignore_ascii_case("toggle_overview_hints") {
         BindingAction::ToggleOverviewHints
     } else if name.eq_ignore_ascii_case("toggle_opacity") {

@@ -135,7 +135,7 @@ pub(crate) enum Action {
     LowerFloating,
     ToggleStacking(sweets_config::StackingToggle),
     ToggleOpacity,
-    ToggleOverview,
+    ToggleOverview(Option<sweets_config::OverviewStyle>),
     ToggleOverviewHints,
     OverviewHintKey(u32),
     ToggleGamingMode,
@@ -261,7 +261,7 @@ impl Action {
             Self::LowerFloating => "lower-floating",
             Self::ToggleStacking(_) => "toggle-stacking",
             Self::ToggleOpacity => "toggle-opacity",
-            Self::ToggleOverview => "toggle-overview",
+            Self::ToggleOverview(_) => "toggle-overview",
             Self::ToggleOverviewHints => "toggle-overview-hints",
             Self::OverviewHintKey(_) => "overview-hint-key",
             Self::ToggleGamingMode => "toggle-gaming-mode",
@@ -619,7 +619,7 @@ impl ShortcutState {
             }
             if can_close {
                 let action = match keysym {
-                    keysyms::KEY_Escape | keysyms::KEY_Return => Action::ToggleOverview,
+                    keysyms::KEY_Escape | keysyms::KEY_Return => Action::ToggleOverview(None),
                     keysyms::KEY_Left => Action::FocusDirection(Direction::Left),
                     keysyms::KEY_Right => Action::FocusDirection(Direction::Right),
                     keysyms::KEY_Up => Action::FocusDirection(Direction::Up),
@@ -1696,7 +1696,7 @@ fn bound_action(action: &BindingAction) -> Option<BoundAction> {
         BindingAction::LowerFloating => Action::LowerFloating,
         BindingAction::ToggleStacking(stacking) => Action::ToggleStacking(*stacking),
         BindingAction::ToggleOpacity => Action::ToggleOpacity,
-        BindingAction::ToggleOverview => Action::ToggleOverview,
+        BindingAction::ToggleOverview(style) => Action::ToggleOverview(*style),
         BindingAction::ToggleOverviewHints => Action::ToggleOverviewHints,
         BindingAction::ToggleGamingMode => Action::ToggleGamingMode,
         BindingAction::ToggleDebugDamage => Action::ToggleDebugDamage,

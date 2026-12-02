@@ -59,7 +59,7 @@ impl BindingAction {
             Self::ToggleStacking(StackingToggle::Above) => "toggle_above",
             Self::ToggleStacking(StackingToggle::Below) => "toggle_below",
             Self::ToggleOpacity => "toggle_opacity",
-            Self::ToggleOverview => "toggle_overview",
+            Self::ToggleOverview(_) => "toggle_overview",
             Self::ToggleOverviewHints => "toggle_overview_hints",
             Self::ToggleGamingMode => "toggle_gaming_mode",
             Self::ToggleDebugDamage => "toggle_debug_damage",
@@ -314,6 +314,7 @@ impl BindingAction {
             Self::Spawn(command) => Some(without_control(&command.argv().join(" "))),
             Self::FocusWindow { matcher, .. } => Some(without_control(&matcher_text(matcher))),
             Self::FocusUrgent(super::FocusUrgentFallback::Last) => Some("or_last".to_owned()),
+            Self::ToggleOverview(Some(style)) => Some(style.name().to_owned()),
             Self::SwitchWorkspace { number, .. }
             | Self::MoveToWorkspace(number, _)
             | Self::MoveColumnToWorkspace(number, _) => Some(number.to_string()),

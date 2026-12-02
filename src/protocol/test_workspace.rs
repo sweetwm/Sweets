@@ -59,7 +59,7 @@ fn apply(state: &mut State, generation: &mut Option<TransitionGeneration>, comma
     let fields = command.split_whitespace().collect::<Vec<_>>();
     match fields.as_slice() {
         ["overview-toggle"] => {
-            state.toggle_overview();
+            state.toggle_overview(None);
             true
         }
         ["swipe-begin", fingers, time] => {

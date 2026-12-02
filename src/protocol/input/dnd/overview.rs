@@ -109,6 +109,6 @@ impl State {
             workspace = target.workspace.number(),
             "data drag Overview dwell selected workspace"
         );
-        self.toggle_overview();
+        self.toggle_overview(None);
     }
 }

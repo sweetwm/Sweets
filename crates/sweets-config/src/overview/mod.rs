@@ -14,6 +14,15 @@ pub enum OverviewStyle {
     Scrolling,
 }
 
+impl OverviewStyle {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Grid => "grid",
+            Self::Scrolling => "scrolling",
+        }
+    }
+}
+
 /// empty workspaces shown in the grid
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum OverviewEmpty {
@@ -76,6 +85,13 @@ impl Default for OverviewConfig {
 impl OverviewConfig {
     pub fn style(self) -> OverviewStyle {
         self.style
+    }
+
+    /// Return a copy with the requested workspace preview arrangement.
+    #[must_use]
+    pub fn with_style(mut self, style: OverviewStyle) -> Self {
+        self.style = style;
+        self
     }
     /// zero chooses the column count automatically
     pub fn columns(self) -> usize {

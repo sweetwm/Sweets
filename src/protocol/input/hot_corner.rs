@@ -265,7 +265,8 @@ impl State {
             && !self.ipc_pick_active()
             && self.capture_authorized()
             && (if self.dnd.active {
-                corner.action == BindingAction::ToggleOverview && self.overview_dnd_allowed()
+                matches!(corner.action, BindingAction::ToggleOverview(_))
+                    && self.overview_dnd_allowed()
             } else {
                 !self.pointer.is_grabbed()
             })

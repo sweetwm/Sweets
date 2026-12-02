@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use sweets_config::{BindingAction, OverviewEmpty, load_source};
+use sweets_config::{BindingAction, OverviewEmpty, OverviewStyle, load_source};
 
 #[test]
 fn overview_rejects_invalid_geometry_and_unknown_declarations() {
@@ -29,6 +29,8 @@ fn overview_rejects_invalid_geometry_and_unknown_declarations() {
         "sweets.overview({ columns = true })",
         "sweets.overview({ colums = 3 })",
         "sweets.overview({}); sweets.overview({})",
+        "sweets.bind('MOD+O', 'toggle_overview', 'scroll')",
+        "sweets.bind('MOD+O', 'toggle_overview', true)",
     ] {
         assert!(
             load_source(Path::new("overview.lua"), source.as_bytes()).is_err(),
@@ -45,11 +47,12 @@ fn overview_is_available_through_every_binding_boundary() -> Result<(), sweets_c
         br##"
         sweets.overview({ style = "scrolling", empty = "one", max_scale = 0.456789, hint_keys = "ab" })
         sweets.bind("MOD+J", "toggle_overview_hints")
-        sweets.bind("MOD+O", "toggle_overview")
-        sweets.bind_mouse("BTN_MIDDLE", "toggle_overview")
+        sweets.bind("MOD+O", "toggle_overview", "scrolling", { description = "Workspace strip" })
+        sweets.bind("MOD+Shift+O", "toggle_overview", "grid")
+        sweets.bind_mouse("BTN_MIDDLE", "toggle_overview", { description = "Overview" })
         sweets.bind_scroll("ScrollUp", "toggle_overview")
-        sweets.bind("MOD+F10", { { "toggle_overview" }, { "toggle_overview" } })
-        sweets.hot_corner("top-left", "toggle_overview")
+        sweets.bind("MOD+F10", { { "toggle_overview", "grid" }, { "toggle_overview" } })
+        sweets.hot_corner("top-left", "toggle_overview", "scrolling")
         sweets.gesture({ fingers = 3, direction = "up", action = "toggle_overview" })
     "##,
     )?;
@@ -74,8 +77,21 @@ fn overview_is_available_through_every_binding_boundary() -> Result<(), sweets_c
         config
             .bindings()
             .iter()
-            .any(|binding| binding.action() == &BindingAction::ToggleOverview)
+            .any(|binding| binding.action() == &BindingAction::ToggleOverview(None))
     );
+    for (style, argument) in [
+        (OverviewStyle::Scrolling, "scrolling"),
+        (OverviewStyle::Grid, "grid"),
+    ] {
+        assert!(config.bindings().iter().any(|binding| {
+            binding.action() == &BindingAction::ToggleOverview(Some(style))
+                && binding
+                    .action()
+                    .argument_text(config.binding_modes())
+                    .as_deref()
+                    == Some(argument)
+        }));
+    }
     Ok(())
 }
 
