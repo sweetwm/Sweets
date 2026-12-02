@@ -50,7 +50,7 @@ impl State {
         if let Some(view) = self.shell.type_overview_hint(key) {
             self.focus_view(view, crate::shell::CoverPolicy::Exit);
             if self.overview_open() {
-                self.toggle_overview();
+                self.toggle_overview(None);
             }
         }
         self.request_redraw();

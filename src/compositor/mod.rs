@@ -717,8 +717,8 @@ impl State {
                     let _ = self
                         .reorder_focused_floating(crate::desktop::FloatingStackDirection::Lower);
                 }
-                input::Action::ToggleOverview => {
-                    self.toggle_overview();
+                input::Action::ToggleOverview(style) => {
+                    self.toggle_overview(style);
                 }
                 input::Action::ToggleOverviewHints => self.toggle_overview_hints(),
                 input::Action::OverviewHintKey(key) => self.type_overview_hint(key),

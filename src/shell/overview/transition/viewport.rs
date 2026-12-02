@@ -10,7 +10,7 @@ impl ShellState {
     }
 
     pub(crate) fn rebase_overview_for_reload(&mut self) -> bool {
-        if self.overview.style() != sweets_config::OverviewStyle::Scrolling {
+        if self.overview_style() != sweets_config::OverviewStyle::Scrolling {
             return self.settle_overview_transition();
         }
         let active =

@@ -18,6 +18,9 @@ impl ShellState {
         self.forget_overview_scroll();
         self.capture_resize_presentation();
         let source_open = self.overview_open();
+        if showing {
+            self.presentation.overview_style_override = None;
+        }
         self.desktop.set_overview_open(showing);
         let generation = self.next_generation();
         self.presentation.pending_overview = Some(OverviewIntent {

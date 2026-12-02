@@ -112,7 +112,7 @@ fn active_drag_cancels_source_and_releases_pointer_grab() {
     );
 
     assert!(pointer.is_grabbed());
-    state.toggle_overview();
+    state.toggle_overview(None);
     assert!(
         !state.overview_open(),
         "unrecognized drags cannot navigate Overview"

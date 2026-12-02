@@ -346,7 +346,8 @@ pub enum BindingAction {
     LowerFloating,
     ToggleStacking(StackingToggle),
     ToggleOpacity,
-    ToggleOverview,
+    /// Toggle Overview with an optional style for opening.
+    ToggleOverview(Option<crate::OverviewStyle>),
     /// toggles direct window selection in an open Overview
     ToggleOverviewHints,
     ToggleGamingMode,

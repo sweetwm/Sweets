@@ -57,7 +57,7 @@ pub(super) fn align(
     else {
         return;
     };
-    if selected.workspace != old_selected.workspace {
+    if selected.workspace != old_selected.workspace || old_selected.projection.viewport.is_none() {
         return;
     }
     let Some(viewport) = selected.projection.viewport else {
@@ -107,7 +107,7 @@ pub(super) fn align(
 
 impl ShellState {
     pub(crate) fn overview_scrolling(&self) -> bool {
-        self.overview_open() && self.overview.style() == sweets_config::OverviewStyle::Scrolling
+        self.overview_open() && self.overview_style() == sweets_config::OverviewStyle::Scrolling
     }
 
     pub(crate) fn scroll_overview(

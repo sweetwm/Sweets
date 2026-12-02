@@ -10,6 +10,14 @@ use crate::{
     },
 };
 
+pub(crate) fn parse_style(value: mlua::Value, field: &str) -> mlua::Result<OverviewStyle> {
+    match string_value(value, field)?.as_str() {
+        "grid" => Ok(OverviewStyle::Grid),
+        "scrolling" => Ok(OverviewStyle::Scrolling),
+        _ => Err(schema_error(format!("{field} must be grid or scrolling"))),
+    }
+}
+
 pub(crate) fn install(
     lua: &Lua,
     sweets: &Table,
@@ -27,17 +35,7 @@ pub(crate) fn install(
             for_each_field(table, "overview", |key, value| {
                 let field = format!("overview.{key}");
                 match key.as_str() {
-                    "style" => {
-                        config.style = match string_value(value, &field)?.as_str() {
-                            "grid" => OverviewStyle::Grid,
-                            "scrolling" => OverviewStyle::Scrolling,
-                            _ => {
-                                return Err(schema_error(
-                                    "overview.style must be grid or scrolling",
-                                ));
-                            }
-                        }
-                    }
+                    "style" => config.style = parse_style(value, &field)?,
                     "columns" => config.columns = integer_value(value, &field, 0, 10)? as u8,
                     "gap" => config.gap = integer_value(value, &field, 0, 256)? as u16,
                     "max_scale" => {

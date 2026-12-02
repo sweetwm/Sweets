@@ -4,6 +4,7 @@ use smithay::{
     backend::input::InputTime,
     utils::{Logical, Point},
 };
+use sweets_config::OverviewStyle;
 
 use super::State;
 
@@ -26,7 +27,7 @@ impl State {
         self.overview_open() || self.overview_presented()
     }
 
-    pub(crate) fn toggle_overview(&mut self) {
+    pub(crate) fn toggle_overview(&mut self, style: Option<OverviewStyle>) {
         if self.overview_request_available().is_err() {
             return;
         }
@@ -34,10 +35,14 @@ impl State {
             self.cancel_compositor_swipe();
             return;
         }
-        let _ = self.set_overview_open(!self.overview_open());
+        let _ = self.set_overview_open(!self.overview_open(), style);
     }
 
-    pub(crate) fn set_overview_open(&mut self, open: bool) -> Result<bool, &'static str> {
+    pub(crate) fn set_overview_open(
+        &mut self,
+        open: bool,
+        style: Option<OverviewStyle>,
+    ) -> Result<bool, &'static str> {
         self.overview_request_available()?;
         if self.shell.overview_is_driven() {
             tracing::debug!(open, "overview request refused during a driven swipe");
@@ -46,7 +51,7 @@ impl State {
         if open == self.overview_open() {
             return Ok(false);
         }
-        if !self.shell.set_overview_open(open) {
+        if !self.shell.set_overview_open(open, style) {
             return Err("Overview is unavailable during direct manipulation");
         }
         self.finish_overview_change();
@@ -176,7 +181,7 @@ impl State {
             }
         }
         if self.overview_open() {
-            self.toggle_overview();
+            self.toggle_overview(None);
         }
     }
 

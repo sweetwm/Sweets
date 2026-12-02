@@ -280,7 +280,7 @@ fn configured_shell() -> crate::shell::ShellState {
 
 fn shell() -> crate::shell::ShellState {
     let mut shell = configured_shell();
-    assert!(shell.set_overview_open(!shell.overview_open()));
+    assert!(shell.set_overview_open(!shell.overview_open(), None));
     assert!(shell.prepare_overview_frame("A", ms(0)));
     shell.accept_overview_frame("A");
     shell

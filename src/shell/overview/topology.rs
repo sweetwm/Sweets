@@ -22,10 +22,11 @@ impl ShellState {
                 .unwrap_or(&drag.tiles)
                 .clone();
         }
+        let config = self.overview.with_style(self.overview_style());
         let mut next = self
             .overview_scales
             .iter()
-            .flat_map(|(name, scale)| self.desktop.overview_tiles(name, *scale, self.overview))
+            .flat_map(|(name, scale)| self.desktop.overview_tiles(name, *scale, config))
             .collect::<Vec<_>>();
         if self.overview_scrolling() {
             let previous = requested.or_else(|| self.settled_overview());

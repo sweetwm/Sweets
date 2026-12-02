@@ -85,7 +85,7 @@ impl State {
 
         if let Action::SetOverview(open) = action {
             let changed = self
-                .set_overview_open(open)
+                .set_overview_open(open, None)
                 .map_err(|reason| IpcError::new(ErrorCode::Unavailable, reason))?;
             return Ok(action_result(changed, action_message(changed)));
         }

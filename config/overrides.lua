@@ -570,6 +570,11 @@
 -- to list them. Binding the same key here replaces the default, and
 -- unbinding it with sweets.unbind("KEY") removes it.
 
+-- Cycle through the configured layouts.
+--
+-- sweets.bind("MOD+O", "toggle_overview", "scrolling")
+-- sweets.bind("MOD+Shift+O", "toggle_overview", "grid")
+
 -- Spawn with placement options: a floating terminal in the center.
 --
 -- sweets.bind("MOD+Alt+Return", "spawn", {
