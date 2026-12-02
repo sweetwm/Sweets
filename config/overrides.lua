@@ -9,27 +9,15 @@
 -- Undeclared variables are errors. Use true/false, quote strings, and declare
 -- variables before use
 --
--- You can split your config into files under the same config root.
--- Includes use paths relative to the current file and reload automatically:
---
---   sweets.include("rules.lua")
---   sweets.include("parts/monitors.lua")
---
 -- Examples. Remove the leading "-- " from a block to use it
+--
+-- These examples don't cover every setting. For the full list of options, see
+-- https://sweetwm.org/docs
 --
 -- Each settings block such as sweets.general() or sweets.gaps() may appear
 -- only once in this file, and each key may be bound only once. Keep the
 -- palette first: later blocks use colors.* and Lua needs it declared before
 -- use.
-
--- === XWayland === --
---
--- Enable the private rootless XWayland server for X11 apps.
--- Requires Xwayland 24.1.0+; changing enabled needs a restart.
---
--- sweets.xwayland({
---     enabled = true,
--- })
 
 -- === Color Palette === --
 --
@@ -44,7 +32,24 @@
 --     dim = "#000000A6",
 -- }
 
+-- You can split your config into files under the same config root.
+-- Includes use paths relative to the current file and reload automatically:
+--
+--   sweets.include("rules.lua")
+--   sweets.include("monitors.lua")
+
+-- === XWayland === --
+-- https://sweetwm.org/docs/configuration/xwayland
+--
+-- Enable the private rootless XWayland server for X11 apps.
+-- Requires Xwayland 24.1.0+; changing enabled needs a restart.
+--
+-- sweets.xwayland({
+--     enabled = true,
+-- })
+
 -- === Startup === --
+-- https://sweetwm.org/docs/configuration/startup
 --
 -- Run commands once after startup. Use direct argv only
 --
@@ -53,6 +58,7 @@
 -- sweets.exec_once({ "veilad" })
 
 -- Set environment variables for future commands.
+-- https://sweetwm.org/docs/configuration/environment
 --
 -- sweets.env("MOZ_ENABLE_WAYLAND", "1")
 -- sweets.env("QT_QPA_PLATFORMTHEME", "qt5ct")
@@ -61,6 +67,13 @@
 -- sweets.env("GDK_BACKEND", "wayland,x11,*")
 -- sweets.env("SDL_VIDEODRIVER", "wayland,x11")
 -- sweets.env("_JAVA_AWT_WM_NONREPARENTING", "1")
+
+-- Input method (Fcitx5). Leave GTK_IM_MODULE unset so GTK uses native Wayland input.
+-- https://sweetwm.org/docs/configuration/input-methods
+--
+-- sweets.exec_once({ "fcitx5", "-d", "--replace" })
+-- sweets.env("QT_IM_MODULE", "fcitx")
+-- sweets.env("XMODIFIERS", "@im=fcitx")
 
 -- Apps. These replace the default terminal and launcher.
 --
@@ -456,6 +469,7 @@
 -- sweets.bind("MOD+Ctrl+N", "scratchpad_release", "nautilus")
 
 -- === Rules === --
+-- https://sweetwm.org/docs/configuration/window-rules
 --
 -- Run `sweets msg windows` to find a window's app_id and title, and
 -- `sweets msg layers` for a layer surface's namespace.
@@ -482,6 +496,7 @@
 -- sweets.window_rule({ app_id = { prefix = "org.mozilla." }, opacity = 0.95 })
 -- sweets.window_rule({ app_id = "mpv", idle_inhibit = "fullscreen" })
 -- sweets.window_rule({ app_id = "steam", monitor = { { make = "DEL", serial = "HOME1" }, "DP-1", "eDP-1" } })
+-- sweets.window_rule({ app_id = "xdg-desktop-portal-gtk", floating = true, size = { 1280, 720 } })
 
 -- Keep Sweets bindings working while this app has focus, even when it asks
 -- to grab every key (remote desktops, VMs, some games).
@@ -533,6 +548,7 @@
 -- })
 
 -- === Permissions === --
+-- https://sweetwm.org/docs/configuration/permissions
 --
 -- Limit screen capture, clipboard, and fake input to named programs.
 -- Allow your screen-sharing portal first. Changes need a restart.
@@ -546,6 +562,7 @@
 -- sweets.permission({ program = "/usr/bin/grim", protocol = "screencopy", mode = "allow" })
 
 -- === Bindings === --
+-- https://sweetwm.org/docs/configuration/key-bindings
 --
 -- The installed defaults already bind focus and move (MOD+H/L, MOD+arrows),
 -- workspaces (MOD+1..0), monitors (MOD+Ctrl+arrows), layouts (MOD+C, MOD+R),
