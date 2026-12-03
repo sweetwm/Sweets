@@ -22,6 +22,7 @@ use crate::shell::BorderFill;
 use super::{
     geometry::physical_rect_from_precise_rounded_edges,
     gradient::{fill_uniform_names, fill_uniforms},
+    shadow::ShadowEdge,
 };
 
 /// texture-to-window mapping retained by the close-snapshot cache.
@@ -44,6 +45,7 @@ pub(super) struct RoundedRenderElement<E> {
     scale: f64,
     input_to_shape: Mat3,
     behind_opaque_border: bool,
+    shadow_edge: Option<ShadowEdge>,
 }
 
 pub(super) type RoundedSurfaceRenderElement =
@@ -107,6 +109,11 @@ impl TextureRoundingMapping {
 }
 
 impl RoundedSurfaceRenderElement {
+    pub(super) fn with_shadow_edge(mut self, shadow_edge: Option<ShadowEdge>) -> Self {
+        self.shadow_edge = shadow_edge;
+        self
+    }
+
     /// "converted" is the conversion variant of "program", used when the surface has a description
     pub(super) fn from_surface(
         mut inner: super::color::ColorSurfaceElement,
@@ -169,6 +176,7 @@ impl<E: Element> RoundedRenderElement<E> {
             scale,
             input_to_shape,
             behind_opaque_border: false,
+            shadow_edge: None,
         }
     }
 
@@ -319,7 +327,7 @@ where
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let (scale, size, radius) = if self.behind_opaque_border {
+        let (scale, size, radius) = if self.behind_opaque_border || self.shadow_edge.is_some() {
             let physical = physical_rect_from_precise_rounded_edges(self.shape, self.scale);
             (
                 1.0,
@@ -343,6 +351,11 @@ where
             Uniform::new("corner_radius", radius),
             matrix_uniform("input_to_shape", self.input_to_shape),
         ];
+        if let Some(edge) = &self.shadow_edge {
+            uniforms.extend(edge.uniforms());
+        } else {
+            uniforms.push(Uniform::new("shadow_color", [0.0_f32; 4]));
+        }
         if let Some(conversion) = &self.conversion {
             uniforms.extend(super::color::conversion_uniforms(conversion));
         }
@@ -583,7 +596,7 @@ impl RenderElement<GlesRenderer> for ExtraDamage {
 }
 
 /// the rounded surface program's own uniforms
-pub(super) fn surface_uniform_names() -> [UniformName<'static>; 5] {
+pub(super) fn surface_uniform_names() -> impl Iterator<Item = UniformName<'static>> {
     [
         UniformName::new("sweets_scale", UniformType::_1f),
         UniformName::new("behind_opaque_border", UniformType::_1f),
@@ -591,6 +604,8 @@ pub(super) fn surface_uniform_names() -> [UniformName<'static>; 5] {
         UniformName::new("corner_radius", UniformType::_4f),
         UniformName::new("input_to_shape", UniformType::Matrix3x3),
     ]
+    .into_iter()
+    .chain(ShadowEdge::uniform_names())
 }
 
 pub(super) fn shaders(
@@ -611,9 +626,10 @@ pub(super) fn shaders(
         .compile_custom_texture_shader(
             concat!(
                 include_str!("rounded_surface.frag"),
-                include_str!("rounding_alpha.frag")
+                include_str!("rounding_alpha.frag"),
+                include_str!("shadow_distance.frag")
             ),
-            &surface_uniform_names(),
+            &surface_uniform_names().collect::<Vec<_>>(),
         )
         .map_err(
             |error| tracing::warn!(%error, "failed to compile the rounded-window surface shader"),

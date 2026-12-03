@@ -6,7 +6,9 @@ use smithay::{
             Element, Id, Kind, RenderElement, UnderlyingStorage,
             memory::MemoryRenderBufferRenderElement,
         },
-        gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform},
+        gles::{
+            GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType,
+        },
         utils::{CommitCounter, DamageSet, OpaqueRegions},
     },
     utils::{Buffer, Logical, Physical, Rectangle, Scale, Transform, user_data::UserDataMap},
@@ -14,6 +16,38 @@ use smithay::{
 
 use super::{geometry::physical_rect_from_precise_rounded_edges, gradient::fill_uniforms};
 use crate::shell::BorderFill;
+
+/// solid shadow paint already behind a partially covered owner pixel
+#[derive(Debug)]
+pub(super) struct ShadowEdge {
+    offset: (f32, f32),
+    size: (f32, f32),
+    radius: [f32; 4],
+    falloff: (f32, f32),
+    color: [f32; 4],
+}
+
+impl ShadowEdge {
+    pub(super) fn uniform_names() -> [UniformName<'static>; 5] {
+        [
+            UniformName::new("shadow_offset", UniformType::_2f),
+            UniformName::new("shadow_size", UniformType::_2f),
+            UniformName::new("shadow_radius", UniformType::_4f),
+            UniformName::new("shadow_falloff", UniformType::_2f),
+            UniformName::new("shadow_color", UniformType::_4f),
+        ]
+    }
+
+    pub(super) fn uniforms(&self) -> [Uniform<'static>; 5] {
+        [
+            Uniform::new("shadow_offset", self.offset),
+            Uniform::new("shadow_size", self.size),
+            Uniform::new("shadow_radius", self.radius),
+            Uniform::new("shadow_falloff", self.falloff),
+            Uniform::new("shadow_color", self.color),
+        ]
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct ShadowRenderElement {
@@ -33,6 +67,22 @@ pub(super) struct ShadowRenderElement {
 }
 
 impl ShadowRenderElement {
+    pub(super) fn solid_edge(&self) -> Option<ShadowEdge> {
+        if !self.fill.is_solid() {
+            return None;
+        }
+        let shape = physical_rect_from_precise_rounded_edges(self.shape, f64::from(self.scale));
+        let hole = physical_rect_from_precise_rounded_edges(self.hole, f64::from(self.scale));
+        let offset = hole.loc - shape.loc;
+        Some(ShadowEdge {
+            offset: (offset.x as f32, offset.y as f32),
+            size: (shape.size.w as f32, shape.size.h as f32),
+            radius: self.radius.map(|radius| radius * self.scale),
+            falloff: (self.reach * self.scale, self.power),
+            color: self.fill.solid_color().components(),
+        })
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "a shadow is a shape, the hole its owner punches in it and a falloff, beside its buffer and its paint"

@@ -20,25 +20,13 @@ uniform vec2 hole_size;
 uniform vec4 hole_radius;
 uniform float reach;
 uniform float power;
-float sweets_rounded_box_distance(vec2 coords, vec2 size, vec4 corner_radius);
+float sweets_shadow_falloff(vec2 point, vec2 size, vec4 radius, float reach, float power);
 float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
 vec4 sweets_border_fill(vec2 coords, vec2 size);
 
 void main() {
     vec2 shape = v_coords * element_size + shape_offset;
-    float dist = sweets_rounded_box_distance(shape, shape_size, corner_radius);
-
-    float falloff;
-    if (reach <= 0.0) {
-        // The hard-edge limit `sharp` names, antialiased over one pixel the
-        // same way every other shaped fill in Sweets is
-        float edge = clamp(dist * sweets_scale + 0.5, 0.0, 1.0);
-        falloff = 1.0 - edge * edge * (3.0 - 2.0 * edge);
-    } else {
-        // Solid inside the shape, decaying to nothing exactly at `reach`, so
-        // the element's own bounds are also where the shadow stops
-        falloff = pow(clamp(1.0 - dist / reach, 0.0, 1.0), power);
-    }
+    float falloff = sweets_shadow_falloff(shape, shape_size, corner_radius, reach, power);
 
     vec2 hole = shape - hole_offset;
     if (0.0 <= hole.x && hole.x <= hole_size.x
