@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
     utils::{Logical, Point, Transform},
@@ -15,6 +17,12 @@ const ELLIPSIS: &str = "…";
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct BindingsContent {
     pub(crate) mode: Option<String>,
+    pub(crate) groups: Vec<BindingsGroup>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct BindingsGroup {
+    pub(crate) heading: Option<String>,
     pub(crate) rows: Vec<BindingsRow>,
 }
 
@@ -27,6 +35,10 @@ pub(crate) struct BindingsRow {
 }
 
 impl BindingsContent {
+    pub(crate) fn row_count(&self) -> usize {
+        self.groups.iter().map(|group| group.rows.len()).sum()
+    }
+
     pub(crate) fn new(mode: Option<&str>, bindings: &[Binding], modes: &[BindingModeSet]) -> Self {
         let row = |binding: &Binding| {
             let (label, described) = match binding.description() {
@@ -39,14 +51,39 @@ impl BindingsContent {
                 described,
             }
         };
-        let visible = bindings.iter().filter(|binding| binding.show_in_overlay());
-        let described = visible
-            .clone()
-            .filter(|binding| binding.description().is_some());
-        let plain = visible.filter(|binding| binding.description().is_none());
+        let mut positions = HashMap::new();
+        let mut groups = Vec::<BindingsGroup>::new();
+        let mut uncategorized = Vec::new();
+        for binding in bindings.iter().filter(|binding| binding.show_in_overlay()) {
+            if let Some(category) = binding.category() {
+                let position = positions.entry(category).or_insert_with(|| {
+                    groups.push(BindingsGroup {
+                        heading: Some(category.to_owned()),
+                        rows: Vec::new(),
+                    });
+                    groups.len() - 1
+                });
+                groups[*position].rows.push(row(binding));
+            } else {
+                uncategorized.push(row(binding));
+            }
+        }
+        if !uncategorized.is_empty() {
+            if let Some(&position) = positions.get("Other") {
+                groups[position].rows.append(&mut uncategorized);
+            } else {
+                groups.push(BindingsGroup {
+                    heading: (!groups.is_empty()).then(|| "Other".to_owned()),
+                    rows: uncategorized,
+                });
+            }
+        }
+        for group in &mut groups {
+            group.rows.sort_by_key(|row| !row.described);
+        }
         Self {
             mode: mode.map(str::to_owned),
-            rows: described.chain(plain).map(row).collect(),
+            groups,
         }
     }
 }
@@ -254,7 +291,7 @@ fn next_revision(revision: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{BindingsContent, BindingsOverlay, BindingsRow};
+    use super::{BindingsContent, BindingsGroup, BindingsOverlay, BindingsRow};
     use crate::notify::worker;
 
     #[test]
@@ -262,7 +299,7 @@ mod tests {
         let config = sweets_config::load_source(
             std::path::Path::new("/test/sweets.lua"),
             br#"
-                sweets.bind("F1", "close", { show_in_overlay = false, description = "Hidden" })
+                sweets.bind("F1", "close", { show_in_overlay = false, description = "Hidden", category = "Hidden" })
                 sweets.bind("F2", "close", { show_in_overlay = false })
                 sweets.bind("F3", "close")
                 sweets.bind("F4", "close", { description = "Visible" })
@@ -270,18 +307,46 @@ mod tests {
         )
         .expect("valid overlay configuration");
         let content = BindingsContent::new(None, config.bindings(), config.binding_modes());
-        assert_eq!(content.rows.len(), config.bindings().len() - 2);
+        let [group] = content.groups.as_slice() else {
+            panic!("expected a flat list");
+        };
+        assert_eq!(group.heading, None);
+        assert_eq!(group.rows.len(), config.bindings().len() - 2);
         assert_eq!(
-            content.rows.first().map(|row| row.label.as_str()),
+            group.rows.first().map(|row| row.label.as_str()),
             Some("Visible")
         );
-        assert!(content.rows.iter().any(|row| row.trigger == "F3"));
+        assert!(group.rows.iter().any(|row| row.trigger == "F3"));
         assert!(
-            !content
+            !group
                 .rows
                 .iter()
                 .any(|row| row.trigger == "F1" || row.trigger == "F2")
         );
+    }
+
+    #[test]
+    fn groups_follow_first_appearance_and_keep_described_bindings_first() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/sweets.lua"),
+            br#"
+                sweets.bind("F1", "close", { category = "Windows" })
+                sweets.bind_mouse("BTN_SIDE", "close", { category = "Focus" })
+                sweets.bind_scroll("ScrollDown", "close", { category = "Windows", description = "Close" })
+                sweets.bind("F4", "close", { description = "Uncategorized" })
+            "#,
+        )
+        .expect("valid categorized bindings");
+        let content = BindingsContent::new(None, config.bindings(), config.binding_modes());
+        let [windows, focus, other] = content.groups.as_slice() else {
+            panic!("expected Windows, Focus, and Other");
+        };
+        assert_eq!(windows.heading.as_deref(), Some("Windows"));
+        assert_eq!(windows.rows[0].label, "Close");
+        assert_eq!(windows.rows[1].trigger, "F1");
+        assert_eq!(focus.heading.as_deref(), Some("Focus"));
+        assert_eq!(other.heading.as_deref(), Some("Other"));
+        assert_eq!(other.rows[0].label, "Uncategorized");
     }
 
     fn content(mode: Option<&str>) -> (BindingsContent, String) {
@@ -293,7 +358,10 @@ mod tests {
         (
             BindingsContent {
                 mode: mode.map(str::to_owned),
-                rows: vec![row],
+                groups: vec![BindingsGroup {
+                    heading: None,
+                    rows: vec![row],
+                }],
             },
             "HL-1".to_owned(),
         )

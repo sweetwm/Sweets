@@ -35,7 +35,7 @@ impl State {
         let content = self.bindings_overlay_content();
         debug!(
             output = output.as_str(),
-            rows = content.rows.len(),
+            rows = content.row_count(),
             mode = content.mode.as_deref().unwrap_or("default"),
             "showing the bindings overlay"
         );

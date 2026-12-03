@@ -517,6 +517,12 @@ fn parse_options(entry: BindEntry, value: Value) -> mlua::Result<ParsedBindingOp
                 Some(BindingDescription::parse(&text).map_err(schema_error)?);
             Ok(())
         }
+        "category" => {
+            let text = string_value(value, "binding option category")?;
+            options.common.category =
+                Some(super::binding_label(&text, "category", 128).map_err(schema_error)?);
+            Ok(())
+        }
         "spawn" => {
             options.spawn = Some(parse_direct_command(value, "binding option spawn")?);
             Ok(())
