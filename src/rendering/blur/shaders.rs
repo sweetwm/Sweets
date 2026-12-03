@@ -99,7 +99,7 @@ fn compile(
             UniformName::new("shape_offset", UniformType::_2f),
             UniformName::new("shape_size", UniformType::_2f),
             UniformName::new("corner_radius", UniformType::_4f),
-            UniformName::new("behind_opaque_border", UniformType::_1f),
+            UniformName::new("foreground_border_alpha", UniformType::_1f),
             UniformName::new("clip_offset", UniformType::_2f),
             UniformName::new("clip_size", UniformType::_2f),
             UniformName::new("clip_radius", UniformType::_4f),

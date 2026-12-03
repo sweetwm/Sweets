@@ -15,7 +15,7 @@ pub(super) struct BlurGeometry {
     pub(super) masks: Vec<Rectangle<i32, Physical>>,
     pub(super) mask_radius: [f32; 4],
     pub(super) clip: Option<BlurClip>,
-    pub(super) behind_opaque_border: bool,
+    pub(super) foreground_border_alpha: f32,
 }
 
 impl BlurGeometry {
@@ -81,12 +81,12 @@ impl BlurGeometry {
             masks,
             mask_radius: physical_radius,
             clip,
-            behind_opaque_border: false,
+            foreground_border_alpha: 0.0,
         })
     }
 
     pub(super) fn drawing_radius(&self, radius: [f32; 4]) -> [f32; 4] {
-        if self.behind_opaque_border {
+        if self.foreground_border_alpha > 0.0 {
             radius
         } else {
             radius.map(f32::round)

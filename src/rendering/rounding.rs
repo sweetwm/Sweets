@@ -44,7 +44,7 @@ pub(super) struct RoundedRenderElement<E> {
     radius: [f32; 4],
     scale: f64,
     input_to_shape: Mat3,
-    behind_opaque_border: bool,
+    foreground_border_alpha: f32,
     shadow_edge: Option<ShadowEdge>,
 }
 
@@ -151,9 +151,13 @@ impl RoundedTextureRenderElement {
         &mut self,
         shape: Rectangle<f64, Logical>,
         radius: [f32; 4],
+        alpha: f32,
     ) -> bool {
-        self.behind_opaque_border = self.shape == shape && self.radius == radius;
-        self.behind_opaque_border
+        if self.shape != shape || self.radius != radius {
+            return false;
+        }
+        self.foreground_border_alpha = alpha;
+        true
     }
 }
 
@@ -175,13 +179,13 @@ impl<E: Element> RoundedRenderElement<E> {
             radius,
             scale,
             input_to_shape,
-            behind_opaque_border: false,
+            foreground_border_alpha: 0.0,
             shadow_edge: None,
         }
     }
 
     pub(super) fn behind_opaque_border(mut self, enabled: bool) -> Self {
-        self.behind_opaque_border = enabled;
+        self.foreground_border_alpha = f32::from(u8::from(enabled));
         self
     }
 }
@@ -327,26 +331,24 @@ where
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let (scale, size, radius) = if self.behind_opaque_border || self.shadow_edge.is_some() {
-            let physical = physical_rect_from_precise_rounded_edges(self.shape, self.scale);
-            (
-                1.0,
-                (physical.size.w as f32, physical.size.h as f32),
-                self.radius.map(|radius| radius * self.scale as f32),
-            )
-        } else {
-            (
-                self.scale as f32,
-                (self.shape.size.w as f32, self.shape.size.h as f32),
-                self.radius,
-            )
-        };
+        let (scale, size, radius) =
+            if self.foreground_border_alpha > 0.0 || self.shadow_edge.is_some() {
+                let physical = physical_rect_from_precise_rounded_edges(self.shape, self.scale);
+                (
+                    1.0,
+                    (physical.size.w as f32, physical.size.h as f32),
+                    self.radius.map(|radius| radius * self.scale as f32),
+                )
+            } else {
+                (
+                    self.scale as f32,
+                    (self.shape.size.w as f32, self.shape.size.h as f32),
+                    self.radius,
+                )
+            };
         let mut uniforms = vec![
             Uniform::new("sweets_scale", scale),
-            Uniform::new(
-                "behind_opaque_border",
-                f32::from(u8::from(self.behind_opaque_border)),
-            ),
+            Uniform::new("foreground_border_alpha", self.foreground_border_alpha),
             Uniform::new("shape_size", size),
             Uniform::new("corner_radius", radius),
             matrix_uniform("input_to_shape", self.input_to_shape),
@@ -599,7 +601,7 @@ impl RenderElement<GlesRenderer> for ExtraDamage {
 pub(super) fn surface_uniform_names() -> impl Iterator<Item = UniformName<'static>> {
     [
         UniformName::new("sweets_scale", UniformType::_1f),
-        UniformName::new("behind_opaque_border", UniformType::_1f),
+        UniformName::new("foreground_border_alpha", UniformType::_1f),
         UniformName::new("shape_size", UniformType::_2f),
         UniformName::new("corner_radius", UniformType::_4f),
         UniformName::new("input_to_shape", UniformType::Matrix3x3),

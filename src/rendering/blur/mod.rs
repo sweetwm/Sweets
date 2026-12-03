@@ -26,13 +26,13 @@ use smithay::utils::{Logical, Rectangle};
 use crate::shell::SceneBlur;
 
 impl BlurRenderElement {
-    pub(super) fn behind_opaque_border(mut self, enabled: bool) -> Self {
+    pub(super) fn behind_border(mut self, alpha: f32) -> Self {
         let geometry = match &mut self {
             Self::Scene(element) => &mut element.geometry,
             Self::Optimized(element) => &mut element.geometry,
             _ => return self,
         };
-        geometry.behind_opaque_border = enabled;
+        geometry.foreground_border_alpha = alpha;
         self
     }
 }

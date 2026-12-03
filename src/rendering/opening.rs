@@ -190,12 +190,13 @@ impl OpeningRenderCache {
             .transform_objects
             .get(&key)
             .is_none_or(|cached| cached.qualification != qualification);
+        let content_rect = Rectangle::new(open.content.location.into(), open.content.size.into());
         if rebuild {
             let content = prepare_content_texture(renderer, snapshots, open, output)?;
             let content_element = resize_texture_element(
                 renderer,
                 content.clone(),
-                Rectangle::new(open.content.location.into(), open.content.size.into()),
+                content_rect,
                 open.opacity,
                 open.radius,
                 output,
@@ -213,10 +214,24 @@ impl OpeningRenderCache {
                     Err(error) => return Err(OpeningRenderError::Border(error)),
                 }
             }
+            let content_index = elements.len();
             elements.push(content_element);
             for border in &open.fallback_borders {
                 match prepare_border_element(renderer, fill, border, output) {
-                    Ok(Some(prepared)) => elements.push(prepared.element.into()),
+                    Ok(Some(prepared)) => {
+                        if let Some(SceneRenderElement::RoundedSnapshotTexture(texture)) =
+                            elements.get_mut(content_index)
+                            && let Some((shape, radius)) = prepared.ring
+                            && let Some(alpha) =
+                                super::window_ring_alpha(border, content_rect, open.radius, output)
+                            && texture.pair_with_border(shape, radius, alpha)
+                        {
+                            // Compose the shared edge before fading the whole zoom texture.
+                            elements.insert(content_index, prepared.element.into());
+                        } else {
+                            elements.push(prepared.element.into());
+                        }
+                    }
                     Ok(None) => {}
                     Err(error) => return Err(OpeningRenderError::Border(error)),
                 }
@@ -282,7 +297,7 @@ impl OpeningRenderCache {
             whole_object: true,
             resize_source: Some(OpeningResizeSource {
                 texture: content,
-                content: Rectangle::new(open.content.location.into(), open.content.size.into()),
+                content: content_rect,
             }),
         })
     }
