@@ -61,12 +61,12 @@ impl State {
     ) {
         self.refresh_geometry_motion_pacing();
         self.advance_drag_scroll(now, ready_outputs);
-        self.prepare_window_relayout_frame(now, ready_outputs);
-        self.prepare_border_frame(now);
-        self.prepare_opacity_frame(now);
         if !ready_outputs.is_empty() && self.prepare_overlay_frame(now) {
             self.request_notify_overlay_renders();
         }
+        self.prepare_window_relayout_frame(now, ready_outputs);
+        self.prepare_border_frame(now);
+        self.prepare_opacity_frame(now);
         for (output, target) in output_targets {
             let name = output.name();
             self.prepare_output_timing(output, *target);

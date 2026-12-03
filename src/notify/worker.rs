@@ -139,6 +139,7 @@ pub(crate) struct SwitcherResult {
     pub(crate) panel: Option<RenderedOverlay>,
 }
 
+#[derive(Clone, PartialEq)]
 pub(crate) struct OutputSpec {
     pub(crate) name: String,
     pub(crate) location: Point<i32, Logical>,

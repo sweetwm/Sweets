@@ -230,7 +230,9 @@ impl State {
         self.cancel_quit_close_windows();
         self.reset_binding_mode(BindingModeReset::SessionLock);
         self.refresh_bindings_overlay(true);
-        self.discard_overlay_fades();
+        if self.discard_overlay_fades() {
+            self.sync_layer_work_areas();
+        }
         self.window_cycle = None;
         self.cancel_recent_windows(crate::switcher::SwitcherCancel::SessionLock);
         self.remember_current_keyboard_layout();

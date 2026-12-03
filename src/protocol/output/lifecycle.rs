@@ -132,7 +132,7 @@ impl State {
             .map(|entry| entry.output.clone())
             .collect::<Vec<_>>();
         self.layers.sync_outputs(&outputs, selected.as_deref());
-        let work_areas = self.layers.work_areas(&outputs);
+        let work_areas = self.work_areas_with_error_bar(self.layers.work_areas(&outputs));
         self.shell.set_overview_output_scales(
             self.outputs
                 .iter()
@@ -208,7 +208,7 @@ impl State {
             .map(|entry| entry.output.clone())
             .collect::<Vec<_>>();
         self.layers.sync_outputs(&outputs, selected.as_deref());
-        let work_areas = self.layers.work_areas(&outputs);
+        let work_areas = self.work_areas_with_error_bar(self.layers.work_areas(&outputs));
         self.shell.set_overview_output_scales(
             self.outputs
                 .iter()
