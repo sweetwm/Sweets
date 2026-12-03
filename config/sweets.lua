@@ -186,37 +186,30 @@ sweets.tabs({
 
 -- === Bindings ===
 
-local windows = { category = "Windows" }
-local focus = { category = "Focus" }
-local move_resize = { category = "Move and resize" }
-local outputs = { category = "Outputs" }
-local workspaces = { category = "Workspaces" }
-local layout = { category = "Layout" }
-local apps = { category = "Apps" }
-local system = { category = "System" }
-local tabs = { category = "Tabs and groups" }
-
 -- Maximize / minimize window
-sweets.bind("MOD+Shift+F", "toggle_maximize", windows)
-sweets.bind("MOD+M", "minimize", windows)
-sweets.bind("MOD+Shift+M", "restore_minimized", windows)
+sweets.bind("MOD+Shift+F", "toggle_maximize", { category = "Windows", description = "Maximize or restore window" })
+sweets.bind("MOD+M", "minimize", { category = "Windows", description = "Minimize window" })
+sweets.bind("MOD+Shift+M", "restore_minimized", { category = "Windows", description = "Restore last minimized window" })
 
 -- Focus window
-sweets.bind("MOD+H", "focus_left", focus)
-sweets.bind("MOD+L", "focus_right", focus)
-sweets.bind("MOD+Left", "focus_left", focus)
-sweets.bind("MOD+Right", "focus_right", focus)
-sweets.bind("MOD+Up", "focus_up", focus)
-sweets.bind("MOD+Down", "focus_down", focus)
-sweets.bind("MOD+Ctrl+U", "focus_urgent", "or_last", focus)
+sweets.bind("MOD+H", "focus_left", { category = "Focus", description = "Focus window to the left" })
+sweets.bind("MOD+L", "focus_right", { category = "Focus", description = "Focus window to the right" })
+sweets.bind("MOD+Left", "focus_left", { category = "Focus", description = "Focus window to the left" })
+sweets.bind("MOD+Right", "focus_right", { category = "Focus", description = "Focus window to the right" })
+sweets.bind("MOD+Up", "focus_up", { category = "Focus", description = "Focus window above" })
+sweets.bind("MOD+Down", "focus_down", { category = "Focus", description = "Focus window below" })
+sweets.bind("MOD+Ctrl+U", "focus_urgent", "or_last",
+    { category = "Focus", description = "Focus urgent or previous window" })
 
 -- Move window
-sweets.bind("MOD+Shift+Left", "move_left", move_resize)
-sweets.bind("MOD+Shift+Right", "move_right", move_resize)
-sweets.bind("MOD+Shift+Up", "move_up", move_resize)
-sweets.bind("MOD+Shift+Down", "move_down", move_resize)
+sweets.bind("MOD+Shift+Left", "move_left", { category = "Move and resize", description = "Move window left" })
+sweets.bind("MOD+Shift+Right", "move_right", { category = "Move and resize", description = "Move window right" })
+sweets.bind("MOD+Shift+Up", "move_up", { category = "Move and resize", description = "Move window up" })
+sweets.bind("MOD+Shift+Down", "move_down", { category = "Move and resize", description = "Move window down" })
 
 -- Outputs
+local monitor_position = { left = "to the left", right = "to the right", up = "above", down = "below" }
+
 for _, binding in ipairs({
     { "H",     "left" },
     { "L",     "right" },
@@ -228,52 +221,68 @@ for _, binding in ipairs({
     { "Down",  "down" },
 }) do
     local key, direction = binding[1], binding[2]
-    sweets.bind("MOD+Ctrl+" .. key, "focus_output_" .. direction, outputs)
-    sweets.bind("MOD+Ctrl+Shift+" .. key, "move_output_" .. direction, outputs)
+    sweets.bind("MOD+Ctrl+" .. key, "focus_output_" .. direction,
+        { category = "Outputs", description = "Focus monitor " .. monitor_position[direction] })
+    sweets.bind("MOD+Ctrl+Shift+" .. key, "move_output_" .. direction,
+        { category = "Outputs", description = "Move window to monitor " .. monitor_position[direction] })
 end
 
 -- Workspaces
 for number = 1, 9 do
-    sweets.bind("MOD+" .. number, "workspace", number, workspaces)
-    sweets.bind("MOD+Shift+" .. number, "workspace_move", number, workspaces)
+    sweets.bind("MOD+" .. number, "workspace", number,
+        { category = "Workspaces", description = "Switch to workspace " .. number })
+    sweets.bind("MOD+Shift+" .. number, "workspace_move", number,
+        { category = "Workspaces", description = "Move window to workspace " .. number })
 end
 
-sweets.bind("MOD+0", "workspace", 10, workspaces)
-sweets.bind("MOD+Shift+0", "workspace_move", 10, workspaces)
+sweets.bind("MOD+0", "workspace", 10, { category = "Workspaces", description = "Switch to workspace 10" })
+sweets.bind("MOD+Shift+0", "workspace_move", 10,
+    { category = "Workspaces", description = "Move window to workspace 10" })
 
 -- Special Workspace
-sweets.bind("MOD+S", "special_toggle", workspaces)
-sweets.bind("MOD+Shift+S", "special_move", workspaces)
+sweets.bind("MOD+S", "special_toggle", { category = "Workspaces", description = "Show or hide special workspace" })
+sweets.bind("MOD+Shift+S", "special_move",
+    { category = "Workspaces", description = "Move window to special workspace" })
 
 -- Resize the focused tiled window.
-sweets.bind("MOD+Shift+equal", "resize_grow_vertical", move_resize)
-sweets.bind("MOD+Shift+minus", "resize_shrink_vertical", move_resize)
-sweets.bind("MOD+KP_Add", "resize_grow", move_resize)
-sweets.bind("MOD+KP_Subtract", "resize_shrink", move_resize)
-sweets.bind("MOD+Shift+KP_Add", "resize_grow_vertical", move_resize)
-sweets.bind("MOD+Shift+KP_Subtract", "resize_shrink_vertical", move_resize)
+sweets.bind("MOD+Shift+equal", "resize_grow_vertical",
+    { category = "Move and resize", description = "Make window taller" })
+sweets.bind("MOD+Shift+minus", "resize_shrink_vertical",
+    { category = "Move and resize", description = "Make window shorter" })
+sweets.bind("MOD+KP_Add", "resize_grow", { category = "Move and resize", description = "Make window wider" })
+sweets.bind("MOD+KP_Subtract", "resize_shrink", { category = "Move and resize", description = "Make window narrower" })
+sweets.bind("MOD+Shift+KP_Add", "resize_grow_vertical",
+    { category = "Move and resize", description = "Make window taller" })
+sweets.bind("MOD+Shift+KP_Subtract", "resize_shrink_vertical",
+    { category = "Move and resize", description = "Make window shorter" })
 
 -- Rotate the active layout.
-sweets.bind("MOD+R", "cycle_master_position", layout)
-sweets.bind("MOD+Shift+R", "cycle_master_position_reverse", layout)
+sweets.bind("MOD+R", "cycle_master_position", { category = "Layout", description = "Rotate master area forward" })
+sweets.bind("MOD+Shift+R", "cycle_master_position_reverse",
+    { category = "Layout", description = "Rotate master area backward" })
+
+-- Overview
+sweets.bind("MOD+O", "toggle_overview", { category = "Layout", description = "Show or hide overview" })
 
 -- Cycle through the configured layouts.
-sweets.bind("MOD+O", "toggle_overview", layout)
-
-sweets.bind("MOD+C", "cycle_layout", layout)
-sweets.bind("MOD+Shift+C", "cycle_layout_reverse", layout)
-sweets.bind("Alt+R", "reset_layout", layout)
-sweets.bind("Alt+Shift+R", "reset_all_layouts", layout)
-sweets.bind("MOD+Return", "launch_terminal", apps)
+sweets.bind("MOD+C", "cycle_layout", { category = "Layout", description = "Switch to next layout" })
+sweets.bind("MOD+Shift+C", "cycle_layout_reverse", { category = "Layout", description = "Switch to previous layout" })
+sweets.bind("Alt+R", "reset_layout", { category = "Layout", description = "Reset layout on this workspace" })
+sweets.bind("Alt+Shift+R", "reset_all_layouts",
+    { category = "Layout", description = "Reset layouts on all workspaces" })
+sweets.bind("MOD+Return", "launch_terminal", { category = "Apps", description = "Open a terminal" })
 
 -- Shortcut control
-sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit", system)
+sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit",
+    { category = "System", description = "Toggle app shortcut grabs" })
 
 -- Tabs and groups
-sweets.bind("MOD+G T", "group_toggle", tabs)
-sweets.bind("MOD+G L", "group_leave", tabs)
-sweets.bind("Alt+Tab", "tab", "next", tabs)
-sweets.bind("Alt+Shift+Tab", "tab", "prev", tabs)
+sweets.bind("MOD+G T", "group_toggle", { category = "Tabs and groups", description = "Create or dissolve tab group" })
+sweets.bind("MOD+G L", "group_leave",
+    { category = "Tabs and groups", description = "Remove window from tab group" })
+sweets.bind("Alt+Tab", "tab", "next", { category = "Tabs and groups", description = "Focus next tab" })
+sweets.bind("Alt+Shift+Tab", "tab", "prev", { category = "Tabs and groups", description = "Focus previous tab" })
 
 -- Rofi
-sweets.bind("MOD+d", "spawn", { "rofi", "-show", "drun" }, apps)
+sweets.bind("MOD+d", "spawn", { "rofi", "-show", "drun" },
+    { category = "Apps", description = "Open Rofi app launcher" })
