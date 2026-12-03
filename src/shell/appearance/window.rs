@@ -173,6 +173,7 @@ impl WindowVisualFrame<'_> {
                 geometry: content,
                 radius: self.appearance.corner_radius(),
             }),
+            border_ring: None,
             opacity: self.appearance.opacity(),
             protocol_blur,
             optimized_blur_source: false,

@@ -185,6 +185,7 @@ impl ShellState {
             image: SceneViewImage::Unrelated,
             damage_policy: SurfaceDamagePolicy::FullOnFractionalScale,
             rounding: None,
+            border_ring: None,
             opacity: 1.0,
             protocol_blur: None,
             optimized_blur_source: false,
