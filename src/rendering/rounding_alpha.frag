@@ -23,3 +23,12 @@ float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius) {
     float t = clamp((dist - radius) * sweets_scale + 0.5, 0.0, 1.0);
     return 1.0 - t * t * (3.0 - 2.0 * t);
 }
+
+float sweets_coverage_behind_border(float coverage, float border_alpha) {
+    if (border_alpha == 0.0 || coverage == 0.0 || coverage == 1.0)
+        return coverage;
+    if (border_alpha == 1.0)
+        return 1.0;
+    // the foreground ring transmits this fraction of the content drawn below it
+    return coverage / (1.0 - border_alpha * (1.0 - coverage));
+}

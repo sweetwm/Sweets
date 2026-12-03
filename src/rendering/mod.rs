@@ -246,8 +246,9 @@ fn opaque_window_ring<'a>(
     let SceneElement::Border(border) = next else {
         return None;
     };
-    (&border.id == ring && window_ring_matches(border, rounding.geometry, rounding.radius, output))
-        .then_some(border)
+    (&border.id == ring
+        && window_ring_alpha(border, rounding.geometry, rounding.radius, output) == Some(1.0))
+    .then_some(border)
 }
 
 fn window_shadow<'a>(
@@ -283,12 +284,13 @@ fn window_shadow<'a>(
         .then_some(shadow)
 }
 
-fn window_ring_matches(
+fn window_ring_alpha(
     border: &SceneBorder,
     content: Rectangle<i32, Logical>,
     radius: sweets_config::CornerRadius,
     output: SceneOutput<'_>,
-) -> bool {
+) -> Option<f32> {
+    let alpha = border.fill.stops().first()?[3];
     if !(border.primary
         && border.kind == crate::shell::SceneFillKind::Ring
         && border.clip.is_none()
@@ -296,17 +298,18 @@ fn window_ring_matches(
         && border.content_radius == radius
         && !radius.is_zero()
         && border.outer_radius.is_none()
-        && border.fill.stops().iter().all(|stop| stop[3] == 1.0)
+        && alpha > 0.0
+        && border.fill.stops().iter().all(|stop| stop[3] == alpha)
         && (!border.exclusive_output || border.output_name == output.name)
         && border.shape.overlaps(output.geometry))
     {
-        return false;
+        return None;
     }
     let inset = Point::from((border.width, border.width));
     if border.shape.loc + inset != border.content.loc
         || border.shape.size.to_point() - inset - inset != border.content.size.to_point()
     {
-        return false;
+        return None;
     }
     let outer = physical_rect_from_rounded_edges(border.shape, output.geometry, output.scale);
     let inner = physical_rect_from_rounded_edges(border.content, output.geometry, output.scale);
@@ -316,34 +319,31 @@ fn window_ring_matches(
     let x_deficit = (width - f64::from(near.x.min(far.x))).max(0.0);
     let y_deficit = (width - f64::from(near.y.min(far.y))).max(0.0);
     // Endpoint rounding can bring the two one-pixel ramps together.
-    width - x_deficit.hypot(y_deficit) >= 1.0
+    (width - x_deficit.hypot(y_deficit) >= 1.0).then_some(alpha)
 }
 
-fn prepare_resize_ring(
+fn prepare_snapshot_ring(
     renderer: &mut GlesRenderer,
     fill: &FillPixel,
-    resize: &SceneResize,
+    (content, radius): (crate::layout::LayoutRect, sweets_config::CornerRadius),
+    support: &TransitionSupport<'_>,
     texture: &mut RoundedTextureRenderElement,
     output: SceneOutput<'_>,
 ) -> Option<(smithay::backend::renderer::element::Id, PreparedBorder)> {
-    let content = Rectangle::new(
-        resize.geometry_content.location.into(),
-        resize.geometry_content.size.into(),
-    );
-    if (resize.blur.is_some() || !resize.protocol_blurs.is_empty())
+    let content = Rectangle::new(content.location.into(), content.size.into());
+    if (support.blur.is_some() || !support.protocol_blurs.is_empty())
         && !output.geometry.contains_rect(content)
     {
         return None;
     }
-    let border = resize
-        .borders
-        .iter()
-        .find(|border| window_ring_matches(border, content, resize.radius, output))?;
+    let (border, alpha) = support.borders.iter().find_map(|border| {
+        window_ring_alpha(border, content, radius, output).map(|alpha| (border, alpha))
+    })?;
     let prepared = prepare_border_element(renderer, fill, border, output).ok()??;
     let (shape, radius) = prepared.ring?;
     // Screencopy can be drawing the last accepted texture.
     texture
-        .pair_with_border(shape, radius)
+        .pair_with_border(shape, radius, alpha)
         .then(|| (border.id.clone(), prepared))
 }
 
@@ -922,11 +922,15 @@ impl OutputSceneRenderer {
                             &snapshot_space,
                             optimized,
                         );
-                        let behind_opaque_border =
-                            foreground_fill.as_ref().is_some_and(|(_, _, prepared)| {
-                                matches!(prepared.element, FillRenderElement::RoundedBorder(_))
-                            });
-                        elements.push(element.behind_opaque_border(behind_opaque_border).into());
+                        let alpha =
+                            foreground_fill.as_ref().map_or(
+                                0.0,
+                                |(_, _, prepared)| match &prepared.element {
+                                    FillRenderElement::RoundedBorder(border) => border.alpha(),
+                                    _ => 0.0,
+                                },
+                            );
+                        elements.push(element.behind_border(alpha).into());
                     }
                 }
                 SceneElement::CloseFade(close) => {
@@ -959,6 +963,7 @@ impl OutputSceneRenderer {
                     }
                 }
                 SceneElement::OpenFade(open) => {
+                    let support = TransitionSupport::of_open(open);
                     let outcome = prepared_openings
                         .iter_mut()
                         .find(|(view_id, generation, _)| {
@@ -983,12 +988,24 @@ impl OutputSceneRenderer {
                             (&mut *snapshot_refresh, &snapshot_space),
                         );
                     }
-                    if succeeded && let Some(rendered) = rendered {
+                    if succeeded && let Some(mut rendered) = rendered {
+                        if let SceneRenderElement::RoundedSnapshotTexture(texture) = &mut rendered {
+                            foreground_fill = prepare_snapshot_ring(
+                                renderer,
+                                &self.fill_pixel,
+                                (open.content, open.radius),
+                                &support,
+                                texture,
+                                output,
+                            )
+                            .map(|(id, ring)| (id, elements.len(), ring));
+                        }
                         elements.push(rendered);
                     }
-                    TransitionSupport::of_open(open).queue(succeeded, &mut queue);
+                    support.queue(succeeded, &mut queue);
                 }
                 SceneElement::Resize(resize) => {
+                    let support = TransitionSupport::of_resize(resize);
                     let outcome = prepared_resizes
                         .iter_mut()
                         .find(|(view_id, generation, _)| {
@@ -1015,10 +1032,11 @@ impl OutputSceneRenderer {
                     }
                     if succeeded && let Some(mut rendered) = rendered {
                         if let SceneRenderElement::RoundedSnapshotTexture(texture) = &mut rendered {
-                            foreground_fill = prepare_resize_ring(
+                            foreground_fill = prepare_snapshot_ring(
                                 renderer,
                                 &self.fill_pixel,
-                                resize,
+                                (resize.geometry_content, resize.radius),
+                                &support,
                                 texture,
                                 output,
                             )
@@ -1026,7 +1044,7 @@ impl OutputSceneRenderer {
                         }
                         elements.push(rendered);
                     }
-                    TransitionSupport::of_resize(resize).queue(succeeded, &mut queue);
+                    support.queue(succeeded, &mut queue);
                 }
                 SceneElement::Border(border) | SceneElement::Wallpaper(border) => {
                     if matches!(element, SceneElement::Wallpaper(_))
@@ -1337,7 +1355,11 @@ impl OutputSceneRenderer {
                             elements.push(rendered);
                         }
                         if let Some(effect) = node.blur {
-                            elements.push(effect.behind_opaque_border(behind_opaque_border).into());
+                            elements.push(
+                                effect
+                                    .behind_border(f32::from(u8::from(behind_opaque_border)))
+                                    .into(),
+                            );
                         }
                     }
                 }

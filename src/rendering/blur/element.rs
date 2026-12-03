@@ -282,8 +282,8 @@ impl RenderElement<GlesRenderer> for SceneBlurRenderElement {
                 Uniform::new("clip_radius", self.geometry.drawing_radius(clip.radius)),
                 Uniform::new("sweets_scale", 1.0_f32),
                 Uniform::new(
-                    "behind_opaque_border",
-                    f32::from(u8::from(self.geometry.behind_opaque_border)),
+                    "foreground_border_alpha",
+                    self.geometry.foreground_border_alpha,
                 ),
                 Uniform::new("alpha_mask", 1_i32),
                 Uniform::new(

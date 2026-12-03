@@ -25,7 +25,7 @@ uniform float tint;
 #endif
 
 uniform float sweets_scale;
-uniform float behind_opaque_border;
+uniform float foreground_border_alpha;
 uniform vec2 shape_size;
 uniform vec4 corner_radius;
 uniform mat3 input_to_shape;
@@ -36,6 +36,7 @@ uniform vec2 shadow_falloff;
 uniform vec4 shadow_color;
 
 float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+float sweets_coverage_behind_border(float coverage, float border_alpha);
 float sweets_shadow_falloff(vec2 point, vec2 size, vec4 radius, float reach, float power);
 #if defined(SWEETS_COLOR_CONVERT)
 vec4 sweets_convert(vec4 color);
@@ -56,7 +57,7 @@ void main() {
         color = vec4(0.0);
     } else {
         float coverage = sweets_rounding_alpha(shape.xy * shape_size, shape_size, corner_radius);
-        color *= behind_opaque_border == 1.0 ? float(coverage > 0.0) : coverage;
+        color *= sweets_coverage_behind_border(coverage, foreground_border_alpha);
         if (shadow_color.a > 0.0 && coverage > 0.0 && coverage < 1.0) {
             vec2 point = shape.xy * shape_size + shadow_offset;
             float falloff = sweets_shadow_falloff(
