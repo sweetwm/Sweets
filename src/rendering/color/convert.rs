@@ -73,13 +73,13 @@ impl ConvertPrograms {
         let rounded_source = concat!(
             include_str!("../rounded_surface.frag"),
             include_str!("../rounding_alpha.frag"),
+            include_str!("../shadow_distance.frag"),
             include_str!("convert.frag")
         )
         .replace("//_DEFINES_", "//_DEFINES_\n#define SWEETS_COLOR_CONVERT");
         let rounded = renderer.compile_custom_texture_shader(
             &rounded_source,
             &super::super::rounding::surface_uniform_names()
-                .into_iter()
                 .chain(uniform_names())
                 .collect::<Vec<_>>(),
         );

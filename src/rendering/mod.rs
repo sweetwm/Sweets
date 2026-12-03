@@ -9,7 +9,7 @@ use smithay::{
         renderer::{
             Color32F,
             element::{
-                Element, Kind,
+                Element, Id, Kind,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 render_elements,
                 solid::{SolidColorBuffer, SolidColorRenderElement},
@@ -248,6 +248,39 @@ fn opaque_window_ring<'a>(
     };
     (&border.id == ring && window_ring_matches(border, rounding.geometry, rounding.radius, output))
         .then_some(border)
+}
+
+fn window_shadow<'a>(
+    surface: &SceneSurface,
+    queue: &'a VecDeque<SceneElement>,
+    output: SceneOutput<'_>,
+) -> Option<&'a SceneBorder> {
+    let rounding = surface.rounding?;
+    let owner = surface.image.refreshed()?;
+    if surface.border_ring.is_some()
+        || !output.geometry.contains_rect(rounding.geometry)
+        || surface.clip != Some(rounding.geometry)
+    {
+        return None;
+    }
+    let next = match queue.front()? {
+        SceneElement::Blur(blur)
+            if blur.geometry == rounding.geometry && blur.radius == rounding.radius =>
+        {
+            queue.get(1)?
+        }
+        next => next,
+    };
+    let SceneElement::Border(shadow) = next else {
+        return None;
+    };
+    (matches!(shadow.kind, crate::shell::SceneFillKind::Shadow { .. })
+        && shadow.snapshot_owner == Some(owner)
+        && shadow.fill.is_solid()
+        && shadow.clip.is_none()
+        && shadow.content == rounding.geometry
+        && shadow.content_radius == rounding.radius)
+        .then_some(shadow)
 }
 
 fn window_ring_matches(
@@ -822,7 +855,7 @@ impl OutputSceneRenderer {
         }
         let snapshot_space: SnapshotOutputSpace = output.into();
         let mut queue = scene.iter().cloned().collect::<VecDeque<_>>();
-        let mut foreground_ring = None;
+        let mut foreground_fill: Option<(Id, usize, PreparedBorder)> = None;
         while let Some(element) = queue.pop_front() {
             // transition ownership survives output clipping, including a slide
             // whose curve can bring its frozen image back onto the output.
@@ -889,11 +922,11 @@ impl OutputSceneRenderer {
                             &snapshot_space,
                             optimized,
                         );
-                        elements.push(
-                            element
-                                .behind_opaque_border(foreground_ring.is_some())
-                                .into(),
-                        );
+                        let behind_opaque_border =
+                            foreground_fill.as_ref().is_some_and(|(_, _, prepared)| {
+                                matches!(prepared.element, FillRenderElement::RoundedBorder(_))
+                            });
+                        elements.push(element.behind_opaque_border(behind_opaque_border).into());
                     }
                 }
                 SceneElement::CloseFade(close) => {
@@ -982,7 +1015,7 @@ impl OutputSceneRenderer {
                     }
                     if succeeded && let Some(mut rendered) = rendered {
                         if let SceneRenderElement::RoundedSnapshotTexture(texture) = &mut rendered {
-                            foreground_ring = prepare_resize_ring(
+                            foreground_fill = prepare_resize_ring(
                                 renderer,
                                 &self.fill_pixel,
                                 resize,
@@ -1005,7 +1038,7 @@ impl OutputSceneRenderer {
                         continue;
                     }
                     let (insert_at, prepared) =
-                        match foreground_ring.take_if(|(id, _, _)| id == &border.id) {
+                        match foreground_fill.take_if(|(id, _, _)| id == &border.id) {
                             Some((_, index, prepared)) => (Some(index), Some(prepared)),
                             None => (
                                 None,
@@ -1074,7 +1107,7 @@ impl OutputSceneRenderer {
                     }
                 }
                 SceneElement::Surface(surface) => {
-                    foreground_ring = None;
+                    foreground_fill = None;
                     let clip = surface
                         .clip
                         .unwrap_or(output.geometry)
@@ -1175,7 +1208,7 @@ impl OutputSceneRenderer {
                         None
                     };
                     // The opaque ring supplies the only antialiasing at the shared edge.
-                    foreground_ring = opaque_window_ring(surface, &queue, output)
+                    foreground_fill = opaque_window_ring(surface, &queue, output)
                         .filter(|_| {
                             surface_shader.is_some()
                                 && color_shader.is_some()
@@ -1188,7 +1221,25 @@ impl OutputSceneRenderer {
                                     .ok()??;
                             Some((border.id.clone(), elements.len(), prepared))
                         });
-                    let behind_opaque_border = foreground_ring.is_some();
+                    let behind_opaque_border = foreground_fill.is_some();
+                    let mut shadow_edge = None;
+                    if let [node] = surface_nodes.as_slice()
+                        && surface_shader.is_some()
+                        && (!has_conversion || converted_shader.is_some())
+                        && matches!(node.surface.inner().texture(), smithay::backend::renderer::element::surface::WaylandSurfaceTexture::Texture(_))
+                        && node.surface.geometry(output.scale.into()).contains_rect(local_clip)
+                        && let Some((shape, radius)) = rounding
+                        && will_clip(&node.surface, output.scale, shape, radius)
+                        && let Some(shadow) = window_shadow(surface, &queue, output)
+                        && let Ok(Some(prepared)) =
+                            prepare_border_element(renderer, &self.fill_pixel, shadow, output)
+                        && let FillRenderElement::Shadow(element) = &prepared.element
+                        && let Some(edge) = element.solid_edge()
+                    {
+                        // Reserve the exterior shadow before any of this window's blur can cover it.
+                        shadow_edge = Some(edge);
+                        foreground_fill = Some((shadow.id.clone(), elements.len() + 1, prepared));
+                    }
                     for node in surface_nodes {
                         let element = node.surface;
                         let rendered = (|| {
@@ -1213,7 +1264,9 @@ impl OutputSceneRenderer {
                                         radius,
                                         shader,
                                         converted_shader.clone(),
-                                    ).behind_opaque_border(behind_opaque_border);
+                                    )
+                                    .behind_opaque_border(behind_opaque_border)
+                                    .with_shadow_edge(shadow_edge.take());
                                     if contained {
                                         return Some(if full_commit_damage {
                                             FullCommitDamage::new(rounded).into()

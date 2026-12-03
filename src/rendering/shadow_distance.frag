@@ -27,3 +27,11 @@ float sweets_rounded_box_distance(vec2 coords, vec2 size, vec4 corner_radius) {
 
     return distance(coords, center) - radius;
 }
+
+float sweets_shadow_falloff(vec2 point, vec2 size, vec4 radius, float reach, float power) {
+    float dist = sweets_rounded_box_distance(point, size, radius);
+    if (reach <= 0.0) {
+        return 1.0 - smoothstep(-0.5, 0.5, dist);
+    }
+    return pow(clamp(1.0 - dist / reach, 0.0, 1.0), power);
+}
