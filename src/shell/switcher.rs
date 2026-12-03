@@ -63,6 +63,7 @@ impl ShellState {
                     SurfaceDamagePolicy::Tracked
                 },
                 rounding: None,
+                border_ring: None,
                 opacity: self.presented_appearance(view).opacity(),
                 snapshot_opacity: None,
                 protocol_blur: None,

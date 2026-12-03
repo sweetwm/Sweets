@@ -78,6 +78,7 @@ pub(crate) struct SceneSurface {
     pub(crate) image: SceneViewImage,
     pub(crate) damage_policy: SurfaceDamagePolicy,
     pub(crate) rounding: Option<SceneRounding>,
+    pub(crate) border_ring: Option<Id>,
     pub(crate) opacity: f32,
     /// source appearance before a compositor-only reveal
     pub(crate) snapshot_opacity: Option<f32>,
@@ -656,6 +657,7 @@ impl ShellState {
                                 image: SceneViewImage::Unrelated,
                                 damage_policy: SurfaceDamagePolicy::Tracked,
                                 rounding: None,
+                                border_ring: None,
                                 opacity,
                                 protocol_blur,
                                 optimized_blur_source: false,
@@ -953,7 +955,7 @@ impl ShellState {
                             .intersection(moved)
                             .unwrap_or_else(|| Rectangle::new(moved.loc, (0, 0).into()))
                     });
-                    let destination =
+                    let mut destination =
                         frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
                     let mut protocol_blurs = destination.retained_protocol_blurs();
                     for effect in &mut protocol_blurs {
@@ -971,6 +973,8 @@ impl ShellState {
                             border
                         })
                         .collect::<Vec<_>>();
+                    destination.border_ring =
+                        fallback_borders.first().map(|border| border.id.clone());
                     let borders = if sample.effect == sweets_config::WindowAnimationType::Fade {
                         fallback_borders
                             .iter()
@@ -1060,7 +1064,7 @@ impl ShellState {
                 }
                 if let Some(sample) = self.open_fade_scene_sample(id) {
                     dim_strength = sample.visibility;
-                    let destination =
+                    let mut destination =
                         frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
                     let mut protocol_blurs = self.views[index]
                         .open
@@ -1086,6 +1090,8 @@ impl ShellState {
                             border
                         })
                         .collect::<Vec<_>>();
+                    destination.border_ring =
+                        fallback_borders.first().map(|border| border.id.clone());
                     let borders = if sample.effect == sweets_config::WindowAnimationType::Fade {
                         fallback_borders
                             .iter()
@@ -1213,6 +1219,7 @@ impl ShellState {
                         image: SceneViewImage::Unrelated,
                         damage_policy: SurfaceDamagePolicy::Tracked,
                         rounding: None,
+                        border_ring: None,
                         opacity,
                         protocol_blur,
                         optimized_blur_source: false,
@@ -1238,8 +1245,12 @@ impl ShellState {
                         }
                     }
                 }
-                let root_surface =
+                let mut root_surface =
                     frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
+                let fill = self.border_fill(id, visually_focused, &output_name);
+                let borders =
+                    self.views[index].border_elements(outer, content, fill, &output_name, radius);
+                root_surface.border_ring = borders.first().map(|border| border.id.clone());
                 if let Some(mut dim) = self.views[index].dim_element(
                     content,
                     appearance.dim(),
@@ -1260,10 +1271,8 @@ impl ShellState {
                     clip_blur(&mut blur, slide_clip);
                     elements.push(SceneElement::Blur(blur));
                 }
-                let fill = self.border_fill(id, visually_focused, &output_name);
                 elements.extend(
-                    self.views[index]
-                        .border_elements(outer, content, fill, &output_name, radius)
+                    borders
                         .into_iter()
                         .map(|mut border| {
                             border.snapshot_owner = snapshot_owner;

@@ -227,9 +227,7 @@ fn opaque_window_ring<'a>(
     queue: &'a VecDeque<SceneElement>,
     output: SceneOutput<'_>,
 ) -> Option<&'a SceneBorder> {
-    let SceneViewImage::Refresh(owner) = surface.image else {
-        return None;
-    };
+    let ring = surface.border_ring.as_ref()?;
     let rounding = surface.rounding?;
     let below_surface = queue.front()?;
     if (surface.protocol_blur.is_some() || matches!(below_surface, SceneElement::Blur(_)))
@@ -248,9 +246,8 @@ fn opaque_window_ring<'a>(
     let SceneElement::Border(border) = next else {
         return None;
     };
-    (border.snapshot_owner == Some(owner)
-        && window_ring_matches(border, rounding.geometry, rounding.radius, output))
-    .then_some(border)
+    (&border.id == ring && window_ring_matches(border, rounding.geometry, rounding.radius, output))
+        .then_some(border)
 }
 
 fn window_ring_matches(

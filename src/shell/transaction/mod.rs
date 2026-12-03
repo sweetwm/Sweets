@@ -729,6 +729,7 @@ impl ShellState {
                 SurfaceDamagePolicy::Tracked
             },
             rounding: self.scene_rounding(appearance.corner_radius(), opening.content),
+            border_ring: None,
             opacity: appearance.opacity(),
             protocol_blur: self.protocol_blur_for_appearance(appearance),
             optimized_blur_source: false,
