@@ -4169,6 +4169,19 @@ fn quit_confirms_by_default_and_now_is_explicit() -> Result<(), sweets_config::C
 }
 
 #[test]
+fn binding_categories_reject_invalid_headings() {
+    let oversized = format!("{:?}", "x".repeat(129));
+    for value in ["true", r#""  ""#, r#""two\nlines""#, &oversized] {
+        let lua = format!(r#"sweets.bind("F1", "close", {{ category = {value} }})"#);
+        let error = load_source(source(), lua.as_bytes()).expect_err("invalid binding category");
+        assert!(
+            error.to_string().contains("binding option category"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn the_bindings_overlay_is_validated_at_the_boundary() -> Result<(), sweets_config::ConfigError> {
     let defaults = load_source(source(), b"")?;
     assert_eq!(defaults.bindings_overlay().columns(), 2);

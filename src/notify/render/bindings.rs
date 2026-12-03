@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use pangocairo::{
     cairo::{Context, Format, ImageSurface, Operator},
     pango::{EllipsizeMode, Layout, Weight},
@@ -52,7 +54,7 @@ pub(crate) fn render_bindings(
             output.name
         )
     })?;
-    paint(&context, content, style, &panel)?;
+    paint(&context, style, &panel)?;
     drop(context);
     surface.flush();
     let pixels = surface
@@ -83,14 +85,87 @@ struct MeasuredPanel {
     scale: i32,
     width: i32,
     height: i32,
-    columns: usize,
     column_width: i32,
     trigger_width: i32,
     row_height: i32,
-    rows_per_column: usize,
     title: Layout,
-    rows: Vec<(Layout, Layout)>,
+    groups: Vec<MeasuredGroup>,
+    placements: Vec<GroupPlacement>,
     footer: Option<Layout>,
+}
+
+struct MeasuredGroup {
+    heading: Option<Layout>,
+    rows: Vec<(Layout, Layout, bool)>,
+}
+
+struct GroupPlacement {
+    group: usize,
+    column: usize,
+    slot: usize,
+    rows: Range<usize>,
+}
+
+fn fit_columns(
+    groups: &[MeasuredGroup],
+    columns: usize,
+    slots: usize,
+) -> (usize, Vec<GroupPlacement>) {
+    let (mut column, mut slot, mut shown) = (0, 0, 0);
+    let mut placements = Vec::new();
+    for (group_index, group) in groups.iter().enumerate() {
+        let heading = usize::from(group.heading.is_some());
+        let mut start = 0;
+        while start < group.rows.len() {
+            if slots - slot <= heading {
+                column += 1;
+                slot = 0;
+            }
+            if column == columns || slots <= heading {
+                return (shown, placements);
+            }
+            let count = (slots - slot - heading).min(group.rows.len() - start);
+            placements.push(GroupPlacement {
+                group: group_index,
+                column,
+                slot,
+                rows: start..start + count,
+            });
+            slot += heading + count;
+            shown += count;
+            start += count;
+        }
+    }
+    (shown, placements)
+}
+
+fn pack_columns(
+    groups: &[MeasuredGroup],
+    columns: usize,
+    maximum: i32,
+    row_height: i32,
+    footer_height: i32,
+    total_rows: usize,
+) -> (i32, bool, Vec<GroupPlacement>) {
+    let slots = |height: i32| (height.max(0) / row_height) as usize;
+    let mut high = slots(maximum);
+    let needs_footer = fit_columns(groups, columns, high).0 < total_rows;
+    let show_footer = needs_footer && maximum >= footer_height;
+    if show_footer {
+        high = slots(maximum - footer_height);
+    }
+    let shown = fit_columns(groups, columns, high).0;
+    let mut low = shown.div_ceil(columns);
+    while low < high {
+        let mid = low + (high - low) / 2;
+        if fit_columns(groups, columns, mid).0 < shown {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+    let (_, placements) = fit_columns(groups, columns, low);
+    (low as i32 * row_height, show_footer, placements)
 }
 
 fn measure(
@@ -100,7 +175,8 @@ fn measure(
     output_scale: f64,
 ) -> Result<MeasuredPanel, String> {
     let scale = output_scale.ceil().clamp(1.0, f64::from(MAX_RASTER_SCALE)) as i32;
-    let columns = usize::from(style.columns()).min(content.rows.len()).max(1);
+    let total_rows = content.row_count();
+    let columns = usize::from(style.columns()).min(total_rows).max(1);
     let gaps = COLUMN_GAP * (columns as i32 - 1);
     let preferred = PREFERRED_COLUMN_WIDTH * columns as i32 + gaps + PADDING * 2;
     let maximum = ((f64::from(area.w) * MAX_WIDTH_SHARE) as i32).max(1);
@@ -127,8 +203,9 @@ fn measure(
     };
     let title = line(&title_text, &title_font, inner);
     let trigger_width = content
-        .rows
+        .groups
         .iter()
+        .flat_map(|group| &group.rows)
         .map(|row| {
             line(&row.trigger, &trigger_font, trigger_cap)
                 .pixel_size()
@@ -138,66 +215,83 @@ fn measure(
         .unwrap_or(scale)
         .clamp(scale, trigger_cap);
     let label_width = (column_width - trigger_width - CELL_GAP * scale).max(scale);
-    let mut rows = content
-        .rows
+    let mut line_height = 1;
+    let groups = content
+        .groups
         .iter()
-        .map(|row| {
-            (
-                line(&row.trigger, &trigger_font, trigger_width),
-                line(&row.label, &label_font, label_width),
-            )
+        .map(|group| {
+            let heading = group.heading.as_deref().map(|heading| {
+                let layout = line(heading, &trigger_font, column_width);
+                line_height = line_height.max(layout.pixel_size().1);
+                layout
+            });
+            let rows = group
+                .rows
+                .iter()
+                .map(|row| {
+                    let trigger = line(&row.trigger, &trigger_font, trigger_width);
+                    let label = line(&row.label, &label_font, label_width);
+                    line_height = line_height
+                        .max(trigger.pixel_size().1)
+                        .max(label.pixel_size().1);
+                    (trigger, label, row.described)
+                })
+                .collect();
+            MeasuredGroup { heading, rows }
         })
         .collect::<Vec<_>>();
-    let row_height = rows
-        .iter()
-        .map(|(trigger, label)| trigger.pixel_size().1.max(label.pixel_size().1))
-        .max()
-        .unwrap_or(scale)
-        .max(1)
-        .saturating_add(ROW_PADDING * 2 * scale);
+    let row_height = line_height.saturating_add(ROW_PADDING * 2 * scale);
 
-    let title_height = title.pixel_size().1.max(1);
     let maximum_height = ((f64::from(area.h) * MAX_HEIGHT_SHARE) as i32)
         .max(1)
         .saturating_mul(scale);
-    let fixed = PADDING * 2 * scale + title_height + TITLE_GAP * scale;
-    let fits = |available: i32| (available / row_height).max(1) as usize * columns;
-    let mut footer = None;
-    if rows.len() > fits(maximum_height - fixed) {
-        let probe = line("+0 more", &label_font, inner);
-        let reserved = probe.pixel_size().1.max(1) + TITLE_GAP * scale;
-        let shown = fits(maximum_height - fixed - reserved);
-        let hidden = rows.len() - shown;
-        rows.truncate(shown);
-        footer = Some(line(
-            &format!("+{hidden} more · sweets msg binds lists them all"),
+    let fixed = PADDING * 2 * scale + title.pixel_size().1.max(1) + TITLE_GAP * scale;
+    let footer_probe = line(
+        "+0 more · sweets msg binds lists them all",
+        &label_font,
+        inner,
+    );
+    let footer_height = footer_probe.pixel_size().1.max(1) + TITLE_GAP * scale;
+    let (body_height, show_footer, placements) = pack_columns(
+        &groups,
+        columns,
+        maximum_height - fixed,
+        row_height,
+        footer_height,
+        total_rows,
+    );
+    let footer = show_footer.then(|| {
+        let shown = placements
+            .iter()
+            .map(|placement| placement.rows.len())
+            .sum::<usize>();
+        line(
+            &format!(
+                "+{} more · sweets msg binds lists them all",
+                total_rows - shown
+            ),
             &label_font,
             inner,
-        ));
-    }
-    let rows_per_column = rows.len().div_ceil(columns).max(1);
-    let footer_height = footer
-        .as_ref()
-        .map_or(0, |footer| footer.pixel_size().1.max(1) + TITLE_GAP * scale);
-    let height = fixed + row_height * rows_per_column as i32 + footer_height;
+        )
+    });
+    let height =
+        (fixed + body_height + if show_footer { footer_height } else { 0 }).min(maximum_height);
     Ok(MeasuredPanel {
         scale,
         width,
         height,
-        columns,
         column_width,
         trigger_width,
         row_height,
-        rows_per_column,
         title,
-        rows,
+        groups,
+        placements,
         footer,
     })
 }
 
 fn paint(
     context: &Context,
-    content: &BindingsContent,
     style: &BindingsOverlayConfig,
     panel: &MeasuredPanel,
 ) -> Result<(), String> {
@@ -222,23 +316,25 @@ fn paint(
     top += panel.title.pixel_size().1.max(1) + TITLE_GAP * scale;
 
     let column_pitch = panel.column_width + COLUMN_GAP * scale;
-    for (index, (trigger, label)) in panel.rows.iter().enumerate() {
-        let column = (index / panel.rows_per_column).min(panel.columns - 1);
-        let row = index % panel.rows_per_column;
-        let x = left + column_pitch * column as i32;
-        let y = top + panel.row_height * row as i32 + ROW_PADDING * scale;
-        show(context, trigger, x, y, style.accent().channels(), 1.0);
-        let alpha = if content.rows[index].described {
-            1.0
-        } else {
-            PLAIN_LABEL_ALPHA
-        };
+    for placement in &panel.placements {
+        let group = &panel.groups[placement.group];
+        let x = left + column_pitch * placement.column as i32;
+        let mut y = top + panel.row_height * placement.slot as i32 + ROW_PADDING * scale;
+        if let Some(heading) = &group.heading {
+            show(context, heading, x, y, style.text().channels(), 1.0);
+            y += panel.row_height;
+        }
         let label_x = x + panel.trigger_width + CELL_GAP * scale;
-        show(context, label, label_x, y, style.text().channels(), alpha);
+        for (trigger, label, described) in &group.rows[placement.rows.clone()] {
+            show(context, trigger, x, y, style.accent().channels(), 1.0);
+            let alpha = if *described { 1.0 } else { PLAIN_LABEL_ALPHA };
+            show(context, label, label_x, y, style.text().channels(), alpha);
+            y += panel.row_height;
+        }
     }
 
     if let Some(footer) = &panel.footer {
-        let y = top + panel.row_height * panel.rows_per_column as i32 + TITLE_GAP * scale;
+        let y = panel.height - PADDING * scale - footer.pixel_size().1.max(1);
         show(
             context,
             footer,
@@ -269,7 +365,7 @@ mod tests {
     use super::render_bindings;
     use crate::notify::{
         BindingsContent,
-        bindings::BindingsRow,
+        bindings::{BindingsGroup, BindingsRow},
         worker::{IndicatorOutputSpec, OutputSpec},
     };
 
@@ -277,13 +373,16 @@ mod tests {
     fn a_full_set_stays_inside_the_area_left_by_either_bar_edge() {
         let content = BindingsContent {
             mode: None,
-            rows: (0..256)
-                .map(|index| BindingsRow {
-                    trigger: format!("SUPER+SHIFT+F{index}"),
-                    label: "a description long enough to need ellipsizing ".repeat(4),
-                    described: index % 2 == 0,
-                })
-                .collect(),
+            groups: vec![BindingsGroup {
+                heading: Some("Workspace navigation".to_owned()),
+                rows: (0..256)
+                    .map(|index| BindingsRow {
+                        trigger: format!("SUPER+SHIFT+F{index}"),
+                        label: "a description long enough to need ellipsizing ".repeat(4),
+                        described: index % 2 == 0,
+                    })
+                    .collect(),
+            }],
         };
         let origin = Point::from((1920, 0));
         let output = Size::from((1280, 720));

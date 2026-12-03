@@ -535,26 +535,31 @@ impl BindingDescription {
     pub const MAX_BYTES: usize = 128;
 
     pub(crate) fn parse(text: &str) -> Result<Self, String> {
-        if text.trim().is_empty() {
-            return Err("binding option description must not be empty".to_owned());
-        }
-        if text.len() > Self::MAX_BYTES {
-            return Err(format!(
-                "binding option description exceeds the {}-byte limit",
-                Self::MAX_BYTES
-            ));
-        }
-        if text.chars().any(char::is_control) {
-            return Err(
-                "binding option description must be one line without control characters".to_owned(),
-            );
-        }
-        Ok(Self(Arc::from(text)))
+        binding_label(text, "description", Self::MAX_BYTES).map(Self)
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+fn binding_label(text: &str, field: &str, max_bytes: usize) -> Result<Arc<str>, String> {
+    if text.trim().is_empty() {
+        return Err(format!("binding option {field} must not be empty"));
+    }
+    if text.len() > max_bytes {
+        return Err(format!(
+            "binding option {field} exceeds the {max_bytes}-byte limit"
+        ));
+    }
+    if text.chars().any(char::is_control)
+        || (field == "category" && text.contains(['\u{2028}', '\u{2029}']))
+    {
+        return Err(format!(
+            "binding option {field} must be one line without control characters"
+        ));
+    }
+    Ok(Arc::from(text))
 }
 
 /// behavior declared after a bindings action. A redeclaration replaces all of
@@ -574,6 +579,7 @@ pub(crate) struct BindingOptions {
     pub(crate) on_release: bool,
     pub(crate) show_in_overlay: bool,
     pub(crate) description: Option<BindingDescription>,
+    pub(crate) category: Option<Arc<str>>,
 }
 
 impl Default for BindingOptions {
@@ -592,6 +598,7 @@ impl Default for BindingOptions {
             on_release: false,
             show_in_overlay: true,
             description: None,
+            category: None,
         }
     }
 }
@@ -679,6 +686,11 @@ impl Binding {
 
     pub fn description(&self) -> Option<&BindingDescription> {
         self.options.description.as_ref()
+    }
+
+    /// section heading for this binding in the bindings overlay
+    pub fn category(&self) -> Option<&str> {
+        self.options.category.as_deref()
     }
 
     pub fn show_in_overlay(&self) -> bool {
