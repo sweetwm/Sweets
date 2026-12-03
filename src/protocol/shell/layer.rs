@@ -154,10 +154,10 @@ impl State {
     }
 
     pub(in crate::protocol) fn sync_layer_work_areas(&mut self) -> bool {
-        let work_areas = self.layer_work_areas();
+        let work_areas = self.work_areas_with_error_bar(self.layer_work_areas());
         let changed = self.shell.update_work_areas(&work_areas);
         if changed {
-            debug!(?work_areas, "updated layer-shell work areas");
+            debug!(?work_areas, "updated desktop work areas");
         }
         self.redraw_requested |= changed;
         changed

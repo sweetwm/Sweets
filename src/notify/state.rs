@@ -12,6 +12,7 @@ pub(crate) struct ConfigErrorBars {
     style: sweets_config::NotifyConfig,
     dismissed: bool,
     render_needed: bool,
+    outputs: Vec<worker::OutputSpec>,
     bars: Vec<Bar>,
 }
 
@@ -31,6 +32,7 @@ impl ConfigErrorBars {
             style,
             dismissed: false,
             render_needed: false,
+            outputs: Vec::new(),
             bars: Vec::new(),
         }
     }
@@ -71,18 +73,27 @@ impl ConfigErrorBars {
         true
     }
 
+    pub(crate) fn set_outputs(&mut self, outputs: Vec<worker::OutputSpec>) {
+        if self.outputs == outputs {
+            return;
+        }
+        self.outputs = outputs;
+        if self.is_open() {
+            // Hold the painted reservation until a replacement is ready.
+            self.revision = next_revision(self.revision);
+            self.render_needed = true;
+        }
+    }
+
     pub(crate) fn outputs_changed(&mut self) {
-        if self.content.is_some() && !self.dismissed {
+        if self.is_open() {
             self.revision = next_revision(self.revision);
             self.render_needed = true;
             self.bars.clear();
         }
     }
 
-    pub(crate) fn take_render_request(
-        &mut self,
-        outputs: Vec<worker::OutputSpec>,
-    ) -> Option<worker::ConfigErrorBarRequest> {
+    pub(crate) fn take_render_request(&mut self) -> Option<worker::ConfigErrorBarRequest> {
         if !self.render_needed || self.dismissed {
             return None;
         }
@@ -92,7 +103,7 @@ impl ConfigErrorBars {
             revision: self.revision,
             content,
             style: self.style.clone(),
-            outputs,
+            outputs: self.outputs.clone(),
         })
     }
 
@@ -135,18 +146,19 @@ impl ConfigErrorBars {
     }
 
     /// logical space occupied at each output edge by the currently painted bar
-    pub(crate) fn insets_on(&self, output_name: &str) -> (i32, i32) {
-        if !self.is_open() {
+    pub(crate) fn insets_on(&self, output_name: &str, top: i32, bottom: i32) -> (i32, i32) {
+        let Some(bar) = self.bars.iter().find(|bar| bar.output_name == output_name) else {
             return (0, 0);
-        }
-        let height = self
-            .bars
-            .iter()
-            .find(|bar| bar.output_name == output_name)
-            .map_or(0, |bar| bar.logical_height);
+        };
         match self.style.position() {
-            sweets_config::NotifyPosition::Top => (height, 0),
-            sweets_config::NotifyPosition::Bottom => (0, height),
+            sweets_config::NotifyPosition::Top => (
+                bar.location
+                    .y
+                    .saturating_add(bar.logical_height)
+                    .saturating_sub(top),
+                0,
+            ),
+            sweets_config::NotifyPosition::Bottom => (0, bottom.saturating_sub(bar.location.y)),
         }
     }
 
@@ -215,7 +227,7 @@ mod tests {
             &style
         ));
         let first = bars
-            .take_render_request(Vec::new())
+            .take_render_request()
             .expect("shown error should request rendering");
 
         assert!(bars.dismiss());
@@ -223,17 +235,17 @@ mod tests {
             revision: first.revision,
             bars: Vec::new(),
         }));
-        assert!(bars.take_render_request(Vec::new()).is_none());
+        assert!(bars.take_render_request().is_none());
 
         assert!(bars.show(
             ConfigErrorBarContent::apply_error(std::path::Path::new("sweets.lua"), "second"),
             &style
         ));
         let second = bars
-            .take_render_request(Vec::new())
+            .take_render_request()
             .expect("new failure should render after dismissal");
         assert!(second.revision > first.revision);
         assert!(bars.clear());
-        assert!(bars.take_render_request(Vec::new()).is_none());
+        assert!(bars.take_render_request().is_none());
     }
 }

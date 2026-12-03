@@ -16,7 +16,7 @@ A dynamic Wayland compositor with a sweet tooth for clean frames: eight layouts 
 </div>
 
 > [!IMPORTANT]
-> Sweets is in beta, so expect bugs and rough edges. It will stay in beta until it has been tested on a wide range of hardware and setups. If something breaks, please [open an issue](https://github.com/naurissteins/Sweets/issues). Your reports help get Sweets to a stable release.
+> Sweets is in beta, so expect bugs and rough edges. It will stay in beta until it has been tested on a wide range of hardware and setups. If something breaks, please [open an issue](https://github.com/naurissteins/Sweets/issues)
 
 ---
 
@@ -40,23 +40,7 @@ A dynamic Wayland compositor with a sweet tooth for clean frames: eight layouts 
 
 ## Install
 
-### Arch Linux
-
-On Arch Linux, install Sweets from the AUR:
-
-```bash
-# prebuilt release package
-yay -S sweets-bin
-```
-
-### NixOS
-```nix
-coming soon
-```
-
-### Other distributions
-
-[FreeBSD](https://sweetwm.org/docs/installation/freebsd), [Debian/Ubuntu](https://sweetwm.org/docs/installation/debian), [Fedora](https://sweetwm.org/docs/installation/fedora) or [Build from source](https://sweetwm.org/docs/installation/build-from-source)
+[NixOS](https://sweetwm.org/docs/installation/nixos), [Arch Linux](https://sweetwm.org/docs/installation/arch-linux), [FreeBSD](https://sweetwm.org/docs/installation/freebsd), [Debian/Ubuntu](https://sweetwm.org/docs/installation/debian), [Fedora](https://sweetwm.org/docs/installation/fedora) or [Build from source](https://sweetwm.org/docs/installation/build-from-source)
 
 ## Acknowledgements
 Special thanks to [smithay](https://github.com/Smithay/smithay), [niri](https://github.com/niri-wm/niri), [sway](https://github.com/niri-wm/sway), [kwin](https://github.com/KDE/kwin), [labwc](https://github.com/labwc/labwc), [mutter](https://gitlab.gnome.org/GNOME/mutter/), [cosmic-comp](https://github.com/pop-os/cosmic-comp), [hyprland](https://github.com/hyprwm/Hyprland/), [qtile](https://github.com/qtile/qtile)

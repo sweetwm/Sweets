@@ -132,22 +132,38 @@ impl State {
             fade.update(now, spec, raster, open, output.as_deref());
         }
         let [bar, ..] = &self.overlay_fades.overlays;
-        if self.config_error_bars.is_open() {
+        if bar.shown {
             self.overlay_fades.bar_insets = bar
                 .rasters
                 .iter()
                 .map(|raster| {
                     let output = raster.output_name();
-                    (output.to_owned(), self.config_error_bars.insets_on(output))
+                    (output.to_owned(), self.overlay_bar_insets_on(output))
                 })
                 .collect();
         }
-        bar.rasters.is_empty() && self.release_overlay_bar_insets()
+        if bar.rasters.is_empty() && self.release_overlay_bar_insets() {
+            self.sync_layer_work_areas();
+            return true;
+        }
+        false
     }
 
     pub(super) fn overlay_bar_insets_on(&self, output: &str) -> (i32, i32) {
         if self.config_error_bars.is_open() {
-            return self.config_error_bars.insets_on(output);
+            let insets = self
+                .outputs
+                .iter()
+                .find(|entry| entry.output.name() == output)
+                .map_or((0, 0), |entry| {
+                    let top = entry.output.current_location().y;
+                    self.config_error_bars
+                        .insets_on(output, top, top.saturating_add(entry.size.h))
+                });
+            let [bar, ..] = &self.overlay_fades.overlays;
+            if insets != (0, 0) || bar.shown {
+                return insets;
+            }
         }
         self.overlay_fades
             .bar_insets
@@ -200,13 +216,11 @@ impl State {
             .overlays
             .iter()
             .any(|fade| fade.timeline.is_some());
-        if self.is_session_locked() || self.overlay_animation().is_none() {
-            self.discard_overlay_fades();
+        let bar_released = if self.is_session_locked() || self.overlay_animation().is_none() {
+            self.discard_overlay_fades()
         } else {
-            if !self.config_error_bars.is_open() {
-                self.release_overlay_bar_insets();
-            }
             let visible = self.overlay_rasters().map(|(rasters, _, _)| rasters);
+            let bar_released = visible[0].is_empty() && self.release_overlay_bar_insets();
             for (fade, rasters) in self.overlay_fades.overlays.iter_mut().zip(visible) {
                 let shown = !rasters.is_empty();
                 *fade = OverlayFade {
@@ -216,14 +230,17 @@ impl State {
                     alpha: f64::from(shown),
                 };
             }
+            bar_released
+        };
+        if bar_released {
+            self.sync_layer_work_areas();
         }
-        changed
+        changed || bar_released
     }
 
-    pub(super) fn discard_overlay_fades(&mut self) {
-        if !self.config_error_bars.is_open() {
-            self.release_overlay_bar_insets();
-        }
+    pub(super) fn discard_overlay_fades(&mut self) -> bool {
+        let bar_released = self.release_overlay_bar_insets();
         self.overlay_fades = OverlayFades::default();
+        bar_released
     }
 }
