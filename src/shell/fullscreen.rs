@@ -332,6 +332,9 @@ impl ShellState {
             }
         }
         self.desktop.focus(id);
+        if self.desktop.focused() == Some(id) {
+            self.desktop.reveal_view(id);
+        }
         if animate_restore {
             self.stage_minimize_transaction(id, true);
         } else {
