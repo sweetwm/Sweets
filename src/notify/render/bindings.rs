@@ -22,6 +22,7 @@ const TITLE_GAP: i32 = 12;
 const COLUMN_GAP: i32 = 28;
 const CELL_GAP: i32 = 14;
 const ROW_PADDING: i32 = 3;
+const CATEGORY_GAP: i32 = 8;
 const PREFERRED_COLUMN_WIDTH: i32 = 440;
 const MAX_WIDTH_SHARE: f64 = 0.9;
 const MAX_HEIGHT_SHARE: f64 = 0.85;
@@ -102,36 +103,45 @@ struct MeasuredGroup {
 struct GroupPlacement {
     group: usize,
     column: usize,
-    slot: usize,
+    top: i32,
     rows: Range<usize>,
 }
 
 fn fit_columns(
     groups: &[MeasuredGroup],
     columns: usize,
-    slots: usize,
+    maximum: i32,
+    row_height: i32,
+    category_gap: i32,
 ) -> (usize, Vec<GroupPlacement>) {
-    let (mut column, mut slot, mut shown) = (0, 0, 0);
+    let (mut column, mut top, mut shown) = (0, 0, 0);
     let mut placements = Vec::new();
     for (group_index, group) in groups.iter().enumerate() {
-        let heading = usize::from(group.heading.is_some());
+        let heading = i32::from(group.heading.is_some()) * row_height;
         let mut start = 0;
         while start < group.rows.len() {
-            if slots - slot <= heading {
+            let mut gap = if heading > 0 && top > 0 {
+                category_gap
+            } else {
+                0
+            };
+            if maximum - top < gap + heading + row_height {
                 column += 1;
-                slot = 0;
+                top = 0;
+                gap = 0;
             }
-            if column == columns || slots <= heading {
+            if column == columns || maximum < heading + row_height {
                 return (shown, placements);
             }
-            let count = (slots - slot - heading).min(group.rows.len() - start);
+            let available = (maximum - top - gap - heading) / row_height;
+            let count = (available as usize).min(group.rows.len() - start);
             placements.push(GroupPlacement {
                 group: group_index,
                 column,
-                slot,
+                top: top + gap,
                 rows: start..start + count,
             });
-            slot += heading + count;
+            top += gap + heading + count as i32 * row_height;
             shown += count;
             start += count;
         }
@@ -144,28 +154,29 @@ fn pack_columns(
     columns: usize,
     maximum: i32,
     row_height: i32,
+    category_gap: i32,
     footer_height: i32,
     total_rows: usize,
 ) -> (i32, bool, Vec<GroupPlacement>) {
-    let slots = |height: i32| (height.max(0) / row_height) as usize;
-    let mut high = slots(maximum);
-    let needs_footer = fit_columns(groups, columns, high).0 < total_rows;
+    let fit = |height| fit_columns(groups, columns, height, row_height, category_gap);
+    let mut high = maximum.max(0);
+    let needs_footer = fit(high).0 < total_rows;
     let show_footer = needs_footer && maximum >= footer_height;
     if show_footer {
-        high = slots(maximum - footer_height);
+        high -= footer_height;
     }
-    let shown = fit_columns(groups, columns, high).0;
-    let mut low = shown.div_ceil(columns);
+    let shown = fit(high).0;
+    let mut low = shown.div_ceil(columns) as i32 * row_height;
     while low < high {
         let mid = low + (high - low) / 2;
-        if fit_columns(groups, columns, mid).0 < shown {
+        if fit(mid).0 < shown {
             low = mid + 1;
         } else {
             high = mid;
         }
     }
-    let (_, placements) = fit_columns(groups, columns, low);
-    (low as i32 * row_height, show_footer, placements)
+    let (_, placements) = fit(low);
+    (low, show_footer, placements)
 }
 
 fn measure(
@@ -257,6 +268,7 @@ fn measure(
         columns,
         maximum_height - fixed,
         row_height,
+        CATEGORY_GAP * scale,
         footer_height,
         total_rows,
     );
@@ -319,7 +331,7 @@ fn paint(
     for placement in &panel.placements {
         let group = &panel.groups[placement.group];
         let x = left + column_pitch * placement.column as i32;
-        let mut y = top + panel.row_height * placement.slot as i32 + ROW_PADDING * scale;
+        let mut y = top + placement.top + ROW_PADDING * scale;
         if let Some(heading) = &group.heading {
             show(context, heading, x, y, style.text().channels(), 1.0);
             y += panel.row_height;
@@ -360,14 +372,29 @@ fn place(
 
 #[cfg(test)]
 mod tests {
+    use pangocairo::pango::{Context, Layout};
     use smithay::utils::{Point, Size};
 
-    use super::render_bindings;
+    use super::{MeasuredGroup, fit_columns, render_bindings};
     use crate::notify::{
         BindingsContent,
         bindings::{BindingsGroup, BindingsRow},
         worker::{IndicatorOutputSpec, OutputSpec},
     };
+
+    #[test]
+    fn a_category_gap_uses_column_space_and_disappears_at_the_top() {
+        let layout = Layout::new(&Context::new());
+        let groups = [0, 1].map(|_| MeasuredGroup {
+            heading: Some(layout.clone()),
+            rows: vec![(layout.clone(), layout.clone(), false)],
+        });
+
+        let (_, same_column) = fit_columns(&groups, 2, 48, 10, 8);
+        assert_eq!((same_column[1].column, same_column[1].top), (0, 28));
+        let (_, next_column) = fit_columns(&groups, 2, 47, 10, 8);
+        assert_eq!((next_column[1].column, next_column[1].top), (1, 0));
+    }
 
     #[test]
     fn a_full_set_stays_inside_the_area_left_by_either_bar_edge() {
