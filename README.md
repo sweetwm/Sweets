@@ -13,6 +13,8 @@ A dynamic Wayland compositor with a sweet tooth for clean frames: eight layouts 
 
 [< Wiki >](https://sweetwm.org/docs)
 
+https://github.com/user-attachments/assets/9aed235b-bfbf-4138-8508-a634eaaed3b3
+
 </div>
 
 > [!IMPORTANT]
