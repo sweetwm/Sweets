@@ -393,12 +393,7 @@ impl ResizeRenderCache {
         key: &ResizeEntryKey,
         output: SceneOutput<'_>,
     ) -> Option<SceneRenderElement> {
-        let accepted = self
-            .entries
-            .iter()
-            .find(|entry| entry.key == *key)?
-            .accepted
-            .as_ref()?;
+        let accepted = self.accepted(key)?;
         resize_texture_element(
             renderer,
             accepted.texture.clone(),
@@ -408,6 +403,18 @@ impl ResizeRenderCache {
             output,
             None,
         )
+    }
+
+    pub(super) fn capture_pending(&self, resize: &SceneResize, output: SceneOutput<'_>) -> bool {
+        self.reaches(resize, output) && self.accepted(&entry_key(resize, output)).is_none()
+    }
+
+    fn accepted(&self, key: &ResizeEntryKey) -> Option<&AcceptedResizeTexture> {
+        self.entries
+            .iter()
+            .find(|entry| entry.key == *key)?
+            .accepted
+            .as_ref()
     }
 
     pub(super) fn accept_output(

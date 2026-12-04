@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
-    shell::SceneElement,
+    shell::{ProjectionRole, SceneElement},
 };
 
 pub(crate) struct CaptureRenderContext<'a> {
@@ -91,26 +91,38 @@ pub(crate) fn render_capture(
     buffer: &CaptureBuffer,
     damage_tracker: Option<&mut OutputDamageTracker>,
 ) -> Result<CaptureOutcome, CaptureRenderError> {
+    let output = SceneOutput {
+        geometry: context.output_geometry,
+        name: &target.output_name,
+        scale: target.scale(),
+        transform: context.output_transform,
+        clear_color: context.clear_color,
+        target: if target.view_id().is_some() {
+            RenderTarget::ViewCapture
+        } else {
+            RenderTarget::Capture {
+                include_cursor: target.include_cursor,
+            }
+        },
+        color: crate::color::description::ColorTarget::Sdr,
+    };
+    if target.view_id().is_none()
+        && context
+            .scene_renderer
+            .capture_resize_pending(context.scene, output)
+    {
+        tracing::debug!(
+            output = output.name,
+            "deferred capture until the resize frame is ready"
+        );
+        return Ok(CaptureOutcome::Deferred);
+    }
     let elements = context.scene_renderer.scene_elements(
         renderer,
         context.view_images,
         context.scene,
         context.cursor,
-        SceneOutput {
-            geometry: context.output_geometry,
-            name: &target.output_name,
-            scale: target.scale(),
-            transform: context.output_transform,
-            clear_color: context.clear_color,
-            target: if target.view_id().is_some() {
-                RenderTarget::ViewCapture
-            } else {
-                RenderTarget::Capture {
-                    include_cursor: target.include_cursor,
-                }
-            },
-            color: crate::color::description::ColorTarget::Sdr,
-        },
+        output,
     );
     let offset = target.region_location.upscale(-1);
     let elements = elements
@@ -172,6 +184,28 @@ pub(crate) fn render_capture(
                 readback: Some(Rc::new(mapping)),
             })
         }
+    }
+}
+
+impl OutputSceneRenderer {
+    fn capture_resize_pending(&self, scene: &[SceneElement], output: SceneOutput<'_>) -> bool {
+        scene.iter().any(|element| {
+            if !element.visible_on_output(output.name, output.geometry) {
+                return false;
+            }
+            match element {
+                SceneElement::Resize(resize) => {
+                    self.resize.borrow().capture_pending(resize, output)
+                }
+                SceneElement::Projected(run) => {
+                    !matches!(run.role, ProjectionRole::Preview { blocked: true, .. })
+                        && output.project(run).is_some_and(|(projected, _)| {
+                            self.capture_resize_pending(&run.elements, projected)
+                        })
+                }
+                _ => false,
+            }
+        })
     }
 }
 
