@@ -11,7 +11,7 @@ use smithay::{
         },
         gles::{GlesRenderer, GlesTexture},
     },
-    utils::{Logical, Point, Rectangle},
+    utils::{Physical, Point, Rectangle},
 };
 
 use super::{
@@ -52,6 +52,32 @@ render_elements! {
 
 pub(super) type ProjectedRenderElement =
     CropRenderElement<RelocateRenderElement<RescaleRenderElement<ProjectedSource>>>;
+
+impl SceneOutput<'_> {
+    pub(super) fn project(
+        self,
+        run: &crate::shell::SceneProjectedRun,
+    ) -> Option<(Self, Rectangle<i32, Physical>)> {
+        let clip = run
+            .projection
+            .viewport
+            .map(|clip| {
+                Rectangle::new(clip.loc - self.geometry.loc, clip.size)
+                    .to_physical_precise_round(self.scale)
+            })
+            .unwrap_or(run.projection.tile)
+            .intersection(run.projection.tile)?;
+        let source = run.projection.source;
+        let projected = Self {
+            geometry: Rectangle::new(source.location.into(), source.size.into()),
+            target: RenderTarget::Projection {
+                display: self.target == RenderTarget::Display,
+            },
+            ..self
+        };
+        Some((projected, clip))
+    }
+}
 
 impl OutputSceneRenderer {
     // parent display prepares natural-size textures before projected readers borrow them
@@ -99,24 +125,8 @@ impl OutputSceneRenderer {
         output: SceneOutput<'_>,
         refresh: &mut SnapshotRefresh,
     ) -> Vec<SceneRenderElement> {
-        let clip = run
-            .projection
-            .viewport
-            .map(|clip| {
-                Rectangle::new(clip.loc - output.geometry.loc, clip.size)
-                    .to_physical_precise_round(output.scale)
-            })
-            .unwrap_or(run.projection.tile);
-        let Some(clip) = clip.intersection(run.projection.tile) else {
+        let Some((derived, clip)) = output.project(run) else {
             return Vec::new();
-        };
-        let source = run.projection.source;
-        let derived = SceneOutput {
-            geometry: Rectangle::<i32, Logical>::new(source.location.into(), source.size.into()),
-            target: RenderTarget::Projection {
-                display: output.target == RenderTarget::Display,
-            },
-            ..output
         };
         let offset = (run.projection.origin - output.geometry.loc.to_f64())
             .to_physical_precise_round(output.scale);

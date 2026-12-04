@@ -273,7 +273,7 @@ impl State {
                 batch.insert(target, request.kind, outcome);
             }
             match outcome {
-                Ok(Some(CaptureOutcome::NoDamage)) => {
+                Ok(Some(CaptureOutcome::NoDamage | CaptureOutcome::Deferred)) => {
                     self.requeue_capture(request);
                 }
                 Ok(Some(CaptureOutcome::Captured { sync, readback })) => {

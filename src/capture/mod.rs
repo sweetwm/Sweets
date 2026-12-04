@@ -60,6 +60,7 @@ pub(crate) enum CaptureOutcome {
         readback: Option<Rc<GlesMapping>>,
     },
     NoDamage,
+    Deferred,
 }
 
 #[derive(Default)]
