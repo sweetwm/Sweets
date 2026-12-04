@@ -186,6 +186,14 @@ sweets.tabs({
 
 -- === Bindings ===
 
+sweets.bindings_overlay({
+    columns = 3,
+    text = "#E6E9F0",
+    accent = "#cba6f7",
+    background = "#181825",
+    font = "Monospace 12",
+})
+
 -- Maximize / minimize window
 sweets.bind("MOD+Shift+F", "toggle_maximize", { category = "Windows", description = "Maximize or restore window" })
 sweets.bind("MOD+M", "minimize", { category = "Windows", description = "Minimize window" })
