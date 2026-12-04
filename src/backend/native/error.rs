@@ -150,7 +150,9 @@ impl ScanoutError {
             if error.downcast_ref::<io::Error>().is_some_and(|error| {
                 matches!(
                     error.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::ResourceBusy
+                    io::ErrorKind::WouldBlock
+                        | io::ErrorKind::ResourceBusy
+                        | io::ErrorKind::OutOfMemory
                 )
             }) {
                 return true;
@@ -195,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn classifies_only_busy_queue_failures_as_transient() {
+    fn classifies_busy_queue_failures_as_transient() {
         let would_block = ScanoutError::Queue(Box::new(WrappedIo(io::Error::from(
             io::ErrorKind::WouldBlock,
         ))));
@@ -210,6 +212,15 @@ mod tests {
         assert!(would_block.is_transient_queue_failure());
         assert!(!interrupted.is_transient_queue_failure());
         assert!(!render_would_block.is_transient_queue_failure());
+    }
+
+    #[test]
+    fn retries_out_of_memory_only_for_page_flip_queue_failures() {
+        let errno = rustix::io::Errno::NOMEM.raw_os_error();
+        let out_of_memory = || Box::new(WrappedIo(io::Error::from_raw_os_error(errno)));
+
+        assert!(ScanoutError::Queue(out_of_memory()).is_transient_queue_failure());
+        assert!(!ScanoutError::Render(out_of_memory()).is_transient_queue_failure());
     }
 }
 
