@@ -190,9 +190,18 @@ impl State {
             return Ok(());
         }
         let cursor = self.cursor_snapshot();
+        let swap_incomplete = self.presentation_swap_is_incomplete();
         // No client dispatch occurs before this batch's submissions finish.
         let mut batch = BatchReadbacks::default();
         for request in requests {
+            if swap_incomplete && request.target.view_id().is_none() {
+                debug!(
+                    output = request.target.output_name,
+                    "deferred output capture until the presentation swap completes"
+                );
+                self.requeue_capture(request);
+                continue;
+            }
             if self.capture_engine.in_flight() == MAX_PENDING_CAPTURES {
                 self.requeue_capture(request);
                 continue;
