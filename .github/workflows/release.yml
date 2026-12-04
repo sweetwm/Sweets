@@ -3,8 +3,13 @@ name: Release
 on:
   # CI calls this once every check passes on a v* tag
   workflow_call:
-  # re-publish the assets of an existing release: run it on the tag
+  # build and publish an existing tag, including one tagged before this file
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release, such as v0.14.0-beta.5"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -15,6 +20,7 @@ defaults:
 
 env:
   CARGO_TERM_COLOR: always
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build:
@@ -31,6 +37,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Install system dependencies
@@ -47,17 +55,17 @@ jobs:
 
       - name: Check the tag matches the version
         run: |
-          expected="sweets ${GITHUB_REF_NAME#v}"
+          expected="sweets ${TAG#v}"
           actual="$(target/release/sweets --version)"
           if [[ "$actual" != "$expected" ]]; then
             printf 'tag %s, but the binary says "%s"\n' \
-              "$GITHUB_REF_NAME" "$actual" >&2
+              "$TAG" "$actual" >&2
             exit 1
           fi
 
       - name: Create binary tarball
         run: |
-          name="sweets-${GITHUB_REF_NAME#v}-${{ matrix.arch }}-linux"
+          name="sweets-${TAG#v}-${{ matrix.arch }}-linux"
           root="$(mktemp -d)"
           # same layout as nix/package.nix; sweets finds its base config in
           # ../share/sweets next to the binary. Not stripped, so a panic
@@ -99,6 +107,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
 
       - uses: actions/download-artifact@v8
         with:
@@ -108,7 +118,7 @@ jobs:
       # the build-from-source guide points at this archive
       - name: Create source tarball
         run: |
-          name="sweets-${GITHUB_REF_NAME#v}"
+          name="sweets-${TAG#v}"
           git archive --format=tar --prefix="$name/" HEAD | xz > "dist/$name.tar.xz"
           cd dist
           sha256sum "$name.tar.xz" > "$name.tar.xz.sha256sum"
@@ -117,15 +127,15 @@ jobs:
         run: |
           assets=(dist/*.tar.xz dist/*.tar.xz.sha256sum)
           # a re-run replaces the assets instead of failing on the release
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "${assets[@]}"
             exit 0
           fi
           flags=()
-          [[ "$GITHUB_REF_NAME" == *-* ]] && flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" \
+          [[ "$TAG" == *-* ]] && flags+=(--prerelease)
+          gh release create "$TAG" \
             --verify-tag \
-            --title "Sweets $GITHUB_REF_NAME" \
+            --title "Sweets $TAG" \
             --generate-notes \
             "${flags[@]}" \
             "${assets[@]}"
