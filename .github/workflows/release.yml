@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  # CI calls this once every check passes on a v* tag
+  workflow_call:
+  # re-publish the assets of an existing release: run it on the tag
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    # the oldest supported runner keeps the glibc floor low
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            gcc libcairo2-dev libdrm-dev libegl1-mesa-dev libgbm-dev \
+            libinput-dev libpango1.0-dev libseat-dev libudev-dev \
+            libwayland-dev libxkbcommon-dev pkg-config
+          pkg-config --atleast-version=1.23 libinput
+
+      - name: Build
+        run: cargo build --release --workspace --locked
+
+      - name: Check the tag matches the version
+        run: |
+          expected="sweets ${GITHUB_REF_NAME#v}"
+          actual="$(target/release/sweets --version)"
+          if [[ "$actual" != "$expected" ]]; then
+            printf 'tag %s, but the binary says "%s"\n' \
+              "$GITHUB_REF_NAME" "$actual" >&2
+            exit 1
+          fi
+
+      - name: Create binary tarball
+        run: |
+          name="sweets-${GITHUB_REF_NAME#v}-${{ matrix.arch }}-linux"
+          root="$(mktemp -d)"
+          # same layout as nix/package.nix; sweets finds its base config in
+          # ../share/sweets next to the binary. Not stripped, so a panic
+          # backtrace in a user's session log keeps its function names
+          install -Dm755 target/release/sweets target/release/sweets-session \
+            -t "$root/usr/bin"
+          install -Dm644 config/sweets.lua -t "$root/usr/share/sweets"
+          install -Dm644 config/shaders/*.glsl -t "$root/usr/share/sweets/shaders"
+          install -Dm644 packaging/man/sweets.1 packaging/man/sweets-session.1 \
+            -t "$root/usr/share/man/man1"
+          install -Dm644 packaging/sweets.desktop packaging/sweets-debug.desktop \
+            -t "$root/usr/share/wayland-sessions"
+          install -Dm644 packaging/systemd/sweets-session.target \
+            -t "$root/usr/lib/systemd/user"
+          install -Dm644 packaging/xdg-desktop-portal/sweets-portals.conf \
+            -t "$root/usr/share/xdg-desktop-portal"
+          install -Dm644 LICENSE -t "$root/usr/share/licenses/sweets"
+          mkdir dist
+          # usr/ only, so it unpacks straight over /
+          tar -C "$root" --owner=0 --group=0 -cJf "dist/$name.tar.xz" usr
+          cd dist
+          sha256sum "$name.tar.xz" > "$name.tar.xz.sha256sum"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sweets-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # to create the release and upload assets
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      # the build-from-source guide points at this archive
+      - name: Create source tarball
+        run: |
+          name="sweets-${GITHUB_REF_NAME#v}"
+          git archive --format=tar --prefix="$name/" HEAD | xz > "dist/$name.tar.xz"
+          cd dist
+          sha256sum "$name.tar.xz" > "$name.tar.xz.sha256sum"
+
+      - name: Publish
+        run: |
+          assets=(dist/*.tar.xz dist/*.tar.xz.sha256sum)
+          # a re-run replaces the assets instead of failing on the release
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]}"
+            exit 0
+          fi
+          flags=()
+          [[ "$GITHUB_REF_NAME" == *-* ]] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag \
+            --title "Sweets $GITHUB_REF_NAME" \
+            --generate-notes \
+            "${flags[@]}" \
+            "${assets[@]}"
