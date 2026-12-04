@@ -65,7 +65,6 @@ jobs:
           install -Dm755 target/release/sweets target/release/sweets-session \
             -t "$root/usr/bin"
           install -Dm644 config/sweets.lua -t "$root/usr/share/sweets"
-          install -Dm644 config/shaders/*.glsl -t "$root/usr/share/sweets/shaders"
           install -Dm644 packaging/man/sweets.1 packaging/man/sweets-session.1 \
             -t "$root/usr/share/man/man1"
           install -Dm644 packaging/sweets.desktop packaging/sweets-debug.desktop \
