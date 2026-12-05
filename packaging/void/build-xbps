@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Package a finished release build as an xbps package for Void Linux (glibc)
+set -euo pipefail
+
+version="${1:?usage: packaging/void/build-xbps <version> <outdir>}"
+out="${2:?usage: packaging/void/build-xbps <version> <outdir>}"
+
+tools="$(dirname "$0")/.."
+root="$(mktemp -d)"
+chmod 755 "$root"
+"$tools/install-tree" "$root"
+
+# smithay dlopen()s libEGL and libwayland-client, so readelf cannot see them
+sonames="$(
+  { readelf -d "$root"/usr/bin/* | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'
+    printf '%s\n' libEGL.so.1 libwayland-client.so.0; } | sort -u
+)"
+# xbps-create does not resolve dependencies, so require the installed owner of
+# each library at its installed version or newer
+deps=()
+for soname in $sonames; do
+  owner="$(xbps-query -o "/usr/lib/$soname" | cut -d: -f1)"
+  if [[ -z "$owner" ]]; then
+    echo "no installed package provides /usr/lib/$soname" >&2
+    exit 1
+  fi
+  deps+=("$(xbps-uhelper getpkgname "$owner")>=$(xbps-uhelper getpkgversion "$owner")")
+done
+
+mkdir -p "$out"
+cd "$out"
+# 0.14.0-beta.5 becomes 0.14.0beta.5, which xbps sorts before 0.14.0
+xbps-create \
+  --architecture "$(xbps-uhelper arch)" \
+  --pkgver "sweets-${version//-/}_1" \
+  --desc "Dynamic Wayland compositor" \
+  --license GPL-3.0-or-later \
+  --homepage https://github.com/naurissteins/Sweets \
+  --maintainer "Nauris Steins <me@naurissteins.com>" \
+  --dependencies "$(printf '%s\n' "${deps[@]}" | sort -u | tr '\n' ' ')" \
+  --shlib-requires "$(tr '\n' ' ' <<< "$sonames")" \
+  "$root"
