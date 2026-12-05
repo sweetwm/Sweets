@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Build the signed dnf repository served from https://pkg.sweetwm.org/rpm
+set -euo pipefail
+
+rpms="${1:?usage: packaging/rpm/build-repo <rpms> <outdir>}"
+out="${2:?usage: packaging/rpm/build-repo <rpms> <outdir>}"
+url=https://pkg.sweetwm.org/rpm
+
+fpr="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+if [[ -z "$fpr" ]]; then
+  echo "no signing key in the gpg keyring" >&2
+  exit 1
+fi
+mkdir -p "$out"
+
+# one directory per $releasever/$basearch, the path the .repo file asks for
+shopt -s nullglob
+builds=("$rpms"/rpm-*-*/)
+if (( ${#builds[@]} == 0 )); then
+  echo "no package builds in $rpms" >&2
+  exit 1
+fi
+for build in "${builds[@]}"; do
+  name="$(basename "$build")"
+  release="$(cut -d- -f2 <<< "$name")"
+  arch="$(cut -d- -f3 <<< "$name")"
+  dir="$out/fedora/$release/$arch"
+  mkdir -p "$dir"
+  cp "$build"/*.rpm "$dir/"
+  rpmsign --define "_gpg_name $fpr" --addsign "$dir"/*.rpm
+  createrepo_c --quiet "$dir"
+  gpg --batch --yes --local-user "$fpr" --detach-sign --armor "$dir/repodata/repomd.xml"
+done
+
+gpg --batch --armor --export "$fpr" > "$out/sweets.asc"
+cat > "$out/sweets.repo" <<EOF
+[sweets]
+name=Sweets
+baseurl=$url/fedora/\$releasever/\$basearch
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=$url/sweets.asc
+EOF

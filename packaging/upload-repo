@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo="${1:?usage: packaging/upload-repo <repo> <remote:path> <index>}"
+dest="${2:?usage: packaging/upload-repo <repo> <remote:path> <index>}"
+index="${3:?usage: packaging/upload-repo <repo> <remote:path> <index>}"
+
+rclone copy --checksum --exclude "$index" "$repo" "$dest"
+rclone copy --checksum --include "$index" --header-upload 'Cache-Control: no-cache' \
+  "$repo" "$dest"
+rclone sync --checksum "$repo" "$dest"
