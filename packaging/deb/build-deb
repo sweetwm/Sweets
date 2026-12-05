@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Package a finished release build as a .deb for one distro release.
+# Run from the root of the tree that was built, on that distro release.
+set -euo pipefail
+
+version="${1:?usage: packaging/deb/build-deb <version> <suite> <outdir>}"
+suite="${2:?usage: packaging/deb/build-deb <version> <suite> <outdir>}"
+out="${3:?usage: packaging/deb/build-deb <version> <suite> <outdir>}"
+
+# 0.14.0-beta.5 becomes 0.14.0~beta.5-1~trixie: "~" sorts a beta before its
+# release, and the suite keeps each distro release's file name distinct
+deb_version="${version//-/\~}-1~$suite"
+arch="$(dpkg --print-architecture)"
+tools="$(dirname "$0")/.."
+
+root="$(mktemp -d)"
+# mktemp makes it 0700, and dpkg would apply that to / on install
+chmod 755 "$root"
+"$tools/install-tree" "$root"
+installed_size="$(du -sk --apparent-size "$root" | cut -f1)"
+
+# dpkg-shlibdeps wants a debian/control in its working directory, even an empty one
+work="$(mktemp -d)"
+mkdir "$work/debian"
+touch "$work/debian/control"
+depends="$(cd "$work" && dpkg-shlibdeps -O "$root/usr/bin/sweets" "$root/usr/bin/sweets-session")"
+depends="${depends#shlibs:Depends=}"
+
+mkdir "$root/DEBIAN"
+# smithay dlopen()s libEGL and libwayland-client, so dpkg-shlibdeps cannot see them
+cat > "$root/DEBIAN/control" <<EOF
+Package: sweets
+Version: $deb_version
+Architecture: $arch
+Maintainer: Nauris Steins <me@naurissteins.com>
+Installed-Size: $installed_size
+Depends: $depends, libegl1, libwayland-client0
+Recommends: xwayland, xdg-desktop-portal-gtk, xdg-desktop-portal-wlr, foot | x-terminal-emulator
+Section: x11
+Priority: optional
+Homepage: https://github.com/naurissteins/Sweets
+Description: Dynamic Wayland compositor
+ Sweets is a keyboard-driven Wayland compositor with dynamic tiling
+ layouts, floating windows, workspaces and Lua configuration.
+EOF
+
+mkdir -p "$out"
+dpkg-deb --root-owner-group -Zxz --build "$root" "$out/sweets_${deb_version}_$arch.deb"
