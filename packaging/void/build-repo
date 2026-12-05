@@ -22,7 +22,15 @@ fi
 mkdir -p "$out"
 cp "${files[@]}" "$out/"
 
-# one <arch>-repodata per architecture, all in the same directory
-xbps-rindex --add "$out"/*.xbps
-xbps-rindex --sign --signedby "Sweets <me@naurissteins.com>" --privkey "$key" "$out"
+for build in "$pkgs"/xbps-*/; do
+  arch="$(basename "$build")"
+  arch="${arch#xbps-}"
+  XBPS_TARGET_ARCH="$arch" xbps-rindex --add "$out"/*."$arch".xbps
+  XBPS_TARGET_ARCH="$arch" xbps-rindex --sign --signedby "Sweets <me@naurissteins.com>" \
+    --privkey "$key" "$out"
+  if [[ ! -f "$out/$arch-repodata" ]]; then
+    echo "no $arch-repodata was written" >&2
+    exit 1
+  fi
+done
 xbps-rindex --sign-pkg --privkey "$key" "$out"/*.xbps
