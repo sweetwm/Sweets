@@ -1,5 +1,5 @@
-# Packages a finished release build staged by packaging/install-tree;
-# packaging/rpm/build-rpm defines sweets_version and sweets_root.
+# Packages a finished release build staged by packaging/install-tree for
+# Fedora and openSUSE; packaging/rpm/build-rpm defines sweets_version and sweets_root.
 
 # unstripped, so a panic backtrace in a user's session log keeps its function names
 %global debug_package %{nil}
@@ -15,7 +15,11 @@ URL:            https://github.com/sweetwm/Sweets
 # smithay dlopen()s these, so rpm cannot find them in the binary
 Requires:       libEGL.so.1()(64bit)
 Requires:       libwayland-client.so.0()(64bit)
+%if 0%{?suse_version}
+Recommends:     xwayland
+%else
 Recommends:     xorg-x11-server-Xwayland
+%endif
 Recommends:     xdg-desktop-portal-gtk
 Recommends:     xdg-desktop-portal-wlr
 Recommends:     foot

@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# Build the signed dnf repository served from https://pkg.sweetwm.org/rpm
+# Build the signed repository served from https://pkg.sweetwm.org/rpm (fedora)
+# or https://pkg.sweetwm.org/opensuse (opensuse)
 set -euo pipefail
 
-rpms="${1:?usage: packaging/rpm/build-repo <rpms> <outdir>}"
-out="${2:?usage: packaging/rpm/build-repo <rpms> <outdir>}"
-url=https://pkg.sweetwm.org/rpm
+usage="usage: packaging/rpm/build-repo <rpms> <outdir> fedora|opensuse"
+rpms="${1:?$usage}"
+out="${2:?$usage}"
+distro="${3:?$usage}"
+case "$distro" in
+  fedora) url=https://pkg.sweetwm.org/rpm prefix=fedora/ ;;
+  opensuse) url=https://pkg.sweetwm.org/opensuse prefix= ;;
+  *) echo "$usage" >&2; exit 1 ;;
+esac
 
 fpr="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
 if [[ -z "$fpr" ]]; then
@@ -13,32 +20,48 @@ if [[ -z "$fpr" ]]; then
 fi
 mkdir -p "$out"
 
-# one directory per $releasever/$basearch, the path the .repo file asks for
+# each <name>-<release>-<arch>/ build becomes <release>/<arch>, the path the
+# .repo file asks for
 shopt -s nullglob
-builds=("$rpms"/rpm-*-*/)
+builds=("$rpms"/*-*-*/)
 if (( ${#builds[@]} == 0 )); then
   echo "no package builds in $rpms" >&2
   exit 1
 fi
 for build in "${builds[@]}"; do
   name="$(basename "$build")"
-  release="$(cut -d- -f2 <<< "$name")"
-  arch="$(cut -d- -f3 <<< "$name")"
-  dir="$out/fedora/$release/$arch"
+  arch="${name##*-}"
+  release="${name%-*}"
+  release="${release##*-}"
+  dir="$out/$prefix$release/$arch"
   mkdir -p "$dir"
   cp "$build"/*.rpm "$dir/"
   rpmsign --define "_gpg_name $fpr" --addsign "$dir"/*.rpm
   createrepo_c --quiet "$dir"
   gpg --batch --yes --local-user "$fpr" --detach-sign --armor "$dir/repodata/repomd.xml"
+  # zypper offers this key when it first meets the signed metadata
+  gpg --batch --armor --export "$fpr" > "$dir/repodata/repomd.xml.key"
 done
 
 gpg --batch --armor --export "$fpr" > "$out/sweets.asc"
-cat > "$out/sweets.repo" <<EOF
+repo_file() {
+  cat > "$out/$1" <<EOR
 [sweets]
 name=Sweets
-baseurl=$url/fedora/\$releasever/\$basearch
+baseurl=$2
 enabled=1
 gpgcheck=1
 repo_gpgcheck=1
 gpgkey=$url/sweets.asc
-EOF
+${3:-}
+EOR
+}
+case "$distro" in
+  fedora) repo_file sweets.repo "$url/fedora/\$releasever/\$basearch" ;;
+  # zypper refreshes a repository on update only with autorefresh, and on
+  # Tumbleweed $releasever is a snapshot date, so it gets a fixed path
+  opensuse)
+    repo_file sweets-tumbleweed.repo "$url/tumbleweed/\$basearch" autorefresh=1
+    repo_file sweets-leap.repo "$url/\$releasever/\$basearch" autorefresh=1
+    ;;
+esac
