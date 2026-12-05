@@ -260,6 +260,8 @@ jobs:
     # build checks the tag matches the version before anything is published
     needs: [build, deb]
     runs-on: ubuntu-latest
+    # Ubuntu's rclone 1.60 fails every first R2 upload with 501 Not Implemented
+    container: fedora:latest
     timeout-minutes: 15
     env:
       RCLONE_CONFIG_R2_TYPE: s3
@@ -271,6 +273,9 @@ jobs:
       RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
       R2_DEST: r2:${{ vars.R2_BUCKET }}/deb
     steps:
+      - name: Install tools
+        run: dnf install -y dpkg git gnupg2 rclone reprepro
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
@@ -280,11 +285,6 @@ jobs:
         with:
           pattern: deb-*
           path: debs
-
-      - name: Install tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y reprepro rclone
 
       - name: Import the signing key
         env:
