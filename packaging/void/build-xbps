@@ -27,6 +27,8 @@ for soname in $sonames; do
   deps+=("$(xbps-uhelper getpkgname "$owner")>=$(xbps-uhelper getpkgversion "$owner")")
 done
 
+deps+=("mesa-dri>=0")
+
 mkdir -p "$out"
 cd "$out"
 # 0.14.0-beta.5 becomes 0.14.0beta.5, which xbps sorts before 0.14.0
